@@ -3,7 +3,9 @@ import type { JsonAgent } from "@checkfu/sdk/client"
 import { waitFor, within } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
-import { click, mountRoute, stubApi } from "./native-dom.ts"
+import "../src/pages/Agent.ts"
+import "../src/pages/AgentInstructionSuggestions.ts"
+import { click, mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
 const AT = "2026-12-19T00:00:00.000Z"
 const CHANGE = "Work in small steps and reply within a few tool calls."
@@ -136,4 +138,120 @@ it("tests a suggested instruction change on an eval set, applies it after a conf
 		await page.findByRole("table", { name: "Suggested instruction changes" }),
 	).findByText(CHANGE)
 	expect(page.queryByText("Applied as version 2.")).toBeNull()
+})
+
+it("runs a test again when no case finished, and says what it costs", async () => {
+	const system = `Help the person.\n\n${CHANGE}`
+	interface Run {
+		readonly system: string | null
+		readonly run_status: string
+		readonly passed: number
+	}
+	const runs = new Map<string, Run>([
+		["evrun_base", { system: null, run_status: "completed", passed: 0 }],
+		["evrun_errors", { system, run_status: "failed", passed: 0 }],
+		["evrun_answered", { system: `${system} Slowly.`, run_status: "completed", passed: 0 }],
+	])
+	let newest = "evrun_errors"
+	const started: Array<unknown> = []
+	const keys: Array<string | null> = []
+	let lost = true
+	stubApi(({ path, method, body, headers }) => {
+		const url = new URL(path, "https://dashboard.test")
+		const runId = url.pathname.slice("/v1/eval_runs/".length)
+		const run = runs.get(runId)
+		if (run !== undefined) {
+			return {
+				body: {
+					type: "eval_run",
+					id: runId,
+					eval_set_id: SET,
+					eval_set_version: 3,
+					agent_id: "agent_1",
+					agent_version: 1,
+					system: run.system,
+					status: "completed",
+					results: [
+						{ case_id: "one", run_status: null },
+						{ case_id: "two", run_status: run.run_status },
+					],
+				},
+			}
+		}
+		const test = (id: string) => ({ eval_run_id: id, ...totals(runs.get(id)?.passed ?? 0) })
+		switch (url.pathname) {
+			case "/auth/session":
+				return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture" } }
+			case "/v1/agents/agent_1":
+				return { body: agentAt(1, "Help the person.") }
+			case "/v1/eval_sets":
+				return { body: { data: [{ id: SET, name: "Questions" }], next_page: null } }
+			case "/v1/eval_runs":
+				started.push(body)
+				keys.push(headers.get("idempotency-key"))
+				if (lost) {
+					lost = false
+					throw new TypeError("Failed to fetch")
+				}
+				runs.set("evrun_again", { system, run_status: "completed", passed: 2 })
+				newest = "evrun_again"
+				return { status: 202, body: {} }
+			case "/v1/agents/agent_1/instruction_suggestions": {
+				const chosen = url.searchParams.has("eval_set_id")
+				return {
+					body: {
+						agent_version: 1,
+						baseline: chosen ? test("evrun_base") : null,
+						data: [
+							{ id: newest, error: "model_request_timeout", system, better: "suggestion" },
+							{ id: "evrun_answered", error: "tool_error", system: "", better: "tie" },
+						].map(({ id, error, system, better }) => ({
+							issue_id: `iss_${error}`,
+							error_type: error,
+							change: CHANGE,
+							system,
+							test: chosen ? { ...test(id), better } : null,
+						})),
+					},
+				}
+			}
+			default:
+				throw new Error(`Unexpected request ${method} ${path}`)
+		}
+	})
+	const page = await mountRoute("/agents/agent_1?view=suggestions")
+	const picker = await page.findByRole<HTMLSelectElement>("combobox", { name: "Eval set" })
+	await within(picker).findByRole("option", { name: "Questions" })
+	picker.value = SET
+	picker.dispatchEvent(new Event("change", { bubbles: true }))
+
+	await page.findByText("No answer")
+	expect(page.getByText("No case finished.")).toBeDefined()
+	expect(page.getByText(/Runs 2 cases again\..*costs model calls/u)).toBeDefined()
+	expect(page.getByText("Same")).toBeDefined()
+	expect(page.queryByText("Better")).toBeNull()
+	const again = () => page.getByRole("button", { name: /^Run .* again$/u })
+
+	await click(again())
+	await page.findByText(/The connection was lost/u)
+	await click(again())
+	await page.findByText("Better")
+	expect(page.getByText("2/2 passed")).toBeDefined()
+	expect(page.queryByText("No answer")).toBeNull()
+	const request = {
+		eval_set_id: SET,
+		eval_set_version: 3,
+		agent_id: "agent_1",
+		agent_version: 1,
+		system,
+	}
+	expect(started).toEqual([request, request])
+	expect(keys[0]).toContain("evrun_errors")
+	expect(keys[1]).toBe(keys[0])
+
+	runs.set("evrun_base", { system: null, run_status: "failed", passed: 0 })
+	await refreshFromVisibility()
+	await page.findByRole("button", { name: "Run the test of the current instructions again" })
+	expect(page.getAllByText("Not compared")).toHaveLength(2)
+	expect(page.queryByText("Better")).toBeNull()
 })

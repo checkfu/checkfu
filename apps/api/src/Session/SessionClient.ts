@@ -92,6 +92,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			readHistory: (input) => call("readHistory", (s) => s.readHistory(input)),
 			getRun: (turn) => call("getRun", (s) => s.getRun(turn)),
 			getRunForEvent: (eventId) => call("getRunForEvent", (s) => s.getRunForEvent(eventId)),
+			findInput: (inputId) => call("findInput", (s) => s.findInput(inputId)),
 			getTurnActor: (turn) => call("getTurnActor", (s) => s.getTurnActor(turn)),
 			getFirstTurn: () => call("getFirstTurn", (s) => s.getFirstTurn()),
 			readTurnEvents: (turn, payloadTypes) =>
@@ -156,7 +157,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			beginPublish: (fork) => call("beginPublish", (s) => s.beginPublish(fork)),
 			finishPublish: () => call("finishPublish", (s) => s.finishPublish()),
 			abandonFork: () => call("abandonFork", (s) => s.abandonFork()),
-			abandonOpen: () => call("abandonOpen", (s) => s.abandonOpen()),
+			abandonOpen: (opener) => call("abandonOpen", (s) => s.abandonOpen(opener)),
 			beginDeletion: (input) => call("beginDeletion", (s) => s.beginDeletion(input)),
 			driveDeletionCleanup: () => call("driveDeletionCleanup", (s) => s.driveDeletionCleanup()),
 			settleArchiveWebhook: () => call("settleArchiveWebhook", (s) => s.settleArchiveWebhook()),
@@ -184,7 +185,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			runnerDeleteSession: (sid, workspaceId) =>
 				call("runnerDeleteSession", (s) => s.runnerDeleteSession(sid, workspaceId)),
 			awaitAdmission: (expiresAt) => call("awaitAdmission", (s) => s.awaitAdmission(expiresAt)),
-			clearPendingInputs: () => call("clearPendingInputs", (s) => s.clearPendingInputs()),
+			dropLateInputs: (nowMs) => call("dropLateInputs", (s) => s.dropLateInputs(nowMs)),
 			runnerWaitForTurnSettlement: (sid, turn, timeoutMs) =>
 				call("runnerWaitForTurnSettlement", (s) =>
 					s.runnerWaitForTurnSettlement(sid, turn, timeoutMs),
@@ -282,6 +283,7 @@ export const makeSessionClientFromStores = (
 			readHistory: (input) => Effect.sync(() => s().readHistory(input)),
 			getRun: (turn) => Effect.sync(() => s().getRun(turn)),
 			getRunForEvent: (eventId) => Effect.sync(() => s().getRunForEvent(eventId)),
+			findInput: (inputId) => Effect.sync(() => s().findInput(inputId)),
 			getTurnActor: (turn) => Effect.sync(() => s().getTurnActor(turn)),
 			getFirstTurn: () => Effect.sync(() => s().getFirstTurn()),
 			readTurnEvents: (turn, payloadTypes) =>
@@ -374,13 +376,10 @@ export const makeSessionClientFromStores = (
 			runnerArchiveSession: noRunner,
 			runnerDeleteSession: noRunner,
 			awaitAdmission: () => Effect.void,
-			clearPendingInputs: () =>
+			dropLateInputs: (nowMs) =>
 				Effect.sync(() => {
-					const dropped = s()
-						.listPendingInputs()
-						.map((row) => row.inputId)
-					s().clearPendingInputs()
-					return dropped
+					s().dropLateInputs(nowMs)
+					return s().admissionExpiresAt() !== null
 				}),
 			runnerWaitForTurnSettlement: noRunner,
 			runnerBeginModelUsage: noRunner,

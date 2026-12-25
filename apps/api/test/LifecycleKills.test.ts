@@ -640,6 +640,105 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 		expect(listingStatus(world, child)).toBe(LISTED)
 	})
 
+	type ParentEnd = "archived" | "deleted" | "interrupted"
+	const endParent = async (process: Process, parent: SessionId, end: ParentEnd): Promise<void> => {
+		switch (end) {
+			case "archived":
+				await run(process.runner.archiveSession(parent, WORKSPACE_ID))
+				return
+			case "deleted":
+				await run(process.runner.deleteSession(parent, WORKSPACE_ID))
+				return
+			case "interrupted":
+				await run(
+					process.runner.sendUserInterrupt({ session_id: parent, workspace_id: WORKSPACE_ID }),
+				)
+		}
+	}
+	const startSubagentWith = (world: World, process: Process, parent: SessionId) =>
+		run(
+			sessionSubagent(parent, 1, 0, JSON.stringify({ op: "start", task: "List the files." })).pipe(
+				Effect.provide([
+					Layer.succeed(SessionClient, process.sessions),
+					Layer.succeed(SessionRunner, process.runner),
+					world.tenants.layer,
+				]),
+			),
+		)
+	const bootParent = async (name: string) => {
+		const world = makeWorld()
+		const process = await world.boot()
+		const parent = SessionId.make(`sesn_parent_${name}`)
+		await run(process.runner.openSession(openInput(parent)))
+		await run(
+			process.sessions.forSession(parent).applyAction({ type: "start_turn", runId: "run_parent" }),
+		)
+		return { world, process, parent }
+	}
+
+	it.each(["archived", "deleted", "interrupted"] as const)(
+		"gives a subagent no task when its parent is %s before the subagent opens",
+		async (end) => {
+			const { world, process, parent } = await bootParent(end)
+			let child: SessionId | undefined
+			const reply = await startSubagentWith(
+				world,
+				{
+					...process,
+					runner: {
+						...process.runner,
+						openSession: (input) => {
+							child = input.session_id
+							return Effect.andThen(
+								Effect.promise(() => endParent(process, parent, end)),
+								process.runner.openSession(input),
+							)
+						},
+					},
+				},
+				parent,
+			)
+			if (child === undefined) {
+				throw new Error("No subagent was opened")
+			}
+			const stub = process.sessions.forSession(child)
+			const events = await run(stub.listEvents({ limit: 10 }))
+			expect(events.data.map(({ type }) => type)).not.toContain("user.message")
+			expect(await run(stub.getSnapshot())).toMatchObject({
+				details: { archived: true },
+				state: { status: "terminated", turn: 0 },
+			})
+			expect(reply).toMatchObject({ is_error: true })
+		},
+	)
+
+	it("leaves a subagent that has its task running when a repeated start finds the parent interrupted", async () => {
+		const { world, process, parent } = await bootParent("repeat")
+		const { subagent_session_id: started } = await startSubagentWith(world, process, parent)
+		const child = SessionId.make(started ?? "")
+		await startSubagentWith(
+			world,
+			{
+				...process,
+				runner: {
+					...process.runner,
+					getSession: (id, workspaceId) =>
+						Effect.andThen(
+							id === child
+								? Effect.promise(() => endParent(process, parent, "interrupted"))
+								: Effect.void,
+							process.runner.getSession(id, workspaceId),
+						),
+				},
+			},
+			parent,
+		)
+		expect(await run(process.sessions.forSession(child).getSnapshot())).toMatchObject({
+			details: { archived: false },
+			state: { turn: 1 },
+		})
+	})
+
 	it("lists a session as archived while the call that stops its turn hangs", async () => {
 		const world = makeWorld()
 		const first = await world.boot()

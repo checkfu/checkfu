@@ -8,7 +8,7 @@ import {
 	maxChunkCharsForWindow,
 	serializeCompactionMessages,
 } from "../src/Pi/Compaction.ts"
-import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { changePiContext, runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import {
 	extractLastUserText,
@@ -157,3 +157,44 @@ describe("boundedCompactionExtension live Pi wiring", () => {
 		expect(compactionCalls).toHaveLength(1)
 	})
 })
+
+it("says a compact changed nothing when a reset dropped its summary", async () => {
+	const writing = Promise.withResolvers<void>()
+	const release = Promise.withResolvers<void>()
+	const models = makeScriptedPiModels(async (model, context) => {
+		if (JSON.stringify(context.messages).includes("Keep the color.")) {
+			writing.resolve()
+			await release.promise
+			return makeAssistantReply(model, null, "SUMMARY", 10, 5)
+		}
+		return makeAssistantReply(model, null, "Noted.", 10, 5)
+	})
+	const backend = await createInMemoryPiDurableBackend(models)
+	try {
+		for (let turn = 1; turn <= 7; turn += 1) {
+			await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: `turn:${turn}`,
+					unpublishedOperationIds: [],
+					turn,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "filler words ".repeat(1200),
+				}),
+			)
+		}
+		const compact = Effect.runPromise(
+			changePiContext(backend, { _tag: "Compact", instructions: "Keep the color." }),
+		)
+		await writing.promise
+		expect(
+			await Effect.runPromise(changePiContext(backend, { _tag: "Reset", summary: "Start here." })),
+		).toBe("changed")
+		release.resolve()
+		expect(await compact).toBe("unchanged")
+	} finally {
+		release.resolve()
+		await backend.close()
+	}
+}, 20_000)

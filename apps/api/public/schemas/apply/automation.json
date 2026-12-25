@@ -57,7 +57,7 @@
 							"additionalProperties": false
 						}
 					],
-					"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
+					"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
 				},
 				{
 					"type": "string",
@@ -553,6 +553,7 @@
 						"enum": [
 							"session.status_idled",
 							"session.status_terminated",
+							"session.outputs_recorded",
 							"automation_run.succeeded",
 							"automation_run.failed",
 							"automation_run.skipped",
@@ -579,7 +580,7 @@
 				"required": ["event"],
 				"additionalProperties": false
 			},
-			"maxItems": 16,
+			"maxItems": 17,
 			"description": "Platform events that start this automation. Send an empty list to clear them."
 		},
 		"polling": {

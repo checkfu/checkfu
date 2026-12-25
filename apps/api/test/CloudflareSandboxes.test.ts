@@ -2,12 +2,14 @@ import { execFileSync } from "node:child_process"
 import { lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Containers } from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
 import * as Duration from "effect/Duration"
 import {
 	machineInactivityMs,
 	machineStartOptions,
+	setUpMachine,
 	startFromLayer,
 	makeBoundedDestroy,
 	ORPHAN_DESTROY_RETRY_MS,
@@ -42,11 +44,107 @@ it("skips snapshots on image rollout and discards a failed restore before a fres
 					}),
 			),
 		)
-	expect(await attempt("base", false)).toBe("layer")
-	expect(await attempt("rollout", false)).toBeUndefined()
-	expect(await attempt("base", true)).toBeUndefined()
+	expect(await attempt("base", false)).toEqual({ restoredLayer: "layer" })
+	expect((await attempt("rollout", false)).failedSnapshot).toBeUndefined()
+	expect(await attempt("base", true)).toEqual({ failedSnapshot: "snapshot" })
 	await expect(attempt("base", true, true)).rejects.toThrow("still running")
 	expect(calls).toEqual(["restore", "fresh", "restore", "discard", "fresh", "restore", "discard"])
+})
+
+it("blames a snapshot only when the start without it succeeds and nothing else explains the failure", async () => {
+	const boot = { type: "restore", image: "base", id: "snapshot", layer: "layer" } as const
+	const after = (restore: Error, fresh?: Error) =>
+		Effect.runPromise(
+			startFromLayer(
+				boot,
+				Effect.succeed("base"),
+				(candidate) =>
+					Effect.suspend(() => {
+						const error = candidate?.type === "restore" ? restore : fresh
+						return error === undefined ? Effect.undefined : Effect.fail(error)
+					}),
+				() => Effect.void,
+			),
+		)
+	const blamed = { failedSnapshot: "snapshot" }
+	expect(
+		await after(new Containers.ContainerError({ message: "container is not running" })),
+	).toEqual(blamed)
+	for (const other of [
+		new Containers.NoContainerInstanceError({ message: "No container instance available" }),
+		new Containers.ContainerRateLimitedError({ message: "Rate limited starting container" }),
+		new Containers.ContainerError({ message: "Network connection lost." }),
+		new Containers.ContainerError({ message: "internal error; reference = abc" }),
+	]) {
+		expect(await after(other)).toEqual({})
+	}
+	await expect(
+		after(
+			new Containers.ContainerError({ message: "container is not running" }),
+			new Containers.ContainerError({ message: "no machine at all" }),
+		),
+	).rejects.toThrow("no machine at all")
+})
+
+it("starts once more without the snapshot when the restored machine cannot be set up", async () => {
+	const boot = { type: "restore", image: "base", id: "snapshot", layer: "layer" } as const
+	const output = (exitCode: number, stderr = "") => ({
+		exitCode,
+		stdout: new Uint8Array(),
+		stderr: new TextEncoder().encode(stderr),
+	})
+	const open = async (restored: string, fresh?: string) => {
+		const calls: Array<string> = []
+		let allowedMs = 0
+		const started = await Effect.runPromise(
+			Effect.result(
+				startFromLayer(
+					boot,
+					Effect.succeed("base"),
+					(candidate, setupMs) =>
+						Effect.gen(function* () {
+							calls.push(candidate?.type ?? "fresh")
+							const problem = candidate?.type === "restore" ? restored : fresh
+							yield* setUpMachine(
+								(_argv, command) =>
+									Effect.sync(() => {
+										allowedMs += command.timeout ?? Number.POSITIVE_INFINITY
+										// The first command works; the second one meets the problem.
+										return command.stdin === undefined || problem === undefined
+											? output(0)
+											: output(1, problem)
+									}),
+								"token",
+								setupMs,
+							)
+							return candidate?.type === "restore" ? candidate.layer : undefined
+						}),
+					() =>
+						Effect.sync(() => {
+							calls.push("discard")
+						}),
+				),
+			),
+		)
+		return { started, calls, allowedMs }
+	}
+	const once = ["restore", "discard", "fresh"]
+
+	const broken = await open("mktemp: Read-only file system")
+	expect(broken.started).toMatchObject({ success: { failedSnapshot: "snapshot" } })
+	expect(broken.calls).toEqual(once)
+	expect(broken.allowedMs).toBeLessThanOrEqual(240_000)
+
+	const slow = await open("Timed out after 60000 ms.")
+	expect(slow.started).toMatchObject({ success: {} })
+	expect(slow.started).not.toHaveProperty("success.failedSnapshot")
+	expect(slow.calls).toEqual(once)
+
+	const both = await open("mktemp: Read-only file system", "no space left")
+	expect(both.started).toMatchObject({
+		failure: { message: "The machine could not be set up: no space left" },
+	})
+	expect(both.calls).toEqual(once)
 })
 
 const createSelfSignedCert = (dir: string) => {

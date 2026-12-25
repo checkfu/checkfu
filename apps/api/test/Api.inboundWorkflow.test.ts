@@ -3442,7 +3442,11 @@ it(
 					})
 					expect(
 						yield* ask("1400000000000000002", "x".repeat(MAX_MESSAGE_TEXT_LENGTH + 1)),
-					).toMatchObject({ data: { content: "This interaction is not supported." } })
+					).toMatchObject({
+						data: {
+							content: "That message is too long for me to read. You can send a shorter one.",
+						},
+					})
 					expect(
 						yield* channelEvents(
 							(method, path) =>

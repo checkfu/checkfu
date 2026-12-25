@@ -99,7 +99,8 @@ export interface TenantRunIndexPage {
 
 /** How long runs stay in the index, from when they finished. */
 export const RUN_INDEX_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
-const MAX_GROUPS = 100
+/** Most groups one grouped run read answers. */
+export const MAX_RUN_GROUPS = 100
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const GROUP_KEY: Record<TenantRunIndexGroupBy, string> = {
@@ -178,6 +179,10 @@ const whereOf = (filter: TenantRunIndexFilter) => {
 	return { clauses, bindings }
 }
 
+/** Two summaries of one ending may arrive in either order. A turn's sums only grow, so the larger is the later. */
+const latestSum = (column: string) =>
+	`CASE WHEN excluded.finished_at > runs_index.finished_at THEN excluded.${column} ELSE MAX(excluded.${column}, runs_index.${column}) END`
+
 /** The workspace's index of settled runs: recorded once a run settles, listed and grouped by filter. */
 export const makeTenantRunIndex = (sql: DoSql) => {
 	const recordRun = (row: TenantRunIndexRecord): TenantRunIndexRow => {
@@ -199,7 +204,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		sql.exec(
 			`INSERT INTO runs_index (id, workspace_id, session_id, agent_id, agent_version, turn, status, stop_reason, error_type, actor, cost_micro_usd, input_tokens, output_tokens, tool_calls, started_at, finished_at, duration_ms, first_token_ms, first_tool_ms, handed_off, unpriced_requests, goal_results)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET goal_results = CASE WHEN excluded.finished_at > runs_index.finished_at THEN excluded.goal_results ELSE runs_index.goal_results END, status = excluded.status, stop_reason = excluded.stop_reason, error_type = excluded.error_type, cost_micro_usd = excluded.cost_micro_usd, unpriced_requests = excluded.unpriced_requests, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, tool_calls = excluded.tool_calls, finished_at = excluded.finished_at, duration_ms = excluded.duration_ms, first_token_ms = COALESCE(excluded.first_token_ms, runs_index.first_token_ms), first_tool_ms = COALESCE(excluded.first_tool_ms, runs_index.first_tool_ms), handed_off = excluded.handed_off
+			ON CONFLICT (id) DO UPDATE SET goal_results = CASE WHEN excluded.finished_at > runs_index.finished_at THEN excluded.goal_results ELSE runs_index.goal_results END, status = excluded.status, stop_reason = excluded.stop_reason, error_type = excluded.error_type, cost_micro_usd = ${latestSum("cost_micro_usd")}, unpriced_requests = ${latestSum("unpriced_requests")}, input_tokens = ${latestSum("input_tokens")}, output_tokens = ${latestSum("output_tokens")}, tool_calls = excluded.tool_calls, finished_at = excluded.finished_at, duration_ms = excluded.duration_ms, first_token_ms = COALESCE(excluded.first_token_ms, runs_index.first_token_ms), first_tool_ms = COALESCE(excluded.first_tool_ms, runs_index.first_tool_ms), handed_off = excluded.handed_off
 			WHERE excluded.finished_at >= runs_index.finished_at`,
 			row.id,
 			row.workspace_id,
@@ -254,6 +259,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		}
 	}
 
+	/** Answers one group more than `MAX_RUN_GROUPS` when there are more, so that the caller can tell. */
 	const groupRuns = (
 		filter: TenantRunIndexFilter,
 		groupBy: TenantRunIndexGroupBy,
@@ -271,7 +277,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 			FROM runs_index WHERE ${where.clauses.join(" AND ")}
 			GROUP BY ${key} ORDER BY runs DESC, key LIMIT ?`,
 			...where.bindings,
-			MAX_GROUPS,
+			MAX_RUN_GROUPS + 1,
 		).map((row) => {
 			const value = rowNullableString(row, "key")
 			return {

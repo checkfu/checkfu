@@ -2,7 +2,6 @@ import { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { SessionRunResource } from "@checkfu/sdk/Api"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { SessionId } from "@checkfu/sdk/Schemas"
-import { connectionFailureMessage } from "@checkfu/sdk/Transport"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -23,6 +22,7 @@ import {
 	isGatewayError,
 	networkFailure,
 	notFound,
+	unansweredMessage,
 	usageError,
 } from "../Errors.ts"
 import { decodePayload, optionalTrimmed, parseJsonOrYamlDocument } from "../Input.ts"
@@ -256,11 +256,77 @@ const resolveSessionAgent = (
 			: agent.id
 	})
 
+/** The session the prompt goes to: the one named, or a new one. */
+const openSession = ({
+	agentRaw,
+	environmentId,
+	sessionRaw,
+	model,
+}: {
+	readonly agentRaw: string | undefined
+	readonly environmentId: string | undefined
+	readonly sessionRaw: string | undefined
+	readonly model: string | undefined
+}) =>
+	Effect.gen(function* () {
+		const client = yield* getClient
+		if (sessionRaw !== undefined) {
+			const sessionId = yield* decodePayload(SessionId, sessionRaw, "--session")
+			if (model !== undefined) {
+				const existingSession = yield* client.api.sessions
+					.get({ params: { session_id: sessionId } })
+					.pipe(Effect.mapError(formatClientError))
+				const currentModel =
+					existingSession.runtime?.model.id ??
+					existingSession.overrides?.model?.id ??
+					existingSession.agent.model.id
+				if (model !== currentModel) {
+					yield* client.api.sessions
+						.selectRuntime({
+							params: { session_id: sessionId },
+							payload: { model },
+						})
+						.pipe(Effect.mapError(formatClientError))
+				}
+			}
+			return { client, sessionId }
+		}
+		const sessionAgent = yield* resolveSessionAgent(client, agentRaw, model)
+		const sessionKey = yield* client.generateIdempotencyKey
+		const session = yield* client.api.sessions
+			.create({
+				headers: { "idempotency-key": sessionKey },
+				payload: {
+					agent: sessionAgent,
+					...(environmentId === undefined ? {} : { environment_id: environmentId }),
+				},
+			})
+			.pipe(
+				Effect.mapError((error) => {
+					const failure = formatClientError(error)
+					if (
+						agentRaw?.startsWith(AGENT_ID_PREFIX) &&
+						isApiErrorEnvelope(error) &&
+						error.error.type === "not_found_error" &&
+						"resource_id" in error.error &&
+						error.error.resource_id === agentRaw
+					) {
+						return notFound(
+							`${failure.message} Values starting with agent_ are treated as IDs. For a name, run ${COMMAND} agents list --name "NAME" and pass the returned ID to --agent.`,
+						)
+					}
+					return failure
+				}),
+			)
+		return { client, sessionId: session.id }
+	})
+
 const executeRun = (
 	client: CheckfuClient,
 	sessionId: SessionId,
 	prompt: string,
 	timeoutSeconds: number,
+	left: Duration.Duration,
 	isNewSession: boolean,
 ): Effect.Effect<SessionRunResource, CliFailure> => {
 	const advice = `The prompt may still be running. Check \`checkfu sessions:runs list --session-id ${sessionId}\` before retrying.`
@@ -268,8 +334,7 @@ const executeRun = (
 		if (!HttpClientError.isHttpClientError(error) || error.reason._tag !== "TransportError") {
 			return formatClientError(error)
 		}
-		const { cause, methodAndUrl } = error.reason
-		return networkFailure(`${connectionFailureMessage(cause, methodAndUrl, true)} ${advice}`)
+		return networkFailure(`${unansweredMessage(error.reason, true)} ${advice}`)
 	}
 	return Effect.gen(function* () {
 		const idempotencyKey = yield* client.generateIdempotencyKey
@@ -280,18 +345,21 @@ const executeRun = (
 				payload: {
 					prompt,
 					wait: true,
-					timeout_ms: Math.max(100, Math.min(MAX_RUN_WAIT_MS, timeoutSeconds * 1000)),
+					timeout_ms: Math.max(100, Math.min(MAX_RUN_WAIT_MS, Math.floor(Duration.toMillis(left)))),
 				},
 			})
 			.pipe(
 				Effect.mapError((error) => {
 					const failure = failed(error)
-					if (!isNewSession || !isApiErrorEnvelope(error)) {
+					const atGateway = isGatewayError(error)
+					if (!isNewSession || !(atGateway || isApiErrorEnvelope(error))) {
 						return failure
 					}
 					// Without the ID, running the command again would leave this session behind and open another.
 					const unsure =
-						error.error.type === "internal_error" || error.error.type === "service_unavailable"
+						atGateway ||
+						(isApiErrorEnvelope(error) &&
+							(error.error.type === "internal_error" || error.error.type === "service_unavailable"))
 					const next = unsure
 						? advice
 						: `Session ${sessionId} was created for this run. To use it, run \`${COMMAND} run --session ${sessionId}\` with the prompt.`
@@ -317,7 +385,7 @@ const executeRun = (
 		return run
 	}).pipe(
 		Effect.timeoutOrElse({
-			duration: Duration.seconds(timeoutSeconds),
+			duration: left,
 			orElse: () =>
 				networkFailure(
 					`Session ${sessionId} did not settle within ${timeoutSeconds} seconds. ${advice}`,
@@ -353,64 +421,28 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 			return yield* usageError("Cannot combine --session with --agent or --environment.")
 		}
 
-		const client = yield* getClient
-		let sessionId: SessionId
-
-		if (sessionRaw !== undefined) {
-			sessionId = yield* decodePayload(SessionId, sessionRaw, "--session")
-			if (model !== undefined) {
-				const existingSession = yield* client.api.sessions
-					.get({ params: { session_id: sessionId } })
-					.pipe(Effect.mapError(formatClientError))
-				const currentModel =
-					existingSession.runtime?.model.id ??
-					existingSession.overrides?.model?.id ??
-					existingSession.agent.model.id
-				if (model !== currentModel) {
-					yield* client.api.sessions
-						.selectRuntime({
-							params: { session_id: sessionId },
-							payload: { model },
-						})
-						.pipe(Effect.mapError(formatClientError))
-				}
-			}
-		} else {
-			const sessionAgent = yield* resolveSessionAgent(client, agentRaw, model)
-			const sessionKey = yield* client.generateIdempotencyKey
-			const session = yield* client.api.sessions
-				.create({
-					headers: { "idempotency-key": sessionKey },
-					payload: {
-						agent: sessionAgent,
-						...(environmentId === undefined ? {} : { environment_id: environmentId }),
-					},
-				})
-				.pipe(
-					Effect.mapError((error) => {
-						const failure = formatClientError(error)
-						if (
-							agentRaw?.startsWith(AGENT_ID_PREFIX) &&
-							isApiErrorEnvelope(error) &&
-							error.error.type === "not_found_error" &&
-							"resource_id" in error.error &&
-							error.error.resource_id === agentRaw
-						) {
-							return notFound(
-								`${failure.message} Values starting with agent_ are treated as IDs. For a name, run ${COMMAND} agents list --name "NAME" and pass the returned ID to --agent.`,
-							)
-						}
-						return failure
-					}),
-				)
-			sessionId = session.id
-		}
+		const [spent, { client, sessionId }] = yield* openSession({
+			agentRaw,
+			environmentId,
+			sessionRaw,
+			model,
+		}).pipe(
+			Effect.timed,
+			Effect.timeoutOrElse({
+				duration: Duration.seconds(timeoutSeconds),
+				orElse: () =>
+					networkFailure(
+						`The server did not answer within ${timeoutSeconds} seconds. The prompt was not sent.`,
+					),
+			}),
+		)
 
 		const settled = yield* executeRun(
 			client,
 			sessionId,
 			prompt,
 			timeoutSeconds,
+			Duration.subtract(Duration.seconds(timeoutSeconds), spent),
 			sessionRaw === undefined,
 		)
 

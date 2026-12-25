@@ -1,9 +1,10 @@
 import * as Schema from "effect/Schema"
-import { execFileSync } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
 import { expect, it } from "vitest"
 
 const turbo = fileURLToPath(new URL("../../node_modules/.bin/turbo", import.meta.url))
@@ -17,7 +18,7 @@ const decodeTasks = Schema.decodeSync(
 	),
 )
 
-it("selects the executable documentation task for guides and their fixtures", () => {
+it("selects the executable documentation task for guides and their fixtures", async () => {
 	const root = mkdtempSync(join(tmpdir(), "checkfu-docs-ci-"))
 	const run = (command: string, ...args: Array<string>) =>
 		execFileSync(command, args, { cwd: root, encoding: "utf8" })
@@ -44,7 +45,9 @@ it("selects the executable documentation task for guides and their fixtures", ()
 		writeFileSync(absolute, content)
 	}
 	try {
+		// The unwatched file comes first: its check fails if the later commits count as well.
 		const files = [
+			["apps/app/README.md", false],
 			["README.md", true],
 			["apps/docs/concepts/files.mdx", true],
 			["apps/docs/guides/agents-as-code.mdx", true],
@@ -57,7 +60,6 @@ it("selects the executable documentation task for guides and their fixtures", ()
 			["tools/release/DocsFileTransfers.test.ts", true],
 			["tools/release/DocsHttpReference.test.ts", true],
 			["tools/release/example-fixture.ts", true],
-			["apps/app/README.md", false],
 		] as const
 		update(
 			"package.json",
@@ -80,26 +82,31 @@ it("selects the executable documentation task for guides and their fixtures", ()
 		run("bun", "install", "--ignore-scripts")
 		run("git", "init", "-q")
 		commit("Create fixture")
-		const baseline = run("git", "rev-parse", "HEAD").trim()
-		for (const [file, selected] of files) {
-			run("git", "checkout", "-q", "--detach", baseline)
+		for (const [file] of files) {
 			update(file, "Changed configuration.\n")
-			commit("Change watched input")
-			const output = execFileSync(
-				turbo,
-				["run", "test:docs", "--affected", "--filter=@checkfu/release", "--dry=json"],
-				{
-					cwd: root,
-					encoding: "utf8",
-					env: { ...process.env, TURBO_SCM_BASE: "HEAD^1", TURBO_SCM_HEAD: "HEAD" },
-				},
-			)
-			const { tasks } = decodeTasks(output)
-			expect(
-				tasks.map(({ taskId }) => taskId),
-				file,
-			).toEqual(selected ? ["@checkfu/release#test:docs"] : [])
+			commit(file)
 		}
+		const commits = run("git", "rev-list", "--reverse", "HEAD").trim().split("\n")
+		const selections = await Promise.all(
+			files.map(async ([file], index) => {
+				const { stdout } = await promisify(execFile)(
+					turbo,
+					["run", "test:docs", "--affected", "--filter=@checkfu/release", "--dry=json"],
+					{
+						cwd: root,
+						env: {
+							...process.env,
+							TURBO_SCM_BASE: commits[index],
+							TURBO_SCM_HEAD: commits[index + 1],
+						},
+					},
+				)
+				return [file, decodeTasks(stdout).tasks.map(({ taskId }) => taskId)]
+			}),
+		)
+		expect(selections).toEqual(
+			files.map(([file, selected]) => [file, selected ? ["@checkfu/release#test:docs"] : []]),
+		)
 	} finally {
 		rmSync(root, { recursive: true, force: true })
 	}

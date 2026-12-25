@@ -226,6 +226,7 @@ export const TenantUsageStore = Layer.effect(
 							storage: result.storage,
 							entries: result.entries.map(toUsageLedgerRow),
 							...(result.groups === undefined ? {} : { groups: result.groups }),
+							...(result.groups_truncated === undefined ? {} : { groups_truncated: true as const }),
 							next_page: result.next_page,
 						})),
 					),

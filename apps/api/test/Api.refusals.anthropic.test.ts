@@ -403,7 +403,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				error: {
 					error_type: "model_request_failed_error",
 					message:
-						"Anthropic's answer broke off before it was complete: Anthropic stream ended before message_stop",
+						"Anthropic's answer broke off before it was complete: Anthropic stream ended before message_stop. Send the message again.",
 					terminal: false,
 				},
 			})
@@ -650,6 +650,134 @@ describe("Anthropic Messages refusals and stream errors", () => {
 			}
 		}
 	})
+
+	it("asks once for a conversation that does not fit, and answers a shorter message after it", async () => {
+		const originalFetch = globalThis.fetch
+		const sent: Array<string> = []
+		globalThis.fetch = async (_input: unknown, init?: RequestInit) => {
+			const body = String(init?.body)
+			sent.push(body)
+			if (body.length > 20_000) {
+				return Response.json(
+					{
+						type: "error",
+						error: {
+							type: "invalid_request_error",
+							message: "prompt is too long: 213462 tokens > 200000 maximum",
+						},
+					},
+					{ status: 400 },
+				)
+			}
+			return new Response(
+				[
+					{
+						type: "message_start",
+						message: {
+							id: "msg_short",
+							type: "message",
+							role: "assistant",
+							model: "claude-sonnet-4-5",
+							content: [],
+							stop_reason: null,
+							stop_sequence: null,
+							usage: { input_tokens: 8, output_tokens: 0 },
+						},
+					},
+					{
+						type: "content_block_start",
+						index: 0,
+						content_block: { type: "text", text: "Short." },
+					},
+					{ type: "content_block_stop", index: 0 },
+					{
+						type: "message_delta",
+						delta: { stop_reason: "end_turn", stop_sequence: null },
+						usage: { output_tokens: 3 },
+					},
+					{ type: "message_stop" },
+				]
+					.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+					.join(""),
+				{ status: 200, headers: { "content-type": "text/event-stream" } },
+			)
+		}
+		const backend = await createInMemoryPiDurableBackend(
+			createPiModels({ openai: null, anthropic: Redacted.make("sk-ant-test") }),
+		)
+		const run = (turn: number, text: string, unpublishedOperationIds: ReadonlyArray<string>) =>
+			Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: `turn:${turn}`,
+					unpublishedOperationIds,
+					turn,
+					provider: "anthropic",
+					modelId: "claude-sonnet-4-5",
+					system: null,
+					text,
+				}),
+			)
+		try {
+			expect(await run(1, "long ".repeat(5000), [])).toMatchObject({
+				ok: false,
+				error: {
+					error_type: "prompt_too_long",
+					message:
+						"Anthropic returned 400: prompt is too long: 213462 tokens > 200000 maximum. Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with POST /v1/sessions/{session_id}/runtime, or shorten them on the agent and start a new session.",
+					terminal: false,
+				},
+			})
+			expect(sent).toHaveLength(1)
+			expect(await run(2, "short", ["turn:1"])).toMatchObject({
+				ok: true,
+				reply: { text: "Short." },
+			})
+			expect(sent).toHaveLength(2)
+			expect(sent[1]).not.toContain("long long")
+		} finally {
+			globalThis.fetch = originalFetch
+			await backend.close()
+		}
+	})
+
+	it.each([
+		{
+			status: 404,
+			error: { type: "not_found_error", message: "model: claude-sonnet-4-5" },
+			error_type: "model_request_failed_error",
+			message:
+				'Anthropic returned 404: model: claude-sonnet-4-5. If the provider does not offer "claude-sonnet-4-5" to this key, choose another model on the agent, and switch this session with POST /v1/sessions/{session_id}/runtime.',
+		},
+	])(
+		"ends a turn Anthropic answers with $status by saying what to do ($error_type)",
+		async ({ status, error, error_type, message }) => {
+			const originalFetch = globalThis.fetch
+			globalThis.fetch = async () => Response.json({ type: "error", error }, { status })
+			const backend = await createInMemoryPiDurableBackend(
+				createPiModels({ openai: null, anthropic: Redacted.make("sk-ant-test") }),
+			)
+			try {
+				const result = await Effect.runPromise(
+					runPiDurableTurn(backend, {
+						operationId: "turn:1",
+						unpublishedOperationIds: [],
+						turn: 1,
+						provider: "anthropic",
+						modelId: "claude-sonnet-4-5",
+						system: null,
+						text: "Hello",
+					}),
+				)
+				expect(result).toMatchObject({
+					ok: false,
+					error: { error_type, message, terminal: false },
+				})
+			} finally {
+				globalThis.fetch = originalFetch
+				await backend.close()
+			}
+		},
+	)
 
 	it.each(["Request blocked: timeout policy", "Provider stopped with: sensitive"])(
 		"hands Pi a refusal without Anthropic's explanation %j, so a compaction neither stores nor retries it",

@@ -54,6 +54,8 @@ export const MCP_PATH = "/mcp"
 
 const INSTRUCTIONS = [
 	"Talk to an agent with message.",
+	"Messages, runs, tests and evals can cost model usage, and a delete is final: ask the person before one they did not ask for.",
+	"When scheduled work did not arrive, read GET /v1/automation_runs, then GET /v1/sessions/{session_id}/runs for the reason and the cost.",
 	"Discover Checkfu API endpoints and what each accepts with search, execute strictly read-only GET calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
 	"Create an agent (environment_id is optional on sessions), send user.message events or use POST /v1/sessions/{session_id}/runs, and use Automations for scheduled or event-driven workflows.",
 	"Hand off a change in a public GitHub repository with delegate_task, then collect it with task_status.",
@@ -400,13 +402,18 @@ const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>
 	const groupWords = wordsOf(group)
 	const nameWords = [...groupWords, ...operationWords]
 	const titleWords = wordsOf(`${tool.title} ${tool.path}`)
-	const haystack = `${tool.name} ${tool.title} ${tool.path} ${tool.description}`.toLowerCase()
+	const descriptionWords = wordsOf(tool.description)
+	const text = `${tool.name} ${tool.path} ${tool.description}`.toLowerCase()
+	const isHalfOfName = (term: string) =>
+		term === group.toLowerCase() || term === operation.toLowerCase()
 	const weight = (term: string) =>
-		nameWords.some((word) => namesWord(term, word))
+		isHalfOfName(term) || nameWords.some((word) => namesWord(term, word))
 			? 3
 			: titleWords.some((word) => namesWord(term, word))
 				? 2
-				: haystack.includes(term)
+				: descriptionWords.some((word) => namesWord(term, word)) ||
+					  // An endpoint's name or path is one term, which no single word matches.
+					  (/[^a-z0-9]/u.test(term) && text.includes(term))
 					? 1
 					: 0
 	const weights = terms.map((term) =>
@@ -657,6 +664,20 @@ const makeCodeMode = (
 							)
 						}
 						const operation = yield* resolveOperation(method, normalizedPath)
+						const sent = isJsonObject(call.body) ? Object.keys(call.body) : undefined
+						if (
+							operation.body === undefined &&
+							call.body !== undefined &&
+							call.body !== null &&
+							sent?.length !== 0
+						) {
+							return yield* Effect.fail(
+								toolError(
+									"invalid_request_error",
+									`${method} ${operation.path} takes no body, so ${sent === undefined ? "the one given" : sent.join(", ")} would have no effect. Nothing was sent.`,
+								),
+							)
+						}
 						if (call.idempotency_key !== undefined) {
 							if (operation.idempotencyKey === undefined) {
 								return yield* Effect.fail(

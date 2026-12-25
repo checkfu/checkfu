@@ -3,6 +3,8 @@ export {
 	AutomationId,
 	automationRunId,
 	automationRunPosition,
+	runOfWorkflowMessage,
+	WORKFLOW_MESSAGE_PREFIX,
 	sessionIdOfNextRun,
 } from "./Automation/Automation.id.ts"
 export type { AutomationRunPosition } from "./Automation/Automation.id.ts"
@@ -76,6 +78,7 @@ export {
 	isWorkflowResource,
 	isWorkflowTextType,
 	questionExits,
+	absentReferences,
 	erasedOutputRead,
 	expectedArtifactVersion,
 	renderStartingMessage,
@@ -94,6 +97,7 @@ export type {
 	AutomationEffects,
 	AutomationGraph,
 	AutomationGuardSnapshot,
+	AutomationTriggerContext,
 	GraphOutcome,
 	WorkflowParked,
 } from "./Automation/Graph.ts"

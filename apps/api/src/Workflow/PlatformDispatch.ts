@@ -26,6 +26,8 @@ export const PlatformPage = Schema.Struct({
 		resourceType: Schema.String,
 		occurredAt: Schema.Finite,
 		originSessionId: Schema.optionalKey(Schema.String),
+		originTurn: Schema.optionalKey(Schema.Int),
+		originRunId: Schema.optionalKey(Schema.String),
 		automationId: Schema.optionalKey(Schema.String),
 	}),
 	attempt: Schema.String,

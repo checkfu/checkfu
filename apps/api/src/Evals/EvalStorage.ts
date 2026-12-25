@@ -32,6 +32,7 @@ export const EvalCaseLaunch = Schema.Union([
 		case_id: Schema.String,
 		session_id: Schema.NullOr(Schema.String),
 		reason: Schema.String,
+		refused_at: Schema.optionalKey(Schema.Int),
 	}),
 ])
 /** How one case of an eval run started. */

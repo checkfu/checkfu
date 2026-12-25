@@ -340,9 +340,15 @@ async function* turnEntries(
 interface TurnEntries {
 	readonly ids: ReadonlyArray<EntryId>
 	readonly compaction: EntryRecord | undefined
+	/** The newest compaction whose summary holds nothing of the turn itself. */
+	readonly published: EntryRecord | undefined
 }
 
-/** Collects assistant and tool-result entry IDs and the latest compaction record for a single turn. */
+/** Tests whether a compaction made in the turn of `userEntryId` summarizes only what came before that turn. */
+const endsBefore = (compaction: EntryRecord, userEntryId: EntryId): boolean =>
+	compaction.head !== undefined && compaction.head <= userEntryId
+
+/** Collects assistant and tool-result entry IDs and the compaction records for a single turn. */
 const readTurnEntries = async (
 	conversation: Conversation,
 	userEntryId: EntryId,
@@ -350,14 +356,16 @@ const readTurnEntries = async (
 ): Promise<TurnEntries> => {
 	const ids: Array<EntryId> = [userEntryId]
 	let compaction: EntryRecord | undefined
+	let published: EntryRecord | undefined
 	for await (const entry of turnEntries(conversation, userEntryId, undefined, steered)) {
 		if (CompactionEntry.is(entry)) {
 			compaction = entry
+			published = endsBefore(entry, userEntryId) ? entry : published
 		} else if (UserEntry.is(entry) || AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
 			ids.push(entry.id)
 		}
 	}
-	return { ids, compaction }
+	return { ids, compaction, published }
 }
 
 const cutBeforeStored = (entry: EntryRecord): boolean =>
@@ -525,6 +533,7 @@ const readTurnSnapshot = async (
 			const visitRootTool = makeEntryVisitor(undefined)
 			const omitIds: Array<EntryId> = [record.entry]
 			let omitCompaction: EntryRecord | undefined
+			let omitPublished: EntryRecord | undefined
 			let brokeEarly = false
 
 			const steered = await steerEntries(pi, operationId)
@@ -567,6 +576,7 @@ const readTurnSnapshot = async (
 				if (collectOmit) {
 					if (CompactionEntry.is(entry)) {
 						omitCompaction = entry
+						omitPublished = endsBefore(entry, record.entry) ? entry : omitPublished
 					} else if (UserEntry.is(entry) || AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
 						omitIds.push(entry.id)
 					}
@@ -578,7 +588,7 @@ const readTurnSnapshot = async (
 			}
 
 			if (collectOmit && !brokeEarly) {
-				omitEntries = { ids: omitIds, compaction: omitCompaction }
+				omitEntries = { ids: omitIds, compaction: omitCompaction, published: omitPublished }
 			}
 
 			showOpenCalls()
@@ -725,10 +735,15 @@ const newestTurnsWithin = (
 	]
 }
 
+/**
+ * What takes the place of a summary that holds the failed turn's own work: the turn's earlier summary of the published
+ * history, if it made one, and the published messages after that.
+ */
 const publishedBefore = async (
 	conversation: Conversation,
 	userEntryId: EntryId,
 	compaction: EntryRecord,
+	summary: EntryRecord | undefined,
 	limit: number,
 ): Promise<ReadonlyArray<Message>> => {
 	const page = await conversation.entries(
@@ -743,12 +758,14 @@ const publishedBefore = async (
 	}
 	const view = await conversation.context(BACKGROUND_CONTEXT, { at: last.id })
 	const cut = compaction.head
+	const from = summary?.head
 	const messages = view.entries.flatMap((entry, index) =>
-		entry.head !== undefined || cut === undefined || entry.id < cut
+		(from === undefined || (entry.head === undefined && entry.id >= from)) &&
+		(entry.head !== undefined || cut === undefined || entry.id < cut)
 			? (view.contributions[index] ?? []).filter((message) => message.role !== "system")
 			: [],
 	)
-	return newestTurnsWithin(messages, limit)
+	return newestTurnsWithin([...(summary?.model ?? []), ...messages], limit)
 }
 
 /**
@@ -798,18 +815,24 @@ const omitTurnEntries = async (
 	if (conversation === undefined) {
 		return
 	}
-	const { ids, compaction } =
+	const { ids, compaction, published } =
 		preloaded?.entries ??
 		(await readTurnEntries(conversation, record.entry, await steerEntries(pi, operationId)))
 	const edits: Array<ContextEdit> = [
 		...ids.map((target) => ({ target, action: "omit" as const })),
-		...(compaction === undefined
+		...(compaction === undefined || compaction === published
 			? []
 			: [
 					{
 						target: compaction.id,
 						action: "replace" as const,
-						messages: await publishedBefore(conversation, record.entry, compaction, restoredLimit),
+						messages: await publishedBefore(
+							conversation,
+							record.entry,
+							compaction,
+							published,
+							restoredLimit,
+						),
 					},
 				]),
 	]
@@ -1731,7 +1754,12 @@ const settledOutcome = (
 			}
 			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
-			const error = mapUnansweredToError(settled.reason, failed, savedCredential)
+			const error = mapUnansweredToError(
+				settled.reason,
+				failed,
+				snapshot.toolEvents.length > 0,
+				savedCredential,
+			)
 			const status = failed === undefined ? undefined : providerFailureStatus(failed)
 			yield* Effect.logWarning("pi turn unanswered").pipe(
 				Effect.annotateLogs({

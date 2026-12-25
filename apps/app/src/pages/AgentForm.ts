@@ -289,6 +289,7 @@ class ReviewAgentDraft extends Query.Service<ReviewAgentDraft>()("dashboard/Revi
 
 const FormModel = Schema.Struct({
 	base: Schema.NullOr(Agent),
+	opened: Draft,
 	draft: Draft,
 	showYaml: Schema.Boolean,
 	showOpenApi: Schema.Boolean,
@@ -357,8 +358,8 @@ const BindingSetup = Schema.Struct({
 	testAccounts: AgentTestAccounts,
 })
 
-const edited = ({ base, source, draft }: FormModel) =>
-	base !== null && (source?.touched === true || !same(draft, draftOf(base)))
+const edited = ({ base, opened, source, draft }: FormModel) =>
+	source?.touched === true || !same(draft, base === null ? opened : draftOf(base))
 
 const canPublish = (model: FormModel, current: Agent | null) =>
 	model.base !== null &&
@@ -429,11 +430,13 @@ export const AgentForm = Html.component({
 				server?.protocol === "https:" && !server.username && !server.password && !server.hash
 					? { ...emptyDraft, servers: [{ ...newServer(), name: "mcp", url: server.href }] }
 					: emptyDraft
+			const opened =
+				props.bindingSetup?.draft ??
+				(props.current === null ? initialDraft : draftOf(props.current))
 			const initial: FormModel = {
 				base: props.current,
-				draft:
-					props.bindingSetup?.draft ??
-					(props.current === null ? initialDraft : draftOf(props.current)),
+				opened,
+				draft: opened,
 				showYaml: false,
 				showOpenApi: props.api !== undefined,
 				choosing: false,
@@ -459,15 +462,18 @@ export const AgentForm = Html.component({
 			return openingDraft ? $.set(initial).run(OpenCreateDraft.make()) : initial
 		},
 		subscriptions: ({ model }) => {
-			const { base, pending, saved, signInRequired } = model
-			if (base === null) {
+			const { base, openingDraft, draftTicket, pending, saved, signInRequired } = model
+			// A create draft with a ticket is kept when the page is left.
+			if (base === null && (openingDraft || draftTicket !== null)) {
 				return []
 			}
 			const dirty = edited(model)
 			return [
 				!saved &&
 					(dirty || pending) &&
-					blockDraftNavigation(base.id, (attempt) => Message.ReviewNavigation({ attempt })),
+					blockDraftNavigation(base?.id ?? "new-agent", (attempt) =>
+						Message.ReviewNavigation({ attempt }),
+					),
 				Subscription.make(
 					"agent-editor-changes",
 					[dirty, pending, signInRequired] as const,
