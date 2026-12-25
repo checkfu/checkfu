@@ -34,6 +34,7 @@ const session = {
 		tools: [],
 	},
 	environment_id: "env_1",
+	metadata: {},
 	mcp_server_credentials: [],
 	machine_credentials: [],
 	resources: [],
