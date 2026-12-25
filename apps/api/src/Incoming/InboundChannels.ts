@@ -85,6 +85,7 @@ import * as Struct from "effect/Struct"
 import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../ResourceIds.ts"
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
+import { unpinnedVersion } from "../Session/UnpinnedVersion.ts"
 import { AuditStore, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
 import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
@@ -1138,7 +1139,7 @@ const channelObject = Effect.gen(function* () {
 		) {
 			return null
 		}
-		return agent.version
+		return agent
 	})
 
 	/** Gives `read` a session's events in order, page after page, until it returns true or none are left. */
@@ -1773,10 +1774,16 @@ const channelObject = Effect.gen(function* () {
 						? session
 						: null
 				}
-				const version = yield* target(owned.channel, owned.workspaceId)
-				if (version === null) {
+				const agent = yield* target(owned.channel, owned.workspaceId)
+				if (agent === null) {
 					return null
 				}
+				// A test is no traffic, so it stays out of an experiment.
+				const { version, experimentId } = yield* unpinnedVersion(
+					digest,
+					agent,
+					test === undefined ? { id: session, actor: job.sender } : undefined,
+				)
 				const prepared = yield* inputs
 					.resolve(
 						session,
@@ -1826,6 +1833,10 @@ const channelObject = Effect.gen(function* () {
 						inbound_channel_id: owned.channel.id,
 						...(conversation === undefined ? {} : { channel_conversation_id: conversation }),
 					},
+				}
+				if (experimentId !== undefined) {
+					// Before the session opens: a retry finds it open and stops above.
+					yield* tenant.recordExperimentSession(experimentId, session, version)
 				}
 				return yield* sessionRunner
 					.openSession({
@@ -2806,7 +2817,13 @@ const channelObject = Effect.gen(function* () {
 					yield* showRefusedUpdate(owned, sessionId, undefined)
 				}
 				const agent = yield* tenants.forTenant(owned.workspaceId).getAgentV2(owned.channel.agent_id)
-				if (agent === null || agent.status !== "active" || agent.version <= session.agent_version) {
+				if (
+					agent === null ||
+					agent.status !== "active" ||
+					// Its current version is a candidate, which only a share of new sessions gets.
+					agent.experiment !== undefined ||
+					agent.version <= session.agent_version
+				) {
 					return
 				}
 				const now = yield* Clock.currentTimeMillis

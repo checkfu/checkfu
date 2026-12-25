@@ -1,3 +1,4 @@
+import { settledVersion, unpinnedVersion } from "./UnpinnedVersion.ts"
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { refuseInput } from "../ResourceInputError.ts"
 import {
@@ -80,7 +81,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type { CreateSessionResource } from "@checkfu/sdk/Api"
 import { makeArtifactInputs } from "../Artifacts/ArtifactInputs.ts"
-import { sha256Json, idempotentId } from "../ResourceIds.ts"
+import { idempotentId } from "../ResourceIds.ts"
 
 /** Whether a run only needs the mounts inherited from its agent. */
 export const isDefaultSessionInputs = (inputs: AutomationSessionInputs) =>
@@ -90,21 +91,6 @@ export const isDefaultSessionInputs = (inputs: AutomationSessionInputs) =>
 	inputs.machine_credentials.length === 0 &&
 	inputs.custom_tools === "refuse" &&
 	inputs.approvals === "refuse"
-
-/** Stable across sessions for a known actor, and across retries for an anonymous session. */
-export const takesCandidate = (
-	digest: Digest.Digest["Service"],
-	split: { readonly id: string; readonly share: number },
-	traffic: { readonly id: string; readonly actor: string | undefined },
-) =>
-	Effect.map(
-		sha256Json(digest, [
-			split.id,
-			traffic.actor === undefined ? "session" : "actor",
-			traffic.actor ?? traffic.id,
-		]),
-		(hash) => Number.parseInt(hash.slice(0, 8), 16) / 2 ** 32 < split.share / 100,
-	)
 
 const isFileMountPath = Schema.is(FileMountPath)
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
@@ -425,15 +411,10 @@ export const makeSessionInputs = Effect.gen(function* () {
 					resource_id: environmentId,
 				})
 			}
-			const split = agentVersion === null ? head.experiment : undefined
-			const traffic = payload.traffic
-			const experimentId = traffic === undefined ? undefined : split?.id
-			let pinned = agentVersion ?? head.version
-			if (split !== undefined && traffic !== undefined) {
-				if (!(yield* takesCandidate(digest, split, traffic))) {
-					pinned = split.baseline
-				}
-			}
+			const { version: pinned, experimentId } =
+				agentVersion === null
+					? yield* unpinnedVersion(digest, head, payload.traffic)
+					: { version: agentVersion, experimentId: undefined }
 			if (pinned < 1 || pinned > head.version) {
 				return yield* refuseInput("missing", `Agent ${agentId} has no version ${pinned}.`)
 			}
@@ -708,7 +689,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			if (head === null) {
 				return NO_AGENT_MOUNTS
 			}
-			const pinned = agentVersion ?? head.version
+			const pinned = agentVersion ?? settledVersion(head)
 			const version =
 				pinned === head.version ? head : yield* tenant.getAgentVersionV2(agentId, pinned)
 			if (version === null) {
@@ -846,7 +827,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 					if (agentHead === null) {
 						return yield* refusal(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE)
 					}
-					const resolvedAgentVersion = args.agent_version ?? agentHead.version
+					const resolvedAgentVersion = args.agent_version ?? settledVersion(agentHead)
 					const agentRecord = yield* tenant.getAgentVersionV2(args.agent_id, resolvedAgentVersion)
 					const env = yield* tenant.getEnvironmentV2(args.environment_id)
 					if (env === null || env.status !== "active") {

@@ -19,6 +19,7 @@ import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./Sess
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
 import { subagentsSettledSpend } from "./SubagentSpend.ts"
+import { settledVersion } from "./UnpinnedVersion.ts"
 import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 import {
 	DEFAULT_SUBAGENT_WAIT_SECONDS,
@@ -200,7 +201,10 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					const version =
 						tenant === undefined
 							? null
-							: yield* tenant.getAgentVersionV2(entry.agent_id, entry.version ?? head.version)
+							: yield* tenant.getAgentVersionV2(
+									entry.agent_id,
+									entry.version ?? settledVersion(head),
+								)
 					if (version === null) {
 						continue
 					}
