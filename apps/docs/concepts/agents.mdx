@@ -135,7 +135,7 @@ await client.agents.update(agent.id, {
 
 ## Message an agent
 
-`POST /v1/agents/{agent_id}/message {input, key?, wait?, timeout_ms?}` sends one message and returns `{session_id, run_id, status, text}`. Without `key`, each message starts a new Session in the workspace's default Environment. With a `key` (your own name for the conversation), the first message starts its Session and later ones with the same key continue it. By default the request waits up to `timeout_ms` (default 60,000, at most 120,000) for the run to settle or ask for an answer. A `queued` or `running` status means the wait ended first, so follow the run by `run_id`. `requires_action` means the agent is waiting for a tool confirmation or a custom tool result. Over [MCP](/reference/mcp), the same call is the `agents_message` endpoint.
+`POST /v1/agents/{agent_id}/message {input, key?, actor?, wait?, timeout_ms?}` sends one message and returns `{session_id, run_id, status, text}`. Without `key`, each message starts a new Session in the workspace's default Environment. With a `key` (your own name for the conversation), the first message starts its Session and later ones with the same key continue it. When several people write under one key, name each message's sender with [`actor`](/concepts/sessions#actors). By default the request waits up to `timeout_ms` (default 60,000, at most 120,000) for the run to settle or ask for an answer. A `queued` or `running` status means the wait ended first, so follow the run by `run_id`. `requires_action` means the agent is waiting for a tool confirmation or a custom tool result. Over [MCP](/reference/mcp), the same call is the `agents_message` endpoint.
 
 ## Versions
 
