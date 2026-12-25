@@ -284,7 +284,7 @@ export const AutomationClientLive = Layer.effect(
 				getModelSpend: () => call("getModelSpend", (s) => s.getModelSpend()),
 				reportBudgetSpend: (report) =>
 					call("reportBudgetSpend", (s) => s.reportBudgetSpend(report)),
-				// v0.0.9 keeps the spend and cannot be asked for it.
+				// An object still on v0.0.9 knows no run budgets, and the run must stay readable.
 				getBudgetUse: () =>
 					call("getBudgetUse", (s) => s.getBudgetUse()).pipe(whenUpdating(Effect.succeed(null))),
 				endRun: (finish) => {
