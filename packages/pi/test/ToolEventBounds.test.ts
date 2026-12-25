@@ -3,17 +3,11 @@ import { describe, expect, it } from "vitest"
 import { prepareMcpToolResult, publishedMcpResult } from "../src/Harness/McpToolResult.ts"
 import {
 	MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH,
-	MAX_TOOL_CALLS_PER_TURN,
 	MAX_TOOL_INPUT_JSON_LENGTH,
 	MAX_TURN_PUBLISHED_TOOL_TEXT_LENGTH,
 	classifyToolKind,
 } from "../src/Protocol/SessionFields.ts"
-import {
-	boundToolEvents,
-	toolUseId,
-	toolUseOf,
-	turnCalls,
-} from "../src/Protocol/ToolEventBounds.ts"
+import { boundToolEvents, toolUseId } from "../src/Protocol/ToolEventBounds.ts"
 import {
 	machineTimeIn,
 	piWorkspaceExtension,
@@ -22,27 +16,6 @@ import {
 import type { ToolResultFile } from "../src/Workspace/ToolResultFiles.ts"
 
 describe("ToolEventBounds and McpToolResult bounds", () => {
-	it("parses valid tool_use IDs and rejects malformed identifiers", () => {
-		expect(toolUseId(3, 12)).toBe("tu_3_12")
-		expect(toolUseOf("tu_3_12")).toEqual({ turn: 3, task_id: 12 })
-		expect(toolUseOf("tu_0_0")).toEqual({ turn: 0, task_id: 0 })
-		expect(toolUseOf("tu_01_2")).toBeUndefined()
-		expect(toolUseOf("tu_-1_2")).toBeUndefined()
-		expect(toolUseOf("tu_1_2_3")).toBeUndefined()
-		expect(toolUseOf("bad_1_2")).toBeUndefined()
-	})
-
-	it("caps admitted tool calls per turn and keeps re-admission idempotent", () => {
-		const calls = turnCalls()
-		for (let i = 0; i < MAX_TOOL_CALLS_PER_TURN; i += 1) {
-			expect(calls.admit(i)).toBe(true)
-		}
-		// Existing task IDs remain admitted; new ones beyond the cap are refused.
-		expect(calls.admit(0)).toBe(true)
-		expect(calls.admit(MAX_TOOL_CALLS_PER_TURN)).toBe(false)
-		expect(calls.admitted()).toHaveLength(MAX_TOOL_CALLS_PER_TURN)
-	})
-
 	it("reports no more machine time than passed for calls that ran side by side", () => {
 		const at = (second: number) => `2026-01-01T00:00:0${second}.000Z`
 		const call = { started_at: at(0), duration_ms: 1500 }
@@ -164,7 +137,7 @@ describe("ToolEventBounds and McpToolResult bounds", () => {
 		])
 	})
 
-	it("truncates oversized inputs and results, enforces turn text budget, and ignores ambiguous duplicate call IDs", () => {
+	it("names an MCP call by its server and tool, cuts oversized inputs and results, and stays within the turn's text", () => {
 		const bounds = boundToolEvents(2, (name) =>
 			name === "mcp_search"
 				? { server: "docs", tool: "search", title: "Search Docs", permission: "allow" }

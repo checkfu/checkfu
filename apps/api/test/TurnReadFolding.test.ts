@@ -1235,7 +1235,10 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					}
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 						Effect.provideService(SessionClient, remoteClient),
-						Effect.provideService(SessionRunner, makeSessionRunnerRemote(remoteClient, repos)),
+						Effect.provideService(
+							SessionRunner,
+							makeSessionRunnerRemote(remoteClient, tenants, repos),
+						),
 						Effect.provideService(SessionEventBus, makeSessionEventBusRemote(remoteClient)),
 					)
 					const post = <T>(path: string, body: ResourceCreateBody) =>

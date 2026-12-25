@@ -273,7 +273,9 @@ const buildRemoteRunner = (
 	scope: Scope.Scope,
 ) =>
 	Layer.buildWithScope(
-		SessionRunnerRemoteLive.pipe(Layer.provide([rpcLayer, repoLayer])),
+		SessionRunnerRemoteLive.pipe(
+			Layer.provide([rpcLayer, repoLayer, makeTenantClientMemory().layer]),
+		),
 		scope,
 	).pipe(Effect.flatMap((services) => SessionRunner.pipe(Effect.provide(services))))
 

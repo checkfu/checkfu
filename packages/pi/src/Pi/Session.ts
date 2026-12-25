@@ -620,7 +620,7 @@ export const makePiSession = (
 			}
 			return found !== null
 		}
-		let registry = createCheckfuRegistry()
+		let registry = createCheckfuRegistry(sessionId)
 		let sessionExtensions: ReadonlyArray<Extension> = []
 		const installTools = async (): Promise<void> => {
 			registry.install(replayGateExtension({ operationId: currentOperationId, log: replay }))
@@ -829,7 +829,7 @@ export const makePiSession = (
 					managedProviderFetch,
 					storedProviders: storedProviders(),
 				})
-				registry = createCheckfuRegistry()
+				registry = createCheckfuRegistry(sessionId)
 				await installTools()
 				const models = withCompactionShortCircuit(
 					notingFirstDelta(
@@ -854,7 +854,9 @@ export const makePiSession = (
 											}),
 										meteredUsage,
 									),
+									sessionId,
 								),
+								sessionId,
 								MODEL_RETRY_POLICY,
 								backupModels,
 							),
@@ -887,7 +889,7 @@ export const makePiSession = (
 					context,
 				)
 				try {
-					await interruptPiRequestsOnOpen(pi, context)
+					await interruptPiRequestsOnOpen(pi, context, sessionId)
 					return pi
 				} catch (error) {
 					await pi.close(BACKGROUND_CONTEXT).catch(() => undefined)

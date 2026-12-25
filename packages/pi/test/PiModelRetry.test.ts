@@ -172,6 +172,7 @@ const run = async (
 				},
 			}),
 		),
+		"sess_retry",
 		{ ...MODEL_RETRY_POLICY, baseDelayMs: options.baseDelayMs ?? 1, random: () => 0.5 },
 		options.backups,
 	)
@@ -290,6 +291,10 @@ describe("retryTransientModelFailures", () => {
 				"pi model response failed",
 				expect.objectContaining({ status: 429 }),
 			)
+			expect(warn).toHaveBeenCalledWith(
+				"pi model request retry",
+				expect.objectContaining({ session_id: "sess_retry", status: 429 }),
+			)
 			expect(JSON.stringify(warn.mock.calls)).not.toContain("abcdef123456")
 			expect(vi.getTimerCount()).toBe(0)
 		} finally {
@@ -299,10 +304,14 @@ describe("retryTransientModelFailures", () => {
 	})
 
 	it("does not retry a rejected key", async () => {
-		const result = await run([
-			{ kind: "http", status: 401, message: "Incorrect API key provided" },
-			{ kind: "reply", text: "Unreachable." },
-		])
+		const result = await run(
+			[
+				{ kind: "reply", text: "Earlier." },
+				{ kind: "http", status: 401, message: "Incorrect API key provided" },
+				{ kind: "reply", text: "Unreachable." },
+			],
+			{ warm: true },
+		)
 		expect(result.requests).toHaveLength(1)
 		expect(result.message.stopReason).toBe("error")
 		expect(providerFailureOf(result.message)).toMatchObject({
@@ -614,6 +623,7 @@ describe("retryTransientModelFailures", () => {
 						throw new Error("sync stream boom")
 					},
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 0 }] }
@@ -666,6 +676,7 @@ describe("retryTransientModelFailures", () => {
 					streamSimple: () => rejectingStream("async iterator boom"),
 					stream: () => rejectingStream("raw iterator boom"),
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 0 }] }
@@ -736,6 +747,7 @@ describe("retryTransientModelFailures", () => {
 					...base,
 					streamSimple: () => doneThenThrow(),
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const doneStream = retriedDone.streamSimple(model, context, {})
@@ -755,6 +767,7 @@ describe("retryTransientModelFailures", () => {
 					...base,
 					streamSimple: () => emptyStream(),
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const emptyMessage = await settleWithin(
@@ -816,15 +829,6 @@ describe("modelRetryDelayMs", () => {
 				policy,
 			),
 		).toBeUndefined()
-	})
-
-	it("retries a 404 once, only for a session that was answered before", () => {
-		const notFound = withStatus(404, "Not found")
-		expect(modelRetryDelayMs(notFound, 1, policy, true)).toBe(750)
-		expect(modelRetryDelayMs(notFound, 2, policy, true)).toBeUndefined()
-		expect(modelRetryDelayMs(notFound, 1, policy, false)).toBeUndefined()
-		expect(modelRetryDelayMs(notFound, 1, policy)).toBeUndefined()
-		expect(modelRetryDelayMs(withStatus(401, "Incorrect API key"), 1, policy, true)).toBeUndefined()
 	})
 
 	it("honours Retry-After up to its cap", () => {

@@ -160,7 +160,7 @@ export default LifecycleKillWorker.make(
 		const sessions = yield* SessionClient
 		const repos = yield* RepoClient
 		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
-		const runner = makeSessionRunnerRemote(sessions, repos)
+		const runner = makeSessionRunnerRemote(sessions, tenants, repos)
 
 		const keysUnder = (prefix: string) =>
 			Effect.map(bucket.list({ prefix, limit: 100 }), (page) =>

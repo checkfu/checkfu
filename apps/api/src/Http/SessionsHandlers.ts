@@ -359,6 +359,13 @@ const rejectFirstTurnLimited = (workspaceId: string, sessionId: string, limit: n
 		{ code: ERROR_CODES.workspaceConcurrencyLimited },
 	)
 
+const rejectFirstTurnPaused = (workspaceId: string, sessionId: string) =>
+	reject(
+		409,
+		`Session ${sessionId} was created, but its first turn did not start: workspace ${workspaceId} is paused and is not starting new work. When it is resumed, retry with the same Idempotency-Key, or send the events to /v1/sessions/${sessionId}/events.`,
+		{ code: ERROR_CODES.workspacePaused },
+	)
+
 const sessionEventCommandId = (
 	digest: Digest.Digest["Service"],
 	sessionId: SessionId,
@@ -3144,7 +3151,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						return yield* rejectFirstTurnLimited(workspaceId, id, sent.concurrency_limited.limit)
 					}
 					if (sent.refused !== undefined) {
-						return yield* rejectRefusedMessage(runner, id, workspaceId, sent.refused)
+						return yield* sent.refused.status === "workspace_paused"
+							? rejectFirstTurnPaused(workspaceId, id)
+							: rejectRefusedMessage(runner, id, workspaceId, sent.refused)
 					}
 				}
 

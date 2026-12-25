@@ -437,8 +437,15 @@ it("refuses a create whose workspace is paused before its first turn, and starts
 					{ ...headers, "idempotency-key": "paused-create" },
 				)
 				hook.run = () => Effect.asVoid(pause(call, workspace))
-				expect(yield* create).toMatchObject(PAUSED)
+				const refused = yield* create
+				expect(refused).toMatchObject(PAUSED)
 				expect(hook.run).toBeNull()
+				const listed = yield* call("GET", "/v1/sessions", undefined, headers)
+				const { data: opened } = yield* Schema.decodeUnknownEffect(
+					Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+				)(listed.body).pipe(Effect.orDie)
+				expect(opened).toHaveLength(1)
+				expect(JSON.stringify(refused.body)).toContain(`Session ${opened[0]?.id} was created`)
 				expect(yield* create).toMatchObject(PAUSED)
 				expect(replies).toBe(0)
 

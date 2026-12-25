@@ -9,7 +9,6 @@ import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
 import type { WorkspaceModel } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
-import * as Schema from "effect/Schema"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import type {
@@ -138,56 +137,6 @@ import type {
 import { withObjectLogs } from "../ObjectLogs.ts"
 import { TenantDO } from "./TenantWorkerDef.ts"
 
-/** Strict cross-object input payload schema for `TenantDO.readTurnContext`. */
-export const TenantTurnContextInputSchema = Schema.Struct({
-	workspace_id: Schema.String,
-	agent_id: Schema.String,
-	agent_version: Schema.Finite,
-	environment_id: Schema.String,
-	include_workspace_paused: Schema.Boolean,
-	webhook_limit: Schema.NullOr(Schema.Finite),
-	claim_running: Schema.optionalKey(
-		Schema.Struct({
-			session_id: Schema.String,
-			seq: Schema.Finite,
-			limit: Schema.NullOr(Schema.Finite),
-		}),
-	),
-	now_ms: Schema.optionalKey(Schema.Finite),
-})
-
-/** Strict cross-object input payload schema for `TenantDO.settleWorkspaceBudgets`. */
-export const TenantSettleWorkspaceBudgetsInputSchema = Schema.Struct({
-	workspace_id: Schema.String,
-	agent_id: Schema.String,
-	session_id: Schema.String,
-	request_id: Schema.String,
-	total_tokens: Schema.Finite,
-	cost_micro_usd: Schema.Finite,
-	machine_ms: Schema.optionalKey(Schema.Finite),
-	agent_ms: Schema.optionalKey(Schema.Finite),
-	record_spend: Schema.Boolean,
-	check_runaway: Schema.Boolean,
-	/** False when the request's price is unknown; left out by callers that only debit spend. */
-	priced: Schema.optionalKey(Schema.Boolean),
-	max_count: Schema.Finite,
-	now_ms: Schema.Finite,
-})
-
-const TenantBudgetAlertSchema = Schema.Struct({
-	budget_id: Schema.String,
-	event_type: Schema.Literals(["budget.threshold_reached", "budget.exceeded"]),
-	period_key: Schema.String,
-	limit_units: Schema.Finite,
-	occurred_at: Schema.Finite,
-})
-
-/** Strict cross-object output payload schema for `TenantDO.settleWorkspaceBudgets`. */
-export const TenantSettleWorkspaceBudgetsResultSchema = Schema.Struct({
-	recorded_budget_ids: Schema.Array(Schema.String),
-	runaway: Schema.Boolean,
-	alerts: Schema.Array(TenantBudgetAlertSchema),
-})
 const webhookExpireSecretJobId = (webhookId: string): string =>
 	`tenant:webhook-expire-secret:${webhookId}`
 
@@ -883,6 +832,8 @@ export type TenantObjectShape = {
 		readonly origin_path: string
 		readonly expires_in_seconds: number
 		readonly internal: boolean
+		/** The session whose message the image was sent inside; the file goes with it until something else names it. */
+		readonly image_of_session?: string
 	}) => Effect.Effect<TenantFileCreateResult>
 	readonly pendingSessionCleanup: (workspace: string) => Effect.Effect<ReadonlyArray<string>>
 	readonly confirmSessionCleanup: (workspace: string, id: string) => Effect.Effect<void>
@@ -892,6 +843,12 @@ export type TenantObjectShape = {
 	) => Effect.Effect<ReturnType<TenantStore["eraseWorkspaceBytePage"]>>
 	readonly confirmBytePurge: (kind: ByteKind, id: string) => Effect.Effect<void>
 	readonly deleteFile: (id: string) => Effect.Effect<TenantFileRecord | null>
+	/** The file, for a use that outlasts the message it came with: it no longer goes with a session. */
+	readonly keepFile: (id: string) => Effect.Effect<TenantFileRecord | null>
+	/** Keeps every image sent inside the session's messages so far. */
+	readonly keepSessionImages: (sessionId: string) => Effect.Effect<void>
+	/** Deletes a batch of the images that go with a session; true when more are left. */
+	readonly deleteSessionImages: (sessionId: string) => Effect.Effect<boolean>
 	readonly listFiles: (options: {
 		readonly workspace_id: string
 		readonly include_internal?: boolean
@@ -1461,6 +1418,8 @@ export const TenantDOLive = TenantDO.make(
 				eraseWorkspaceBytePage: (workspaceId) =>
 					withPurgeAlarm((now) => store().eraseWorkspaceBytePage(workspaceId, now)),
 				deleteFile: (id) => withPurgeAlarm((nowMs) => store().deleteFile(id, nowMs)),
+				deleteSessionImages: (sessionId) =>
+					withPurgeAlarm((nowMs) => store().deleteSessionImages(sessionId, nowMs)),
 				createEnvironmentV2: (input) =>
 					withRetentionAlarm(
 						(nowMs) => store().createEnvironmentV2({ ...input, now_ms: nowMs }),

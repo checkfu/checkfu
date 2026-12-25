@@ -142,6 +142,7 @@ import {
 	channelImage,
 	channelDocuments,
 	makeInboundChannelImages,
+	unreadAttachment,
 	undeliveredAttachments,
 } from "./InboundChannelImages.ts"
 import { channelSendFailure, InboundChannelVault } from "./InboundChannelVault.ts"
@@ -407,9 +408,13 @@ interface DeliveryJob {
 	readonly receivedAt: number
 	readonly file?: ChannelImageRequest
 	readonly image?: MessageImage | null
+	/** Says why `file` is not delivered, when `image` is null for that. */
+	readonly imageLine?: string
 	readonly documents?: ReadonlyArray<ChannelDocumentRequest>
 	/** One line for each of `documents`, kept once they are mounted so a retry sends the same text. */
 	readonly documentLines?: ReadonlyArray<string>
+	/** When an attachment first could not be read for now. */
+	readonly unreadSince?: number
 	readonly address?: ChannelAddress
 	readonly kind?: "direct" | "shared"
 	readonly sender?: string
@@ -621,6 +626,11 @@ const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 /** How long a message waits for its session to take it. */
 const ADMIT_MS = 10 * 60 * 1000
+/** How long a message waits, from the first failed read, for an attachment that cannot be read for now. */
+const ATTACHMENT_MS = 2 * 60 * 1000
+/** A message this close to its own limit waits for no attachment, so that at least its text arrives. */
+const ADMIT_MARGIN_MS = 60 * 1000
+const LATE_ATTACHMENT = "It could not be prepared in time."
 /** How long a turn may take, waits for approval included, before its reply is dropped. */
 const REPLY_MS = 24 * 60 * 60 * 1000
 const QUICK_REPLY_MS = 10 * 60 * 1000
@@ -2871,25 +2881,45 @@ const channelObject = Effect.gen(function* () {
 						),
 					)
 				}
+				const waitsForAttachment = Effect.fnUntraced(function* (latest: DeliveryJob) {
+					const now = yield* Clock.currentTimeMillis
+					const since = job.unreadSince ?? now
+					if (now - since >= ATTACHMENT_MS || now - job.receivedAt >= ADMIT_MS - ADMIT_MARGIN_MS) {
+						return false
+					}
+					if (job.unreadSince === undefined) {
+						yield* storage.put(jobKey(job.deliveryId), { ...latest, unreadSince: since })
+					}
+					return true
+				})
 				let image = job.image ?? null
+				let imageLine = job.imageLine
 				if (job.file !== undefined && job.image === undefined) {
 					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
 					if (view === null) {
 						return "retry"
 					}
-					const prepared = yield* images.prepare(
-						owned,
-						owned.channel.type,
-						job.file,
-						view,
-						job.deliveryId,
-					)
-					if (prepared === "retry") {
+					const prepared = yield* images
+						.prepare(owned, owned.channel.type, job.file, view, job.deliveryId)
+						.pipe(Effect.catchDefect(() => Effect.succeed("retry" as const)))
+					if (prepared === "retry" && (yield* waitsForAttachment(job))) {
 						return "retry"
 					}
-					image = prepared
+					if (prepared !== "retry" && "image" in prepared) {
+						image = prepared.image
+					} else {
+						imageLine =
+							prepared === "retry" ? unreadAttachment(job.file, LATE_ATTACHMENT) : prepared.line
+					}
+				}
+				const withImage: DeliveryJob = {
+					...job,
+					...(job.file === undefined ? {} : { image }),
+					...(imageLine === undefined ? {} : { imageLine }),
+				}
+				if (job.file !== undefined && job.image === undefined) {
 					// Fence the message content before a command whose receipt could be lost.
-					yield* storage.put(jobKey(job.deliveryId), { ...job, image })
+					yield* storage.put(jobKey(job.deliveryId), withImage)
 				}
 				let documentLines = job.documentLines ?? []
 				if (job.documents !== undefined && job.documentLines === undefined) {
@@ -2900,16 +2930,22 @@ const channelObject = Effect.gen(function* () {
 					const resources = [...view.resources]
 					const lines: Array<string> = []
 					for (const [index, document] of job.documents.entries()) {
-						const prepared = yield* images.prepareDocument(
-							owned,
-							owned.channel.type,
-							document,
-							{ ...view, resources },
-							job.deliveryId,
-							index,
-						)
+						const prepared = yield* images
+							.prepareDocument(
+								owned,
+								owned.channel.type,
+								document,
+								{ ...view, resources },
+								job.deliveryId,
+								index,
+							)
+							.pipe(Effect.catchDefect(() => Effect.succeed("retry" as const)))
 						if (prepared === "retry") {
-							return "retry"
+							if (yield* waitsForAttachment(withImage)) {
+								return "retry"
+							}
+							lines.push(unreadAttachment(document, LATE_ATTACHMENT))
+							continue
 						}
 						lines.push(prepared.line)
 						if (prepared.mount !== undefined) {
@@ -2917,9 +2953,11 @@ const channelObject = Effect.gen(function* () {
 						}
 					}
 					documentLines = lines
-					yield* storage.put(jobKey(job.deliveryId), { ...job, image, documentLines })
+					yield* storage.put(jobKey(job.deliveryId), { ...withImage, documentLines })
 				}
-				const written = [job.text, ...documentLines].filter((line) => line !== "").join("\n")
+				const written = [job.text, imageLine ?? "", ...documentLines]
+					.filter((line) => line !== "")
+					.join("\n")
 				if (written === "" && image === null) {
 					return null
 				}

@@ -650,7 +650,7 @@ export const makePiDurableTestLayer = (
 		const backend = await createInMemoryPiDurableBackend(
 			models,
 			undefined,
-			tools.registry ?? registry?.(),
+			tools.registry ?? registry?.() ?? createPiTestRegistry(sessionId),
 			(provider) =>
 				checkCatalogProviderCredentials(provider, { env: envOverrides }, customProviders).ok,
 			{

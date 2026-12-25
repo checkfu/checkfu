@@ -194,7 +194,7 @@ async function startSlackImageEmulator() {
 }
 
 it(
-	"delivers a scoped Slack file as a native Session image and safely omits failed downloads",
+	"delivers a scoped Slack file as a native Session image and names each one it could not download, but skips an upload Slack marks file_share",
 	{
 		timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 180_000,
 		tags: ["acceptance"],
@@ -272,7 +272,13 @@ it(
 			})
 			assert.ok(native !== null && typeof native === "object" && "event" in native)
 			const envelope = native as JsonObject & { event: JsonObject }
-			const deliver = async (id: string, file: JsonObject, text: string, parent?: string) => {
+			const deliver = async (
+				id: string,
+				file: JsonObject,
+				text: string,
+				parent?: string,
+				subtype?: string,
+			) => {
 				const body = JSON.stringify(
 					Object.assign({}, envelope, {
 						event_id: id,
@@ -281,6 +287,7 @@ it(
 							text,
 							files: [file],
 							...(parent === undefined ? {} : { thread_ts: parent }),
+							...(subtype === undefined ? {} : { subtype }),
 						}),
 					}),
 				)
@@ -291,7 +298,9 @@ it(
 					signal,
 				})
 				expect(response.status).toBe(200)
-				expect(await response.json()).toEqual({ status: "accepted" })
+				expect(await response.json()).toEqual({
+					status: subtype === undefined ? "accepted" : "ignored",
+				})
 			}
 			// The emulator emits file_share for uploads. Its accepted ordinary DM envelope drives the image-only fixture.
 			await deliver("Ev000001", image, "", root.ts)
@@ -323,18 +332,22 @@ it(
 					id,
 					url_private_download: `${filesOrigin}/files-pri/${id}/image.png`,
 				})
-			for (const [id, file, caption] of [
-				["Ev000002", denied, "Denied image"],
-				["Ev000003", synthetic("FREDIRECT"), "Redirected image"],
-				["Ev000004", synthetic("FOVERSIZE"), "Oversize image"],
+			for (const [id, file, caption, name] of [
+				["Ev000002", denied, "Denied image", "private.png"],
+				["Ev000003", synthetic("FREDIRECT"), "Redirected image", "image.png"],
+				["Ev000004", synthetic("FOVERSIZE"), "Oversize image", "image.png"],
 			] as const) {
 				await deliver(id, file, caption)
 				const response = await provider.waitForRequest(
-					(request) => request.lastUserText === caption,
+					(request) => request.lastUserText.startsWith(caption),
 					45_000,
+				)
+				expect(response.lastUserText).toBe(
+					`${caption}\n[Attachment not delivered: ${name}, image/png, ${png.byteLength} B. It could not be read from the channel.]`,
 				)
 				expect(JSON.stringify(response.body)).not.toContain("input_image")
 			}
+			await deliver("Ev000006", image, "Uploaded image", undefined, "file_share")
 			await deliver(
 				"Ev000005",
 				Object.assign({}, image, {
@@ -356,6 +369,9 @@ it(
 			expect(report.lastUserText).toBe(
 				"Here is the report\n[Attachment: /mnt/session/uploads/report.pdf, application/pdf, 2 KB]",
 			)
+			expect(
+				provider.requests.some(({ lastUserText }) => lastUserText.startsWith("Uploaded image")),
+			).toBe(false)
 			const { resources } = (
 				await api.apiJson<{
 					resources: Array<{ type: string; file_id?: string; mount_path: string }>
