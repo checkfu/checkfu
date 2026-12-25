@@ -24,11 +24,11 @@ import { optionalSecret } from "../Secrets.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { parseTenantApiKey } from "../Tenant/TenantStore.ts"
 import { SESSION_TOKEN_PREFIX } from "../Session/SessionToken.ts"
-import type { MemberRole } from "@checkfu/sdk/SchemaPrimitives"
 import { namedKeyScopes, ApiCaller, Authentication, endpointAccess, operationScope } from "./Api.ts"
 import type { ERRORS } from "./Api.ts"
 import { FailedKeyLimiter, LOOKUP_SECONDS, makeFailedKeys } from "./FailedAuthentication.ts"
 import { reject } from "./HttpHelpers.ts"
+import { memberScopes } from "./MemberScopes.ts"
 import { makeSessionTokenVerifier, SessionTokenGrant } from "./SessionTokenAuth.ts"
 
 export const NAMED_KEY_PREFIX = "cfk_"
@@ -72,21 +72,6 @@ const CallerScopes = Context.Reference<ReadonlyArray<string> | null>("@checkfu/a
 export const ActingMember = Context.Reference<string | null>("@checkfu/api/ActingMember", {
 	defaultValue: () => null,
 })
-const memberScopes = (role: MemberRole, scopes: ReadonlyArray<string> | null) => {
-	switch (role) {
-		case "owner":
-		case "admin":
-			return scopes
-		case "viewer":
-			return (scopes ?? namedKeyScopes()).filter((scope) => scope.endsWith(":read"))
-		case "member":
-			return (scopes ?? namedKeyScopes()).filter(
-				(scope) =>
-					scope.endsWith(":read") ||
-					["sessions:write", "agents:write", "automations:write"].includes(scope),
-			)
-	}
-}
 type NamedAuthResult =
 	| {
 			readonly caller: "named"
@@ -471,7 +456,7 @@ const authenticationLayer = <R>(
 					}
 					const presented = yield* presentedCredential(Redacted.value(credential))
 					if (presented.startsWith(SESSION_TOKEN_PREFIX)) {
-						const { claims, unrevoked } = yield* verifySessionToken(presented, endpoint)
+						const { claims, checks } = yield* verifySessionToken(presented, endpoint)
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "session"),
 							Effect.provideService(
@@ -479,7 +464,13 @@ const authenticationLayer = <R>(
 								WorkspaceId.make(claims.tenantId),
 							),
 							Effect.provideService(SessionTokenGrant, claims),
-							Effect.provideService(CallerKeyCheck, keepUnlessRefused(unrevoked)),
+							Effect.provideService(
+								CallerKeyCheck,
+								Effect.map(
+									Effect.forEach(checks, keepUnlessRefused, { concurrency: 2 }),
+									(answers) => !answers.includes(false),
+								),
+							),
 							Effect.provideService(AuditActor, claims.sessionId),
 						)
 					}
