@@ -139,6 +139,13 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 			...Run.fields,
 			agent: Schema.NullOr(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
 			stored_outputs_available: Schema.optionalKey(Schema.Boolean),
+			budget: Schema.optionalKey(
+				Schema.Struct({
+					limit_micro_usd: Schema.Finite,
+					spent_micro_usd: Schema.Finite,
+					unpriced_requests: Schema.Finite,
+				}),
+			),
 		}),
 		tags: [AutomationRunsChanged],
 		error: CollectionError,

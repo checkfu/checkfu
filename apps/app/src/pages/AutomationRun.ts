@@ -38,6 +38,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SessionKey } from "../effect-ui/SessionCache.ts"
 import { signInSearch } from "../return-to.ts"
 import { capturesOutputs } from "../session-capture.ts"
+import { usd } from "../session-usage-format.ts"
 import { sessionPath } from "../session-navigation.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
 
@@ -763,6 +764,14 @@ export const AutomationRun = Html.component({
 											: [runSourceLabel(run.trigger.type, run.incoming)],
 									),
 									...Description(h, "Recorded", [time(run.created_at)]),
+									...(run.budget === undefined
+										? []
+										: Description(h, "Model spend", [
+												`${usd(run.budget.spent_micro_usd)} of ${usd(run.budget.limit_micro_usd)}`,
+												run.budget.unpriced_requests === 0
+													? null
+													: `, ${run.budget.unpriced_requests} unpriced`,
+											])),
 									...(run.recovered_from === undefined
 										? []
 										: Description(h, "Recovered from", [

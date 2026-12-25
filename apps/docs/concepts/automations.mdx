@@ -138,6 +138,8 @@ checkfu automations update --automation-id "$AUTOMATION_ID" --run-budget-micro-u
 
 In a project file, write `run_budget_micro_usd: 250000` in the Automation's file; leaving the line out removes the limit on the next `checkfu apply`. Through the API, send `null` in an update to remove it.
 
+To see what a run has spent, read it: `budget` holds the limit the run started with, `spent_micro_usd` so far, and `unpriced_requests`, whose cost is not in the spend. The run's page in the Dashboard shows the same under **Model spend**. Lists of runs leave `budget` out.
+
 You can also configure model spend limits on individual Sessions. When an Automation opens a Session with its saved initial message, the first managed model request can be admitted before you update the Session's limit. A limit update applies only to requests admitted after it takes effect. To check the limit from the first request, create the Session directly and supply the limit with the initial message.
 
 ```sh
