@@ -1188,7 +1188,7 @@ export const makePiDurableTestLayer = (
 			workspaceProcess: (_sessionId, token, call) =>
 				processes === undefined
 					? Effect.succeed({ type: "missing" as const })
-					: Effect.promise(() => processes(call, token.turn)),
+					: harnessCall(Effect.promise(() => processes(call, token.turn))),
 			editWorkspaceFile: (sessionId, token, edit) =>
 				Effect.sync(() => {
 					const what =

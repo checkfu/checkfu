@@ -142,6 +142,9 @@ export const ProcessAnswer = Schema.Union([
 		),
 	}),
 	Schema.Struct({ type: Schema.Literal("started"), id: Schema.String }),
+	/** The machine could not be started or asked, so nothing was done in it. */
+	Schema.Struct({ type: Schema.Literal("unavailable"), reason: Schema.String }),
+	Schema.Struct({ type: Schema.Literal("paused") }),
 	Schema.Struct({
 		type: Schema.Literal("output"),
 		text: Schema.String,
