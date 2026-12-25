@@ -2198,9 +2198,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					.workspaceProcess(id, { turn: session.turn }, call)
 					.pipe(
 						Effect.catchTag("HarnessCallFailed", () =>
-							reject(503, "The session's machine could not be reached. Try again."),
+							reject(
+								503,
+								call.type === "start"
+									? `The answer to this start was lost, so the process may be running. List the session's processes with GET /v1/sessions/${id}/processes before you start it again.`
+									: "The session's machine could not be reached. Try again.",
+							),
 						),
 					)
+				if (answer.type === "paused") {
+					return yield* rejectWorkspacePaused(session.workspace_id)
+				}
+				if (answer.type === "unavailable") {
+					return yield* reject(
+						503,
+						`${call.type === "start" ? "The process did not start: the session's machine could not be started." : "The session's machine could not be reached."} ${answer.reason}`,
+					)
+				}
 				if (answer.type === "refused") {
 					return yield* reject(409, answer.message)
 				}
