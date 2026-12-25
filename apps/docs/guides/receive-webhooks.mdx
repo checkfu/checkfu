@@ -1,6 +1,6 @@
 ---
 title: "Receive webhooks"
-description: "Verify Standard Webhooks signatures, skip duplicate deliveries, and acknowledge events reliably in Node.js."
+description: "Verify Standard Webhooks signatures, skip duplicate deliveries, and acknowledge events reliably in Node.js or Python."
 ---
 
 Checkfu signs every [Webhook](/concepts/webhooks) delivery with HMAC-SHA256 using [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md). Call `client.webhooks.unwrap()` on the **raw request bytes** to verify both the signature and the five-minute replay window in one step:
@@ -176,11 +176,37 @@ export CHECKFU_API_KEY="ck_..."
 npx tsx server.ts
 ```
 
+## Receive in Python
+
+`checkfu.verify_webhook` checks the signature and the replay window, then returns the event as a dictionary. This receiver uses FastAPI; any framework works that gives you the raw body.
+
+```python receiver.py
+import os
+
+from checkfu import WebhookVerificationError, verify_webhook
+from fastapi import FastAPI, Request, Response
+
+SECRET = os.environ["CHECKFU_WEBHOOK_SECRET"]
+app = FastAPI()
+
+
+@app.post("/checkfu")
+async def receive(request: Request) -> Response:
+    try:
+        event = verify_webhook(await request.body(), request.headers, SECRET)
+    except WebhookVerificationError:
+        return Response(status_code=401)
+    print(event["id"], event["data"]["type"], event["data"]["id"])
+    return Response(status_code=204)
+```
+
+Install the [Python SDK](/reference/python-sdk), then start it with `pip install fastapi uvicorn` and `uvicorn receiver:app --port 3000`. An exception in your code answers `500`, so Checkfu sends the event again. The rules below apply to it too.
+
 ## Rules for a reliable receiver
 
 - **Answer within 10 seconds.** Return `204` once handled (or durably enqueued); return `503` on transient failures so Checkfu retries with exponential backoff.
 - **Never redirect.** Any `3xx` response disables the Webhook immediately.
-- **Deduplicate deliveries.** Retries and manual redeliveries reuse the same `webhook-id`. The Assistant example shares in-flight sends and remembers up to 2,048 successful check-ins for 14 days per instance. A restart or eviction loses that history. In production, coordinate deliveries in a durable inbox. If the channel accepted a send but its reply was lost, reconcile the outcome before retrying.
+- **Deduplicate deliveries.** Retries and manual redeliveries reuse the same `webhook-id`. The Node.js receiver above remembers up to 2,048 handled deliveries in memory, so a restart forgets them. In production, record handled ids in your database, in the same transaction as the work.
 - **Fetch current state.** Notifications can arrive out of order or after a Session moves to another turn—always read the resource from the API and deduplicate completion work by `(session_id, turn)`.
 
 ## Test locally
