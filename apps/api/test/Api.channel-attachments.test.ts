@@ -273,6 +273,10 @@ it(
 				let reads = 0
 				world.attachments.read = Effect.gen(function* () {
 					reads += 1
+					if (reads === 2) {
+						// Another conversation of the channel writes while the last try reads.
+						yield* deliver(withFile("1760000001.000002", "Elsewhere", null))
+					}
 					if (reads > 4) {
 						return { status: "downloaded", bytes: new Uint8Array(100) }
 					}
@@ -290,10 +294,11 @@ it(
 					url_private_download: `https://files.slack.com/files-pri/F${index}/report-${index}.pdf`,
 				}))
 				yield* deliver(JSON.stringify(delivery))
-				yield* replied(1)
+				yield* replied(2)
 				const lost = (index: number) =>
 					`[Attachment not delivered: report-${index}.pdf, application/pdf, 100 B. ${late}`
-				expect(yield* heard).toEqual([
+				expect((yield* heard).toSorted()).toEqual([
+					"Elsewhere",
 					[
 						"Four files",
 						lost(1),
