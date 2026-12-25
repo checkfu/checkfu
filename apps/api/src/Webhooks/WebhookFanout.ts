@@ -39,7 +39,7 @@ import type { AnyWebhookEventPublication, WebhookFanoutWork } from "./WebhookEve
 
 const storeError = (cause: unknown) => new WebhookDeliveryStoreError({ cause })
 
-export const WEBHOOK_FANOUT_MAX_RETRY_AGE_MS = 14 * 24 * 60 * 60 * 1000
+const WEBHOOK_FANOUT_MAX_RETRY_AGE_MS = 14 * 24 * 60 * 60 * 1000
 export const WEBHOOK_FANOUT_SHARD_COUNT = 16
 
 export const webhookFanoutShardId = (eventId: string): string => {
@@ -54,7 +54,7 @@ export const webhookFanoutShardId = (eventId: string): string => {
 	return `shard_${(hash >>> 0) % WEBHOOK_FANOUT_SHARD_COUNT}`
 }
 
-export const WEBHOOK_FANOUT_CLASS = "WebhookFanout"
+const WEBHOOK_FANOUT_CLASS = "WebhookFanout"
 
 const scanJobId = (eventId: string) => `scan:${eventId}`
 const retryJobId = (eventId: string, webhookId: WebhookId) => `retry:${eventId}:${webhookId}`

@@ -223,7 +223,7 @@ const shouldDrainQueue = (stopReason: StopReason): boolean =>
 export type { OpenSessionInput } from "./SessionState.ts"
 
 /** Input parameters for forking an existing session at an optional sequence point. */
-export interface ForkSessionInput {
+interface ForkSessionInput {
 	readonly source_session_id: SessionId
 	readonly new_session_id: SessionId
 	readonly workspace_id: WorkspaceId

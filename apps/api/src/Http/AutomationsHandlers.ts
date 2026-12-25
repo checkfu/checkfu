@@ -168,7 +168,7 @@ import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
-export const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
+const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/AutomationReadWaitTimeout",
 	{ defaultValue: () => "5 seconds" },
 )

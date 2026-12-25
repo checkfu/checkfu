@@ -233,7 +233,7 @@ const MODEL_PRICE_UNKNOWN = {
 		"An earlier model call of this run has no known price, so under a budget the model call was refused.",
 }
 
-export const makeDeploymentRunListingRow = (input: {
+const makeDeploymentRunListingRow = (input: {
 	readonly id: string
 	readonly workspace_id: string
 	readonly created_at: number

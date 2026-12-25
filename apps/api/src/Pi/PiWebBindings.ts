@@ -56,7 +56,7 @@ const isWorkersAi = (value: unknown): value is PiWebBindings["ai"] =>
 	typeof value.toMarkdown === "function"
 
 /** The Workers AI binding in a Worker environment, or `undefined` when the deployment has none. */
-export const extractWebAi = (workerEnv: unknown): PiWebBindings["ai"] | undefined =>
+const extractWebAi = (workerEnv: unknown): PiWebBindings["ai"] | undefined =>
 	typeof workerEnv === "object" &&
 	workerEnv !== null &&
 	"AI" in workerEnv &&

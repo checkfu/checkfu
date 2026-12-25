@@ -254,7 +254,7 @@ const withRetry = <A, E>(call: Effect.Effect<A, E>) =>
 		})
 	})
 
-export const retryRecording = <A, E, R>(write: Effect.Effect<A, E, R>, session_id: SessionId) =>
+const retryRecording = <A, E, R>(write: Effect.Effect<A, E, R>, session_id: SessionId) =>
 	Effect.gen(function* () {
 		const { baseDelay } = yield* HarnessLimits
 		return yield* write.pipe(
@@ -387,7 +387,7 @@ const describeStore = (store: MemoryStoreResource): string =>
 		.filter((part) => part.length > 0)
 		.join(" ")
 
-export const describeUnavailableRepositories = (
+const describeUnavailableRepositories = (
 	unavailable: ReadonlyArray<{ readonly repository: RepositoryMount; readonly message: string }>,
 ): string | null =>
 	unavailable.length === 0
@@ -399,7 +399,7 @@ export const describeUnavailableRepositories = (
 				),
 			].join("\n")
 
-export const describeMounts = (
+const describeMounts = (
 	system: string | null,
 	repositories: ReadonlyArray<RepositoryMount>,
 	stores: ReadonlyArray<MemoryStoreResource> = [],

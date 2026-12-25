@@ -34,8 +34,7 @@ export const isArtifactCaptureDirectory = (directory: string): boolean =>
 const ArtifactCapturePath = Schema.Struct({ directory: Schema.String, path: Schema.String })
 export type ArtifactCapturePath = typeof ArtifactCapturePath.Type
 
-export const SessionArtifactEntry = Schema.Struct({ path: Schema.String, file_id: Schema.String })
-export type SessionArtifactEntry = typeof SessionArtifactEntry.Type
+const SessionArtifactEntry = Schema.Struct({ path: Schema.String, file_id: Schema.String })
 
 export const SavedSessionArtifact = Schema.Union([
 	Schema.Struct({

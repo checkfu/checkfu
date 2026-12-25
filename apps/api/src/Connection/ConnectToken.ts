@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema"
 import { signToken, verifyToken } from "../Session/SessionToken.ts"
 import { deriveWebhookSigningSecret, WebhookSigningMasterKey } from "../Webhooks/WebhookSigning.ts"
 
-export const CONNECT_TOKEN_PREFIX = "cns_tok_"
+const CONNECT_TOKEN_PREFIX = "cns_tok_"
 
 const ConnectClaims = Schema.Struct({
 	workspace_id: WorkspaceId,

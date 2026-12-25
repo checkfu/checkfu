@@ -53,7 +53,7 @@ const holdsOrIsHeldBy = (a: string, b: string): boolean =>
 // ─── File Types ──────────────────────────────────────────────────────────────
 
 /** Lifecycle status of a tenant file record (`""` while reserved before upload finalization). */
-export type TenantFileStatus = "" | "ready" | "deleted"
+type TenantFileStatus = "" | "ready" | "deleted"
 
 /** Persisted tenant file metadata and upload reservation row. */
 export interface TenantFileRecord {
@@ -98,7 +98,7 @@ export interface TenantFilePage {
 // ─── Environment Types ───────────────────────────────────────────────────────
 
 /** Lifecycle status of a tenant execution environment. */
-export type TenantEnvironmentStatus = "active" | "archived" | "deleted"
+type TenantEnvironmentStatus = "active" | "archived" | "deleted"
 
 /** Persisted environment definition, runner key digest, and versioning metadata. */
 export interface TenantEnvironmentRecord {
@@ -144,7 +144,7 @@ export interface TenantEnvironmentPage {
 // ─── Agent Types ─────────────────────────────────────────────────────────────
 
 /** Lifecycle status of a tenant agent definition. */
-export type TenantAgentStatus = "active" | "archived"
+type TenantAgentStatus = "active" | "archived"
 
 /** Persisted current-head definition of a tenant agent. */
 export interface TenantAgentRecord {
@@ -263,7 +263,7 @@ export interface TenantAgentVersionPage {
 // ─── Artifact Types ──────────────────────────────────────────────────────────
 
 /** Lifecycle status of a tenant artifact record (`""` while reserved before first commit). */
-export type TenantArtifactStatus = "" | "active" | "deleted"
+type TenantArtifactStatus = "" | "active" | "deleted"
 /** Access level granted to unauthenticated visitors of a published artifact. */
 export type TenantArtifactPublicAccess = "" | "view" | "read" | "write"
 
@@ -337,7 +337,7 @@ export interface TenantArtifactVersionPage {
 // ─── Memory Store & Memory Types ─────────────────────────────────────────────
 
 /** Lifecycle status of a tenant memory store. */
-export type TenantMemoryStoreStatus = "active" | "archived" | "deleted"
+type TenantMemoryStoreStatus = "active" | "archived" | "deleted"
 
 /** Persisted memory store metadata and repo-lineage pointer row. */
 export interface TenantMemoryStoreRecord {
@@ -448,7 +448,7 @@ export interface TenantMemoryStorePage {
 }
 
 /** What a memory listing shows of one memory: no content. */
-export interface TenantMemoryIndexEntry {
+interface TenantMemoryIndexEntry {
 	readonly id: string
 	readonly path: string
 	readonly content_sha256: string
@@ -2762,6 +2762,3 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		clearAutomationResourceRefs,
 	}
 }
-
-/** Return type of `makeTenantResourceStore` exposing tenant resource table operations. */
-export type TenantResourceStore = ReturnType<typeof makeTenantResourceStore>

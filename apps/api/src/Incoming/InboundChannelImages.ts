@@ -135,7 +135,7 @@ export const mountedAttachment = (mountPath: string, file: ChannelDocumentReques
 	`[Attachment: ${mountPath}, ${file.mediaType}, ${sizeText(file.size)}]`
 
 /** The line for an attachment chosen to be mounted that could not be read, kept or mounted. */
-export const unreadAttachment = (
+const unreadAttachment = (
 	file: ChannelDocumentRequest,
 	reason = "It could not be read from the channel.",
 ) => `[Attachment not delivered: ${facts(file.name, file.mediaType, file.size)}. ${reason}]`

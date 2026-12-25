@@ -1053,12 +1053,13 @@ describe("a server's permissions stay on its row", () => {
 			name: "lookup",
 			description: "  Find a customer.  ",
 			input_schema: { type: "object", properties: {} },
+			url: "https://hooks.example.com/lookup",
 		}
 		const stored = agent(1, {
 			mcp_servers: [urlServer("git"), urlServer("docs")],
 			tools: [lookup],
 		})
-		const draft = draftOf(stored)
+		const draft = Schema.decodeSync(Draft)(draftOf(stored))
 		expect(changesFrom(stored, withoutServer(draft, rowNamed(draft, "docs").row))).toEqual({
 			mcp_servers: [urlServer("git")],
 			tools: [lookup],
