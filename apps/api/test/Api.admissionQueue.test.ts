@@ -957,6 +957,43 @@ it(
 )
 
 it(
+	"gives no later message the run ID of one that was dropped from the queue",
+	{ timeout: 60_000 },
+	async () => {
+		await inMovedWorld((call, hosted, model, advance) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				model.release("zero")
+				yield* ask(call, second, "zero", "alice")
+				yield* waitFor(call, second, "idle", 1)
+				yield* wake(hosted, second)
+				yield* ask(call, first, "one", "alice")
+				yield* waitFor(call, first, "running", 1)
+				// The workspace learns from this that the slot is taken for as long as the turn runs.
+				yield* wake(hosted, first)
+				const late = idOf((yield* ask(call, second, "late", "alice", { admission: "queue" })).body)
+				advance(61)
+				yield* wake(hosted, second)
+				expect(yield* timeouts(call, second)).toHaveLength(1)
+
+				model.releaseAll()
+				yield* waitFor(call, first, "idle", 1)
+				yield* wake(hosted, first)
+				const next = idOf((yield* ask(call, second, "next", "bob")).body)
+				yield* Effect.promise(() =>
+					vi.waitFor(() => expect(model.asked).toEqual(["zero", "one", "next"])),
+				)
+				expect(next).not.toBe(late)
+				expect((yield* call("GET", `/v1/sessions/${second}/runs/${late}`)).status).toBe(404)
+				expect((yield* call("GET", `/v1/sessions/${second}/runs/${next}`)).body).toMatchObject({
+					actor: "bob",
+				})
+			}),
+		)
+	},
+)
+
+it(
 	"starts a message with no record that it queued once a slot frees, also after a refusal",
 	{ timeout: 60_000 },
 	async () => {

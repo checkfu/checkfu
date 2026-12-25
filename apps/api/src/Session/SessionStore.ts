@@ -1147,9 +1147,9 @@ const decodeMeta = (row: SqlRow): SessionMeta => ({
 const SNAPSHOT_SELECT_SQL =
 	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
-/** The highest turn number after a turn that a message left, handed to that turn or taken back; one row, null when none did. */
+/** The highest turn number after a turn that a message left: handed to that turn, taken back, or dropped from the queue. One row, null when none did. */
 const LEFT_TURN_COLUMN =
-	"MAX(turn) AS left_turn FROM events WHERE turn > ? AND type IN ('user.message_steered', 'user.message_cancelled')"
+	"MAX(turn) AS left_turn FROM events WHERE turn > ? AND type IN ('user.message_steered', 'user.message_cancelled', 'session.status_queued')"
 
 /**
  * The turn number after the last one. One that a message left is not given again: its caller holds it as a run id.
@@ -2070,9 +2070,19 @@ export const makeSessionStore = (
 				sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
 			}
 			const kept = new Set(listPendingInputs().map(({ payload }) => payload.turn))
-			for (const left of new Set(late.map(({ payload }) => payload.turn))) {
-				if (!kept.has(left)) {
-					clearRunSettings(left)
+			for (const { inputId, payload } of late) {
+				const left = payload.turn
+				if (kept.has(left)) {
+					continue
+				}
+				clearRunSettings(left)
+				// Keeps the number from the next message, whose run would answer to the dropped one's ID.
+				if (turn > 0) {
+					sql.exec(
+						"UPDATE events SET turn = ? WHERE event_id = ?",
+						left,
+						queuedInputEventId(readSessionIds().sessionId, inputId),
+					)
 				}
 			}
 			return markInputInTx(
