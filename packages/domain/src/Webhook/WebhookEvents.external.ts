@@ -38,6 +38,8 @@ export interface WebhookEventPublication {
 	readonly automation_id?: string
 	readonly agent_id?: string
 	readonly session_id?: string
+	/** The turn of a Session's own event. Automations read it; a delivery leaves it out. */
+	readonly turn?: number
 	readonly data?: Readonly<Record<string, Schema.Json>>
 }
 

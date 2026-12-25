@@ -34,6 +34,7 @@ import type { ToolUrlAnswer } from "../Connection/ToolUrlCall.ts"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { FileStore } from "../Files/FileStore.ts"
+import { ResourceEvents } from "../ResourceEvents.ts"
 import type { FileStoreService } from "../Files/FileStore.ts"
 import { OutputsSaverLive } from "../Files/OutputsSaverLive.ts"
 import { SessionHarnessLive } from "../Harness/SessionHarness.ts"
@@ -77,6 +78,7 @@ import type {
 } from "./SessionEventBus.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { makeSessionRunner } from "./SessionRunner.ts"
+import { archiveSubagentsOf, archiveWithSubagents } from "./SubagentArchive.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
 import { decodeSessionExtendedContext, decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
 import {
@@ -217,7 +219,11 @@ const decodeArchiveTeardownPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(ArchiveTeardownPayload),
 )
 // A new session is erased until all of it is written. A fork is undone until its events are in; a session past that point is published.
-const CreationPayload = Schema.Struct({ mode: Schema.Literals(["open", "fork", "publish"]) })
+const CreationPayload = Schema.Struct({
+	mode: Schema.Literals(["open", "fork", "publish"]),
+	/** The call that is opening the session. */
+	opener: Schema.optionalKey(Schema.String),
+})
 const decodeCreationPayload = Schema.decodeUnknownSync(Schema.fromJsonString(CreationPayload))
 // A session waiting for a running slot asks the workspace again this often until its wait ends.
 const ADMISSION_POLL_MS = 2000
@@ -244,6 +250,7 @@ export interface SessionObjectControllerOptions {
 	readonly sessionClient?: SessionClientService
 	readonly fileStore?: FileStoreService
 	readonly webhookEvents?: WebhookEvents["Service"]
+	readonly resourceEvents?: ResourceEvents["Service"]
 	readonly automations?: AutomationClientService
 	readonly turnExecutor?: TurnExecutorService
 	readonly traces?: TraceTransport["Service"]
@@ -773,21 +780,22 @@ export const makeSessionObjectController = (
 		return run
 	}
 
-	const scheduleCreation = async (mode: "open" | "fork" | "publish", nowMs: number) => {
+	const scheduleCreation = async (payload: typeof CreationPayload.Type, nowMs: number) => {
 		holdForInline(CREATION_JOB_ID, nowMs)
 		await alarms().schedule({
 			jobId: CREATION_JOB_ID,
 			kind: CREATION_JOB_KIND,
 			dueAt: nowMs + INLINE_RECHECK_MS,
-			payload: { mode },
+			payload,
 			policy: "retry",
 		})
 	}
 
-	const abandonCreation = (mode: "open" | "fork") =>
+	const abandonCreation = (mode: "open" | "fork", opener?: string) =>
 		Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 			Effect.promise(async () => {
-				if (pendingCreation()?.mode !== mode) {
+				const pending = pendingCreation()
+				if (pending?.mode !== mode || pending.opener !== opener) {
 					return false
 				}
 				inlineHolds.delete(CREATION_JOB_ID)
@@ -1152,6 +1160,10 @@ export const makeSessionObjectController = (
 		},
 	}
 
+	/** Archives this session here and any other in its own object. */
+	const archiveInOwnObject = (sessionId: SessionId, workspaceId: WorkspaceId) =>
+		selfSessionClient.forSession(sessionId).runnerArchiveSession(sessionId, workspaceId)
+
 	const provideInDoCallContext = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> => {
 		let out = effect.pipe(
 			Effect.provideService(SessionClient, selfSessionClient),
@@ -1236,6 +1248,9 @@ export const makeSessionObjectController = (
 		if (options.workspaces === undefined || options.fileStore === undefined) {
 			return Effect.undefined
 		}
+		if (options.resourceEvents === undefined) {
+			return Effect.die(new Error("SessionDO saves outputs only with ResourceEvents."))
+		}
 		const digestLayer =
 			options.digest === undefined
 				? Digest.layerWebCrypto
@@ -1246,6 +1261,7 @@ export const makeSessionObjectController = (
 				Layer.succeed(SessionClient, selfSessionClient),
 				Layer.succeed(TenantClient, tenants),
 				Layer.succeed(FileStore, options.fileStore),
+				Layer.succeed(ResourceEvents, options.resourceEvents),
 				digestLayer,
 			]),
 		)
@@ -1441,6 +1457,8 @@ export const makeSessionObjectController = (
 						resource_id: event.sessionId,
 						occurred_at: event.occurred_at,
 						workspace_id: WorkspaceId.make(event.workspaceId),
+						// Automations start only for a turn that saved a file, and only a named turn reaches them.
+						...(event.saved_files === true ? { turn: event.turn } : {}),
 					})
 					.pipe(
 						Effect.provideService(PreloadedWebhookFirstPage, page),
@@ -1825,6 +1843,17 @@ export const makeSessionObjectController = (
 					) {
 						return
 					}
+					const meta = currentStore.getSnapshot()?.meta
+					if (meta !== undefined) {
+						await runEffect(
+							archiveSubagentsOf(
+								selfSessionClient,
+								archiveInOwnObject,
+								SessionId.make(meta.sessionId),
+								WorkspaceId.make(meta.tenantId),
+							),
+						)
+					}
 					if (
 						(await startDeletion({ workspaceId: value.workspace_id, retireId: true }, nowMs))
 							.status === "not_found"
@@ -1859,8 +1888,11 @@ export const makeSessionObjectController = (
 				}
 				localSessionId = meta.sessionId
 				await runEffect(
-					withInDoRunner((runner) =>
-						runner.archiveSession(SessionId.make(meta.sessionId), WorkspaceId.make(meta.tenantId)),
+					archiveWithSubagents(
+						selfSessionClient,
+						archiveInOwnObject,
+						SessionId.make(meta.sessionId),
+						WorkspaceId.make(meta.tenantId),
 					),
 				)
 			},
@@ -2063,9 +2095,17 @@ export const makeSessionObjectController = (
 					}
 					if (fresh && pendingFork === true) {
 						// Written with the session itself, so a fork killed before its events are in is undone.
-						await scheduleCreation("fork", nowMs)
-					} else if (opening === true && (fresh || pendingCreation()?.mode === "open")) {
-						await scheduleCreation("open", nowMs)
+						await scheduleCreation({ mode: "fork" }, nowMs)
+					} else if (opening !== undefined) {
+						const pending = pendingCreation()
+						if (fresh || pending?.mode === "open") {
+							await scheduleCreation(
+								result.opened || pending === undefined
+									? { mode: "open", opener: opening }
+									: pending,
+								nowMs,
+							)
+						}
 					}
 					return result
 				}),
@@ -2226,6 +2266,7 @@ export const makeSessionObjectController = (
 			Effect.promise(async () => {
 				const error = store().dropLateInputs(nowMs)
 				if (error !== null) {
+					await scheduleOutboxFlush(nowMs, "immediate")
 					await publishEventIfBus(store().getMeta().sessionId, error)
 				}
 				return store().admissionExpiresAt() !== null
@@ -2570,7 +2611,7 @@ export const makeSessionObjectController = (
 					if (fork !== undefined && !store().completeFork(fork)) {
 						return false
 					}
-					await scheduleCreation("publish", nowMs)
+					await scheduleCreation({ mode: "publish" }, nowMs)
 					return true
 				}),
 			),
@@ -2582,18 +2623,18 @@ export const makeSessionObjectController = (
 				}
 			}),
 		abandonFork: () => abandonCreation("fork"),
-		abandonOpen: () => abandonCreation("open"),
+		abandonOpen: (opener) => abandonCreation("open", opener),
 		erase: () => Effect.promise(eraseObject),
 		runnerOpenSession: (input) =>
 			withInDoRunner((runner) =>
 				Effect.gen(function* () {
 					localSessionId = input.session_id
-					yield* runner.openSession(input)
+					const { existed } = yield* runner.openSession(input)
 					const snap = store().getSnapshot()
 					if (snap === null) {
 						return yield* Effect.die(new Error(`Failed to read opened session ${input.session_id}`))
 					}
-					return snap
+					return { ...snap, existed }
 				}).pipe(
 					Effect.catchTag("WorkspaceModelUnset", ({ message }) =>
 						Effect.succeed({ refused: message }),
@@ -2767,6 +2808,7 @@ export const SessionDOLive = SessionDO.make(
 			const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
 			const fileStore = Option.getOrUndefined(yield* Effect.serviceOption(FileStore))
 			const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+			const resourceEvents = yield* ResourceEvents
 			const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
 			const turnExecutor = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
 			const traces = Option.getOrUndefined(yield* Effect.serviceOption(TraceTransport))
@@ -2788,6 +2830,7 @@ export const SessionDOLive = SessionDO.make(
 				repos,
 				fileStore,
 				webhookEvents,
+				resourceEvents,
 				automations,
 				turnExecutor,
 				workspaces,
@@ -2811,6 +2854,7 @@ export const SessionDOLive = SessionDO.make(
 			repos,
 			fileStore,
 			webhookEvents,
+			resourceEvents,
 			automations,
 			turnExecutor,
 			workspaces,
@@ -2897,6 +2941,7 @@ export const SessionDOLive = SessionDO.make(
 					...(repos === undefined ? {} : { repos }),
 					...(fileStore === undefined ? {} : { fileStore }),
 					...(webhookEvents === undefined ? {} : { webhookEvents }),
+					resourceEvents,
 					...(automations === undefined ? {} : { automations }),
 					...(turnExecutor === undefined ? {} : { turnExecutor }),
 					...(workspaces === undefined ? {} : { workspaces }),

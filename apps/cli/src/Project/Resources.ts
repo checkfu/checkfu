@@ -68,6 +68,7 @@ import type { CheckfuClient } from "../Client.ts"
 import {
 	formatClientError,
 	isApiErrorEnvelope,
+	isNoAnswer,
 	isTransientClientError,
 	networkFailure,
 	usageError,
@@ -669,6 +670,7 @@ export const confirmCreateReplay = (
 		Effect.retry({
 			while: (error) =>
 				transientRead(error) &&
+				!isNoAnswer(error) &&
 				!(isApiErrorEnvelope(error) && error.error.type === "not_found_error"),
 			schedule: Schedule.spaced("250 millis"),
 			times: 20,

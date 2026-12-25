@@ -5917,7 +5917,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions.",
+				"description": "Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 				"summary": "Update an agent",
 				"requestBody": {
 					"content": {
@@ -23650,7 +23650,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable.",
+				"description": "Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable.",
 				"summary": "Compact a session's context",
 				"requestBody": {
 					"content": {
@@ -26777,7 +26777,7 @@
 												"additionalProperties": false
 											}
 										],
-										"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
+										"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
 									},
 									"environment_id": {
 										"type": "string",
@@ -26983,7 +26983,7 @@
 										"items": {
 											"$ref": "#/components/schemas/AutomationPlatformTrigger"
 										},
-										"maxItems": 16,
+										"maxItems": 17,
 										"description": "Platform events that start this automation. Send an empty list to clear them."
 									},
 									"polling": {
@@ -29206,7 +29206,7 @@
 												"type": "null"
 											}
 										],
-										"description": "New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type \"agent\", id, and version. Send null to clear it."
+										"description": "New default Agent for agent nodes that do not select one: an ID to pin the latest version (the baseline while an experiment runs), or an object with type \"agent\", id, and version. Send null to clear it."
 									},
 									"environment_id": {
 										"anyOf": [
@@ -29447,7 +29447,7 @@
 										"items": {
 											"$ref": "#/components/schemas/AutomationPlatformTrigger"
 										},
-										"maxItems": 16,
+										"maxItems": 17,
 										"description": "Platform events that start this automation. Send an empty list to clear them."
 									},
 									"polling": {
@@ -31169,7 +31169,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
+				"description": "Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue.",
 				"summary": "Pause an automation",
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "pause",
@@ -50054,7 +50054,7 @@
 								"additionalProperties": false
 							}
 						],
-						"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
+						"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
 					},
 					"environment_id": {
 						"type": "string",
@@ -50247,7 +50247,7 @@
 						"items": {
 							"$ref": "#/components/schemas/AutomationPlatformTrigger"
 						},
-						"maxItems": 16,
+						"maxItems": 17,
 						"description": "Platform events that start this automation. Send an empty list to clear them."
 					},
 					"polling": {
@@ -53226,6 +53226,29 @@
 							}
 						},
 						"required": ["state"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"state": {
+								"type": "string",
+								"enum": ["unknown"],
+								"description": "The machine was up, and its self-hosted runner has not called for more than 45 seconds. Whether something still runs in it is not known, and settled does not count it. Start the runner again to reach the machine."
+							},
+							"runner_seen_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "When a runner of the environment last called; null when no call is on record."
+							}
+						},
+						"required": ["state", "runner_seen_at"],
 						"additionalProperties": false
 					},
 					{
@@ -58039,6 +58062,7 @@
 						"enum": [
 							"session.status_idled",
 							"session.status_terminated",
+							"session.outputs_recorded",
 							"automation_run.succeeded",
 							"automation_run.failed",
 							"automation_run.skipped",
@@ -58070,7 +58094,7 @@
 				"items": {
 					"$ref": "#/components/schemas/AutomationPlatformTrigger"
 				},
-				"maxItems": 16
+				"maxItems": 17
 			},
 			"AutomationRepositoryParams": {
 				"type": "object",
@@ -59852,7 +59876,7 @@
 								"additionalProperties": false
 							}
 						],
-						"description": "The Agent that answers each item. Pass an ID for its latest version, or an object with type \"agent\", id, and a version or profile."
+						"description": "The Agent that answers each item. Pass an ID for its latest version (the baseline while an experiment runs), or an object with type \"agent\", id, and a version or profile."
 					},
 					"environment_id": {
 						"type": "string",
@@ -64208,6 +64232,11 @@
 							"$ref": "#/components/schemas/RunIndexGroup"
 						},
 						"description": "Runs per group_by value, most runs first, at most 100. Present only when group_by is set."
+					},
+					"groups_truncated": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "True when more than 100 groups match, so that groups leaves some out. Absent otherwise. Filter by agent_id or actor to read one that is left out, or page through data to add up all of them."
 					}
 				},
 				"required": ["data", "next_page"],
@@ -64306,6 +64335,11 @@
 							"$ref": "#/components/schemas/UsageGroup"
 						},
 						"description": "Totals per group_by value, highest cost first, at most 100. Present only when group_by is set. A null key holds requests that have no such resource."
+					},
+					"groups_truncated": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id or session_id to read one that is left out."
 					},
 					"data": {
 						"type": "array",
@@ -67243,7 +67277,7 @@
 					},
 					"settled": {
 						"type": "boolean",
-						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose state is unknown is not counted. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 					},
 					"id": {
 						"type": "string",
@@ -70141,7 +70175,7 @@
 					},
 					"settled": {
 						"type": "boolean",
-						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose state is unknown is not counted. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 					},
 					"id": {
 						"type": "string",

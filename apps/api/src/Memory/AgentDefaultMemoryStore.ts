@@ -4,7 +4,7 @@ import { MAX_MEMORY_STORE_NAME_LENGTH, MemoryStoreId } from "@checkfu/sdk/Schema
 import type { AgentId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
-import { makeResourceEvents } from "../ResourceEvents.ts"
+import { ResourceEvents } from "../ResourceEvents.ts"
 import { idempotentId, workspaceCreationScope } from "../ResourceIds.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { memoryStoreListingRow } from "./MemoryStoreRecords.ts"
@@ -25,7 +25,7 @@ const storeName = (agentName: string): string =>
 export const makeAgentDefaultMemoryStore = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const digest = yield* Digest.Digest
-	const publishEvent = yield* makeResourceEvents
+	const publishEvent = yield* ResourceEvents
 	return (agentId: AgentId, agentName: string, workspaceId: WorkspaceId) =>
 		Effect.gen(function* () {
 			const id = MemoryStoreId.make(

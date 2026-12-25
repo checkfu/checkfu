@@ -23,6 +23,7 @@ const fakeMemory = (
 	const ok = (content: string): MemoryOutcome => ({
 		ok: true,
 		content_sha256: sha(content),
+		receipt: null,
 	})
 	const changed: MemoryOutcome = { ok: false, code: "EEXIST", message: "changed" }
 	const memory: SessionMemory = {
@@ -254,7 +255,7 @@ describe("memory mount", () => {
 				},
 				write: async () => {
 					updated = true
-					return { ok: true, content_sha256: "digest" }
+					return { ok: true, content_sha256: "digest", receipt: null }
 				},
 			}),
 		)

@@ -4,11 +4,14 @@ import { Effect, Option, Schema } from "effect"
 const CONTROL = "a, button, input, select, textarea, summary, [tabindex='0']"
 
 /**
- * Whether a page may place the focus: no control has it.
+ * Whether a page may place the focus: no control has it, or only one that is off.
  *
  * `KeepFocus` parks a lost focus on an element that is not a control, so that is not the person's choice.
  */
-export const focusIsFree = (document: Document) => document.activeElement?.matches(CONTROL) !== true
+export const focusIsFree = (document: Document) => {
+	const active = document.activeElement
+	return active?.matches(CONTROL) !== true || active.matches(":disabled")
+}
 
 export const FocusOnMount = Mount.make(
 	"dashboard/FocusOnMount",

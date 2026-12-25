@@ -11,7 +11,7 @@ import * as Path from "effect/Path"
 import * as Stdio from "effect/Stdio"
 import { channelStatusLines } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
-import { usageError } from "../Errors.ts"
+import { AUTH_EXIT_CODE, CliFailure, usageError } from "../Errors.ts"
 import { executePlan } from "../Project/Execute.ts"
 import {
 	inheritedLockfileNote,
@@ -21,7 +21,7 @@ import {
 	withProjectLock,
 } from "../Project/Lockfile.ts"
 import { detailedPlan, planProject } from "../Project/Plan.ts"
-import type { ProjectPlan } from "../Project/Plan.ts"
+import type { PlanRow, ProjectPlan } from "../Project/Plan.ts"
 import { listResources } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
 import { directories, loadProject } from "../Project/Source.ts"
@@ -56,7 +56,9 @@ const flags = {
 	),
 	force: Flag.Boolean("force").pipe(
 		Flag.withDefault(false),
-		Flag.withDescription("Overwrite remote edits or replace archived or deleted resources"),
+		Flag.withDescription(
+			"Overwrite remote edits, replace archived or deleted resources, or, without a lock file, create resources beside existing ones of the same name",
+		),
 	),
 	prune: Flag.Boolean("prune").pipe(
 		Flag.withDefault(false),
@@ -111,12 +113,11 @@ const retirementLines = (api: CheckfuClient["api"], { resources }: ProjectPlan) 
 const labelOf = (resource: Resource | Definition["body"]): string =>
 	"url" in resource ? resource.url : "name" in resource ? resource.name : resource.display_name
 
-/** One line for each resource that a first apply would create next to one of the same name, then what to do about it. */
-const sameNameLines = (
-	api: CheckfuClient["api"],
-	{ resources }: ProjectPlan,
-	lockFileName: string,
-) =>
+/**
+ * Why each resource that would be the second of its name should not be created, by its file, and what
+ * could not be checked. A lock file would say which existing resource a file stands for.
+ */
+const sameNames = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
 	Effect.gen(function* () {
 		const creates = Map.groupBy(
 			resources.filter(({ row }) => row.action === "create"),
@@ -129,37 +130,52 @@ const sameNameLines = (
 					Effect.map((listed) => {
 						const live = listed.filter(({ archived_at }) => archived_at === null)
 						return {
-							found: planned.flatMap(({ row, desired }) => {
+							reasons: planned.flatMap(({ row, desired }) => {
 								const label = labelOf(desired.body)
 								const ids = live.filter((other) => labelOf(other) === label).map(({ id }) => id)
 								return ids.length === 0
 									? []
-									: [`${row.file}: "${label}" already exists as ${ids.join(", ")}.`]
+									: [[row.file, `"${label}" already exists as ${ids.join(", ")}.`] as const]
 							}),
 							unread: [],
 						}
 					}),
-					// The check only informs, so a list that cannot be read must not stop the apply.
 					Effect.catch((error) =>
-						Effect.succeed({
-							found: [],
-							unread: [`Could not check ${directories[kind]} for the same names: ${error.message}`],
-						}),
+						error.exitCode === AUTH_EXIT_CODE
+							? Effect.succeed({
+									reasons: [],
+									unread: [
+										`Could not check ${directories[kind]} for the same names: ${error.message}`,
+									],
+								})
+							: Effect.fail(
+									new CliFailure({
+										message: `Nothing was applied, because apply could not check ${directories[kind]} for the same names, which it does when there is no lock file: ${error.message}`,
+										exitCode: error.exitCode,
+										...(error.server === undefined ? {} : { server: error.server }),
+									}),
+								),
 					),
 				),
 			{ concurrency: 4 },
 		)
-		const found = checks.flatMap((check) => check.found)
-		return [
-			...found,
-			...checks.flatMap((check) => check.unread),
-			...(found.length === 0
-				? []
-				: [
-						`There is no ${lockFileName}, so apply creates new ones and leaves those as they are. To change those instead, restore that file or run \`${COMMAND} export <new folder>\`.`,
-					]),
-		]
+		return {
+			reasons: new Map(checks.flatMap(({ reasons }) => reasons)),
+			unread: checks.flatMap(({ unread }) => unread),
+		}
 	})
+
+const blockRows = (plan: ProjectPlan, reasons: ReadonlyMap<string, string>): ProjectPlan => {
+	const block = (row: PlanRow): PlanRow => {
+		const reason = reasons.get(row.file)
+		return reason === undefined ? row : { ...row, action: "blocked", reason }
+	}
+	return {
+		...plan,
+		resources: plan.resources.map((resource) => ({ ...resource, row: block(resource.row) })),
+		rows: plan.rows.map(block),
+	}
+}
 
 const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof flags>) =>
 	Effect.gen(function* () {
@@ -197,27 +213,46 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 				`${lockFile} belongs to ${state.base_url}, and this command uses ${client.baseUrl}. To apply there, add --base-url ${state.base_url}. If that deployment now answers at ${client.baseUrl}, change base_url in the file. To apply to another deployment, pass --lock-file with a new name.`,
 			)
 		}
-		const plan = yield* planProject(
+		const planned = yield* planProject(
 			client,
 			project,
 			state,
 			options,
 			path.join(path.relative(path.resolve(), root), "checkfu-lock.second.json"),
 		)
-		for (const line of yield* retirementLines(client.api, plan)) {
+		for (const line of yield* retirementLines(client.api, planned)) {
 			yield* writeStderrLine(line)
 		}
-		if (locked === undefined) {
-			for (const line of yield* sameNameLines(client.api, plan, path.basename(lockFile))) {
-				yield* writeStderrLine(line)
+		const { reasons, unread } =
+			locked === undefined
+				? yield* sameNames(client.api, planned)
+				: { reasons: new Map<string, string>(), unread: [] }
+		for (const line of unread) {
+			yield* writeStderrLine(line)
+		}
+		const lockFileName = path.basename(lockFile)
+		const waysOut = `There is no ${lockFileName}, so apply cannot tell whether these files stand for the existing resources. Restore it from version control, or run \`${COMMAND} export <new folder>\` to write those resources as files with a lock file. To create new resources beside the existing ones, use --force.`
+		if (reasons.size > 0) {
+			if (options.force) {
+				yield* writeStderrLine(
+					`With --force and no ${lockFileName}, apply creates ${reasons.size} ${reasons.size === 1 ? "resource" : "resources"} beside existing ones of the same name.`,
+				)
+			} else if (options.dryRun) {
+				yield* writeStderrLine(waysOut)
 			}
 		}
+		const plan = options.force ? planned : blockRows(planned, reasons)
 		if (options.dryRun) {
 			return yield* renderOutput(detailedPlan(plan))
 		}
 		const blocked = plan.rows.filter(({ action }) => action === "blocked")
 		if (blocked.length > 0) {
-			return yield* usageError(blocked.map(({ file, reason }) => `${file}: ${reason}`).join("\n"))
+			return yield* usageError(
+				[
+					...blocked.map(({ file, reason }) => `${file}: ${reason}`),
+					...(reasons.size > 0 && !options.force ? [waysOut] : []),
+				].join("\n"),
+			)
 		}
 		if (
 			!options.yes &&

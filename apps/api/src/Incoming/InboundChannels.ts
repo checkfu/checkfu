@@ -85,6 +85,7 @@ import * as Struct from "effect/Struct"
 import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../ResourceIds.ts"
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
+import { openCounted, unpinnedVersion } from "../Session/UnpinnedVersion.ts"
 import { AuditStore, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
 import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
@@ -1138,7 +1139,7 @@ const channelObject = Effect.gen(function* () {
 		) {
 			return null
 		}
-		return agent.version
+		return agent
 	})
 
 	/** Gives `read` a session's events in order, page after page, until it returns true or none are left. */
@@ -1773,10 +1774,16 @@ const channelObject = Effect.gen(function* () {
 						? session
 						: null
 				}
-				const version = yield* target(owned.channel, owned.workspaceId)
-				if (version === null) {
+				const agent = yield* target(owned.channel, owned.workspaceId)
+				if (agent === null) {
 					return null
 				}
+				// A test is no traffic, so it stays out of an experiment.
+				const { version, experimentId } = yield* unpinnedVersion(
+					digest,
+					agent,
+					test === undefined ? { id: session, actor: job.sender } : undefined,
+				)
 				const prepared = yield* inputs
 					.resolve(
 						session,
@@ -1827,6 +1834,10 @@ const channelObject = Effect.gen(function* () {
 						...(conversation === undefined ? {} : { channel_conversation_id: conversation }),
 					},
 				}
+				if (experimentId !== undefined) {
+					// Before the session opens: a retry finds it open and stops above.
+					yield* tenant.recordExperimentSession(experimentId, session, version)
+				}
 				return yield* sessionRunner
 					.openSession({
 						session_id: session,
@@ -1852,6 +1863,13 @@ const channelObject = Effect.gen(function* () {
 							: { connect_vault: connectVault }),
 					})
 					.pipe(
+						(open) =>
+							openCounted(
+								tenant,
+								experimentId,
+								{ session_id: session, agent_version: version },
+								open,
+							),
 						Effect.as(session),
 						Effect.catchTag("WorkspaceModelUnset", ({ message }) =>
 							Effect.as(
@@ -2806,7 +2824,13 @@ const channelObject = Effect.gen(function* () {
 					yield* showRefusedUpdate(owned, sessionId, undefined)
 				}
 				const agent = yield* tenants.forTenant(owned.workspaceId).getAgentV2(owned.channel.agent_id)
-				if (agent === null || agent.status !== "active" || agent.version <= session.agent_version) {
+				if (
+					agent === null ||
+					agent.status !== "active" ||
+					// Its current version is a candidate, which only a share of new sessions gets.
+					agent.experiment !== undefined ||
+					agent.version <= session.agent_version
+				) {
 					return
 				}
 				const now = yield* Clock.currentTimeMillis
@@ -2859,29 +2883,38 @@ const channelObject = Effect.gen(function* () {
 					id: commandId,
 					sent: { seq, ...from },
 				})
+				// An earlier try may have sent the message and lost the receipt.
+				const sentBefore = Effect.gen(function* () {
+					const session =
+						(yield* holderOf(owned, job.thread)) ??
+						(yield* sessionIdFor(owned, job, identityFor)).session
+					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
+					if (view === null) {
+						return undefined
+					}
+					const { sent } = yield* readSessionMessageState(session, view.turn, commandId)
+					return sent === undefined ? undefined : replyTo(session, sent)
+				})
 				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= ADMIT_MS) {
-					// An earlier try may have sent it and lost the receipt. A message this old only reads. None of
-					// these reads has a typed failure, so the catch ends the message however one fails, where a
-					// retry would hold its conversation's later messages.
-					const taken = yield* Effect.gen(function* () {
-						const session =
-							(yield* holderOf(owned, job.thread)) ??
-							(yield* sessionIdFor(owned, job, identityFor)).session
-						const view = yield* sessionRunner.getSession(session, owned.workspaceId)
-						if (view === null) {
-							return undefined
-						}
-						const { sent } = yield* readSessionMessageState(session, view.turn, commandId)
-						return sent === undefined ? undefined : replyTo(session, sent)
-					}).pipe(Effect.catchDefect(() => Effect.undefined))
+					// A message this old only reads. None of these reads has a typed failure, so the catch ends
+					// the message however one fails, where a retry would hold its conversation's later messages.
+					const taken = yield* sentBefore.pipe(Effect.catchDefect(() => Effect.undefined))
 					return taken ?? "message_expired"
 				}
 				const access = yield* vault.active(owned)
 				if (access !== "active") {
 					return access === "unavailable" ? "retry" : "credential_unavailable"
 				}
-				// An identity deleted since the delivery arrived no longer admits its sender.
-				if (owned.channel.senders?.type === "linked" && !(yield* admitsSender(owned, job.sender))) {
+				// The channel may have stopped admitting the sender since the delivery arrived.
+				if (!(yield* admitsSender(owned, job.sender))) {
+					const taken = yield* sentBefore
+					if (taken !== undefined) {
+						return taken
+					}
+					yield* record(owned.channel.id, "ignored", job.thread, {
+						...senderOf(job.sender),
+						reason: "sender_not_admitted",
+					})
 					return null
 				}
 				const holder = yield* holderOf(owned, job.thread)
@@ -2920,6 +2953,8 @@ const channelObject = Effect.gen(function* () {
 					)
 				})
 				const triedAt = yield* Clock.currentTimeMillis
+				/** Set once this try gave a slow file up: the channel waits meanwhile, so its other files get less time. */
+				let readMs: number | undefined
 				const waitsForAttachment = Effect.fnUntraced(function* (latest: DeliveryJob) {
 					const now = yield* Clock.currentTimeMillis
 					const waited = now - job.receivedAt
@@ -2928,6 +2963,9 @@ const channelObject = Effect.gen(function* () {
 							(job.unreadSince !== undefined || now - triedAt >= SLOW_READ_MS)) ||
 						waited >= ADMIT_MS - ADMIT_MARGIN_MS
 					) {
+						if (now - triedAt >= SLOW_READ_MS) {
+							readMs = SLOW_READ_MS
+						}
 						return false
 					}
 					if (job.unreadSince === undefined || defectLogged !== (job.defectLogged === true)) {
@@ -2985,6 +3023,7 @@ const channelObject = Effect.gen(function* () {
 								{ ...view, resources },
 								job.deliveryId,
 								index,
+								readMs,
 							)
 							.pipe(orRetry)
 						if (prepared === "retry") {
