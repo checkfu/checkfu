@@ -6,10 +6,10 @@ import { callServedTool } from "./helpers/ServedTools.ts"
 const errorText = (result: Awaited<ReturnType<typeof callServedTool>>["result"]) =>
 	JSON.stringify(result.content)
 
-describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
-	it("rejects both mutating tools before dispatch under an OAuth read grant", async () => {
+describe("Code Mode MCP", () => {
+	it("rejects every mutating tool before dispatch under an OAuth read grant", async () => {
 		const token = "cfom_r_" + "x".repeat(43)
-		for (const name of ["message", "execute_write"]) {
+		for (const name of ["message", "execute_write", "delegate_task"]) {
 			const { result, calls } = await callServedTool(name, {}, undefined, token)
 			expect(errorText(result)).toContain("mcp:write")
 			expect(calls).toEqual([])
@@ -18,12 +18,14 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 			(await callServedTool("search", { query: "agents" }, undefined, token)).result.isError,
 		).not.toBe(true)
 	})
-	it("exposes its 4 tools with total descriptor payload under 6 KB", () => {
+	it("exposes its 6 tools with total descriptor payload under 6 KB", () => {
 		expect(CODE_MODE_TOOLS.map((t) => t.name)).toEqual([
 			"search",
 			"execute_read",
 			"execute_write",
 			"message",
+			"delegate_task",
+			"task_status",
 		])
 		expect(CODE_MODE_TOOLS[0]?.readOnly).toBe(true)
 		expect(CODE_MODE_TOOLS[1]?.readOnly).toBe(true)
@@ -31,6 +33,54 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 
 		const bytes = new TextEncoder().encode(JSON.stringify(CODE_MODE_TOOLS)).byteLength
 		expect(bytes).toBeLessThan(6 * 1024)
+	})
+
+	it("delegates a coding task and collects its change with the named tools alone", async () => {
+		const task = { type: "coding_task", id: "sess_task", status: "completed" }
+		const args = {
+			agent: "agent_1",
+			repository: "https://github.com/acme/api",
+			task: "Fix the typo.",
+			budget_micro_usd: 500_000,
+		}
+		const delegated = await callServedTool("delegate_task", args, () => ({
+			status: 201,
+			body: { ...task, status: "queued", artifacts: "pending" },
+		}))
+		expect(delegated.calls).toEqual([
+			{ method: "POST", path: "/v1/coding_tasks", body: { ...args, mode: "patch" } },
+		])
+		expect(delegated.result.structuredContent).toMatchObject({ id: "sess_task", status: "queued" })
+
+		for (const refused of [{ mode: "pr" }, { credential: "ghp_secret" }]) {
+			const { result, calls } = await callServedTool("delegate_task", { ...args, ...refused })
+			expect(result.isError).toBe(true)
+			expect(calls).toEqual([])
+		}
+
+		const change = "diff --git a/README.md b/README.md\n"
+		const collected = await callServedTool(
+			"task_status",
+			{ task_id: "sess_task", changes: "diff" },
+			({ path }) => ({
+				status: 200,
+				body: path.endsWith("/artifacts")
+					? { data: [{ id: "file_1" }] }
+					: path === "/v1/files/file_1/content"
+						? change
+						: { ...task, artifacts: "available" },
+			}),
+		)
+		expect(collected.result.structuredContent).toMatchObject({ ...task, changes: change })
+		expect(collected.queries[1]).toEqual([["kind", "diff"]])
+
+		const pending = await callServedTool(
+			"task_status",
+			{ task_id: "sess_task", changes: "diff" },
+			() => ({ status: 200, body: { ...task, artifacts: "pending" } }),
+		)
+		expect(pending.calls).toHaveLength(1)
+		expect(pending.result.structuredContent).not.toHaveProperty("changes")
 	})
 
 	it("pages through every matching endpoint in stable order", async () => {
@@ -81,6 +131,61 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 		expect(await endpoint("agents_archiveAgent")).not.toHaveProperty("idempotencyKey")
 	})
 
+	it("says which query parameters and body each endpoint takes", async () => {
+		const endpoint = async (name: string) => {
+			const { result } = await callServedTool("search", { query: name, limit: 1 })
+			return (result.structuredContent as { endpoints: Array<{ query?: string; body?: string }> })
+				.endpoints[0]
+		}
+		expect((await endpoint("agents_listAgents"))?.query).toMatch(
+			/^\{ .*limit\?: string, order\?: "asc" \| "desc"/u,
+		)
+		expect((await endpoint("sessions_getWorkspaceFile"))?.query).toBe(
+			"{ path: string, at_commit?: string }",
+		)
+		const agent = await endpoint("agents_createAgent")
+		expect(agent).not.toHaveProperty("query")
+		expect(agent?.body).toMatch(/^\{ name: string, .*system\?: string \| null/u)
+		expect(await endpoint("agents_archiveAgent")).not.toHaveProperty("body")
+	})
+
+	it("cuts a long body short in a list and shows it whole when searched by name", async () => {
+		const body = async (query: string) => {
+			const { result } = await callServedTool("search", { query, limit: 25 })
+			const { endpoints } = result.structuredContent as {
+				endpoints: Array<{ name: string; body?: string }>
+			}
+			return endpoints.find(({ name }) => name === "automations_createAutomation")?.body ?? ""
+		}
+		const listed = await body("create automation")
+		expect(listed.length).toBeLessThanOrEqual(2000)
+		expect(listed).toMatch(/^\{ name: string, .*\{\.\.\.\}.* \}$/u)
+		const whole = await body("automations_createAutomation")
+		expect(whole).not.toContain("{...}")
+		expect(whole).toContain('type: "agent"')
+	})
+
+	it("finds endpoints under a prefix that names a resource or leaves out /v1", async () => {
+		const names = async (path_prefix: string) => {
+			const { result } = await callServedTool("search", { path_prefix, limit: 25 })
+			return (
+				result.structuredContent as { readonly endpoints: ReadonlyArray<{ readonly name: string }> }
+			).endpoints.map(({ name }) => name)
+		}
+		const versions = await names("/v1/agents/{agent_id}/versions")
+		expect(versions).toEqual(["agents_listVersions"])
+		expect(await names("/v1/agents/agent_1/versions")).toEqual(versions)
+		expect(await names("agents/agent_1/versions/")).toEqual(versions)
+		expect(await names("v1/agents")).toEqual(await names("/v1/agents"))
+		expect(await names("/v1/zzznoentry")).toEqual([])
+	})
+
+	it("says to remove a slash at the end of a path", () => {
+		expect(() => normalizeApiPath("/v1/agents/")).toThrow(
+			'Remove the slash at the end of "/v1/agents/".',
+		)
+	})
+
 	it("searches Forge-generated OpenAPI endpoints and returns compact descriptors", async () => {
 		const { result } = await callServedTool("search", {
 			query: "session",
@@ -110,6 +215,8 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 			["list sessions", "sessions_listSessions"],
 			["create session", "sessions_createSession"],
 			["archive a session", "sessions_archiveSession"],
+			["How do I create a webhook?", "webhooks_createWebhook"],
+			["webhooks, delete.", "webhooks_deleteWebhook"],
 		] as const) {
 			const { result } = await callServedTool("search", { query, limit: 3 })
 			const found = result.structuredContent as {
@@ -117,6 +224,25 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 			}
 			expect(found.endpoints[0]?.name, query).toBe(name)
 		}
+	})
+
+	it.each([
+		["delete agent", "agents_archiveAgent"],
+		["delete session", "sessions_deleteSession"],
+		["edit agent", "agents_updateAgent"],
+		["undo agent change", "agents_rollbackAgent"],
+		["start a session", "sessions_createSession"],
+		["session logs", "sessions_listEvents"],
+		["create cron job", "automations_createAutomation"],
+		["retry run", "automationRuns_rerun"],
+		["add a secret", "vaults_createVault"],
+		["set a spending limit", "budgets_getBudget"],
+		["activity log", "audit_listAuditRecords"],
+		["list users", "people_list"],
+		["errors", "issues_list"],
+	])("answers %s with %s", async (query, name) => {
+		const { result } = await callServedTool("search", { query, limit: 1 })
+		expect(result.structuredContent).toMatchObject({ endpoints: [{ name }] })
 	})
 
 	it("keeps an endpoint that matches only some of a plain request's words, best first", async () => {

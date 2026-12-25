@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { brotliCompressSync } from "node:zlib"
@@ -26,6 +26,7 @@ const NATIVE_PAGES = new Map<string, string>([
 	["WorkflowApprovals", "src/pages/WorkflowApprovals.ts"],
 	["WorkspaceWorkflowRuns", "src/pages/WorkspaceWorkflowRuns.ts"],
 	["Runs", "src/pages/Runs.ts"],
+	["Budgets", "src/pages/Budgets.ts"],
 	["Usage", "src/pages/Usage.ts"],
 	["Issues", "src/pages/Issues.ts"],
 	["Evals", "src/pages/Evals.ts"],
@@ -290,6 +291,23 @@ describe("first view", () => {
 		expect(imported.size).toBeGreaterThan(0)
 		expect(carried.length).toBeGreaterThan(0)
 		expect(carried.filter((path) => !imported.has(path))).toEqual([])
+	})
+
+	it("leaves the address checks that only some forms need out of the cold entry", () => {
+		const addressChecks = (file: string) =>
+			(chunkModules.get(file) ?? []).filter((id) => /\/effect\/dist\/net\//u.test(id))
+		expect([...chunkModules.keys()].flatMap(addressChecks).length).toBeGreaterThan(0)
+		expect(jsOf(coldEntry()).flatMap(addressChecks)).toEqual([])
+	})
+
+	// The build drops a property read whose value nothing uses (see `treeshake` in vite.config.ts).
+	it("carries no module that forces layout by reading a property and dropping its value", () => {
+		const forcesLayout =
+			/^\s*(?:void\s+)?[\w$.?]+\.(?:offset|client|scroll)(?:Width|Height|Top|Left);?$/mu
+		const files = new Set([...chunkModules.values()].flat().map((id) => id.split("?")[0] ?? id))
+		const sources = [...files].filter((file) => /\.[cm]?[jt]s$/u.test(file) && existsSync(file))
+		expect(sources.length).toBeGreaterThan(0)
+		expect(sources.filter((file) => forcesLayout.test(readFileSync(file, "utf8")))).toEqual([])
 	})
 
 	it("measures every screen in the production manifest", () => {

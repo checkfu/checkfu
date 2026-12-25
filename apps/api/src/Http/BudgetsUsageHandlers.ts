@@ -1,8 +1,20 @@
-import { BudgetId, SessionId, WorkspaceId, defaultBudgetSoftLimit } from "@checkfu/sdk/Schemas"
-import type { Budget as BudgetResource, UsageEntry, UsageStorage } from "@checkfu/sdk/Schemas"
+import {
+	AgentId,
+	BudgetId,
+	SessionId,
+	WorkspaceId,
+	defaultBudgetSoftLimit,
+} from "@checkfu/sdk/Schemas"
+import type {
+	Budget as BudgetResource,
+	BudgetEffect,
+	UsageEntry,
+	UsageStorage,
+} from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Schema from "effect/Schema"
 import * as Digest from "effect/crypto/Digest"
@@ -14,6 +26,7 @@ import type { TenantWorkspaceBudgetRecord } from "../Tenant/TenantStore.ts"
 import { UsageStore, budgetPeriodKey } from "../Usage/UsageStore.ts"
 import type { UsageStorageCount } from "../Usage/UsageStore.ts"
 import { CheckfuApi } from "./Api.ts"
+import { callerMay } from "./ApiKeyAuth.ts"
 import { handled, randomId, reject, rejectArchived, reusedKey, sha256Json } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
@@ -48,6 +61,27 @@ const budgetResource = (state: TenantWorkspaceBudgetRecord, nowMs: number): Budg
 
 const isSessionId = Schema.is(SessionId)
 
+const DAY_MS = 86_400_000
+const EFFECT_DAYS = 7
+const EFFECT_LIST_LIMIT = 100
+
+const blocks = (budget: BudgetResource): boolean =>
+	budget.status === "active" &&
+	budget.action === "block" &&
+	(budget.hard_threshold_reached || budget.blocked_by_unpriced_request)
+
+const reachesLimitAt = (budget: BudgetResource, daily: number, nowMs: number) => {
+	const left = budget.hard_limit - budget.spent_units
+	if (budget.status !== "active" || left <= 0 || daily <= 0) {
+		return null
+	}
+	const at = DateTime.make(Math.ceil(nowMs + (left / daily) * DAY_MS))
+	return Option.isSome(at) &&
+		budgetPeriodKey(budget.window_kind, DateTime.toEpochMillis(at.value)) === budget.period_key
+		? DateTime.toUtc(at.value)
+		: null
+}
+
 const rejectBudgetMutation = (
 	id: BudgetId,
 	error: "not_found" | "archived" | "already_exists" | "invalid",
@@ -70,6 +104,97 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 		const runner = yield* SessionRunner
 		const random = yield* SecureRandom.SecureRandom
 		const digest = yield* Digest.Digest
+		const usage = yield* UsageStore
+
+		const runningUnder = (budget: BudgetResource, workspaceId: WorkspaceId) =>
+			Effect.gen(function* () {
+				const { scope_kind: scope, scope_resource_id: target } = budget
+				if (scope === "session") {
+					const session =
+						target !== null && isSessionId(target)
+							? yield* runner.getSession(target, workspaceId)
+							: null
+					return {
+						running_sessions: session?.status === "running" ? [session.id] : [],
+						running_automation_runs: [],
+					}
+				}
+				const tenant = tenants.forTenant(workspaceId)
+				const page = {
+					workspace_id: workspaceId,
+					include_archived: false,
+					agent_id: target,
+					order: "desc",
+				} as const
+				const sessions = yield* tenant.pageListingRows(
+					{ ...page, kind: "session", statuses: ["running"] },
+					undefined,
+					EFFECT_LIST_LIMIT,
+				)
+				const runs =
+					scope === "workspace"
+						? yield* tenant.pageListingRows(
+								{ ...page, kind: "deployment_run", run_statuses: ["running"] },
+								undefined,
+								EFFECT_LIST_LIMIT,
+							)
+						: []
+				return {
+					running_sessions: sessions.map(({ id }) => SessionId.make(id)),
+					running_automation_runs: runs.map(({ id }) => id),
+				}
+			})
+
+		const dailyAverage = (budget: BudgetResource, workspaceId: WorkspaceId, nowMs: number) =>
+			Effect.gen(function* () {
+				if (budget.metric === "storage_bytes") {
+					return null
+				}
+				const target = budget.scope_resource_id
+				const used = yield* usage.list(
+					{
+						workspace_id: workspaceId,
+						from_ms: nowMs - EFFECT_DAYS * DAY_MS,
+						...(budget.scope_kind === "agent" && target !== null
+							? { agent_id: AgentId.make(target) }
+							: {}),
+						...(budget.scope_kind === "session" && target !== null
+							? { session_id: SessionId.make(target) }
+							: {}),
+					},
+					{ limit: 1 },
+				)
+				const units = {
+					total_spend_micro_usd: used.totals.cost_micro_usd,
+					total_tokens: used.totals.total_tokens,
+					machine_ms: used.machine_ms,
+					agent_ms: used.agent_ms,
+				}[budget.metric]
+				return Math.round(units / EFFECT_DAYS)
+			})
+
+		const effectOf = (budget: BudgetResource, workspaceId: WorkspaceId, nowMs: number) =>
+			Effect.gen(function* () {
+				const daily = (yield* callerMay("usage:read"))
+					? yield* dailyAverage(budget, workspaceId, nowMs)
+					: undefined
+				const { running_sessions, running_automation_runs } = blocks(budget)
+					? yield* runningUnder(budget, workspaceId)
+					: { running_sessions: [], running_automation_runs: [] }
+				return {
+					...(daily === undefined
+						? {}
+						: {
+								daily_average_units: daily,
+								reaches_limit_at: daily === null ? null : reachesLimitAt(budget, daily, nowMs),
+							}),
+					blocks_now: blocks(budget),
+					running_session_count: running_sessions.length,
+					running_automation_run_count: running_automation_runs.length,
+					...((yield* callerMay("sessions:read")) ? { running_sessions } : {}),
+					...((yield* callerMay("automations:read")) ? { running_automation_runs } : {}),
+				} satisfies BudgetEffect
+			})
 
 		const requireTarget = (kind: "agent" | "session", id: string, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
@@ -243,13 +368,28 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 						if (softLimit > hardLimit) {
 							return yield* reject(400, "soft_limit must be less than or equal to hard_limit.")
 						}
-						const updated = yield* tenants.forTenant(workspaceId).updateWorkspaceBudget({
-							id: params.budget_id,
-							workspace_id: workspaceId,
+						const change = {
 							name,
 							soft_limit: softLimit,
 							hard_limit: hardLimit,
 							action: payload.action ?? current.action,
+						}
+						const nowMs = yield* Clock.currentTimeMillis
+						if (payload.dry_run === true && current.status !== "archived") {
+							const changed = budgetResource(
+								{
+									...current,
+									...change,
+									...(hardLimit > current.hard_limit ? { unpriced_period_key: "" } : {}),
+								},
+								nowMs,
+							)
+							return { ...changed, effect: yield* effectOf(changed, workspaceId, nowMs) }
+						}
+						const updated = yield* tenants.forTenant(workspaceId).updateWorkspaceBudget({
+							id: params.budget_id,
+							workspace_id: workspaceId,
+							...change,
 						})
 						if (!updated.ok) {
 							return yield* rejectBudgetMutation(params.budget_id, updated.error)
@@ -258,9 +398,14 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							workspace_id: workspaceId,
 							action: "budget.updated",
 							resource_id: params.budget_id,
-							detail: { name, soft_limit: softLimit, hard_limit: hardLimit },
+							detail: {
+								name,
+								soft_limit: softLimit,
+								hard_limit: hardLimit,
+								...(payload.reason === undefined ? {} : { reason: payload.reason }),
+							},
 						})
-						return budgetResource(updated.budget, yield* Clock.currentTimeMillis)
+						return budgetResource(updated.budget, nowMs)
 					}),
 				),
 			)

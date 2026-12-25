@@ -18,6 +18,7 @@ const sectionScreens = {
 	"/members": ["members"],
 	"/traces": ["traces"],
 	"/webhooks": ["webhooks"],
+	"/budgets": ["budgets"],
 	"/usage": ["usage"],
 } as const satisfies Record<string, ReadonlyArray<keyof typeof screenModules>>
 

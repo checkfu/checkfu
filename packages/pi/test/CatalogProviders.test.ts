@@ -157,6 +157,20 @@ describe("catalog providers", () => {
 		expect(providerRequiredSecretEnvs()).not.toContain(providers.groq.environment)
 	})
 
+	it("says where a built-in provider's missing key goes, and that a saved credential works where one can", () => {
+		expect(checkProviderCredentials(specOf("anthropic"), { env: {} })).toEqual({
+			ok: false,
+			missing: ["ANTHROPIC_API_KEY"],
+			message:
+				'Missing ANTHROPIC_API_KEY for provider "anthropic". Set it in the deployment\'s environment and deploy again, or save a provider credential for "anthropic".',
+		})
+		const workersAi = checkProviderCredentials(specOf("cloudflare-workers-ai"), { env: {} })
+		const message = workersAi.ok ? "" : workersAi.message
+		expect(message).toContain("Set them in the deployment's environment and deploy again.")
+		expect(message).not.toContain("saved")
+		expect(CATALOG_PROVIDERS.has("cloudflare-workers-ai")).toBe(false)
+	})
+
 	it("serves one base URL per provider and prefers chat completions", () => {
 		expect(specOf("mistral")).toMatchObject({
 			defaultFormat: "openai-completions",

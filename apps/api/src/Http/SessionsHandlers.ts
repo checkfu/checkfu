@@ -31,7 +31,6 @@ import type {
 	MessageImages,
 	RepositoryToken,
 	SessionResourceId,
-	SessionRuntime,
 	SessionViewSnapshot,
 } from "@checkfu/domain/Session"
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
@@ -168,6 +167,7 @@ import {
 import { EvalSettlement } from "../Evals/EvalSettlement.ts"
 import type { SettledCase } from "../Evals/EvalSettlement.ts"
 import { makeEvalJudges } from "../Evals/EvalJudges.ts"
+import { makeGradingClaim, withGrading } from "../Evals/GradingClaim.ts"
 import { recordedTurn } from "../Session/TurnReplay.ts"
 import {
 	MAX_SUGGESTION_ISSUES,
@@ -182,6 +182,7 @@ import {
 	suggestEvalCases,
 	turnExchange,
 } from "../Evals/EvalSuggestions.ts"
+import { makeBudgetedJudgment } from "../Judgment/BudgetedJudgment.ts"
 import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
 import {
 	decodeEvalCaseLaunches,
@@ -208,6 +209,7 @@ import {
 import { diffOfCommits } from "../Repo/CommitDiff.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import {
+	checkOutputSchema,
 	declaredMcpServers,
 	declaredTools,
 	toolsetsNameServers,
@@ -247,12 +249,13 @@ import {
 	reject,
 	rejectArchived,
 	rejectConcurrencyLimited,
+	rejectEnded,
 	rejectQueueFull,
 	rejectWorkspacePaused,
 	settled,
+	canonicalJsonDigest,
 	sha256Json,
 	toApiError,
-	recordCommandRejection,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
@@ -291,7 +294,11 @@ import {
 	decodeSessionRuntimeJson,
 } from "../Session/SessionSnapshotCodec.ts"
 import { runHandedOff } from "../Session/SessionStore.ts"
-import type { SessionEventRow, SessionRunRecord } from "../Session/SessionStore.ts"
+import type {
+	RuntimeSelection,
+	SessionEventRow,
+	SessionRunRecord,
+} from "../Session/SessionStore.ts"
 import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
 import { makeIssueHandlers, makeListRunIndex } from "./RunsHandlers.ts"
 import { profileVersion } from "./AgentProfiles.ts"
@@ -367,7 +374,7 @@ const sessionEventCommandId = (
 	)
 
 type PreparedEvent =
-	| { readonly type: "user.interrupt" }
+	| { readonly type: "user.interrupt"; readonly actor?: string }
 	| {
 			readonly type: "user.message"
 			readonly content: UserMessageContent
@@ -451,7 +458,7 @@ const checkAnswerActors = Effect.fnUntraced(function* (
 const eventFields = (item: PreparedEvent) => {
 	switch (item.type) {
 		case "user.interrupt":
-			return {}
+			return item.actor === undefined ? {} : { actor: item.actor }
 		case "user.message":
 			return {
 				content: item.content,
@@ -726,6 +733,11 @@ const serializeSession = (
 })
 
 const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
+
+const RUNTIME_REFUSALS: Record<Exclude<RuntimeSelection, "selected" | "terminated">, string> = {
+	running: "cannot change runtime while running.",
+	requires_action: "cannot change runtime while a tool action is unanswered.",
+}
 
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
 
@@ -1046,7 +1058,8 @@ const decodeTurnContext = Schema.decodeUnknownOption(TurnContext)
 
 const isSessionEventType = Schema.is(SessionEventTypes.value)
 
-const serializeStoredEventRow = (
+/** A stored event as the API answers it. */
+export const serializeStoredEventRow = (
 	sessionId: SessionId,
 	row: SessionEventRow,
 	completedAt?: DateTime.Utc | null,
@@ -1139,7 +1152,12 @@ const storedEventOf = (
 					: { processed_at: completedAt ?? null }),
 			}
 		case "user.interrupt":
-			return { ...base, type, processed_at: completedAt ?? null }
+			return {
+				...base,
+				type,
+				...(typeof parsed.actor === "string" ? { actor: parsed.actor } : {}),
+				processed_at: completedAt ?? null,
+			}
 		case "user.message_cancelled":
 			return {
 				...base,
@@ -1589,7 +1607,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
 		event_id: eventId,
 		...(input.whileRunning === undefined ? {} : { while_running: input.whileRunning }),
-		...(input.admission === undefined ? {} : { admission: input.admission }),
+		admission: input.admission ?? "workspace_default",
 		...(input.output === undefined ? {} : { output: input.output }),
 		...(input.verify === undefined ? {} : { verify: input.verify }),
 		...(input.runSpendLimitMicroUsd === undefined
@@ -1600,7 +1618,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		return yield* reject(404, `Session ${sessionId} not found.`, { resource_id: sessionId })
 	}
 	if (sent.status === "terminated") {
-		return yield* reject(409, `Session ${sessionId} is terminated.`)
+		return yield* rejectEnded(sessionId, yield* runner.getSession(sessionId, workspaceId))
 	}
 	if (sent.status === "workspace_paused") {
 		return yield* rejectWorkspacePaused(workspaceId)
@@ -1617,32 +1635,34 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		return yield* rejectQueueFull(sessionId, sent.queue_length)
 	}
 	// The run is read through the message, which moves to a later turn when the one it joined ends unread.
-	const readRun = sessions.forSession(sessionId).getRunForEvent(eventId)
-	let run = yield* readRun
+	const stub = sessions.forSession(sessionId)
+	const readRun = stub.getRunForEvent(eventId)
+	let run = input.waitMs === undefined ? yield* readRun : null
 	if (input.waitMs !== undefined) {
 		const deadline = (yield* Clock.currentTimeMillis) + input.waitMs
-		const settledBy = (turn: number) =>
-			Effect.flatMap(Clock.currentTimeMillis, (now) =>
-				runner.waitForTurnSettlement(sessionId, turn, Duration.millis(Math.max(0, deadline - now))),
-			)
-		if (run?.status === "queued") {
-			// The turn before it decides whether this run starts by itself.
-			yield* settledBy(run.turn - 1)
+		let waited = ""
+		while (true) {
+			// Read before the run, so a turn that ended and holds the run is seen on the run.
+			const state = (yield* stub.getSnapshot())?.state
 			run = yield* readRun
-		}
-		while (
-			run !== null &&
-			run.heldBy === undefined &&
-			(run.status === "queued" || run.status === "running") &&
-			(yield* Clock.currentTimeMillis) < deadline
-		) {
-			yield* settledBy(run.turn)
-			const next = yield* readRun
-			const waited = next?.turn === run.turn && next.status === run.status
-			run = next
-			if (waited) {
+			const left = deadline - (yield* Clock.currentTimeMillis)
+			if (
+				state === undefined ||
+				run === null ||
+				run.heldBy !== undefined ||
+				(run.status !== "queued" && run.status !== "running") ||
+				left <= 0
+			) {
 				break
 			}
+			const found = `${run.turn} ${run.status}`
+			if (found === waited) {
+				break
+			}
+			// Each turn before the run's own decides whether the next one starts by itself.
+			const turn = Math.min(run.turn, state.status === "running" ? state.turn : state.turn + 1)
+			yield* runner.waitForTurnSettlement(sessionId, turn, Duration.millis(left))
+			waited = turn === run.turn ? found : ""
 		}
 	}
 	if (run === null) {
@@ -1742,24 +1762,6 @@ const storedEvalSet = (body: EvalSetBody) =>
 		body_json: encodeEvalSetBody(body),
 	})
 
-const checkOutputSchema = (outputSchema: Schema.JsonObject) =>
-	Effect.gen(function* () {
-		const [fault] = yield* (yield* CustomToolFaults)(
-			[{ name: "output_schema", input_schema: outputSchema }],
-			[],
-		).pipe(
-			Effect.catchTag("CustomToolsUncheckable", () =>
-				reject(503, "The output_schema could not be checked. Try again."),
-			),
-		)
-		if (fault !== null && fault !== undefined) {
-			return yield* reject(
-				400,
-				`output_schema is not a usable JSON Schema: ${fault.slice(fault.indexOf(": ") + 2)}`,
-			)
-		}
-	})
-
 export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -1833,6 +1835,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const budgeted = makeBudgetedJudgment({ tenants, random, webhookEvents })
 		const usageStore = yield* UsageStore
 		const intake = {
 			digest,
@@ -1997,7 +2000,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			Effect.gen(function* () {
 				const session = yield* existing(id)
 				if (session.status === "terminated") {
-					return yield* reject(409, `Session ${id} is terminated.`)
+					return yield* rejectEnded(id, session)
 				}
 				if (Option.isNone(workspaces)) {
 					return yield* reject(503, "The session's workspace cannot be reached here.")
@@ -2319,7 +2322,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return undefined
 				}
 				if (session.status === "terminated") {
-					return yield* reject(409, `Session ${session.id} is terminated.`)
+					return yield* rejectEnded(session.id, session)
 				}
 				if (session.status === "running") {
 					return yield* reject(
@@ -2356,10 +2359,16 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return session.status === "terminated" && session.stopping !== true
 				}
 				const stub = sessions.forSession(session.id)
-				const [waiting, scheduled, children] = yield* Effect.all(
-					[stub.listPendingInputs(), stub.listScheduledInputs(), stub.listSubagentSessions()],
+				const [scheduled, children] = yield* Effect.all(
+					[stub.listScheduledInputs(), stub.listSubagentSessions()],
 					{ concurrency: "unbounded" },
 				)
+				// A message only moves from scheduled to waiting to a turn, so reads in this order cannot miss it.
+				const waiting = yield* stub.listPendingInputs()
+				const state = (yield* stub.getSnapshot())?.state
+				if (state?.turn !== session.turn || state.status === "running") {
+					return false
+				}
 				const next =
 					waiting.length === 0
 						? null
@@ -2527,7 +2536,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					case "not_found":
 						return yield* reject(404, `Session ${sessionId} not found.`)
 					case "terminated":
-						return yield* reject(409, `Session ${sessionId} is terminated.`)
+						return yield* rejectEnded(sessionId, yield* runner.getSession(sessionId, workspaceId))
 					case "running":
 						return yield* reject(
 							409,
@@ -3174,8 +3183,32 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
-		const startEvalRun = (workspaceId: WorkspaceId, payload: CreateEvalRunBody) =>
+		const startEvalRun = (
+			workspaceId: WorkspaceId,
+			payload: CreateEvalRunBody,
+			idempotencyKey?: string,
+		) =>
 			Effect.gen(function* () {
+				const key =
+					idempotencyKey === undefined
+						? undefined
+						: {
+								key_hash: yield* sha256Json(digest, [
+									"eval-run-create-key",
+									workspaceId,
+									idempotencyKey,
+								]),
+								fingerprint: yield* canonicalJsonDigest(digest, payload),
+							}
+				if (key !== undefined) {
+					const claim = yield* tenants.forTenant(workspaceId).claimedEvalRun(key)
+					if (!claim.ok) {
+						return yield* reusedKey
+					}
+					if (claim.id !== null) {
+						return yield* readEvalRun(workspaceId, claim.id)
+					}
+				}
 				if (yield* tenants.workspacePaused(workspaceId)) {
 					return yield* rejectWorkspacePaused(workspaceId)
 				}
@@ -3220,18 +3253,25 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					},
 					{ concurrency: 4 },
 				)
-				yield* tenant.createEvalRun({
-					workspace_id: workspaceId,
-					id: runId,
-					created_at: createdAt,
-					eval_set_id: set.id,
-					eval_set_version: set.version,
-					agent_id: payload.agent_id,
-					agent_version: agentVersion,
-					system_override: payload.system ?? null,
-					cases_json: encodeEvalCaseLaunches(launches),
-				})
-				return yield* readEvalRun(workspaceId, runId)
+				const stored = yield* tenant.createEvalRun(
+					{
+						workspace_id: workspaceId,
+						id: runId,
+						created_at: createdAt,
+						eval_set_id: set.id,
+						eval_set_version: set.version,
+						agent_id: payload.agent_id,
+						agent_version: agentVersion,
+						system_override: payload.system ?? null,
+						cases_json: encodeEvalCaseLaunches(launches),
+					},
+					key,
+				)
+				// A tenant object still on v0.0.9 answers the stored row, which has an id and no ok.
+				if ("error" in stored) {
+					return yield* reusedKey
+				}
+				return yield* readEvalRun(workspaceId, stored.id ?? runId)
 			})
 
 		const suggestionSet = (workspaceId: WorkspaceId, id: string) =>
@@ -3315,7 +3355,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			})
 
 		// Grades each case whose run has stopped; once every one has, the results are kept and not read again.
-		const readEvalRun = (workspaceId: WorkspaceId, id: string, local?: SettledCase) =>
+		const gradeEvalRun = (workspaceId: WorkspaceId, id: string, local?: SettledCase) =>
 			Effect.gen(function* () {
 				const tenant = tenants.forTenant(workspaceId)
 				const row: EvalRunRow | null = yield* tenant.getEvalRun(workspaceId, id, local?.sessionId)
@@ -3334,34 +3374,22 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					{ group_by: "session", limit: 1 },
 				)
 				const spendOf = (sessionId: string | null) => caseSpend(usage.groups, sessionId)
-				const judgesFor = yield* makeEvalJudges
+				const judgesFor = yield* makeEvalJudges(budgeted)
 				const launches =
 					row.results_json === null
 						? yield* decodeEvalCaseLaunches(row.cases_json).pipe(Effect.catch(unreadable))
 						: []
 				// A list, a detail read and the last session can race. Only one may ask a paid judge.
-				const now = yield* Clock.currentTimeMillis
 				const needsClaim =
 					body.graders.some((g) => g.type === "code" || g.type === "rubric") &&
 					launches.some((l) => l._tag === "Started" && l.grades === undefined)
-				const claimed = needsClaim
-					? encodeEvalCaseLaunches(
-							launches.map((l) =>
-								l._tag === "Started" && l.grades === undefined
-									? { ...l, grading_until: now + 120_000 }
-									: l,
-							),
-						)
-					: row.cases_json
-				const mayGrade =
-					!needsClaim ||
-					(!launches.some((l) => l._tag === "Started" && (l.grading_until ?? 0) > now) &&
-						(yield* tenant.keepEvalCaseGrades({
-							workspace_id: workspaceId,
-							id,
-							before: row.cases_json,
-							after: claimed,
-						})))
+				const claim = makeGradingClaim({
+					launches,
+					stored: row.cases_json,
+					write: (before, after) =>
+						tenant.keepEvalCaseGrades({ workspace_id: workspaceId, id, before, after }),
+				})
+				const mayGrade = !needsClaim || (yield* claim.take)
 				if (local !== undefined && !mayGrade) {
 					// A reader may have claimed before this case settled. Redeliver after it saves.
 					return yield* Effect.die(new Error("Eval grading is in progress."))
@@ -3369,6 +3397,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const read: ReadonlyArray<{
 					readonly launch: EvalCaseLaunch
 					readonly settledAt: number | null
+					readonly unanswered: boolean
 					readonly result: EvalCaseResult
 				}> = yield* Effect.forEach(
 					launches,
@@ -3383,6 +3412,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							const refused = (refusal: Extract<EvalCaseLaunch, { _tag: "Refused" }>) => ({
 								launch: refusal,
 								settledAt: null,
+								unanswered: false,
 								result: caseResult({
 									evalCase,
 									sessionId,
@@ -3419,6 +3449,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								})
 							}
 							const run = sent.success
+							const answered = launch.answered ?? []
 							const judged =
 								!mayGrade || launch.grades !== undefined || !settledRun(run)
 									? undefined
@@ -3426,12 +3457,24 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											body.graders,
 											evalCase,
 											run,
-											judgesFor(workspaceId, `${id}/${evalCase.id}`),
+											claim.judges(judgesFor(workspaceId, `${id}/${evalCase.id}`)),
+											answered,
+											(grades) => claim.keep(launch.case_id, { answered: grades }),
 										)
+							const grading =
+								judged?._tag === "Graded"
+									? { grades: judged.grades }
+									: judged !== undefined && judged.grades.length > answered.length
+										? { answered: judged.grades }
+										: undefined
+							if (needsClaim && judged?._tag === "Graded") {
+								yield* claim.keep(launch.case_id, { grades: judged.grades })
+							}
 							const grades = launch.grades ?? (judged?._tag === "Graded" ? judged.grades : null)
 							return {
 								settledAt: run.completed_at?.epochMilliseconds ?? null,
-								launch: judged?._tag === "Graded" ? { ...launch, grades: judged.grades } : launch,
+								unanswered: judged?._tag === "Later",
+								launch: grading === undefined ? launch : withGrading(launch, grading),
 								result: caseResult({
 									evalCase,
 									sessionId,
@@ -3446,20 +3489,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					mayGrade &&
 					(needsClaim || read.some(({ launch }, index) => launch !== launches[index]))
 				) {
-					yield* tenant.keepEvalCaseGrades({
-						workspace_id: workspaceId,
-						id,
-						before: claimed,
-						after: encodeEvalCaseLaunches(
-							read.map(({ launch }) => {
-								if (launch._tag === "Refused") {
-									return launch
-								}
-								const { grading_until: _, ...rest } = launch
-								return rest
-							}),
-						),
-					})
+					yield* claim.release(read.map(({ launch }) => launch))
 				}
 				const graded: ReadonlyArray<EvalCaseResult> =
 					row.results_json === null
@@ -3496,7 +3526,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					...spendOf(result.session_id),
 				}))
 
-				return {
+				const run = {
 					type: "eval_run",
 					id: row.id,
 					eval_set_id: row.eval_set_id,
@@ -3510,13 +3540,25 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					created_at: DateTime.makeUnsafe(row.created_at),
 					completed_at: completedAt === null ? null : DateTime.makeUnsafe(completedAt),
 				} satisfies EvalRunResource
+				return { run, unanswered: read.some((one) => one.unanswered) }
 			}).pipe(Effect.provide(SystemOneJudgmentLive))
+		const readEvalRun = (workspaceId: WorkspaceId, id: string) =>
+			Effect.map(gradeEvalRun(workspaceId, id), ({ run }) => run)
 
 		const settlement = yield* Effect.serviceOption(EvalSettlement)
 		if (Option.isSome(settlement)) {
-			const context = yield* Effect.context<Effect.Services<ReturnType<typeof readEvalRun>>>()
+			const context = yield* Effect.context<Effect.Services<ReturnType<typeof gradeEvalRun>>>()
 			settlement.value.bind((local) =>
-				readEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
+				gradeEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
+					// The outbox delivers a settlement that dies again, waiting longer each time.
+					Effect.flatMap(({ unanswered }) =>
+						unanswered ? Effect.die(new Error("A grader could not answer yet.")) : Effect.void,
+					),
+					Effect.catchDefect((defect) =>
+						local.lastTry
+							? Effect.logWarning("Eval run left for a read to finish", defect)
+							: Effect.die(defect),
+					),
 					Effect.provideContext(context),
 					Effect.ignore,
 				),
@@ -3784,7 +3826,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
 					if (current.status === "terminated") {
-						return yield* reject(409, `Session ${sessionId} is terminated.`)
+						return yield* rejectEnded(sessionId, current)
 					}
 					if (
 						payload.metadata !== undefined &&
@@ -3892,31 +3934,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const model = normalizeAgentModel(payload.model)
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
-					if (current.status === "terminated") {
-						return yield* reject(409, `Session ${sessionId} is terminated.`)
-					}
-					if (current.status === "running") {
-						return yield* reject(409, `Session ${sessionId} cannot change runtime while running.`)
-					}
 					const agent = yield* resolvePinnedAgent(
 						current.agent_id,
 						current.agent_version,
 						workspaceId,
 					)
 					yield* checkRuntime(DEFAULT_AGENT_HARNESS, model.id, agent, workspaceId)
-					if (current.runtime?.model.id === model.id) {
-						return yield* sessionView(current, agent)
-					}
-					const nextRuntime: SessionRuntime = {
+					const selection = yield* sessions.forSession(sessionId).selectRuntime({
 						harness: DEFAULT_AGENT_HARNESS,
 						model,
-						generation: (current.runtime?.generation ?? 0) + 1,
-					}
-					yield* sessions.forSession(sessionId).patchDetails({
-						runtime_json: JSON.stringify(nextRuntime),
 					})
-					const updated = yield* existing(sessionId)
-					return yield* sessionView(updated, agent)
+					if (selection === "terminated") {
+						return yield* rejectEnded(sessionId, yield* runner.getSession(sessionId, workspaceId))
+					}
+					if (selection !== "selected") {
+						return yield* reject(409, `Session ${sessionId} ${RUNTIME_REFUSALS[selection]}`)
+					}
+					return yield* sessionView(yield* existing(sessionId), agent)
 				}).pipe(handled),
 			)
 			.handle("compact", ({ params, payload }) =>
@@ -4140,7 +4174,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const sessionId = params.session_id
 					const session = yield* existing(sessionId)
 					if (session.status === "terminated") {
-						return yield* reject(409, `Session ${sessionId} is terminated.`)
+						return yield* rejectEnded(sessionId, session)
 					}
 					const resource = yield* mountFile(session, payload)
 					const updated = yield* existing(sessionId)
@@ -4165,7 +4199,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						return yield* reject(400, `Resource ${resource.id} is not a file.`)
 					}
 					if (session.status === "terminated") {
-						return yield* reject(409, `Session ${session.id} is terminated.`)
+						return yield* rejectEnded(session.id, session)
 					}
 					const stub = sessions.forSession(session.id)
 					const details = yield* stub.getDetails()
@@ -4186,7 +4220,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						return yield* reject(400, `Resource ${resource.id} is not a repository.`)
 					}
 					if (session.status === "terminated") {
-						return yield* reject(409, `Session ${session.id} is terminated.`)
+						return yield* rejectEnded(session.id, session)
 					}
 					yield* storeToken(
 						session.id,
@@ -4196,7 +4230,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 					const after = yield* existing(session.id)
 					if (after.status === "terminated") {
-						return yield* reject(409, `Session ${session.id} is terminated.`)
+						return yield* rejectEnded(session.id, after)
 					}
 					const [item] = yield* resourcesView([resource], after)
 					return yield* present(Option.fromNullishOr(item), 404, "Resource not found.")
@@ -4234,7 +4268,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										})
 									: yield* randomId(random, "evt")
 						if (event.type === "user.interrupt") {
-							prepared.push({ type: "user.interrupt", eventId: event.id, commandId })
+							prepared.push({
+								type: "user.interrupt",
+								...(event.actor === undefined ? {} : { actor: event.actor }),
+								eventId: event.id,
+								commandId,
+							})
 							continue
 						}
 						if (event.type === "user.tool_confirmation") {
@@ -4447,7 +4486,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 								}
 								if (res.status === "terminated") {
-									return yield* reject(409, `Session ${id} is terminated.`)
+									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "awaiting_action") {
 									return yield* reject(409, `Session ${id} is awaiting an action.`, {
@@ -4482,7 +4521,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 								}
 								if (res.status === "terminated") {
-									return yield* reject(409, `Session ${id} is terminated.`)
+									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "not_pending") {
 									return yield* reject(409, `Tool confirmation ${item.tool_use_id} is not pending.`)
@@ -4518,7 +4557,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 								}
 								if (res.status === "terminated") {
-									return yield* reject(409, `Session ${id} is terminated.`)
+									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (res.status === "not_pending") {
 									return yield* reject(
@@ -4547,18 +4586,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									session_id: id,
 									workspace_id: workspaceId,
 									event_id: eventId,
+									...(item.actor === undefined ? {} : { actor: item.actor }),
 								})
 								if (res.status === "not_found") {
 									return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 								}
 								if (res.status === "terminated") {
-									return yield* reject(409, `Session ${id} is terminated.`)
-								}
-								if (res.status === "not_running") {
-									return yield* reject(409, `Session ${id} is not running.`)
+									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								return yield* persistReceipt({
 									type: "user.interrupt" as const,
+									...(item.actor === undefined ? {} : { actor: item.actor }),
 									id: eventId,
 									processed_at: null,
 								})
@@ -4578,7 +4616,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return yield* reject(404, `Session ${id} not found.`)
 								}
 								if (held.status === "archived") {
-									return yield* reject(409, `Session ${id} is terminated.`)
+									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
 								if (held.status === "full") {
 									return yield* reject(
@@ -4607,13 +4645,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								...(item.traceparent === undefined ? {} : { traceparent: item.traceparent }),
 								event_id: eventId,
 								...(item.while_running === undefined ? {} : { while_running: item.while_running }),
-								...(item.admission === undefined ? {} : { admission: item.admission }),
+								admission: item.admission ?? "workspace_default",
 							})
 							if (res.status === "not_found") {
 								return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 							}
 							if (res.status === "terminated") {
-								return yield* reject(409, `Session ${id} is terminated.`)
+								return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 							}
 							if (res.status === "workspace_paused") {
 								return yield* rejectWorkspacePaused(workspaceId)
@@ -4643,7 +4681,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						const outcome = yield* settled(dispatchEvent())
 						if (outcome._tag === "Failure") {
 							const { confirmed, error } = outcome.failure
-							yield* recordCommandRejection(error)
 							const mapped = toApiError(error, yield* currentRequestId)
 							const isUnconfirmed = !confirmed || statusOf(mapped) >= 500
 							if (isUnconfirmed) {
@@ -4953,6 +4990,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						prompt: payload.prompt,
 						blocks,
 						eventId,
+						admission: "reject",
 						...(payload.output_schema === undefined
 							? {}
 							: {
@@ -5064,7 +5102,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						case "not_found":
 							return yield* reject(404, `Session ${params.session_id} not found.`)
 						case "archived":
-							return yield* reject(409, `Session ${params.session_id} is terminated.`)
+							return yield* rejectEnded(params.session_id, yield* existing(params.session_id))
 						case "has_turns":
 							return yield* reject(
 								409,
@@ -5309,10 +5347,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return { id, type: "eval_set_deleted" as const }
 				}).pipe(handled),
 			)
-			.handle("createEvalRun", ({ payload }) =>
-				Effect.flatMap(CurrentWorkspace, (workspaceId) => startEvalRun(workspaceId, payload)).pipe(
-					handled,
-				),
+			.handle("createEvalRun", ({ headers, payload }) =>
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					startEvalRun(workspaceId, payload, headers["idempotency-key"]),
+				).pipe(handled),
 			)
 			.handle("suggestInstructions", ({ params, query }) =>
 				Effect.gen(function* () {

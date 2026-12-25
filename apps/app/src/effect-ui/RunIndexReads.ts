@@ -1,6 +1,6 @@
 import { runsList } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
-import { Effect, Option, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 import { RunIndexSearch } from "./routes.ts"
@@ -89,7 +89,9 @@ export class ListRunIndex extends Query.InfiniteService<ListRunIndex>()("dashboa
 	)
 }
 
-/** The failed runs that pass the agent filter, counted per error type. */
+const FAILURE_WINDOW_DAYS = 30
+
+/** The last 30 days' failed runs that pass the agent filter, counted per error type. */
 export class ListRunFailures extends Query.Service<ListRunFailures>()("dashboard/ListRunFailures", {
 	args: RunIndexSearch,
 	success: Schema.Array(RunFailureGroup),
@@ -98,20 +100,25 @@ export class ListRunFailures extends Query.Service<ListRunFailures>()("dashboard
 	tags: [RunIndexChanged],
 }) {
 	static readonly layer = this.toLayer((filters) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				const response = await apiRequest(runsList, {
-					query: {
-						...agentQuery(filters),
-						status: "failed",
-						group_by: "error_type",
-						limit: 1,
-					},
-					signal,
-				})
-				return response.groups ?? []
-			},
-			catch: collectionError,
+		Effect.gen(function* () {
+			const now = yield* DateTime.now
+			const from = DateTime.formatIso(DateTime.subtract(now, { days: FAILURE_WINDOW_DAYS }))
+			return yield* Effect.tryPromise({
+				try: async (signal) => {
+					const response = await apiRequest(runsList, {
+						query: {
+							...agentQuery(filters),
+							from,
+							status: "failed",
+							group_by: "error_type",
+							limit: 1,
+						},
+						signal,
+					})
+					return response.groups ?? []
+				},
+				catch: collectionError,
+			})
 		}),
 	)
 }

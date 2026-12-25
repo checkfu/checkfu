@@ -175,6 +175,7 @@ vi.mock("agents/harness/pi", () => {
 	return { PiHarness }
 })
 
+import { makeModelUsageRecorder } from "../src/Pi/ModelUsageCalls.ts"
 import { makePiSession } from "../src/Pi/Session.ts"
 import { makeTestObjectState } from "./helpers/DurableObjectState.ts"
 import type { AssistantMessage } from "@earendil-works/pi-ai"
@@ -342,6 +343,132 @@ describe("PiSession turn setup", () => {
 				operationId: "turn:2",
 				segment: 1,
 			})
+		} finally {
+			fakeDo.close()
+		}
+	})
+
+	it.each(["waits for the session to answer", "waits to close an earlier request"])(
+		"stops at once when its turn is stopped while it %s",
+		async (waiting) => {
+			const fakeDo = makeTestObjectState("sess_unreachable")
+			let asked = 0
+			const models = makeScriptedPiModels(async (model) => {
+				asked++
+				return makeAssistantReply(model, null, "ok", 4, 2)
+			})
+			let reach: () => void = () => undefined
+			const reached = new Promise<void>((resolve) => {
+				reach = resolve
+			})
+			const lost = new Error("The Durable Object was reset.")
+			const session = await Effect.runPromise(
+				makePiSession({
+					state: fakeDo.state,
+					providers: {
+						forSession: () =>
+							Effect.succeed({
+								createModels: () => models,
+								pricingFor: () => ({ type: "unknown", reason: "price_unavailable" }) as const,
+								checkCredentials: () => ({ ok: true }) as const,
+							}),
+					},
+					workspace: () => ({
+						declarations: async () => [],
+						enter: async () => true,
+						call: async () => ({ content: [], isError: false }),
+						saveToolResultFiles: async () => true,
+						writeScriptOutput: async () => undefined,
+					}),
+					codeMode: () => ({ execute: async () => undefined }),
+					usage: makeModelUsageRecorder({
+						begin: async (_input, signal) => {
+							if (waiting === "waits for the session to answer") {
+								reach()
+								await new Promise((_resolve, reject) => {
+									signal?.addEventListener("abort", () => {
+										reject(lost)
+									})
+								})
+							}
+							throw lost
+						},
+						settle: () => {
+							reach()
+							return Effect.runPromise(Effect.never)
+						},
+					}),
+				}),
+			)
+
+			try {
+				const turn = Effect.runPromise(
+					session.runTurn({
+						operationId: "turn:1",
+						unpublishedOperationIds: [],
+						turn: 1,
+						provider: "openai",
+						modelId: "gpt-4o-mini",
+						system: null,
+						text: "hello",
+					}),
+				)
+				await reached
+				await Effect.runPromise(session.abortTurn("turn:1"))
+				expect(await turn).toMatchObject({ ok: false, error: { _tag: "TurnInterrupted" } })
+				expect(asked).toBe(0)
+			} finally {
+				fakeDo.close()
+			}
+		},
+	)
+
+	it("ends as a stop, not as a failure, when the session says that the turn is over", async () => {
+		const fakeDo = makeTestObjectState("sess_turn_over")
+		let asked = 0
+		const models = makeScriptedPiModels(async (model) => {
+			asked++
+			return makeAssistantReply(model, null, "ok", 4, 2)
+		})
+		const session = await Effect.runPromise(
+			makePiSession({
+				state: fakeDo.state,
+				providers: {
+					forSession: () =>
+						Effect.succeed({
+							createModels: () => models,
+							pricingFor: () => ({ type: "unknown", reason: "price_unavailable" }) as const,
+							checkCredentials: () => ({ ok: true }) as const,
+						}),
+				},
+				workspace: () => ({
+					declarations: async () => [],
+					enter: async () => true,
+					call: async () => ({ content: [], isError: false }),
+					saveToolResultFiles: async () => true,
+					writeScriptOutput: async () => undefined,
+				}),
+				codeMode: () => ({ execute: async () => undefined }),
+				usage: makeModelUsageRecorder({
+					begin: () => Promise.resolve({ ok: false as const, turn_ended: true as const }),
+					settle: () => Promise.resolve({ ok: true as const }),
+				}),
+			}),
+		)
+		try {
+			const outcome = await Effect.runPromise(
+				session.runTurn({
+					operationId: "turn:1",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "hello",
+				}),
+			)
+			expect(outcome).toMatchObject({ ok: false, error: { _tag: "TurnInterrupted" } })
+			expect(asked).toBe(0)
 		} finally {
 			fakeDo.close()
 		}

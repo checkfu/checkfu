@@ -13,7 +13,12 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { mergeThreeWay } from "../Memory/ThreeWayMerge.ts"
-import { MemoryVersions, automationRunAuthor, eraseMemoryVersions } from "../MemoryAccess.ts"
+import {
+	MemoryVersions,
+	automationRunAuthor,
+	eraseMemoryVersions,
+	isReservedMemoryPath,
+} from "../MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
@@ -143,7 +148,7 @@ export const makeWorkflowConsolidation = Effect.gen(function* () {
 		) => Effect.Effect<ConsolidationReply, WorkflowModelRefused | WorkflowResourceRefused>
 	}) {
 		const { workspace_id, run_id, node, complete } = args
-		if (Option.isNone(digestOpt)) {
+		if (Option.isNone(digestOpt) || isReservedMemoryPath(node.path)) {
 			return yield* Effect.fail(unavailable)
 		}
 		const digest = digestOpt.value

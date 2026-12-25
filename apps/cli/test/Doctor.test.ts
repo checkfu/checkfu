@@ -40,6 +40,14 @@ describe("checkfu doctor", () => {
 			expect(report.config.required_secrets).toContain("CHECKFU_API_KEY")
 			expect(report.config.provider_secrets).toContain("OPENAI_API_KEY")
 			expect(report.models).toEqual({ status: "unconfigured", sample_models: [] })
+
+			const probed = yield* cli.run(["--format", "json", "doctor", "--probe"], { env })
+			expect(probed.exitCode).toBe(FAILURE_EXIT_CODE)
+			expect(probed.errorMessage).toContain(
+				"The probe did not run: this deployment lists no model.",
+			)
+			expect(probed.errorMessage).toContain("provider-credentials create")
+			expect((JSON.parse(probed.stdout) as typeof report).models).toEqual(report.models)
 		}),
 	)
 

@@ -119,6 +119,30 @@ describe("EnvironmentWork queue", () => {
 		}),
 	)
 
+	it.effect(
+		"names the runner of a session's machine, else the one heard from last, until it falls silent",
+		() =>
+			Effect.gen(function* () {
+				const queue = yield* makeWorkQueue(undefined, counter())
+				expect(yield* queue.runner()).toBeNull()
+				const docs = { name: "docs", access: "read_only" } as const
+				yield* Effect.forkChild(queue.submit(request("s1", "start")))
+				yield* Effect.yieldNow
+				yield* queue.lease("runner-a", 1, 0, [docs])
+				expect(yield* queue.runner()).toEqual({ mounts: [docs], seenAt: 0 })
+				yield* TestClock.adjust("20 seconds")
+				yield* queue.heartbeat("runner-a", [])
+				expect(yield* queue.runner()).toEqual({ mounts: [docs], seenAt: 20_000 })
+				yield* TestClock.adjust("20 seconds")
+				yield* queue.lease("runner-b", 1, 0)
+				expect(yield* queue.runner()).toEqual({ mounts: [], seenAt: 40_000 })
+				expect(yield* queue.runner("s1")).toEqual({ mounts: [docs], seenAt: 20_000 })
+				expect(yield* queue.runner("s2")).toEqual({ mounts: [], seenAt: 40_000 })
+				yield* TestClock.adjust("46 seconds")
+				expect(yield* queue.runner()).toBeNull()
+			}),
+	)
+
 	it.effect("answers an empty lease when the wait runs out", () =>
 		Effect.gen(function* () {
 			const queue = yield* makeWorkQueue(undefined, counter())

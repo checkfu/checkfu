@@ -211,7 +211,7 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 		},
 		...generateApplySchemas(),
 		{ relativePath: "apps/app/src/generated/AgentStarters.ts", content: agentStarters() },
-		pythonClient(openApiJson),
+		...pythonClient(openApiJson),
 		{
 			relativePath: `${generatedDirectories.sdk}/InboundSourceNames.ts`,
 			content: inboundSourceNames(),
