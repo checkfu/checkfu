@@ -51,6 +51,8 @@ sequenceDiagram
 - `{ "type": "listed", "ids": ["..."] }`: Admits 1–256 vendor user IDs (or E.164 phone numbers for SMS); all others are ignored.
 - `{ "type": "linked" }`: Admits only senders with a [channel identity](#sender-identities).
 
+A burst costs money: each waiting message can start a paid turn of its own, so 128 messages waiting across a channel's conversations can become 128 paid turns. To cap what they spend, set a [blocking budget](/concepts/budgets#how-blocking-budgets-work) on the Agent or the workspace. The Agent's `default_model_spend_limit_micro_usd` limits each conversation's Session.
+
 ## Sender identities
 
 Map a specific sender to their own Vaults so direct conversations use their personal credentials instead of the channel's shared `vault_ids`:
