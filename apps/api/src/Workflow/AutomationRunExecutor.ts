@@ -2073,6 +2073,16 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								}
 							}
 						}
+						// a branch whose result is gone since the run was resumed is not started again
+						if (
+							Object.keys(parallelNode.branches).some(
+								(name) => !Object.hasOwn(settledMap, name) && !failed.has(name),
+							)
+						) {
+							return yield* Effect.fail(
+								StepOutputMissing.make({ node: failedParallel.node, erased: true }),
+							)
+						}
 						if (Object.keys(settledMap).length > 0) {
 							settledBranchesByNode.set(forkKey, settledMap)
 						}
