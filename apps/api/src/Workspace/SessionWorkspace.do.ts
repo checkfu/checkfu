@@ -35,8 +35,7 @@ import type {
 	CustodyRewrapResult,
 } from "../Connection/CustodyCipher.ts"
 import { placedStub, placement } from "../Placement.ts"
-import { RepoLineageDO } from "../Repo/RepoLineage.do.ts"
-import { RepoWorker } from "../Repo/RepoWorkerDef.ts"
+import { RepoLineageDO, RepoWorker } from "../Repo/RepoWorkerDef.ts"
 import { SandboxError, Sandboxes, machineIdle, machineSizeOf } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import { SelfHostedWorkFailed } from "../SelfHosted/SelfHostedPlatform.ts"

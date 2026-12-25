@@ -9,7 +9,6 @@ import * as Layer from "effect/Layer"
 import { orDieObjectUpdating, placedStub, placement } from "../Placement.ts"
 import type { TenantRpcRole } from "../Sqlite/TurnTelemetry.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
-import { TenantDO } from "./Tenant.do.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
 import type { TenantWorkspaceRecord } from "./TenantControlPlaneStore.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
@@ -27,7 +26,7 @@ import type {
 	TenantWebhookEndpointRecord,
 	TenantWebhookOutcomeKind,
 } from "./TenantStore.ts"
-import { TenantWorker } from "./TenantWorkerDef.ts"
+import { TenantDO, TenantWorker } from "./TenantWorkerDef.ts"
 
 /** Typed RPC stub for interacting with a single `TenantDO` instance. */
 export type TenantStub = TenantObjectShape
