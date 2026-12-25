@@ -35,6 +35,7 @@ import type { AutomationClientService } from "../src/Workflow/AutomationClient.t
 import { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
 import { AutomationRunExecutorLive } from "../src/Workflow/AutomationRunExecutor.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
+import { ADMISSION_KEPT_MS } from "../src/Workflow/AutomationStore.ts"
 
 const makeCallbackTestLayer = (
 	now: () => number = () => 1,
@@ -557,6 +558,23 @@ it.live("starts no run for a copy whose subscription was revoked while it waited
 		expect((yield* Fiber.join(failing))._tag).toBe("Failure")
 		expect(yield* Fiber.join(copy)).toEqual({ status: "not_found" })
 		expect(yield* automation.listMcpEventFirings("inb_mcp_copies", 500)).toEqual([])
+	}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
+})
+
+it.live("answers a copy that arrives after its run's slot was deleted with that run", () => {
+	let ahead = 0
+	const env = makeCallbackTestLayer(() => Date.now() + ahead)
+	return Effect.gen(function* () {
+		const { automation, fire } = yield* firedEvent()
+		const first = yield* fire
+		expect(first).toEqual({ status: "fired", run_id: "arun_auto_mcp_copies_1" })
+		yield* automation.releaseRun("arun_auto_mcp_copies_1", "completed")
+		ahead = ADMISSION_KEPT_MS + 60_000
+		// the next admission deletes the slots of ended runs that old
+		expect(yield* automation.admitRun({ slotId: "later" })).toMatchObject({ admitted: true })
+		expect(yield* automation.runOfSlot("mcp_event_copied")).toBeNull()
+		expect(yield* fire).toEqual(first)
+		expect((yield* automation.getDetails()).runs_count).toBe(2)
 	}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
 })
 

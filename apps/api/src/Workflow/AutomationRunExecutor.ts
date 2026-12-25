@@ -4261,6 +4261,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 
 	const fireMcpEvent: AutomationRunExecutorService["fireMcpEvent"] = (input) =>
 		Effect.gen(function* () {
+			const autoStub = automations.forAutomation(input.automation_id)
+			// The firing outlives the slot, which is kept for 30 days.
+			const run_id = (yield* autoStub.getMcpEventFiring(input.receipt_id))?.run_id ?? null
+			if (run_id !== null) {
+				return { status: "fired" as const, run_id }
+			}
 			const started = yield* startEventRun(
 				startRunInternal({
 					automation_id: input.automation_id,
@@ -4284,7 +4290,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (started.status === "at_capacity" || started.status === "starting") {
 				return started
 			}
-			yield* automations.forAutomation(input.automation_id).recordMcpEventFiring({
+			yield* autoStub.recordMcpEventFiring({
 				firing_id: input.receipt_id,
 				subscription_id: input.subscription_id,
 				event_id: input.delivery_digest,

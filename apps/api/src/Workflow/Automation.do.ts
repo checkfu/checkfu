@@ -185,6 +185,7 @@ export type AutomationObjectShape = {
 		readonly payload_json: string
 		readonly status: string
 	}) => Effect.Effect<McpEventFiringRecord>
+	readonly getMcpEventFiring: (firingId: string) => Effect.Effect<McpEventFiringRecord | null>
 	readonly redactMcpEventFiring: (firingId: string) => Effect.Effect<boolean>
 	readonly eraseMcpEventFiring: (firingId: string) => Effect.Effect<boolean>
 	readonly listMcpEventFirings: (
@@ -466,6 +467,7 @@ export const AutomationDOLive = AutomationDO.make(
 			setSessionCursor: (cursorKey, cursorJson) =>
 				Effect.sync(() => store().setSessionCursor(cursorKey, cursorJson)),
 			recordMcpEventFiring: (input) => Effect.sync(() => store().recordMcpEventFiring(input)),
+			getMcpEventFiring: (firingId) => Effect.sync(() => store().getMcpEventFiring(firingId)),
 			redactMcpEventFiring: (firingId) => Effect.sync(() => store().redactMcpEventFiring(firingId)),
 			eraseMcpEventFiring: (firingId) => Effect.sync(() => store().eraseMcpEventFiring(firingId)),
 			listMcpEventFirings: (subscriptionId, limit) =>

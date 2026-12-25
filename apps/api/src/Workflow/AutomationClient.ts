@@ -146,6 +146,14 @@ export const AutomationClientLive = Layer.effect(
 					call("setSessionCursor", (s) => s.setSessionCursor(cursorKey, cursorJson)),
 				recordMcpEventFiring: (input) =>
 					call("recordMcpEventFiring", (s) => s.recordMcpEventFiring(input)),
+				getMcpEventFiring: (firingId) =>
+					call("getMcpEventFiring", (s) => s.getMcpEventFiring(firingId)).pipe(
+						whenUpdating(
+							call("listMcpEventFirings", (s) => s.listMcpEventFirings(undefined, 500)).pipe(
+								Effect.map((firings) => firings.find((f) => f.firing_id === firingId) ?? null),
+							),
+						),
+					),
 				redactMcpEventFiring: (firingId) =>
 					call("redactMcpEventFiring", (s) => s.redactMcpEventFiring(firingId)),
 				eraseMcpEventFiring: (firingId) =>
@@ -312,6 +320,7 @@ export const makeAutomationClientFromStores = (
 			setSessionCursor: (cursorKey, cursorJson) =>
 				runSync(() => s().setSessionCursor(cursorKey, cursorJson)),
 			recordMcpEventFiring: (input) => runSync(() => s().recordMcpEventFiring(input)),
+			getMcpEventFiring: (firingId) => runSync(() => s().getMcpEventFiring(firingId)),
 			redactMcpEventFiring: (firingId) => runSync(() => s().redactMcpEventFiring(firingId)),
 			eraseMcpEventFiring: (firingId) => runSync(() => s().eraseMcpEventFiring(firingId)),
 			listMcpEventFirings: (subscriptionId, limit) =>
