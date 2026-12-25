@@ -77,30 +77,28 @@ describe("Custody rewrap", () => {
 					const sealedBy = (key: string) =>
 						traceCustody(makeAesGcmCustodyCipher({ keys: [key] }), () => Effect.succeed(200))
 					const headers = { "api-key": "secret" }
-					for (const [id, key] of [
-						["otel_older", "older-collector-key"],
-						["otel_lost", "a-key-no-longer-configured"],
-					] as const) {
-						const sealed = yield* sealedBy(key).sealTraceHeaders(
-							workspaceId,
-							id,
-							collector,
-							headers,
-						)
-						yield* tenant.createExporter(
-							workspaceId,
-							id,
-							{
-								name: id,
-								endpoint: collector,
-								protocol: "otlp_http_json",
-								enabled: true,
-								sample_rate: 1,
-							},
-							sealed ?? "",
-							1,
-						)
-					}
+					const addExporter = (owner: string, id: string, key: string) =>
+						Effect.gen(function* () {
+							const sealed = yield* sealedBy(key).sealTraceHeaders(owner, id, collector, headers)
+							yield* (yield* TenantClient).forTenant(owner).createExporter(
+								owner,
+								id,
+								{
+									name: id,
+									endpoint: collector,
+									protocol: "otlp_http_json",
+									enabled: true,
+									sample_rate: 1,
+								},
+								sealed ?? "",
+								1,
+							)
+						})
+					yield* addExporter(workspaceId, "otel_older", "older-collector-key")
+					yield* addExporter(workspaceId, "otel_lost", "a-key-no-longer-configured")
+					const noVaults = yield* call("/v1/workspaces", { name: "No vaults" })
+					const noVaultsId = (noVaults.body as { readonly id: string }).id
+					yield* addExporter(noVaultsId, "otel_no_vaults", "older-collector-key")
 					const session = yield* createIdleSession(fetch)
 
 					const named = yield* call("/v1/api_keys", { name: "operator" })
@@ -137,16 +135,18 @@ describe("Custody rewrap", () => {
 						"vault",
 						"vault",
 						"vault",
+						"vault",
 						"session",
 						undefined,
 					])
-					// The 27 vaults of the second workspace take two pages, its trace exporters count on the first.
+					// The 27 vaults of the second workspace take two pages, its trace exporters count on the last.
 					expect(pages.map(({ updated, locked }) => [updated, locked])).toEqual([
 						[1, 0],
 						[1, 0],
 						[1, 0],
-						[26, 1],
-						[2, 0],
+						[25, 0],
+						[3, 1],
+						[1, 0],
 						[2, 0],
 						[0, 0],
 					])
@@ -160,20 +160,15 @@ describe("Custody rewrap", () => {
 					])
 					expect(base.custodyRewraps.every(({ direction }) => direction === "rotate")).toBe(true)
 
-					const delivers = (id: string, key: string) =>
+					const delivers = (id: string, key: string, owner = workspaceId) =>
 						Effect.gen(function* () {
-							const [row] = yield* tenant.listExporters(workspaceId, id)
-							const sent = sealedBy(key).sendTrace(
-								workspaceId,
-								id,
-								collector,
-								row?.sealed ?? "",
-								"{}",
-							)
+							const [row] = yield* (yield* TenantClient).forTenant(owner).listExporters(owner, id)
+							const sent = sealedBy(key).sendTrace(owner, id, collector, row?.sealed ?? "", "{}")
 							return (yield* sent) === 200
 						})
 					expect(yield* delivers("otel_older", "test-collector-key")).toBe(true)
 					expect(yield* delivers("otel_lost", "a-key-no-longer-configured")).toBe(true)
+					expect(yield* delivers("otel_no_vaults", "test-collector-key", noVaultsId)).toBe(true)
 
 					const auditResponse = yield* sendRequest(fetch, {
 						method: "GET",
@@ -188,7 +183,19 @@ describe("Custody rewrap", () => {
 							.filter(({ action }) => action === "custody.rewrapped")
 							.map(({ resource_id }) => resource_id)
 							.toReversed(),
-					).toEqual(["start", ...pages.slice(0, 5).map((page) => page.next_cursor)])
+					).toEqual(["start", ...pages.slice(0, 6).map((page) => page.next_cursor)])
+
+					yield* addExporter(workspaceId, "otel_resumed", "older-collector-key")
+					const resumed = yield* call("/v1/custody/rewrap", {
+						direction: "rotate",
+						cursor: pages[3]?.next_cursor,
+					})
+					expect(Rewrap(resumed.body)).toMatchObject({
+						updated: 3,
+						locked: 1,
+						next_cursor: pages[4]?.next_cursor,
+					})
+					expect(yield* delivers("otel_resumed", "test-collector-key")).toBe(true)
 
 					for (const cursor of ["agents:x", "vault:vlt_1"]) {
 						const malformed = yield* call("/v1/custody/rewrap", { direction: "rotate", cursor })

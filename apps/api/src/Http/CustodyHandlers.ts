@@ -125,7 +125,8 @@ export const CustodyLive = HttpApiBuilder.group(CheckfuApi, "custody", (handlers
 									})
 						result = sumRewrapResults([
 							yield* rewrapEach(holders, (id) => rewrapper.vault(id, payload.direction)),
-							...(workspace === undefined || workspace === phase.workspace
+							// On the workspace's last page, so that a sweep resumed inside a workspace covers them.
+							...(workspace === undefined || holders.length === PAGE
 								? []
 								: [yield* rewrapExporters(workspace, payload.direction)]),
 						])
