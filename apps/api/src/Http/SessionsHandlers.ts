@@ -1,3 +1,4 @@
+import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
 	sessionModelSpendLimitOf,
@@ -301,6 +302,15 @@ import {
 	decodeHandoffTools,
 	parseTenantEnvironmentConfig,
 } from "../Tenant/TenantResourceHelpers.ts"
+
+/**
+ * The first program a command runs, or null when a quoted or computed word comes before it: a guess
+ * there could name a part of an argument or of an environment value, which can be secret.
+ */
+const programOf = (command: string) =>
+	/^\s*(?:[A-Za-z_]\w*=[^\s'"`\\$;|&()<>]*\s+)*([\w./+@-]{1,256})(?=[\s;|&]|$)/u.exec(
+		command,
+	)?.[1] ?? null
 
 export const SSE_CATCHUP_PAGE_SIZE = 100
 const DEFAULT_SSE_KEEPALIVE_INTERVAL: Duration.Input = "15 seconds"
@@ -2137,6 +2147,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (admission === "unavailable" || admission === "unpriced") {
 					return yield* reject(503, "The session's budgets could not be read. Try again.")
 				}
+				return session
 			})
 
 		const existingWithDetails = (id: SessionId) =>
@@ -5855,16 +5866,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("startProcess", ({ params, payload }) =>
 				Effect.gen(function* () {
-					yield* requireMachineBudget(params.session_id)
+					const session = yield* requireMachineBudget(params.session_id)
 					const answer = yield* processOf(params.session_id, {
 						type: "start",
 						command: payload.command,
 						...(payload.cwd === undefined ? {} : { cwd: payload.cwd }),
 						maxSeconds: payload.max_seconds ?? DEFAULT_PROCESS_SECONDS,
 					})
-					return answer.type === "started"
-						? { type: "session_process_started" as const, id: answer.id }
-						: yield* reject(500, "The process could not be started.")
+					if (answer.type !== "started") {
+						return yield* reject(500, "The process could not be started.")
+					}
+					yield* appendWorkspaceAudit({
+						workspace_id: session.workspace_id,
+						action: "session.process_started",
+						resource_id: session.id,
+						detail: { process_id: answer.id, program: programOf(payload.command) },
+					})
+					return { type: "session_process_started" as const, id: answer.id }
 				}).pipe(handled),
 			)
 			.handle("readProcessOutput", ({ params, query }) =>
