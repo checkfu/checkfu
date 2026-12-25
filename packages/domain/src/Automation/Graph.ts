@@ -1,4 +1,5 @@
 import {
+	ArtifactContentType,
 	ArtifactPath,
 	AutomationGraph,
 	AutomationResourceNode,
@@ -6,6 +7,7 @@ import {
 	ContentSha256,
 	DEFAULT_AUTOMATION_GRAPH,
 	DEFAULT_AUTOMATION_SCRIPT_CALLS,
+	FileName,
 	MAX_AUTOMATION_CHOICES,
 	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
@@ -668,7 +670,11 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 	if (node.type === "artifact") {
 		return node.action === "read"
 			? [node.artifact_id, node.path]
-			: [node.artifact_id, ...node.files.flatMap(({ path, content }) => [path, content])]
+			: [
+					node.artifact_id,
+					...(typeof node.expected_version === "string" ? [node.expected_version] : []),
+					...node.files.flatMap(({ path, content }) => [path, content]),
+				]
 	}
 	if (node.type === "sessions") {
 		return [node.agent_id]
@@ -1165,6 +1171,26 @@ const agentDefaultProblems = (
 					: []),
 			]
 
+/** The version an Artifact save expects, once its template is resolved. Undefined when that is not a whole number from 1. */
+export const expectedArtifactVersion = (value: number | string): number | undefined => {
+	const version = Number(value)
+	return Number.isSafeInteger(version) && version > 0 && String(version) === String(value)
+		? version
+		: undefined
+}
+
+const TEXT_APPLICATION_TYPES: ReadonlySet<string> = new Set([
+	"application/json",
+	"application/xml",
+	"application/yaml",
+	"application/javascript",
+])
+
+export const isWorkflowTextType = (contentType: string): boolean => {
+	const mediaType = contentType.split(";", 1)[0]?.toLowerCase() ?? ""
+	return mediaType.startsWith("text/") || TEXT_APPLICATION_TYPES.has(mediaType)
+}
+
 const resourceProblems = (id: string, node: AutomationNode | ActionNode): ReadonlyArray<string> => {
 	const problems: Array<string> = []
 	const validate = (value: string, valid: (value: string) => boolean, message: string) => {
@@ -1184,9 +1210,24 @@ const resourceProblems = (id: string, node: AutomationNode | ActionNode): Readon
 			validate(hash, Schema.is(ContentSha256), "use a SHA-256 content checksum.")
 		}
 	}
+	if (node.type === "file" && node.action === "write") {
+		validate(node.name, Schema.is(FileName), "use a file name without a folder.")
+		validate(
+			node.mime_type,
+			(type) => Schema.is(ArtifactContentType)(type) && isWorkflowTextType(type),
+			"use a text content type, such as text/markdown or application/json.",
+		)
+	}
 	if (node.type === "artifact") {
 		for (const path of node.action === "read" ? [node.path] : node.files.map(({ path }) => path)) {
 			validate(path, Schema.is(ArtifactPath), "use a path relative to the Artifact root.")
+		}
+		if (node.action === "save") {
+			validate(
+				String(node.expected_version),
+				(version) => expectedArtifactVersion(version) !== undefined,
+				"use a whole number as the expected version, or a template that resolves to one.",
+			)
 		}
 	}
 	return problems
@@ -1472,6 +1513,10 @@ const renderResource = (node: ResourceNode, render: (value: string) => string) =
 				: {
 						...node,
 						artifact_id,
+						expected_version:
+							typeof node.expected_version === "string"
+								? render(node.expected_version)
+								: node.expected_version,
 						files: node.files.map(({ path, content }) => ({
 							path: render(path),
 							content: render(content),

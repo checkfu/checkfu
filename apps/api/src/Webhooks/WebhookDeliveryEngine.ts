@@ -370,9 +370,6 @@ const RETAINED_QUEUE_RESTORED = "webhook/retained-sql-restored"
 export const RetainedWebhookQueueRestored = Schema.Literal(true)
 export const RetainedWebhookQueuePhase = Schema.Literals(["held", "active"])
 const decodeRetainedPhase = Schema.decodeUnknownEffect(RetainedWebhookQueuePhase)
-export const RetainedWebhookDeliveryReceipt = Schema.String.check(
-	Schema.isPattern(/^[a-f0-9]{64}$/u),
-)
 const isRetainedQueueRestored = Schema.is(RetainedWebhookQueueRestored)
 
 const DELETE_CHUNK = 128

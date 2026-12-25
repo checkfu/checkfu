@@ -291,6 +291,69 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("names the server, where its address came from and what to do when it fails", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const url = "https://checkfu.example"
+				const saved = {
+					files: { "/config/config.json": JSON.stringify({ url, api_key: "ck_saved" }) },
+				}
+				const none = { CHECKFU_CONFIG_DIR: "/config" }
+				const key = { ...none, CHECKFU_API_KEY: "ck_wrong" }
+				const refuse = async () => {
+					throw Object.assign(new TypeError("no"), { code: "ConnectionRefused" })
+				}
+				const list = ["agents", "list"]
+				const cases = [
+					[[...list, "--base-url", url], { env: key }, "(from --base-url). Correct the address"],
+					[
+						list,
+						{ env: { ...key, CHECKFU_BASE_URL: url } },
+						"(from CHECKFU_BASE_URL). Correct the address",
+					],
+					[list, { env: none, ...saved }, "(the saved server). Run `"],
+					[list, { env: key }, "(the default address, because no server is set). Run `"],
+				] as const
+				for (const [args, options, expected] of cases) {
+					const result = yield* cli.run([...args], { ...options, interceptFetch: refuse })
+					expect(result.exitCode).toBe(RETRY_EXIT_CODE)
+					expect(result.stderr).toContain("The connection failed with ConnectionRefused")
+					expect(result.stderr).toContain(expected)
+					expect(result.stderr).not.toMatch(/ck_/u)
+				}
+				const wrongKey = yield* cli.run(list, { env: { ...key, CHECKFU_BASE_URL: url } })
+				expect(wrongKey.exitCode).toBe(AUTH_EXIT_CODE)
+				expect(wrongKey.stderr).toContain(
+					`The server is ${url} (from CHECKFU_BASE_URL). It refused the key in CHECKFU_API_KEY.`,
+				)
+				const wrongSaved = yield* cli.run(list, { env: none, ...saved })
+				expect(wrongSaved.exitCode).toBe(AUTH_EXIT_CODE)
+				expect(wrongSaved.stderr).toContain("It refused the saved key. Run `")
+				expect(wrongSaved.stderr).toContain(`--base-url ${url} login`)
+				expect(wrongSaved.stderr).not.toContain("ck_saved")
+			}),
+		),
+	)
+	it.live("answers help and a missing ID at once while a stdin pipe stays open", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const open = { stdin: Stream.never, stdinIsTerminal: false }
+				const help = yield* cli
+					.run(["vaults:credentials", "create", "--help"], open)
+					.pipe(Effect.timeout("1500 millis"))
+				expect(help.exitCode).toBe(0)
+				expect(help.stdout).toContain("vaults:credentials create --vault-id ID < body.yaml")
+				expect(help.stdout).toContain('{"auth":{"type":"environment_variable","name":"<name>"')
+				const missing = yield* cli
+					.run(["agents", "update", "--name", "Two"], open)
+					.pipe(Effect.timeout("1500 millis"))
+				expect(missing.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(missing.stderr).toContain("--agent-id")
+			}),
+		),
+	)
 	it.live("names the closest webhook event type before all of them", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -427,7 +490,16 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(rootHelp.stdout).toContain("environments")
 					expect(rootHelp.stdout).toContain("sessions")
 					expect(rootHelp.stdout).toContain("sessions:events")
-					expect(rootHelp.stdout).toContain("Exit codes")
+					expect(rootHelp.stdout).toMatch(/START HERE:\n +login .*RESOURCES:\n.*EXIT CODES\n/su)
+					expect(rootHelp.stdout).not.toContain("Secrets are never written")
+					expect(rootHelp.stdout.split("powershell")).toHaveLength(2)
+					const agentsHelp = (yield* cli.run(["agents", "--help"], { env: {} })).stdout
+					expect(agentsHelp).toMatch(
+						/ message +Send one message to an agent and return its answer\n/u,
+					)
+					expect(agentsHelp).not.toMatch(/accepts flags|--completions/u)
+					const messageHelp = yield* cli.run(["agents", "message", "--help"], { env: {} })
+					expect(messageHelp.stdout).toContain("A repeat with the same Idempotency-Key")
 					expect(rootHelp.stdout).toContain(`${NOT_FOUND_EXIT_CODE}  Resource not found`)
 					expect(rootHelp.stdout).toContain("130  Interrupted")
 					expect(rootHelp.stdout.toLowerCase()).not.toContain("beta")

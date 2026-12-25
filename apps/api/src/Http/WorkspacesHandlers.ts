@@ -38,7 +38,7 @@ import {
 	firstWorkspaceStopStep,
 	stopWorkspaceInline,
 } from "../Workspaces/WorkspaceStop.ts"
-import { sameWorkspaceModel } from "../Tenant/TenantControlPlaneStore.ts"
+import { parsePositionCursor, sameWorkspaceModel } from "../Tenant/TenantControlPlaneStore.ts"
 import type { TenantWorkspaceMutationError, TenantWorkspaceRecord } from "../Tenant/TenantStore.ts"
 import { ApiCaller, CheckfuApi } from "./Api.ts"
 import { AuthenticatedApiKeyWorkspace } from "./ApiKeyAuth.ts"
@@ -106,24 +106,6 @@ const rejectWorkspaceMutation = (id: WorkspaceId, error: TenantWorkspaceMutation
 				`Workspace ${id}: the metadata changed during this request. Read it and try again.`,
 			)
 	}
-}
-
-const parseWorkspaceCursor = (
-	cursor: string | undefined,
-): { readonly created_at: number; readonly id: string } | null => {
-	if (cursor === undefined || cursor.length === 0) {
-		return null
-	}
-	const sep = cursor.indexOf(":")
-	if (sep <= 0) {
-		return null
-	}
-	const created_at = Number(cursor.slice(0, sep))
-	const id = cursor.slice(sep + 1)
-	if (!Number.isSafeInteger(created_at) || id.length === 0) {
-		return null
-	}
-	return { created_at, id }
 }
 
 const requireUnscopedForCreate = Effect.gen(function* () {
@@ -314,7 +296,7 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 							) {
 								return { data: [], next_page: null }
 							}
-							const cursor = parseWorkspaceCursor(filter.page)
+							const cursor = parsePositionCursor(filter.page)
 							if (cursor !== null) {
 								const order = filter.order ?? "desc"
 								const afterCursor =

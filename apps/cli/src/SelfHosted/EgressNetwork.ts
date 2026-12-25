@@ -8,6 +8,12 @@ import * as Stream from "effect/Stream"
 export const EGRESS_ALIAS = "checkfu-egress"
 
 /**
+ * The port the forwarder listens on. It is the same for every run of the runner, so a container
+ * that outlives one run finds the next run's proxy at the address it was started with.
+ */
+export const EGRESS_PORT = 3128
+
+/**
  * Forwards each connection on a port to a host and port, the runner's host where the egress
  * proxy listens. It runs in a container on the default bridge and on each session's internal
  * network, and is the only way out of those networks.
@@ -46,6 +52,8 @@ interface EgressNetwork {
 	readonly forwarder: string
 	/** Makes the session's own internal network with the forwarder on it, and answers its name. */
 	readonly join: (session: string) => Effect.Effect<string, EgressNetworkFailed>
+	/** Puts the forwarder on the network the session's running container is already on. */
+	readonly rejoin: (session: string) => Effect.Effect<void, EgressNetworkFailed>
 	/** Removes the session's network once its container is gone. */
 	readonly leave: (session: string) => Effect.Effect<void>
 }
@@ -135,11 +143,20 @@ export const scopedEgressNetwork = (options: EgressNetworkOptions) =>
 					FORWARD_SCRIPT,
 					options.proxyHost,
 					String(options.proxyPort),
-					String(options.proxyPort),
+					String(EGRESS_PORT),
 				]).pipe(Effect.tapError(() => removeAll))
 			}),
 			() => removeAll,
 		)
+		const connect = (network: string) =>
+			required("Could not join the egress forwarder to the session's network", [
+				"network",
+				"connect",
+				"--alias",
+				EGRESS_ALIAS,
+				network,
+				forwarder,
+			])
 		const join = (session: string) =>
 			Effect.gen(function* () {
 				const network = networkOf(session)
@@ -152,19 +169,13 @@ export const scopedEgressNetwork = (options: EgressNetworkOptions) =>
 					label,
 					network,
 				])
-				yield* required("Could not join the egress forwarder to the session's network", [
-					"network",
-					"connect",
-					"--alias",
-					EGRESS_ALIAS,
-					network,
-					forwarder,
-				]).pipe(Effect.tapError(() => docker(["network", "rm", network])))
+				yield* connect(network).pipe(Effect.tapError(() => docker(["network", "rm", network])))
 				return network
 			})
 		return {
 			forwarder,
 			join,
+			rejoin: (session) => connect(networkOf(session)),
 			leave: (session) => Effect.asVoid(removeNetwork(networkOf(session))),
 		} satisfies EgressNetwork
 	})

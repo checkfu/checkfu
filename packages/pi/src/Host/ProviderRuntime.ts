@@ -13,7 +13,7 @@ export {
 	parseLoopbackBaseUrl,
 } from "../Providers/Runtime.ts"
 export type { BuildPiProviderOverrides } from "../Providers/Runtime.ts"
-export { findListedModel, loadModelTables } from "../Providers/ModelTables.ts"
+export { findListedModel, loadModelTables, offeredModelIds } from "../Providers/ModelTables.ts"
 export { codecAcceptsHeaderOnlyAuth } from "../Providers/RuntimeAuth.ts"
 export { staticPiProviderRuntime } from "../Pi/Providers.ts"
 export type { PiProviderRuntimeService, PiSessionProviders } from "../Pi/Providers.ts"

@@ -22585,12 +22585,12 @@
 			"AutomationEachNode": {
 				"fields": ["concurrency", "do", "items", "max_items", "then", "type"],
 				"required": ["do", "items", "then", "type"],
-				"schemaHash": "ca90f1baf817b98447a91dd143f78274d19bf2e0dda46ec8128013655a9d5153"
+				"schemaHash": "aac6201cf334a353bc2397ac4d8a7fa2f1b286d9021fb2984dafbca24773f0b4"
 			},
 			"AutomationEachNode_1": {
 				"fields": ["concurrency", "do", "items", "max_items", "then", "type"],
 				"required": ["do", "items", "then", "type"],
-				"schemaHash": "91fdf34c1d7cba54d905df1cafc5895ed4675369c008cb3786f8e3ac3118daee"
+				"schemaHash": "84dbcb7cf49bb1d076d4b9d5b6d80a557d0e184f438e3af6e02617eae82439dc"
 			},
 			"AutomationHttpNode": {
 				"fields": [
@@ -22701,7 +22701,7 @@
 					"type",
 					"until"
 				],
-				"schemaHash": "6bbbc96060e41ed48f56da32dc6efdbd165cfd0ebdfb81de1ffc869fe2ffc9ac"
+				"schemaHash": "30690f7e501aaafa59bf1dae8fd9a20862c17acdffce10f513f6e105942f8182"
 			},
 			"AutomationNode_1": {
 				"fields": [
@@ -22782,7 +22782,7 @@
 					"type",
 					"until"
 				],
-				"schemaHash": "ee5acf38d9a3c8cada06666fc6ee943527026836dee88d317e39d8f621abf8fa"
+				"schemaHash": "5be7b54425ae1f13203a26e3caa9a251523d52ddab2cb8d5b23763f9814e2c19"
 			},
 			"AutomationParallelNode": {
 				"fields": ["branches", "then", "type"],
@@ -28255,6 +28255,7 @@
 					"applyHeaders",
 					"cancelResponseBody",
 					"computeRetryDelayMs",
+					"connectionFailureMessage",
 					"CurrentRequestTransportMeta",
 					"decodeHttpErrorBody",
 					"DEFAULT_API_URL",
@@ -38461,7 +38462,7 @@
 				"AutomationToolTarget",
 				"AutomationTransformNode"
 			],
-			"schemaHash": "3b32c42cd21e9523a5b1f1e7d717a09661f053a39cfeac269b97b864f7d5e407"
+			"schemaHash": "0a6049308b22024c0c7091b187de7364aafee84bd795a1aad812f1aff6d6fadc"
 		},
 		"budget": {
 			"fields": [

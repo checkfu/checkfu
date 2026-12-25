@@ -132,6 +132,63 @@ describe("errors for a non-2xx response", () => {
 		}
 	})
 
+	it.each([
+		["ECONNRESET", " It may have been done: look before you repeat it."],
+		["ConnectionRefused", ""],
+		["ENOTFOUND", ""],
+	])("says after %s whether a write may have been done", async (code, warning) => {
+		const lost = async () => {
+			throw Object.assign(new Error("no"), { code })
+		}
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: lost,
+		})
+		const start = `The connection failed with ${code}`
+		const check = "Check the address and your network."
+		try {
+			await expect(client.agents.create({ name: "A", model: "gpt-4o-mini" })).rejects.toMatchObject(
+				{ message: `${start} (POST http://localhost:1337/v1/agents). ${check}${warning}` },
+			)
+			await expect(client.agents.list({ limit: 1 })).rejects.toMatchObject({
+				message: `${start} (GET http://localhost:1337/v1/agents). ${check}`,
+			})
+		} finally {
+			await client.close()
+		}
+	})
+
+	it.each([
+		["on the error, as Bun does", Object.assign(new Error("no"), { code: "ConnectionRefused" })],
+		[
+			"on its cause, as Node does",
+			new TypeError("fetch failed", {
+				cause: Object.assign(new Error("no"), { code: "ConnectionRefused" }),
+			}),
+		],
+	])("says why a request got no answer when the code is %s", async (_, cause) => {
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: async () => {
+				throw cause
+			},
+		})
+		try {
+			await expect(client.agents.list({ limit: 1 })).rejects.toMatchObject({
+				_tag: "APIConnectionError",
+				message:
+					"The connection failed with ConnectionRefused (GET http://localhost:1337/v1/agents). Check the address and your network.",
+				cause,
+			})
+		} finally {
+			await client.close()
+		}
+	})
+
 	it("keeps a refusal when a response includes an unrecognized code", async () => {
 		const error = { type: "invalid_request_error", message: "This request was refused." }
 		const envelope = { type: "error", error: { ...error, code: "other" }, request_id: "req_1" }

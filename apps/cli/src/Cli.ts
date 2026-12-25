@@ -8,8 +8,11 @@ import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import type * as HttpClient from "effect/http/HttpClient"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Ref from "effect/Ref"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
+import { ServerInUse, serverHint } from "./Client.ts"
 import { agentCommand } from "./Commands/Agent.ts"
 import { applyCommand } from "./Commands/Apply.ts"
 import { artifactsDownloadCommand } from "./Commands/Artifacts.ts"
@@ -29,31 +32,38 @@ import { failure, usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
 import { buildGeneratedResourceCommands, stdinOnlyFields } from "./generated/Commands.ts"
 import { COMMAND } from "./Invocation.ts"
-import { RootCommand } from "./RootCommand.ts"
+import { EXIT_CODES, RootCommand } from "./RootCommand.ts"
 import { escapeTerminalControlCharacters, writeStderrLine } from "./TerminalOutput.ts"
 
 export const CLI_VERSION = version
 
 export const CheckfuCli = RootCommand.pipe(
 	Command.withSubcommands([
-		applyCommand,
-		agentCommand,
-		channelsCommand,
-		deployCommand,
-		doctorCommand,
-		exportCommand,
-		loginCommand,
-		mcpCommand,
-		logoutCommand,
-		destroyCommand,
-		runCommand,
-		runnerCommand,
-		...buildGeneratedResourceCommands({
-			artifacts: [artifactsDownloadCommand],
-			files: filesCommands,
-			sessions: [sessionsConnectCommand, sessionsWaitCommand],
-			"sessions:workspace": [workspaceDownloadCommand],
-		}),
+		{
+			group: "START HERE",
+			commands: [loginCommand, deployCommand, runCommand, applyCommand, doctorCommand],
+		},
+		{
+			group: "PROJECT AND SERVER",
+			commands: [
+				agentCommand,
+				channelsCommand,
+				exportCommand,
+				mcpCommand,
+				runnerCommand,
+				logoutCommand,
+				destroyCommand,
+			],
+		},
+		{
+			group: "RESOURCES",
+			commands: buildGeneratedResourceCommands({
+				artifacts: [artifactsDownloadCommand],
+				files: filesCommands,
+				sessions: [sessionsConnectCommand, sessionsWaitCommand],
+				"sessions:workspace": [workspaceDownloadCommand],
+			}),
+		},
 	]),
 )
 
@@ -69,19 +79,48 @@ const nestedGroups = (path: ReadonlyArray<string> = []) =>
 				)
 		: []
 
-const withNestedGroups = (doc: HelpDoc.HelpDoc): HelpDoc.HelpDoc => {
-	const commands = nestedGroups(doc.commandPath).map((command) => ({
+/** The first sentence of a description, for lists of commands. The command's own help has all of it. */
+const firstSentence = (description: string): string =>
+	(description.split(/(?<=\.)\s+(?=[A-Z])/u)[0] ?? description)
+		.replace(/ \((?:[^()]*; )?accepts flags and\/or JSON\/YAML on stdin.*\)$/u, "")
+		.replace(/\.$/u, "")
+
+/** Shortens the lists of a help page and names each choice of a global flag once. */
+const forReading = (doc: HelpDoc.HelpDoc): HelpDoc.HelpDoc => {
+	const related = nestedGroups(doc.commandPath).map((command) => ({
 		name: command.name,
 		alias: command.alias,
 		shortDescription: command.shortDescription,
 		description: command.description ?? "",
 	}))
-	return Arr.isArrayNonEmpty(commands)
-		? {
-				...doc,
-				subcommands: [...(doc.subcommands ?? []), { group: "RELATED COMMANDS", commands }],
-			}
-		: doc
+	const groups = [
+		...(doc.subcommands ?? []),
+		...(Arr.isArrayNonEmpty(related) ? [{ group: "RELATED COMMANDS", commands: related }] : []),
+	].map((group) => ({
+		...group,
+		commands: Arr.map(group.commands, (command) => ({
+			...command,
+			shortDescription: command.shortDescription ?? firstSentence(command.description),
+		})),
+	}))
+	return {
+		...doc,
+		...(Arr.isArrayNonEmpty(groups) ? { subcommands: groups } : {}),
+		...(doc.globalFlags === undefined
+			? {}
+			: {
+					globalFlags: doc.globalFlags.map((flag) =>
+						flag.type.includes("|")
+							? {
+									...flag,
+									description: Option.map(flag.description, (text) =>
+										text.replace(/ \(choices: [^)]*\)$/u, ""),
+									),
+								}
+							: flag,
+					),
+				}),
+	}
 }
 
 const writeToSink = (sink: ReturnType<Stdio.Stdio["stdout"]>, text: string): Effect.Effect<void> =>
@@ -97,10 +136,14 @@ const StdioPresenterLive = Layer.effect(
 					const stdoutIsTty = yield* stdio.stdoutIsTerminal
 					switch (event._tag) {
 						case "Help": {
-							const formatter = CliOutput.defaultFormatter({ colors: stdoutIsTty })
+							const formatter = CliOutput.defaultFormatter({
+								colors: stdoutIsTty,
+								globalFlags: "summary",
+							})
+							const isRoot = event.helpDoc.commandPath?.length === 1
 							yield* writeToSink(
 								stdio.stdout({ endOnDone: false }),
-								`${formatter.formatHelpDoc(withNestedGroups(event.helpDoc))}\n`,
+								`${formatter.formatHelpDoc(forReading(event.helpDoc))}\n${isRoot ? `\n${EXIT_CODES}\n` : ""}`,
 							)
 							return
 						}
@@ -233,6 +276,12 @@ export const runCli = (
 					return yield* usageError(error.message)
 				}
 				yield* writeStderrLine(`Error: ${error.message}`)
+				const hint = Option.map(yield* Ref.get(yield* ServerInUse), (server) =>
+					serverHint(error, server),
+				)
+				if (Option.isSome(hint) && hint.value !== undefined) {
+					yield* writeStderrLine(hint.value)
+				}
 				return yield* error
 			}),
 		),
@@ -249,5 +298,6 @@ export const runCli = (
 				return yield* unexpected
 			}),
 		),
+		Effect.provideServiceEffect(ServerInUse, Ref.make(Option.none())),
 	)
 }

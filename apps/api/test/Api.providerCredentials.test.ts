@@ -1,6 +1,8 @@
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { indexedProviders } from "@checkfu/integrations/index"
 import { CATALOG_PROVIDERS } from "@checkfu/pi/catalog-providers"
 import { findProvider } from "@checkfu/pi/providers"
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -17,6 +19,11 @@ import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTes
 
 const KEY = "sk-provider-SECRET-do-not-leak-91ac"
 const ROTATED = "sk-provider-ROTATED-do-not-leak-0c3e"
+
+interface ModelBody {
+	readonly id: string
+	readonly provider?: string
+}
 
 interface CredentialBody {
 	readonly id: string
@@ -41,6 +48,7 @@ const world = (network?: typeof fetch) => {
 			]),
 		),
 	)
+	let cuts = 0
 	const run = async <A, E>(
 		body: (
 			call: (
@@ -54,7 +62,25 @@ const world = (network?: typeof fetch) => {
 		try {
 			return await Effect.runPromise(
 				Effect.gen(function* () {
-					const { fetch: apiFetch } = yield* makeApiHandler
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.updateService(TenantClient, (tenants) => ({
+							...tenants,
+							forTenant: (id) => {
+								const tenant = tenants.forTenant(id)
+								return {
+									...tenant,
+									appendAuditChainRecord: (record) =>
+										Effect.suspend(() => {
+											if (cuts === 0) {
+												return tenant.appendAuditChainRecord(record)
+											}
+											cuts -= 1
+											return Effect.die(new Error("Cut before the audit record."))
+										}),
+								}
+							},
+						})),
+					)
 					return yield* body((method, path, payload, headers) =>
 						Effect.gen(function* () {
 							const res = yield* sendRequest(apiFetch, {
@@ -74,7 +100,11 @@ const world = (network?: typeof fetch) => {
 			await base.closeAll()
 		}
 	}
-	return { run, logs, transcript, close }
+	/** Cuts the next request after its change and before its audit record. */
+	const cutNext = () => {
+		cuts = 1
+	}
+	return { run, logs, transcript, close, cutNext }
 }
 
 describe("Provider credentials", () => {
@@ -163,6 +193,9 @@ describe("Provider credentials", () => {
 						},
 					})
 					expect((updated.body as CredentialBody).updated_at > first.updated_at).toBe(true)
+					for (const body of [{ display_name: "Renamed", key: ROTATED }, {}]) {
+						expect((yield* call("POST", `${path}/${first.id}`, body)).status).toBe(200)
+					}
 
 					expect(yield* call("DELETE", `${path}/${first.id}`)).toEqual({
 						status: 200,
@@ -195,9 +228,13 @@ describe("Provider credentials", () => {
 						"provider_credential.created",
 						"provider_credential.updated",
 						"provider_credential.deleted",
-						"provider_credential.deleted",
 					])
-					expect(ofFirst.map((record) => record.actor_id)).toEqual(["root", "root", "root", "root"])
+					expect(ofFirst.map((record) => record.actor_id)).toEqual(["root", "root", "root"])
+					expect(
+						audit.data
+							.filter((record) => record.resource_id === router.id)
+							.map((record) => record.action),
+					).toEqual(["provider_credential.created"])
 					expect(ofFirst.at(-2)?.detail).toEqual({ key_replaced: true })
 					expect(JSON.stringify(audit)).not.toContain(KEY)
 				}),
@@ -205,6 +242,92 @@ describe("Provider credentials", () => {
 			const written = [transcript.join("\n"), JSON.stringify(logs)].join("\n")
 			expect(written).not.toContain(KEY)
 			expect(written).not.toContain(ROTATED)
+		} finally {
+			close()
+		}
+	})
+
+	it("records each change once when its request was cut before the record, or sent twice at once", async () => {
+		const { run, close, cutNext } = world()
+		const path = "/v1/provider_credentials"
+		try {
+			await run((call) =>
+				Effect.gen(function* () {
+					const recorded = Effect.map(call("GET", "/v1/audit?limit=100"), ({ body }) =>
+						(body as { readonly data: ReadonlyArray<{ readonly action: string }> }).data
+							.map(({ action }) => action.replace("provider_credential.", ""))
+							.toReversed(),
+					)
+					const cutThenRepeated = (...request: Parameters<typeof call>) =>
+						Effect.gen(function* () {
+							const before = yield* recorded
+							cutNext()
+							expect((yield* call(...request)).status).toBe(500)
+							expect(yield* recorded).toEqual(before)
+							const done = yield* call(...request)
+							expect((yield* call(...request)).status).toBe(done.status)
+							return done
+						})
+
+					const created = yield* cutThenRepeated(
+						"POST",
+						path,
+						{ provider: "openai", display_name: "A", key: KEY },
+						{ "idempotency-key": "create-once" },
+					)
+					expect(created.status).toBe(201)
+					expect(yield* recorded).toEqual(["created"])
+					const { id, updated_at } = created.body as CredentialBody
+
+					for (const body of [{ display_name: "A" }, { key: KEY }, {}]) {
+						const same = yield* call("POST", `${path}/${id}`, body)
+						expect((same.body as CredentialBody).updated_at).toBe(updated_at)
+					}
+					expect(yield* recorded).toEqual(["created"])
+
+					yield* cutThenRepeated("POST", `${path}/${id}`, { display_name: "B" })
+					expect(yield* recorded).toEqual(["created", "updated"])
+					for (const display_name of ["A", "B"]) {
+						yield* call("POST", `${path}/${id}`, { display_name })
+					}
+					yield* cutThenRepeated("POST", `${path}/${id}`, { key: ROTATED })
+					yield* Effect.forEach(
+						[1, 2],
+						() => call("POST", `${path}/${id}`, { metadata: { stage: "prod" } }),
+						{ concurrency: "unbounded" },
+					)
+					const updates = Array.from({ length: 5 }, () => "updated")
+					expect(yield* recorded).toEqual(["created", ...updates])
+
+					const keyReplacements = Effect.map(
+						call("GET", "/v1/audit?action=provider_credential.updated&limit=100"),
+						({ body }) =>
+							(
+								body as {
+									readonly data: ReadonlyArray<{
+										readonly detail: { readonly key_replaced: boolean }
+									}>
+								}
+							).data.filter(({ detail }) => detail.key_replaced).length,
+					)
+					expect(yield* keyReplacements).toBe(1)
+					cutNext()
+					expect((yield* call("POST", `${path}/${id}`, { key: KEY })).status).toBe(500)
+					for (const body of [{ display_name: "B" }, { key: KEY }, { key: KEY }]) {
+						expect((yield* call("POST", `${path}/${id}`, body)).status).toBe(200)
+					}
+					expect(yield* keyReplacements).toBe(2)
+					updates.push("updated", "updated")
+					expect(yield* recorded).toEqual(["created", ...updates])
+
+					expect((yield* cutThenRepeated("DELETE", `${path}/${id}`)).status).toBe(200)
+					expect(yield* recorded).toEqual(["created", ...updates, "deleted"])
+					expect(yield* call("GET", "/v1/audit/verify")).toMatchObject({
+						status: 200,
+						body: { valid: true, checked_records: 9 },
+					})
+				}),
+			)
 		} finally {
 			close()
 		}
@@ -322,6 +445,67 @@ describe("Provider credentials", () => {
 			close()
 		}
 	})
+
+	it.each(["deepseek", "groq", "google-gemini"])(
+		"lists the models a saved %s key runs",
+		async (provider) => {
+			const { run, close } = world()
+			const path = "/v1/provider_credentials"
+			try {
+				await run((call) =>
+					Effect.gen(function* () {
+						const listed = (headers?: Record<string, string>) =>
+							Effect.map(
+								call("GET", `/v1/models?search=${provider}/&limit=100`, undefined, headers),
+								({ body }) =>
+									(body as { readonly data: ReadonlyArray<ModelBody> }).data.filter(
+										(model) => model.provider === provider,
+									),
+							)
+						expect(yield* listed()).toEqual([])
+						const saved = yield* call("POST", path, { provider, display_name: "Team", key: KEY })
+						const again = yield* call("POST", path, { provider, display_name: "Spare", key: KEY })
+						expect([saved.status, again.status]).toEqual([201, 201])
+
+						const models = yield* listed()
+						const ids = models.map(({ id }) => id)
+						expect(ids.length).toBeGreaterThan(0)
+						expect(new Set(ids).size).toBe(ids.length)
+						expect(ids.filter((id) => id.includes("deep-research"))).toEqual([])
+						expect(models[0]).toMatchObject({ pricing: { type: "catalog" } })
+						for (const model of models) {
+							expect(model).toMatchObject({
+								id: expect.stringMatching(new RegExp(`^${provider}/.`, "u")),
+								usable: true,
+								context_window: expect.any(Number),
+							})
+							expect(yield* call("GET", `/v1/models/${encodeURIComponent(model.id)}`)).toEqual({
+								status: 200,
+								body: model,
+							})
+						}
+						const agent = yield* call("POST", "/v1/agents", {
+							name: "Listed",
+							model: { id: ids[0], provider_credential_id: (saved.body as CredentialBody).id },
+						})
+						expect(agent).toMatchObject({ status: 201, body: { model: { id: ids[0] } } })
+
+						const workspace = yield* call("POST", "/v1/workspaces", { name: "Other" })
+						const other = { [WORKSPACE_HEADER]: (workspace.body as { readonly id: string }).id }
+						expect(workspace.status).toBe(201)
+						expect(yield* listed(other)).toEqual([])
+
+						for (const { body } of [saved, again]) {
+							yield* call("DELETE", `${path}/${(body as CredentialBody).id}`)
+						}
+						expect(yield* listed()).toEqual([])
+					}),
+				)
+			} finally {
+				close()
+			}
+		},
+	)
 
 	it("saves an indexed or described provider with its address and runs an agent on it", async () => {
 		const { run, close, transcript } = world()
