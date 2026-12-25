@@ -9,6 +9,7 @@ import { Command, Component, Head, Router, Subscription, UiSchema } from "effect
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Queue, Schema, Stream } from "effect"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
 import { errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { messageOf } from "../automation-labels.ts"
@@ -776,9 +777,7 @@ export const Automation = Html.component({
 				}
 				return $.model.archiveReview === null
 					? next.evolve({ error: message })
-					: next
-							.evolve({ archiveError: message })
-							.run(HtmlCommand.focus(ArchiveTrigger, () => Component.noop))
+					: next.evolve({ archiveError: message }).run(focusWhenLost(ArchiveTrigger))
 			},
 			RunFailed: ($, { message, signedOut, scope, scopeChanged }) => {
 				const original = $.model.runAttempt

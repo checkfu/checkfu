@@ -1,6 +1,7 @@
 import { Button, Callout } from "@checkfu/ui/controls"
 import { Component } from "effect/ui"
-import { Html, HtmlCommand } from "effect/ui/html"
+import { Html } from "effect/ui/html"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 
 const AddKey = Html.ref("ProviderKeySetup.add", "button")
 const CredentialForm = Component.lazy("InlineProviderCredentialForm", () =>
@@ -15,7 +16,7 @@ export const addProviderKey = <M>(h: Html.H<M>, open: M) =>
 		.on("click", open)
 		.children("Add provider key")
 
-export const focusProviderKey = () => HtmlCommand.focus(AddKey, () => Component.noop)
+export const focusProviderKey = () => focusWhenLost(AddKey)
 
 export const providerKeySetup = <M>(h: Html.H<M>, close: (id: string | null) => M) =>
 	CredentialForm(h, {

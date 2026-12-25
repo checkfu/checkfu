@@ -565,6 +565,7 @@ describe("a created channel", () => {
 		const view = await mountDetail()
 		await click(await view.findByRole("button", { name: "Make a pairing code" }, wait))
 		await click(await view.findByRole("checkbox", { name: "Ada" }, wait))
+		button(view.container, "Make code").focus()
 		await submit(view.getByRole("form", { name: "Make a pairing code" }))
 		await view.findByText(message, undefined, wait)
 		expect(view.getByRole<HTMLInputElement>("checkbox", { name: "Ada" }).checked).toBe(true)

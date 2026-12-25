@@ -1,3 +1,4 @@
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { agentWrites } from "../resource-writes-api.ts"
 import { configuredToolPermission } from "@checkfu/domain/Mcp"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
@@ -549,7 +550,7 @@ const AgentDetail = Html.component({
 					return saved.run(Navigate.make({ href: testHref }))
 				}
 				return $.props.connection === undefined
-					? saved.run(HtmlCommand.focus(EditTrigger, () => Component.noop))
+					? saved.run(focusWhenLost(EditTrigger))
 					: saved.run(
 							Navigate.make({ href: agentPath({ ...key, from: $.props.from }), replace: true }),
 						)
@@ -644,9 +645,7 @@ const AgentDetail = Html.component({
 			Archived: ($) => $.evolve({ archiving: false, archiveReview: null }),
 			FailedArchive: ($, { error, stale }) => {
 				const next = $.evolve({ archiving: false, archiveReview: null, archiveError: error }).run(
-					...(error.automationId === null
-						? [HtmlCommand.focus(ArchiveTrigger, () => Component.noop)]
-						: []),
+					...(error.automationId === null ? [focusWhenLost(ArchiveTrigger)] : []),
 				)
 				return stale ? next.run(RefreshAgent.make(agentKey($.props))) : next
 			},
