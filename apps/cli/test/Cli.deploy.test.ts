@@ -1082,6 +1082,7 @@ describe("checkfu deploy", () => {
 	it.live("reports a deleted Cloudflare worker during verify-only and fresh deploys", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
+			const harmlessFirst = `First check that the Cloudflare account and the stage are the ones that hold it, then run the deploy again. To start over without touching this stage's data, deploy a new stage with \`${COMMAND} deploy --stage <name>\`. Only to give this stage up, run \`${COMMAND} destroy --stage staging\`: it removes what is left of the deployment and deletes its data for good.`
 			const missingWorker = () =>
 				Promise.resolve(
 					new Response("error code: 1042", {
@@ -1101,9 +1102,7 @@ describe("checkfu deploy", () => {
 			expect(verifyResult.exitCode, verifyResult.stderr).toBe(NOT_FOUND_EXIT_CODE)
 			expect(verifyResult.errorMessage).toContain('recorded deployment for "staging"')
 			expect(verifyResult.errorMessage).toContain("error code: 1042")
-			expect(verifyResult.errorMessage).toContain(
-				`\`${COMMAND} destroy --stage staging\` to remove what is left of it, including its data`,
-			)
+			expect(verifyResult.errorMessage).toContain(harmlessFirst)
 			expect(verifyResult.errorMessage).toContain(`${COMMAND} deploy --stage <name>`)
 			expect(verifyResult.errorMessage).not.toContain("It is deployed")
 
@@ -1116,9 +1115,7 @@ describe("checkfu deploy", () => {
 			})
 			expect(freshResult.exitCode, freshResult.stderr).toBe(NOT_FOUND_EXIT_CODE)
 			expect(freshResult.errorMessage).toContain("Cloudflare error 1042")
-			expect(freshResult.errorMessage).toContain(
-				`\`${COMMAND} destroy --stage staging\` to remove what is left of it, including its data`,
-			)
+			expect(freshResult.errorMessage).toContain(harmlessFirst)
 		}),
 	)
 
@@ -1935,6 +1932,9 @@ describe("checkfu destroy", () => {
 				spawn: fakeAlchemy([], { deployExitCode: 1 }),
 			})
 			expect(result.exitCode).toBe(FAILURE_EXIT_CODE)
+			expect(result.stderr).toContain(
+				`Destroy removes the "live" deployment at ${DEPLOYED_URL} from Cloudflare account ${ACCOUNT} and deletes all of its data for good.`,
+			)
 			expect(result.errorMessage).toContain(
 				`Destroy did not finish, so part of the "live" deployment may remain. Run \`${COMMAND} destroy --stage live\` again to remove the rest.`,
 			)

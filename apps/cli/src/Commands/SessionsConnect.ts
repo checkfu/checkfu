@@ -62,6 +62,7 @@ import {
 	evaluatePipedSettlement,
 	extractSubmittedMessageReceipt,
 	hasInterruptReceipt,
+	hasTurnToInterrupt,
 	markCallsShown,
 	markSessionEnded,
 	resolveFinalPipedError,
@@ -752,9 +753,13 @@ const sendInterrupt = (
 		return { status: "unconfirmed", failure: uncertain }
 	})
 
-const reportInterrupt = (delivery: InterruptDelivery, failOnError = false) =>
+const reportInterrupt = (delivery: InterruptDelivery, turnToStop: boolean, failOnError = false) =>
 	delivery.status === "confirmed"
-		? writeStderrLine("Interrupt requested.")
+		? writeStderrLine(
+				turnToStop
+					? "Interrupt requested."
+					: "Interrupt requested. No turn is running: nothing was stopped, and a command left running in the background will not start one.",
+			)
 		: failOnError
 			? Effect.fail(delivery.failure)
 			: writeStderrLine(`Interrupt failed: ${delivery.failure.message}`)
@@ -851,9 +856,10 @@ const dispatchUserLine = (
 			if (options?.interrupt !== undefined) {
 				yield* options.interrupt
 			} else {
+				const turnToStop = hasTurnToInterrupt(yield* Ref.get(stateRef))
 				const key = yield* client.generateIdempotencyKey
 				const result = yield* sendInterrupt(client, sessionId, key, options?.onInterruptedSend)
-				yield* reportInterrupt(result, options?.failOnInterruptError)
+				yield* reportInterrupt(result, turnToStop, options?.failOnInterruptError)
 			}
 			return "continue" as const
 		}
@@ -1282,7 +1288,7 @@ export const sessionsConnectCommand = Command.make(
 									attempt.status = result.status
 								}
 							}
-							yield* reportInterrupt(result)
+							yield* reportInterrupt(result, true)
 							const latest = Ref.getUnsafe(stateRef)
 							if (
 								fromSignal &&
@@ -1304,6 +1310,7 @@ export const sessionsConnectCommand = Command.make(
 								yield* sendInterrupt(client, sessionId, key, (error) =>
 									Ref.set(incompleteTurnRef, error),
 								),
+								hasTurnToInterrupt(current),
 							)
 							return
 						}

@@ -948,9 +948,11 @@ const waitUntilReady = (
 		const missingWorkerError = (recordedOnly: boolean) =>
 			httpFailure(
 				404,
-				recordedOnly
-					? `The recorded deployment for "${options.stage}" at ${url} no longer exists in Cloudflare (error code: 1042). Run \`${COMMAND} destroy --stage ${options.stage}\` to remove what is left of it, including its data, or deploy a new stage with \`${COMMAND} deploy --stage <name>\`.`
-					: `The deployment for "${options.stage}" at ${url} did not come up (Cloudflare error 1042 — Worker not found). If its Cloudflare resources were deleted, run \`${COMMAND} destroy --stage ${options.stage}\` to remove what is left of it, including its data, or deploy a new stage with \`${COMMAND} deploy --stage <name>\`.`,
+				`${
+					recordedOnly
+						? `The recorded deployment for "${options.stage}" at ${url} no longer exists in Cloudflare (error code: 1042).`
+						: `The deployment for "${options.stage}" at ${url} did not come up (Cloudflare error 1042 — Worker not found).`
+				} First check that the Cloudflare account and the stage are the ones that hold it, then run the deploy again. To start over without touching this stage's data, deploy a new stage with \`${COMMAND} deploy --stage <name>\`. Only to give this stage up, run \`${COMMAND} destroy --stage ${options.stage}\`: it removes what is left of the deployment and deletes its data for good.`,
 			)
 		yield* verifyApiKey(url, apiKey, options.revision).pipe(
 			Effect.tapError((error) =>
@@ -1365,6 +1367,9 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 		)
 		const accountId = yield* requireAccount(target, Option.none())
 		yield* requireRecordedAccount(Option.some(record), stage, accountId)
+		yield* writeStderrLine(
+			`Destroy removes the "${stage}" deployment${record.url === undefined ? "" : ` at ${record.url}`} from Cloudflare account ${accountId} and deletes all of its data for good.`,
+		)
 		const dataRoot = checkout.managed ? checkout.dataRoot : undefined
 		if (dataRoot !== undefined) {
 			const owner = record.owner
