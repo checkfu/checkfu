@@ -5092,6 +5092,335 @@
 									"properties": {
 										"id": {
 											"type": "string"
+										},
+										"experiment": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string"
+												},
+												"state": {
+													"type": "string",
+													"enum": ["draft", "running", "promoted", "discarded"]
+												},
+												"share": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												},
+												"confirmation": {
+													"type": "string"
+												},
+												"baseline": {
+													"type": "object",
+													"properties": {
+														"version": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991
+														},
+														"runs": {
+															"type": "integer",
+															"minimum": -9007199254740991,
+															"maximum": 9007199254740991
+														},
+														"completed": {
+															"type": "integer",
+															"minimum": -9007199254740991,
+															"maximum": 9007199254740991
+														},
+														"failed": {
+															"type": "integer",
+															"minimum": -9007199254740991,
+															"maximum": 9007199254740991
+														},
+														"completion_95": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"low": {
+																			"type": "number"
+																		},
+																		"high": {
+																			"type": "number"
+																		}
+																	},
+																	"required": ["low", "high"],
+																	"additionalProperties": false
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"failure_95": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"low": {
+																			"type": "number"
+																		},
+																		"high": {
+																			"type": "number"
+																		}
+																	},
+																	"required": ["low", "high"],
+																	"additionalProperties": false
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"p50_duration_ms": {
+															"anyOf": [
+																{
+																	"type": "number"
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"p90_duration_ms": {
+															"anyOf": [
+																{
+																	"type": "number"
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"cost_micro_usd": {
+															"type": "number"
+														},
+														"unpriced_requests": {
+															"type": "integer",
+															"minimum": -9007199254740991,
+															"maximum": 9007199254740991
+														},
+														"goals": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"goal_id": {
+																		"type": "string"
+																	},
+																	"runs": {
+																		"type": "integer",
+																		"minimum": -9007199254740991,
+																		"maximum": 9007199254740991
+																	},
+																	"hits": {
+																		"type": "integer",
+																		"minimum": -9007199254740991,
+																		"maximum": 9007199254740991
+																	},
+																	"rate": {
+																		"type": "number"
+																	},
+																	"rate_95": {
+																		"anyOf": [
+																			{
+																				"type": "object",
+																				"properties": {
+																					"low": {
+																						"type": "number"
+																					},
+																					"high": {
+																						"type": "number"
+																					}
+																				},
+																				"required": ["low", "high"],
+																				"additionalProperties": false
+																			},
+																			{
+																				"type": "null"
+																			}
+																		]
+																	}
+																},
+																"required": ["goal_id", "runs", "hits", "rate", "rate_95"],
+																"additionalProperties": false
+															}
+														}
+													},
+													"required": [
+														"version",
+														"runs",
+														"completed",
+														"failed",
+														"completion_95",
+														"failure_95",
+														"p50_duration_ms",
+														"p90_duration_ms",
+														"cost_micro_usd",
+														"unpriced_requests",
+														"goals"
+													],
+													"additionalProperties": false
+												},
+												"candidate": {
+													"type": "object",
+													"properties": {
+														"version": {
+															"type": "integer",
+															"minimum": 1,
+															"maximum": 9007199254740991
+														},
+														"runs": {
+															"type": "integer",
+															"minimum": -9007199254740991,
+															"maximum": 9007199254740991
+														},
+														"completed": {
+															"type": "integer",
+															"minimum": -9007199254740991,
+															"maximum": 9007199254740991
+														},
+														"failed": {
+															"type": "integer",
+															"minimum": -9007199254740991,
+															"maximum": 9007199254740991
+														},
+														"completion_95": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"low": {
+																			"type": "number"
+																		},
+																		"high": {
+																			"type": "number"
+																		}
+																	},
+																	"required": ["low", "high"],
+																	"additionalProperties": false
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"failure_95": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"low": {
+																			"type": "number"
+																		},
+																		"high": {
+																			"type": "number"
+																		}
+																	},
+																	"required": ["low", "high"],
+																	"additionalProperties": false
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"p50_duration_ms": {
+															"anyOf": [
+																{
+																	"type": "number"
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"p90_duration_ms": {
+															"anyOf": [
+																{
+																	"type": "number"
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"cost_micro_usd": {
+															"type": "number"
+														},
+														"unpriced_requests": {
+															"type": "integer",
+															"minimum": -9007199254740991,
+															"maximum": 9007199254740991
+														},
+														"goals": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"goal_id": {
+																		"type": "string"
+																	},
+																	"runs": {
+																		"type": "integer",
+																		"minimum": -9007199254740991,
+																		"maximum": 9007199254740991
+																	},
+																	"hits": {
+																		"type": "integer",
+																		"minimum": -9007199254740991,
+																		"maximum": 9007199254740991
+																	},
+																	"rate": {
+																		"type": "number"
+																	},
+																	"rate_95": {
+																		"anyOf": [
+																			{
+																				"type": "object",
+																				"properties": {
+																					"low": {
+																						"type": "number"
+																					},
+																					"high": {
+																						"type": "number"
+																					}
+																				},
+																				"required": ["low", "high"],
+																				"additionalProperties": false
+																			},
+																			{
+																				"type": "null"
+																			}
+																		]
+																	}
+																},
+																"required": ["goal_id", "runs", "hits", "rate", "rate_95"],
+																"additionalProperties": false
+															}
+														}
+													},
+													"required": [
+														"version",
+														"runs",
+														"completed",
+														"failed",
+														"completion_95",
+														"failure_95",
+														"p50_duration_ms",
+														"p90_duration_ms",
+														"cost_micro_usd",
+														"unpriced_requests",
+														"goals"
+													],
+													"additionalProperties": false
+												}
+											},
+											"required": ["id", "state", "share", "confirmation", "baseline", "candidate"],
+											"additionalProperties": false,
+											"description": "The experiment after this change, with the confirmation token the next change takes. Older servers omit it."
 										}
 									},
 									"required": ["id"],
@@ -5131,7 +5460,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion.",
+				"description": "Plan a split for the saved draft, then apply, promote, discard or undo it. Each of these takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one.",
 				"summary": "Plan or change an agent experiment",
 				"requestBody": {
 					"content": {
@@ -5166,7 +5495,7 @@
 											},
 											"confirmation": {
 												"type": "string",
-												"description": "Current confirmation token from reading this experiment"
+												"description": "The confirmation token from the last answer about this experiment: a read, or the change before"
 											}
 										},
 										"required": ["type", "confirmation"],

@@ -11165,9 +11165,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["id"],
+						"fields": ["experiment", "id"],
 						"requiredFields": ["id"],
-						"schemaHash": "920e2c3cfcdf4079f43b4292724753ce2b1e113cab8c5d8644fd2836ecf9e1b1"
+						"schemaHash": "cf61a33a7ad47eb226c02a08e80b3c6b8b2c102a309d03560ecc1e414586aac1"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

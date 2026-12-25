@@ -180,6 +180,66 @@ it("assigns only unpinned sessions, compares their runs and guards experiment tr
 	}
 })
 
+it("answers each change with the experiment and the token the next change takes", async () => {
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async (): Promise<Reply<A>> => ({
+								status: response.status,
+								body: (await response.json()) as A,
+							})),
+					)
+				interface Changed {
+					readonly id: string
+					readonly experiment: { readonly state: string; readonly confirmation: string }
+				}
+				const agent = yield* call<{ readonly id: string }>("POST", "/v1/agents", {
+					name: "Writer",
+					model: "gpt-4o-mini",
+				})
+				const path = `/v1/agents/${agent.body.id}`
+				const url = `${path}/experiment`
+				const send = (body: unknown) => call<Changed>("POST", url, body)
+				const change = (type: string, last: Reply<Changed>) =>
+					send({ type, confirmation: last.body.experiment.confirmation })
+				const shows = (changed: Reply<Changed>, state: string) =>
+					Effect.map(call<{ readonly id: string }>("GET", url), (read) => {
+						expect(changed.status).toBe(200)
+						expect(changed.body).toEqual({ id: read.body.id, experiment: read.body })
+						expect(changed.body.experiment.state).toBe(state)
+					})
+				yield* call("POST", path, { target: "draft", name: "Candidate" })
+				const planned = yield* send({ type: "plan", share: 10 })
+				yield* shows(planned, "draft")
+				const running = yield* change("apply", planned)
+				yield* shows(running, "running")
+				expect((yield* change("discard", planned)).status).toBe(409)
+				const promoted = yield* change("promote", running)
+				yield* shows(promoted, "promoted")
+				expect((yield* change("undo", running)).status).toBe(409)
+				const undone = yield* change("undo", promoted)
+				yield* shows(undone, "discarded")
+				expect((yield* change("undo", promoted)).status).toBe(409)
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
 it("routes a tenth of actors and anonymous sessions independently", async () => {
 	const split = { id: "exp_example", share: 10 }
 	const counts = await Effect.runPromise(

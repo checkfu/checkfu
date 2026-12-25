@@ -1159,6 +1159,57 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			Effect.flatMap(CurrentWorkspace, (workspaceId) =>
 				keyedAgent(digest, tenants.forTenant(workspaceId), key, workspaceId),
 			)
+
+		/** An experiment with its results. State and token come from one row, so a token stands for the state shown with it. */
+		const readExperiment = (workspace: WorkspaceId, agent: AgentId, experimentId?: string) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(workspace)
+				const experiment = yield* tenant.getExperiment(workspace, agent, experimentId)
+				if (experiment === null) {
+					return null
+				}
+				const groups = yield* tenant.groupRunIndex(
+					{ workspace_id: workspace, agent_id: agent, experiment_id: experiment.id },
+					"version",
+				)
+				const goals = yield* tenant.experimentGoals(workspace, experiment.id)
+				const arm = (version: number) => {
+					const row = groups.find((g) => g.key === `${agent}:${version}`)
+					const runs = row?.runs ?? 0
+					const completed = row?.completed ?? 0
+					const failed = row?.failed ?? 0
+					return {
+						version,
+						runs,
+						completed,
+						failed,
+						completion_95: interval(completed, runs),
+						failure_95: interval(failed, runs),
+						p50_duration_ms: row?.p50_duration_ms ?? null,
+						p90_duration_ms: row?.p90_duration_ms ?? null,
+						cost_micro_usd: row?.cost_micro_usd ?? 0,
+						unpriced_requests: row?.unpriced_requests ?? 0,
+						goals: goals
+							.filter((goal) => goal.version === version)
+							.map(({ goal_id, hits, runs: measured }) => ({
+								goal_id,
+								hits,
+								runs: measured,
+								rate: hits / measured,
+								rate_95: interval(hits, measured),
+							})),
+					}
+				}
+				return {
+					id: experiment.id,
+					state: experiment.state,
+					share: experiment.share,
+					confirmation: experiment.confirmation,
+					baseline: arm(experiment.baseline),
+					candidate: arm(experiment.candidate),
+				}
+			})
+
 		return handlers
 			.handle("createProfile", ({ params, payload }) =>
 				saveProfile(params.agent_id, payload.name, payload, null).pipe(handled),
@@ -1183,55 +1234,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			.handle("experiment", ({ params, query }) =>
 				Effect.gen(function* () {
 					const workspace = yield* CurrentWorkspace
-					const tenant = tenants.forTenant(workspace)
-					const experiment = yield* tenant.getExperiment(
-						workspace,
-						params.agent_id,
-						query.experiment_id,
-					)
-					if (!experiment) {
+					const experiment = yield* readExperiment(workspace, params.agent_id, query.experiment_id)
+					if (experiment === null) {
 						return yield* reject(404, "No matching experiment.")
 					}
-					const groups = yield* tenant.groupRunIndex(
-						{ workspace_id: workspace, agent_id: params.agent_id, experiment_id: experiment.id },
-						"version",
-					)
-					const goals = yield* tenant.experimentGoals(workspace, experiment.id)
-					const arm = (version: number) => {
-						const row = groups.find((g) => g.key === `${params.agent_id}:${version}`)
-						const runs = row?.runs ?? 0
-						const completed = row?.completed ?? 0
-						const failed = row?.failed ?? 0
-						return {
-							version,
-							runs,
-							completed,
-							failed,
-							completion_95: interval(completed, runs),
-							failure_95: interval(failed, runs),
-							p50_duration_ms: row?.p50_duration_ms ?? null,
-							p90_duration_ms: row?.p90_duration_ms ?? null,
-							cost_micro_usd: row?.cost_micro_usd ?? 0,
-							unpriced_requests: row?.unpriced_requests ?? 0,
-							goals: goals
-								.filter((goal) => goal.version === version)
-								.map(({ goal_id, hits, runs: measured }) => ({
-									goal_id,
-									hits,
-									runs: measured,
-									rate: hits / measured,
-									rate_95: interval(hits, measured),
-								})),
-						}
-					}
-					return {
-						id: experiment.id,
-						state: experiment.state,
-						share: experiment.share,
-						confirmation: experiment.confirmation,
-						baseline: arm(experiment.baseline),
-						candidate: arm(experiment.candidate),
-					}
+					return experiment
 				}).pipe(handled),
 			)
 			.handle("changeExperiment", ({ params, payload }) =>
@@ -1244,6 +1251,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return yield* reject(404, "Active agent not found.")
 					}
 					const next = yield* randomId(random, "confirm")
+					const changedExperiment = (experimentId: string) =>
+						Effect.map(readExperiment(workspace, id, experimentId), (experiment) => ({
+							id: experimentId,
+							...(experiment === null ? {} : { experiment }),
+						}))
 					if (payload.type === "plan") {
 						const key = yield* randomId(random, "exp")
 						if (decodeAgentDraft(head.draft_json)?.base_version !== head.version) {
@@ -1264,7 +1276,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						) {
 							return yield* reject(409, "The agent changed or already has an active experiment.")
 						}
-						return { id: key }
+						return yield* changedExperiment(key)
 					}
 					const current = yield* tenant.getExperiment(workspace, id)
 					if (!current || current.confirmation !== payload.confirmation) {
@@ -1319,7 +1331,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							experiment: { type: payload.type, confirmation, next },
 						})
 					}
-					return { id: current.id }
+					return yield* changedExperiment(current.id)
 				}).pipe(handled),
 			)
 			.handle("create", ({ payload, headers }) =>
