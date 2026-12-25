@@ -218,7 +218,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 		// An upload whose parts were joined stays open until its file is recorded.
 		const openUpload = (id: FileId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
-				const upload = yield* store.partUpload(id)
+				const upload = yield* stored(store.partUpload(id))
 				if (upload?.joined === undefined) {
 					return upload
 				}
@@ -285,7 +285,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 						expires_in_seconds: payload.expires_in_seconds ?? 0,
 						started_at: yield* Clock.currentTimeMillis,
 					}
-					yield* store.beginParts(id, reserved.reservation, plan).pipe(
+					yield* stored(store.beginParts(id, reserved.reservation, plan)).pipe(
 						Effect.catchTags({
 							BytesPurged: () => reject(503, "The upload could not be started; retry the request."),
 							ReservationStale: () =>
@@ -321,22 +321,22 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 							`Part ${part} must be sent with a Content-Length of exactly ${expected} bytes.`,
 						)
 					}
-					const stored = yield* store
-						.putPart(
+					const updated = yield* stored(
+						store.putPart(
 							id,
 							part,
 							request.stream.pipe(Stream.mapError((cause) => new FileStoreError({ cause }))),
-						)
-						.pipe(
-							Effect.catchTag("FileSizeMismatch", ({ declared, received }) =>
-								reject(400, `Part ${part} was ${received} bytes, not ${declared}.`),
-							),
-						)
-					if (stored === null) {
+						),
+					).pipe(
+						Effect.catchTag("FileSizeMismatch", ({ declared, received }) =>
+							reject(400, `Part ${part} was ${received} bytes, not ${declared}.`),
+						),
+					)
+					if (updated === null) {
 						return yield* reject(404, `Upload ${id} not found.`, { resource_id: id })
 					}
 					return HttpServerResponse.jsonUnsafe(
-						yield* Effect.orDie(encodeUpload(uploadResource(id, stored))),
+						yield* Effect.orDie(encodeUpload(uploadResource(id, updated))),
 					)
 				}).pipe(handled),
 			)
@@ -359,7 +359,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					if (upload.workspace_id !== workspaceId) {
 						return yield* reject(404, `Upload ${id} not found.`, { resource_id: id })
 					}
-					const joined = yield* store.joinParts(id)
+					const joined = yield* stored(store.joinParts(id))
 					if (joined._tag === "Gone") {
 						return yield* reject(404, `Upload ${id} not found.`, { resource_id: id })
 					}
