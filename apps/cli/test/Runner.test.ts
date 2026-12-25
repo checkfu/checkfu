@@ -49,6 +49,7 @@ const fakes = (options: {
 	const uploads: Array<{ readonly id: string; readonly size: number }> = []
 	const calls: Array<string> = []
 	const beats: Array<ReadonlyArray<string>> = []
+	const stops: Array<ReadonlyArray<string>> = []
 	let removedAll = 0
 	let batch = 0
 	const work: WorkClient = {
@@ -59,8 +60,12 @@ const fakes = (options: {
 			}
 			return Array.isArray(next) ? Effect.succeed(next) : Effect.fail(next as CliFailure)
 		},
-		heartbeat: (leased) =>
+		heartbeat: (leased, stopping) =>
 			Effect.sync(() => {
+				if (stopping) {
+					stops.push(leased)
+					return { cancel: [], expired: [] }
+				}
 				beats.push(leased)
 				return options.beat?.(leased) ?? { cancel: [], expired: [] }
 			}),
@@ -97,6 +102,7 @@ const fakes = (options: {
 		uploads,
 		calls,
 		beats,
+		stops,
 		removedAll: () => removedAll,
 	}
 }
@@ -163,6 +169,7 @@ describe("checkfu runner", () => {
 			yield* Deferred.succeed(stop, undefined)
 			yield* TestClock.adjust("1 second")
 			expect(interrupted).toBe(jobs.length)
+			expect(fake.stops).toEqual([jobs.map(({ id }) => id)])
 			expect(fake.reports).toHaveLength(0)
 			yield* TestClock.adjust("61 seconds")
 			yield* Fiber.join(serving)
@@ -185,6 +192,17 @@ describe("checkfu runner", () => {
 			)
 			yield* TestClock.adjust("62 seconds")
 			expect((yield* Fiber.join(serving)).message).toContain("timed out")
+		}),
+	)
+
+	it.effect("removes its machines when Checkfu cannot be told of the stop", () =>
+		Effect.gen(function* () {
+			const fake = fakes({ batches: [] })
+			const work = { ...fake.work, heartbeat: () => Effect.never }
+			const serving = yield* Effect.forkChild(run({ ...fake, work }, Effect.sleep("1 second")))
+			yield* TestClock.adjust("4 seconds")
+			yield* Fiber.join(serving)
+			expect(fake.removedAll()).toBe(1)
 		}),
 	)
 
