@@ -76,9 +76,18 @@ export const WorkspaceRestore = Schema.Union([
 		status: Schema.Literal("restored"),
 		commit: Schema.Struct({ id: Schema.String, message: Schema.String, created_at: Schema.Finite }),
 	}),
-	Schema.Struct({ status: Schema.Literals(["busy", "unknown_commit", "not_committed"]) }),
+	Schema.Struct({
+		status: Schema.Literals(["busy", "unknown_commit", "not_committed", "no_commits"]),
+	}),
 ])
 export type WorkspaceRestore = typeof WorkspaceRestore.Type
+
+/** Why a workspace that could only be saved as an archive has no commit to restore or merge onto. */
+export const UNCOMMITTED = {
+	not_committed:
+		"A file over 512 MiB is the usual cause: move it out of the workspace, then try again.",
+	no_commits: "The machine's image has no workspace agent, so its files are saved without commits.",
+} as const
 
 /** What a session's machine is doing, read without waking it. */
 export const MachineStatus = Schema.Struct({

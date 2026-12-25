@@ -1034,6 +1034,32 @@ describe("workspace machine", () => {
 		expect(state.opened.length).toBe(2)
 	})
 
+	it("starts no machine for a waiting command until a restore is stored", async () => {
+		const { machine, state, content, saved } = makeMachine()
+		await content(machine)
+		state.disk!.content = "before the merge"
+		const merge = deferred()
+		const merging = Promise.withResolvers<void>()
+		const sleeping = machine.sleep(async () => {
+			merging.resolve()
+			await merge.held
+			saved.archive = { bytes: [new TextEncoder().encode("merged")], compressed: true }
+		})
+		await merging.promise
+		const late = content(machine)
+		await pause(20)
+		expect(state.opened).toHaveLength(1)
+		merge.release()
+		expect(await sleeping).toBe(true)
+		expect(await late).toBe("merged")
+
+		state.disk!.content = "kept"
+		await expect(machine.sleep(() => Promise.reject(new Error("no merge")))).rejects.toThrow(
+			"no merge",
+		)
+		expect(await content(machine)).toBe("kept")
+	})
+
 	it("keeps the last save and the machine when a save fails", async () => {
 		const { machine, state, content, saved, savedContent } = makeMachine()
 		await content(machine)
