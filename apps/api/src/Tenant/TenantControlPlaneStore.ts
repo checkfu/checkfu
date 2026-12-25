@@ -2587,10 +2587,12 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			webhookId,
 		).map(decodeWebhookSubscriptionEntry)
 
+	const members = makeMembership(sql, now, createNamedApiKey)
+
 	return {
 		getWorkspace,
-		...makeMembership(sql, now, createNamedApiKey),
-		...makeDashboardStore(sql, now),
+		...members,
+		...makeDashboardStore(sql, now, getNamedApiKey, members.activeMember),
 		ensureDefaultWorkspace,
 		createWorkspace,
 		updateWorkspace,
