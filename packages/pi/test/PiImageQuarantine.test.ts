@@ -1,6 +1,6 @@
 import type { AssistantMessageEvent, Context } from "@earendil-works/pi-ai"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { REJECTED_IMAGE_TEXT, dropRejectedImages } from "../src/Pi/PiImageQuarantine.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
 
@@ -54,11 +54,14 @@ const harness = (steps: ReadonlyArray<Step>) => {
 		output.end()
 		return output
 	}
-	const models = dropRejectedImages({
-		...base,
-		stream: (_model, context) => respond(context),
-		streamSimple: (_model, context) => respond(context),
-	})
+	const models = dropRejectedImages(
+		{
+			...base,
+			stream: (_model, context) => respond(context),
+			streamSimple: (_model, context) => respond(context),
+		},
+		"sess_images",
+	)
 	const ask = async (context: Context) => {
 		const types: Array<AssistantMessageEvent["type"]> = []
 		const source = models.streamSimple(model, context, {})
@@ -79,6 +82,7 @@ const dropped = { type: "text", text: REJECTED_IMAGE_TEXT }
 
 describe("dropRejectedImages", () => {
 	it("sends a request refused over an image again without its images, and answers", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
 		const { ask, sent, blocks } = harness([
 			{ refuse: "400 Could not process image" },
 			{ reply: "I cannot see the image." },
@@ -90,6 +94,11 @@ describe("dropRejectedImages", () => {
 		expect(sent).toHaveLength(2)
 		expect(blocks(0)).toEqual([kept, image("AAAA")])
 		expect(blocks(1)).toEqual([kept, dropped])
+		expect(warn).toHaveBeenCalledWith(
+			"pi model request retried without images",
+			expect.objectContaining({ session_id: "sess_images", images: 1 }),
+		)
+		warn.mockRestore()
 	})
 
 	it("leaves a refused image out of every later request, and still sends other images", async () => {
