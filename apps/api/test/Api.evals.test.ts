@@ -12,6 +12,7 @@ import { WorkflowCode } from "@checkfu/domain/Automation"
 import { AgentId, DEFAULT_WORKSPACE_ID, SessionId } from "@checkfu/sdk/Schemas"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { EvalRunClaim } from "../src/Tenant/TenantEvalStore.ts"
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -871,6 +872,11 @@ describe("Eval runs that settle with nobody reading them", () => {
 			answers: { answer: { type: "noul", noul: 0.9 } },
 			usage: { input_tokens: 9 },
 		})
+	const eventually = (done: () => boolean) =>
+		Effect.sleep("20 millis").pipe(
+			Effect.repeat({ times: 250, until: done }),
+			Effect.andThen(Effect.sync(() => expect(done()).toBe(true))),
+		)
 	const settling =
 		(
 			answer: (reply: string, asked: number, sent: string) => Response | Promise<Response>,
@@ -879,8 +885,6 @@ describe("Eval runs that settle with nobody reading them", () => {
 				readonly run: EvalRun
 				/** Every request to the decision model, by the reply it is about. */
 				readonly asked: ReadonlyArray<string>
-				/** How many cases have sent their model request and wait for the reply. */
-				readonly replying: () => number
 				/** Lets the cases answer, then delivers what is due until the run completes or `until` holds. */
 				readonly settle: (until?: () => boolean) => Effect.Effect<void>
 				/** Delivers what is due after this much more time, a few times over. */
@@ -968,6 +972,36 @@ describe("Eval runs that settle with nobody reading them", () => {
 						expect(run.body.status).toBe("running")
 						const sessions = run.body.results.flatMap(({ session_id }) => session_id ?? [])
 						expect(sessions).toHaveLength(cases.length)
+						// The fixture engine records no model use, so the test records what the real one does:
+						// each request while its turn runs, and its tokens when the reply arrives.
+						const runner = yield* SessionRunner
+						const requests = sessions.map((id) => ({
+							session_id: SessionId.make(id),
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							agent_id: agent.body.id,
+							request_id: `reply_${id}`,
+							model: "gpt-4o-mini",
+						}))
+						yield* eventually(() => replying === cases.length)
+						for (const request of requests) {
+							expect(
+								yield* runner.beginModelUsage({ ...request, turn: 1, provider: "openai" }),
+							).toEqual({ allowed: true })
+						}
+						const reply = Effect.forEach(
+							requests,
+							(request) =>
+								runner.settleModelUsage({
+									...request,
+									status: "settled",
+									input_tokens: 5,
+									output_tokens: 2,
+									total_tokens: 7,
+									cost_micro_usd: 0,
+									priced: true,
+								}),
+							{ discard: true },
+						).pipe(Effect.andThen(Effect.sync(() => gate.resolve())))
 						const flush = Effect.forEach(
 							sessions,
 							(id) => sessionClient.controllerFor(id).flushTenantOutbox(),
@@ -981,10 +1015,9 @@ describe("Eval runs that settle with nobody reading them", () => {
 							apiFetch,
 							run: run.body,
 							asked,
-							replying: () => replying,
 							settle: (until = () => false) =>
 								Effect.gen(function* () {
-									gate.resolve()
+									yield* reply
 									for (let i = 0; i < 250 && !until() && !(yield* completed); i++) {
 										yield* Effect.sleep("20 millis")
 										yield* flush
@@ -1081,12 +1114,6 @@ describe("Eval runs that settle with nobody reading them", () => {
 		),
 		15_000,
 	)
-
-	const eventually = (done: () => boolean) =>
-		Effect.sleep("20 millis").pipe(
-			Effect.repeat({ times: 250, until: done }),
-			Effect.andThen(Effect.sync(() => expect(done()).toBe(true))),
-		)
 
 	it("keeps the grades a stalled pass was given, so the next one asks only for the rest", () => {
 		const third = Promise.withResolvers<void>()
@@ -1198,9 +1225,8 @@ describe("Eval runs that settle with nobody reading them", () => {
 							usage: { input_tokens: 100 },
 						})
 					: yes(),
-			({ apiFetch, run, asked, replying, settle, later }) =>
+			({ apiFetch, run, asked, settle, later }) =>
 				Effect.gen(function* () {
-					yield* eventually(() => replying() === cases.length)
 					const budget = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/budgets", {
 						name: "Token cap",
 						scope_kind: "workspace",
@@ -1251,9 +1277,8 @@ describe("Eval runs that settle with nobody reading them", () => {
 					answers: { answer: { type: "noul", noul: 0.9 } },
 					usage: { input_tokens: 100 },
 				}),
-			({ apiFetch, run, asked, replying, settle, later }) =>
+			({ apiFetch, run, asked, settle, later }) =>
 				Effect.gen(function* () {
-					yield* eventually(() => replying() === cases.length)
 					// Over what the three replies count, so only a question can raise the alert.
 					const budget = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/budgets", {
 						name: "Token alert",
