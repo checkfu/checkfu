@@ -55,8 +55,15 @@ const world = async (
 	channels?: typeof InboundChannels.Service,
 ) => {
 	const harness = makePiDurableTestLayer(
-		async (model) => makeAssistantReply(model, null, "seen", 1, 1),
-		wrapSessionClient === undefined ? {} : { wrapSessionClient },
+		async (model, { messages }) =>
+			JSON.stringify(messages.at(-1)).includes("screenshot") && messages.at(-1)?.role === "user"
+				? {
+						...makeAssistantReply(model, null, "", 1, 1),
+						content: [{ type: "toolCall", id: "c1", name: "take_screenshot", arguments: {} }],
+						stopReason: "toolUse",
+					}
+				: makeAssistantReply(model, null, "seen", 1, 1),
+		{ mcpTools: [], ...(wrapSessionClient === undefined ? {} : { wrapSessionClient }) },
 	)
 	try {
 		await Effect.runPromise(
@@ -258,6 +265,109 @@ it.each([
 		}),
 	),
 )
+
+it("keeps an image that an answer to a custom tool names", () =>
+	world(({ call, drop, newSession, statusOf, withImage }) =>
+		Effect.gen(function* () {
+			const { session, image } = yield* withImage
+			const { environment_id } = (yield* newSession()).body
+			const agent = (yield* call("POST", "/agents", {
+				name: "Asks",
+				model: "gpt-4o-mini",
+				tools: [
+					{
+						type: "custom",
+						name: "take_screenshot",
+						description: "Takes a screenshot",
+						input_schema: { type: "object", properties: {} },
+					},
+				],
+			})).body
+			const reader = (yield* call("POST", "/sessions", { agent: agent.id, environment_id })).body
+			yield* call("POST", `/sessions/${reader.id}/events`, {
+				events: [{ type: "user.message", content: [{ type: "text", text: "screenshot" }] }],
+			})
+			const use = yield* call("GET", `/sessions/${reader.id}/events?limit=100`).pipe(
+				Effect.map(({ body }) =>
+					(body.data as ReadonlyArray<{ readonly id: string; readonly type: string }>).find(
+						({ type }) => type === "agent.custom_tool_use",
+					),
+				),
+				Effect.repeat({
+					until: (found) => found !== undefined,
+					schedule: Schedule.spaced("10 millis"),
+					times: 500,
+				}),
+			)
+			const answered = yield* call("POST", `/sessions/${reader.id}/events`, {
+				events: [
+					{
+						type: "user.custom_tool_result",
+						custom_tool_use_id: use?.id,
+						content: [{ type: "image", source: { type: "file", file_id: image } }],
+					},
+				],
+			})
+			expect(answered.status, JSON.stringify([use, answered.body])).toBe(200)
+			yield* drop(session)
+			expect(yield* statusOf(image)).toBe(200)
+		}),
+	))
+
+it("keeps an image that an automation's draft names", () =>
+	world(({ call, drop, newSession, statusOf, withImage }) =>
+		Effect.gen(function* () {
+			const { session, image } = yield* withImage
+			const reader = (yield* newSession()).body
+			const automation = (yield* call("POST", "/automations", {
+				name: "Draft",
+				start: "done",
+				nodes: { done: { type: "end", result: "Done" } },
+			})).body
+			const saved = yield* call("PUT", `/automations/${automation.id}/draft`, {
+				revision: 0,
+				base_revision: 1,
+				definition: {
+					name: "Draft",
+					agent: reader.agent.id,
+					environment_id: reader.environment_id,
+					initial_events: LOOK,
+					resources: [{ type: "file", file_id: image }],
+				},
+			})
+			expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+			yield* drop(session)
+			expect(yield* statusOf(image)).toBe(200)
+		}),
+	))
+
+it("keeps an image that a channel message links to", () => {
+	const channel = "0".repeat(24)
+	const sent: Array<string> = []
+	return world(
+		({ call, drop, statusOf, withImage }) =>
+			Effect.gen(function* () {
+				const { session, image } = yield* withImage
+				const answer = yield* call(
+					"POST",
+					`/inbound_channels/inc_${channel}/conversations/chc_${channel}${"1".repeat(24)}/messages`,
+					{ text: "Here it is.", files: [{ file_id: image }] },
+				)
+				expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300)
+				expect(sent).toEqual([expect.stringContaining(image)])
+				yield* drop(session)
+				expect(yield* statusOf(image)).toBe(200)
+			}),
+		undefined,
+		{
+			send: (_channel: string, _workspace: string, _conversation: string, text: string) =>
+				Effect.sync(() => {
+					sent.push(text)
+					return { status: "sent", id: `chm_${"0".repeat(24)}`, createdAt: 0 }
+				}),
+		} as never,
+	)
+})
 
 it.each(["with its credential", "before it has one"])(
 	"keeps an image that a channel made %s mounts, and refuses one that is gone",
