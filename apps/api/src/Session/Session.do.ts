@@ -2297,6 +2297,7 @@ export const makeSessionObjectController = (
 			),
 		getDetails: () => Effect.sync(() => store().getDetails()),
 		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
+		patchSettings: (patch, context) => Effect.sync(() => store().patchSettings(patch, context)),
 		selectRuntime: (next) => Effect.sync(() => store().selectRuntime(next)),
 		changeMount: (change) => Effect.sync(() => store().changeMount(change)),
 		putToolConfirmation: (input) =>
@@ -2847,6 +2848,7 @@ export const SessionDOLive = SessionDO.make(
 					receiveTenantBudgetStop: controller.receiveTenantBudgetStop,
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,
+					patchSettings: controller.patchSettings,
 					selectRuntime: controller.selectRuntime,
 					changeMount: controller.changeMount,
 					putToolConfirmation: controller.putToolConfirmation,

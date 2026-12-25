@@ -177,6 +177,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				receiveTenantBudgetStop: w0("receiveTenantBudgetStop", c.receiveTenantBudgetStop),
 				getDetails: w0("getDetails", c.getDetails),
 				patchDetails: w1("patchDetails", c.patchDetails),
+				patchSettings: w2("patchSettings", c.patchSettings),
 				selectRuntime: w1("selectRuntime", c.selectRuntime),
 				changeMount: w1("changeMount", c.changeMount),
 				putToolConfirmation: w1("putToolConfirmation", c.putToolConfirmation),

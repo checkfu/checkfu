@@ -4128,10 +4128,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						movesTo === undefined ? undefined : yield* onAgentVersion(current, movesTo, payload)
 					const configuration = moved?.configuration ?? (yield* reconfigure(current, payload))
 					const stub = sessions.forSession(sessionId)
-					const details = yield* stub.getDetails()
-					const ext = decodeSessionExtendedContext(details.system_context_json)
-					const nextExt = {
-						...ext,
+					const context = {
 						...(configuration?.mcp_server_credentials === undefined
 							? {}
 							: {
@@ -4141,13 +4138,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}),
 						...(payload.model_spend_limit_micro_usd === undefined
 							? {}
-							: {
-									model_spend_limit_micro_usd:
-										payload.model_spend_limit_micro_usd === null
-											? undefined
-											: payload.model_spend_limit_micro_usd,
-								}),
-						...(moved === undefined ? {} : { workspace_model: moved.agent.workspace_model }),
+							: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
+						...(moved === undefined
+							? {}
+							: { workspace_model: moved.agent.workspace_model ?? null }),
 					}
 					const patch = {
 						...(payload.title === undefined ? {} : { title: payload.title }),
@@ -4168,10 +4162,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											? null
 											: JSON.stringify({ micro_usd: payload.model_spend_limit_micro_usd }),
 								}),
-						system_context_json: JSON.stringify(nextExt),
 					}
 					if (moved === undefined) {
-						yield* stub.patchDetails(patch)
+						yield* Object.keys(context).length === 0
+							? stub.patchDetails(patch)
+							: stub.patchSettings(patch, context)
 					} else {
 						const result = yield* stub.moveAgentVersion({
 							from: current.agent_version,
@@ -4181,10 +4176,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							from_resources: JSON.stringify(current.resources),
 							removed_resources: moved.removed,
 							patch,
+							context,
 						})
 						switch (result.type) {
 							case "ended":
-								return yield* reject(409, `Session ${sessionId} is terminated.`)
+								return yield* rejectEnded(
+									sessionId,
+									yield* runner.getSession(sessionId, current.workspace_id),
+								)
 							case "busy":
 								return yield* reject(
 									409,
