@@ -3259,7 +3259,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				costMicroUsd: input.priced ? input.cost_micro_usd : null,
 			})
 			const stateAfter = transition.state
-			// A report that is lost is made good by the Session's next request.
+			// A report that is lost is sent again with the request's debit.
 			yield* reportToRun(input.budget_run_id, input.session_id, stateAfter)
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)

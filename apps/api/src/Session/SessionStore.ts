@@ -14,6 +14,7 @@ import {
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
 } from "@checkfu/domain/Session"
+import type { RunBudgetReport } from "../Workflow/AutomationStore.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox, deliveryTiming } from "../Sqlite/Outbox.ts"
 import type { DeliverySample, SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
@@ -176,6 +177,12 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 	costMicroUsd: Schema.NullOr(Schema.Int),
 	settledAt: Schema.Int,
 })
+
+/** A session's spend so far, for the Automation run whose budget holds it. */
+export interface SessionRunBudgetReport {
+	readonly runId: string
+	readonly report: RunBudgetReport
+}
 
 /** Decoded `usage_settlement` outbox payload type. */
 export type SessionUsageSettlementOutboxPayload = typeof SessionUsageSettlementOutboxPayload.Type
@@ -1252,6 +1259,30 @@ export const makeSessionStore = (
 			"SELECT json_extract(state_json, '$.spend.settledMicroUsd') AS settled FROM session_meta WHERE id = 1",
 		)
 		return row === undefined ? 0 : rowNumber(row, "settled")
+	}
+
+	/**
+	 * What to report to the Automation run whose budget holds this session, once a request settled: the
+	 * spend of every turn up to the request's own, because a run that has ended still counts the first.
+	 * Null when no budget holds the session.
+	 */
+	const getRunBudgetReport = (requestId: string): SessionRunBudgetReport | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') AS run_id, m.session_id, r.turn, (SELECT SUM(cost_micro_usd) FROM session_model_requests WHERE turn <= r.turn) AS spent, (SELECT SUM(priced = 0) FROM session_model_requests WHERE turn <= r.turn) AS unpriced FROM session_model_requests r JOIN session_meta m ON m.id = 1 JOIN session_details d ON d.id = 1 WHERE r.request_id = ? AND json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') IS NOT NULL",
+			requestId,
+		)
+		return row === undefined
+			? null
+			: {
+					runId: rowString(row, "run_id"),
+					report: {
+						payer_id: rowString(row, "session_id"),
+						turn: rowNumber(row, "turn"),
+						spent_micro_usd: rowNumber(row, "spent"),
+						unpriced_requests: rowNumber(row, "unpriced"),
+					},
+				}
 	}
 
 	const getState = (): SessionCoreState => {
@@ -4255,6 +4286,7 @@ FROM session_meta WHERE id=1`,
 		getMeta,
 		getState,
 		getSettledSpend,
+		getRunBudgetReport,
 		getSnapshot,
 		selectRuntime,
 		applyAction,
