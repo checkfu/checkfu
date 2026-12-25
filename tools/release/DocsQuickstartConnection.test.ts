@@ -89,37 +89,29 @@ it("runs the documented quickstart.mts example using CHECKFU_BASE_URL and CHECKF
 			)
 			return
 		}
-		if (req.method === "POST" && req.url === "/v1/sessions/sess_qs/events") {
+		if (req.method === "POST" && req.url === "/v1/sessions/sess_qs/runs") {
 			res.writeHead(200, { "content-type": "application/json" }).end(
 				JSON.stringify({
-					data: [{ id: "evt_1", type: "user.message", turn: 1, queued: false }],
+					type: "session_run",
+					id: "srun_qs",
+					session_id: "sess_qs",
+					turn: 1,
+					status: "completed",
+					actor: null,
+					stop_reason: { type: "end_turn" },
+					text: "All systems operational.",
+					usage: { input_tokens: 10, output_tokens: 5 },
+					tool_calls: [],
+					tool_call_count: 0,
+					handed_off: false,
+					error: null,
+					first_event_seq: 1,
+					last_event_seq: 3,
+					started_at: at,
+					completed_at: at,
+					output: null,
+					output_grade: null,
 				}),
-			)
-			return
-		}
-		if (req.method === "GET" && req.url === "/v1/sessions/sess_qs/events/stream") {
-			const msg = {
-				id: "evt_2",
-				seq: 2,
-				type: "agent.message",
-				created_at: at,
-				processed_at: at,
-				content: [{ type: "text", text: "All systems operational." }],
-			}
-			const idle = {
-				id: "evt_3",
-				seq: 3,
-				type: "session.status_idle",
-				created_at: at,
-				processed_at: at,
-				turn: 1,
-				stop_reason: { type: "end_turn" },
-				stop_details: null,
-				usage: { input_tokens: 10, output_tokens: 5 },
-			}
-			res.writeHead(200, { "content-type": "text/event-stream" })
-			res.end(
-				`id: 2\nevent: agent.message\ndata: ${JSON.stringify(msg)}\n\nid: 3\nevent: session.status_idle\ndata: ${JSON.stringify(idle)}\n\n`,
 			)
 			return
 		}

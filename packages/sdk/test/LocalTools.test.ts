@@ -293,6 +293,19 @@ describe("runWithLocalTools", () => {
 		await expect(runWithLocalTools(session.client, options)).rejects.toThrow(/cancelled/)
 	})
 
+	it("stops when the queued message waited too long and was dropped", async () => {
+		const session = fakeSession(
+			(_event, push) =>
+				push({ type: "session.error", turn: 1, error: { type: "admission_timeout" } }),
+			[],
+			undefined,
+			queued,
+		)
+		await expect(
+			runWithLocalTools(session.client, { ...options, signal: AbortSignal.timeout(2000) }),
+		).rejects.toThrow(/waited too long/)
+	})
+
 	it("follows a queued message into the running turn it was handed to", async () => {
 		const session = fakeSession(
 			(_event, push) =>

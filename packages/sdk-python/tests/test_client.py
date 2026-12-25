@@ -669,6 +669,9 @@ class LocalTools(BothClients):
         taken_back = {"type": "user.message_cancelled", "cancelled_event_id": "msg_2"}
         for result, _ in await self.follow([taken_back], {}):
             self.assertIn("taken back", str(result))
+        dropped = {"type": "session.error", "error": {"type": "admission_timeout", "message": "Dropped."}}
+        for result, _ in await self.follow([dropped], {}):
+            self.assertIn("waited too long", str(result))
         for result, _ in await self.follow([running(1), says("Busy."), {"type": "session.archived"}], {}):
             self.assertEqual((result.text, result.stop_reason), ("", "archived"))
 
@@ -676,6 +679,30 @@ class LocalTools(BothClients):
         steered = {"type": "user.message_steered", "steered_event_id": "msg_2", "turn": 1}
         for result, _ in await self.follow([running(1), steered, says("Both done."), idle(1)], {}):
             self.assertEqual((result.text, result.stop_reason), ("Both done.", "end_turn"))
+
+    def test_refuses_an_async_function_on_the_sync_client(self):
+        async def add(value):
+            return value["a"] + value["b"]
+
+        receipt = {"data": [{"type": "user.message", "id": "msg_2", "turn": 2}]}
+        history = [running(2), custom_call("mine"), idle(2, "requires_action", "mine")]
+        for tool, count in ((add, 0), (lambda value: add(value), 3)):
+            sent = []
+            answers = [
+                dict(status_code=200, json={"data": []}), dict(status_code=200, json=receipt),
+                events(*({"seq": seq, **event} for seq, event in enumerate(history, 1))),
+            ]
+
+            def respond(request):
+                sent.append(request)
+                return httpx.Response(**answers.pop(0))
+
+            transport = partial(httpx.Client, transport=httpx.MockTransport(respond))
+            with patch.object(Checkfu, "_transport", staticmethod(transport)):
+                with Checkfu(base_url="https://example.test", api_key="test") as api:
+                    with self.assertRaisesRegex(TypeError, "add is async: use AsyncCheckfu"):
+                        api.run_with_local_tools("ses_1", "Add.", {"add": tool})
+            self.assertEqual(len(sent), count)
 
     async def test_waits_for_an_async_function(self):
         async def add(value):
