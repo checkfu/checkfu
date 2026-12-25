@@ -6,6 +6,7 @@ import { buffer } from "node:stream/consumers"
 import { expect, it } from "vitest"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 it(
 	"answers a signed provisioning probe during a real Vault call and admits deliveries after the receipt",
@@ -111,7 +112,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Provisioning fixture", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Provisioning fixture", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Provisioning fixture" }),
 				api.createResource("/v1/vaults", { display_name: "Provisioning fixture" }),
 			])

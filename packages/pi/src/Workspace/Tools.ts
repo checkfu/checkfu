@@ -1,5 +1,6 @@
 import type { PiTool, PiToolCall, PiToolResult } from "@cloudflare/computer/tools/pi-ai"
 import * as Schema from "effect/Schema"
+import { MODEL_TEXT_LIMITS } from "../Protocol/Limits.ts"
 import type { MachineTime } from "../Protocol/SessionFields.ts"
 
 export type WorkspaceTool = PiTool
@@ -26,8 +27,7 @@ export const toolParameters = (argumentsSchema: Schema.Constraint): WorkspaceToo
 
 export const MAX_INLINE_IMAGE_BYTES = 1024 * 1024
 
-const RESULT_BYTES = 50 * 1024
-const RESULT_LINES = 2000
+const { maxBytes: RESULT_BYTES, maxLines: RESULT_LINES } = MODEL_TEXT_LIMITS
 
 /** A command's output is kept as its start and its end, together within a tool result. */
 export const COMMAND_HEAD_BYTES = 16 * 1024

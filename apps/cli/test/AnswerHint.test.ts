@@ -31,6 +31,7 @@ describe("answering a waiting call from the terminal", () => {
 			name: "delete_branch",
 			server: "github",
 			input: { repo: "acme/site", branch: "main\u001b[2J" },
+			inputTruncated: false,
 		})
 		expect(lines[0]).toBe("[waits] github: delete_branch (tu_7)")
 		expect(lines[1]).toBe(String.raw`  arguments: {"repo":"acme/site","branch":"main\u001b[2J"}`)
@@ -42,6 +43,7 @@ describe("answering a waiting call from the terminal", () => {
 			name: "lookup_order",
 			server: undefined,
 			input: { order: 42 },
+			inputTruncated: false,
 		})
 		expect(custom[0]).toBe("[waits] custom tool lookup_order (tu_8)")
 		expect(custom[2]).toContain("answer: checkfu sessions:events send")
@@ -59,6 +61,7 @@ describe("answering a waiting call from the terminal", () => {
 					{ label: "Blue", value: "blue" },
 				],
 			},
+			inputTruncated: false,
 		})
 		expect(lines[0]).toBe("[waits] question (tu_5)")
 		expect(lines[1]).toBe(`  question: "Which color?"`)
@@ -75,10 +78,21 @@ describe("answering a waiting call from the terminal", () => {
 			name: "write",
 			server: "docs",
 			input: { text: "😀".repeat(5000) },
+			inputTruncated: false,
 		})
 		const shown = long[1]!.slice("  arguments: ".length)
 		expect(Array.from(shown.split("…")[0]!)).toHaveLength(MAX_SHOWN_ARGUMENT_CHARACTERS)
 		expect(shown).toMatch(/… \(\d+ more characters\)$/u)
+
+		const partial = describeWaitingCall("sess_1", "tu_7", {
+			awaits: "confirmation",
+			name: "write",
+			server: "docs",
+			input: { text: "start" },
+			inputTruncated: true,
+		})
+		expect(partial.join("\n")).toContain("cannot be allowed here")
+		expect(partial.join("\n")).not.toContain("sessions:events send")
 
 		const unseen = describeWaitingCall("sess_1", "tu_9", undefined)
 		expect(unseen[0]).toBe("[waits] tu_9: read its use event before answering")

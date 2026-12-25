@@ -63,6 +63,7 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials.ts"
+import { budgetRefusalStatus, makeBudgetedJudgment } from "../Judgment/BudgetedJudgment.ts"
 import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { profileVersion } from "./AgentProfiles.ts"
@@ -156,6 +157,7 @@ import {
 } from "./HttpHelpers.ts"
 import { byResourceName, creationTimeRange, hydratePage, listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
+import { requireMountScopes } from "./ApiKeyAuth.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -332,6 +334,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
 					)
 		const random = yield* SecureRandom.SecureRandom
+		const budgeted = makeBudgetedJudgment({ tenants, random, webhookEvents })
 		const sessionInputs = yield* makeSessionInputs
 		const canUseWorkflowResource = yield* makeWorkflowResourceAccess
 		const checkWorkflowCredentials = workflowCredentialValidation(
@@ -498,6 +501,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			purpose?: "automation-create",
 		) {
 			const nodes = Object.entries(graph.nodes)
+			yield* requireMountScopes([
+				...inputs.resources,
+				...nodes.flatMap(([, node]) => (node.type === "agent" ? (node.resources ?? []) : [])),
+			])
 			if (
 				!isDefaultSessionInputs(inputs) &&
 				(defaults.agent_id === null || defaults.environment_id === null) &&
@@ -1106,6 +1113,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		})
 
 		const calibration = Effect.fnUntraced(function* (id: AutomationId, node: string) {
+			const workspaceId = yield* CurrentWorkspace
 			const { config } = yield* loadAutomation(id)
 			const decision = graphOfSnapshot(config.graphJson === "" ? undefined : config.graphJson)
 				.nodes[node]
@@ -1117,7 +1125,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				yield* stub.getDecisionFeedback(decisionFeedbackKey(id, node)),
 			)
 			const exits = new Set(questionExits(decision.question))
-			const judge = yield* Judgment
+			const judge = budgeted(yield* Judgment, workspaceId)
 			const identity = (item: typeof decision) => {
 				const { sure_at: _threshold, ...question } = item.question
 				return canonicalJson({
@@ -1167,9 +1175,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 								: { provider_credential_id: decision.provider_credential_id }),
 						})
 						.pipe(
-							Effect.catch(() =>
-								reject(503, "The decision provider could not replay a labelled example."),
-							),
+							Effect.catch((error) => {
+								const budgetStatus = budgetRefusalStatus(error)
+								return budgetStatus === undefined
+									? reject(503, "The decision provider could not replay a labelled example.")
+									: reject(budgetStatus, error.message)
+							}),
 						)
 					return { expected_exit, probabilities: result.probabilities }
 				}),
@@ -2014,10 +2025,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				)
 			}
 			if (result.status === "starting") {
-				return yield* rateLimited(
-					"Another request is still starting this run. Try again shortly.",
-					result.retry_at_ms,
-				)
+				return yield* rateLimited("Another request is still starting this run.", result.retry_at_ms)
 			}
 			if (result.status === "duplicate") {
 				const pos = automationRunPosition(result.run_id)
@@ -2395,6 +2403,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							checkWorkflowResources,
 							digest,
 							canUseWorkflowResource,
+							budgeted,
 						)
 					}
 					const id = AutomationId.make(payload.automation_id)
@@ -2407,6 +2416,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						checkWorkflowResources,
 						digest,
 						canUseWorkflowResource,
+						budgeted,
 						{
 							id: `preview/${yield* random.uuidV4()}`,
 							values: state.values,

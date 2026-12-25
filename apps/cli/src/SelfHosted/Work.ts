@@ -1,5 +1,10 @@
 import { makeCheckfuHttpApiClientWith } from "@checkfu/sdk/Api"
-import type { EnvironmentId, RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
+import type {
+	EnvironmentId,
+	RunnerMounts,
+	RunnerWorkItem,
+	RunnerWorkResult,
+} from "@checkfu/sdk/Schemas"
 import { makeAuthorizedHttpClient } from "@checkfu/sdk/Transport"
 import * as Effect from "effect/Effect"
 import * as HttpClient from "effect/http/HttpClient"
@@ -28,6 +33,8 @@ export const makeWorkClient = (options: {
 	readonly environmentId: EnvironmentId
 	readonly runnerId: string
 	readonly key: Redacted.Redacted<string>
+	/** The folders of this machine every session sees, as the API shows them. */
+	readonly mounts: RunnerMounts
 }): Effect.Effect<WorkClient, never, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const http = makeAuthorizedHttpClient(yield* HttpClient.HttpClient, options.key, {
@@ -38,10 +45,11 @@ export const makeWorkClient = (options: {
 		const params = { environment_id: options.environmentId }
 		const item = (item_id: string) => ({ ...params, item_id })
 		const runner_id = options.runnerId
+		const folders = options.mounts.length === 0 ? {} : { mounts: options.mounts }
 		return {
 			lease: (capacity, wait_seconds) =>
 				api.runner
-					.leaseWork({ params, payload: { runner_id, capacity, wait_seconds } })
+					.leaseWork({ params, payload: { runner_id, capacity, wait_seconds, ...folders } })
 					.pipe(
 						Effect.mapBoth({ onSuccess: (lease) => lease.items, onFailure: formatClientError }),
 					),

@@ -1,3 +1,4 @@
+import { fromApiErrorEnvelope, makeApiStatusError, parseApiErrorEnvelope } from "./ErrorClasses.ts"
 import { isJsonObject, isJsonArray, parseJson } from "./JsonParse.ts"
 import { WORKSPACE_HEADER } from "./TransportCore.ts"
 
@@ -16,6 +17,19 @@ export interface SessionTransportOptions {
 	readonly transport?: "sse" | "websocket" | undefined
 	/** A new channel is supplied for each authenticated socket, including after reconnect. */
 	readonly onToolChannel?: ((channel: SessionToolChannel) => void) | undefined
+}
+
+/** The error of a refused tool result, as the HTTP client raises it for the same answer. */
+const refusal = (status: number, receipt: string): Error => {
+	let envelope: ReturnType<typeof parseApiErrorEnvelope>
+	try {
+		envelope = parseApiErrorEnvelope(parseJson(receipt))
+	} catch {
+		envelope = undefined
+	}
+	return envelope === undefined
+		? makeApiStatusError(status, `Tool result refused (HTTP ${status}).`)
+		: fromApiErrorEnvelope(envelope, { status })
 }
 
 export const openSessionSocket =
@@ -100,7 +114,7 @@ export const openSessionSocket =
 						return end()
 					}
 					if (frame.ack !== 200) {
-						pending.reject(new Error("Tool result refused (HTTP " + String(frame.ack) + ")."))
+						pending.reject(refusal(frame.ack, frame.receipt))
 						return
 					}
 					const receipt = parseJson(frame.receipt)
@@ -138,7 +152,14 @@ export const openSessionSocket =
 					new ByteLengthQueuingStrategy({ highWaterMark: 4_194_304 }),
 				)
 				onChannel?.(channel)
-				response.resolve(new Response(body, { headers: { "content-type": "text/event-stream" } }))
+				response.resolve(
+					new Response(body, {
+						headers: {
+							"content-type": "text/event-stream",
+							...(typeof frame.requestId === "string" ? { "request-id": frame.requestId } : {}),
+						},
+					}),
+				)
 			} catch {
 				end()
 			}

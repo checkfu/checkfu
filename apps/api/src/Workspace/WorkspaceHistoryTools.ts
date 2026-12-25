@@ -172,12 +172,28 @@ export const workspaceDiff = async (
 		return unknown(decoded.from)
 	}
 	const from = decoded.from ?? to.parentId
-	const heading = `Changes from ${from ?? "an empty workspace"} to ${to.commitId}:`
-	if (from === to.commitId) {
+	return diffResult(from, to.commitId, steps)
+}
+
+/** The files changed from one commit to another and a patch of the text ones, within `limits`. */
+export const diffResult = async (
+	from: string | null,
+	to: string,
+	steps: {
+		readonly diff: (
+			from: string | null,
+			to: string,
+			maxPatchBytes: number,
+		) => Promise<WorkspaceCommitDiff>
+		readonly limits: OutputLimits
+	},
+): Promise<WorkspaceToolResult> => {
+	const heading = `Changes from ${from ?? "an empty workspace"} to ${to}:`
+	if (from === to) {
 		return said(`${heading} none.`)
 	}
 	const { maxBytes, maxLines } = steps.limits
-	const diff = await steps.diff(from, to.commitId, Math.floor(maxBytes / 2))
+	const diff = await steps.diff(from, to, Math.floor(maxBytes / 2))
 	if (diff.file_count === 0) {
 		return said(`${heading} none.`)
 	}

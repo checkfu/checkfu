@@ -3,7 +3,8 @@ import type { ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import { placedStub, placement } from "../Placement.ts"
-import type { ByteKind } from "../Tenant/TenantResourceStore.ts"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { ByteKind, TenantFileRecord } from "../Tenant/TenantResourceStore.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { FileObjectsShape } from "./FileObjects.do.ts"
 import type { ArtifactObjectsShape } from "../Artifacts/ArtifactObjects.do.ts"
@@ -34,4 +35,17 @@ export const bindBytePurge = (
 				purge.pipe(Effect.provideService(RuntimeContext, runtime), Effect.timeout("15 seconds")),
 			)
 		}
+	})
+
+export const bindFileExpired = (fileObjects: Cloudflare.DurableObject<FileObjectsShape>) =>
+	Effect.gen(function* () {
+		const files = placedStub(fileObjects, yield* placement)
+		const runtime = yield* Cloudflare.Worker
+		const run = Effect.runPromiseWith(yield* Effect.context<never>())
+		return (file: TenantFileRecord) =>
+			run(
+				files(file.id)
+					.announceExpired(file.id, WorkspaceId.make(file.workspace_id), file.updated_at)
+					.pipe(Effect.provideService(RuntimeContext, runtime), Effect.timeout("15 seconds")),
+			)
 	})
