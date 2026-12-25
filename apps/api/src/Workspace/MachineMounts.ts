@@ -125,9 +125,12 @@ export const makeMachineMounts = (options: {
 	const place = async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
 		signal.throwIfAborted()
 		// A process left running may have written memory since the last command saved it.
-		const { notSaved, unanswered } = await saveMemory(signal).catch(() => {
+		const { notSaved, unanswered } = await saveMemory(signal).catch(async () => {
 			signal.throwIfAborted()
-			return { notSaved: [MEMORY_UNREAD], unanswered: true }
+			// Asked of a machine that is gone, the first try fails; the second finds the one after it.
+			return (await sameMachine(signal))
+				? { notSaved: [MEMORY_UNREAD], unanswered: true }
+				: saveMemory(signal)
 		})
 		const unsaved = notTold(notSaved)
 		// Once only: a folder that can never be read, as when the agent took its own access away, is

@@ -316,17 +316,23 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect([...session.store.keys()]).toEqual(["/a.md", "/b.md"])
 	})
 
-	it("say once that changes went with a machine that was replaced", async () => {
-		using session = await sessionWithMemory("sess_memory_replaced_told")
+	it.each([
+		["the session's object restarted", true],
+		["the session's object still held the old one", false],
+	])("say once that changes went with a machine that was replaced when %s", async (_, restarts) => {
+		using session = await sessionWithMemory(`sess_memory_replaced_told_${restarts}`)
 		await session.bash("true")
 		session.machine.incarnation = 2
 		session.folder.clear()
-		await session.restart()
+		if (restarts) {
+			await session.restart()
+		}
 		const said: Array<string> = []
 		for (let command = 0; command < 3; command += 1) {
 			said.push(JSON.stringify((await session.bash("true")).content))
 		}
 		expect(said.filter((text) => text.includes("went with it"))).toHaveLength(1)
+		expect(said.join("\n")).not.toContain("could not be read")
 	})
 
 	it("are refreshed by the second command when they can never be read", async () => {
