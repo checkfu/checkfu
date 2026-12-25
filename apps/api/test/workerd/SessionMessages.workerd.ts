@@ -9,6 +9,7 @@ import type {
 } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS } from "./PiSessionStack.ts"
 import { apiAt, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 interface SessionEvent {
 	readonly seq: number
@@ -132,7 +133,7 @@ beforeAll(async () => {
 		throw new Error(`Workspace not created: ${JSON.stringify(made.body)}`)
 	}
 	workspace = made.body.id
-	agent = await created("/v1/agents", { name: "Reports", model: "gpt-4o-mini" })
+	agent = await created("/v1/agents", { name: "Reports", model: TEST_MODEL })
 	environment_id = await created("/v1/environments", { name: "Reports" })
 }, PI_WORKER_STARTUP_TIMEOUT_MS + 60_000)
 

@@ -16,7 +16,7 @@ Before running either example in Node.js, copy the API URL and key from the `con
 ```sh
 export CHECKFU_BASE_URL='https://<api-worker>.workers.dev'
 export CHECKFU_API_KEY='...'
-export CHECKFU_MODEL_ID='openai/gpt-5.4'
+export CHECKFU_MODEL_ID='openai/gpt-6.2-sol'
 ```
 
 <CodeGroup>
@@ -72,22 +72,22 @@ Promise results are plain JSON objects with ISO 8601 timestamp strings; Effect r
 
 `new Checkfu(options)` and `CheckfuClient.layerFetchFromEnv(overrides?)` share the same option set. `CheckfuClient.layer(config)` and `CheckfuClient.layerFetch(config)` require `apiKey` (which accepts `Redacted.Redacted<string>` in Effect).
 
-| Option                    | Default                                          | Description                                                                                                      |
-| :------------------------ | :----------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
-| `apiKey`                  | `CHECKFU_API_KEY`                                | Sent as `Authorization: Bearer`. Promise client also accepts `async () => string` for rotating keys per request. |
-| `baseURL`                 | `CHECKFU_BASE_URL`, then `http://localhost:1337` | Trailing `/v1` is stripped automatically.                                                                        |
-| `workspace`               | `CHECKFU_WORKSPACE`                              | Workspace ID sent as `X-Checkfu-Workspace` (server defaults to `ws_default`).                                    |
-| `maxRetries`              | `2`                                              | Retries after the initial attempt.                                                                               |
-| `timeout`                 | `10 minutes`                                     | Per-attempt timeout in ms or duration string (`"30 seconds"`). Pass `null` to disable.                           |
-| `autoIdempotencyKey`      | `true`                                           | Generates `Idempotency-Key` on writes that accept one.                                                           |
-| `allowInsecureHttp`       | `false`                                          | Allow `http://` to non-loopback hosts.                                                                           |
-| `defaultHeaders`          | none                                             | Extra headers sent on every request.                                                                             |
-| `fetch`                   | `globalThis.fetch`                               | Custom `fetch` implementation (Promise client and `layerFetch*` layers).                                         |
-| `fetchOptions`            | none                                             | Additional `RequestInit` fields per request (such as `keepalive` or `dispatcher`).                               |
-| `logLevel`                | `"warn"`                                         | `"debug"`, `"info"`, `"warn"`, `"error"`, or `"off"`. Headers are never logged.                                  |
-| `logger`                  | `console`                                        | Object with `debug`, `info`, `warn`, and `error` methods.                                                        |
-| `webhookSecret`           | `CHECKFU_WEBHOOK_SECRET`                         | Signing secret used by `client.webhooks.unwrap()` and `verifySignature()`.                                       |
-| `dangerouslyAllowBrowser` | `false`                                          | Promise client only: `new Checkfu()` throws `CheckfuConfigError` in browsers unless set to `true`.               |
+| Option                    | Default                                          | Description                                                                                                         |
+| :------------------------ | :----------------------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| `apiKey`                  | `CHECKFU_API_KEY`                                | Sent as `Authorization: Bearer`. Also accepts `async () => string`, called before every request, for rotating keys. |
+| `baseURL`                 | `CHECKFU_BASE_URL`, then `http://localhost:1337` | Trailing `/v1` is stripped automatically.                                                                           |
+| `workspace`               | `CHECKFU_WORKSPACE`                              | Workspace ID sent as `X-Checkfu-Workspace` (server defaults to `ws_default`).                                       |
+| `maxRetries`              | `2`                                              | Retries after the initial attempt.                                                                                  |
+| `timeout`                 | `10 minutes`                                     | Per-attempt timeout in ms or duration string (`"30 seconds"`). Pass `null` to disable.                              |
+| `autoIdempotencyKey`      | `true`                                           | Generates `Idempotency-Key` on writes that accept one.                                                              |
+| `allowInsecureHttp`       | `false`                                          | Allow `http://` to non-loopback hosts.                                                                              |
+| `defaultHeaders`          | none                                             | Extra headers sent on every request.                                                                                |
+| `fetch`                   | `globalThis.fetch`                               | Custom `fetch` implementation (Promise client and `layerFetch*` layers).                                            |
+| `fetchOptions`            | none                                             | Additional `RequestInit` fields per request (such as `keepalive` or `dispatcher`).                                  |
+| `logLevel`                | `"warn"`                                         | `"debug"`, `"info"`, `"warn"`, `"error"`, or `"off"`. Headers are never logged.                                     |
+| `logger`                  | `console`                                        | Object with `debug`, `info`, `warn`, and `error` methods.                                                           |
+| `webhookSecret`           | `CHECKFU_WEBHOOK_SECRET`                         | Signing secret used by `client.webhooks.unwrap()` and `verifySignature()`.                                          |
+| `dangerouslyAllowBrowser` | `false`                                          | Promise client only: `new Checkfu()` throws `CheckfuConfigError` in browsers unless set to `true`.                  |
 
 - The client never follows HTTP redirects.
 - `client.withOptions({ ... })` returns a derived client with overridden options (wrapped in an `Effect` in the Effect client).

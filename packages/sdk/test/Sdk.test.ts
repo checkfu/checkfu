@@ -28,6 +28,8 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
 import {
+	SessionRunResource,
+	SessionRunStatus,
 	AgentResource,
 	AutomationRunResource,
 	CreateSessionBody,
@@ -169,6 +171,7 @@ describe("stable JSON retry", () => {
 					idempotencyKey?: string
 					headers?: Readonly<Record<string, string>>
 				}) => Promise<void>,
+				post: (idempotencyKey: string) => Promise<void>,
 			) => {
 				for (const options of [
 					{ idempotencyKey: "business-界" },
@@ -184,6 +187,11 @@ describe("stable JSON retry", () => {
 						/^Invalid idempotencyKey: must be valid text for an HTTP header\.$/,
 					)
 				}
+				const generic = post("business\u007fkey")
+				await expect(generic).rejects.toBeInstanceOf(BadRequestError)
+				await expect(generic).rejects.toThrow(
+					/^Invalid idempotencyKey: must be valid text for an HTTP header\.$/,
+				)
 				expect(adapterCalls).toBe(0)
 				await create()
 				expect(adapterCalls).toBe(2)
@@ -194,21 +202,38 @@ describe("stable JSON retry", () => {
 			if (facade === "promise") {
 				const client = new Checkfu(config)
 				try {
-					await check(async (options) => {
-						await client.agents.create(body, options)
-					})
+					await check(
+						async (options) => {
+							await client.agents.create(body, options)
+						},
+						async (idempotencyKey) => {
+							await client.post("/v1/agents", { body, idempotencyKey })
+						},
+					)
 				} finally {
 					await client.close()
 				}
 			} else {
 				const runtime = ManagedRuntime.make(CheckfuClient.layerFetch(config))
 				try {
-					await check((options) =>
-						runtime.runPromise(
-							Effect.asVoid(
-								Effect.flatMap(CheckfuClient, (client) => client.agents.create(body, options)),
+					await check(
+						(options) =>
+							runtime.runPromise(
+								Effect.asVoid(
+									Effect.flatMap(CheckfuClient, (client) => client.agents.create(body, options)),
+								),
 							),
-						),
+						(idempotencyKey) =>
+							runtime.runPromise(
+								Effect.asVoid(
+									Effect.flatMap(CheckfuClient, (client) =>
+										client.request(
+											{ method: "POST", path: "/v1/agents", body },
+											{ idempotencyKey },
+										),
+									),
+								),
+							),
 					)
 				} finally {
 					await runtime.dispose()
@@ -673,6 +698,20 @@ const invalidateDuration = ({ value }: Duration.Duration) => {
 	} else if (value._tag === "Nanos") {
 		value.nanos = 0n
 	}
+}
+
+/** Every string reachable from a value through its own properties, the hidden ones included. */
+const reachableText = (value: unknown, seen = new Set<object>()): ReadonlyArray<string> => {
+	if (typeof value === "string") {
+		return [value]
+	}
+	if (typeof value !== "object" || value === null || seen.has(value)) {
+		return []
+	}
+	seen.add(value)
+	return Object.values(Object.getOwnPropertyDescriptors(value)).flatMap((property) =>
+		reachableText(property.value, seen),
+	)
 }
 
 const makeEffectLayer = (
@@ -4867,6 +4906,50 @@ describe("@checkfu/sdk", () => {
 			}),
 		)
 
+		it.live("passes on a stop reason and a status this release does not know", () =>
+			Effect.gen(function* () {
+				const frame = (
+					seq: number,
+					type: string,
+					fields: Readonly<Record<string, Schema.Json>>,
+				) => {
+					const event = {
+						id: `sevt_${seq}`,
+						seq,
+						created_at: "2026-12-24T00:00:00.000Z",
+						processed_at: "2026-12-24T00:00:00.000Z",
+						type,
+						turn: seq,
+						...fields,
+					}
+					return sseFrame(event)
+				}
+				const waiting = { type: "requires_action", event_ids: ["sevt_call"] }
+				const fetch = async () =>
+					new Response(
+						frame(1, "session.status_idle", { stop_reason: { type: "sleeping" } }) +
+							frame(2, "session.status_idle", { stop_reason: waiting }) +
+							frame(3, "session.error", {
+								error: { type: "new_error", message: "m", retry_status: { type: "paused" } },
+							}) +
+							sseFrame(sampleArchivedEvent(4)),
+						{ headers: { "content-type": "text/event-stream" } },
+					)
+				yield* Effect.gen(function* () {
+					const client = yield* CheckfuClient
+					const events = yield* Stream.runCollect(client.sessions.events.stream("sess_1"))
+					expect(events).toMatchObject([
+						{ type: "session.status_idle", stop_reason: { type: "sleeping" } },
+						{ type: "session.status_idle", stop_reason: waiting },
+						{ type: "session.error", error: { retry_status: { type: "paused" } } },
+						{ type: "session.archived" },
+					])
+				}).pipe(Effect.provide(makeEffectLayer(fetch)))
+				expect(Schema.is(SessionRunResource.fields.status)("hibernated")).toBe(true)
+				expect(Schema.is(SessionRunStatus)("hibernated")).toBe(false)
+			}),
+		)
+
 		it.live("keeps a validated header snapshot for delayed requests and streams", () =>
 			Effect.gen(function* () {
 				const requests: Array<Request> = []
@@ -6523,6 +6606,43 @@ describe("requests the SDK sends", () => {
 		} finally {
 			await client.close()
 			await failing.close()
+		}
+	})
+
+	it("name the type of a key function's answer and never keep the answer", async () => {
+		const secret = "ck_live_held_by_the_answer"
+		const wrongShape = (): Promise<string> =>
+			Promise.resolve({ value: secret } as unknown as string)
+		const fetch = async () => jsonResponse({ data: [], next_page: null })
+		const client = new Checkfu({ apiKey: wrongShape, maxRetries: 0, fetch })
+		const runtime = ManagedRuntime.make(
+			CheckfuClient.layerFetch({
+				apiKey: wrongShape,
+				baseURL: "http://localhost:1337",
+				maxRetries: 0,
+				fetch,
+			}),
+		)
+		const textOf = (failure: unknown): string =>
+			failure instanceof APIConnectionError
+				? reachableText(failure).join("\n")
+				: "not a connection error"
+		try {
+			for (const text of [
+				await client.agents.list().then(() => "no failure", textOf),
+				await runtime.runPromise(
+					Effect.map(
+						Effect.flip(Effect.flatMap(CheckfuClient, (sdk) => sdk.agents.list())),
+						textOf,
+					),
+				),
+			]) {
+				expect(text).toContain("The apiKey function returned a value of type object.")
+				expect(text).not.toContain(secret)
+			}
+		} finally {
+			await client.close()
+			await runtime.dispose()
 		}
 	})
 

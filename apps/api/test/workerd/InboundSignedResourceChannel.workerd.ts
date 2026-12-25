@@ -6,6 +6,7 @@ import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 it(
 	"routes a signed resource message to its checked private chat and replies once",
@@ -75,7 +76,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Resource channel agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Resource channel agent", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Resource channel environment" }),
 				api.createResource("/v1/vaults", { display_name: "Resource channel vault" }),
 			])
