@@ -27,13 +27,26 @@ const TokenSigningSecret = Random("TokenSigningSecret")
 
 /** Reads the ordered key list. `generated` stands for the deployment's own secret, the only key when unset. */
 export const parseTokenSigningKeys = (raw: string | null): ReadonlyArray<string> => {
+	if (raw === null) {
+		return [GENERATED]
+	}
 	const keys = parseVaultEncryptionKeys(raw)
+	if (keys.length === 0) {
+		throw new TypeError(
+			`Invalid ${TOKEN_SIGNING_KEYS_ENV}: it holds no key. Unset it to use the deployment's own secrets.`,
+		)
+	}
+	if (keys.some((key) => /[;\s]/u.test(key))) {
+		throw new TypeError(
+			`Invalid ${TOKEN_SIGNING_KEYS_ENV}: a key cannot contain a semicolon or a space. Separate keys with commas.`,
+		)
+	}
 	if (keys.some((key) => key !== GENERATED && key.length < MIN_KEY_LENGTH)) {
 		throw new TypeError(
 			`Invalid ${TOKEN_SIGNING_KEYS_ENV}: each key needs at least ${MIN_KEY_LENGTH} characters, or is the word ${GENERATED}.`,
 		)
 	}
-	return keys.length === 0 ? [GENERATED] : keys
+	return keys
 }
 
 /** The key one kind of token is signed with, made from an entry of the key list. */
