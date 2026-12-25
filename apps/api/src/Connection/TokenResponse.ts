@@ -20,15 +20,17 @@ const decodeAnswer = Schema.decodeUnknownOption(
 		token_type: Schema.optionalKey(Schema.NullOr(Schema.String)),
 		expires_in: Schema.optionalKey(Schema.NullOr(Schema.Union([Schema.Finite, Schema.String]))),
 		refresh_token: Schema.optionalKey(Schema.NullOr(Schema.String)),
-		scope: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		scope: Schema.optionalKey(
+			Schema.NullOr(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+		),
 		error: Schema.optionalKey(Schema.Unknown),
 	}),
 )
 
 /**
  * A token endpoint's answer as every token request reads it. Services differ in all but the access
- * token: a null or empty field is an absent one, a missing type is Bearer, and a lifetime may be a
- * numeric string. Null when the body holds no token or names an error.
+ * token: a null or empty field is an absent one, a missing type is Bearer, a lifetime may be a
+ * numeric string, and the scopes may be a list. Null when the body holds no token or names an error.
  */
 export const tokenAnswer = (body: unknown): TokenAnswer | null => {
 	const read = Option.getOrNull(decodeAnswer(body))
@@ -42,13 +44,13 @@ export const tokenAnswer = (body: unknown): TokenAnswer | null => {
 		return null
 	}
 	const refresh = read.refresh_token === "" ? undefined : (read.refresh_token ?? undefined)
-	const scope = read.scope ?? undefined
+	const scope = typeof read.scope === "string" ? read.scope : read.scope?.join(" ")
 	return {
 		access_token: read.access_token,
 		token_type: read.token_type ?? "Bearer",
 		...(lifetime === undefined ? {} : { expires_in: lifetime }),
 		...(refresh === undefined ? {} : { refresh_token: refresh }),
-		...(scope === undefined ? {} : { scope }),
+		...(scope === undefined || scope.trim() === "" ? {} : { scope }),
 	}
 }
 
