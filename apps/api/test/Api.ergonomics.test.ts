@@ -307,6 +307,8 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 					const downloadKeys = yield* signing("download")
 					const connectKeys = yield* signing("connect")
 					const formerConnect = yield* formerKey("connect-session")
+					expect(downloadKeys[0]).toBe("checkfu/download/v1:" + former)
+					expect(connectKeys[0]).toBe(formerConnect)
 					yield* Effect.promise(async () => {
 						const download = await signToken("dl1_", "{}", ["checkfu/download/v1:" + former])
 						expect(await verifyToken("dl1_", download, downloadKeys)).toBe("{}")

@@ -65,7 +65,7 @@ export const makeTokenSigning = Effect.fnUntraced(function* (
 		for (const root of configured) {
 			if (root === GENERATED) {
 				// This release still signs with the key release 0.0.9 knows, so a copy of the Worker from before the
-				// upgrade, or after a rollback, accepts the token. The next release signs with the generated secret.
+				// upgrade, or after a rollback, accepts the token. A later release can sign with the generated secret, which every copy accepts by then.
 				keys.push(
 					yield* webhookDerivedKey(mac, yield* master, purpose),
 					tokenKey(purpose, yield* generated),

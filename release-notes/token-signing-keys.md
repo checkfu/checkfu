@@ -2,7 +2,7 @@
 
 `CHECKFU_TOKEN_SIGNING_KEYS` takes an ordered list of keys for Session tokens, download links and connect links: the first one signs and every one verifies, so you can replace a key without refusing tokens that are still in use. Webhook signing secrets do not change.
 
-You need to do nothing for this upgrade. A deployment without the variable goes on signing these tokens as release 0.0.9 does, so tokens and links from before the upgrade keep working, and a rollback to 0.0.9 accepts the ones from after it. The deploy also makes a secret of its own for them, `TokenSigningSecret`. This release accepts tokens signed with it, and the next release starts to sign with it.
+You need to do nothing for this upgrade. A deployment without the variable goes on signing these tokens as release 0.0.9 does, so tokens and links from before the upgrade keep working, and a rollback to 0.0.9 accepts the ones from after it. The deploy also makes a secret of its own for them, `TokenSigningSecret`. This release accepts tokens signed with it but does not sign with it yet; a later release is planned to.
 
 Three things to know when you set the variable:
 
