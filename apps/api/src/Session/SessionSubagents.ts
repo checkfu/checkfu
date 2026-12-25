@@ -1,4 +1,6 @@
 import { SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { toolUseId } from "@checkfu/pi/session-protocol"
+import * as Digest from "effect/crypto/Digest"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -9,6 +11,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import { SessionClient } from "./SessionClient.ts"
 import { keyedSessionId } from "./SessionKey.ts"
 import { SessionRunner } from "./SessionRunner.ts"
+import { toolTraceparent } from "./TurnTrace.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
@@ -140,6 +143,9 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 		const workspaceId = WorkspaceId.make(parentSnapshot.meta.tenantId)
 		const children = yield* parent.listSubagentSessions()
 		const childOf = (id: string) => children.find((child) => child.sessionId === id)
+		const traceparent = Digest.Digest.use((digest) =>
+			toolTraceparent(digest, parent, sessionId, turn, toolUseId(turn, taskId)),
+		).pipe(Effect.provide(Digest.layerWebCrypto))
 
 		const lastAnswer = (childId: string) =>
 			Effect.map(
@@ -310,6 +316,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						workspace_id: workspaceId,
 						text: request.task,
 						event_id: `subagent_task_${taskId}`,
+						traceparent: yield* traceparent,
 					})
 					if (sent.status !== "ok") {
 						return failed(`Subagent ${childId} was created but could not start: ${sent.status}.`)
@@ -360,6 +367,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					workspace_id: workspaceId,
 					text: request.text,
 					event_id: `subagent_message_${turn}_${taskId}`,
+					traceparent: yield* traceparent,
 				})
 				return sent.status === "ok"
 					? answered(
