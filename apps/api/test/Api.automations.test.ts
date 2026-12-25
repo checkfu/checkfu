@@ -74,6 +74,7 @@ import {
 	sendRequest,
 	waitForSession,
 } from "./helpers/ApiHarness.ts"
+import { archiveUsedAgent } from "./helpers/ArchiveUsedAgent.ts"
 
 type ApiFetch = Effect.Effect<
 	HttpServerResponse.HttpServerResponse,
@@ -5974,7 +5975,7 @@ it("returns the same rerun receipt after an edit removes the original start node
 		}),
 	))
 
-it("prevents versioned archive of an agent or environment used only by a workflow node", () =>
+it("refuses to archive an agent or environment used only by a workflow node, with or without a version", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
 			const defaults = yield* prerequisites(apiFetch)
@@ -5994,8 +5995,13 @@ it("prevents versioned archive of an agent or environment used only by a workflo
 				},
 			})
 			expect(created.status).toBe(201)
-			for (const target of [`agents/${node.agentId}`, `environments/${node.environmentId}`]) {
-				const result = yield* call<ErrorBody>(apiFetch, "POST", `/v1/${target}/archive?version=1`)
+			for (const archive of [
+				`agents/${node.agentId}/archive?version=1`,
+				`agents/${node.agentId}/archive`,
+				`environments/${node.environmentId}/archive?version=1`,
+				`environments/${node.environmentId}/archive`,
+			]) {
+				const result = yield* call<ErrorBody>(apiFetch, "POST", `/v1/${archive}`)
 				expect(result.status).toBe(409)
 				expect(result.body.error).toEqual({
 					type: "conflict_error",
@@ -7037,16 +7043,22 @@ describe("Automations API", () => {
 					const staleArchive = yield* call<ErrorBody>(apiFetch, "POST", `${path}/archive?version=2`)
 					expect(staleArchive.status).toBe(409)
 					expect(staleArchive.body.error).not.toHaveProperty("automation_id")
-					const refused = yield* call<ErrorBody>(apiFetch, "POST", `${path}/archive?version=1`)
-					expect(refused.status).toBe(409)
-					expect(refused.body.error).toEqual({
-						type: "conflict_error",
-						message: `Automation ${id} still references this resource.`,
-						code: "automation_dependency_in_use",
-						automation_id: id,
-					})
+					for (const archive of [`${path}/archive?version=1`, `${path}/archive`]) {
+						const refused = yield* call<ErrorBody>(apiFetch, "POST", archive)
+						expect(refused.status).toBe(409)
+						expect(refused.body.error).toEqual({
+							type: "conflict_error",
+							message: `Automation ${id} still references this resource.`,
+							code: "automation_dependency_in_use",
+							automation_id: id,
+						})
+					}
 					const live = yield* call<{ archived_at: string | null }>(apiFetch, "GET", path)
 					expect(live.body.archived_at).toBeNull()
+				}
+				expect((yield* call(apiFetch, "POST", `${url}/archive`)).status).toBe(200)
+				for (const path of [`/v1/agents/${agent}`, `/v1/environments/${environment}`]) {
+					expect((yield* call(apiFetch, "POST", `${path}/archive`)).status).toBe(200)
 				}
 			}),
 		))
@@ -8818,7 +8830,7 @@ describe("Automations API", () => {
 					schedule: weekdayMornings,
 				})
 				const id = created.body.id
-				yield* call(apiFetch, "POST", `/v1/agents/${agentId}/archive`)
+				yield* archiveUsedAgent(agentId, [id])
 				const queued = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
 
 				const runs = yield* settledRuns(apiFetch, id, 1)
@@ -9053,7 +9065,10 @@ describe("Automations API", () => {
 				)
 				expect(unusableUpdate.status).toBe(400)
 				expect(unusableUpdate.body.error).toEqual(unusable.body.error)
-				yield* call(apiFetch, "POST", `/v1/agents/${agentId}/archive`)
+				yield* archiveUsedAgent(
+					agentId,
+					[afterCorrection, unkeyed, unkeyedAgain, first].map(({ body: { id } }) => id),
+				)
 				const retried = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", body, key)
 				expect(retried.status).toBe(201)
 				expect(retried.body.id).toBe(first.body.id)

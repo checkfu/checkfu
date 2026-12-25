@@ -759,6 +759,7 @@ it("rolls back a partial publication and repairs Agent references from the commi
 			}),
 		).toMatchObject({ succeeded: 1 })
 		expect(archive("agnt_new")).toBe("in_use")
+		expect(owner.archiveAgentV2({ id: "agnt_new" }).status).toBe("in_use")
 		expect(archive("agnt_old")).toBe("ok")
 	} finally {
 		tenants.close()

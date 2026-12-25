@@ -1214,15 +1214,13 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			if (existing.status === "archived") {
 				return { status: "ok" as const, environment: existing }
 			}
-			if (input.expected_version !== undefined && input.expected_version !== null) {
-				const refRow = sqlOne(
-					sql,
-					"SELECT automation_id FROM automation_resource_refs WHERE resource_kind = 'environment' AND resource_id = ? ORDER BY automation_id ASC LIMIT 1",
-					input.id,
-				)
-				if (refRow !== undefined) {
-					return { status: "in_use" as const, automation_id: rowString(refRow, "automation_id") }
-				}
+			const refRow = sqlOne(
+				sql,
+				"SELECT automation_id FROM automation_resource_refs WHERE resource_kind = 'environment' AND resource_id = ? ORDER BY automation_id ASC LIMIT 1",
+				input.id,
+			)
+			if (refRow !== undefined) {
+				return { status: "in_use" as const, automation_id: rowString(refRow, "automation_id") }
 			}
 			const ts = input.now_ms ?? now()
 			sql.exec(
@@ -1608,15 +1606,13 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			if (existing.status === "archived") {
 				return { status: "ok" as const, agent: existing }
 			}
-			if (input.expected_version !== undefined && input.expected_version !== null) {
-				const refRow = sqlOne(
-					sql,
-					"SELECT automation_id FROM automation_resource_refs WHERE resource_kind = 'agent' AND resource_id = ? ORDER BY automation_id ASC LIMIT 1",
-					input.id,
-				)
-				if (refRow !== undefined) {
-					return { status: "in_use" as const, automation_id: rowString(refRow, "automation_id") }
-				}
+			const refRow = sqlOne(
+				sql,
+				"SELECT automation_id FROM automation_resource_refs WHERE resource_kind = 'agent' AND resource_id = ? ORDER BY automation_id ASC LIMIT 1",
+				input.id,
+			)
+			if (refRow !== undefined) {
+				return { status: "in_use" as const, automation_id: rowString(refRow, "automation_id") }
 			}
 			const ts = input.now_ms ?? now()
 			sql.exec(
