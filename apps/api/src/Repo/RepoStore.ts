@@ -1507,10 +1507,8 @@ export const makeRepoStore = (
 	}
 
 	const applyFileChangesUnlocked = async (input: ApplyFileChangesInput) => {
-		const map = new Map(entriesOfRef(input.refName).map((entry) => [entry.path, entry]))
-		for (const rawPath of input.deletes ?? []) {
-			map.delete(normalizeTreePath(rawPath))
-		}
+		const deleted = (input.deletes ?? []).map(normalizeTreePath)
+		const written: Array<TreeEntry> = []
 		let queuedOutbox = false
 		for (const write of input.writes ?? []) {
 			const path = normalizeTreePath(write.path)
@@ -1518,22 +1516,43 @@ export const makeRepoStore = (
 			if (stored.queuedOutbox) {
 				queuedOutbox = true
 			}
-			map.set(path, {
+			written.push({
 				path,
 				sha256: stored.sha256,
 				size: stored.size,
 				mode: write.mode ?? 0o644,
 			})
 		}
-		const treeId = await createTreeUnlocked([...map.values()])
-		const committed = await commitRefUnlocked({
-			refName: input.refName,
-			treeId,
-			author: input.author,
-			message: input.message,
-			...(input.metadata === undefined ? {} : { metadata: input.metadata }),
-		})
-		return { ...committed, queuedOutbox }
+		// A commit made meanwhile holds files this tree would leave out, so the changes go on top of it.
+		for (;;) {
+			const expectedParentId = verifyCommitPreconditions(
+				{ refName: input.refName },
+				getRef(input.refName),
+			)
+			const files = new Map(entriesOfRef(input.refName).map((entry) => [entry.path, entry]))
+			for (const path of deleted) {
+				files.delete(path)
+			}
+			for (const entry of written) {
+				files.set(entry.path, entry)
+			}
+			const treeId = await createTreeUnlocked([...files.values()])
+			try {
+				const committed = await commitRefUnlocked({
+					refName: input.refName,
+					treeId,
+					author: input.author,
+					message: input.message,
+					expectedParentId,
+					...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+				})
+				return { ...committed, queuedOutbox }
+			} catch (error) {
+				if (!isParentConflict(error)) {
+					throw error
+				}
+			}
+		}
 	}
 
 	const applyFileChanges = (input: ApplyFileChangesInput) =>

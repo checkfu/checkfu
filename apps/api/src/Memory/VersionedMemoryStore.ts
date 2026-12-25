@@ -113,8 +113,8 @@ export const makeVersionedMemoryStoreFromStub = (
 			)
 		})
 
-	const readRedactions = (): Effect.Effect<RedactionMap> =>
-		Effect.map(stub.readFileAtRef(MEMORY_MAIN_REF, REDACTIONS_PATH), (file) =>
+	const readRedactions = (at?: string): Effect.Effect<RedactionMap> =>
+		Effect.map(stub.readFileAtRef(MEMORY_MAIN_REF, REDACTIONS_PATH, at), (file) =>
 			file === null ? {} : decodeRedactionMap(textDecoder.decode(file.bytes)),
 		)
 
@@ -158,27 +158,43 @@ export const makeVersionedMemoryStoreFromStub = (
 		readonly author: string
 	}): Effect.Effect<void, MemoryVersionNotFound> =>
 		Effect.gen(function* () {
-			const commit = yield* stub.getCommit(input.commitId)
-			if (commit === null) {
-				return yield* new MemoryVersionNotFound({
-					commitId: input.commitId,
-					message: `Unknown memory version ${input.commitId}`,
-				})
+			const unknown = new MemoryVersionNotFound({
+				commitId: input.commitId,
+				message: `Unknown memory version ${input.commitId}`,
+			})
+			if ((yield* stub.getCommit(input.commitId)) === null) {
+				return yield* unknown
 			}
 			yield* ensureInitialized()
-			const current = yield* readRedactions()
 			const redactedAt = yield* Clock.currentTimeMillis
-			const next = {
-				...current,
-				[input.commitId]: { reason: input.reason, redactedAt },
+			// The record is one file, so it is written only on top of the commit it was read from.
+			for (;;) {
+				const parent = (yield* stub.getRef(MEMORY_MAIN_REF))?.commitId ?? ""
+				const head = yield* stub.getCommit(parent)
+				const files = head === null ? null : yield* stub.getTree(head.treeId)
+				if (files === null) {
+					return yield* unknown
+				}
+				const next = {
+					...(yield* readRedactions(parent)),
+					[input.commitId]: { reason: input.reason, redactedAt },
+				}
+				const { sha256, size } = yield* stub.putBlob(textEncoder.encode(JSON.stringify(next)))
+				const outcome = yield* stub.commitRef({
+					refName: MEMORY_MAIN_REF,
+					treeId: yield* stub.createTree([
+						...files.filter(({ path }) => path !== REDACTIONS_PATH),
+						{ path: REDACTIONS_PATH, sha256, size, mode: 0o644 },
+					]),
+					author: input.author,
+					message: `redact ${input.commitId.slice(0, 12)}`,
+					expectedParentId: parent,
+					metadata: { redacted_commit_id: input.commitId },
+				})
+				if (outcome.committed) {
+					return
+				}
 			}
-			yield* stub.applyFileChanges({
-				refName: MEMORY_MAIN_REF,
-				author: input.author,
-				message: `redact ${input.commitId.slice(0, 12)}`,
-				writes: [{ path: REDACTIONS_PATH, bytes: textEncoder.encode(JSON.stringify(next)) }],
-				metadata: { redacted_commit_id: input.commitId },
-			})
 		})
 
 	const listVersions = (limit = 50): Effect.Effect<ReadonlyArray<MemoryVersionSummary>> =>

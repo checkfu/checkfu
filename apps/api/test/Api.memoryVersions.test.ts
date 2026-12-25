@@ -181,6 +181,55 @@ it("lists a memory's versions with their authors, reads one, and redacts one wit
 	}
 })
 
+it("keeps every redaction made beside other redactions and writes", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const send = (method: string, path: string, body?: unknown) =>
+					sendRequest(fetch, {
+						method,
+						path,
+						headers: AUTH_HEADERS,
+						...(body === undefined ? {} : { body }),
+					})
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(send(method, path, body), (response) =>
+						Effect.promise(() => response.json() as Promise<A>),
+					)
+				const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+					name: "Beside",
+				})
+				const base = `/v1/memory_stores/${store.id}/memories`
+				const { id } = yield* call<Memory>("POST", base, { path: "/a.md", content: "one" })
+				const memory = `${base}/${id}`
+				for (const content of ["two", "three", "four"]) {
+					yield* call("POST", memory, { content })
+				}
+				const { data } = yield* call<VersionPage>("GET", `${memory}/versions`)
+				yield* Effect.all(
+					[
+						...data
+							.slice(1)
+							.map((version) =>
+								call("POST", `${memory}/redact`, { reason: "private", version_id: version.id }),
+							),
+						call("POST", base, { path: "/b.md", content: "beside" }),
+					],
+					{ concurrency: "unbounded" },
+				)
+				const redacted = Effect.map(call<VersionPage>("GET", `${memory}/versions`), (page) =>
+					page.data.map((version) => version.redacted),
+				)
+				expect(yield* redacted).toEqual([false, true, true, true])
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
 it.each(["before the store is marked", "after the store is gone"])(
 	"leaves no version of a write that lands %s",
 	async (when) => {
