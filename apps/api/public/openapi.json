@@ -14558,7 +14558,7 @@
 															"type": "null"
 														}
 													],
-													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
 												},
 												"reaches_limit_at": {
 													"anyOf": [
@@ -14569,11 +14569,23 @@
 															"type": "null"
 														}
 													],
-													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active. Left out together with daily_average_units, which it would give away."
 												},
 												"blocks_now": {
 													"type": "boolean",
 													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_session_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running sessions whose next model request would be refused, counted up to 100. 0 unless blocks_now is true."
+												},
+												"running_automation_run_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running automation runs a workspace budget would stop, counted up to 100. For another scope, the sessions they run are counted as sessions."
 												},
 												"running_sessions": {
 													"type": "array",
@@ -14582,22 +14594,20 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
-													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+													"description": "The sessions running_session_count counts. Left out for a key without sessions:read, because the IDs name sessions it may not list."
 												},
 												"running_automation_runs": {
 													"type": "array",
 													"items": {
 														"type": "string"
 													},
-													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+													"description": "The runs running_automation_run_count counts. Left out for a key without automations:read, because the IDs name runs it may not list."
 												}
 											},
 											"required": [
-												"daily_average_units",
-												"reaches_limit_at",
 												"blocks_now",
-												"running_sessions",
-												"running_automation_runs"
+												"running_session_count",
+												"running_automation_run_count"
 											],
 											"additionalProperties": false,
 											"description": "What the change would do. Present only in the answer to an update with dry_run."
@@ -15385,7 +15395,7 @@
 																		"type": "null"
 																	}
 																],
-																"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+																"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
 															},
 															"reaches_limit_at": {
 																"anyOf": [
@@ -15396,11 +15406,23 @@
 																		"type": "null"
 																	}
 																],
-																"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+																"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active. Left out together with daily_average_units, which it would give away."
 															},
 															"blocks_now": {
 																"type": "boolean",
 																"description": "Whether the budget would refuse model requests as soon as the change is saved."
+															},
+															"running_session_count": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 9007199254740991,
+																"description": "Running sessions whose next model request would be refused, counted up to 100. 0 unless blocks_now is true."
+															},
+															"running_automation_run_count": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 9007199254740991,
+																"description": "Running automation runs a workspace budget would stop, counted up to 100. For another scope, the sessions they run are counted as sessions."
 															},
 															"running_sessions": {
 																"type": "array",
@@ -15409,22 +15431,20 @@
 																	"minLength": 1,
 																	"maxLength": 256
 																},
-																"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+																"description": "The sessions running_session_count counts. Left out for a key without sessions:read, because the IDs name sessions it may not list."
 															},
 															"running_automation_runs": {
 																"type": "array",
 																"items": {
 																	"type": "string"
 																},
-																"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+																"description": "The runs running_automation_run_count counts. Left out for a key without automations:read, because the IDs name runs it may not list."
 															}
 														},
 														"required": [
-															"daily_average_units",
-															"reaches_limit_at",
 															"blocks_now",
-															"running_sessions",
-															"running_automation_runs"
+															"running_session_count",
+															"running_automation_run_count"
 														],
 														"additionalProperties": false,
 														"description": "What the change would do. Present only in the answer to an update with dry_run."
@@ -16036,7 +16056,7 @@
 															"type": "null"
 														}
 													],
-													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
 												},
 												"reaches_limit_at": {
 													"anyOf": [
@@ -16047,11 +16067,23 @@
 															"type": "null"
 														}
 													],
-													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active. Left out together with daily_average_units, which it would give away."
 												},
 												"blocks_now": {
 													"type": "boolean",
 													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_session_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running sessions whose next model request would be refused, counted up to 100. 0 unless blocks_now is true."
+												},
+												"running_automation_run_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running automation runs a workspace budget would stop, counted up to 100. For another scope, the sessions they run are counted as sessions."
 												},
 												"running_sessions": {
 													"type": "array",
@@ -16060,22 +16092,20 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
-													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+													"description": "The sessions running_session_count counts. Left out for a key without sessions:read, because the IDs name sessions it may not list."
 												},
 												"running_automation_runs": {
 													"type": "array",
 													"items": {
 														"type": "string"
 													},
-													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+													"description": "The runs running_automation_run_count counts. Left out for a key without automations:read, because the IDs name runs it may not list."
 												}
 											},
 											"required": [
-												"daily_average_units",
-												"reaches_limit_at",
 												"blocks_now",
-												"running_sessions",
-												"running_automation_runs"
+												"running_session_count",
+												"running_automation_run_count"
 											],
 											"additionalProperties": false,
 											"description": "What the change would do. Present only in the answer to an update with dry_run."
@@ -16661,7 +16691,7 @@
 															"type": "null"
 														}
 													],
-													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
 												},
 												"reaches_limit_at": {
 													"anyOf": [
@@ -16672,11 +16702,23 @@
 															"type": "null"
 														}
 													],
-													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active. Left out together with daily_average_units, which it would give away."
 												},
 												"blocks_now": {
 													"type": "boolean",
 													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_session_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running sessions whose next model request would be refused, counted up to 100. 0 unless blocks_now is true."
+												},
+												"running_automation_run_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running automation runs a workspace budget would stop, counted up to 100. For another scope, the sessions they run are counted as sessions."
 												},
 												"running_sessions": {
 													"type": "array",
@@ -16685,22 +16727,20 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
-													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+													"description": "The sessions running_session_count counts. Left out for a key without sessions:read, because the IDs name sessions it may not list."
 												},
 												"running_automation_runs": {
 													"type": "array",
 													"items": {
 														"type": "string"
 													},
-													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+													"description": "The runs running_automation_run_count counts. Left out for a key without automations:read, because the IDs name runs it may not list."
 												}
 											},
 											"required": [
-												"daily_average_units",
-												"reaches_limit_at",
 												"blocks_now",
-												"running_sessions",
-												"running_automation_runs"
+												"running_session_count",
+												"running_automation_run_count"
 											],
 											"additionalProperties": false,
 											"description": "What the change would do. Present only in the answer to an update with dry_run."
@@ -17427,7 +17467,7 @@
 															"type": "null"
 														}
 													],
-													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
 												},
 												"reaches_limit_at": {
 													"anyOf": [
@@ -17438,11 +17478,23 @@
 															"type": "null"
 														}
 													],
-													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active. Left out together with daily_average_units, which it would give away."
 												},
 												"blocks_now": {
 													"type": "boolean",
 													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_session_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running sessions whose next model request would be refused, counted up to 100. 0 unless blocks_now is true."
+												},
+												"running_automation_run_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running automation runs a workspace budget would stop, counted up to 100. For another scope, the sessions they run are counted as sessions."
 												},
 												"running_sessions": {
 													"type": "array",
@@ -17451,22 +17503,20 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
-													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+													"description": "The sessions running_session_count counts. Left out for a key without sessions:read, because the IDs name sessions it may not list."
 												},
 												"running_automation_runs": {
 													"type": "array",
 													"items": {
 														"type": "string"
 													},
-													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+													"description": "The runs running_automation_run_count counts. Left out for a key without automations:read, because the IDs name runs it may not list."
 												}
 											},
 											"required": [
-												"daily_average_units",
-												"reaches_limit_at",
 												"blocks_now",
-												"running_sessions",
-												"running_automation_runs"
+												"running_session_count",
+												"running_automation_run_count"
 											],
 											"additionalProperties": false,
 											"description": "What the change would do. Present only in the answer to an update with dry_run."
@@ -18053,7 +18103,7 @@
 															"type": "null"
 														}
 													],
-													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
 												},
 												"reaches_limit_at": {
 													"anyOf": [
@@ -18064,11 +18114,23 @@
 															"type": "null"
 														}
 													],
-													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active. Left out together with daily_average_units, which it would give away."
 												},
 												"blocks_now": {
 													"type": "boolean",
 													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_session_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running sessions whose next model request would be refused, counted up to 100. 0 unless blocks_now is true."
+												},
+												"running_automation_run_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running automation runs a workspace budget would stop, counted up to 100. For another scope, the sessions they run are counted as sessions."
 												},
 												"running_sessions": {
 													"type": "array",
@@ -18077,22 +18139,20 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
-													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+													"description": "The sessions running_session_count counts. Left out for a key without sessions:read, because the IDs name sessions it may not list."
 												},
 												"running_automation_runs": {
 													"type": "array",
 													"items": {
 														"type": "string"
 													},
-													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+													"description": "The runs running_automation_run_count counts. Left out for a key without automations:read, because the IDs name runs it may not list."
 												}
 											},
 											"required": [
-												"daily_average_units",
-												"reaches_limit_at",
 												"blocks_now",
-												"running_sessions",
-												"running_automation_runs"
+												"running_session_count",
+												"running_automation_run_count"
 											],
 											"additionalProperties": false,
 											"description": "What the change would do. Present only in the answer to an update with dry_run."
@@ -18679,7 +18739,7 @@
 															"type": "null"
 														}
 													],
-													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes."
+													"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
 												},
 												"reaches_limit_at": {
 													"anyOf": [
@@ -18690,11 +18750,23 @@
 															"type": "null"
 														}
 													],
-													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active."
+													"description": "When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active. Left out together with daily_average_units, which it would give away."
 												},
 												"blocks_now": {
 													"type": "boolean",
 													"description": "Whether the budget would refuse model requests as soon as the change is saved."
+												},
+												"running_session_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running sessions whose next model request would be refused, counted up to 100. 0 unless blocks_now is true."
+												},
+												"running_automation_run_count": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Running automation runs a workspace budget would stop, counted up to 100. For another scope, the sessions they run are counted as sessions."
 												},
 												"running_sessions": {
 													"type": "array",
@@ -18703,22 +18775,20 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
-													"description": "Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true."
+													"description": "The sessions running_session_count counts. Left out for a key without sessions:read, because the IDs name sessions it may not list."
 												},
 												"running_automation_runs": {
 													"type": "array",
 													"items": {
 														"type": "string"
 													},
-													"description": "Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions."
+													"description": "The runs running_automation_run_count counts. Left out for a key without automations:read, because the IDs name runs it may not list."
 												}
 											},
 											"required": [
-												"daily_average_units",
-												"reaches_limit_at",
 												"blocks_now",
-												"running_sessions",
-												"running_automation_runs"
+												"running_session_count",
+												"running_automation_run_count"
 											],
 											"additionalProperties": false,
 											"description": "What the change would do. Present only in the answer to an update with dry_run."
@@ -67293,13 +67363,18 @@
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256,
-															"description": "Artifact whose files to mount, read-only"
+															"description": "Artifact whose files to mount"
 														},
 														"version": {
 															"type": "integer",
 															"minimum": 1,
 															"maximum": 9007199254740991,
 															"description": "Version to mount (default: the current version)"
+														},
+														"access": {
+															"type": "string",
+															"enum": ["read_only", "read_write"],
+															"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 														},
 														"mount_path": {
 															"type": "string",
@@ -89709,6 +89784,11 @@
 																	}
 																]
 															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write"],
+																"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -92088,13 +92168,18 @@
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256,
-															"description": "Artifact whose files to mount, read-only"
+															"description": "Artifact whose files to mount"
 														},
 														"version": {
 															"type": "integer",
 															"minimum": 1,
 															"maximum": 9007199254740991,
 															"description": "Version to mount (default: the current version)"
+														},
+														"access": {
+															"type": "string",
+															"enum": ["read_only", "read_write"],
+															"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 														},
 														"mount_path": {
 															"type": "string",
@@ -95024,6 +95109,11 @@
 																					"pattern": "^\\/mnt\\/artifacts\\/[^/]+$"
 																				}
 																			]
+																		},
+																		"access": {
+																			"type": "string",
+																			"enum": ["read_write"],
+																			"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
 																		},
 																		"created_at": {
 																			"type": "string"
@@ -98234,6 +98324,11 @@
 																	}
 																]
 															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write"],
+																"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -101390,6 +101485,11 @@
 																		"pattern": "^\\/mnt\\/artifacts\\/[^/]+$"
 																	}
 																]
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write"],
+																"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
 															},
 															"created_at": {
 																"type": "string"
@@ -106436,6 +106536,11 @@
 																		"pattern": "^\\/mnt\\/artifacts\\/[^/]+$"
 																	}
 																]
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write"],
+																"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
 															},
 															"created_at": {
 																"type": "string"
@@ -135778,6 +135883,11 @@
 																	}
 																]
 															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write"],
+																"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -140361,6 +140471,11 @@
 																	}
 																]
 															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write"],
+																"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -144798,6 +144913,11 @@
 																		"pattern": "^\\/mnt\\/artifacts\\/[^/]+$"
 																	}
 																]
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write"],
+																"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
 															},
 															"created_at": {
 																"type": "string"
@@ -151229,6 +151349,11 @@
 																	}
 																]
 															},
+															"access": {
+																"type": "string",
+																"enum": ["read_write"],
+																"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -152089,6 +152214,11 @@
 															"pattern": "^\\/mnt\\/artifacts\\/[^/]+$"
 														}
 													]
+												},
+												"access": {
+													"type": "string",
+													"enum": ["read_write"],
+													"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
 												},
 												"created_at": {
 													"type": "string"
@@ -153553,6 +153683,11 @@
 														}
 													]
 												},
+												"access": {
+													"type": "string",
+													"enum": ["read_write"],
+													"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
+												},
 												"created_at": {
 													"type": "string"
 												},
@@ -154405,6 +154540,11 @@
 															"pattern": "^\\/mnt\\/artifacts\\/[^/]+$"
 														}
 													]
+												},
+												"access": {
+													"type": "string",
+													"enum": ["read_write"],
+													"description": "Present when the session may save new versions of the artifact. Each save moves this mount to the version it made."
 												},
 												"created_at": {
 													"type": "string"
@@ -156728,13 +156868,18 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 256,
-																"description": "Artifact whose files to mount, read-only"
+																"description": "Artifact whose files to mount"
 															},
 															"version": {
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 9007199254740991,
 																"description": "Version to mount (default: the current version)"
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_only", "read_write"],
+																"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 															},
 															"mount_path": {
 																"type": "string",
@@ -158041,13 +158186,18 @@
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256,
-															"description": "Artifact whose files to mount, read-only"
+															"description": "Artifact whose files to mount"
 														},
 														"version": {
 															"type": "integer",
 															"minimum": 1,
 															"maximum": 9007199254740991,
 															"description": "Version to mount (default: the current version)"
+														},
+														"access": {
+															"type": "string",
+															"enum": ["read_only", "read_write"],
+															"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 														},
 														"mount_path": {
 															"type": "string",
@@ -158882,13 +159032,18 @@
 																			"type": "string",
 																			"minLength": 1,
 																			"maxLength": 256,
-																			"description": "Artifact whose files to mount, read-only"
+																			"description": "Artifact whose files to mount"
 																		},
 																		"version": {
 																			"type": "integer",
 																			"minimum": 1,
 																			"maximum": 9007199254740991,
 																			"description": "Version to mount (default: the current version)"
+																		},
+																		"access": {
+																			"type": "string",
+																			"enum": ["read_only", "read_write"],
+																			"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 																		},
 																		"mount_path": {
 																			"type": "string",
@@ -160244,13 +160399,18 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 256,
-																"description": "Artifact whose files to mount, read-only"
+																"description": "Artifact whose files to mount"
 															},
 															"version": {
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 9007199254740991,
 																"description": "Version to mount (default: the current version)"
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_only", "read_write"],
+																"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 															},
 															"mount_path": {
 																"type": "string",
@@ -161573,13 +161733,18 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 256,
-																"description": "Artifact whose files to mount, read-only"
+																"description": "Artifact whose files to mount"
 															},
 															"version": {
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 9007199254740991,
 																"description": "Version to mount (default: the current version)"
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_only", "read_write"],
+																"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 															},
 															"mount_path": {
 																"type": "string",
@@ -162908,13 +163073,18 @@
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256,
-															"description": "Artifact whose files to mount, read-only"
+															"description": "Artifact whose files to mount"
 														},
 														"version": {
 															"type": "integer",
 															"minimum": 1,
 															"maximum": 9007199254740991,
 															"description": "Version to mount (default: the current version)"
+														},
+														"access": {
+															"type": "string",
+															"enum": ["read_only", "read_write"],
+															"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 														},
 														"mount_path": {
 															"type": "string",
@@ -168834,13 +169004,18 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 256,
-																"description": "Artifact whose files to mount, read-only"
+																"description": "Artifact whose files to mount"
 															},
 															"version": {
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 9007199254740991,
 																"description": "Version to mount (default: the current version)"
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_only", "read_write"],
+																"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 															},
 															"mount_path": {
 																"type": "string",
@@ -170165,13 +170340,18 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 256,
-																"description": "Artifact whose files to mount, read-only"
+																"description": "Artifact whose files to mount"
 															},
 															"version": {
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 9007199254740991,
 																"description": "Version to mount (default: the current version)"
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_only", "read_write"],
+																"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 															},
 															"mount_path": {
 																"type": "string",
@@ -171506,13 +171686,18 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 256,
-																"description": "Artifact whose files to mount, read-only"
+																"description": "Artifact whose files to mount"
 															},
 															"version": {
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 9007199254740991,
 																"description": "Version to mount (default: the current version)"
+															},
+															"access": {
+																"type": "string",
+																"enum": ["read_only", "read_write"],
+																"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 															},
 															"mount_path": {
 																"type": "string",
@@ -234773,13 +234958,18 @@
 													"type": "string",
 													"minLength": 1,
 													"maxLength": 256,
-													"description": "Artifact whose files to mount, read-only"
+													"description": "Artifact whose files to mount"
 												},
 												"version": {
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 9007199254740991,
 													"description": "Version to mount (default: the current version)"
+												},
+												"access": {
+													"type": "string",
+													"enum": ["read_only", "read_write"],
+													"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 												},
 												"mount_path": {
 													"type": "string",
@@ -238264,13 +238454,18 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 256,
-											"description": "Artifact whose files to mount, read-only"
+											"description": "Artifact whose files to mount"
 										},
 										"version": {
 											"type": "integer",
 											"minimum": 1,
 											"maximum": 9007199254740991,
 											"description": "Version to mount (default: the current version)"
+										},
+										"access": {
+											"type": "string",
+											"enum": ["read_only", "read_write"],
+											"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 										},
 										"mount_path": {
 											"type": "string",
@@ -238795,13 +238990,18 @@
 													"type": "string",
 													"minLength": 1,
 													"maxLength": 256,
-													"description": "Artifact whose files to mount, read-only"
+													"description": "Artifact whose files to mount"
 												},
 												"version": {
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 9007199254740991,
 													"description": "Version to mount (default: the current version)"
+												},
+												"access": {
+													"type": "string",
+													"enum": ["read_only", "read_write"],
+													"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 												},
 												"mount_path": {
 													"type": "string",
@@ -242106,13 +242306,18 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 256,
-											"description": "Artifact whose files to mount, read-only"
+											"description": "Artifact whose files to mount"
 										},
 										"version": {
 											"type": "integer",
 											"minimum": 1,
 											"maximum": 9007199254740991,
 											"description": "Version to mount (default: the current version)"
+										},
+										"access": {
+											"type": "string",
+											"enum": ["read_only", "read_write"],
+											"description": "read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel."
 										},
 										"mount_path": {
 											"type": "string",

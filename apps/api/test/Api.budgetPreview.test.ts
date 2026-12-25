@@ -18,6 +18,7 @@ import {
 
 interface Answer {
 	readonly id: string
+	readonly secret?: string
 	readonly hard_limit: number
 	readonly spent_units: number
 	readonly effect?: {
@@ -41,12 +42,17 @@ it("previews a budget change without saving it, and keeps the reason of a saved 
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch } = yield* makeApiHandler
-				const call = (method: string, path: string, body?: unknown) =>
+				const call = (
+					method: string,
+					path: string,
+					body?: unknown,
+					headers: Readonly<Record<string, string>> = AUTH_HEADERS,
+				) =>
 					Effect.gen(function* () {
 						const response = yield* sendRequest(fetch, {
 							method,
 							path,
-							headers: AUTH_HEADERS,
+							headers: { ...headers },
 							...(body === undefined ? {} : { body }),
 						})
 						const answer = (yield* Effect.promise(() => response.json())) as Answer
@@ -138,6 +144,21 @@ it("previews a budget change without saving it, and keeps the reason of a saved 
 					blocks_now: true,
 					running_sessions: [id],
 					running_automation_runs: ["arun_1"],
+				})
+				const key = yield* call("POST", "/v1/api_keys", {
+					name: "Budgets only",
+					scopes: ["budgets:write"],
+				})
+				const limited = yield* call(
+					"POST",
+					path,
+					{ ...lower, dry_run: true },
+					{ authorization: `Bearer ${key.secret ?? ""}` },
+				)
+				expect(limited.effect).toEqual({
+					blocks_now: true,
+					running_session_count: 1,
+					running_automation_run_count: 1,
 				})
 				expect((yield* call("GET", path)).hard_limit).toBe(1_000_000)
 

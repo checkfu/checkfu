@@ -46,6 +46,8 @@ const MEBIBYTE = 1024 * 1024
 
 export const BASH_SECONDS = 120
 export const MAX_BASH_SECONDS = 600
+/** How long a command may run in all when the call waits only so long for it and sets no timeout. */
+export const BASH_BACKGROUND_SECONDS = 3600
 
 const BashToolArguments = Schema.Struct({
 	command: Schema.String.check(Schema.isMinLength(1)),
@@ -53,6 +55,12 @@ const BashToolArguments = Schema.Struct({
 	timeout: Schema.optionalKey(
 		Schema.Int.check(
 			Schema.isGreaterThanOrEqualTo(1),
+			Schema.isLessThanOrEqualTo(MAX_BASH_SECONDS),
+		),
+	),
+	wait_seconds: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isGreaterThanOrEqualTo(0),
 			Schema.isLessThanOrEqualTo(MAX_BASH_SECONDS),
 		),
 	),
@@ -72,7 +80,7 @@ export const decodeCopyFileArguments = Schema.decodeUnknownOption(CopyFileArgume
 
 export const BASH_TOOL: WorkspaceTool = {
 	name: "bash",
-	description: `Run bash on Linux. Use /workspace (default cwd) for working files. Write deliverables to ${SESSION_OUTPUTS_PATH} to save them for the user. File tools share these and mounted /mnt/skills, /mnt/artifacts, /mnt/session/uploads, and /mnt/memory paths. Writable memory edits sync back. Use copy_file when you want a writable copy of a read-only mounted File, Artifact or Skill. Sleep preserves workspace and outputs but stops processes and discards other installs. Setup runs at startup. Includes git, node, npm, python3, pip, venv, ripgrep, jq, curl, unzip and zstd. Only allowed HTTP(S) hosts are reachable. Clone over HTTPS. Mount credentials are injected outside the machine. Redirect long or background output to a file. Combined stdout and stderr may be truncated. Timeout kills commands after ${BASH_SECONDS}s by default (max ${MAX_BASH_SECONDS}s). Use shell find above 100,000 entries.`,
+	description: `Run bash on Linux. Use /workspace (default cwd) for working files. Write deliverables to ${SESSION_OUTPUTS_PATH} to save them for the user. File tools share these and mounted /mnt/skills, /mnt/artifacts, /mnt/session/uploads, and /mnt/memory paths. Writable memory edits sync back. Use copy_file when you want a writable copy of a read-only mounted File, Artifact or Skill. Sleep preserves workspace and outputs but stops processes and discards other installs. Setup runs at startup. Includes git, node, npm, python3, pip, venv, ripgrep, jq, curl, unzip and zstd. Only allowed HTTP(S) hosts are reachable. Clone over HTTPS. Mount credentials are injected outside the machine. Redirect long or background output to a file. Combined stdout and stderr may be truncated. Timeout kills commands after ${BASH_SECONDS}s by default (max ${MAX_BASH_SECONDS}s). For a command that may take longer, set \`wait_seconds\` (max ${MAX_BASH_SECONDS}): if it still runs then, it goes on as a background process for up to ${BASH_BACKGROUND_SECONDS / 60} minutes, or \`timeout\` seconds, and the call returns its ID. Use shell find above 100,000 entries.`,
 	parameters: toolParameters(BashToolArguments),
 }
 
@@ -84,7 +92,7 @@ export const COPY_FILE_TOOL: WorkspaceTool = {
 
 export const ARTIFACT_TOOL: WorkspaceTool = {
 	name: "save_artifact",
-	description: `Save an absolute directory under /workspace or /mnt/session/outputs as a named artifact. Reuse its name to version changes. For inherited files, set made_from to the mounted artifact path, read its README.md and omit inherited paths. An empty directory works if everything is inherited. Excludes .git. Include source files in the limits of ${MAX_TOOL_ARTIFACT_FILES} regular files, ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB each and ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB total.`,
+	description: `Save an absolute directory under /workspace or /mnt/session/outputs as a named artifact. Reuse its name to version changes. For inherited files, set made_from to the mounted artifact path, read its README.md and omit inherited paths. An empty directory works if everything is inherited. To save the next version of an artifact mounted read and write, give save_to its mount path in place of name: files in directory are added or replaced, paths in remove are taken out, and the rest are kept. Every session that mounts it read and write can replace its files; only changes made at the same time are refused. Earlier versions stay. Excludes .git. Include source files in the limits of ${MAX_TOOL_ARTIFACT_FILES} regular files, ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB each and ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB total.`,
 	parameters: toolParameters(ArtifactToolArguments),
 }
 

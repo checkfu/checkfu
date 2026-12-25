@@ -17,7 +17,7 @@ import {
 import type { EnvironmentBuild, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import type { Workspace } from "@cloudflare/computer"
-import type { MachineScript } from "./ProcessTools.ts"
+import type { MachineScript, WakeHold } from "./ProcessTools.ts"
 import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -171,6 +171,7 @@ import {
 	ARTIFACT_TOOL,
 	CHANNEL_MESSAGE_TOOL,
 	CONNECTION_REQUEST_TOOL,
+	BASH_BACKGROUND_SECONDS,
 	BASH_SECONDS,
 	BASH_TOOL,
 	COPY_FILE_TOOL,
@@ -1328,19 +1329,42 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const runBash = async (
 					input: unknown,
 					signal: AbortSignal,
+					turn: number,
 				): Promise<WorkspaceToolResult> => {
 					const decoded = decodeBashToolArguments(input)
 					if (Option.isNone(decoded)) {
 						return failed(
-							"bash takes `command`, and optionally `cwd`, a path, and `timeout`, whole seconds up to 600.",
+							"bash takes `command`, and optionally `cwd`, a path, and `wait_seconds` and `timeout`, whole seconds up to 600.",
 						)
 					}
-					const { command, cwd = WORKING_DIRECTORY, timeout = BASH_SECONDS } = decoded.value
+					const { command, cwd = WORKING_DIRECTORY, timeout, wait_seconds } = decoded.value
+					const inMachine = (argv: ReadonlyArray<string>, seconds: number) =>
+						machine.command(argv, { cwd, seconds }, signal)
+					const run = async () => {
+						if (wait_seconds === undefined || (timeout !== undefined && timeout <= wait_seconds)) {
+							return inMachine(["bash", "-c", command], timeout ?? BASH_SECONDS)
+						}
+						const { waitForCommand } = await import("./ProcessTools.ts")
+						const id = newProcessId()
+						return waitForCommand(
+							{
+								id,
+								text: command,
+								waitSeconds: wait_seconds,
+								maxSeconds: timeout ?? BASH_BACKGROUND_SECONDS,
+							},
+							inMachine,
+							() => {
+								processStarted()
+								return holdWake({ id, command, turn }, signal)
+							},
+						)
+					}
 					return machineMounts
 						.use(signal, async (unsaved) =>
 							withNotSavedMemory(
 								await commandThenMemory(
-									() => machine.command(["bash", "-c", command], { cwd, seconds: timeout }, signal),
+									run,
 									async (result) =>
 										withNotSavedMemory(result, await machineMounts.saveAndTell(signal)),
 									signal,
@@ -1373,14 +1397,27 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					)
 
 				const waking = () => storage.kv.get<ReadonlyArray<WakingProcess>>(WAKING) ?? []
-				const holdWake = (process: WakingProcess): boolean => {
+				const holdWake = async (process: WakingProcess, signal: AbortSignal): Promise<WakeHold> => {
+					// The session decides again when the process ends, so an unanswered question holds the wake.
+					const taker = await call(api.resultTakenBy(sessionId, process.turn)).catch(() => null)
+					if (taker !== null) {
+						return taker
+					}
 					const held = waking()
 					if (held.length >= MAX_WAKING_PROCESSES) {
-						return false
+						return "full"
 					}
-					storage.kv.put(WAKING, [...held, { ...process, command: process.command.slice(0, 200) }])
-					fork(checkWakesAfter(WAKE_CHECK_MS))
-					return true
+					const stopped = signal.aborted
+					storage.kv.put(WAKING, [
+						...held,
+						{
+							...process,
+							command: process.command.slice(0, 200),
+							...(stopped ? { stop: true as const } : {}),
+						},
+					])
+					fork(checkWakesAfter(stopped ? 0 : WAKE_CHECK_MS))
+					return "held"
 				}
 				const dropWake = (id: string): void => {
 					const held = waking()
@@ -1389,6 +1426,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							WAKING,
 							held.filter((process) => process.id !== id),
 						)
+					}
+				}
+				/** Stops the processes a stopped turn left waiting to wake the session. */
+				const stopWaking = (turn: number): void => {
+					const held = waking()
+					if (
+						storage.kv.get(DISCARDED) !== true &&
+						held.some((process) => process.turn === turn && process.stop !== true)
+					) {
+						storage.kv.put(
+							WAKING,
+							held.map((process) =>
+								process.turn === turn ? { ...process, stop: true as const } : process,
+							),
+						)
+						fork(checkWakesAfter(0))
 					}
 				}
 
@@ -1533,7 +1586,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						return machine.command(argv, { cwd: WORKING_DIRECTORY, seconds: 30 }, signal)
 					}
 					if (call.name === BASH_TOOL.name) {
-						return runBash(call.arguments, signal)
+						return runBash(call.arguments, signal, turn)
 					}
 					if (call.name.startsWith("process_")) {
 						const { isProcessTool, runProcessTool } = await import("./ProcessTools.ts")
@@ -1546,7 +1599,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									workingDirectory: WORKING_DIRECTORY,
 									newId: newProcessId,
 									sleep: pause,
-									wake: (id, command) => holdWake({ id, command, turn }),
+									wake: (id, command) => holdWake({ id, command, turn }, signal),
 									sawEnd: dropWake,
 								},
 								signal,
@@ -1671,6 +1724,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										askApi(api.sessionFileSave(sessionId, turn, capturePath, bytes), { signal }),
 									saveArtifact: (name, entries, madeFrom) =>
 										askApi(api.sessionArtifactSave(sessionId, turn, name, entries, madeFrom), {
+											signal,
+										}),
+									checkUpdate: (saveTo, files, remove) =>
+										askApi(api.sessionArtifactUpdateCheck(sessionId, turn, saveTo, files, remove), {
+											signal,
+										}),
+									updateArtifact: (saveTo, entries, remove) =>
+										askApi(api.sessionArtifactUpdate(sessionId, turn, saveTo, entries, remove), {
 											signal,
 										}),
 								},
@@ -1975,6 +2036,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				)
 
 				const tellEnded = async (process: WakingProcess): Promise<"waiting" | "done"> => {
+					if (process.stop === true) {
+						if (machine.awake()) {
+							const { stopProcess } = await import("./ProcessTools.ts")
+							await stopProcess(passiveScript, process.id, new AbortController().signal)
+						}
+						return "done"
+					}
 					const { processEnd, wakeMessage } = await import("./ProcessWakes.ts")
 					const end =
 						process.end ??
@@ -2112,6 +2180,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					interrupt: (token: TurnToken): Effect.Effect<void> =>
 						Effect.sync(() => {
 							fence.interrupt(token)
+							stopWaking(token.turn)
 						}),
 					verify: (token: TurnToken, step: RunVerifyStep): Effect.Effect<RunVerification> =>
 						Effect.promise(async () => {

@@ -2042,6 +2042,11 @@ console.log(JSON.stringify({ ids, missing, seen }))`,
 const bareTypeConsumer = `import Checkfu, { NotFoundError, secret } from "@checkfu/sdk"
 import type { SessionEvent } from "@checkfu/sdk"
 
+export const spent = async (client: Checkfu): Promise<number | null> => {
+	const page = await client.usage.list({ group_by: "model" })
+	return (await page.getNextPage()).totals.cost_micro_usd
+}
+
 export const run = async (client: Checkfu): Promise<string> => {
 	const agent = await client.agents.create({ name: "Typed", model: "model-id" })
 	const environment = await client.environments.create({ name: "Typed" })

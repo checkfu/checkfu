@@ -14,7 +14,6 @@ import {
 	lineageBlobKey,
 	makeRepoStore,
 	putStreamBuffered,
-	sessionDepCacheKey,
 } from "../src/Repo/RepoStore.ts"
 import type { RepoR2Port, TreeEntry } from "../src/Repo/RepoStore.ts"
 import { makeMemoryR2 as memoryR2Port } from "../src/Repo/RepoClientMemory.ts"
@@ -74,10 +73,9 @@ const makeMemoryR2 = () => {
 }
 
 describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
-	it("enforces monotonic migrations and lineage/cache R2 key separation", () => {
+	it("enforces monotonic migrations and lineage R2 key separation", () => {
 		expect(() => assertMonotonicMigrations(REPO_MIGRATIONS)).not.toThrow()
 		expect(lineageBlobKey("t1", "lin_1", "a".repeat(64))).toBe(`blobs/t1/lin_1/${"a".repeat(64)}`)
-		expect(sessionDepCacheKey("t1", "sess_1")).toBe("dep-cache/t1/sessions/sess_1.tar.gz")
 	})
 
 	it("commits a ref, flushes R2 outbox with <=6 concurrency, and recovers from R2 errors", async () => {

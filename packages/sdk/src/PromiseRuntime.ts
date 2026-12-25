@@ -137,25 +137,35 @@ export class APIPromise<T> extends Promise<T> {
 	}
 }
 
-export class CursorPage<Item> implements AsyncIterable<Item> {
+export class CursorPage<Item, Fields = unknown> implements AsyncIterable<Item> {
 	readonly data: ReadonlyArray<Item>
 	readonly next_page: string | null
 	declare readonly prev_page?: string | null
-	readonly #fetchNext: (page: string) => Promise<CursorPage<Item>>
+	readonly #fetchNext: (page: string) => Promise<CursorPage<Item, Fields> & Fields>
 	readonly #requestedPage: string | undefined
 
 	constructor(
-		body: PageEnvelope<Item>,
-		fetchNext: (page: string) => Promise<CursorPage<Item>>,
+		{ data, next_page, prev_page }: PageEnvelope<Item>,
+		fetchNext: (page: string) => Promise<CursorPage<Item, Fields> & Fields>,
 		requestedPage: string | undefined,
 	) {
-		this.data = body.data
-		this.next_page = body.next_page
-		if (body.prev_page !== undefined) {
-			this.prev_page = body.prev_page
+		this.data = data
+		this.next_page = next_page
+		if (prev_page !== undefined) {
+			this.prev_page = prev_page
 		}
 		this.#fetchNext = fetchNext
 		this.#requestedPage = requestedPage
+	}
+
+	/** A page that also holds `fields`, what the list answers beside its items and cursors. */
+	static of<Item, Fields>(
+		envelope: PageEnvelope<Item>,
+		fields: Fields,
+		fetchNext: (page: string) => Promise<CursorPage<Item, Fields> & Fields>,
+		requestedPage: string | undefined,
+	): CursorPage<Item, Fields> & Fields {
+		return Object.assign(new CursorPage(envelope, fetchNext, requestedPage), fields)
 	}
 
 	getPaginatedItems(): ReadonlyArray<Item> {
@@ -166,7 +176,7 @@ export class CursorPage<Item> implements AsyncIterable<Item> {
 		return this.next_page !== null
 	}
 
-	async getNextPage(): Promise<CursorPage<Item>> {
+	async getNextPage(): Promise<CursorPage<Item, Fields> & Fields> {
 		if (this.next_page === null) {
 			throw new CheckfuError(
 				"No next page expected. Check `.hasNextPage()` before calling `.getNextPage()`.",
@@ -175,9 +185,11 @@ export class CursorPage<Item> implements AsyncIterable<Item> {
 		return this.#fetchNext(this.next_page)
 	}
 
-	async *iterPages(): AsyncGenerator<CursorPage<Item>, void, undefined> {
+	async *iterPages(
+		this: CursorPage<Item, Fields> & Fields,
+	): AsyncGenerator<CursorPage<Item, Fields> & Fields, void, undefined> {
 		const seen = new Set<string>(this.#requestedPage === undefined ? [] : [this.#requestedPage])
-		let current: CursorPage<Item> = this
+		let current = this
 		yield current
 		while (current.next_page !== null) {
 			const next = current.next_page
@@ -192,7 +204,9 @@ export class CursorPage<Item> implements AsyncIterable<Item> {
 		}
 	}
 
-	async *[Symbol.asyncIterator](): AsyncGenerator<Item, void, undefined> {
+	async *[Symbol.asyncIterator](
+		this: CursorPage<Item, Fields> & Fields,
+	): AsyncGenerator<Item, void, undefined> {
 		for await (const page of this.iterPages()) {
 			for (const item of page.data) {
 				yield item
@@ -648,6 +662,14 @@ export type ItemOf<R> = R extends { readonly data: ReadonlyArray<infer T> }
 		? T
 		: never
 
+const PAGE_KEYS = ["data", "next_page", "prev_page"] as const
+
+/** What a list answers beside its items and cursors, such as the totals of a usage list. */
+export type PageFields<R> = Omit<R, (typeof PAGE_KEYS)[number]>
+
+/** A page of a list, with what the answer holds beside its items. */
+export type PageOf<R> = CursorPage<ItemOf<R>, PageFields<R>> & PageFields<R>
+
 /** Request options frozen at call time; a timeout is milliseconds, null, or marked invalid. */
 export type RequestOptionsSnapshot<Options extends PromiseRequestOptions> = Omit<
 	Options,
@@ -878,7 +900,10 @@ export const callOperation = <A>(
 	return new APIPromise(promise)
 }
 
-const checkedPage = <Item>(value: JsonValue | undefined): PageEnvelope<Item> => {
+/** `__proto__` is left out too: assigned onto a page it would replace the page's methods. */
+const pageKeys: ReadonlySet<string> = new Set([...PAGE_KEYS, "__proto__"])
+
+const checkedPage = <Result>(value: JsonValue | undefined) => {
 	if (
 		!isJsonObject(value) ||
 		!Array.isArray(value["data"]) ||
@@ -889,16 +914,21 @@ const checkedPage = <Item>(value: JsonValue | undefined): PageEnvelope<Item> => 
 			transient: false,
 		})
 	}
-	return jsonAs<PageEnvelope<Item>>(value)
+	return {
+		envelope: jsonAs<PageEnvelope<ItemOf<Result>>>(value),
+		fields: jsonAs<PageFields<Result>>(
+			Object.fromEntries(Object.entries(value).filter(([key]) => !pageKeys.has(key))),
+		),
+	}
 }
 
 /** Calls a list operation and resolves with its first page; iterate it for every item. */
-export const listOperation = <Item>(
+export const listOperation = <Result>(
 	runtime: PromiseSdkRuntime,
 	spec: OperationSpec,
 	input: OperationInput,
 	rawOptions: PromiseRequestOptions | undefined,
-): PagePromise<CursorPage<Item>, Item> => {
+): PagePromise<PageOf<Result>, ItemOf<Result>> => {
 	const options = snapshotRequestOptions(rawOptions)
 	const baseQuery = input.query === undefined ? undefined : snapshotQuery(input.query)
 	const initialPage = pageOf(baseQuery)
@@ -906,7 +936,7 @@ export const listOperation = <Item>(
 	const fetchPage = async (
 		token: string | undefined,
 	): Promise<{
-		readonly page: CursorPage<Item>
+		readonly page: PageOf<Result>
 		readonly sent: SentResponse<JsonRead>
 	}> => {
 		if (isSignalAborted(options?.signal)) {
@@ -922,8 +952,15 @@ export const listOperation = <Item>(
 			queryPairs(spec.query, query),
 		)
 		const sent = await sendRequest(runtime, request, options, readJsonText)
-		const body = checkedPage<Item>(applyDefaults(RESPONSE_DEFAULTS[spec.id], sent.data.value))
-		const page = new CursorPage<Item>(body, async (next) => (await fetchPage(next)).page, token)
+		const { envelope, fields } = checkedPage<Result>(
+			applyDefaults(RESPONSE_DEFAULTS[spec.id], sent.data.value),
+		)
+		const page = CursorPage.of(
+			envelope,
+			fields,
+			async (next: string) => (await fetchPage(next)).page,
+			token,
+		)
 		return { page, sent }
 	}
 
