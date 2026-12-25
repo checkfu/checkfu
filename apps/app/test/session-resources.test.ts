@@ -210,7 +210,7 @@ describe("session resources", () => {
 		expect(describeResource(file("kept", "available"))).toEqual({
 			label: "File",
 			name: "/mnt/session/uploads/kept.txt",
-			detail: "1,200 bytes · read-only",
+			detail: "1.2 KB · read-only",
 		})
 		expect(describeResource(file("gone", "deleted"))).toEqual({
 			label: "File",

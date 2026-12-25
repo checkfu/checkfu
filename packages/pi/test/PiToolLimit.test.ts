@@ -1,7 +1,7 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
-import { TOOL_LIMIT_MESSAGE } from "../src/Harness/ToolLimit.ts"
+import { toolLimitMessage } from "../src/Harness/ToolLimit.ts"
 import { actionsExtension } from "../src/Pi/PiActions.ts"
 import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
@@ -11,7 +11,7 @@ import { turnCalls } from "../src/Protocol/ToolEventBounds.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
 
-const setUp = async (callsWanted: number, perRound: number) => {
+const setUp = async (callsWanted: number, perRound: number, limit?: number) => {
 	let made = 0
 	let requests = 0
 	let ran = 0
@@ -54,7 +54,7 @@ const setUp = async (callsWanted: number, perRound: number) => {
 			],
 		}),
 	)
-	const calls = turnCalls()
+	const calls = turnCalls(limit)
 	registry.install(endAtLimitExtension(() => reached))
 	registry.install(
 		actionsExtension(
@@ -115,7 +115,10 @@ it.each([1, 7])(
 			const outcome = await session.turn(1, "Work until told to stop.")
 			expect(outcome).toMatchObject({
 				ok: true,
-				reply: { text: TOOL_LIMIT_MESSAGE, stop_reason: { type: "tool_limit" } },
+				reply: {
+					text: toolLimitMessage(MAX_TOOL_CALLS_PER_TURN),
+					stop_reason: { type: "tool_limit" },
+				},
 			})
 			const { ran, requests } = session.counts()
 			expect(ran).toBe(MAX_TOOL_CALLS_PER_TURN)
@@ -125,6 +128,33 @@ it.each([1, 7])(
 			const next = session.contexts[requests]
 			expect(next).toContain("Work until told to stop.")
 			expect(next).toContain(`"tc_${MAX_TOOL_CALLS_PER_TURN}"`)
+		} finally {
+			await session.close()
+		}
+	},
+)
+
+it.each([3, MAX_TOOL_CALLS_PER_TURN + 100])(
+	"stops a turn at the agent's own limit and names it (%i)",
+	{ timeout: 60_000 },
+	async (limit) => {
+		const session = await setUp(limit + 20, 1, limit)
+		try {
+			const outcome = await session.turn(1, "Work until told to stop.")
+			expect(outcome).toMatchObject({
+				ok: true,
+				reply: {
+					text: expect.stringContaining(`limit of ${limit} tool calls`),
+					stop_reason: { type: "tool_limit" },
+				},
+			})
+			expect(session.counts().ran).toBe(limit)
+			if (!outcome.ok) {
+				throw new Error("the turn failed")
+			}
+			expect(outcome.tool_events?.filter((event) => event.type === "tool_result")).toHaveLength(
+				limit,
+			)
 		} finally {
 			await session.close()
 		}

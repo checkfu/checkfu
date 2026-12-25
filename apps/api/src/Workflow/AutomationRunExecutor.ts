@@ -1,4 +1,5 @@
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
+import { sha256Hex } from "../Sha256Hex.ts"
 import type { PlatformPage } from "./PlatformDispatch.ts"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import {
@@ -196,15 +197,6 @@ const whenRunningSlotFrees = <A>(
 
 const utf8 = new TextEncoder()
 const DEFAULT_YES_NO_SURE_AT = 0.7
-
-const sha256Hex = async (text: string): Promise<string> => {
-	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(text)))
-	let out = ""
-	for (const byte of digest) {
-		out += byte.toString(16).padStart(2, "0")
-	}
-	return out
-}
 
 export const nodeVisitKey = (node: string, visit: number): string =>
 	visit === 1 ? node : `${node}/${visit}`
@@ -680,7 +672,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			[],
 		)
 	const syncRunListing = (...row: Parameters<typeof recordRunListing>) =>
-		recordRunListing(...row).pipe(Effect.ignore)
+		recordRunListing(...row).pipe(Effect.ignoreCause)
 
 	const makeOutputStorage = (
 		workspaceId: WorkspaceId,
@@ -1074,7 +1066,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			yield* sessionRunner
 				.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
-				.pipe(Effect.ignore)
+				.pipe(Effect.ignoreCause)
 			return {
 				exit: "error" as const,
 				session_id: sessionId,
@@ -2806,11 +2798,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								mode === "iterate"
 									? `${nodeVisitKey(nodeName, visitNum)}/${childCtx?.itemIndex ?? 0}`
 									: nodeVisitKey(nodeName, visitNum)
-							const prepared = yield* prepareAndStartRun(
+							const prepared = yield* startChildRun(
 								{
 									automation_id: request.automation_id,
 									workspace_id: params.workspaceId,
 									trigger_type: "manual",
+									slot_id: `child:${params.runId}/${waitId}`,
 									delivery: { source: "manual", body: request.body },
 								},
 								{
@@ -3120,11 +3113,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									})
 									continue
 								}
-								const prepared = yield* prepareAndStartRun(
+								const prepared = yield* startChildRun(
 									{
 										automation_id: childRequest.automation_id,
 										workspace_id: params.workspaceId,
 										trigger_type: "manual",
+										slot_id: `child:${params.runId}/${forkWaitId}/${branch.name}`,
 										delivery: { source: "manual", body: childRequest.body },
 									},
 									{
@@ -3869,7 +3863,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				admission.admittedAt !== undefined &&
 				(yield* automations.forRun(admission.runId).getRun()) === null
 			) {
-				if (nowMs - admission.admittedAt >= ADMISSION_CHECK_INTERVAL_MS) {
+				// only its parent starts a child, so a start that is not this one was cut
+				if (
+					extra?.parent_run_id !== undefined ||
+					nowMs - admission.admittedAt >= ADMISSION_CHECK_INTERVAL_MS
+				) {
 					admission = yield* autoStub.admitRun({ ...request, cutAdmittedAt: admission.admittedAt })
 				}
 				if (!admission.admitted && admission.reason === "duplicate") {
@@ -4064,6 +4062,29 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			),
 		)
 	}
+
+	/** Starts a child run, or finds the one a parent started before it was cut and runs its step again. */
+	const startChildRun = (input: StartAutomationRunInput, extra: StartRunInternalExtra) =>
+		Effect.map(prepareAndStartRun(input, extra), (prepared) => {
+			if (prepared.status !== "duplicate") {
+				return prepared
+			}
+			const { run_id } = prepared
+			const child = automations.forRun(run_id)
+			const forkWork = () =>
+				Effect.gen(function* () {
+					const run = yield* child.getRun()
+					const trigger = parseRunTrigger(run?.triggerJson ?? "")
+					if (trigger === null || run?.status === "running" || run?.status === "waiting") {
+						yield* child.armDrive(0)
+						return
+					}
+					// it ended before its parent waited for it
+					const outcome = yield* readChildRunOutcome(run_id)
+					yield* forkBackground(notifyParentOfSettlement(run_id, trigger, outcome), scope)
+				})
+			return { status: "started" as const, run_id, forkWork }
+		})
 
 	const startRunInternal = (
 		input: StartAutomationRunInput,

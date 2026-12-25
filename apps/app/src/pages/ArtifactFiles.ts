@@ -183,11 +183,15 @@ const Preview = Html.component({
 						? error !== undefined
 							? Callout(h, "error", [error.signedOut ? "Sign in to continue." : error.message])
 							: h.p.attrs({ role: "status", ...sx(ui.controlHint) }).children("Loading…")
-						: view.kind === "text"
-							? h.pre.attrs(sx(styles.preview)).children(view.text)
-							: view.kind === "image"
-								? h.img.attrs({ src: view.src, alt: file.path, ...sx(styles.image) })
-								: Callout(h, "info", [`Binary file, ${byteSize(file.size)}. Download it instead.`]),
+						: file.size === 0
+							? h.p.attrs(sx(ui.controlHint)).children("This file is empty.")
+							: view.kind === "text"
+								? h.pre.attrs(sx(styles.preview)).children(view.text)
+								: view.kind === "image"
+									? h.img.attrs({ src: view.src, alt: file.path, ...sx(styles.image) })
+									: Callout(h, "info", [
+											`Binary file, ${byteSize(file.size)}. Download it instead.`,
+										]),
 			)
 		},
 	})
