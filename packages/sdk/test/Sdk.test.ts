@@ -2738,6 +2738,13 @@ describe("@checkfu/sdk", () => {
 					.map((line) => JSON.parse(line) as { readonly seq: number })
 				expect(parsedLines.map((l) => l.seq)).toEqual([1, 2])
 
+				const eventReader = (await client.sessions.events.stream("sess_ok"))
+					.toEventReadableStream()
+					.getReader()
+				expect((await eventReader.read()).value).toMatchObject({ seq: 1 })
+				expect((await eventReader.read()).value).toMatchObject({ seq: 2 })
+				expect((await eventReader.read()).done).toBe(true)
+
 				const abortable = await client.sessions.events.stream("sess_abort")
 				const seenBeforeAbort: Array<number> = []
 				await expect(

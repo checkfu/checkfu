@@ -77,7 +77,7 @@ const descriptions: Record<SubagentSessionToolName, string> = {
 		"Start a subagent: a session of its own with your agent, or the listed agent you name, and your environment and resources, working on its own copy of the workspace as you last saved it. It runs while you keep working. Returns its ID.",
 	subagent_read: "Read a subagent's events, oldest first, to follow its progress.",
 	subagent_message:
-		"Send a subagent a message. It reads it after its current model call, or starts a turn with it if it is idle.",
+		"Send a subagent a message. It reads it after its current model call, or starts a turn with it if it is idle. If a tool call of its turn waits for an approval or an answer, the message ends that turn and drops the call.",
 	subagent_wait:
 		"Wait until each named subagent's turn ends, or the timeout passes. Returns each one's status and last reply.",
 	subagent_diff:

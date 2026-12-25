@@ -40,6 +40,7 @@ const startSubagent = async (
 		readonly childSpent: number
 	},
 	parentDetails: Parameters<ReturnType<typeof makeSessionStore>["patchDetails"]>[0] = {},
+	taken: "ok" | "workspace_paused" = "ok",
 ) => {
 	const { sql, close } = makeTestDoSql()
 	try {
@@ -108,7 +109,7 @@ const startSubagent = async (
 						},
 						sendUserMessage: (input) => {
 							sent.push(input)
-							return Effect.succeed({ status: "ok" }) as never
+							return Effect.succeed({ status: taken }) as never
 						},
 					}),
 					Layer.mock(RepoClient, { forLineage: () => repo as RepoStub }),
@@ -164,6 +165,31 @@ const reviewerOn = (model: string, workspace: Partial<TenantWorkspaceRecord> = {
 const REVIEWER = reviewerOn("openrouter/review")
 
 describe("subagent_start", () => {
+	it("sends the task again when the start is repeated, since an earlier try may have ended before it", async () => {
+		const first = await startSubagent([])
+		const child = first.opened[0]?.session_id ?? ""
+		const repeated = await startSubagent([], undefined, undefined, { [child]: "idle" })
+		expect(repeated.opened).toEqual([])
+		expect(repeated.sent).toEqual(first.sent)
+		expect(repeated.reply).toMatchObject({ subagent_session_id: child })
+	})
+
+	it("says how to give a subagent its task when its session opened but its turn was refused", async () => {
+		const refused = await startSubagent(
+			[],
+			undefined,
+			undefined,
+			{},
+			undefined,
+			{},
+			"workspace_paused",
+		)
+		const child = refused.opened[0]?.session_id
+		expect(refused.reply).toMatchObject({ is_error: true })
+		expect(JSON.stringify(refused.reply)).toContain(`Subagent ${child} was created`)
+		expect(JSON.stringify(refused.reply)).toContain("subagent_message")
+	})
+
 	it("branches the child's workspace from what the parent last saved", async () => {
 		const { reply, forked, opened } = await startSubagent(["commit_first", "commit_saved"])
 		expect(reply.is_error).toBe(false)
@@ -531,7 +557,64 @@ describe("a session with a model spend limit", () => {
 				return { before, after }
 			}),
 		)
-		expect(answers.before).toEqual({ allowed: true })
+		expect(answers.before).toEqual({ allowed: true, capped: true })
 		expect(answers.after).toEqual({ allowed: false, reason: "budget_reached" })
 	})
+})
+
+const WAITS =
+	"not finished: a tool call waits for an approval or an answer that you cannot give; a message from you ends its turn and drops the call"
+
+it.each([
+	{
+		request: { op: "wait", subagent_ids: ["sess_asks", "sess_idle"] },
+		text: `sess_asks: ${WAITS}\n\n\nsess_idle: idle\n`,
+	},
+	{
+		request: { op: "read", subagent_id: "sess_asks" },
+		text: `sess_asks: ${WAITS} (turn 1)`,
+	},
+	{
+		request: { op: "list" },
+		text: `sess_asks: ${WAITS} (turn 1)\nsess_idle: idle (turn 1)`,
+	},
+])("says in $request.op that a subagent waits for an approval", async ({ request, text }) => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const store = makeSessionStore(sql)
+		store.initSession({
+			sessionId: PARENT,
+			tenantId: "default",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "openrouter/test",
+		})
+		store.applyAction({ type: "start_turn", runId: "run_1" })
+		store.recordSubagentSession("sess_asks", 1)
+		store.recordSubagentSession("sess_idle", 1)
+		const reply = await Effect.runPromise(
+			sessionSubagent(PARENT, 1, 0, JSON.stringify(request)).pipe(
+				Effect.provide([
+					Layer.succeed(
+						SessionClient,
+						makeSessionClientFromStores(() => store),
+					),
+					Layer.mock(SessionRunner, {
+						getSession: (id) =>
+							Effect.succeed({
+								status: "idle",
+								turn: 1,
+								requires_action: id === "sess_asks",
+							} as never),
+					}),
+					Layer.mock(RepoClient, { forLineage: () => ({}) as RepoStub }),
+				]),
+			),
+		)
+		expect(reply).toEqual({ is_error: false, text })
+	} finally {
+		close()
+	}
 })

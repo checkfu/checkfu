@@ -67,6 +67,26 @@ checkfu apply project --dry-run
 
 Channel files suggest environment variable names for tokens and other secrets. Set those variables before recreating a channel or rotating its secrets. You can run a dry run against the original workspace without setting them. Finish pending channel setups before exporting channels. If the channel service is unavailable, the default export warns and skips channels. Explicitly requesting channels makes that error stop the export.
 
+## Copy a workflow to another workspace
+
+Export from the first workspace, then apply the same files to the second with a lockfile of its own:
+
+```sh
+CHECKFU_WORKSPACE=<first workspace ID> checkfu export project
+export CHECKFU_WORKSPACE=<second workspace ID>
+checkfu apply project --lock-file project/checkfu-lock.second.json --dry-run
+checkfu apply project --lock-file project/checkfu-lock.second.json --yes
+```
+
+The second workspace gets its own Agents, Environments, Vaults and workflows, and each reference between them points at the new copy, including the workflow that a `run` step starts. Commit both lockfiles. Later changes to the files are applied to each workspace with its own lockfile.
+
+Before you apply, look for IDs that `export` left in the workflow's steps. They belong to the first workspace, and the second one refuses them:
+
+- **A step's own `environment_id`.** Remove it and set `environment_id: ../environments/<file>.yaml` on the workflow, or put in the ID of an Environment that already exists in the second workspace.
+- **A step's Vault credential** (`vault_id` and `credential_id`). Create the Vault and its credential in the second workspace first, then put their IDs in the step.
+
+Vaults are created without credentials, because secrets are never exported. Add the credentials that Agents need before the first run.
+
 ## Files and schemas
 
 Each file defines one resource following its create-request schema. Unknown fields are rejected.
@@ -104,6 +124,7 @@ Automations, Channels and Agents can reference sibling files by relative path in
 
 - **Lockfile versions:** `checkfu-lock.json` stays at version 1 until a project tracks a Channel, at which point `apply` writes version 2 (older CLIs refuse v2 lockfiles).
 - **Multiple deployments or workspaces:** Each lockfile belongs to one `base_url` and to the workspace it was made in. Pass `--lock-file checkfu-lock.staging.json` for a second deployment or workspace. The same files then create resources of their own there.
+- **No lockfile:** Without one, `apply` creates every resource, even if the workspace already has one of the same name. It names those first, with their IDs, or by URL for webhooks. To change them instead, restore the lockfile or run `checkfu export <new folder>`.
 - **Drift protection:** If a resource is edited outside git (such as in the Dashboard), `apply` stops with `Remote configuration changed`. Copy the edit into git or pass `--force`.
 - **Memory Stores and Vaults:** Archive them explicitly via the CLI or API; after archival, `apply --prune` drops the stale lock entry.
 - **Webhooks:** `filters.agent_ids` and `filters.automation_ids` take file paths or IDs. Apply does not print the signing secret of a webhook it creates. Run the `checkfu webhooks rotate-secret` command it prints to get one.

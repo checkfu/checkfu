@@ -183,6 +183,34 @@ describe("checkfu runner", () => {
 		}),
 	)
 
+	it.effect("says when work that does not end leaves no place for other sessions", () =>
+		Effect.gen(function* () {
+			const logged: Array<string> = []
+			const fake = fakes({
+				batches: [[item("work_1", "exec", { session_id: "sesn_1" })]],
+				exec: () => Effect.never,
+			})
+			const serving = yield* Effect.forkChild(
+				serve({
+					work: fake.work,
+					machines: fake.machines,
+					capacity: 1,
+					stop: Effect.sleep("30 seconds"),
+					retryAfter: "5 millis",
+					heartbeatEvery: "1 hour",
+					log: (line) => Effect.sync(() => void logged.push(line)),
+				}),
+			)
+			yield* TestClock.adjust("9 seconds")
+			expect(logged).toEqual([])
+			yield* TestClock.adjust("2 seconds")
+			expect(logged).toEqual([expect.stringContaining("no free place for 10s (--capacity 1)")])
+			yield* TestClock.adjust("30 seconds")
+			yield* Fiber.join(serving)
+			expect(logged).toHaveLength(1)
+		}),
+	)
+
 	it.effect("reports a timeout when machine removal stalls", () =>
 		Effect.gen(function* () {
 			const fake = fakes({ batches: [] })

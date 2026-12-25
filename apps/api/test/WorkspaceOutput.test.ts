@@ -5,8 +5,6 @@ import * as Effect from "effect/Effect"
 import {
 	MAX_INLINE_IMAGE_BYTES,
 	WORKSPACE_TOOL_OPTIONS,
-	asLiteral,
-	grepPatternRefusal,
 	boundWorkspaceResult,
 	oversizedWorkspaceText,
 	savedWorkspaceResult,
@@ -298,16 +296,5 @@ describe("workspace tool output", () => {
 		)
 		expect(result.isError).toBe(true)
 		expect(textOf(result)).toContain("inline model output limit")
-	})
-
-	it("refuses a regular expression that can run away before the workspace sees it, and leaves other tools' calls alone", () => {
-		const grep = {
-			id: "g",
-			name: "grep",
-			arguments: { query: "(a+)+$", regex: true, path: "/workspace" },
-		}
-		expect(grepPatternRefusal(grep)).toContain("repeats a group that holds a repeat or a choice")
-		const read = { id: "r", name: "read", arguments: { path: "/workspace/a", regex: true } }
-		expect(asLiteral(read)).toBe(read)
 	})
 })

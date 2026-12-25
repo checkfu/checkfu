@@ -1,8 +1,9 @@
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { Effect } from "effect"
-import { ApiError, errorMessage, isSignedOut } from "../api.ts"
+import { ApiError, isSignedOut } from "../api.ts"
 import { checkWorkspaceMounts } from "../effect-ui/WorkspaceData.ts"
 import { sessionWrites } from "../resource-writes-api.ts"
+import { startFailureMessage } from "../session-errors.ts"
 import type { SessionStartAttempt } from "./NewSession.ts"
 
 export const startSession = ({ key, body, retry }: SessionStartAttempt) =>
@@ -29,7 +30,7 @@ export const startSession = ({ key, body, retry }: SessionStartAttempt) =>
 				const code = error instanceof ApiError ? (error.code ?? null) : null
 				return {
 					_tag: "Failed",
-					message: errorMessage(error),
+					message: startFailureMessage(error),
 					status,
 					code,
 					signedOut: isSignedOut(error),

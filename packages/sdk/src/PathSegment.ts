@@ -20,5 +20,9 @@ export const isPathParameterValue = (name: string, value: string): boolean =>
 		? value.length > 0 && value.isWellFormed() && value !== "." && value !== ".."
 		: isSinglePathSegment(value)
 
-export const pathParameterMessage = (name: string): string =>
-	SLASHED_PATH_PARAMETERS.has(name) ? PATH_VALUE_MESSAGE : SINGLE_PATH_SEGMENT_MESSAGE
+export const pathParameterMessage = (name: string, value: string): string =>
+	value === ""
+		? "it is empty"
+		: SLASHED_PATH_PARAMETERS.has(name)
+			? PATH_VALUE_MESSAGE
+			: SINGLE_PATH_SEGMENT_MESSAGE

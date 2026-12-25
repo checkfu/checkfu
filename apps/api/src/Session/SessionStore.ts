@@ -4,7 +4,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { upcomingOccurrences } from "@checkfu/domain/Automation"
-import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
+import { isContextChangeRequest, RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type {
 	RunVerifyStep,
 	TurnOutputContract,
@@ -45,6 +45,7 @@ import { sessionDepCacheArchiveKey, sessionDepCachePrefix } from "./SessionDepCa
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
 import {
+	MADE_BY_ITS_TURN,
 	DEFAULT_SESSION_DETAILS,
 	decodeSessionDetails,
 	makeSessionRuntimeStore,
@@ -59,10 +60,11 @@ import {
 	decodeSessionResourcesJson,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
-import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
+import type { SessionDetailsRecord, SessionModelRequestRecord } from "./SessionRuntimeStore.ts"
 import { changeMounts } from "./SessionMountChange.ts"
 import type { SessionMountChange } from "./SessionMountChange.ts"
 import {
+	acceptsModelRequest,
 	CURRENT_STEP_SCHEMA_VERSION,
 	buildContainerRebuildSeed,
 	checkRunSpendAdmission,
@@ -175,6 +177,9 @@ export type SessionStatusSyncOutboxPayload = typeof SessionStatusSyncOutboxPaylo
 const usageModelId = (provider: string, model: string): string =>
 	provider === "" || model.startsWith(`${provider}/`) ? model : `${provider}/${model}`
 
+/** How long a deletion waits for the cost of a model call it cut before it records the call without a price. */
+const CUT_CALL_WAIT_MS = 15 * 60_000
+
 /** Strict zero-default payload schema for `usage_settlement` rows in `SessionDO.tenant_outbox`. */
 export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 	actor: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -188,6 +193,18 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 	totalTokens: Schema.Int,
 	costMicroUsd: Schema.NullOr(Schema.Int),
 	settledAt: Schema.Int,
+	/** What the run whose budget holds the session is told, kept here once the session's own rows are erased. */
+	runBudget: Schema.optionalKey(
+		Schema.Struct({
+			runId: Schema.String,
+			report: Schema.Struct({
+				payer_id: Schema.String,
+				turn: Schema.Int,
+				spent_micro_usd: Schema.Int,
+				unpriced_requests: Schema.Int,
+			}),
+		}),
+	),
 })
 
 /** A model request that this call settled, with the session's state after its cost. */
@@ -1451,8 +1468,10 @@ export const makeSessionStore = (
 	}
 
 	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
-	// after its last model call. The late ones, or all of them when the turn ends without an answer, queue for a
-	// later turn in the order they arrived, as if they had never steered it, and their events move to that turn.
+	// after its last model call. The late ones, or all of them when the turn ends without an answer, wait for a later
+	// turn in the order they arrived, and their events move to that turn. They go ahead of what already waits when
+	// the next waiting turn has the sender of them all. Otherwise they queue as new ones, so that nobody's message
+	// overtakes another person's.
 	const settleSteeredInputs = (
 		stopReason: SessionStopReason | null,
 		late: ReadonlyArray<string>,
@@ -1465,15 +1484,23 @@ export const makeSessionStore = (
 				sql,
 				"SELECT s.input_id, s.payload_json, s.created_at, json_extract(e.payload_json, '$.actor') AS actor FROM steered_inputs s LEFT JOIN events e ON e.event_id = s.input_id ORDER BY s.seq ASC",
 			)
-			for (const row of steered) {
+			const unread = steered.filter((row) => !answered || late.includes(rowString(row, "input_id")))
+			const next = sqlOne(
+				sql,
+				"SELECT json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor, (SELECT MIN(seq) FROM pending_inputs) AS first_seq FROM pending_inputs p LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') ASC, p.seq ASC LIMIT 1",
+			)
+			const ahead =
+				next !== undefined &&
+				unread.every((row) => rowNullableString(row, "actor") === rowNullableString(next, "actor"))
+					? { turn: rowNumber(next, "turn"), seq: rowNumber(next, "first_seq") - unread.length }
+					: undefined
+			for (const [index, row] of unread.entries()) {
 				const inputId = rowString(row, "input_id")
-				if (answered && !late.includes(inputId)) {
-					continue
-				}
-				const turn = turnForInput(rowNullableString(row, "actor"), endedTurn)
+				const turn = ahead?.turn ?? turnForInput(rowNullableString(row, "actor"), endedTurn)
 				sql.exec("UPDATE events SET turn = ? WHERE event_id = ?", turn, inputId)
 				sql.exec(
-					"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+					"INSERT INTO pending_inputs (seq, input_id, payload_json, created_at) VALUES (?, ?, ?, ?)",
+					ahead === undefined ? null : ahead.seq + index,
 					inputId,
 					encodeSessionPendingInputPayload({
 						...decodeSessionPendingInputPayload(rowString(row, "payload_json")),
@@ -2294,7 +2321,7 @@ export const makeSessionStore = (
 		// The bare total_tokens is that of the row MAX picks, the turn's last request but for the `compact_` ones, by which Pi summarizes a full context.
 		const row = sqlOne(
 			sql,
-			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, COALESCE(SUM(status = 'settled' AND substr(request_id, 1, 8) = 'compact_'), 0) AS compactions, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used FROM session_model_requests WHERE turn = ?",
+			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(status = 'settled' AND priced = 0), 0) AS unpriced, COALESCE(SUM(status = 'started'), 0) AS open, COALESCE(SUM(status = 'settled' AND substr(request_id, 1, 8) = 'compact_'), 0) AS compactions, MAX(CASE WHEN status = 'settled' AND total_tokens > 0 AND substr(request_id, 1, 8) != 'compact_' THEN rowid END) AS last, total_tokens AS used FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 			turn,
 		)
 		if (row === undefined) {
@@ -2682,7 +2709,7 @@ FROM session_meta WHERE id=1`,
 			: decodeStopReasonType(settledBy.payloadJson)
 		const spent = sqlOne(
 			sql,
-			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(priced = 0), 0) AS unpriced FROM session_model_requests WHERE turn = ?",
+			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(priced = 0), 0) AS unpriced FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 			run.turn,
 		)
 		const usage = Option.getOrUndefined(decodeTurnUsage(settledBy.payloadJson))?.usage
@@ -3575,6 +3602,123 @@ FROM session_meta WHERE id=1`,
 		{ initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null },
 	)
 
+	const queueUsageSettlementInTx = (
+		request: SessionModelRequestRecord,
+		costMicroUsd: number | null,
+		settledAt: number,
+		dueAt: number,
+	): void => {
+		sql.exec(
+			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
+			request.turn,
+			request.request_id,
+			usageModelId(request.provider, request.model),
+			request.input_tokens,
+			request.output_tokens,
+			request.total_tokens,
+			costMicroUsd,
+			settledAt,
+			settledAt,
+			dueAt,
+		)
+	}
+
+	/**
+	 * Keeps what a deletion's erase would take from the workspace's ledger. A call of the turn it stops, or
+	 * one just begun, may still report its cost: its debit waits for that, then goes out without a price.
+	 */
+	const keepUnsettledCostInTx = (stopTurn: number | null, nowMs: number): void => {
+		const cut = sqlAll(
+			sql,
+			"SELECT request_id FROM session_model_requests WHERE status = 'started' AND (turn = ? OR started_at > ?)",
+			stopTurn,
+			nowMs - CUT_CALL_WAIT_MS,
+		)
+		for (const row of cut) {
+			const request = runtimeStore.getModelRequest(rowString(row, "request_id"))
+			if (request !== null) {
+				queueUsageSettlementInTx(request, null, nowMs, nowMs + CUT_CALL_WAIT_MS)
+			}
+		}
+		const unsettled = new Set(cut.map((row) => rowString(row, "request_id")))
+		const queued = sqlAll(
+			sql,
+			"SELECT seq, json_extract(payload_json, '$.requestId') AS request_id FROM tenant_outbox WHERE kind = 'usage_settlement'",
+		)
+		for (const row of queued) {
+			const requestId = rowString(row, "request_id")
+			const held = getRunBudgetReport(requestId)
+			if (held !== null) {
+				const { report } = held
+				sql.exec(
+					"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.runBudget', json(?)) WHERE seq = ?",
+					JSON.stringify({
+						runId: held.runId,
+						report: {
+							...report,
+							unpriced_requests: report.unpriced_requests + (unsettled.has(requestId) ? 1 : 0),
+						},
+					}),
+					rowNumber(row, "seq"),
+				)
+			}
+		}
+	}
+
+	/** Settles a call its session's deletion cut. False when nothing here waits for its cost. */
+	const settleCutCall = (
+		input: Pick<
+			Parameters<typeof settleModelRequestInTx>[0],
+			| "request_id"
+			| "status"
+			| "input_tokens"
+			| "output_tokens"
+			| "total_tokens"
+			| "cost_micro_usd"
+			| "priced"
+		>,
+		nowMs: number,
+	): boolean =>
+		sql.transaction(() => {
+			const row = sqlOne(
+				sql,
+				"SELECT seq, claim_id, json_extract(payload_json, '$.costMicroUsd') AS cost, json_extract(payload_json, '$.runBudget.report.turn') AS turn FROM tenant_outbox WHERE kind = 'usage_settlement' AND json_extract(payload_json, '$.requestId') = ?",
+				input.request_id,
+			)
+			if (row === undefined) {
+				return false
+			}
+			if (rowNullableNumber(row, "cost") !== null || rowNullableString(row, "claim_id") !== null) {
+				return true
+			}
+			const seq = rowNumber(row, "seq")
+			if (input.status === "failed") {
+				sql.exec("DELETE FROM tenant_outbox WHERE seq = ?", seq)
+				return true
+			}
+			sql.exec(
+				"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.inputTokens', ?, '$.outputTokens', ?, '$.totalTokens', ?, '$.costMicroUsd', ?, '$.settledAt', ?), next_attempt_at = ? WHERE seq = ?",
+				input.input_tokens,
+				input.output_tokens,
+				input.total_tokens,
+				input.priced ? input.cost_micro_usd : null,
+				nowMs,
+				nowMs,
+				seq,
+			)
+			const turn = rowNullableNumber(row, "turn")
+			if (input.priced && turn !== null) {
+				// The totals of this turn and the later ones hold the call.
+				sql.exec(
+					"UPDATE tenant_outbox SET payload_json = json_set(payload_json, '$.runBudget.report.spent_micro_usd', json_extract(payload_json, '$.runBudget.report.spent_micro_usd') + ?, '$.runBudget.report.unpriced_requests', json_extract(payload_json, '$.runBudget.report.unpriced_requests') - (seq = ?)) WHERE kind = 'usage_settlement' AND json_extract(payload_json, '$.runBudget.report.turn') >= ?",
+					input.cost_micro_usd,
+					seq,
+					turn,
+				)
+			}
+			return true
+		})
+
 	/** Settles a request once: its record, its cost in the session's spend and its debit commit together. */
 	const settleModelRequest = (
 		input: Parameters<typeof settleModelRequestInTx>[0],
@@ -3586,16 +3730,9 @@ FROM session_meta WHERE id=1`,
 			}
 			const settledAt = settled.settled_at ?? now()
 			if (settled.status === "settled") {
-				sql.exec(
-					`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
-					settled.turn,
-					settled.request_id,
-					usageModelId(settled.provider, settled.model),
-					settled.input_tokens,
-					settled.output_tokens,
-					settled.total_tokens,
+				queueUsageSettlementInTx(
+					settled,
 					settled.priced ? settled.cost_micro_usd : null,
-					settledAt,
 					settledAt,
 					settledAt,
 				)
@@ -4662,6 +4799,7 @@ FROM session_meta WHERE id=1`,
 				terminated_webhook: input?.webhookPending === true ? latestTerminatedEvent() : null,
 			}
 			recordDeletionMarkerInTx(marker)
+			keepUnsettledCostInTx(marker.stop_turn, requestedAt)
 			eraseSessionDataInTx()
 			return { status: "started" as const, marker }
 		})
@@ -4692,18 +4830,29 @@ FROM session_meta WHERE id=1`,
 		sql.transaction(() => {
 			const stored = readStateInTx()
 			const state = stored.state
+			const contextChange = isContextChangeRequest(input.request_id)
+			const turn = contextChange ? Math.max(1, state.turn) : input.turn
 			const spend = {
 				...state.spend,
+				// What stopped a turn that is over does not hold here: the workspace's budgets were asked just now.
+				tenantBudgetBlocked: state.spend.tenantBudgetBlocked && state.status === "running",
 				settledMicroUsd: state.spend.settledMicroUsd + (input.subagents_spent_micro_usd ?? 0),
 			}
-			if (state.status !== "running" || state.turn !== input.turn) {
+			if (!acceptsModelRequest(state, input)) {
 				return { allowed: false, reason: "turn_ended" }
 			}
+			const runLimit = contextChange ? undefined : runSpendLimitInTx(turn)
+			const allowed: ModelAdmission =
+				runLimit !== undefined ||
+				spend.limitMicroUsd !== undefined ||
+				input.workspace_budget === "guarded"
+					? { allowed: true, capped: true }
+					: { allowed: true }
 			// A repeated begin for a request already started is admitted without counting it again.
 			const existing = runtimeStore.getModelRequest(input.request_id)
 			if (existing !== null) {
-				return existing.status === "started" && existing.turn === input.turn
-					? { allowed: true }
+				return existing.status === "started" && (contextChange || existing.turn === turn)
+					? allowed
 					: { allowed: false, reason: "turn_ended" }
 			}
 			// A delivery is either still pending or has advanced the acknowledgment count since the Tenant read.
@@ -4714,7 +4863,6 @@ FROM session_meta WHERE id=1`,
 					"SELECT 1 FROM session_meta WHERE id=1 AND (unpriced_acks != ? OR EXISTS (SELECT 1 FROM tenant_outbox WHERE kind='usage_settlement' AND json_type(payload_json,'$.costMicroUsd')='null'))",
 					input.unpriced_acks ?? 0,
 				) !== undefined
-			const runLimit = runSpendLimitInTx(input.turn)
 			const admission =
 				runLimit === undefined
 					? checkSpendAdmission(spend, stale)
@@ -4722,21 +4870,24 @@ FROM session_meta WHERE id=1`,
 							spend,
 							stale,
 							runLimit,
-							runtimeStore.turnModelSpend(input.turn),
+							runtimeStore.turnModelSpend(turn),
 							input.max_cost_micro_usd,
 						)
 			if (!admission.ok) {
-				applyActionInTx({ type: "spend_refused", reason: admission.stopReason }, atMs, stored)
+				if (!contextChange) {
+					applyActionInTx({ type: "spend_refused", reason: admission.stopReason }, atMs, stored)
+				}
 				return { allowed: false, reason: admission.stopReason }
 			}
-			applyActionInTx({ type: "model_started" }, atMs, stored)
+			applyActionInTx({ type: "model_started", contextChange }, atMs, stored)
 			runtimeStore.beginModelRequest({
 				...input,
+				turn,
 				...(runLimit === undefined || input.max_cost_micro_usd === undefined
 					? {}
 					: { reserved_micro_usd: input.max_cost_micro_usd }),
 			})
-			return { allowed: true }
+			return allowed
 		})
 
 	/** Null once stored, or why the change is refused. */
@@ -4793,6 +4944,7 @@ FROM session_meta WHERE id=1`,
 	return {
 		...runtimeStore,
 		settleModelRequest,
+		settleCutCall,
 		changeMount,
 		putSessionOutputs,
 		commitToolAnswer,

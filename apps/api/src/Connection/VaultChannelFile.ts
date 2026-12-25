@@ -21,6 +21,8 @@ export interface ChannelImageRequest {
 	readonly url: string
 	readonly mediaType: ImageMediaType
 	readonly size: number
+	/** The attachment's name in the chat, for the line that says it was not delivered. */
+	readonly name?: string | null
 }
 
 /** The largest chat attachment kept as a File: what the Files API takes in one request. */

@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -23,7 +24,13 @@ from checkfu import (
 )
 
 LOCAL_TOOLS_CASES = Path(__file__).parents[2] / "sdk/test/local-tools-cases.json"
-BODY = b'{"type":"event","id":"evt_test","data":{"type":"future.test"}}'
+EVENT = {
+    "type": "event",
+    "id": "evt_test",
+    "created_at": "2026-12-25T00:00:00.000Z",
+    "data": {"type": "future.test", "id": "sess_test"},
+}
+BODY = json.dumps(EVENT).encode()
 KEY = b"fixture-signing-key"
 SECRET = "whsec_" + base64.b64encode(KEY).decode()
 
@@ -71,8 +78,35 @@ class Webhooks(unittest.TestCase):
             with self.subTest(body), self.assertRaises(WebhookVerificationError):
                 verify_webhook(body, headers(body=body), SECRET)
 
+    def test_rejects_a_signed_event_without_what_every_event_has(self, _):
+        data = EVENT["data"]
+        for changed in (
+            {"id": ""},
+            {"created_at": None},
+            {"data": None},
+            {"data": []},
+            {"data": {**data, "type": ""}},
+            {"data": {"type": "future.test"}},
+        ):
+            body = json.dumps({**EVENT, **changed}).encode()
+            with self.subTest(changed), self.assertRaises(WebhookVerificationError):
+                verify_webhook(body, headers(body=body), SECRET)
+
 
 class Client(unittest.TestCase):
+    def test_says_where_an_argument_belongs(self):
+        with Checkfu(base_url="http://localhost", api_key="test") as client:
+            for call, told in [
+                (lambda: client.sessions.create(agent="agent_1"), 'Pass agent in body={"agent": ...}'),
+                (lambda: client.agents.list(limit=5), 'Pass limit in params={"limit": ...}'),
+                (lambda: client.agents.create({"name": "A"}), "Pass a request as body="),
+            ]:
+                with self.subTest(told), self.assertRaises(TypeError) as raised:
+                    call()
+                self.assertIn(told, str(raised.exception))
+            with self.assertRaisesRegex(ValueError, "Invalid agent_id: ''"):
+                client.agents.retrieve("")
+
     def test_path_values_are_required(self):
         with Checkfu(base_url="http://localhost", api_key="test") as client:
             with self.assertRaises(TypeError):
@@ -135,6 +169,52 @@ class Configuration(unittest.TestCase):
                             client(base_url="http://localhost", api_key=value)
                         self.assertNotIn("fixture-secret", str(exc.exception))
                     transport.assert_not_called()
+
+    @patch("checkfu._retry_wait", side_effect=[0, None, 0, None])
+    def test_asks_for_the_api_key_before_every_request(self, _):
+        sent = []
+
+        def respond(request):
+            sent.append(request.headers["authorization"])
+            return httpx.Response([503, 200, 204][(len(sent) - 1) % 3], json={"data": []})
+
+        def config(keys):
+            return dict(base_url="https://example.test", api_key=lambda: keys.pop(0))
+
+        async def later(key):
+            return key
+
+        transport = httpx.MockTransport(respond)
+        with patch.object(Checkfu, "_transport", staticmethod(partial(httpx.Client, transport=transport))):
+            with Checkfu(**config(["first", "second", " third ", "fixture-secret\n1"])) as client:
+                client.agents.list()
+                self.assertEqual(list(client.sessions.events.stream("sess_1")), [])
+                with self.assertRaisesRegex(ValueError, "api_key") as exc:
+                    client.agents.list()
+                self.assertNotIn("fixture-secret", str(exc.exception))
+            with patch.dict("os.environ", {"CHECKFU_API_KEY": "ambient"}), Checkfu(**config([None])) as client:
+                with self.assertRaisesRegex(ValueError, "api_key"):
+                    client.agents.list()
+            with Checkfu(base_url="https://example.test", api_key=partial(later, "key")) as client:
+                with self.assertRaisesRegex(TypeError, "AsyncCheckfu"):
+                    client.agents.list()
+
+        async def run():
+            async with AsyncCheckfu(**config(["first", later("second"), later(" third ")])) as client:
+                await client.agents.list()
+                self.assertEqual([event async for event in client.sessions.events.stream("sess_1")], [])
+
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
+            asyncio.run(run())
+        self.assertEqual(sent, ["Bearer first", "Bearer second", "Bearer third"] * 2)
+
+    def test_error_without_a_request_id_names_none(self):
+        for headers, text in (
+            ({}, "Checkfu returned HTTP 503"),
+            ({"request-id": "req_1"}, "Checkfu returned HTTP 503 (request req_1)"),
+        ):
+            error = APIError(httpx.Response(503, headers=headers, text="<html>upstream</html>"))
+            self.assertEqual(str(error), text)
 
     def test_base_url_preserves_proxy_before_one_version_suffix(self):
         for client in (Checkfu, AsyncCheckfu):

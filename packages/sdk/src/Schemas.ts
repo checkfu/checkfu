@@ -1,3 +1,4 @@
+import { MAX_AUTOMATION_STORED_OUTPUT_BYTES } from "./AutomationCodeLimits.ts"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as SchemaGetter from "effect/SchemaGetter"
@@ -974,7 +975,7 @@ export const AgentStreamIdleTimeoutSeconds = Schema.Int.check(
 		maximum: MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS,
 	}),
 ).annotate({
-	description: `A model stream that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended, and the turn records a model_stream_idle failure. ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} when left out. Pinned into each agent version.`,
+	description: `A model request that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended. If its answer had not started, the turn moves to the next model in model.fallbacks, or asks the same model once more when none is left. The turn fails with model_stream_idle when the last request stays silent too, when the answer had already started, or at once under a spend cap. ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} when left out. Pinned into each agent version.`,
 })
 
 export const MIN_AGENT_IDENTICAL_TOOL_CALLS = 2
@@ -2777,6 +2778,11 @@ export type AutomationRunError = typeof AutomationRunError.Type
 
 export const MAX_AUTOMATION_NODES = 32
 export const MAX_AUTOMATION_TEMPLATE_LENGTH = 4096
+export {
+	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
+	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
+	MAX_AUTOMATION_CODE_OUTPUT_BYTES,
+} from "./AutomationCodeLimits.ts"
 export const MAX_AUTOMATION_QUESTION_LENGTH = 4096
 export const MAX_AUTOMATION_CRITERION_LENGTH = 1024
 export const MAX_AUTOMATION_CHOICES = 32
@@ -2788,12 +2794,10 @@ export const MAX_AUTOMATION_DECISION_INPUT_BYTES = 65_536
 export const MAX_AUTOMATION_RESULT_LENGTH = 65_536
 export const MAX_AUTOMATION_WAIT_SECONDS = 30 * 24 * 60 * 60
 export const MAX_AUTOMATION_INLINE_OUTPUT_BYTES = 2048
-export const MAX_AUTOMATION_STORED_OUTPUT_BYTES = 256 * 1024
 export const MAX_AUTOMATION_RUN_STORED_BYTES = 8 * 1024 * 1024
 export const MAX_AUTOMATION_SCRIPT_INPUT_BYTES = 1024 * 1024
 export const MAX_AUTOMATION_HTTP_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_CODE_LENGTH = 16_384
-export const MAX_AUTOMATION_CODE_TIMEOUT_SECONDS = 30
 export const MAX_AUTOMATION_SCRIPT_TIMEOUT_SECONDS = 300
 export const MAX_AUTOMATION_SCRIPT_TOOLS = 16
 export const MAX_AUTOMATION_CONNECTIONS = 16
@@ -2801,7 +2805,6 @@ export const MAX_AUTOMATION_SCRIPT_CALLS = 16
 export const DEFAULT_AUTOMATION_SCRIPT_CALLS = 8
 export const MAX_AUTOMATION_EACH_SCRIPT_CALLS = 400
 export const MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES = 256 * 1024
-export const MAX_AUTOMATION_CODE_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_TOOL_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_EACH_ITEMS = 50
 export const MAX_AUTOMATION_TRANSFORM_FIELDS = 16
@@ -3699,6 +3702,11 @@ export const MemoryStoreSnapshot = Schema.Struct({
 	type: Schema.Literal("memory_store"),
 	name: MemoryStoreName,
 	description: MemoryStoreDescription,
+	memory_count: Schema.optionalKey(
+		NonNegativeInt.annotate({
+			description: `How many memories the store holds now, at most ${MAX_MEMORIES_PER_STORE}. Missing when reading an older server.`,
+		}),
+	),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
@@ -4349,7 +4357,7 @@ export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBase
 
 export const AutomationRunBudget = MicroUsd.check(Schema.isGreaterThan(0)).annotate({
 	description:
-		"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
+		"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
 })
 
 export const AutomationGraph = Schema.Struct({
@@ -4656,7 +4664,7 @@ export const BudgetEffect = Schema.Struct({
 	daily_average_units: Schema.optionalKey(
 		Schema.NullOr(NonNegativeInt).annotate({
 			description:
-				"What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage.",
+				"What the budget's scope used per day over the last seven days, in units of its metric. A scope whose first use is more recent is averaged over the UTC days since then, today included. Null for storage_bytes. Left out for a key without usage:read, because it is usage.",
 		}),
 	),
 	reaches_limit_at: Schema.optionalKey(

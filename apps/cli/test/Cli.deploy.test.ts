@@ -8,6 +8,7 @@ import {
 import { parseCustomProvidersManifest } from "@checkfu/pi/providers"
 import { describe, expect, it } from "@effect/vitest"
 import { createHash } from "node:crypto"
+import { readFileSync, writeFileSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -2031,6 +2032,75 @@ describe("checkfu destroy", () => {
 			expect(cleanup.exitCode).toBe(0)
 			expect(files[saved]).toBe(connect("another-connection"))
 			expect(attempts).toEqual([])
+		}).pipe(Effect.scoped),
+	)
+
+	it.live("names the file of keys that stays after a destroy", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const dataRoot = yield* Effect.acquireRelease(
+				Effect.promise(() => mkdtemp(join(tmpdir(), "checkfu-destroy-keys-"))),
+				(dir) => Effect.promise(() => rm(dir, { force: true, recursive: true })),
+			)
+			const source = {
+				revision: "a".repeat(40),
+				image: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
+			}
+			const deployment = join(dataRoot, ".checkfu", "deployment.json")
+			const journal = join(dataRoot, ".checkfu", "revision.json")
+			const keys = join(dataRoot, ".env")
+			const provider = fakeAlchemy([])
+			const destroy = (kept: Record<string, string>) =>
+				Effect.gen(function* () {
+					yield* Effect.promise(async () => {
+						await beginApply(dataRoot, source)
+						await confirmApply(dataRoot, source)
+					})
+					const files = virtualFiles({
+						"/checkout/alchemy.run.ts": "",
+						[deployment]: JSON.stringify({
+							stage: "live",
+							owner: "first",
+							profile: "default",
+							account_id: ACCOUNT,
+							url: DEPLOYED_URL,
+						}),
+						...kept,
+					})
+					const result = yield* cli.run(["destroy", "--yes", "--stage", "live"], {
+						env,
+						files,
+						checkoutResolver: () =>
+							Effect.succeed({
+								managed: true,
+								root: "/checkout",
+								runtime: "bun",
+								runtimeEnv: {},
+								readyWithin: "1 second",
+								dataRoot,
+								stage: "live",
+							}),
+						spawn: (args) => {
+							if (args[1] === "destroy") {
+								// The provider's own run confirms the destroy in the journal.
+								writeFileSync(
+									journal,
+									readFileSync(journal, "utf8").replace('"prepared"', '"confirmed"'),
+								)
+							}
+							return provider(args)
+						},
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(files[deployment]).toBeUndefined()
+					expect(files[keys]).toBe(kept[keys])
+					return result.stderr.trimEnd().split("\n").at(-1)
+				})
+			const removed = 'Removed the "live" deployment and all of its data.'
+			expect(yield* destroy({ [keys]: "CHECKFU_API_KEY=root\n" })).toBe(
+				`${removed} ${keys} stays on this computer. It holds the root key and the provider keys of the stage. Delete it if the stage will not come back.`,
+			)
+			expect(yield* destroy({})).toBe(removed)
 		}).pipe(Effect.scoped),
 	)
 

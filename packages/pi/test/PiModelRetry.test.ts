@@ -20,6 +20,7 @@ import { recordModelRequests } from "../src/Pi/PiModelUsage.ts"
 import {
 	providerFailureOf,
 	retryAfterMs,
+	withProviderFailure,
 	withProviderStatus,
 } from "../src/Providers/ProviderFailures.ts"
 import { observedProviderFetch } from "../src/Providers/RequestObserver.ts"
@@ -37,6 +38,10 @@ type Step =
 	/** The request is refused before any send, as a blocked endpoint is. */
 	| { readonly kind: "unsent"; readonly message: string; readonly before?: () => void }
 	| { readonly kind: "partial"; readonly text: string }
+	/** Nothing at all until the idle limit ends the stream. */
+	| { readonly kind: "silent" }
+	/** Text, and then nothing until the idle limit ends the stream. */
+	| { readonly kind: "silent-after"; readonly text: string }
 	// The provider's SDK sends again after a rejection, as a thread fallback does, and the one-send guard refuses.
 	| {
 			readonly kind: "rejected-then-resent"
@@ -63,6 +68,16 @@ const failed = (
 	errorMessage,
 })
 
+const idled = (from: Model<Api>, content: AssistantMessage["content"]) => {
+	const message = failed(from, "", content)
+	withProviderFailure(message, {
+		error_type: "model_stream_idle",
+		retryable: false,
+		message: "Nothing came.",
+	})
+	return message
+}
+
 const run = async (
 	steps: ReadonlyArray<Step>,
 	options: {
@@ -70,8 +85,11 @@ const run = async (
 		readonly signal?: AbortSignal
 		/** Answer one call first, so the session has had a successful model call. */
 		readonly warm?: boolean
-		/** The session's answer to a request, "lost" when it cannot be reached. Admits every request by default. */
-		readonly begin?: () => "admitted" | "refused" | "lost" | "ended"
+		/**
+		 * The session's answer to a request, "lost" when it cannot be reached and "earlier release" when it does not say
+		 * whether a spend cap applies. Admits every request without a cap by default.
+		 */
+		readonly begin?: () => "admitted" | "capped" | "earlier release" | "refused" | "lost" | "ended"
 		readonly turn?: () => number
 		readonly backups?: BackupModels
 	} = {},
@@ -121,6 +139,10 @@ const run = async (
 				})
 				return
 			}
+			if (step.kind === "silent") {
+				output.push({ type: "error", reason: "error", error: idled(from, []) })
+				return
+			}
 			if (step.kind === "http") {
 				const message = failed(from, `${step.status} ${step.message}`)
 				output.push({ type: "error", reason: "error", error: message })
@@ -128,12 +150,14 @@ const run = async (
 			}
 			const reply = makeAssistantReply(from, null, step.text, 20, 5)
 			const ending: Array<AssistantMessageEvent> =
-				step.kind === "partial"
-					? [{ type: "error", reason: "error", error: failed(from, "terminated", reply.content) }]
-					: [
-							{ type: "text_end", contentIndex: 0, content: step.text, partial: reply },
-							{ type: "done", reason: "stop", message: reply },
-						]
+				step.kind === "silent-after"
+					? [{ type: "error", reason: "error", error: idled(from, reply.content) }]
+					: step.kind === "partial"
+						? [{ type: "error", reason: "error", error: failed(from, "terminated", reply.content) }]
+						: [
+								{ type: "text_end", contentIndex: 0, content: step.text, partial: reply },
+								{ type: "done", reason: "stop", message: reply },
+							]
 			const streamed: Array<AssistantMessageEvent> = [
 				{ type: "start", partial: { ...reply, content: [] } },
 				{ type: "text_start", contentIndex: 0, partial: reply },
@@ -164,7 +188,11 @@ const run = async (
 					}
 					return answer === "ended"
 						? { ok: false as const, turn_ended: true as const }
-						: { ok: answer === "admitted" }
+						: answer === "refused"
+							? { ok: false as const }
+							: answer === "earlier release"
+								? { ok: true as const }
+								: { ok: true as const, capped: answer === "capped" }
 				},
 				settle: (input) => {
 					settled.push(input)
@@ -172,6 +200,7 @@ const run = async (
 				},
 			}),
 		),
+		"sess_retry",
 		{ ...MODEL_RETRY_POLICY, baseDelayMs: options.baseDelayMs ?? 1, random: () => 0.5 },
 		options.backups,
 	)
@@ -290,6 +319,10 @@ describe("retryTransientModelFailures", () => {
 				"pi model response failed",
 				expect.objectContaining({ status: 429 }),
 			)
+			expect(warn).toHaveBeenCalledWith(
+				"pi model request retry",
+				expect.objectContaining({ session_id: "sess_retry", status: 429 }),
+			)
 			expect(JSON.stringify(warn.mock.calls)).not.toContain("abcdef123456")
 			expect(vi.getTimerCount()).toBe(0)
 		} finally {
@@ -299,10 +332,14 @@ describe("retryTransientModelFailures", () => {
 	})
 
 	it("does not retry a rejected key", async () => {
-		const result = await run([
-			{ kind: "http", status: 401, message: "Incorrect API key provided" },
-			{ kind: "reply", text: "Unreachable." },
-		])
+		const result = await run(
+			[
+				{ kind: "reply", text: "Earlier." },
+				{ kind: "http", status: 401, message: "Incorrect API key provided" },
+				{ kind: "reply", text: "Unreachable." },
+			],
+			{ warm: true },
+		)
 		expect(result.requests).toHaveLength(1)
 		expect(result.message.stopReason).toBe("error")
 		expect(providerFailureOf(result.message)).toMatchObject({
@@ -338,14 +375,68 @@ describe("retryTransientModelFailures", () => {
 		})
 	})
 
-	it("never sends a request again after it streamed output", async () => {
-		const result = await run([
-			{ kind: "partial", text: "Half an ans" },
-			{ kind: "reply", text: "Unreachable." },
-		])
-		expect(result.requests).toHaveLength(1)
-		expect(result.message.stopReason).toBe("error")
-		expect(result.message.content).toEqual([{ type: "text", text: "Half an ans" }])
+	it.each(["partial", "silent-after"] as const)(
+		"never sends a request again after it streamed output (%s)",
+		async (kind) => {
+			const result = await run([
+				{ kind, text: "Half an ans" },
+				{ kind: "reply", text: "Unreachable." },
+			])
+			expect(result.requests).toHaveLength(1)
+			expect(result.message.stopReason).toBe("error")
+			expect(result.message.content).toEqual([{ type: "text", text: "Half an ans" }])
+		},
+	)
+
+	it.each([
+		["admitted", false, 2],
+		["admitted", true, 2],
+		["capped", false, 1],
+		["capped", true, 1],
+		["earlier release", false, 1],
+		["earlier release", true, 1],
+	] as const)(
+		"after a silent request that the session answered with %s (backup: %s), sends %i in all",
+		async (answer, backup, sent) => {
+			const moved: Array<string> = []
+			const result = await run([{ kind: "silent" }, { kind: "reply", text: "Answered." }], {
+				begin: () => answer,
+				...(backup
+					? {
+							backups: {
+								current: (from) => from,
+								after: (from) => (moved.length === 0 ? { ...from, id: "backup" } : undefined),
+								moved: (_from, to) => {
+									moved.push(to.id)
+								},
+							},
+						}
+					: {}),
+			})
+			expect(result.requests).toHaveLength(sent)
+			expect(result.settled).toHaveLength(sent)
+			expect(moved).toEqual(backup && sent === 2 ? ["backup"] : [])
+			if (sent === 1) {
+				expect(providerFailureOf(result.message)).toMatchObject({
+					error_type: "model_stream_idle",
+					message: "Nothing came.",
+				})
+			} else {
+				expect(result.message.content).toEqual([{ type: "text", text: "Answered." }])
+			}
+		},
+	)
+
+	it("still retries a 503 under a spend cap", async () => {
+		const result = await run(
+			[
+				{ kind: "http", status: 503, message: "Service unavailable" },
+				{ kind: "reply", text: "Answered." },
+			],
+			{ begin: () => "capped" },
+		)
+		expect(result.requests).toHaveLength(2)
+		expect(result.message.content).toEqual([{ type: "text", text: "Answered." }])
 	})
 
 	it("waits for a session it cannot reach, on the same model, and sends the request once", async () => {
@@ -614,6 +705,7 @@ describe("retryTransientModelFailures", () => {
 						throw new Error("sync stream boom")
 					},
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 0 }] }
@@ -666,6 +758,7 @@ describe("retryTransientModelFailures", () => {
 					streamSimple: () => rejectingStream("async iterator boom"),
 					stream: () => rejectingStream("raw iterator boom"),
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 0 }] }
@@ -736,6 +829,7 @@ describe("retryTransientModelFailures", () => {
 					...base,
 					streamSimple: () => doneThenThrow(),
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const doneStream = retriedDone.streamSimple(model, context, {})
@@ -755,6 +849,7 @@ describe("retryTransientModelFailures", () => {
 					...base,
 					streamSimple: () => emptyStream(),
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const emptyMessage = await settleWithin(
@@ -816,15 +911,6 @@ describe("modelRetryDelayMs", () => {
 				policy,
 			),
 		).toBeUndefined()
-	})
-
-	it("retries a 404 once, only for a session that was answered before", () => {
-		const notFound = withStatus(404, "Not found")
-		expect(modelRetryDelayMs(notFound, 1, policy, true)).toBe(750)
-		expect(modelRetryDelayMs(notFound, 2, policy, true)).toBeUndefined()
-		expect(modelRetryDelayMs(notFound, 1, policy, false)).toBeUndefined()
-		expect(modelRetryDelayMs(notFound, 1, policy)).toBeUndefined()
-		expect(modelRetryDelayMs(withStatus(401, "Incorrect API key"), 1, policy, true)).toBeUndefined()
 	})
 
 	it("honours Retry-After up to its cap", () => {

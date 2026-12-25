@@ -1374,6 +1374,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 		}
 
 		const closeables: Array<() => Promise<void>> = []
+		const sessionIds: Array<string> = []
 
 		try {
 			const normalizedHarness = makePiDurableTestLayer(async (model, context) => {
@@ -1414,6 +1415,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 							body: { agent: agent.id, environment_id: env.id },
 						})
 						const session = (yield* Effect.promise(() => sessRes.json())) as { id: string }
+						sessionIds.push(session.id)
 						const streamRes = yield* sendRequest(apiFetch, {
 							method: "GET",
 							path: `/v1/sessions/${session.id}/events/stream`,
@@ -1452,11 +1454,21 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 			)
 			expect(warnCalls).toContainEqual([
 				"pi refusal fallback",
-				{ provider: "openai", model: "gpt-4o-mini", rawStopReason: "refusal" },
+				{
+					session_id: sessionIds[0],
+					provider: "openai",
+					model: "gpt-4o-mini",
+					rawStopReason: "refusal",
+				},
 			])
 			expect(warnCalls).toContainEqual([
 				"pi refusal fallback",
-				{ provider: "openai", model: "gpt-4o-mini", rawStopReason: "incomplete.content_filter" },
+				{
+					session_id: sessionIds[1],
+					provider: "openai",
+					model: "gpt-4o-mini",
+					rawStopReason: "incomplete.content_filter",
+				},
 			])
 			expect(JSON.stringify(warnCalls)).not.toContain(secretDetail)
 

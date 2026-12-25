@@ -18430,7 +18430,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true.",
+				"description": "List sessions in creation order, newest first by default. requires_action=true lists those waiting for an approval or a tool result. Archived sessions are left out unless include_archived is true.",
 				"summary": "List sessions",
 				"x-forge-group-name": "sessions",
 				"x-forge-method-name": "list",
@@ -21586,7 +21586,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "List the messages waiting behind the session's running turn, oldest first, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most 32 wait behind a turn; one more is refused with 429 session_queue_full. At most 32 are scheduled.",
+				"description": "List the messages waiting behind the session's running turn, in the order they are read, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most 32 wait behind a turn; one more is refused with 429 session_queue_full. At most 32 are scheduled.",
 				"summary": "List queued messages",
 				"x-forge-group-name": "sessions.inputs",
 				"x-forge-method-name": "list",
@@ -23650,7 +23650,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable.",
+				"description": "Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable.",
 				"summary": "Compact a session's context",
 				"requestBody": {
 					"content": {
@@ -23959,7 +23959,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn. To schedule a message for later, give a user.message a scheduled_for time. To repeat a message, such as every hour or every day, give it repeat with a cron expression and a timezone. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images.",
+				"description": "Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn. To approve or deny a tool call that waits, send user.tool_confirmation; a user.message instead ends the wait and the call does not run. To schedule a message for later, give a user.message a scheduled_for time. To repeat a message, such as every hour or every day, give it repeat with a cron expression and a timezone. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images.",
 				"summary": "Send session events",
 				"requestBody": {
 					"content": {
@@ -24185,7 +24185,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "List persisted events for a session. Large events can make a page shorter than the requested limit. Continue with next_page until it is null.",
+				"description": "List persisted events for a session. types=session.error lists what went wrong, such as a model provider that failed or a credential that a tool server refused; a run can complete in spite of a refused credential. Large events can make a page shorter than the requested limit. Continue with next_page until it is null.",
 				"summary": "List session events",
 				"x-forge-group-name": "sessions.events",
 				"x-forge-method-name": "list",
@@ -33829,7 +33829,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Approve or decline the named waiting step. A response from an earlier approval cannot affect a later step.",
+				"description": "Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. A response from an earlier approval cannot affect a later step.",
 				"summary": "Answer an automation run approval",
 				"requestBody": {
 					"content": {
@@ -40458,7 +40458,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "List webhook endpoints in creation order, newest first by default. Deleted endpoints never appear.",
+				"description": "List webhook endpoints in creation order, newest first by default, each with its status and recent failures. An endpoint that failed for a day, or answered with a redirect, is turned off and stops sending until you resume it. Deleted endpoints never appear.",
 				"summary": "List webhooks",
 				"x-forge-group-name": "webhooks",
 				"x-forge-method-name": "list",
@@ -40883,7 +40883,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Resume a paused or auto-disabled webhook endpoint and clear its failure window.",
+				"description": "Turn a paused or auto-disabled webhook endpoint back on and clear its failure window.",
 				"summary": "Resume a webhook",
 				"x-forge-group-name": "webhooks",
 				"x-forge-method-name": "resume",
@@ -41989,7 +41989,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create a memory at a path. Repeating the same content returns the existing memory. If the path holds different content, the request returns 409.",
+				"description": "Create a memory at a path. A store holds at most 1000 memories: to make room in a full one, delete a memory first. Repeating the same content returns the existing memory. If the path holds different content, the request returns 409.",
 				"summary": "Create a memory",
 				"requestBody": {
 					"content": {
@@ -53632,6 +53632,30 @@
 						],
 						"description": "The error that ended a failed run, as on its session.error event. A POST /v1/runs run that was stopped at its timeout_ms has type timeout."
 					},
+					"warning": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string"
+									},
+									"message": {
+										"type": "string"
+									},
+									"mcp_server_name": {
+										"type": "string"
+									}
+								},
+								"required": ["type", "message"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The last error the run went on after, such as an MCP server that did not answer, so that its tools were missing. Null when there was none, and for a failed run, whose error says what ended it. The run's session.error events list them all."
+					},
 					"first_event_seq": {
 						"anyOf": [
 							{
@@ -54169,6 +54193,51 @@
 							}
 						],
 						"description": "The last message the agent wrote in the run, or null when it wrote none."
+					},
+					"error": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string"
+									},
+									"message": {
+										"type": "string"
+									}
+								},
+								"required": ["type", "message"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The error that ended a failed run."
+					},
+					"warning": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string"
+									},
+									"message": {
+										"type": "string"
+									},
+									"mcp_server_name": {
+										"type": "string"
+									}
+								},
+								"required": ["type", "message"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The last error the run went on after, such as an MCP server that did not answer, so that its tools were missing. Null when there was none, and for a failed run, whose error says what ended it. The run's session.error events list them all."
 					}
 				},
 				"required": ["type", "session_id", "run_id", "status", "text"],
@@ -54989,10 +55058,7 @@
 							"stream_idle_timeout_seconds": {
 								"anyOf": [
 									{
-										"type": "integer",
-										"minimum": 5,
-										"maximum": 600,
-										"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
+										"$ref": "#/components/schemas/AgentStreamIdleTimeoutSeconds"
 									},
 									{
 										"type": "null"
@@ -56090,10 +56156,7 @@
 						"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 					},
 					"stream_idle_timeout_seconds": {
-						"type": "integer",
-						"minimum": 5,
-						"maximum": 600,
-						"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
+						"$ref": "#/components/schemas/AgentStreamIdleTimeoutSeconds"
 					},
 					"max_identical_tool_calls": {
 						"type": "integer",
@@ -56190,6 +56253,12 @@
 					"$ref": "#/components/schemas/SkillMountParams"
 				},
 				"maxItems": 16
+			},
+			"AgentStreamIdleTimeoutSeconds": {
+				"type": "integer",
+				"minimum": 5,
+				"maximum": 600,
+				"description": "A model request that sends nothing for this many seconds (5 to 600) is ended. If its answer had not started, the turn moves to the next model in model.fallbacks, or asks the same model once more when none is left. The turn fails with model_stream_idle when the last request stays silent too, when the answer had already started, or at once under a spend cap. 600 when left out. Pinned into each agent version."
 			},
 			"AgentSubagents": {
 				"type": "object",
@@ -58089,7 +58158,7 @@
 				"allOf": [
 					{
 						"exclusiveMinimum": 0,
-						"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+						"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
 					}
 				]
 			},
@@ -58515,7 +58584,7 @@
 								"type": "integer",
 								"minimum": 0,
 								"maximum": 9007199254740991,
-								"description": "What the run has spent so far in micro-USD, with the Sessions its steps started, their subagents and the runs it started."
+								"description": "What counts toward the run's budget so far, in micro-USD: its model and decide steps, the Sessions its agent and batch steps started, their subagents, and the runs it started. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended."
 							},
 							"unpriced_requests": {
 								"type": "integer",
@@ -58886,7 +58955,7 @@
 										"type": "null"
 									}
 								],
-								"description": "What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
+								"description": "What the budget's scope used per day over the last seven days, in units of its metric. A scope whose first use is more recent is averaged over the UTC days since then, today included. Null for storage_bytes. Left out for a key without usage:read, because it is usage."
 							},
 							"reaches_limit_at": {
 								"anyOf": [
@@ -59573,10 +59642,7 @@
 						"description": "How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version."
 					},
 					"stream_idle_timeout_seconds": {
-						"type": "integer",
-						"minimum": 5,
-						"maximum": 600,
-						"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
+						"$ref": "#/components/schemas/AgentStreamIdleTimeoutSeconds"
 					},
 					"max_identical_tool_calls": {
 						"type": "integer",
@@ -61556,13 +61622,13 @@
 								"type": "null"
 							}
 						],
-						"description": "What the case's session spent on model requests, in micro US dollars."
+						"description": "What the case's session spent on model requests, in micro US dollars. Null when the case could not start, or when its run used a model and the workspace's usage holds no request of it."
 					},
 					"unpriced_requests": {
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 9007199254740991,
-						"description": "The case's model requests with no known price. When it is above 0, cost_micro_usd is not the case's whole cost."
+						"description": "The case's model requests with no known price, at least 1 when the case's cost is not known. When it is above 0, cost_micro_usd is not the case's whole cost."
 					}
 				},
 				"required": [
@@ -64738,6 +64804,12 @@
 					"description": {
 						"type": "string",
 						"maxLength": 1024
+					},
+					"memory_count": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991,
+						"description": "How many memories the store holds now, at most 1000. Missing when reading an older server."
 					},
 					"metadata": {
 						"type": "object",
@@ -69312,10 +69384,7 @@
 					"stream_idle_timeout_seconds": {
 						"anyOf": [
 							{
-								"type": "integer",
-								"minimum": 5,
-								"maximum": 600,
-								"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. 600 when left out. Pinned into each agent version."
+								"$ref": "#/components/schemas/AgentStreamIdleTimeoutSeconds"
 							},
 							{
 								"type": "null"

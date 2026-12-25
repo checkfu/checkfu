@@ -80,6 +80,7 @@ import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
 import { decodeSessionExtendedContext, decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
 import {
+	acceptsModelRequest,
 	RECOVERY_TICK_INTERVAL_MS,
 	SessionRecoveryTickMs,
 	isAutoDrainableStopReason,
@@ -100,6 +101,7 @@ import {
 import type {
 	BeginDeletionResult,
 	OutboxFlushResult,
+	SessionDeletionMarker,
 	SessionEventRow,
 	SessionOutboxItem,
 	SessionRunSummaryOutboxPayload,
@@ -172,6 +174,8 @@ const outboxJob = (dueAt: number) => ({
 })
 
 const PENDING_DRAIN_RECOVERY_DELAY_MS = 5000
+/** The longest a waiting message goes unlooked at in a paused workspace, so also its delay after the resume. */
+const PAUSED_LOOK_MAX_MS = 2 * 60_000
 const AUTOMATION_PAGE_LIMIT = 32
 const R2_DELETE_BATCH_LIMIT = 1000
 const deleteR2Page = async (r2: SessionSpilloverR2Port, prefix: string) => {
@@ -527,11 +531,11 @@ export const makeSessionObjectController = (
 		let progress = marker.progress
 		const checkpoint = (next: NonNullable<typeof marker.progress>) =>
 			currentStore.checkpointDeletion(marker, next)
-		const resume = async () => {
+		const resume = async (dueAt = (options.now?.() ?? Date.now()) + 1) => {
 			await alarms().schedule({
 				jobId: DELETION_CLEANUP_JOB_ID,
 				kind: DELETION_CLEANUP_JOB_KIND,
-				dueAt: (options.now?.() ?? Date.now()) + 1,
+				dueAt,
 				policy: "retry",
 				payload: { workspace_id: marker.workspace_id },
 			})
@@ -604,6 +608,12 @@ export const makeSessionObjectController = (
 						[],
 					),
 				)
+				await runTeardown(lifecycleBoundary("delete.tenant_images", sessionId))
+				for (let more = true; more;) {
+					more = await runTeardown(
+						options.tenants.forTenant(marker.workspace_id).deleteSessionImages(marker.session_id),
+					)
+				}
 				await runTeardown(lifecycleBoundary("delete.tenant_directory", sessionId))
 				await runTeardown(
 					options.tenants
@@ -656,8 +666,13 @@ export const makeSessionObjectController = (
 			checkpoint({ phase: "outbox" })
 		}
 		await runTeardown(lifecycleBoundary("delete.outbox", sessionId))
-		const report = await drainTenantOutbox(options.now?.() ?? Date.now())
+		const drainedAt = options.now?.() ?? Date.now()
+		const report = await drainTenantOutbox(drainedAt)
 		if (report.remaining > 0 && currentStore.blocksErasure()) {
+			const next = currentStore.nextOutboxAttemptAt()
+			if (report.attempted === 0 && next !== null && next > drainedAt) {
+				return resume(next)
+			}
 			if (report.flushed === 0) {
 				throw new Error(
 					`${report.remaining} of the session's usage and run records could not be delivered yet, so its deletion waits and retries.`,
@@ -1588,8 +1603,8 @@ export const makeSessionObjectController = (
 				publishBudgetAlerts(options.webhookEvents, WorkspaceId.make(payload.workspaceId), alerts),
 			)
 			// The run was told when the request settled, unless this object stopped or the run was out of reach.
-			const held = store().getRunBudgetReport(payload.requestId)
-			if (held !== null && options.automations !== undefined) {
+			const held = store().getRunBudgetReport(payload.requestId) ?? payload.runBudget
+			if (held !== undefined && options.automations !== undefined) {
 				await runEffect(
 					runBudgetStanding(options.automations, held.runId, held.report).pipe(
 						Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
@@ -1715,8 +1730,22 @@ export const makeSessionObjectController = (
 			if (pendingCount === 0 || awaitingAdmission()) {
 				return
 			}
+			let nextLookMs = recoveryTickMs
 			try {
 				await invokeRecoveryDriver(meta.sessionId, meta.tenantId)
+				const oldest = currentStore.listPendingInputs()[0]
+				if (
+					oldest !== undefined &&
+					currentStore.getState().status === "idle" &&
+					options.tenants !== undefined &&
+					(await runEffect(options.tenants.workspacePaused(meta.tenantId)))
+				) {
+					// A tenth of the time the message has waited, so a short pause delays it no longer than before.
+					nextLookMs = Math.max(
+						recoveryTickMs,
+						Math.min(Math.round((nowMs - oldest.createdAt) / 10), PAUSED_LOOK_MAX_MS),
+					)
+				}
 			} catch (error) {
 				// The next look comes after the usual tick, not after the growing wait of a failed job.
 				await runEffect(
@@ -1728,7 +1757,7 @@ export const makeSessionObjectController = (
 			}
 			const afterState = currentStore.getState()
 			if (afterState.status === "idle" && currentStore.countPendingInputs() > 0) {
-				await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+				await scheduleRecoveryAlarm(nowMs + nextLookMs)
 			}
 			return
 		}
@@ -1909,7 +1938,7 @@ export const makeSessionObjectController = (
 					return { allowed: false as const, reason: "not_found" as const }
 				}
 				localSessionId = input.session_id
-				if (snapshot.state.status !== "running" || snapshot.state.turn !== input.turn) {
+				if (!acceptsModelRequest(snapshot.state, input)) {
 					return { allowed: false as const, reason: "turn_ended" as const }
 				}
 				const workspaceId = input.workspace_id ?? WorkspaceId.make(snapshot.meta.tenantId)
@@ -1928,7 +1957,33 @@ export const makeSessionObjectController = (
 				})
 			}),
 		)
+	const settleAfterDeletion = (
+		marker: SessionDeletionMarker,
+		input: Parameters<ReturnType<typeof store>["settleCutCall"]>[0],
+	) =>
+		Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+			Effect.promise(async () => {
+				const kept = store().settleCutCall(input, nowMs)
+				if (kept) {
+					await alarms().schedule({
+						jobId: DELETION_CLEANUP_JOB_ID,
+						kind: DELETION_CLEANUP_JOB_KIND,
+						dueAt: nowMs,
+						policy: "retry",
+						payload: { workspace_id: marker.workspace_id },
+					})
+				}
+				return { ok: kept, abortRunaway: false }
+			}),
+		)
+
 	const runnerSettleModelUsage: SessionObjectShape["runnerSettleModelUsage"] = (input) =>
+		Effect.suspend(() => {
+			const marker = store().getDeletionMarker()
+			return marker === null ? settleInRunner(input) : settleAfterDeletion(marker, input)
+		})
+
+	const settleInRunner: SessionObjectShape["runnerSettleModelUsage"] = (input) =>
 		withInDoRunner((runner) =>
 			Effect.gen(function* () {
 				const snapshot = store().getSnapshot()
@@ -2613,7 +2668,7 @@ export const makeSessionObjectController = (
 						: { max_cost_micro_usd: input.max_cost_micro_usd }),
 				})
 				if (outcome.allowed) {
-					return { ok: true as const }
+					return { ok: true as const, capped: outcome.capped === true }
 				}
 				if (outcome.reason === "turn_ended") {
 					return { ok: false as const, turn_ended: true as const }

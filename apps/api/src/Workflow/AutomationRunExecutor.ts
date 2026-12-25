@@ -13,7 +13,7 @@ import {
 	isWaitResolution,
 	makeOpenDrive,
 } from "./AutomationRunDrive.ts"
-import { RuntimeContext } from "alchemy/RuntimeContext"
+import { providedRuntime } from "../ProvidedRuntime.ts"
 import {
 	AutomationId,
 	AutomationRunDeadline,
@@ -142,13 +142,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const sessionRunner = yield* SessionRunner
 	const scope = yield* Effect.scope
 
-	const runtimeOpt = yield* Effect.serviceOption(RuntimeContext)
+	const withRuntime = yield* providedRuntime
 	const randomOpt = yield* Effect.serviceOption(SecureRandom.SecureRandom)
-	const withRuntime = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Effect.Effect<A, E> =>
-		Option.match(runtimeOpt, {
-			onNone: () => effect.pipe(Effect.provide(RuntimeContext.phantom)),
-			onSome: (ctx) => effect.pipe(Effect.provideService(RuntimeContext, ctx)),
-		})
 	const nextUuid = (): Effect.Effect<string> =>
 		Option.match(randomOpt, {
 			onNone: () =>
@@ -501,16 +496,20 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (Option.isNone(decodedGraph)) {
 				const message =
 					"This version of Checkfu cannot read the steps of this workflow, so the run stopped. A newer version may have saved the workflow."
-				yield* settleRunOutcome(
+				yield* settleGraphOutcome({
 					params,
-					"failed",
-					"failed",
-					{
-						public_status: "failed",
-						error: { type: "graph_unusable", message },
+					runStub,
+					graph: { start: "", nodes: {} },
+					outcome: {
+						kind: "failed",
+						error_type: "graph_unusable",
+						message,
+						unrecoverable: false,
+						steps: [],
 					},
-					message,
-				)
+					budgeted,
+					drive,
+				})
 				return
 			}
 

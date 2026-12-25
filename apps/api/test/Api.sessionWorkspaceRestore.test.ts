@@ -110,7 +110,7 @@ describe("Session workspace restore", () => {
 					body: (yield* Effect.promise(() => res.json())) as Answer,
 				}
 			})
-		const save = async (sessionId: string, message: string, content: string) => {
+		const save = async (sessionId: string, message: string, content: string | null) => {
 			const meta = world.sessionClient.storeFor(sessionId).getMeta()
 			const repo = world.repoClient.storeFor(meta.lineageId)
 			repo.ensureLineage(meta.tenantId, meta.lineageId)
@@ -118,7 +118,9 @@ describe("Session workspace restore", () => {
 				refName: meta.refName,
 				author: "test",
 				message,
-				writes: [{ path: "workspace/notes.txt", bytes: text(content) }],
+				...(content === null
+					? { writes: [], deletes: ["workspace/notes.txt"] }
+					: { writes: [{ path: "workspace/notes.txt", bytes: text(content) }] }),
 			})
 			return commit.commitId
 		}
@@ -142,7 +144,15 @@ describe("Session workspace restore", () => {
 					yield* run(true)
 					const first = yield* Effect.promise(() => save(session.id, "first", "one\n"))
 					const second = yield* Effect.promise(() => save(session.id, "second", "two\n"))
+					const deleted = yield* Effect.promise(() => save(session.id, "deleted", null))
 					const foreign = yield* Effect.promise(() => save(other.id, "foreign", "other\n"))
+
+					const notes = send(
+						apiFetch,
+						"GET",
+						`${base}/workspace/files/content?path=/workspace/notes.txt`,
+					)
+					expect((yield* notes).status).toBe(404)
 
 					const restored = yield* send(apiFetch, "POST", `${base}/workspace/restore`, {
 						commit_id: first,
@@ -181,15 +191,14 @@ describe("Session workspace restore", () => {
 						`evt_workspace_checkpoint_${session.id}_2_1`,
 					])
 					expect(world.workspaceCalls).toContain(`sleep ${session.id}`)
-					expect(
-						(yield* send(
-							apiFetch,
-							"GET",
-							`${base}/workspace/files/content?path=/workspace/notes.txt`,
-						)).body.content,
-					).toBe("one\n")
+					expect((yield* notes).body.content).toBe("one\n")
 					const history = yield* send(apiFetch, "GET", `${base}/workspace/commits`)
-					expect(history.body.data?.map(({ id }) => id)).toEqual([restored.body.id, second, first])
+					expect(history.body.data?.map(({ id }) => id)).toEqual([
+						restored.body.id,
+						deleted,
+						second,
+						first,
+					])
 
 					for (const [commit, status] of [
 						[foreign, 404],

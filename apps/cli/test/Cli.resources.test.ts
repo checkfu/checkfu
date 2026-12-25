@@ -227,6 +227,7 @@ describe("CLI help, errors, and resource commands", () => {
 					[["webhooks", "deliveries"], "Did you mean checkfu webhooks:deliveries?"],
 					[["webhooks", "redeliver"], "Did you mean checkfu webhooks:deliveries redeliver?"],
 					[["eval-runs", "list"], "Did you mean checkfu eval-sets:runs list?"],
+					[["agent", "list"], "Did you mean checkfu agents list?"],
 					[["init"], "checkfu apply"],
 				] as const) {
 					const result = yield* cli.run([...args])
@@ -242,6 +243,28 @@ describe("CLI help, errors, and resource commands", () => {
 				expect((yield* cli.run(["eval-runs", "--help"])).stdout).toMatch(
 					/eval-sets:runs +List the runs of one eval set/u,
 				)
+			}),
+		),
+	)
+	it.live("reports one mistake once", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const wrongCommand = yield* cli.run(["webhooks", "retry", "--webhook-id", "whe_1"])
+				expect(wrongCommand.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(wrongCommand.stderr).toContain('Unknown subcommand "retry"')
+				expect(wrongCommand.stderr).not.toContain("--webhook-id")
+
+				const version = yield* cli.run([
+					"agents",
+					"update",
+					"--agent-id",
+					"agent_1",
+					"--version",
+					"1",
+				])
+				expect(version.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(version.stderr.match(/--current-version/gu)).toHaveLength(1)
 			}),
 		),
 	)
@@ -332,6 +355,20 @@ describe("CLI help, errors, and resource commands", () => {
 				expect(wrongSaved.stderr).toContain("It refused the saved key. Run `")
 				expect(wrongSaved.stderr).toContain(`--base-url ${url} login`)
 				expect(wrongSaved.stderr).not.toContain("ck_saved")
+				const doctor = yield* cli.run(["doctor"], { env: none, ...saved })
+				expect(doctor.exitCode).toBe(AUTH_EXIT_CODE)
+				expect(doctor.stderr).toContain(`--base-url ${url} login`)
+
+				const otherSite = async () => new Response("<html>gone</html>", { status: 404 })
+				for (const command of [list, ["doctor"]]) {
+					const other = yield* cli.run(command, {
+						env: none,
+						...saved,
+						interceptFetch: otherSite,
+					})
+					expect(other.stderr).toContain("did not answer like a Checkfu API (HTTP 404).")
+					expect(other.stderr).toContain(`The server is ${url} (the saved server). Run `)
+				}
 			}),
 		),
 	)
@@ -354,6 +391,18 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("says that an ID is empty when a shell variable was", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const empty = yield* cli.run(["agents", "retrieve", "--agent-id", ""])
+				expect(empty.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(empty.stderr).toContain("Invalid --agent-id: it is empty.")
+				const slashed = yield* cli.run(["agents", "retrieve", "--agent-id", "a/b"])
+				expect(slashed.stderr).toContain("must be a single non-empty path segment")
+			}),
+		),
+	)
 	it.live("names the closest webhook event type before all of them", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -370,6 +419,17 @@ describe("CLI help, errors, and resource commands", () => {
 				const close = yield* create("automation_run.faild")
 				expect(close.exitCode).not.toBe(0)
 				expect(close.stderr).toContain('Did you mean "automation_run.failed"? Expected "*" | ')
+				const bare = yield* cli.run([
+					"webhooks",
+					"create",
+					"--url",
+					"https://hooks.example.com/checkfu",
+					"--event-types",
+					"session.idle",
+				])
+				expect(bare.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(bare.stderr).toContain("--event-types takes a list.")
+				expect(bare.stderr).toContain('An entry is wrong too. Expected "*" | ')
 				const far = yield* create("nonsense")
 				expect(far.stderr).toContain('Expected "*" | ')
 				expect(far.stderr).not.toContain("Did you mean")

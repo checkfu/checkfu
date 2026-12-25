@@ -2,7 +2,7 @@ import { AutomationId, McpEventRegistration } from "@checkfu/domain/Automation"
 import type { McpEventSubscriptionConfiguration } from "@checkfu/domain/Automation"
 import { CredentialId, VaultId } from "@checkfu/domain/Vault"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
-import { RuntimeContext } from "alchemy/RuntimeContext"
+import { providedRuntime } from "../ProvidedRuntime.ts"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -50,14 +50,7 @@ const makeMcpEventRunner = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const automations = yield* AutomationClient
 	const remote = yield* Effect.serviceOption(McpEventRegistration)
-	const runtime = yield* Effect.serviceOption(RuntimeContext)
-	const inRuntime = <A, E>(
-		effect: Effect.Effect<A, E, RuntimeContext>,
-	): Effect.Effect<A, E, never> =>
-		Option.match(runtime, {
-			onNone: () => effect.pipe(Effect.provide(RuntimeContext.phantom)),
-			onSome: (ctx) => effect.pipe(Effect.provideService(RuntimeContext, ctx)),
-		})
+	const inRuntime = yield* providedRuntime
 	const scope = yield* Effect.scope
 
 	const scheduleDelayed = (delayMs: number, task: Effect.Effect<void>): Effect.Effect<void> =>

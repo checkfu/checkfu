@@ -1,5 +1,6 @@
 import {
 	APIConnectionError,
+	BadRequestError,
 	CheckfuConfigError,
 	isAPIStatusError,
 	isApiErrorEnvelope,
@@ -376,6 +377,10 @@ export const parseRetryAfterMs = (
 	return undefined
 }
 
+/** A request refused before it is sent. */
+export const invalidRequest = (message: string): BadRequestError =>
+	new BadRequestError({ status: 400, errorType: "invalid_request_error", message })
+
 export type RetrySafety = "idempotent" | "pre-commit-only"
 
 export const shouldRetryError = (error: CheckfuSdkError, safety: RetrySafety): boolean => {
@@ -449,7 +454,9 @@ export const validatePathSegment = (
 	label: string,
 	name: string = label,
 ): string | undefined =>
-	isPathParameterValue(name, value) ? undefined : `Invalid ${label}: ${pathParameterMessage(name)}.`
+	isPathParameterValue(name, value)
+		? undefined
+		: `Invalid ${label}: ${pathParameterMessage(name, value)}.`
 
 const READS_BETWEEN_YIELDS = 512
 

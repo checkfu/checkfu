@@ -13,6 +13,7 @@ import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
 import { errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
 import { messageOf } from "../automation-labels.ts"
+import { automationZone } from "../automation-firing-label.ts"
 import {
 	matchesRunHistory,
 	readRunHistoryFilter,
@@ -35,6 +36,7 @@ import {
 	automationRunHistoryEntries,
 } from "../effect-ui/AutomationReads.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
@@ -901,13 +903,7 @@ export const Automation = Html.component({
 					runRecovery,
 					problem === undefined
 						? h.p.attr("role", "status").children("Loading automation…")
-						: Callout(h, "error", [
-								problem.message,
-								" ",
-								Button(h, { size: "sm", variant: "outline" })
-									.on("click", Message.Retry())
-									.children("Try again"),
-							]),
+						: Callout(h, "error", [problem.message, " ", retryButton(h, problem, Message.Retry())]),
 				)
 			}
 			const runs = valueOf(h.queries.runs)
@@ -1043,7 +1039,7 @@ export const Automation = Html.component({
 					.on("click", Message.Change({ action, version }))
 					.children(label)
 			const schedule = automation.schedule
-			const zone = schedule?.type === "cron" ? schedule.timezone : "UTC"
+			const zone = automationZone(schedule)
 			const eventTriggers = [
 				...((automation.triggers?.incoming.length ?? 0) > 0 ? ["Incoming endpoint"] : []),
 				...((automation.platform_triggers?.length ?? 0) > 0 ? ["Platform event"] : []),
