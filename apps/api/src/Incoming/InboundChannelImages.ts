@@ -4,6 +4,7 @@ import { decodeSessionOverrides } from "@checkfu/domain/Session"
 import type { ChannelFile } from "@checkfu/integrations/channel-messages"
 import { FileName } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
@@ -171,11 +172,161 @@ export const undeliveredAttachments = (
 /** The image a message carries, or the line that says why it does not. */
 type PreparedImage = { readonly image: MessageImage } | { readonly line: string }
 
+/** The attachments of one waiting message, and what became of them so far. */
+export interface ChannelAttachments {
+	readonly deliveryId: string
+	readonly receivedAt: number
+	readonly file?: ChannelImageRequest
+	readonly image?: MessageImage | null
+	/** Says why `file` is not delivered, when `image` is null for that. */
+	readonly imageLine?: string
+	readonly documents?: ReadonlyArray<ChannelDocumentRequest>
+	/** One line for each of `documents`, kept once they are mounted so a retry sends the same text. */
+	readonly documentLines?: ReadonlyArray<string>
+	/** When an attachment first could not be read for now. */
+	readonly unreadSince?: number
+	/** A defect while an attachment was prepared is in the log, which later tries do not repeat. */
+	readonly defectLogged?: true
+}
+
+/** How long after its arrival a message waits for an attachment that cannot be read for now. The messages behind it wait too, so the time is not counted from its turn; one whose turn comes later still gets a second try, unless the first was slow. */
+const ATTACHMENT_MS = 2 * 60 * 1000
+const SLOW_READ_MS = 5000
+/** A message this close to its own limit waits for no attachment, so that at least its text arrives. */
+const ADMIT_MARGIN_MS = 60 * 1000
+const LATE_ATTACHMENT = "It could not be prepared in time."
+
 interface ChannelImageScope {
 	readonly workspaceId: WorkspaceId
 	readonly credential: WorkspaceCredential
 	readonly authorization: string
 }
+
+/**
+ * Prepares what a message carries, or says that the message waits for it. Either way `job` is the one to
+ * store: the same object when nothing changed.
+ */
+export const makeAttachments = ({
+	prepare,
+	prepareDocument,
+}: {
+	readonly prepare: (
+		scope: ChannelImageScope,
+		source: ChannelImageSource,
+		file: ChannelImageRequest,
+		session: SessionViewSnapshot,
+		delivery: string,
+	) => Effect.Effect<PreparedImage | "retry">
+	readonly prepareDocument: (
+		scope: ChannelImageScope,
+		source: ChannelImageSource,
+		file: ChannelDocumentRequest,
+		session: SessionViewSnapshot,
+		delivery: string,
+		index: number,
+		readMs?: number,
+	) => Effect.Effect<{ readonly line: string; readonly mount?: FileMount } | "retry">
+}) =>
+	Effect.fnUntraced(function* (
+		scope: ChannelImageScope & { readonly channel: { readonly id: string } },
+		source: ChannelImageSource,
+		job: ChannelAttachments,
+		session: Effect.Effect<SessionViewSnapshot | null>,
+		/** When the message itself is given up. */
+		expiresAt: number,
+	): Effect.fn.Return<{ readonly status: "ready" | "wait"; readonly job: ChannelAttachments }> {
+		let latest = job
+		let defectLogged = job.defectLogged === true
+		const orRetry = Effect.catchDefect((defect) => {
+			if (defectLogged) {
+				return Effect.succeed("retry" as const)
+			}
+			defectLogged = true
+			return Effect.as(
+				Effect.logWarning("An attachment could not be prepared", {
+					channel: scope.channel.id,
+					delivery: job.deliveryId,
+					defect,
+				}),
+				"retry" as const,
+			)
+		})
+		const triedAt = yield* Clock.currentTimeMillis
+		/** Set once this try gave a slow file up: the channel waits meanwhile, so its other files get less time. */
+		let readMs: number | undefined
+		const waits = Effect.gen(function* () {
+			const now = yield* Clock.currentTimeMillis
+			if (
+				(now - job.receivedAt >= ATTACHMENT_MS &&
+					(job.unreadSince !== undefined || now - triedAt >= SLOW_READ_MS)) ||
+				now >= expiresAt - ADMIT_MARGIN_MS
+			) {
+				if (now - triedAt >= SLOW_READ_MS) {
+					readMs = SLOW_READ_MS
+				}
+				return false
+			}
+			if (job.unreadSince === undefined || defectLogged !== (job.defectLogged === true)) {
+				latest = {
+					...latest,
+					unreadSince: job.unreadSince ?? now,
+					...(defectLogged ? { defectLogged } : {}),
+				}
+			}
+			return true
+		})
+		if (job.file !== undefined && job.image === undefined) {
+			const view = yield* session
+			if (view === null) {
+				return { status: "wait", job: latest }
+			}
+			const prepared = yield* prepare(scope, source, job.file, view, job.deliveryId).pipe(orRetry)
+			if (prepared === "retry" && (yield* waits)) {
+				return { status: "wait", job: latest }
+			}
+			latest =
+				prepared !== "retry" && "image" in prepared
+					? { ...latest, image: prepared.image }
+					: {
+							...latest,
+							image: null,
+							imageLine:
+								prepared === "retry" ? unreadAttachment(job.file, LATE_ATTACHMENT) : prepared.line,
+						}
+		}
+		if (job.documents !== undefined && job.documentLines === undefined) {
+			const view = yield* session
+			if (view === null) {
+				return { status: "wait", job: latest }
+			}
+			const resources = [...view.resources]
+			const lines: Array<string> = []
+			for (const [index, document] of job.documents.entries()) {
+				const prepared = yield* prepareDocument(
+					scope,
+					source,
+					document,
+					{ ...view, resources },
+					job.deliveryId,
+					index,
+					readMs,
+				).pipe(orRetry)
+				if (prepared === "retry") {
+					if (yield* waits) {
+						return { status: "wait", job: latest }
+					}
+					lines.push(unreadAttachment(document, LATE_ATTACHMENT))
+					continue
+				}
+				lines.push(prepared.line)
+				if (prepared.mount !== undefined) {
+					resources.push(prepared.mount)
+				}
+			}
+			latest = { ...latest, documentLines: lines }
+		}
+		return { status: "ready", job: latest }
+	})
 
 export const makeInboundChannelImages = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
@@ -364,5 +515,5 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 		}
 		return { line: mountedAttachment(added.success.mount_path, file), mount: added.success }
 	})
-	return { prepare, prepareDocument }
+	return { attachments: makeAttachments({ prepare, prepareDocument }), prepareDocument }
 })
