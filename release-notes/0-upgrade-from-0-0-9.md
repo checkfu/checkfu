@@ -22,7 +22,7 @@ Before you deploy:
     - `memory_store.created`: also when an Agent gets its own memory store at its first session.
     - `automation_run.succeeded`: also after batch runs.
 
-    Pause each Automation that must not follow these before you deploy, or create a budget with `action: "block"`. Webhooks on the first three events receive them too.
+    Pause each Automation that must not follow these before you deploy, or create a budget with `action: "block"`. Webhooks receive more events too: for what a workflow step saves, and for an Agent's own memory store. They already received `file.created` for a session's outputs.
 
     An Automation no longer starts from the end of a turn that its own workflow's message or its session's subagent caused (`session.status_idled`, `session.status_terminated`), and the runs that a workflow starts in other Automations count in its chain of three.
 12. Before you upgrade the command in a script, search "Breaking changes" for `checkfu`: some flags are gone, `checkfu apply .` reads more files, and some commands now exit with an error.
