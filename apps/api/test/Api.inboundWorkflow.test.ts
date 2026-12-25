@@ -1625,10 +1625,14 @@ it("drains a managed signed notification through its saved poll without replayin
 			{ path: `/v0/bases/${baseId}/webhooks/${webhookId}/payloads`, matchedToken: true },
 		])
 		expect(calls).toEqual(["POST", "GET:1"])
+		const progress = () => host.storage.peek<{ readonly progress: number }>(jobKey)?.progress
+		const waiting = progress()
 		now += 1000
 		yield* host.fire
 		const delivered = yield* runIds
 		expect(delivered).toHaveLength(2)
+		// The alarm backs off a job that reschedules itself without progress: a page that moved the cursor is progress.
+		expect(progress()).toBeGreaterThan(waiting ?? Number.NaN)
 		now += 1000
 		yield* host.fire
 		expect(calls).toEqual(["POST", "GET:1", "GET:1", "GET:3"])
