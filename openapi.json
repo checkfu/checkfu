@@ -13878,7 +13878,7 @@
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 9007199254740991,
-											"description": "Secrets no configured key opens. Rotation leaves them as they are."
+											"description": "Secrets no configured key opens, which stay as they are, and those of a part of the deployment that still runs the previous deploy, which can take up to 24 hours. A later sweep reaches the second kind."
 										},
 										"next_cursor": {
 											"anyOf": [
@@ -14387,7 +14387,7 @@
 						}
 					}
 				},
-				"description": "Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again.",
+				"description": "Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again.",
 				"summary": "Rewrap stored secrets",
 				"requestBody": {
 					"content": {
@@ -20968,6 +20968,102 @@
 												"resource_id": {
 													"type": "string",
 													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
 												}
 											},
 											"required": ["type", "message"],
@@ -76959,7 +77055,7 @@
 					"fileFields": ["description"],
 					"examples": [
 						{
-							"command": "checkfu environments create --name \"default\" --config '{\"type\":\"cloud\",\"networking\":{\"type\":\"unrestricted\"}}'",
+							"command": "checkfu environments create --name \"Open network\" --config '{\"type\":\"cloud\",\"networking\":{\"type\":\"unrestricted\"}}'",
 							"description": "Create a cloud environment"
 						}
 					]
@@ -107313,7 +107409,7 @@
 						}
 					}
 				},
-				"description": "Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
+				"description": "Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 				"summary": "Mint a scoped session token",
 				"requestBody": {
 					"content": {
@@ -130812,23 +130908,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -145685,6 +145778,12 @@
 														"type": {
 															"type": "string",
 															"enum": ["user.interrupt"]
+														},
+														"actor": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 200,
+															"description": "The person stopping the turn, in your own words. Anyone may stop any person's turn; the event records who did."
 														}
 													},
 													"required": ["type"],
@@ -147145,8 +147244,8 @@
 							"description": "Stream all events as JSONL"
 						},
 						{
-							"command": "checkfu sessions:events stream --session-id sess_123 --after 5 --transform content.0.text -r",
-							"description": "Resume after sequence 5 and extract message text"
+							"command": "checkfu sessions:events stream --session-id sess_123 --after 5 --transform '{seq,type}'",
+							"description": "Resume after sequence 5 and print each event's number and type"
 						}
 					]
 				},
@@ -189491,23 +189590,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -189962,23 +190058,20 @@
 				"security": [],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -190914,7 +191007,7 @@
 							"minLength": 3,
 							"maxLength": 128,
 							"pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*(?:; ?[ -~]+)?$",
-							"description": "Media type; inferred from the filename extension when omitted"
+							"description": "Media type. When omitted, a raw upload's Content-Type header, unless that is application/octet-stream or application/x-www-form-urlencoded, and then the filename extension"
 						},
 						"required": false
 					},
@@ -193268,23 +193361,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -196168,23 +196258,20 @@
 				"security": [],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -229114,6 +229201,54 @@
 							}
 						}
 					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
 					"429": {
 						"description": "Error",
 						"content": {
@@ -229574,6 +229709,54 @@
 												"type": {
 													"type": "string",
 													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
 												},
 												"message": {
 													"type": "string"
@@ -230111,6 +230294,54 @@
 												"type": {
 													"type": "string",
 													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
 												},
 												"message": {
 													"type": "string"
@@ -242160,6 +242391,12 @@
 										"type": "null"
 									}
 								]
+							},
+							"actor": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 200,
+								"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
 							}
 						},
 						"required": ["id", "seq", "type", "created_at", "processed_at"],
@@ -243854,6 +244091,12 @@
 					{
 						"type": "object",
 						"properties": {
+							"actor": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 200,
+								"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+							},
 							"type": {
 								"type": "string",
 								"enum": ["user.interrupt"]

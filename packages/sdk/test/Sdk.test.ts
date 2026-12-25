@@ -700,6 +700,20 @@ const invalidateDuration = ({ value }: Duration.Duration) => {
 	}
 }
 
+/** Every string reachable from a value through its own properties, the hidden ones included. */
+const reachableText = (value: unknown, seen = new Set<object>()): ReadonlyArray<string> => {
+	if (typeof value === "string") {
+		return [value]
+	}
+	if (typeof value !== "object" || value === null || seen.has(value)) {
+		return []
+	}
+	seen.add(value)
+	return Object.values(Object.getOwnPropertyDescriptors(value)).flatMap((property) =>
+		reachableText(property.value, seen),
+	)
+}
+
 const makeEffectLayer = (
 	fetchImpl: typeof globalThis.fetch,
 	config?: {
@@ -6592,6 +6606,43 @@ describe("requests the SDK sends", () => {
 		} finally {
 			await client.close()
 			await failing.close()
+		}
+	})
+
+	it("name the type of a key function's answer and never keep the answer", async () => {
+		const secret = "ck_live_held_by_the_answer"
+		const wrongShape = (): Promise<string> =>
+			Promise.resolve({ value: secret } as unknown as string)
+		const fetch = async () => jsonResponse({ data: [], next_page: null })
+		const client = new Checkfu({ apiKey: wrongShape, maxRetries: 0, fetch })
+		const runtime = ManagedRuntime.make(
+			CheckfuClient.layerFetch({
+				apiKey: wrongShape,
+				baseURL: "http://localhost:1337",
+				maxRetries: 0,
+				fetch,
+			}),
+		)
+		const textOf = (failure: unknown): string =>
+			failure instanceof APIConnectionError
+				? reachableText(failure).join("\n")
+				: "not a connection error"
+		try {
+			for (const text of [
+				await client.agents.list().then(() => "no failure", textOf),
+				await runtime.runPromise(
+					Effect.map(
+						Effect.flip(Effect.flatMap(CheckfuClient, (sdk) => sdk.agents.list())),
+						textOf,
+					),
+				),
+			]) {
+				expect(text).toContain("The apiKey function returned a value of type object.")
+				expect(text).not.toContain(secret)
+			}
+		} finally {
+			await client.close()
+			await runtime.dispose()
 		}
 	})
 

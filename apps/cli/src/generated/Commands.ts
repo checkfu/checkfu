@@ -6685,7 +6685,7 @@ const custodyRewrapCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(custodyRewrapCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again. (accepts flags and/or JSON/YAML on stdin)",
+		"Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -6884,7 +6884,7 @@ const environmentsCreateCommand = CommandMake(
 	CommandWithExamples([
 		{
 			command:
-				'checkfu environments create --name "default" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
+				'checkfu environments create --name "Open network" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
 			description: "Create a cloud environment",
 		},
 	]),
@@ -12856,7 +12856,7 @@ const sessionsCreateTokenCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCreateTokenCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
+		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14004,8 +14004,8 @@ const sessionsEventsStreamCommand = CommandMake(
 		},
 		{
 			command:
-				"checkfu sessions:events stream --session-id sess_123 --after 5 --transform content.0.text -r",
-			description: "Resume after sequence 5 and extract message text",
+				"checkfu sessions:events stream --session-id sess_123 --after 5 --transform '{seq,type}'",
+			description: "Resume after sequence 5 and print each event's number and type",
 		},
 	]),
 )

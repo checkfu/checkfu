@@ -720,6 +720,60 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		expect(f.grants.read(credential)).toEqual({ type: "unavailable" })
 	})
 
+	it("keeps renewed tokens when the check that follows them gets no answer", async () => {
+		let renewed = false
+		let unanswered = false
+		const f = fixture({
+			fetch: async () => {
+				renewed = true
+				return Response.json(reply)
+			},
+			live: async () => {
+				if (renewed && !unanswered) {
+					unanswered = true
+					throw new Error("The API Worker is unavailable.")
+				}
+				return true
+			},
+		})
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(unanswered).toBe(true)
+		expect(f.sent).toHaveLength(1)
+		expect(f.grants.read(credential)).toMatchObject({
+			type: "held",
+			grant: { lifecycle: { phase: "ready" }, refresh_token: reply.refresh_token },
+		})
+	})
+
+	it("asks to try again, not to reconnect, when a check gets no answer", async () => {
+		const f = fixture({
+			expires: 2000 + 3_600_000,
+			live: async () => {
+				throw new Error("The API Worker is unavailable.")
+			},
+		})
+		const refused = await f.credentials.resolve(credential, server)
+		expect(refused).toMatchObject({ refused: "The connection could not be checked. Try again." })
+		expect(refused).not.toHaveProperty("reconnect")
+		expect(f.sent).toHaveLength(0)
+		expect(f.grants.read(credential)).toMatchObject({
+			type: "held",
+			grant: { lifecycle: { phase: "ready" }, access_token: original.access_token },
+		})
+	})
+
+	it("still asks to reconnect when the provider refuses the refresh token", async () => {
+		const f = fixture({
+			fetch: async () => Response.json({ error: "invalid_grant" }, { status: 400 }),
+		})
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			refused: "This connection needs authorization. Reconnect it from the dashboard.",
+			reconnect: true,
+		})
+	})
+
 	it("renews from an answer with null fields and no token type, and keeps the refresh token it had", async () => {
 		const f = fixture({
 			fetch: async () =>

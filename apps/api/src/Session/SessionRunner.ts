@@ -359,6 +359,7 @@ export interface SessionRunnerService {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
 		readonly event_id?: string
+		readonly actor?: string
 	}) => Effect.Effect<
 		| { readonly status: "ok"; readonly event: SessionEventRow }
 		| { readonly status: "not_found" }
@@ -2571,7 +2572,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 						eventId: input.event_id ?? sessionEventId(input.session_id, `int:${nowMs}`),
 						turn: state.turn,
 						type: "user.interrupt",
-						payload: { type: "user.interrupt", turn: state.turn },
+						payload: {
+							type: "user.interrupt",
+							turn: state.turn,
+							...(input.actor === undefined ? {} : { actor: input.actor }),
+						},
 					})
 					if (runnerKey !== undefined && input.event_id !== undefined) {
 						yield* stub.claimIdempotency({
