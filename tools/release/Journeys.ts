@@ -64,7 +64,11 @@ const workerdGroups = {
 		"OverlappingTransactions",
 		"SignInExpiry",
 	]),
-	"tool-contract": workerd(undefined, ["ToolContract", "SessionStreamApprovals"]),
+	"tool-contract": workerd(undefined, [
+		"ToolContract",
+		"SessionStreamApprovals",
+		"SessionStreamKeys",
+	]),
 	"provider-turns": workerd(undefined, [
 		"ProviderCredentials",
 		"VaultKeyRotation",
