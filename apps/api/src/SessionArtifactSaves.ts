@@ -1,7 +1,6 @@
 import { ArtifactId, encodeMadeFrom } from "@checkfu/domain/Artifact"
 import { FileId } from "@checkfu/domain/File"
 import { LISTED } from "@checkfu/domain/Listing"
-import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { ARTIFACT_MOUNT_ROOT, artifactsOf } from "@checkfu/domain/Session"
 import { isApiErrorEnvelope } from "@checkfu/sdk/Errors"
 import {
@@ -36,12 +35,12 @@ import {
 } from "./Http/ArtifactsHandlers.ts"
 import type { ResolvedFiles } from "./Http/ArtifactsHandlers.ts"
 import { reject } from "./Http/HttpHelpers.ts"
+import { makeResourceEvents } from "./ResourceEvents.ts"
 import { ResourceInputError } from "./ResourceInputError.ts"
 import { SessionClient } from "./Session/SessionClient.ts"
 import { SessionResources } from "./SessionResources.ts"
 import { TenantClient } from "./Tenant/TenantClient.ts"
 import type { TenantArtifactRecord } from "./Tenant/TenantResourceStore.ts"
-import { AutomationRunExecutor } from "./Workflow/AutomationRunExecutorService.ts"
 import {
 	isArtifactCaptureDirectory,
 	MAX_TOOL_ARTIFACT_FILE_BYTES,
@@ -137,10 +136,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 	const { build, loadFiles, copyIn, stage } = yield* artifactWrites
 	const { loadManifest, requireActive } = yield* artifactReads
 	const resourcesOf = yield* SessionResources
-	const automationExecutor = Option.getOrUndefined(
-		yield* Effect.serviceOption(AutomationRunExecutor),
-	)
-	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+	const publishEvent = yield* makeResourceEvents
 
 	const workspaceOf = (sessionId: string): Effect.Effect<WorkspaceId> =>
 		Effect.gen(function* () {
@@ -229,33 +225,20 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			const workspaceId = WorkspaceId.make(artifact.workspace_id)
-			const eventId = `evt_artifact_${artifact.id}_${artifact.version}`
 			yield* tenants
 				.forTenant(workspaceId)
 				.recordListingRows([artifactListingRow(artifact, LISTED)], [])
-			if (webhookEvents !== undefined) {
-				yield* webhookEvents
-					.publish({
-						event_id: eventId,
-						event_type: eventType,
-						resource_type: "artifact",
-						resource_id: artifact.id,
-						workspace_id: workspaceId,
-						occurred_at: at,
-					})
-					.pipe(Effect.ignore)
-			}
-			if (automationExecutor !== undefined) {
-				yield* automationExecutor.dispatchPlatformEvent({
-					workspaceId,
-					eventId,
-					eventType,
-					resourceId: artifact.id,
-					resourceType: "artifact",
-					occurredAt: at,
-					originSessionId: sessionId,
-				})
-			}
+			yield* publishEvent(
+				{
+					event_id: `evt_artifact_${artifact.id}_${artifact.version}`,
+					event_type: eventType,
+					resource_type: "artifact",
+					resource_id: artifact.id,
+					workspace_id: workspaceId,
+					occurred_at: at,
+				},
+				sessionId,
+			)
 		})
 
 	const mergedUpdate = <

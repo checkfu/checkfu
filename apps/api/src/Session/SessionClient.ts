@@ -55,6 +55,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			getMeta: () => call("getMeta", (s) => s.getMeta()),
 			getState: () => call("getState", (s) => s.getState()),
 			getSnapshot: () => call("getSnapshot", (s) => s.getSnapshot()),
+			getSettledSpend: () => call("getSettledSpend", (s) => s.getSettledSpend()),
 			slot: () => call("slot", (s) => s.slot()),
 			failInterruptedTurn: (fence) =>
 				call("failInterruptedTurn", (s) => s.failInterruptedTurn(fence)),
@@ -201,6 +202,7 @@ export const makeSessionClientFromStores = (
 			getMeta: () => Effect.sync(() => s().getMeta()),
 			getState: () => Effect.sync(() => s().getState()),
 			getSnapshot: () => Effect.sync(() => s().getSnapshot()),
+			getSettledSpend: () => Effect.sync(() => s().getSettledSpend()),
 			slot: () => Effect.sync(() => s().slot()),
 			endTurnSegment: (input) => Effect.sync(() => s().endTurnSegment(input)),
 			failInterruptedTurn: (fence) =>

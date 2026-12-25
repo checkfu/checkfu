@@ -2019,10 +2019,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				)
 			}
 			if (result.status === "starting") {
-				return yield* rateLimited(
-					"Another request is still starting this run. Try again shortly.",
-					result.retry_at_ms,
-				)
+				return yield* rateLimited("Another request is still starting this run.", result.retry_at_ms)
 			}
 			if (result.status === "duplicate") {
 				const pos = automationRunPosition(result.run_id)

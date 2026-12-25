@@ -8,8 +8,7 @@ import { ApiWorker, bindApiAs } from "../../src/Api.ts"
 import type { ApiShape } from "../../src/Api.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { placedStub, placement } from "../../src/Placement.ts"
-import { TenantDO } from "../../src/Tenant/Tenant.do.ts"
-import { TenantWorker } from "../../src/Tenant/TenantWorkerDef.ts"
+import { TenantDO, TenantWorker } from "../../src/Tenant/TenantWorkerDef.ts"
 
 export class ApiRoleCaller extends Cloudflare.Worker<ApiRoleCaller, Record<never, never>>()(
 	"ApiRoleCaller",

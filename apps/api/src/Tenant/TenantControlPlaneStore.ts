@@ -19,7 +19,7 @@ import {
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 
 const WORKSPACE_COLUMNS =
-	"id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, event_archive_after_turns, revision, created_at, updated_at, archived_at"
+	"id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, queue_when_full, event_archive_after_turns, revision, created_at, updated_at, archived_at"
 const API_KEY_COLUMNS =
 	"id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes, member_id, created_by_member"
 const BUDGET_COLUMNS =
@@ -76,6 +76,8 @@ export type TenantWorkspaceRecord = {
 	readonly requests_per_minute: WorkspaceRequestsPerMinute
 	/** Sessions that may run a turn at once. */
 	readonly max_running_sessions: number
+	/** Whether a message that does not say waits for a slot while that many run. */
+	readonly queue_when_full: boolean
 	/** Settled turns a session keeps inline before older ones move to the archive; null keeps all. */
 	readonly event_archive_after_turns: number | null
 	readonly revision: number
@@ -431,6 +433,7 @@ const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
 		stop_completed_at: rowNumber(row, "stop_completed_at"),
 		requests_per_minute: decodeRequestsPerMinute(rowNumber(row, "requests_per_minute")),
 		max_running_sessions: rowNumber(row, "max_running_sessions"),
+		queue_when_full: rowNumber(row, "queue_when_full") !== 0,
 		event_archive_after_turns: rowNullableNumber(row, "event_archive_after_turns"),
 		revision: rowNumber(row, "revision"),
 		created_at: rowNumber(row, "created_at"),
@@ -707,6 +710,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					stop_completed_at: 0,
 					requests_per_minute: DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
 					max_running_sessions: DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
+					queue_when_full: false,
 					event_archive_after_turns: null,
 					revision: 1,
 					created_at: ts,
@@ -726,6 +730,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly limits?: {
 			readonly requests_per_minute?: WorkspaceRequestsPerMinute
 			readonly max_running_sessions?: number
+			readonly when_full?: "reject" | "queue"
 		}
 		/** Undefined keeps the setting; null turns the archive off. */
 		readonly event_archive_after_turns?: number | null
@@ -753,6 +758,10 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const admitted = paused === existing.paused && reason === existing.admission_reason
 			const requestsPerMinute = input.limits?.requests_per_minute ?? existing.requests_per_minute
 			const maxRunningSessions = input.limits?.max_running_sessions ?? existing.max_running_sessions
+			const queueWhenFull =
+				input.limits?.when_full === undefined
+					? existing.queue_when_full
+					: input.limits.when_full === "queue"
 			const archiveAfterTurns =
 				input.event_archive_after_turns === undefined
 					? existing.event_archive_after_turns
@@ -764,6 +773,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				admitted &&
 				requestsPerMinute === existing.requests_per_minute &&
 				maxRunningSessions === existing.max_running_sessions &&
+				queueWhenFull === existing.queue_when_full &&
 				archiveAfterTurns === existing.event_archive_after_turns
 			) {
 				return { ok: true as const, workspace: existing }
@@ -774,7 +784,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const stopCompletedAt = paused ? existing.stop_completed_at : 0
 			const nextRevision = existing.revision + 1
 			sql.exec(
-				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, stop_requested_at = ?, stop_completed_at = ?, requests_per_minute = ?, max_running_sessions = ?, event_archive_after_turns = ?, revision = ?, updated_at = ? WHERE id = ?",
+				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, stop_requested_at = ?, stop_completed_at = ?, requests_per_minute = ?, max_running_sessions = ?, queue_when_full = ?, event_archive_after_turns = ?, revision = ?, updated_at = ? WHERE id = ?",
 				nextName,
 				normalizeSearchKey(nextName),
 				nextDescription,
@@ -786,6 +796,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				stopCompletedAt,
 				requestsPerMinute,
 				maxRunningSessions,
+				queueWhenFull ? 1 : 0,
 				archiveAfterTurns,
 				nextRevision,
 				ts,
@@ -805,6 +816,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					stop_completed_at: stopCompletedAt,
 					requests_per_minute: requestsPerMinute,
 					max_running_sessions: maxRunningSessions,
+					queue_when_full: queueWhenFull,
 					event_archive_after_turns: archiveAfterTurns,
 					revision: nextRevision,
 					updated_at: ts,

@@ -638,6 +638,145 @@ describe("YAML projects", () => {
 		)
 	})
 
+	it("resolves run, parallel, each and batch steps from local project files", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lock = path.join(root, "checkfu-lock.json")
+					const options = { fileSystem: NodeFileSystem.layer }
+					const write = (file: string, body: unknown) =>
+						fs.writeFileString(path.join(root, file), stringify(body))
+					yield* write("agent.yaml", { type: "agent", name: "Reviewer", model: "fixture-model" })
+					yield* write("environment.yaml", {
+						type: "environment",
+						name: "Workspace",
+						config: { type: "cloud", networking: { type: "unrestricted" } },
+					})
+					yield* write("z-child.yaml", {
+						type: "automation",
+						name: "Child",
+						start: "done",
+						nodes: { done: { type: "end" } },
+					})
+					const parent = {
+						type: "automation",
+						name: "Parent",
+						environment_id: "./environment.yaml",
+						start: "one",
+						nodes: {
+							one: {
+								type: "run",
+								automation_id: "./z-child.yaml",
+								then: { out: "both", error: null },
+							},
+							both: {
+								type: "parallel",
+								branches: {
+									left: { automation_id: "./z-child.yaml" },
+									right: { type: "inline", start: "right_done" },
+								},
+								then: { out: "every", error: null },
+							},
+							right_done: { type: "end" },
+							every: {
+								type: "each",
+								items: "{{trigger.items}}",
+								do: { type: "run", automation_id: "./z-child.yaml" },
+								then: { out: "spread", error: null },
+							},
+							spread: {
+								type: "batch",
+								items: "{{trigger.items}}",
+								agent: "./agent.yaml",
+								prompt: "Review {{trigger.item}}",
+								then: { out: null, error: null },
+							},
+						},
+					}
+					yield* write("a-parent.yaml", parent)
+					const apply = (...flags: ReadonlyArray<string>) =>
+						cli.run(["apply", "--lock-file", lock, ...flags, root], options)
+					const created = new Map(
+						plan(yield* apply("--yes")).map((entry) => [entry.file, entry.id]),
+					)
+					const childId = created.get("./z-child.yaml")
+					const agentId = created.get("./agent.yaml")
+					expect(childId).toMatch(/^auto_/u)
+					const record = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						created.get("./a-parent.yaml") ?? "",
+					])
+					expect(record.exitCode, record.stderr).toBe(0)
+					expect(JSON.parse(record.stdout)).toMatchObject({
+						nodes: {
+							one: { automation_id: childId },
+							both: { branches: { left: { automation_id: childId } } },
+							every: { do: { automation_id: childId } },
+							spread: { agent: { id: agentId, version: 1 } },
+						},
+					})
+					expect(
+						plan(yield* apply("--dry-run")).every(({ action }) => action === "unchanged"),
+					).toBe(true)
+
+					const exported = path.join(root, "exported")
+					const roundTrip = Effect.fnUntraced(function* () {
+						const run = yield* cli.run(["export", exported], options)
+						expect(run.exitCode, run.stderr).toBe(0)
+						const text = yield* fs.readFileString(path.join(exported, "automations/parent.yaml"))
+						const exportedLock = path.join(exported, "checkfu-lock.json")
+						const again = plan(
+							yield* cli.run(
+								["apply", "--lock-file", exportedLock, "--dry-run", exported],
+								options,
+							),
+						)
+						expect(again.every(({ action }) => action === "unchanged")).toBe(true)
+						yield* fs.remove(exported, { recursive: true })
+						return text
+					})
+					const text = yield* roundTrip()
+					expect(text).toContain("automation_id: ../automations/child.yaml")
+					expect(text).not.toContain(childId)
+					expect(text).not.toContain(agentId)
+
+					yield* write("z-child.yaml", {
+						type: "automation",
+						name: "Child",
+						environment_id: "./environment.yaml",
+						start: "back",
+						nodes: {
+							back: {
+								type: "run",
+								automation_id: created.get("./a-parent.yaml"),
+								then: { out: null, error: null },
+							},
+						},
+					})
+					plan(yield* apply("--yes"))
+					expect(yield* roundTrip()).toContain(`automation_id: ${childId}`)
+
+					yield* write("a-parent.yaml", {
+						...parent,
+						nodes: {
+							...parent.nodes,
+							one: { ...parent.nodes.one, automation_id: "./a-parent.yaml" },
+						},
+					})
+					const loop = yield* apply("--dry-run")
+					expect(loop.exitCode).not.toBe(0)
+					expect(loop.stderr).toContain("an automation cannot run itself by file")
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
 	it("resolves Memory and Sessions steps from local project files", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
@@ -843,6 +982,87 @@ describe("YAML projects", () => {
 					expect(plan(settled).every(({ action }) => action === "unchanged")).toBe(true)
 					// Apply reads the Agent when planning and rechecks it once before using it.
 					expect(reviewerReads).toBe(2)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
+	it("prunes only what a batch step does not use", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lock = path.join(root, "checkfu-lock.json")
+					const options = { fileSystem: NodeFileSystem.layer }
+					const apply = (...flags: Array<string>) =>
+						cli.run(["apply", "--lock-file", lock, ...flags, root], options)
+					const files = {
+						"used-agent.yaml": { type: "agent", name: "Used", model: "fixture-model" },
+						"used-environment.yaml": { type: "environment", name: "Used" },
+						"unused-agent.yaml": { type: "agent", name: "Unused", model: "fixture-model" },
+						"unused-environment.yaml": { type: "environment", name: "Unused" },
+					}
+					type File = keyof typeof files
+					const write = (file: File) =>
+						fs.writeFileString(path.join(root, file), stringify(files[file]))
+					yield* Effect.forEach(Object.keys(files) as Array<File>, write)
+					const ids = new Map(plan(yield* apply("--yes")).map(({ file, id }) => [file, id]))
+					const archived = Effect.gen(function* () {
+						const listed = yield* Effect.forEach(["agents", "environments"], (kind) =>
+							cli.run([kind, "list", "--include-archived", "true"]),
+						)
+						return listed.flatMap(({ stdout }) =>
+							(
+								JSON.parse(stdout) as {
+									readonly data: ReadonlyArray<{ id: string; archived_at: string | null }>
+								}
+							).data.flatMap(({ id, archived_at }) =>
+								archived_at === null
+									? []
+									: [...ids].flatMap(([file, known]) => (known === id ? [file] : [])),
+							),
+						)
+					})
+					yield* fs.writeFileString(
+						path.join(root, "batch.yaml"),
+						stringify({
+							type: "automation",
+							name: "Batch",
+							start: "spread",
+							nodes: {
+								spread: {
+									type: "batch",
+									items: "{{trigger.items}}",
+									agent: { type: "agent", id: ids.get("./used-agent.yaml"), version: 1 },
+									environment_id: ids.get("./used-environment.yaml"),
+									prompt: "Review {{trigger.item}}",
+									then: { out: null, error: null },
+								},
+							},
+						}),
+					)
+					plan(yield* apply("--yes"))
+					yield* Effect.forEach(Object.keys(files), (file) => fs.remove(path.join(root, file)))
+					const refused = yield* apply("--yes", "--prune")
+					expect(refused.exitCode).not.toBe(0)
+					expect(
+						refused.stderr.match(/\S+: Automation dependencies in \.\/batch\.yaml/gu)?.sort(),
+					).toEqual([
+						"./used-agent.yaml: Automation dependencies in ./batch.yaml",
+						"./used-environment.yaml: Automation dependencies in ./batch.yaml",
+					])
+					expect(yield* archived).toEqual([])
+
+					yield* write("used-agent.yaml")
+					yield* write("used-environment.yaml")
+					plan(yield* apply("--yes", "--prune"))
+					expect((yield* archived).sort()).toEqual([
+						"./unused-agent.yaml",
+						"./unused-environment.yaml",
+					])
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)

@@ -2,6 +2,7 @@ import { expect, it } from "vitest"
 import type { ApiCaller, ApiShape } from "../../src/Api.ts"
 import type { ApiRoleProbeResult } from "./ApiRoleCaller.ts"
 import { AUTH_HEADERS, startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const denied = (role: ApiCaller) => {
 	const message: unknown = expect.stringContaining(`Only the ${role} Worker may make this call.`)
@@ -100,7 +101,7 @@ it(
 				expect([201, 202]).toContain(response.status)
 				return (await response.json()) as { readonly id: string }
 			}
-			const agent = await create("agents", { name: "Probe", model: "gpt-4o-mini" })
+			const agent = await create("agents", { name: "Probe", model: TEST_MODEL })
 			const env = await create("environments", { name: "Probe" })
 			const session = await create("sessions", { agent: agent.id, environment_id: env.id })
 			const response = await fetch(`${worker.baseUrl}/roles?session_id=${session.id}`)

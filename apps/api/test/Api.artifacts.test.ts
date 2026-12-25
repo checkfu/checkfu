@@ -28,7 +28,11 @@ import {
 	deleteUntilEmpty,
 } from "../src/Artifacts/ArtifactStore.ts"
 import type { ArtifactStoreService } from "../src/Artifacts/ArtifactStore.ts"
-import { ARTIFACT_BODY_TOO_LARGE_MESSAGE, MAX_REQUEST_BODY_BYTES } from "../src/Http/HttpHelpers.ts"
+import {
+	ARTIFACT_BODY_TOO_LARGE_MESSAGE,
+	MAX_AGENT_BODY_BYTES,
+	MAX_REQUEST_BODY_BYTES,
+} from "../src/Http/HttpHelpers.ts"
 import { keyedWorkspaceCreationId } from "../src/Http/ResourceCreation.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
@@ -967,7 +971,7 @@ describe("Artifacts API", () => {
 				})
 				expect(otherRefusal.status).toBe(413)
 				expect((yield* json<ErrorBody>(otherRefusal)).error.message).toBe(
-					"Request body is too large.",
+					`Request body exceeds ${MAX_AGENT_BODY_BYTES} bytes.`,
 				)
 			}),
 		))

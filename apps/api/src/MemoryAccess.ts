@@ -12,7 +12,11 @@ import {
 	MemoryVersionNotFound,
 	makeVersionedMemoryStoreFromStub,
 } from "./Memory/VersionedMemoryStore.ts"
-import type { MemoryVersionPage, MemoryVersionSummary } from "./Memory/VersionedMemoryStore.ts"
+import type {
+	MemoryStoreBusy,
+	MemoryVersionPage,
+	MemoryVersionSummary,
+} from "./Memory/VersionedMemoryStore.ts"
 import { RepoClient } from "./Repo/RepoClient.ts"
 import { TenantClient } from "./Tenant/TenantClient.ts"
 import type { TenantStub } from "./Tenant/TenantClient.ts"
@@ -27,6 +31,17 @@ export class MemoryPathConflict extends Schema.TaggedError<
 	MemoryPathConflict,
 	{ readonly brand: unique symbol }
 >()("MemoryPathConflict", { path: Schema.String, conflicts_with: Schema.String }) {}
+
+class MemoryPathReservedError extends Schema.TaggedError<
+	MemoryPathReservedError,
+	{ readonly brand: unique symbol }
+>()("MemoryPathReserved", { path: Schema.String }) {}
+
+const STORE_FOLDER = "/.checkfu"
+
+/** Whether the path is in the folder that the store keeps for itself. */
+export const isReservedMemoryPath = (path: string): boolean =>
+	path === STORE_FOLDER || path.startsWith(`${STORE_FOLDER}/`)
 
 class MemoryStoreNotFoundError extends Schema.TaggedError<
 	MemoryStoreNotFoundError,
@@ -205,6 +220,7 @@ export const MemoryAccess = Effect.gen(function* () {
 		| MemoryNotFoundError
 		| MemoryPreconditionFailedError
 		| MemoryPathConflict
+		| MemoryPathReservedError
 	> =>
 		Effect.gen(function* () {
 			const store = yield* resolveStore(request.storeId, request.workspaceId)
@@ -213,6 +229,9 @@ export const MemoryAccess = Effect.gen(function* () {
 			}
 			if (store.status !== "active") {
 				return yield* new MemoryStoreArchivedError({ memory_store_id: request.storeId })
+			}
+			if (isReservedMemoryPath(request.path)) {
+				return yield* new MemoryPathReservedError({ path: request.path })
 			}
 			const tenant = tenants.forTenant(store.workspace_id)
 			const existing = yield* tenant.getMemoryByPathV2(request.storeId, request.path)
@@ -404,7 +423,7 @@ export const MemoryAccess = Effect.gen(function* () {
 				})
 			}
 			const versioned = versionedStoreFor(store)
-			if (versioned !== null) {
+			if (versioned !== null && !isReservedMemoryPath(existing.path)) {
 				yield* versioned.deleteMemory({ path: existing.path, author: request.author })
 			}
 			const deleted = yield* tenant.deleteMemoryV2({
@@ -482,7 +501,7 @@ export const MemoryAccess = Effect.gen(function* () {
 			readonly author: string
 			readonly workspaceId?: WorkspaceId
 		},
-	): Effect.Effect<void, MemoryStoreNotFoundError | MemoryVersionNotFound> =>
+	): Effect.Effect<void, MemoryStoreNotFoundError | MemoryVersionNotFound | MemoryStoreBusy> =>
 		Effect.gen(function* () {
 			const store = yield* resolveStore(storeId, input.workspaceId)
 			if (store === null || store.status === "deleted") {

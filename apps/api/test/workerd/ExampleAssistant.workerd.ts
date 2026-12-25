@@ -9,6 +9,7 @@ import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS } from "./PiSessionStack.ts"
 import { TEST_API_KEY, startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const ORIGIN = "https://assistant.example.test"
 const REPLY_URL = `${ORIGIN}/replies`
@@ -157,7 +158,7 @@ it(
 			assistant = await createAssistant({
 				client,
 				apiUrl: worker.baseUrl,
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				replyUrl: REPLY_URL,
 				webhookUrl: WEBHOOK_URL,
 			})
