@@ -18,7 +18,7 @@ import { request as httpsRequest } from "node:https"
 import { isIP, connect as netConnect } from "node:net"
 import type { Socket } from "node:net"
 
-export const DEFAULT_MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
+const DEFAULT_MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
 /**
  * A session's machine reaches `https://<host>/<path>` through Checkfu, which adds the session's
  * credentials, by asking this proxy for `http://checkfu-relay.internal/<host>/<path>`.
@@ -95,7 +95,7 @@ export interface ResolvedEgressAddress {
 	readonly family?: number
 }
 
-export type ResolveEgressAddresses = (
+type ResolveEgressAddresses = (
 	hostname: string,
 ) => Promise<ReadonlyArray<string | ResolvedEgressAddress>>
 
@@ -187,7 +187,7 @@ const storageDestination = (rawUrl: string | undefined, target: URL): URL | null
 		? new URL(`${target.pathname}${target.search}`, WORKSPACE_STORAGE_ORIGIN)
 		: null
 
-export const relayDestination = (rawUrl: string | undefined, target: URL): URL | null => {
+const relayDestination = (rawUrl: string | undefined, target: URL): URL | null => {
 	if (!isPlainPath(extractRawPath(rawUrl))) {
 		return null
 	}
@@ -1031,7 +1031,7 @@ export const startRunnerEgressProxy = async (
 	}
 }
 
-export class RunnerEgressProxyError extends Data.TaggedError("RunnerEgressProxyError")<{
+class RunnerEgressProxyError extends Data.TaggedError("RunnerEgressProxyError")<{
 	readonly message: string
 }> {}
 

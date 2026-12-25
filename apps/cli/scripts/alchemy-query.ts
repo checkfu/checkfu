@@ -18,7 +18,7 @@ import type { SandboxImage } from "../src/Deployment/SandboxImageProgress.ts"
 import { SANDBOX_IMAGE_PROGRESS_PREFIX } from "../src/Deployment/SandboxImageProgress.ts"
 import { configError } from "../src/Errors.ts"
 
-export const ANSWER_PREFIX = "@checkfu "
+const ANSWER_PREFIX = "@checkfu "
 
 const [question = "", profile = "default", envFile = "", statePath = ""] = argv.slice(2)
 const target = { profile, ...(envFile === "" ? {} : { envFile }) }

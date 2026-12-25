@@ -14,7 +14,7 @@ import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionObjectController } from "../src/Session/Session.do.ts"
 import type { SessionObjectShape } from "../src/Session/Session.do.ts"
@@ -2273,6 +2273,115 @@ describe("Model usage a harness reports to the session's own object", () => {
 			db.close()
 		}
 	})
+})
+
+describe("Messages of other senders", () => {
+	it.each([
+		["the next turn", false, 2, "bob"],
+		["the turn after one whose message was taken back", true, 3, "carol"],
+	] as const)(
+		"keeps an alarm for %s when a turn ends with other senders waiting",
+		async (_, takenBack, nextTurn, nextActor) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_700_950_000_000
+			let wake: number | null = null
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const sessionId = SessionId.make("sesn_in_do_next_sender")
+			const release = Latch.makeUnsafe(false)
+			const ran: Array<string> = []
+			const build = () =>
+				makeSessionObjectController({
+					sql: makeNodeDoSql(db),
+					alarmPlatform: {
+						getAlarm: () => wake,
+						setAlarm: (at) => {
+							wake = at
+						},
+						deleteAlarm: () => {
+							wake = null
+						},
+					},
+					now: () => clockMs,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					harness: makeStubHarness((args) =>
+						Effect.gen(function* () {
+							ran.push(`${args.turn} ${args.input.join()}`)
+							if (ran.length === 1) {
+								yield* release.await
+							} else if (ran.length === 2) {
+								yield* Effect.never
+							}
+							return makeReply("done")
+						}),
+					),
+				})
+			let controller = build()
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const scope = yield* Scope.make()
+						const rpc = makeSimulatedDoRpcClient(() => controller)
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+						try {
+							yield* runner.openSession(makeOpenSessionInput(sessionId))
+							for (const actor of ["alice", "bob", "carol"]) {
+								yield* runner.sendUserMessage({
+									session_id: sessionId,
+									workspace_id: WORKSPACE_ID,
+									text: actor,
+									actor,
+								})
+							}
+							yield* Effect.promise(() => vi.waitFor(() => expect(ran).toEqual(["1 alice"])))
+							const [waiting] = yield* controller.listPendingInputs()
+							if (takenBack && waiting !== undefined) {
+								yield* controller.cancelPendingInput(waiting.inputId)
+							}
+
+							clockMs += 1000
+							yield* release.open
+							yield* Effect.promise(() =>
+								vi.waitFor(() => expect(ran).toEqual(["1 alice", `${nextTurn} ${nextActor}`])),
+							)
+							const deadline = clockMs + RECOVERY_TICK_INTERVAL_MS
+							expect(yield* controller.getState()).toMatchObject({
+								status: "running",
+								turn: nextTurn,
+							})
+							expect(
+								db
+									.prepare("SELECT due_at FROM alarm_jobs WHERE job_id = 'session:recovery-tick'")
+									.get()?.due_at,
+							).toBe(deadline)
+							expect(wake).not.toBeNull()
+
+							// The object dies during that turn, and nothing but its alarm brings it back.
+							controller = build()
+							clockMs = deadline
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							yield* Effect.promise(() =>
+								vi.waitFor(async () =>
+									expect((await Effect.runPromise(controller.getState())).status).toBe("idle"),
+								),
+							)
+							expect(ran.slice(2)).toEqual([
+								`${nextTurn} ${nextActor}`,
+								...(takenBack ? [] : ["3 carol"]),
+							])
+						} finally {
+							yield* Scope.close(scope, Exit.void)
+						}
+					}),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
 })
 
 describe("Messages scheduled for later", () => {

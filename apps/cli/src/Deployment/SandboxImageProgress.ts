@@ -12,7 +12,7 @@ const Transfer = Schema.Struct({
 	bytes: Bytes,
 })
 
-export const SandboxImageProgress = Schema.Union([
+const SandboxImageProgress = Schema.Union([
 	Schema.Struct({ image: Image, action: Schema.Literals(["checking", "available"]) }),
 	Schema.Struct({ image: Image, ...Transfer.fields }),
 ])

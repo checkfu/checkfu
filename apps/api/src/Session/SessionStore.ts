@@ -482,6 +482,8 @@ export type SubmitUserInputResult =
 			readonly status: "queued"
 			readonly turn: number
 			readonly queueDepth: number
+			/** The session is idle and the messages waiting ahead of this one should start their turn now. */
+			readonly startsWaiting?: true
 			readonly state: SessionCoreState
 			readonly event: SessionEventRow | null
 	  }
@@ -518,6 +520,9 @@ const SpilloverMetaFieldsSchema = Schema.Struct({
 	traceparent: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 })
 const decodeSpilloverMetaFields = Schema.decodeUnknownOption(SpilloverMetaFieldsSchema)
+
+const actorOf = (payload: unknown): string | null =>
+	Option.getOrUndefined(decodeSpilloverMetaFields(payload))?.actor ?? null
 
 /** Minimal R2 byte storage port used by `SessionStore` for spillover and durable deletion cleanup. */
 export interface SessionSpilloverR2Port {
@@ -1303,24 +1308,50 @@ export const makeSessionStore = (
 		)
 	}
 
+	// A turn takes messages of one sender. One that has to wait joins the last waiting turn when that turn is its
+	// sender's, and gets the turn after it when not, so messages keep the order they came in.
+	const turnForInput = (actor: string | null, currentTurn: number): number => {
+		const last = sqlOne(
+			sql,
+			"SELECT json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM pending_inputs p LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1",
+		)
+		if (last === undefined) {
+			return currentTurn + 1
+		}
+		const lastTurn = rowNumber(last, "turn")
+		return rowNullableString(last, "actor") === actor ? lastTurn : lastTurn + 1
+	}
+
 	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
-	// after its last model call. The late ones, or all of them when the turn ends without an answer, queue for the
-	// next turn in the order they arrived, as if they had never steered it, and their events move to that turn.
+	// after its last model call. The late ones, or all of them when the turn ends without an answer, queue for a
+	// later turn in the order they arrived, as if they had never steered it, and their events move to that turn.
 	const settleSteeredInputs = (
 		stopReason: SessionStopReason | null,
 		late: ReadonlyArray<string>,
 	): void => {
-		const requeue =
-			"INSERT INTO pending_inputs (input_id, payload_json, created_at) SELECT input_id, payload_json, created_at FROM steered_inputs"
-		const carry =
-			"UPDATE events SET turn = turn + 1 WHERE event_id IN (SELECT input_id FROM steered_inputs"
-		if (stopReason !== "end_turn" && stopReason !== "refusal") {
-			sql.exec(`${carry})`)
-			sql.exec(`${requeue} ORDER BY seq ASC`)
-		} else if (late.length > 0) {
-			const lateIds = `WHERE input_id IN (${late.map(() => "?").join(", ")})`
-			sql.exec(`${carry} ${lateIds})`, ...late)
-			sql.exec(`${requeue} ${lateIds} ORDER BY seq ASC`, ...late)
+		const answered = stopReason === "end_turn" || stopReason === "refusal"
+		if (!answered || late.length > 0) {
+			const steered = sqlAll(
+				sql,
+				"SELECT s.input_id, s.payload_json, s.created_at, json_extract(e.payload_json, '$.actor') AS actor FROM steered_inputs s LEFT JOIN events e ON e.event_id = s.input_id ORDER BY s.seq ASC",
+			)
+			for (const row of steered) {
+				const inputId = rowString(row, "input_id")
+				if (answered && !late.includes(inputId)) {
+					continue
+				}
+				const turn = turnForInput(rowNullableString(row, "actor"), getState().turn)
+				sql.exec("UPDATE events SET turn = ? WHERE event_id = ?", turn, inputId)
+				sql.exec(
+					"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+					inputId,
+					encodeSessionPendingInputPayload({
+						...decodeSessionPendingInputPayload(rowString(row, "payload_json")),
+						turn,
+					}),
+					rowNumber(row, "created_at"),
+				)
+			}
 		}
 		sql.exec("DELETE FROM steered_inputs")
 	}
@@ -1547,9 +1578,9 @@ export const makeSessionStore = (
 			) {
 				return null
 			}
-			const turn = snapshot.state.turn + 1
 			const payload = decodeSessionPendingInputPayload(rowString(row, "payload_json"))
 			const eventJson = rowString(row, "event_json")
+			const turn = turnForInput(actorOf(JSON.parse(eventJson)), snapshot.state.turn)
 			sql.exec(
 				"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
 				inputId,
@@ -1710,9 +1741,10 @@ export const makeSessionStore = (
 	// A dropped message stays in the log at turn 0, which no run has: the next turn is not its sender's.
 	const clearPendingInputs = (): void => {
 		sql.transaction(() => {
+			const waiting = new Set(listPendingInputs().map(({ payload }) => payload.turn))
 			sql.exec("UPDATE events SET turn = 0 WHERE event_id IN (SELECT input_id FROM pending_inputs)")
 			sql.exec("DELETE FROM pending_inputs")
-			clearRunSettings(getState().turn + 1)
+			waiting.forEach(clearRunSettings)
 		})
 	}
 
@@ -1735,8 +1767,9 @@ export const makeSessionStore = (
 				return undefined
 			}
 			sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
-			if (countPendingInputs() === 0) {
-				clearRunSettings(rowNumber(queued, "turn"))
+			const turn = rowNumber(queued, "turn")
+			if (!listPendingInputs().some(({ payload }) => payload.turn === turn)) {
+				clearRunSettings(turn)
 			}
 			const event = sqlOne(
 				sql,
@@ -1751,7 +1784,7 @@ export const makeSessionStore = (
 				sql,
 				"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message_cancelled', ?, NULL, ?, NULL, ?) RETURNING seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at",
 				`${inputId}_cancelled`,
-				rowNumber(queued, "turn"),
+				turn,
 				payloadJson,
 				textEncoder.encode(payloadJson).byteLength,
 				Math.floor(now()),
@@ -2320,7 +2353,7 @@ FROM session_meta WHERE id=1`,
 	const storeCutRuns = (lastTurn: number, firstCutTurn: number): void => {
 		for (let turn = firstCutTurn; turn <= lastTurn; turn += 1) {
 			const run = summarizeTurn(turn)
-			if (run.firstSeq !== null) {
+			if (!neverStarted(run, getState())) {
 				sql.exec(
 					"INSERT INTO run_records (turn, record_json) VALUES (?, ?) ON CONFLICT(turn) DO UPDATE SET record_json = excluded.record_json",
 					turn,
@@ -2341,7 +2374,7 @@ FROM session_meta WHERE id=1`,
 	const queuedRun = (turn: number, state: SessionCoreState): SessionRunRecord | null => {
 		const bounds = sqlOne(
 			sql,
-			"SELECT MIN(seq) AS first_seq, MAX(seq) AS last_seq FROM events WHERE turn = ?",
+			"SELECT MIN(seq) AS first_seq, MAX(seq) AS last_seq FROM events WHERE turn = ? AND type = 'user.message'",
 			turn,
 		)
 		const firstSeq = bounds === undefined ? null : rowNullableNumber(bounds, "first_seq")
@@ -2382,6 +2415,10 @@ FROM session_meta WHERE id=1`,
 		}
 	}
 
+	/** Every message given this turn was taken back before it started, so no run has it. */
+	const neverStarted = (run: SessionRunRecord, state: SessionCoreState): boolean =>
+		run.startedAt === null && queuedRun(run.turn, state) === null
+
 	const storedRuns = (from: number, to: number): Map<number, SessionRunRecord> =>
 		new Map(
 			sqlAll(
@@ -2397,7 +2434,7 @@ FROM session_meta WHERE id=1`,
 		state: SessionCoreState,
 		stored?: Map<number, SessionRunRecord>,
 	): SessionRunRecord | null => {
-		if (!Number.isSafeInteger(turn) || turn < 1 || turn > state.turn + 1) {
+		if (!Number.isSafeInteger(turn) || turn < 1) {
 			return null
 		}
 		if (turn > state.turn) {
@@ -2409,6 +2446,9 @@ FROM session_meta WHERE id=1`,
 			return settled
 		}
 		const run = summarizeTurn(turn)
+		if (!live && neverStarted(run, state)) {
+			return null
+		}
 		if (live) {
 			return state.status === "running" ? running(run) : run
 		}
@@ -2474,6 +2514,16 @@ FROM session_meta WHERE id=1`,
 		return row === undefined ? null : getRun(rowNumber(row, "turn"))
 	}
 
+	// Messages that ended with their session wait in no queue, so the log says which turn they were given.
+	const newestRunTurn = (state: SessionCoreState): number => {
+		const last = sqlOne(
+			sql,
+			"SELECT MAX(turn) AS turn FROM events WHERE turn > ? AND type = 'user.message'",
+			state.turn,
+		)
+		return (last === undefined ? null : rowNullableNumber(last, "turn")) ?? state.turn
+	}
+
 	const listRuns = (options?: {
 		readonly afterTurn?: number
 		readonly limit?: number
@@ -2488,7 +2538,7 @@ FROM session_meta WHERE id=1`,
 		const state = snapshot.state
 		const order = options?.order ?? "asc"
 		const limit = Math.max(1, Math.min(MAX_SESSION_RUN_PAGE_SIZE, Math.floor(options?.limit ?? 20)))
-		const newest = queuedRun(state.turn + 1, state) === null ? state.turn : state.turn + 1
+		const newest = newestRunTurn(state)
 		const step = order === "asc" ? 1 : -1
 		const first =
 			options?.afterTurn === undefined ? (order === "asc" ? 1 : newest) : options.afterTurn + step
@@ -3645,6 +3695,7 @@ FROM session_meta WHERE id=1`,
 				}
 
 				const ts = atMs ?? now()
+				const actor = actorOf(input.eventPayload)
 				const insertUserMessageEvent = (turn: number): SessionEventRow | null => {
 					if (preparedEvent === undefined) {
 						return null
@@ -3684,8 +3735,12 @@ FROM session_meta WHERE id=1`,
 					const priorInputs = priorRows.map((row) =>
 						decodeSessionPendingInputPayload(rowString(row, "payload_json")),
 					)
-					const transition = reduceSession(before, { type: "start_turn", runId: input.runId })
-					if (transition.turnStarted) {
+					const turn = priorRows.length === 0 ? before.turn + 1 : turnForInput(actor, before.turn)
+					const joins = priorInputs.every((prior) => prior.turn === turn)
+					const transition = joins
+						? reduceSession(before, { type: "start_turn", runId: input.runId, turn })
+						: null
+					if (transition?.turnStarted === true) {
 						const lastPrior = priorRows.at(-1)
 						if (lastPrior !== undefined) {
 							sql.exec("DELETE FROM pending_inputs WHERE seq <= ?", rowNumber(lastPrior, "seq"))
@@ -3736,10 +3791,17 @@ FROM session_meta WHERE id=1`,
 				}
 
 				const currentDepth = countPendingInputs()
-				if (currentDepth >= input.maxPending) {
+				// An idle session starts the turn that waits ahead of this message, which makes room for it.
+				const startsWaiting = before.status === "idle" && input.awaitingAdmission !== true
+				if (currentDepth >= input.maxPending && !startsWaiting) {
 					return { status: "queue_full" as const, queue_length: currentDepth }
 				}
-				const targetTurn = before.turn + 1
+				const targetTurn = turnForInput(actor, before.turn)
+				// As for a message that comes due: what held the waiting messages back is over.
+				const state = startsWaiting ? { ...before, lastStopReason: null } : before
+				if (startsWaiting) {
+					sql.exec("UPDATE session_meta SET state_json = ? WHERE id = 1", JSON.stringify(state))
+				}
 				const payloadJson = encodeSessionPendingInputPayload({
 					event_id: input.inputId,
 					text: input.text,
@@ -3757,7 +3819,8 @@ FROM session_meta WHERE id=1`,
 					status: "queued" as const,
 					turn: targetTurn,
 					queueDepth: currentDepth + 1,
-					state: before,
+					...(startsWaiting ? { startsWaiting } : {}),
+					state,
 					event,
 				}
 			})
@@ -3799,17 +3862,18 @@ FROM session_meta WHERE id=1`,
 			if (details.deleted || details.archived || before.status !== "idle") {
 				return { claimed: false as const, inputs: [] }
 			}
-			const inputs = rows.map((row) =>
+			const waiting = rows.map((row) =>
 				decodeSessionPendingInputPayload(rowString(row, "payload_json")),
 			)
-			const transition = reduceSession(before, { type: "start_turn", runId: input.runId })
+			// The lowest turn, and only its rows: v0.0.9 may have queued one for it behind a later turn.
+			const turn = Math.min(...waiting.map((next) => next.turn))
+			const inputs = waiting.filter((next) => next.turn === turn)
+			const transition = reduceSession(before, { type: "start_turn", runId: input.runId, turn })
 			if (!transition.turnStarted) {
 				return { claimed: false as const, inputs: [] }
 			}
-			const lastRow = rows.at(-1)
-			const maxSeq = lastRow === undefined ? 0 : rowNumber(lastRow, "seq")
 			const ts = atMs ?? now()
-			sql.exec("DELETE FROM pending_inputs WHERE seq <= ?", maxSeq)
+			sql.exec("DELETE FROM pending_inputs WHERE json_extract(payload_json, '$.turn') = ?", turn)
 			sql.exec(
 				"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
 				JSON.stringify(transition.state),

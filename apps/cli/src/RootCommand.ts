@@ -24,7 +24,7 @@ import { activeConnection } from "./SavedConnection.ts"
 import { writeStdoutLine } from "./TerminalOutput.ts"
 import { OUTPUT_FORMATS, SUPPORTED_TRANSFORMS, formatOutput, parseTransform } from "./Transform.ts"
 
-export const SharedFlags = {
+const SharedFlags = {
 	baseUrl: Flag.String("base-url").pipe(
 		Flag.withMetavar("URL"),
 		Flag.withDescription(
