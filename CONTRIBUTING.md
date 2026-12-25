@@ -12,7 +12,7 @@ bun install
 bun run dev
 ```
 
-`bun run dev` starts the local stack and needs Docker running. Tests that end in `.workerd.ts` run containers and need Docker too, and `bun run verify browser` needs Chrome, with its path in `CHROME_PATH`. Set `CHECKFU_API_KEY` and a model provider key in `.env` first. The [README](README.md#development) lists the local ports.
+`bun run dev` starts the local stack and needs Docker running. Tests that end in `.workerd.ts` run containers and need Docker too. `apps/api/test/WorkspaceAgentIntegration.test.ts` and some `.workerd.ts` tests build the machine's agent and need Go 1.25 or newer. `bun run verify browser` needs Chrome, with its path in `CHROME_PATH`. Set `CHECKFU_API_KEY` and a model provider key in `.env` first. The [README](README.md#development) lists the local ports.
 
 ## Check a change
 

@@ -131,7 +131,8 @@
 				"$TURBO_ROOT$/tools/forge/public-surface.snapshot.json",
 				"$TURBO_ROOT$/LICENSE",
 				"$TURBO_ROOT$/examples/**",
-				"$TURBO_ROOT$/openapi.json"
+				"$TURBO_ROOT$/openapi.json",
+				"$TURBO_ROOT$/release-notes/**"
 			],
 			"cache": false
 		}
