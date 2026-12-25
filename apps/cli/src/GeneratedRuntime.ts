@@ -1,6 +1,11 @@
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import { CheckfuApi } from "@checkfu/sdk/Api"
-import type { ApiError, RewrapCustodyBody } from "@checkfu/sdk/Api"
+import type {
+	AgentMessageResource,
+	ApiError,
+	RewrapCustodyBody,
+	SessionRunResource,
+} from "@checkfu/sdk/Api"
 import { APIConnectionError } from "@checkfu/sdk/Errors"
 import type { AgentId } from "@checkfu/sdk/Schemas"
 import type { ApiSseError } from "@checkfu/sdk/Sse"
@@ -23,6 +28,7 @@ import * as Stream from "effect/Stream"
 import type { CheckfuClient } from "./Client.ts"
 import { COMMAND } from "./Invocation.ts"
 import { sweepCustody } from "./Commands/Custody.ts"
+import { endWithRun } from "./Commands/Run.ts"
 import {
 	apiErrorStatus,
 	CliFailure,
@@ -601,8 +607,37 @@ export const invokeGeneratedOperation = (
 						: result,
 			)
 			yield* writeOutputNotes(spec.cliLabel, parts.query, result)
+			const run = waitedRun(spec.cliLabel, request.payload, result)
+			if (run !== undefined) {
+				yield* endWithRun(run, { sessionKept: spec.cliLabel !== "runs create" })
+			}
 		}
 	})
+
+/** The run a command waited for, which decides its exit code. */
+const waitedRun = (
+	command: string,
+	payload: unknown,
+	answer: unknown,
+): Parameters<typeof endWithRun>[0] | undefined => {
+	const wait = (payload as { readonly wait?: boolean } | undefined)?.wait
+	switch (command) {
+		case "sessions:runs create":
+			return wait === true ? (answer as SessionRunResource) : undefined
+		case "runs create":
+		case "inbound-channels test":
+			return answer as SessionRunResource
+		case "agents message": {
+			if (wait === false) {
+				return undefined
+			}
+			const { run_id: id, error = null, ...rest } = answer as AgentMessageResource
+			return { ...rest, id, error }
+		}
+		default:
+			return undefined
+	}
+}
 
 type ExperimentChanged = { readonly id: string; readonly experiment?: unknown }
 

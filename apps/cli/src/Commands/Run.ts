@@ -16,6 +16,7 @@ import {
 	AUTH_EXIT_CODE,
 	CliFailure,
 	FAILURE_EXIT_CODE,
+	RETRY_EXIT_CODE,
 	actionRequired,
 	failure,
 	formatClientError,
@@ -81,17 +82,48 @@ const runFlags = {
 	),
 }
 
-/** How a settled run ends the command: a reply, a refusal, a wait for an answer, or a turn that did not finish. */
+const isSettled = (run: Pick<SessionRunResource, "status">) =>
+	run.status !== "queued" && run.status !== "running"
+
+/** A run as a command got it: whole, or as the answer to one message, which has only the first parts. */
+type CommandRun = Pick<SessionRunResource, "id" | "session_id" | "status" | "error" | "warning"> &
+	Partial<Pick<SessionRunResource, "stop_reason" | "held_by" | "output_grade" | "verification">>
+
+/** How a run ends the command: a reply, one that did not pass a check, a refusal, a wait for an answer, or a turn that did not finish. */
 type RunEnding =
 	| { readonly _tag: "Replied" }
+	| { readonly _tag: "Unmet"; readonly reasons: ReadonlyArray<string> }
 	| { readonly _tag: "Refused" }
 	| { readonly _tag: "Paused" }
 	| { readonly _tag: "Failed"; readonly message: string; readonly exitCode: number }
 
-const runEnding = (run: SessionRunResource): RunEnding => {
+/** What the checks the run was asked for found wrong with its reply. */
+const unmetChecks = ({ output_grade, verification }: CommandRun): ReadonlyArray<string> => {
+	const reasons: Array<string> = []
+	if (output_grade?.status === "invalid") {
+		reasons.push(`Its reply does not match its output schema: ${output_grade.errors.join(" ")}`)
+	}
+	if (verification && verification.status !== "passed") {
+		reasons.push(
+			{
+				failed: `Its verify command failed with exit code ${verification.exit_code}.`,
+				timed_out: "Its verify command ran out of time.",
+				error: `Its verify command could not be run: ${verification.output_excerpt}`,
+			}[verification.status],
+		)
+	}
+	return reasons
+}
+
+const runEnding = (run: CommandRun): RunEnding => {
 	switch (run.status) {
-		case "completed":
-			return { _tag: run.stop_reason?.type === "refusal" ? "Refused" : "Replied" }
+		case "completed": {
+			if (run.stop_reason?.type === "refusal") {
+				return { _tag: "Refused" }
+			}
+			const reasons = unmetChecks(run)
+			return reasons.length === 0 ? { _tag: "Replied" } : { _tag: "Unmet", reasons }
+		}
 		case "requires_action":
 			return { _tag: "Paused" }
 		default: {
@@ -102,7 +134,14 @@ const runEnding = (run: SessionRunResource): RunEnding => {
 					exitCode: FAILURE_EXIT_CODE,
 				}
 			}
-			const reason = run.stop_reason === null ? "" : ` (${run.stop_reason.type})`
+			if (!isSettled(run)) {
+				return {
+					_tag: "Failed",
+					message: `Session ${run.session_id} run ${run.id} is still ${run.status}. Wait for it with ${COMMAND} sessions wait --session-id ${run.session_id}. Do not send the prompt again.`,
+					exitCode: RETRY_EXIT_CODE,
+				}
+			}
+			const reason = run.stop_reason ? ` (${run.stop_reason.type})` : ""
 			return run.error === null
 				? {
 						_tag: "Failed",
@@ -120,7 +159,10 @@ const runEnding = (run: SessionRunResource): RunEnding => {
 }
 
 /** Ends the command as `run` ended: quietly after a reply, and otherwise with a message and an exit code. */
-export const endWithRun = Effect.fnUntraced(function* (run: SessionRunResource) {
+export const endWithRun = Effect.fnUntraced(function* (
+	run: CommandRun,
+	{ sessionKept }: { readonly sessionKept: boolean } = { sessionKept: true },
+) {
 	if (run.warning) {
 		const { mcp_server_name: server, message, type } = run.warning
 		yield* writeStderrLine(
@@ -133,20 +175,24 @@ export const endWithRun = Effect.fnUntraced(function* (run: SessionRunResource) 
 	switch (ending._tag) {
 		case "Replied":
 			return
+		case "Unmet":
+			return yield* failure(
+				`Session ${run.session_id} run ${run.id} ended with a reply that did not pass. ${ending.reasons.join(" ")}`,
+			)
 		case "Refused":
 			return yield* failure(
 				`Session ${run.session_id} run ${run.id} ended in a refusal: the model declined, or it repeated one tool call as often as the agent's max_identical_tool_calls allows.`,
 			)
 		case "Paused":
 			return yield* actionRequired(
-				`Session ${run.session_id} is waiting for a tool call to be answered. See the call and answer it with ${COMMAND} sessions connect --session-id ${run.session_id}, or send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}. Any other message, even "yes", cancels the call.`,
+				sessionKept
+					? `Session ${run.session_id} is waiting for a tool call to be answered. See the call and answer it with ${COMMAND} sessions connect --session-id ${run.session_id}, or send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}. Any other message, even "yes", cancels the call.`
+					: `Run ${run.id} stopped at a tool call that waits for an answer. Its session is deleted, so nobody can answer it. Send the prompt with ${COMMAND} run instead.`,
 			)
 		case "Failed":
 			return yield* new CliFailure({ message: ending.message, exitCode: ending.exitCode })
 	}
 })
-
-const isSettled = (run: SessionRunResource) => run.status !== "queued" && run.status !== "running"
 
 const resolveDefaultModel = (client: CheckfuClient): Effect.Effect<string, CliFailure> =>
 	client.api.models.list({ query: { limit: 1 } }).pipe(
