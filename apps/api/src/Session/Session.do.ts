@@ -1031,6 +1031,15 @@ export const makeSessionObjectController = (
 		await alarms().cancel(RECOVERY_JOB_ID)
 	}
 
+	const armScheduledInput = (inputId: string, dueAt: number) =>
+		alarms().schedule({
+			jobId: scheduledInputJobId(inputId),
+			kind: SCHEDULED_INPUT_JOB_KIND,
+			dueAt,
+			payload: { input_id: inputId },
+			policy: "retry",
+		})
+
 	const holdUserMessage = async (
 		input: Parameters<SessionObjectShape["scheduleUserMessage"]>[0],
 		nowMs: number,
@@ -1049,17 +1058,12 @@ export const makeSessionObjectController = (
 				...(processWakes === undefined ? {} : { process_wakes: processWakes }),
 			},
 			scheduledFor: input.scheduled_for_ms,
+			repeat: input.repeat,
 			maxScheduled: MAX_SCHEDULED_USER_MESSAGES,
 			atMs: nowMs,
 		})
 		if (result.status === "scheduled") {
-			await alarms().schedule({
-				jobId: scheduledInputJobId(input.input_id),
-				kind: SCHEDULED_INPUT_JOB_KIND,
-				dueAt: input.scheduled_for_ms,
-				payload: { input_id: input.input_id },
-				policy: "retry",
-			})
+			await armScheduledInput(input.input_id, input.scheduled_for_ms)
 		}
 		return result
 	}
@@ -1712,7 +1716,17 @@ export const makeSessionObjectController = (
 			if (pendingCount === 0 || awaitingAdmission()) {
 				return
 			}
-			await invokeRecoveryDriver(meta.sessionId, meta.tenantId)
+			try {
+				await invokeRecoveryDriver(meta.sessionId, meta.tenantId)
+			} catch (error) {
+				// The next look comes after the usual tick, not after the growing wait of a failed job.
+				await runEffect(
+					Effect.logWarning("A waiting message was not started", {
+						sessionId: meta.sessionId,
+						error,
+					}),
+				)
+			}
 			const afterState = currentStore.getState()
 			if (afterState.status === "idle" && currentStore.countPendingInputs() > 0) {
 				await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
@@ -1823,18 +1837,30 @@ export const makeSessionObjectController = (
 			},
 			[SCHEDULED_INPUT_JOB_KIND]: async (job) => {
 				const payload = Option.getOrUndefined(decodeScheduledInputJob(job.payloadJson))
-				const released =
-					payload === undefined ? null : currentStore.releaseScheduledInput(payload.input_id, nowMs)
-				const snapshot = currentStore.getSnapshot()
-				if (released === null || snapshot === null) {
+				if (payload === undefined) {
 					return
 				}
-				await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))
+				const released = currentStore.releaseScheduledInput(payload.input_id, nowMs)
+				const next = currentStore.scheduledTime(payload.input_id)
+				if (next !== null) {
+					await armScheduledInput(payload.input_id, next)
+				}
+				const snapshot = currentStore.getSnapshot()
+				if (snapshot === null) {
+					return
+				}
+				if (released !== null) {
+					await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))
+				}
+				// With nothing released, the message sent before may still wait: from this repeating one, or from
+				// a try that was cut.
+				const waiting = released ?? currentStore.waitingFromSchedule(payload.input_id)
 				// A message that comes due while the turn waits for answers ends that turn, as a sent one does. Word
 				// that a process ended waits for the turn: nobody chose to give up what it asks for.
 				if (
 					snapshot.state.status === "paused" &&
-					!isProcessWake(released.payloadJson) &&
+					waiting !== null &&
+					!isProcessWake(waiting.payloadJson) &&
 					canBuildInDoRunner()
 				) {
 					localSessionId = snapshot.meta.sessionId
@@ -1843,7 +1869,7 @@ export const makeSessionObjectController = (
 							runner.sendUserInterrupt({
 								session_id: SessionId.make(snapshot.meta.sessionId),
 								workspace_id: WorkspaceId.make(snapshot.meta.tenantId),
-								event_id: `${released.eventId}_interrupt`,
+								event_id: `${waiting.eventId}_interrupt`,
 							}),
 						),
 					)

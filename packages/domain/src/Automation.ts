@@ -128,6 +128,7 @@ export {
 	automationScheduleProblem,
 	firingsAhead,
 	isUsableAutomationSchedule,
+	messageRepeatProblem,
 	publicSchedule,
 	scheduleFromPublic,
 	upcomingOccurrences,
