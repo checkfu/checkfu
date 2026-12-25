@@ -17,6 +17,7 @@ import {
 	STORAGE_ROW_BYTES,
 	actionsExtension,
 	createPiTestRegistry,
+	customToolsExtension,
 	deadlineBeforeTurnEnds,
 	loadWebTools,
 	webExtension,
@@ -525,6 +526,31 @@ describe("Code mode and tool search", () => {
 		expect(resultText(results[1])).toContain("ticket_lookup")
 		expect(results[2]).toMatchObject({ is_error: false })
 		expect(resultText(results[2])).toContain('ticket {"id":"T-1"}')
+	})
+
+	it("declares a deferred custom tool only once tool search has loaded it", async () => {
+		const declared: Array<ReadonlyArray<string>> = []
+		const custom = Array.from({ length: 64 }, (_, index) => ({
+			type: "custom" as const,
+			name: `crm_${index}`,
+			description: index === 7 ? "Refund an invoice." : "Read a record.",
+			input_schema: { type: "object", description: "x".repeat(15_000) },
+			deferred: index > 0,
+		}))
+		await runTurn(
+			(model, context) => {
+				const names = context.messages.flatMap((message) =>
+					message.role === "system" ? (message.toolsAdded ?? []).map(({ name }) => name) : [],
+				)
+				declared.push(names.filter((name) => name.startsWith("crm_")))
+				return declared.length === 1
+					? call(model, "tool_search", { query: "refund invoice", limit: 1 })
+					: makeAssistantReply(model, null, "Done.", 5, 4)
+			},
+			withSandbox([customToolsExtension(custom)]),
+		)
+
+		expect(declared).toEqual([["crm_0"], ["crm_0", "crm_7"]])
 	})
 
 	it("lets a script find and call a deferred tool that was never loaded", async () => {
