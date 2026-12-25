@@ -498,6 +498,12 @@ const renderConnectEvent = (
 				}
 				break
 			}
+			case "session.status_queued": {
+				if (!rawStructuredMode) {
+					yield* writeStderrLine(`[status: queued (${event.reason}), position ${event.position}]`)
+				}
+				break
+			}
 			case "session.status_idle": {
 				const stopReason = event.stop_reason.type
 				if (!rawStructuredMode && stopReason !== "end_turn") {
