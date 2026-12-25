@@ -75,6 +75,7 @@ import {
 	reject,
 	sha256Json,
 	rejectArchived,
+	rejectStaleConfiguration,
 	requireEmptyBody,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
@@ -652,7 +653,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				})
 				const hash = yield* canonicalJsonDigest(digest, config)
 				if (hash !== sha256) {
-					return yield* reject(409, "The vault configuration changed.")
+					return yield* rejectStaleConfiguration("Vault", id, "sent")
 				}
 			}
 			return { configuration_version: vault.configuration_version, metadata }
@@ -827,7 +828,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						return yield* rejectArchived("Vault is archived and cannot be modified.", id)
 					}
 					if (updated.status === "configuration_conflict") {
-						return yield* reject(409, "The vault configuration changed.")
+						return yield* rejectStaleConfiguration("Vault", id, "raced")
 					}
 					const renamed = before.display_name !== updated.vault.display_name
 					const metadataChanged = before.metadata_json !== updated.vault.metadata_json
@@ -906,7 +907,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						return yield* reject(404, `Vault ${id} not found.`, { resource_id: id })
 					}
 					if (result.status === "configuration_conflict") {
-						return yield* reject(409, "The vault configuration changed.")
+						return yield* rejectStaleConfiguration("Vault", id, "raced")
 					}
 					if (result.status === "ended") {
 						yield* publishEvent({
