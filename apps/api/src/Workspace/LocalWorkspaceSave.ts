@@ -1,3 +1,4 @@
+import { sha256Hex } from "../Sha256Hex.ts"
 import type { CommitOutcome, CommitRecord } from "../Repo/RepoStore.ts"
 import { comparePaths } from "../Repo/TreeChunks.ts"
 import type { StoredFiles } from "./WorkspaceMachine.ts"
@@ -85,11 +86,6 @@ const ROOT_MARKER_PERMISSIONS = 0o755
 export const bytesOf = async (body: ReadableStream<Uint8Array>): Promise<Uint8Array<ArrayBuffer>> =>
 	new Uint8Array(await new Response(body).arrayBuffer())
 
-export const sha256Of = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
-	Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("")
-
 const isMissing = (error: unknown) =>
 	typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"
 
@@ -99,7 +95,7 @@ const entriesOf = async (
 ): Promise<ReadonlyArray<LocalEntry>> => {
 	const entries: Array<LocalEntry> = []
 	const empty = new Uint8Array()
-	const emptySha256 = await sha256Of(empty)
+	const emptySha256 = await sha256Hex(empty)
 	const directory = (path: string, mode: number): LocalEntry => ({
 		path: path.slice(1),
 		sha256: emptySha256,
@@ -136,7 +132,7 @@ const entriesOf = async (
 			: await bytesOf(await files.readFile(path))
 		entries.push({
 			path: path.slice(1),
-			sha256: await sha256Of(bytes),
+			sha256: await sha256Hex(bytes),
 			mode: stat.isSymbolicLink ? SYMLINK_MODE : FILE_MODE | (stat.mode & 0o777),
 			bytes,
 		})
@@ -186,7 +182,7 @@ export const saveLocalWorkspace = async (
 			JSON.stringify({ path, sha256, size: bytes.byteLength, mode }),
 		)
 		.join("\n")
-	const localSaveId = await sha256Of(
+	const localSaveId = await sha256Hex(
 		new TextEncoder().encode(
 			JSON.stringify([input.sessionId, input.refName, input.parentCommitId, input.turn, lines]),
 		),

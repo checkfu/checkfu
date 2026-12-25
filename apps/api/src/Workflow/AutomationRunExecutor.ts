@@ -1,4 +1,5 @@
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
+import { sha256Hex } from "../Sha256Hex.ts"
 import type { PlatformPage } from "./PlatformDispatch.ts"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import {
@@ -196,15 +197,6 @@ const whenRunningSlotFrees = <A>(
 
 const utf8 = new TextEncoder()
 const DEFAULT_YES_NO_SURE_AT = 0.7
-
-const sha256Hex = async (text: string): Promise<string> => {
-	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(text)))
-	let out = ""
-	for (const byte of digest) {
-		out += byte.toString(16).padStart(2, "0")
-	}
-	return out
-}
 
 export const nodeVisitKey = (node: string, visit: number): string =>
 	visit === 1 ? node : `${node}/${visit}`
