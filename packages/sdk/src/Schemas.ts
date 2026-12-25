@@ -252,12 +252,14 @@ export const isWorkspaceModelAlias = (modelId: string): modelId is WorkspaceMode
 	modelId === WORKSPACE_DEFAULT_MODEL || modelId === WORKSPACE_FAST_MODEL
 
 /** The ID of a model itself, never the name of a workspace's setting. */
-export const ConcreteModelId = NonEmptyString.check(
-	Schema.makeFilter((id: string) => !isWorkspaceModelAlias(id) || "Name a model."),
-).pipe(Schema.brand("ConcreteModelId"))
+export const ConcreteModelId = NonEmptyString.annotate({
+	description: "Model ID, as an agent names one.",
+})
+	.check(Schema.makeFilter((id: string) => !isWorkspaceModelAlias(id) || "Name a model."))
+	.pipe(Schema.brand("ConcreteModelId"))
 
 export const WorkspaceModel = Schema.Struct({
-	id: ConcreteModelId.annotate({ description: "Model ID, as an agent names one." }),
+	id: ConcreteModelId,
 	provider_credential_id: Schema.NullOr(Schema.String).annotate({
 		description: "The saved credential the model runs on. Null uses deployment credentials.",
 	}),

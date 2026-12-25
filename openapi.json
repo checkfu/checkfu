@@ -6933,7 +6933,8 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1
+															"minLength": 1,
+															"description": "Model ID, as an agent names one."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -6963,7 +6964,8 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1
+															"minLength": 1,
+															"description": "Model ID, as an agent names one."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -7806,7 +7808,8 @@
 																"properties": {
 																	"id": {
 																		"type": "string",
-																		"minLength": 1
+																		"minLength": 1,
+																		"description": "Model ID, as an agent names one."
 																	},
 																	"provider_credential_id": {
 																		"anyOf": [
@@ -7836,7 +7839,8 @@
 																"properties": {
 																	"id": {
 																		"type": "string",
-																		"minLength": 1
+																		"minLength": 1,
+																		"description": "Model ID, as an agent names one."
 																	},
 																	"provider_credential_id": {
 																		"anyOf": [
@@ -8516,7 +8520,8 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1
+															"minLength": 1,
+															"description": "Model ID, as an agent names one."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -8546,7 +8551,8 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1
+															"minLength": 1,
+															"description": "Model ID, as an agent names one."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -9200,7 +9206,8 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1
+															"minLength": 1,
+															"description": "Model ID, as an agent names one."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -9230,7 +9237,8 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1
+															"minLength": 1,
+															"description": "Model ID, as an agent names one."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -10627,7 +10635,8 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1
+															"minLength": 1,
+															"description": "Model ID, as an agent names one."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -10657,7 +10666,8 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1
+															"minLength": 1,
+															"description": "Model ID, as an agent names one."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -11313,7 +11323,8 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1
+															"minLength": 1,
+															"description": "Model ID, as an agent names one."
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -11343,7 +11354,8 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1
+															"minLength": 1,
+															"description": "Model ID, as an agent names one."
 														},
 														"provider_credential_id": {
 															"anyOf": [
