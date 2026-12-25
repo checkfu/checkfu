@@ -666,7 +666,14 @@ describe("agent revision navigation", () => {
 		}
 		const open = (shown: JsonAgent, workspace?: WorkspaceModels) =>
 			openRoute(agentPath, shown, [], undefined, [], workspace)
-		await runtime(await open(follows, models), "New sessions run ongpt-5.4")
+		const linked = await open(follows, models)
+		const change = await linked.findByRole(
+			"link",
+			{ name: "Change default models" },
+			routeRenderWait,
+		)
+		expect(change.getAttribute("href")).toBe("/vaults#workspace-default-models")
+		await runtime(linked, "New sessions run ongpt-5.4")
 		await runtime(
 			await open({ ...agent, model: { id: "workspace-fast" } }, models),
 			"New sessions run ongpt-5.4-mini",

@@ -806,7 +806,7 @@ const agentsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "include-archived",
 			wireName: "include_archived",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 		{
@@ -836,7 +836,7 @@ const agentsListCommand = CommandMake(
 			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
-		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+		includeArchived: FlagBoolean("include-archived").pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
 			FlagOptional,
 		),
@@ -2213,7 +2213,7 @@ const apiKeysListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "include-archived",
 			wireName: "include_archived",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 		{
@@ -2243,7 +2243,7 @@ const apiKeysListCommand = CommandMake(
 			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
-		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+		includeArchived: FlagBoolean("include-archived").pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
 			FlagOptional,
 		),
@@ -3415,7 +3415,7 @@ const automationRunsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "has-error",
 			wireName: "has_error",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 		{
@@ -3500,7 +3500,7 @@ const automationRunsListCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		hasError: FlagLiterals("has-error", ["true", "false"]).pipe(
+		hasError: FlagBoolean("has-error").pipe(
 			FlagWithDescription("Only failed runs when true, or runs without errors when false."),
 			FlagOptional,
 		),
@@ -4484,7 +4484,7 @@ const automationsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "include-archived",
 			wireName: "include_archived",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 		{
@@ -4522,7 +4522,7 @@ const automationsListCommand = CommandMake(
 			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
-		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+		includeArchived: FlagBoolean("include-archived").pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
 			FlagOptional,
 		),
@@ -6082,7 +6082,7 @@ const budgetsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "include-archived",
 			wireName: "include_archived",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 	],
@@ -6104,7 +6104,7 @@ const budgetsListCommand = CommandMake(
 			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
-		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+		includeArchived: FlagBoolean("include-archived").pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
 			FlagOptional,
 		),
@@ -7161,7 +7161,7 @@ const environmentsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "include-archived",
 			wireName: "include_archived",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 		{
@@ -7191,7 +7191,7 @@ const environmentsListCommand = CommandMake(
 			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
-		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+		includeArchived: FlagBoolean("include-archived").pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
 			FlagOptional,
 		),
@@ -10780,7 +10780,7 @@ const memoryStoresListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "include-archived",
 			wireName: "include_archived",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 	],
@@ -10802,7 +10802,7 @@ const memoryStoresListCommand = CommandMake(
 			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
-		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+		includeArchived: FlagBoolean("include-archived").pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
 			FlagOptional,
 		),
@@ -11469,7 +11469,7 @@ const modelsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "include-unusable",
 			wireName: "include_unusable",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 	],
@@ -11495,7 +11495,7 @@ const modelsListCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		includeUnusable: FlagLiterals("include-unusable", ["true", "false"]).pipe(
+		includeUnusable: FlagBoolean("include-unusable").pipe(
 			FlagWithDescription(
 				"Also list suggested models the workspace cannot run yet, each with usable false and the reason: true or false (default false)",
 			),
@@ -12760,7 +12760,7 @@ const runsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "handed-off",
 			wireName: "handed_off",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 		{
@@ -12848,7 +12848,7 @@ const runsListCommand = CommandMake(
 			FlagWithDescription("Only the runs for this person: the actor their opening message named."),
 			FlagOptional,
 		),
-		handedOff: FlagLiterals("handed-off", ["true", "false"]).pipe(
+		handedOff: FlagBoolean("handed-off").pipe(
 			FlagWithDescription(
 				"true lists only the runs handed to a person through one of their agent version's handoff_tools; false only the others.",
 			),
@@ -13504,7 +13504,7 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "include-archived",
 			wireName: "include_archived",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 		{
@@ -13578,7 +13578,7 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "requires-action",
 			wireName: "requires_action",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 		{
@@ -13645,7 +13645,7 @@ const sessionsListCommand = CommandMake(
 			),
 			FlagOptional,
 		),
-		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+		includeArchived: FlagBoolean("include-archived").pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
 			FlagOptional,
 		),
@@ -13692,7 +13692,7 @@ const sessionsListCommand = CommandMake(
 			),
 			FlagAtLeast(0),
 		),
-		requiresAction: FlagLiterals("requires-action", ["true", "false"]).pipe(
+		requiresAction: FlagBoolean("requires-action").pipe(
 			FlagWithDescription("Filter by whether a turn is waiting for a tool approval or result."),
 			FlagOptional,
 		),
@@ -15392,7 +15392,7 @@ const sessionsRunsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "handed-off",
 			wireName: "handed_off",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 	],
@@ -15418,7 +15418,7 @@ const sessionsRunsListCommand = CommandMake(
 			FlagWithDescription("Sort order: asc (oldest first) or desc (newest first)"),
 			FlagOptional,
 		),
-		handedOff: FlagLiterals("handed-off", ["true", "false"]).pipe(
+		handedOff: FlagBoolean("handed-off").pipe(
 			FlagWithDescription(
 				"true lists only the runs handed to a person through one of the agent's handoff_tools; false only the others.",
 			),
@@ -16579,7 +16579,7 @@ const vaultsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "include-archived",
 			wireName: "include_archived",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 	],
@@ -16601,7 +16601,7 @@ const vaultsListCommand = CommandMake(
 			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
-		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+		includeArchived: FlagBoolean("include-archived").pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
 			FlagOptional,
 		),
@@ -17097,7 +17097,7 @@ const vaultsCredentialsListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "include-archived",
 			wireName: "include_archived",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 	],
@@ -17122,7 +17122,7 @@ const vaultsCredentialsListCommand = CommandMake(
 			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
-		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+		includeArchived: FlagBoolean("include-archived").pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
 			FlagOptional,
 		),
@@ -18119,7 +18119,7 @@ const workspacesListCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "include-archived",
 			wireName: "include_archived",
 			location: "query",
-			kind: "literals",
+			kind: "boolean",
 			required: false,
 		},
 		{
@@ -18149,7 +18149,7 @@ const workspacesListCommand = CommandMake(
 			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
 			FlagOptional,
 		),
-		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+		includeArchived: FlagBoolean("include-archived").pipe(
 			FlagWithDescription("Include archived results: true or false (default false)"),
 			FlagOptional,
 		),

@@ -3463,12 +3463,14 @@ export const UpdateAutomationBody = Schema.Struct({
 /** Decoded request body type for updating an automation. */
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
+/** Request body for unpausing an automation, optionally with a new schedule. */
 export const UnpauseAutomationBody = Schema.Struct({
 	schedule: UpdateAutomationBody.fields.schedule.annotate({
 		description:
 			"New schedule to unpause with, or null to unpause without one. An omitted schedule stays as it is.",
 	}),
 })
+/** Decoded request body type for unpausing an automation. */
 export type UnpauseAutomationBody = typeof UnpauseAutomationBody.Type
 
 /** Schema for a caller-supplied idempotency identifier on a submitted session event. */

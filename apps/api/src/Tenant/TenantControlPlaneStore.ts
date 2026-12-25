@@ -39,6 +39,8 @@ const DEFAULT_WORKSPACE_NAME_VALUE = "Default"
 const WEBHOOK_SECRET_ROTATION_GRACE_MS = 86_400_000
 /** Failure duration window in milliseconds before a failing webhook is automatically disabled. */
 const SUSTAINED_FAILURE_DISABLE_WINDOW_MS = 86_400_000
+/** A failure this long after the last one starts a new failure window. Longer than any wait between two attempts of one delivery. */
+const FAILURE_WINDOW_MAX_GAP_MS = 6 * 60 * 60 * 1000
 /** Retention window in milliseconds for `webhook_outcome_dedup` rows, matching the 14-day delivery retention window. */
 export const WEBHOOK_OUTCOME_DEDUP_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const WEBHOOK_OUTCOME_DEDUP_PRUNE_BATCH = 500
@@ -2455,15 +2457,15 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					updated_at: ts,
 				}
 			}
-			const existingStart =
-				existing.failure_window_started_at === 0
-					? input.observed_at
-					: existing.failure_window_started_at
-			const effectiveStart = Math.min(input.observed_at, existingStart)
-			const latest =
-				existing.failure_window_started_at === 0
-					? input.observed_at
-					: Math.max(input.observed_at, existing.last_failure_at)
+			const startsWindow =
+				existing.failure_window_started_at === 0 ||
+				input.observed_at - existing.last_failure_at > FAILURE_WINDOW_MAX_GAP_MS
+			const effectiveStart = startsWindow
+				? input.observed_at
+				: Math.min(input.observed_at, existing.failure_window_started_at)
+			const latest = startsWindow
+				? input.observed_at
+				: Math.max(input.observed_at, existing.last_failure_at)
 			const nextLastFailure = Math.max(latest, effectiveStart)
 			const nextConsecutive = existing.consecutive_failures + 1
 			if (nextLastFailure - effectiveStart >= SUSTAINED_FAILURE_DISABLE_WINDOW_MS) {

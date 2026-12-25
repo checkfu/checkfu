@@ -28,8 +28,8 @@ const PROOF = {
 		"keeps a heartbeated lease and fails one whose heartbeats stop",
 	],
 	"Your webhook receiver is down": [
-		"WebhookDeliveryEngine.test.ts",
-		"retries a throttled receiver on the delivery clock until it recovers",
+		"WebhookReceiver.test.ts",
+		"sends an event six times over about five hours, always with the same id and body and a new signature",
 	],
 	"A new release is deployed during a turn": [
 		"workerd/MixedVersions.workerd.ts",
