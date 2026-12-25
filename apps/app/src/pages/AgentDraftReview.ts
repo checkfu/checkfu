@@ -35,12 +35,12 @@ export const AgentDraftReview = Html.component({
 		const { current, baseVersion, invalidSource, invalidTools, prepared, problem } = h.props
 
 		if (current.archived_at !== null) {
-			return Callout(h, "info", [
+			return Callout(h, "error", [
 				"This agent was archived while you were editing, so it can no longer be updated. Your draft is still here to copy.",
 			])
 		}
 		if (current.version <= baseVersion) {
-			return Callout(h, "info", [
+			return Callout(h, "error", [
 				"Your draft is still here. Check the latest version before saving. ",
 				Button(h, { size: "sm", variant: "outline" })
 					.on("click", Events.CheckLatest())
@@ -60,7 +60,7 @@ export const AgentDraftReview = Html.component({
 				: overlapping.length === 0
 					? " Your changes can be applied to the newer version."
 					: ` Applying your edits will replace the newer ${overlapping.join(", ")}.`
-		return Callout(h, orphaned.length === 0 ? "info" : "error", [
+		return Callout(h, "error", [
 			h.p.children(
 				`This agent was saved as v${current.version} while you were editing v${baseVersion}.${reason}`,
 			),
