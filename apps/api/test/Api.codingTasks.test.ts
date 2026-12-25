@@ -1,11 +1,17 @@
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
 import { expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
+	createIdleSession,
+	extractLastUserText,
 	makePiDurableTestLayer,
 	makeAssistantReply,
 	sendRequest,
+	waitForSession,
 } from "./helpers/ApiHarness.ts"
 
 interface Reply<A> {
@@ -88,3 +94,93 @@ it("delegates one budgeted task on a stable branch and refuses conflicting retri
 		await world.closeAll()
 	}
 })
+
+it("reads a task from the first turn that ran when the turn before it was taken back", async () => {
+	const busy = Promise.withResolvers<void>()
+	const world = makePiDurableTestLayer(async (model, context) => {
+		if (extractLastUserText(context) === "busy") {
+			await busy.promise
+		}
+		return makeAssistantReply(model, null, "Tests: passed", 1, 1)
+	})
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = (method: string, path: string, body?: unknown) =>
+					sendRequest(fetch, {
+						method,
+						path,
+						headers: AUTH_HEADERS,
+						...(body === undefined ? {} : { body }),
+					}).pipe(Effect.flatMap((response) => Effect.promise(() => response.text())))
+				const send = (id: string, text: string, actor: string) =>
+					call("POST", `/v1/sessions/${id}/events`, {
+						events: [
+							{
+								type: "user.message",
+								content: [{ type: "text", text }],
+								actor,
+								admission: "queue",
+							},
+						],
+					})
+				yield* call("POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+					limits: { max_running_sessions: 1 },
+				})
+				const running = yield* createIdleSession(fetch)
+				yield* send(running.id, "busy", "alice")
+				const agent = JSON.parse(
+					yield* call("POST", "/v1/agents", { name: "Coder", model: "gpt-4o-mini" }),
+				) as { readonly id: string }
+				const refused = yield* call("POST", "/v1/coding_tasks", {
+					agent: agent.id,
+					repository: "https://github.com/acme/api",
+					task: "Update tests",
+					mode: "patch",
+					budget_micro_usd: 50_000,
+				})
+				const id = /sess_[a-z0-9]+/u.exec(refused)?.[0] ?? refused
+				const store = world.sessionClient.storeFor(id)
+				yield* send(id, "taken back", "alice")
+				const [first] = store.listPendingInputs()
+				yield* send(id, "kept", "bob")
+				yield* send(id, "last", "alice")
+				yield* call("DELETE", `/v1/sessions/${id}/inputs/${first?.inputId}`)
+				const [base, head] = ["a".repeat(40), "b".repeat(40)]
+				world
+					.workspaceFiles(id)
+					.set(`/mnt/session/outputs/coding-${base}-${head}.patch`, "Subject: change")
+				busy.resolve()
+				yield* waitForSession(fetch, running.id, ({ status }) => status === "idle")
+				let at = yield* Clock.currentTimeMillis
+				yield* Effect.promise(async () => {
+					at += 10_000
+					for (const session of [running.id, id]) {
+						await world.sessionClient.controllerFor(session).fireAlarm(at)
+					}
+				}).pipe(
+					Effect.repeat({
+						until: () => store.getState().turn === 3 && store.getState().status === "idle",
+						schedule: Schedule.spaced("50 millis"),
+						times: 100,
+					}),
+				)
+				expect(world.workspaceCalls.filter((entry) => entry.startsWith(`prepare ${id}`))).toEqual([
+					`prepare ${id} 2 first`,
+					`prepare ${id} 3`,
+				])
+				expect(JSON.parse(yield* call("GET", `/v1/coding_tasks/${id}`))).toMatchObject({
+					status: "completed",
+					artifacts: "available",
+					tests_passed: true,
+					base,
+					head,
+				})
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		busy.resolve()
+		await world.closeAll()
+	}
+}, 30_000)

@@ -101,22 +101,26 @@ export const makeCommitFile = Effect.gen(function* () {
 		const { id, origin, reservation, bytes } = file
 		const workspaceId = file.workspace_id
 		const tenant = tenants.forTenant(workspaceId)
-		const created = yield* tenant
-			.createFile({
-				id,
-				workspace_id: workspaceId,
-				reservation,
-				filename: file.filename,
-				content_type: file.content_type,
-				size: bytes.size,
-				sha256: bytes.sha256,
-				origin_session_id: origin?.session_id ?? "",
-				origin_turn: origin?.turn ?? 0,
-				origin_path: origin?.path ?? "",
-				expires_in_seconds: file.expires_in_seconds,
-				internal: file.internal,
-			})
-			.pipe(Effect.onError(() => releaseReservation(workspaceId, id, reservation)))
+		// A cut after the create leaves a record that a retry finds complete, so its row comes first.
+		const created = yield* tenants.directory.registerFileDirectory(id, workspaceId).pipe(
+			Effect.andThen(
+				tenant.createFile({
+					id,
+					workspace_id: workspaceId,
+					reservation,
+					filename: file.filename,
+					content_type: file.content_type,
+					size: bytes.size,
+					sha256: bytes.sha256,
+					origin_session_id: origin?.session_id ?? "",
+					origin_turn: origin?.turn ?? 0,
+					origin_path: origin?.path ?? "",
+					expires_in_seconds: file.expires_in_seconds,
+					internal: file.internal,
+				}),
+			),
+			Effect.onError(() => releaseReservation(workspaceId, id, reservation)),
+		)
 		if (created.status === "reservation_lapsed") {
 			return busy
 		}
@@ -125,7 +129,6 @@ export const makeCommitFile = Effect.gen(function* () {
 			return yield* Effect.die(new Error(`File ${id} origin is incomplete.`))
 		}
 		if (created.status === "created") {
-			yield* tenants.directory.registerFileDirectory(id, workspaceId)
 			if (!created.file.internal) {
 				yield* tenant.recordListingRows([fileCreatedListingRow(created.file)], [])
 				const eventId = `evt_file_${id}_${created.file.created_at}`

@@ -1173,6 +1173,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const inputImages = batch.flatMap((m) => m.images)
 			const actor =
 				openedBy === undefined ? yield* sessions.forSession(sessionId).getTurnActor(turn) : openedBy
+			const firstAfterSkippedTurns =
+				turn > 1 &&
+				(ext.last_reply_turn ?? 0) === 0 &&
+				(yield* sessions.forSession(sessionId).getFirstTurn()) === turn
 			const systemContext =
 				ext.system_messages !== undefined && ext.system_messages.length > 0
 					? ext.system_messages.join("\n\n")
@@ -1184,6 +1188,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				environment_id: meta.environmentId,
 				resources,
 				turn,
+				...(firstAfterSkippedTurns ? { first_turn: true as const } : {}),
 				input: batch.map((m) => m.text),
 				...(actor === null ? {} : { actor }),
 				...(inputImages.length > 0 ? { images: inputImages } : {}),
