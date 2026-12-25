@@ -93,6 +93,7 @@ describe("subagent session tools", () => {
 			"2 conflicts to settle:",
 			"/workspace/a.txt: you both changed the same lines. Your version stays. The subagent's version is in /workspace/a.txt.sesn_1.",
 			"/workspace/logo.png: you both changed it, and it is not text or is too large to merge. Your version stays.",
+			"A later merge does not offer a version that was not written again. Ask the subagent to save it under another name, then merge.",
 			"To undo the merge, call workspace_restore with commit_id commit_before.",
 			"The machine was put to sleep, so running processes stopped; the next command starts it again.",
 		])

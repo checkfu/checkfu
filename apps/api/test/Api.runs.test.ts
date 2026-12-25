@@ -324,15 +324,31 @@ describe("Stateless runs", () => {
 		let calls = 0
 		const { layer, closeAll } = makePiDurableTestLayer((model) => {
 			calls += 1
-			return Promise.resolve(makeAssistantReply(model, null, "x".repeat(140_000), 1, 1))
+			return Promise.resolve(makeAssistantReply(model, null, "done", 1, 1))
 		})
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const { fetch: apiFetch } = yield* makeApiHandler
+					const tenants = yield* TenantClient
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(TenantClient, {
+							...tenants,
+							forTenant: (id) => {
+								const tenant = tenants.forTenant(id)
+								return {
+									...tenant,
+									keepRunAnswer: (input) =>
+										tenant.keepRunAnswer({
+											...input,
+											answer_json: input.answer_json + " ".repeat(140_000),
+										}),
+								}
+							},
+						}),
+					)
 					const body = { agent: yield* startAgent(apiFetch), prompt: "Long", timeout_ms: 10_000 }
 					const first = yield* post<Answer>(apiFetch, "/v1/runs", body, "long")
-					expect([first.status, first.body.text?.length]).toEqual([200, 140_000])
+					expect([first.status, first.body.text]).toEqual([200, "done"])
 					expect(yield* post(apiFetch, "/v1/runs", body, "long")).toMatchObject({
 						status: 409,
 						body: { error: { message: expect.stringContaining("too large to keep") } },
