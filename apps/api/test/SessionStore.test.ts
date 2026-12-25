@@ -1514,6 +1514,22 @@ it("still begins a session at turn 1 after its first message was taken back befo
 	}
 })
 
+it("gives a taken-back number to nobody while an earlier message still waits for the session's first turn", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("first", "alice", { awaitingAdmission: true })
+		await send("a", "bob", { awaitingAdmission: true })
+		expect(await store.cancelPendingInput("a")).toMatchObject({ type: "taken_back" })
+		await send("b", "bob", { awaitingAdmission: true })
+		expect(waiting()).toEqual([
+			["first", 1],
+			["b", 3],
+		])
+	} finally {
+		close()
+	}
+})
+
 it("starts the next turn above the number a handed-over message left when nothing waits", async () => {
 	const { store, send, waiting, close } = waitingStore()
 	try {
