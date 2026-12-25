@@ -451,7 +451,6 @@ export type PendingInputCancellation =
 	| { readonly type: "unscheduled" }
 	| { readonly type: "gone" }
 
-/** A move of the session to another version of its agent, with the session details that change with it. */
 /**
  * The settings of the extended context that a request changes; null takes one away. The object writes the rest of
  * the context as its turns run, so a request never sends the context back whole.
@@ -460,6 +459,7 @@ export interface SessionContextChange {
 	readonly mcp_server_credentials?: SessionExtendedContext["mcp_server_credentials"]
 	readonly model_spend_limit_micro_usd?: number | null
 	readonly workspace_model?: NonNullable<SessionExtendedContext["workspace_model"]> | null
+	readonly refused_agent_version?: number
 }
 
 /** The stored details a request changes beside the extended context. */
@@ -1974,7 +1974,12 @@ export const makeSessionStore = (
 	}
 
 	const patchSettingsInTx = (patch: SessionSettingsPatch, change: SessionContextChange): void => {
-		const { mcp_server_credentials, model_spend_limit_micro_usd, workspace_model } = change
+		const {
+			mcp_server_credentials,
+			model_spend_limit_micro_usd,
+			workspace_model,
+			refused_agent_version,
+		} = change
 		runtimeStore.patchDetails({
 			...patch,
 			system_context_json: JSON.stringify({
@@ -1984,6 +1989,7 @@ export const makeSessionStore = (
 					? {}
 					: { model_spend_limit_micro_usd: model_spend_limit_micro_usd ?? undefined }),
 				...(workspace_model === undefined ? {} : { workspace_model: workspace_model ?? undefined }),
+				...(refused_agent_version === undefined ? {} : { refused_agent_version }),
 			}),
 		})
 	}

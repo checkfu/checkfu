@@ -10241,6 +10241,34 @@
 											"maxProperties": 8,
 											"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 										},
+										"agent_updates": {
+											"type": "string",
+											"enum": ["follow", "keep"]
+										},
+										"refused_agent_update": {
+											"type": "object",
+											"properties": {
+												"session_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"agent_version": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												},
+												"message": {
+													"type": "string"
+												},
+												"refused_at": {
+													"type": "string"
+												}
+											},
+											"required": ["session_id", "agent_version", "message", "refused_at"],
+											"additionalProperties": false,
+											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+										},
 										"bot_user_id": {
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
@@ -10481,6 +10509,11 @@
 										"additionalProperties": false,
 										"maxProperties": 8,
 										"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
+									},
+									"agent_updates": {
+										"type": "string",
+										"enum": ["follow", "keep"],
+										"description": "What an open conversation runs once its agent has a newer version. follow, the default, moves the conversation's session to the agent's current version before its next message, as agent_version does when a session is updated. A turn that runs or waits for an answer finishes first, and a later message makes the move. keep leaves the session on the version it was opened with."
 									},
 									"credential": {
 										"type": "object",
@@ -10816,6 +10849,34 @@
 														"maxProperties": 8,
 														"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 													},
+													"agent_updates": {
+														"type": "string",
+														"enum": ["follow", "keep"]
+													},
+													"refused_agent_update": {
+														"type": "object",
+														"properties": {
+															"session_id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"agent_version": {
+																"type": "integer",
+																"minimum": -9007199254740991,
+																"maximum": 9007199254740991
+															},
+															"message": {
+																"type": "string"
+															},
+															"refused_at": {
+																"type": "string"
+															}
+														},
+														"required": ["session_id", "agent_version", "message", "refused_at"],
+														"additionalProperties": false,
+														"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+													},
 													"bot_user_id": {
 														"type": "string",
 														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
@@ -11143,6 +11204,34 @@
 											"maxProperties": 8,
 											"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 										},
+										"agent_updates": {
+											"type": "string",
+											"enum": ["follow", "keep"]
+										},
+										"refused_agent_update": {
+											"type": "object",
+											"properties": {
+												"session_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"agent_version": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												},
+												"message": {
+													"type": "string"
+												},
+												"refused_at": {
+													"type": "string"
+												}
+											},
+											"required": ["session_id", "agent_version", "message", "refused_at"],
+											"additionalProperties": false,
+											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+										},
 										"bot_user_id": {
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
@@ -11442,6 +11531,34 @@
 											"maxProperties": 8,
 											"description": "Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token."
 										},
+										"agent_updates": {
+											"type": "string",
+											"enum": ["follow", "keep"]
+										},
+										"refused_agent_update": {
+											"type": "object",
+											"properties": {
+												"session_id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"agent_version": {
+													"type": "integer",
+													"minimum": -9007199254740991,
+													"maximum": 9007199254740991
+												},
+												"message": {
+													"type": "string"
+												},
+												"refused_at": {
+													"type": "string"
+												}
+											},
+											"required": ["session_id", "agent_version", "message", "refused_at"],
+											"additionalProperties": false,
+											"description": "The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again."
+										},
 										"bot_user_id": {
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
@@ -11565,6 +11682,11 @@
 										"type": "string",
 										"minLength": 1,
 										"description": "New environment. Each conversation's next message opens a session in it."
+									},
+									"agent_updates": {
+										"type": "string",
+										"enum": ["follow", "keep"],
+										"description": "follow moves each open conversation to its agent's current version before its next message. keep leaves every conversation on the version it has."
 									},
 									"senders": {
 										"anyOf": [

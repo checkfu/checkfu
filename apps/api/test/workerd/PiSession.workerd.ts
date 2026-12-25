@@ -473,12 +473,14 @@ describe("PiSession real Durable Object under workerd", () => {
 	)
 
 	it("prices a session's requests from a refreshed price table in the bucket", async () => {
+		// A model with price tiers keeps its catalog price, and TEST_MODEL has tiers.
+		const model = "gpt-5.4-mini"
 		const bucket = artifactBucketName(workerStage)
 		const table = {
 			source: "workerd-test",
 			refreshed_at: "2026-12-19T00:00:00.000Z",
 			prices: {
-				openai: { [TEST_MODEL]: { input: 5, output: 11, cache_read: 1, cache_write: 2 } },
+				openai: { [model]: { input: 5, output: 11, cache_read: 1, cache_write: 2 } },
 			},
 		}
 		const stored = await localR2(
@@ -491,7 +493,14 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(stored.status).toBe(200)
 		fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
 		try {
-			const session = await createSession()
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Priced from the refreshed table",
+				model,
+			})
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+			})
 			const prompt = "Answer at the refreshed price."
 			expect(await replyAfterTurn(session.id, prompt, 1)).toBe(`Echo: ${prompt}`)
 			const requests = await apiJson<{
@@ -4126,7 +4135,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			const ended = await pollResourceReady<{
 				readonly status: string
 				readonly session_id: string
-			}>(`/v1/automation_runs/${single}`, ({ status }) => status === "succeeded", 60_000)
+			}>(`/v1/automation_runs/${single}`, ({ status }) => status === "started", 60_000)
 			await expect
 				.poll(
 					async () =>

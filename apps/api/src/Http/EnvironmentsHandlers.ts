@@ -35,6 +35,7 @@ import {
 	reject,
 	reusedKey,
 	rejectArchived,
+	rejectStaleVersion,
 	requireEmptyBody,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
@@ -382,7 +383,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* rejectArchived("Environment is archived and cannot be modified.", id)
 					}
 					if (version !== undefined && head.version !== version) {
-						return yield* reject(409, "Environment version does not match.")
+						return yield* rejectStaleVersion("Environment", head.version)
 					}
 					const headConfig = Option.getOrNull(decodeEnvironmentConfig(head.config_json))
 					const type = sent?.type ?? headConfig?.type
@@ -444,7 +445,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* rejectArchived("Environment is archived and cannot be modified.", id)
 					}
 					if (updated.status === "version_conflict") {
-						return yield* reject(409, "Environment version does not match.")
+						return yield* rejectStaleVersion("Environment")
 					}
 					if (updated.status === "type_change") {
 						return yield* reject(
@@ -529,7 +530,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* render(head)
 					}
 					if (version !== undefined && head.version !== version) {
-						return yield* reject(409, "Environment version does not match.")
+						return yield* rejectStaleVersion("Environment", head.version)
 					}
 					yield* checkAutomationArchiveConflict(
 						tenants,
@@ -544,7 +545,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					if (archived.status === "version_conflict") {
-						return yield* reject(409, "Environment version does not match.")
+						return yield* rejectStaleVersion("Environment")
 					}
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive environment.")

@@ -1,5 +1,5 @@
 import { mergeThreeWay } from "../Memory/ThreeWayMerge.ts"
-import { SESSION_STATE_DIRECTORY, WORKING_DIRECTORY } from "../Workspace/WorkspacePolicy.ts"
+import { SESSION_STATE_DIRECTORY, WORKING_DIRECTORY } from "../WorkspacePaths.ts"
 import type { TreeEntry } from "./RepoStore.ts"
 
 /** Why a merge left one path as the merging ref had it. */

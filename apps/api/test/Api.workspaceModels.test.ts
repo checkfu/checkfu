@@ -180,8 +180,7 @@ it(
 					expect((yield* call("POST", WORKSPACE, { default_model: null })).status).toBe(200)
 					expect(
 						yield* call("POST", "/v1/sessions", {
-							agent: idOf(agent.body),
-							agent_version: 1,
+							agent: { type: "agent", id: idOf(agent.body), version: 1 },
 							environment_id: environment,
 						}),
 					).toMatchObject({
