@@ -1631,6 +1631,15 @@ ORDER BY 1 LIMIT ?`,
 		batchLimit: number = TENANT_RETENTION_PRUNE_BATCH,
 	): TenantRetentionPruneReport => {
 		const limit = Math.max(1, Math.min(TENANT_RETENTION_PRUNE_BATCH, Math.floor(batchLimit)))
+		const pruneBefore = (table: string, column: string, before: number): number =>
+			sqlAll(
+				sql,
+				`DELETE FROM ${table} WHERE rowid IN (
+					SELECT rowid FROM ${table} WHERE ${column} < ? ORDER BY ${column} LIMIT ?
+				) RETURNING 1`,
+				before,
+				limit,
+			).length
 		const auditCutoff = nowMs - AUDIT_RECORD_RETENTION_MS
 
 		// 1. Prune expired audit_records in ascending sequence order, checkpointing pruned_head_hash atomically.
@@ -1756,34 +1765,18 @@ ORDER BY 1 LIMIT ?`,
 		}
 
 		// 2. Prune expired idempotency_keys (> 24h) in a bounded batch.
-		const idempotencyPruned = sqlAll(
-			sql,
-			`DELETE FROM idempotency_keys
-			 WHERE rowid IN (
-				SELECT rowid FROM idempotency_keys
-				WHERE created_at < ?
-				ORDER BY created_at ASC
-				LIMIT ?
-			 )
-			 RETURNING 1`,
+		const idempotencyPruned = pruneBefore(
+			"idempotency_keys",
+			"created_at",
 			nowMs - IDEMPOTENCY_KEY_RETENTION_MS,
-			limit,
-		).length
+		)
 
 		// 3. Prune aged budget_spend_dedup rows (> 35d) in a bounded batch.
-		const budgetDedupPruned = sqlAll(
-			sql,
-			`DELETE FROM budget_spend_dedup
-			 WHERE rowid IN (
-				SELECT rowid FROM budget_spend_dedup
-				WHERE recorded_at < ?
-				ORDER BY recorded_at ASC
-				LIMIT ?
-			 )
-			 RETURNING 1`,
+		const budgetDedupPruned = pruneBefore(
+			"budget_spend_dedup",
+			"recorded_at",
 			nowMs - BUDGET_SPEND_DEDUP_RETENTION_MS,
-			limit,
-		).length
+		)
 
 		// 4. Prune aged soft-deleted listing tombstones (status = 2, > 30d) and orphaned session listing links.
 		const { listingTombstonesPruned, sessionListingMemoryPruned, sessionListingVaultsPruned } =
@@ -1890,54 +1883,22 @@ ORDER BY 1 LIMIT ?`,
 		).length
 
 		// 6. Prune aged webhook_outcome_dedup rows (> 14d) for quiet tenants.
-		const webhookDedupPruned = sqlAll(
-			sql,
-			`DELETE FROM webhook_outcome_dedup
-			 WHERE rowid IN (
-				SELECT rowid FROM webhook_outcome_dedup
-				WHERE recorded_at < ?
-				ORDER BY recorded_at ASC
-				LIMIT ?
-			 )
-			 RETURNING 1`,
+		const webhookDedupPruned = pruneBefore(
+			"webhook_outcome_dedup",
+			"recorded_at",
 			nowMs - WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
-			limit,
-		).length
+		)
 
 		const usageDay = floorDay(nowMs)
-		const usageLedgerPruned = sqlAll(
-			sql,
-			`DELETE FROM usage_ledger
-			 WHERE id IN (
-				SELECT id FROM usage_ledger WHERE occurred_at_ms < ? LIMIT ?
-			 )
-			 RETURNING 1`,
-			usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
-			limit,
-		).length
+		const rawBefore = usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS
+		const usageLedgerPruned = pruneBefore("usage_ledger", "occurred_at_ms", rawBefore)
 		for (const table of Object.values(TIME_USAGE_TABLE)) {
-			sql.exec(
-				`DELETE FROM ${table}
-				 WHERE id IN (SELECT id FROM ${table} WHERE occurred_at_ms < ? LIMIT ?)`,
-				usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
-				limit,
-			)
+			pruneBefore(table, "occurred_at_ms", rawBefore)
 		}
 		runIndex.pruneRunIndex(nowMs, limit)
-		const pruneDaily = (table: "usage_day_totals" | "usage_actor_day_totals") =>
-			sqlAll(
-				sql,
-				`DELETE FROM ${table}
-			 WHERE rowid IN (
-				SELECT rowid FROM ${table} WHERE day_start_ms < ? LIMIT ?
-			 )
-			 RETURNING 1`,
-				usageDay - USAGE_DAILY_RETENTION_DAYS * DAY_MS,
-				limit,
-			).length
-
-		const usageDailyPruned = pruneDaily("usage_day_totals")
-		const usageActorDailyPruned = pruneDaily("usage_actor_day_totals")
+		const daysBefore = usageDay - USAGE_DAILY_RETENTION_DAYS * DAY_MS
+		const usageDailyPruned = pruneBefore("usage_day_totals", "day_start_ms", daysBefore)
+		const usageActorDailyPruned = pruneBefore("usage_actor_day_totals", "day_start_ms", daysBefore)
 		const hasMore =
 			usageLedgerPruned >= limit ||
 			usageDailyPruned >= limit ||

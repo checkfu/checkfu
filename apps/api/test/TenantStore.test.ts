@@ -756,9 +756,26 @@ describe("TenantDO SQLite store", () => {
 			expect(time({ from_ms: today - DAY + 1500, to_ms: today + 1000 })).toEqual([20, 1000])
 			expect(time({ from_ms: today - DAY + 500, to_ms: today - DAY + 1500 })).toEqual([100, 0])
 			expect(time({ from_ms: today - DAY, to_ms: today - 1 })).toEqual([120, 1000])
-			expect(
-				store.listUsageLedgerRows({ workspace_id: "ws_1" }, { group_by: "model" }).groups,
-			).toEqual([])
+			// The rows that hold time have no model, and are no group of the usage by model.
+			const byModel = () =>
+				store
+					.listUsageLedgerRows({ workspace_id: "ws_1" }, { group_by: "model" })
+					.groups?.map((group) => [group.key, group.requests])
+			expect(byModel()).toEqual([])
+			store.recordUsageSettlement({
+				id: "req_1",
+				workspace_id: "ws_1",
+				session_id: "sesn_1",
+				agent_id: "agnt_1",
+				model: "lab/small",
+				input_tokens: 10,
+				output_tokens: 5,
+				total_tokens: 15,
+				cost_micro_usd: 100,
+				occurred_at_ms: today + 1000,
+			})
+			expect(byModel()).toEqual([["lab/small", 1]])
+			expect(time()).toEqual([123, 1003])
 
 			nowMs = today + (USAGE_LEDGER_RETENTION_DAYS + 1) * DAY
 			store.pruneExpiredRetentionData(nowMs)
