@@ -2696,6 +2696,92 @@ describe("Messages scheduled for later", () => {
 			}
 		},
 	)
+	it("starts a repeating message's turn at each of its times, across restarts and a cut send, until it is cancelled", async () => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = Date.parse("2026-03-07T20:00:00Z")
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const sessionId = SessionId.make("sesn_in_do_repeating")
+		const asked: Array<string> = []
+		const build = () =>
+			makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				alarmPlatform: NOOP_ALARM,
+				now: () => clockMs,
+				tenants: tenantMem.service,
+				repos: repoMem.service,
+				harness: makeStubHarness((args) =>
+					Effect.sync(() => {
+						asked.push(`${args.turn} ${args.input.join(" | ")}`)
+						return makeReply("done")
+					}),
+				),
+			})
+		let controller = build()
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const rpc = makeSimulatedDoRpcClient(() => controller)
+					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+					const wakeAt = (at: string) =>
+						Effect.gen(function* () {
+							clockMs = Date.parse(at)
+							controller = build()
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						})
+					const next = Effect.suspend(() => controller.listScheduledInputs()).pipe(
+						Effect.map((rows) =>
+							rows.map(({ scheduledFor }) => new Date(scheduledFor).toISOString()),
+						),
+					)
+					try {
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						// Nine in New York, on the day its clocks go forward.
+						yield* controller.scheduleUserMessage({
+							input_id: "evt_plan",
+							text: "plan",
+							blocks: [{ type: "text", text: "plan" }],
+							images: [],
+							scheduled_for_ms: Date.parse("2026-03-08T13:00:00Z"),
+							repeat: { expression: "0 9 * * *", timezone: "America/New_York" },
+						})
+						yield* wakeAt("2026-03-08T13:00:00Z")
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						expect(asked).toEqual(["1 plan"])
+
+						// Three times are missed.
+						yield* wakeAt("2026-03-11T14:00:00Z")
+						yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
+						expect(asked).toEqual(["1 plan", "2 plan"])
+
+						// The object dies between the send and everything after it.
+						controller.store.releaseScheduledInput("evt_plan", Date.parse("2026-03-12T13:00:00Z"))
+						yield* wakeAt("2026-03-12T13:00:00Z")
+						yield* runner.waitForTurnSettlement(sessionId, 3, "2 seconds")
+						expect(asked).toEqual(["1 plan", "2 plan", "3 plan"])
+						expect(yield* next).toEqual(["2026-03-13T13:00:00.000Z"])
+
+						expect(yield* controller.cancelPendingInput("evt_plan")).toEqual({
+							type: "unscheduled",
+						})
+						yield* wakeAt("2026-03-13T13:00:00Z")
+						expect(asked).toHaveLength(3)
+						expect((yield* controller.getState()).turn).toBe(3)
+					} finally {
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
 	it("ends a turn waiting on a confirmation when a scheduled message comes due, and starts the message's turn", async () => {
 		const db = new DatabaseSync(":memory:")
 		let clockMs = 1_700_950_000_000

@@ -9907,6 +9907,7 @@ export type JsonSendSessionEventsBodyInput = {
 				readonly while_running?: "queue" | "steer" | undefined
 				readonly admission?: "reject" | "queue" | undefined
 				readonly scheduled_for?: string | undefined
+				readonly repeat?: { readonly expression: string; readonly timezone: string } | undefined
 		  }
 		| {
 				readonly id?: string | undefined
@@ -17103,6 +17104,7 @@ export interface PromiseOperationTypes {
 						readonly queued: boolean
 						readonly content: ReadonlyArray<JsonContentBlock>
 						readonly scheduled_for: string | null
+						readonly repeat?: { readonly expression: string; readonly timezone: string }
 						readonly queue_reason?: "running_turn" | "running_session_limit" | null
 						readonly queue_position?: number | null
 				  }
@@ -17160,6 +17162,7 @@ export interface PromiseOperationTypes {
 				readonly queued_at: string
 				readonly content: ReadonlyArray<JsonContentBlock>
 				readonly scheduled_for: string | null
+				readonly repeat?: { readonly expression: string; readonly timezone: string }
 				readonly queue_reason?: "running_turn" | "running_session_limit" | "held" | null
 				readonly queue_position?: number | null
 			}>

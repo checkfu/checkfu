@@ -65896,6 +65896,26 @@
 											"type": "string",
 											"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})$",
 											"description": "When the message is sent: a time up to 30 days ahead. Until then it waits in the session's inputs, where it can be cancelled, and starts no turn. At most 32 wait."
+										},
+										"repeat": {
+											"type": "object",
+											"properties": {
+												"expression": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256,
+													"description": "A cron expression with 5 fields (minute hour day month weekday) and one minute, so that the message is sent at most once per clock hour."
+												},
+												"timezone": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 64,
+													"description": "The IANA time zone the expression is read in, such as America/New_York."
+												}
+											},
+											"required": ["expression", "timezone"],
+											"additionalProperties": false,
+											"description": "Sends the message again and again, first at the next time that matches. It waits in the session's inputs under one ID with the time it is sent next, and cancelling that input ends it, as archiving or deleting the session does. Each message sent has an ID of its own. Times missed while the service could not run are sent once, and a time is skipped while the message before it still waits for its turn. It counts as one scheduled message. Not with scheduled_for, and not with a session token."
 										}
 									},
 									"required": ["type", "content"],
@@ -66568,7 +66588,27 @@
 								"type": "null"
 							}
 						],
-						"description": "When a scheduled message is sent; null for one waiting behind the running turn."
+						"description": "When a scheduled message is sent, or a repeating one is sent next; null for one waiting behind the running turn."
+					},
+					"repeat": {
+						"type": "object",
+						"properties": {
+							"expression": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "A cron expression with 5 fields (minute hour day month weekday) and one minute, so that the message is sent at most once per clock hour."
+							},
+							"timezone": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 64,
+								"description": "The IANA time zone the expression is read in, such as America/New_York."
+							}
+						},
+						"required": ["expression", "timezone"],
+						"additionalProperties": false,
+						"description": "When a repeating message is sent. Absent on others."
 					},
 					"queue_reason": {
 						"anyOf": [
@@ -70419,7 +70459,27 @@
 								"type": "null"
 							}
 						],
-						"description": "When a scheduled message is sent; null for one sent now."
+						"description": "When a scheduled message is sent, or a repeating one is sent next; null for one sent now."
+					},
+					"repeat": {
+						"type": "object",
+						"properties": {
+							"expression": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256,
+								"description": "A cron expression with 5 fields (minute hour day month weekday) and one minute, so that the message is sent at most once per clock hour."
+							},
+							"timezone": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 64,
+								"description": "The IANA time zone the expression is read in, such as America/New_York."
+							}
+						},
+						"required": ["expression", "timezone"],
+						"additionalProperties": false,
+						"description": "When a repeating message is sent. Absent on others."
 					},
 					"queue_reason": {
 						"anyOf": [

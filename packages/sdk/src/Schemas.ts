@@ -2733,6 +2733,18 @@ export const AutomationCronSchedule = Schema.Struct({
 	expression: CronExpression,
 	timezone: Timezone,
 })
+/** When a repeating message of a session is sent. */
+export const MessageRepeat = Schema.Struct({
+	expression: CronExpression.annotate({
+		description:
+			"A cron expression with 5 fields (minute hour day month weekday) and one minute, so that the message is sent at most once per clock hour.",
+	}),
+	timezone: Timezone.annotate({
+		description: "The IANA time zone the expression is read in, such as America/New_York.",
+	}),
+})
+/** Decoded times of a repeating message. */
+export type MessageRepeat = typeof MessageRepeat.Type
 export const AutomationOnceSchedule = Schema.Struct({
 	type: Schema.Literal("once"),
 	at: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(35)).annotate({

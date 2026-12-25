@@ -1022,6 +1022,15 @@ export const makeSessionObjectController = (
 		await alarms().cancel(RECOVERY_JOB_ID)
 	}
 
+	const armScheduledInput = (inputId: string, dueAt: number) =>
+		alarms().schedule({
+			jobId: scheduledInputJobId(inputId),
+			kind: SCHEDULED_INPUT_JOB_KIND,
+			dueAt,
+			payload: { input_id: inputId },
+			policy: "retry",
+		})
+
 	const holdUserMessage = async (
 		input: Parameters<SessionObjectShape["scheduleUserMessage"]>[0],
 		nowMs: number,
@@ -1040,17 +1049,12 @@ export const makeSessionObjectController = (
 				...(processWakes === undefined ? {} : { process_wakes: processWakes }),
 			},
 			scheduledFor: input.scheduled_for_ms,
+			repeat: input.repeat,
 			maxScheduled: MAX_SCHEDULED_USER_MESSAGES,
 			atMs: nowMs,
 		})
 		if (result.status === "scheduled") {
-			await alarms().schedule({
-				jobId: scheduledInputJobId(input.input_id),
-				kind: SCHEDULED_INPUT_JOB_KIND,
-				dueAt: input.scheduled_for_ms,
-				payload: { input_id: input.input_id },
-				policy: "retry",
-			})
+			await armScheduledInput(input.input_id, input.scheduled_for_ms)
 		}
 		return result
 	}
@@ -1818,10 +1822,23 @@ export const makeSessionObjectController = (
 			},
 			[SCHEDULED_INPUT_JOB_KIND]: async (job) => {
 				const payload = Option.getOrUndefined(decodeScheduledInputJob(job.payloadJson))
-				const released =
-					payload === undefined ? null : currentStore.releaseScheduledInput(payload.input_id, nowMs)
+				if (payload === undefined) {
+					return
+				}
+				const released = currentStore.releaseScheduledInput(payload.input_id, nowMs)
+				const next = currentStore.scheduledTime(payload.input_id)
+				if (next !== null) {
+					await armScheduledInput(payload.input_id, next)
+				}
 				const snapshot = currentStore.getSnapshot()
-				if (released === null || snapshot === null) {
+				if (snapshot === null) {
+					return
+				}
+				if (released === null) {
+					// The message sent before may still wait: from this repeating one, or from a try that was cut.
+					if (snapshot.state.status === "idle") {
+						await syncRecoveryAlarm(nowMs, snapshot.state)
+					}
 					return
 				}
 				await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))

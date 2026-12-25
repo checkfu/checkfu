@@ -1575,6 +1575,57 @@ it("gives a scheduled message that comes due a turn of its own sender", async ()
 	}
 })
 
+it("moves a repeating message to its next time, sends missed times once, and skips a time while the last one waits", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	const day = 86_400_000
+	const nine = Date.parse("2026-06-01T09:00:00Z")
+	const held = () => store.listScheduledInputs().map((row) => [row.inputId, row.scheduledFor])
+	try {
+		await send("one", "alice")
+		const repeat = { expression: "0 9 * * *", timezone: "UTC" }
+		for (const [inputId, scheduledFor] of [
+			["plan", nine],
+			["plan_b", nine + day],
+		] as const) {
+			store.scheduleUserMessage({
+				inputId,
+				text: inputId,
+				images: [],
+				eventPayload: { type: "user.message", content: [], actor: "alice" },
+				scheduledFor,
+				repeat,
+				maxScheduled: 5,
+				atMs: 1000,
+			})
+		}
+		expect(store.releaseScheduledInput("plan", nine - 1)).toBeNull()
+		expect(held()[0]).toEqual(["plan", nine])
+
+		expect(store.releaseScheduledInput("plan", nine)?.eventId).toBe(`plan_${nine}`)
+		expect(store.releaseScheduledInput("plan", nine)).toBeNull()
+		expect(held()).toContainEqual(["plan", nine + day])
+		expect(waiting()).toEqual([[`plan_${nine}`, 2]])
+
+		// Another message whose name starts the same does not hold this one back, and is not held back by it.
+		expect(store.releaseScheduledInput("plan_b", nine + day)?.eventId).toBe(`plan_b_${nine + day}`)
+		expect(store.releaseScheduledInput("plan", nine + day)).toBeNull()
+		expect(waiting()).toHaveLength(2)
+
+		await store.cancelPendingInput(`plan_${nine}`)
+		expect(store.releaseScheduledInput("plan", nine + 5 * day + 1)?.eventId).toBe(
+			`plan_${nine + 2 * day}`,
+		)
+		expect(held()).toContainEqual(["plan", nine + 6 * day])
+
+		expect(await store.cancelPendingInput("plan")).toEqual({ type: "unscheduled" })
+		expect(held()).toEqual([["plan_b", nine + 2 * day]])
+		store.applyAction({ type: "archive" })
+		expect(held()).toEqual([])
+	} finally {
+		close()
+	}
+})
+
 it("starts turns for ended processes until too many in a row, an interrupt, or a run that took the result", async () => {
 	const { store, send, waiting, logged, close } = waitingStore()
 	const wake = (inputId: string, turn: number) => {

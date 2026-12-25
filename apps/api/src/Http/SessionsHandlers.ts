@@ -64,9 +64,11 @@ import {
 	TurnContext,
 	TurnCost,
 } from "@checkfu/sdk/Schemas"
+import { messageRepeatProblem, upcomingOccurrences } from "@checkfu/domain/Automation"
 import type {
 	SessionAgentOverrides,
 	ContentBlock,
+	MessageRepeat,
 	SessionEventType,
 	TextBlock,
 } from "@checkfu/sdk/Schemas"
@@ -368,6 +370,7 @@ type PreparedEvent =
 			readonly admission?: Admission
 			/** Epoch milliseconds the message is held until. */
 			readonly scheduled_for?: number
+			readonly repeat?: MessageRepeat
 	  }
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
@@ -450,6 +453,7 @@ const eventFields = (item: PreparedEvent) => {
 				...(item.traceparent === undefined ? {} : { traceparent: item.traceparent }),
 				...(item.while_running === undefined ? {} : { while_running: item.while_running }),
 				...(item.scheduled_for === undefined ? {} : { scheduled_for: item.scheduled_for }),
+				...(item.repeat === undefined ? {} : { repeat: item.repeat }),
 			}
 		case "system.message":
 			return { content: item.content }
@@ -481,6 +485,19 @@ const scheduledTime = Effect.fnUntraced(function* (at: string, index: number) {
 	}
 	return ms
 })
+
+const checkRepeat = (
+	{ repeat, scheduled_for }: { readonly repeat: MessageRepeat; readonly scheduled_for?: string },
+	index: number,
+) => {
+	if (scheduled_for !== undefined) {
+		return reject(400, `events[${index}] sets both scheduled_for and repeat; send one of them.`)
+	}
+	const problem = messageRepeatProblem(repeat.expression, repeat.timezone)
+	return problem === null
+		? Effect.succeed(repeat)
+		: reject(400, `events[${index}].repeat: ${problem}`)
+}
 
 const eventBatchFingerprint = (
 	digest: Digest.Digest["Service"],
@@ -4354,6 +4371,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							...(event.scheduled_for === undefined
 								? {}
 								: { scheduled_for: yield* scheduledTime(event.scheduled_for, index) }),
+							...(event.repeat === undefined
+								? {}
+								: { repeat: yield* checkRepeat({ ...event, repeat: event.repeat }, index) }),
 						})
 					}
 
@@ -4547,13 +4567,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								})
 							}
 
-							if (item.scheduled_for !== undefined) {
+							const heldUntil =
+								item.repeat === undefined
+									? item.scheduled_for
+									: upcomingOccurrences(
+											item.repeat.expression,
+											item.repeat.timezone,
+											yield* Clock.currentTimeMillis,
+											1,
+										)[0]
+							if (heldUntil !== undefined) {
 								const held = yield* stub.scheduleUserMessage({
 									input_id: eventId,
 									text: item.content.map((b) => b.text).join("\n"),
 									blocks: item.content,
 									images: item.images ?? [],
-									scheduled_for_ms: item.scheduled_for,
+									scheduled_for_ms: heldUntil,
+									repeat: item.repeat,
 									...(item.actor === undefined ? {} : { actor: item.actor }),
 									...(item.traceparent === undefined ? {} : { traceparent: item.traceparent }),
 								})
@@ -4576,7 +4606,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									turn: null,
 									queued: true,
 									content: messageBlocks(item.content, item.images),
-									scheduled_for: DateTime.makeUnsafe(item.scheduled_for),
+									scheduled_for: DateTime.makeUnsafe(heldUntil),
+									...(item.repeat === undefined ? {} : { repeat: item.repeat }),
 									...queueFields(null),
 								})
 							}
@@ -5591,6 +5622,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						payload: (typeof waiting)[number]["payload"],
 						createdAt: number,
 						scheduledFor: number | null,
+						repeat: MessageRepeat | null,
 					) => ({
 						type: "session_input" as const,
 						id: payload.event_id,
@@ -5601,12 +5633,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							payload.images.length === 0 ? undefined : payload.images,
 						),
 						scheduled_for: scheduledFor === null ? null : DateTime.makeUnsafe(scheduledFor),
+						...(repeat === null ? {} : { repeat }),
 						...queueFields(scheduledFor === null ? queue : null),
 					})
 					return listPage(
 						[
-							...waiting.map((input) => item(input.payload, input.createdAt, null)),
-							...scheduled.map((input) => item(input.payload, input.createdAt, input.scheduledFor)),
+							...waiting.map((input) => item(input.payload, input.createdAt, null, null)),
+							...scheduled.map((input) =>
+								item(input.payload, input.createdAt, input.scheduledFor, input.repeat),
+							),
 						],
 						null,
 					)
