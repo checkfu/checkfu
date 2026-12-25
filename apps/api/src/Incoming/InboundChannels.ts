@@ -1063,7 +1063,18 @@ const decodeSessionStatusIdlePayload = Schema.decodeUnknownOption(
 	Schema.fromJsonString(SessionStatusIdlePayloadSchema),
 )
 
+/** The list of a workspace's channels, which another object of the same class keeps. */
+class ChannelDirectory extends Context.Service<
+	ChannelDirectory,
+	{
+		/** False once the workspace is being deleted, when nothing may be made in it. */
+		readonly enroll: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
+		readonly withdraw: (id: string, workspace: WorkspaceId, revoked: boolean) => Effect.Effect<void>
+	}
+>()("@checkfu/api/Incoming/ChannelDirectory") {}
+
 const channelObject = Effect.gen(function* () {
+	const directory = yield* ChannelDirectory
 	const tenants = yield* TenantClient
 	const sessionRunner = yield* SessionRunner
 	const sessionClient = yield* SessionClient
@@ -1292,6 +1303,7 @@ const channelObject = Effect.gen(function* () {
 		})
 
 	return {
+		directory,
 		tenants,
 		sessionRunner,
 		readPublishedTurnReply,
@@ -1320,6 +1332,7 @@ const channelObject = Effect.gen(function* () {
 	Effect.map((services) =>
 		Effect.gen(function* () {
 			const {
+				directory,
 				tenants,
 				sessionRunner,
 				readPublishedTurnReply,
@@ -5447,8 +5460,12 @@ const channelObject = Effect.gen(function* () {
 					: channel
 			})
 
-			/** Creates once per request: a repeat is answered before the vendor is asked or told anything. */
+			/**
+			 * Creates once per request: a repeat is answered before the vendor is asked or told anything. The
+			 * workspace's list changes under the same lock, so a refused request cannot take a live channel off it.
+			 */
 			const createOnce = <A extends ChannelRecord | string | null, E, R>(
+				id: string,
 				request: string,
 				workspace: WorkspaceId,
 				made: Effect.Effect<A, E, R>,
@@ -5466,10 +5483,14 @@ const channelObject = Effect.gen(function* () {
 						if ((yield* storage.get(REVOKED)) !== undefined) {
 							return "deleted" as const
 						}
+						if (!(yield* directory.enroll(id, workspace))) {
+							return null
+						}
 						yield* storage.put(REQUEST, request)
 						const created = yield* made
 						if (created === null || typeof created === "string") {
 							yield* storage.delete(REQUEST)
+							yield* directory.withdraw(id, workspace, false)
 						}
 						return created
 					}),
@@ -5613,12 +5634,15 @@ const channelObject = Effect.gen(function* () {
 						),
 					),
 				createOnce: (request: string, workspace: WorkspaceId, args: Parameters<typeof create>) =>
-					reportDefects(Effect.orDie(createOnce(request, workspace, create(...args)))),
+					reportDefects(Effect.orDie(createOnce(args[0], request, workspace, create(...args)))),
 				createPendingOnce: (
 					request: string,
 					workspace: WorkspaceId,
 					args: Parameters<typeof createPending>,
-				) => reportDefects(Effect.orDie(createOnce(request, workspace, createPending(...args)))),
+				) =>
+					reportDefects(
+						Effect.orDie(createOnce(args[0], request, workspace, createPending(...args))),
+					),
 				receiveResource: (url: string, bytes: string) =>
 					reportDefects(Effect.orDie(receiveResource(url, bytes))),
 				get: (workspace: WorkspaceId, listing = false) =>
@@ -5795,36 +5819,40 @@ export const InboundChannelsLive = Layer.effect(
 		)
 		const formOrigin =
 			configured === undefined ? undefined : (parsePublicHttpsWebhookUrl(configured) ?? undefined)
+		const directory = ChannelDirectory.of({
+			// An object still on the release before this one answers nothing, and has enrolled the channel.
+			enroll: (id, workspace) =>
+				Effect.map(
+					Effect.suspend(() => call(directoryOf(workspace), "enroll", id)),
+					(enrolled) => enrolled !== false,
+				),
+			withdraw: (id, workspace, revoked) =>
+				Effect.suspend(() => call(directoryOf(workspace), "withdraw", id, revoked)),
+		})
 		const call = placedObjectCalls<Effect.Success<Effect.Success<typeof channelObject>>>(
-			yield* host.declare("InboundChannels", yield* channelObject),
+			yield* host.declare(
+				"InboundChannels",
+				yield* channelObject.pipe(Effect.provideService(ChannelDirectory, directory)),
+			),
 		)
 		const get = (id: string, workspace: WorkspaceId) =>
 			Effect.map(call(id, "get", workspace), (channel) => (channel === "revoked" ? null : channel))
-		// An object still on the release before this one answers nothing, and has enrolled the channel.
-		const enroll = (id: string, workspace: WorkspaceId) =>
-			call(directoryOf(workspace), "enroll", id)
-		const withdraw = (id: string, workspace: WorkspaceId, revoked: boolean) =>
-			call(directoryOf(workspace), "withdraw", id, revoked)
+		const { withdraw } = directory
 		/** Keeps the channel on its workspace's list from before it is made, unless it is refused. */
-		const enrolled = <A extends ChannelRecord | string | null>(
+		const enrolled = Effect.fnUntraced(function* <A extends ChannelRecord | string | null>(
 			id: string,
 			workspace: WorkspaceId,
 			made: Effect.Effect<A>,
-			keyed: boolean,
-		) =>
-			Effect.gen(function* () {
-				if ((yield* enroll(id, workspace)) === false) {
-					return null
-				}
-				const created = yield* made
-				if (created === null || (typeof created === "string" && created !== "reused_key")) {
-					yield* withdraw(id, workspace, created === "deleted")
-				} else if (keyed && created !== "reused_key") {
-					// A refused request with the same key may have taken it off the list meanwhile.
-					yield* enroll(id, workspace)
-				}
-				return created
-			})
+		) {
+			if (!(yield* directory.enroll(id, workspace))) {
+				return null
+			}
+			const created = yield* made
+			if (created === null || typeof created === "string") {
+				yield* withdraw(id, workspace, false)
+			}
+			return created
+		})
 		return {
 			// A missing binding can still be in flight. Only a matching tombstone permits list cleanup.
 			create: (
@@ -5848,14 +5876,9 @@ export const InboundChannelsLive = Layer.effect(
 					resourceNonce,
 					replySigningSecret,
 				] as const
-				return enrolled(
-					id,
-					workspace,
-					request === undefined
-						? call(id, "create", ...args)
-						: call(id, "createOnce", request, workspace, [...args]),
-					request !== undefined,
-				)
+				return request === undefined
+					? enrolled(id, workspace, call(id, "create", ...args))
+					: call(id, "createOnce", request, workspace, [...args])
 			},
 			createPending: (id, input, workspace, connectOrigin, request) => {
 				const args = [
@@ -5863,14 +5886,9 @@ export const InboundChannelsLive = Layer.effect(
 					connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
 					workspace,
 				] as const
-				return enrolled(
-					id,
-					workspace,
-					request === undefined
-						? call(id, "createPending", ...args)
-						: call(id, "createPendingOnce", request, workspace, [...args]),
-					request !== undefined,
-				)
+				return request === undefined
+					? enrolled(id, workspace, call(id, "createPending", ...args))
+					: call(id, "createPendingOnce", request, workspace, [...args])
 			},
 			list: Effect.fnUntraced(function* (workspace, after, limit) {
 				const ids = yield* call(directoryOf(workspace), "enrolled", after, limit + 1)

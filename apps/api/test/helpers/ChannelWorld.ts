@@ -46,6 +46,8 @@ const objectHost = Effect.gen(function* () {
 	const scope = yield* Scope.Scope
 	const runtime = yield* RuntimeContext
 	const own = yield* Effect.context()
+	/** Runs before an object's method does, as a call that is slow to arrive. */
+	const calls = { before: (_method: string): Effect.Effect<void> => Effect.void }
 	const objects = new Map<
 		string,
 		{
@@ -90,7 +92,7 @@ const objectHost = Effect.gen(function* () {
 							get:
 								(_target, method: string) =>
 								(...args: ReadonlyArray<unknown>) =>
-									Effect.flatMap(open(name), (methods) => {
+									Effect.flatMap(Effect.andThen(calls.before(method), open(name)), (methods) => {
 										const call = methods[method]
 										return call === undefined
 											? Effect.die(new Error(`No method ${method}`))
@@ -106,6 +108,7 @@ const objectHost = Effect.gen(function* () {
 	})
 	return {
 		layer,
+		calls,
 		fire: Effect.suspend(() =>
 			Effect.forEach([...objects.values()], ({ fire }) => fire, { discard: true }),
 		),
