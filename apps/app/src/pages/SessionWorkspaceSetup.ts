@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
+import { focusIsFree } from "../effect-ui/FocusOnMount.ts"
 import { automationRunOrigin } from "../automation-run-origin.ts"
 import { CollectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith } from "../effect-ui/Navigation.ts"
@@ -95,7 +96,7 @@ export const FocusSetupHeading = Mount.make(
 			if (enabled) {
 				const document = heading.ownerDocument
 				document.defaultView?.requestAnimationFrame(() => {
-					if (heading.isConnected && document.activeElement === document.body) {
+					if (heading.isConnected && focusIsFree(document)) {
 						heading.focus()
 					}
 				})

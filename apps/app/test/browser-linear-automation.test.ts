@@ -132,7 +132,7 @@ it.skipIf(!required && !chrome)(
 										selector,
 									)
 
-								await go("/vaults")
+								await go("/models")
 								await contains("Sign in")
 								await fill('input[name="key"]', TEST_API_KEY)
 								await click("Sign in")
