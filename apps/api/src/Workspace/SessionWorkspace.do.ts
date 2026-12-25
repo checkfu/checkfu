@@ -1564,13 +1564,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						saves: async () => storage.kv.get(DISCARDED) !== true && (await bindStorage()),
 						turnWorkEnded,
 						busy: machine.busy,
-						sleep: async () => {
+						sleep: async (then) => {
 							// Files written without a machine since the last save are saved by nothing else.
 							await saveLocalFiles(turn)
-							return sleepNow(false)
+							await sleepNow(false, then)
 						},
-						committed: () =>
-							storage.kv.get<string>(AGENT_COMMIT) !== undefined || disk().headCommitId() === null,
+						uncommitted: () =>
+							storage.kv.get<string>(AGENT_COMMIT) !== undefined || disk().headCommitId() === null
+								? undefined
+								: machine.savesCommits()
+									? "not_committed"
+									: "no_commits",
 						restore: async () => {
 							const scope = agentScope()
 							return scope === null ? null : replace(scope)
@@ -1656,7 +1660,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								() => Promise.resolve(),
 								() => Promise.resolve(),
 							)
-							return status === "busy" ? "busy" : merged
+							return status === "restored" || status === "unknown_commit" ? merged : status
 						},
 					})
 				}
@@ -1898,7 +1902,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				 * Stops the machine. With `holdForMemory` a save of its memory folders that fails keeps it up,
 				 * for one try less than MEMORY_SAVE_ATTEMPTS.
 				 */
-				const sleepNow = async (holdForMemory: boolean): Promise<boolean> => {
+				const sleepNow = async (
+					holdForMemory: boolean,
+					then?: () => Promise<void>,
+				): Promise<boolean> => {
 					const { notSaved, unanswered } = await machineMounts.save().catch((error: unknown) => {
 						void runPromise(
 							Effect.logWarning("Memory mount sync failed before sleep", sessionId, error),
@@ -1913,18 +1920,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}
 					}
 					storage.kv.delete(FAILED_MEMORY_SAVES)
-					const slept = await machine.sleep()
-					if (slept) {
-						if (unanswered) {
-							void runPromise(Effect.logError("Machine stopped with memory not saved", sessionId))
+					return machine.sleep(async (slept) => {
+						if (slept) {
+							if (unanswered) {
+								void runPromise(Effect.logError("Machine stopped with memory not saved", sessionId))
+							}
+							machineMounts.forget(notSaved)
+							storage.kv.delete(AWAKE_MACHINE)
+							if (waking().length > 0) {
+								await runPromise(checkWakesAfter(0))
+							}
 						}
-						machineMounts.forget(notSaved)
-						storage.kv.delete(AWAKE_MACHINE)
-						if (waking().length > 0) {
-							await runPromise(checkWakesAfter(0))
-						}
-					}
-					return slept
+						await then?.()
+					})
 				}
 				const saves: WorkspaceSaveStore = {
 					get: () => storage.kv.get<WorkspaceSave>(WORKSPACE_SAVE),

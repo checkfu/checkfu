@@ -1498,10 +1498,14 @@ export const makeWorkspaceMachine = (options: {
 					await saveWorkspace("checkpoint", signal, message)
 				}
 			}),
-		sleep: (): Promise<boolean> =>
+		/** Whether the image of its last machine can save commits, and not only archives. */
+		savesCommits: (): boolean => options.store.get<string>(AGENT_ABSENT) === undefined,
+		/** Runs `then` before the next machine may start, so that machine starts from what `then` stored. */
+		sleep: (then?: (slept: boolean) => Promise<void>): Promise<boolean> =>
 			inTurn(async () => {
 				const awake = record().incarnation !== ""
 				await rest()
+				await then?.(awake)
 				return awake
 			}),
 		/** How long to wait before the next try at sleep after one failed, at most the idle time. */

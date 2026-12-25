@@ -80,8 +80,10 @@ const messageOf = (value: unknown): string | undefined => {
 
 const TOKEN = /^[\w.-]{1,100}$/
 
-const decides = (name: string): boolean =>
-	BILLING_TYPES.has(name.toLowerCase()) || RATE_LIMIT_TYPES.has(name.toLowerCase())
+const named =
+	(kinds: ReadonlySet<string>) =>
+	(name: string): boolean =>
+		kinds.has(name.toLowerCase())
 
 const errorTypeOf = (value: unknown): string | undefined => {
 	const error =
@@ -93,7 +95,7 @@ const errorTypeOf = (value: unknown): string | undefined => {
 	const names = [type, code, status].filter(
 		(name): name is string => typeof name === "string" && TOKEN.test(name),
 	)
-	return names.find(decides) ?? names[0]
+	return names.find(named(BILLING_TYPES)) ?? names.find(named(RATE_LIMIT_TYPES)) ?? names[0]
 }
 
 const fromJson = <A>(text: string, read: (body: unknown) => A | undefined): A | undefined => {
@@ -114,7 +116,7 @@ const fromBody = <A>(text: string, read: (body: unknown) => A | undefined): A | 
 
 /**
  * The provider's own name for the error in the JSON body of its answer: its type, code or status
- * name (`rate_limit_error`), and of those the one that says whether the account can pay.
+ * name (`rate_limit_error`). A billing name wins over a rate limit name, and either over the rest.
  */
 export const providerErrorType = (text: string): string | undefined => fromBody(text, errorTypeOf)
 

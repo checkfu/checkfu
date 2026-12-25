@@ -22,6 +22,7 @@
 					"agent.created",
 					"agent.updated",
 					"agent.archived",
+					"model.retiring",
 					"environment.created",
 					"environment.updated",
 					"environment.archived",

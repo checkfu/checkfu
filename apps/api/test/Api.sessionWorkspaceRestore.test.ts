@@ -33,11 +33,12 @@ describe("Session workspace restore", () => {
 			saves: async () => true,
 			turnWorkEnded: async () => {},
 			busy: () => false,
-			sleep: async () => {
+			sleep: async (then: () => Promise<void>) => {
 				calls.push("sleep")
-				return true
+				await then()
+				calls.push("asleep")
 			},
-			committed: () => true,
+			uncommitted: () => undefined,
 			restore: async () => {
 				calls.push("restore")
 				return { commitId: "c2", message: "restore c1", createdAt: 5 }
@@ -54,7 +55,7 @@ describe("Session workspace restore", () => {
 			status: "restored",
 			commit: { id: "c2", message: "restore c1", created_at: 5 },
 		})
-		expect(calls).toEqual(["sleep", "restore", "adopt c2", "record c2"])
+		expect(calls).toEqual(["sleep", "restore", "adopt c2", "asleep", "record c2"])
 
 		calls.length = 0
 		expect(await restoreWorkspace(steps({ busy: () => true }))).toEqual({ status: "busy" })
@@ -62,15 +63,15 @@ describe("Session workspace restore", () => {
 			status: "unknown_commit",
 		})
 		expect(calls).toEqual([])
-		expect(await restoreWorkspace(steps({ committed: () => false }))).toEqual({
-			status: "not_committed",
+		expect(await restoreWorkspace(steps({ uncommitted: () => "no_commits" }))).toEqual({
+			status: "no_commits",
 		})
-		expect(calls).toEqual(["sleep"])
+		expect(calls).toEqual(["sleep", "asleep"])
 		calls.length = 0
 		expect(await restoreWorkspace(steps({ restore: async () => null }))).toEqual({
 			status: "unknown_commit",
 		})
-		expect(calls).toEqual(["sleep"])
+		expect(calls).toEqual(["sleep", "asleep"])
 
 		calls.length = 0
 		let saving = true
@@ -84,7 +85,7 @@ describe("Session workspace restore", () => {
 				}),
 			),
 		).toMatchObject({ status: "restored" })
-		expect(calls).toEqual(["sleep", "restore", "adopt c2", "record c2"])
+		expect(calls).toEqual(["sleep", "restore", "adopt c2", "asleep", "record c2"])
 	})
 
 	it("restores an idle session's workspace to an earlier commit and refuses while a run is going", async () => {

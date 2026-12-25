@@ -82,6 +82,13 @@ describe("SDK WebhookVerification", () => {
 			{ type: "workspace.restored", id: "sess_1", commit_id: "new", restored_from: "old" },
 			fork,
 			{ ...fork, at_seq: 0 },
+			{
+				type: "model.retiring",
+				id: "agent_1",
+				model: "openai/gpt-4o",
+				retires_on: "2027-01-14",
+				replaced_by: "openai/gpt-6-luna",
+			},
 		]) {
 			const event = await unwrap({ ...data, extra: "ignored" })
 			expect(event.data).toStrictEqual(data)
@@ -91,6 +98,7 @@ describe("SDK WebhookVerification", () => {
 			{ type: "workspace.checkpoint", id: "sess_1", turn: "3" },
 			{ type: "workspace.restored", id: "sess_1", commit_id: "new" },
 			{ ...fork, at_seq: -1 },
+			{ type: "model.retiring", id: "agent_1", model: "openai/gpt-4o" },
 		]) {
 			await expect(unwrap(data)).rejects.toBeInstanceOf(WebhookVerificationError)
 		}

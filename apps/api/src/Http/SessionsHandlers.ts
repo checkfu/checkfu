@@ -197,6 +197,7 @@ import {
 import type { EvalCaseLaunch, EvalSetBody } from "../Evals/EvalStorage.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
 import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
+import { UNCOMMITTED } from "../Workspace/WorkspaceShapes.ts"
 import type { MachineStatus, ProcessCall } from "../Workspace/WorkspaceShapes.ts"
 import { UsageStore, workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
@@ -5956,10 +5957,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									409,
 									`The machine of session ${params.session_id} is running a command. Restore its workspace once the command ends.`,
 								)
-							: outcome.status === "not_committed"
+							: outcome.status !== "unknown_commit"
 								? reject(
 										409,
-										`The workspace of session ${params.session_id} could not be saved as a commit, so nothing was restored. A file over 512 MiB is the usual cause: move it out of the workspace, then restore again.`,
+										`The workspace of session ${params.session_id} could not be saved as a commit, so nothing was restored. ${UNCOMMITTED[outcome.status]}`,
 									)
 								: reject(
 										404,
