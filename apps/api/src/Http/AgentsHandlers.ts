@@ -621,12 +621,16 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			})
 
 		/** Every fallback must be a model the agent could run on: known, not retired, and on its credential's provider. */
-		const validateFallbacks = (model: AgentModelWithCredential, workspaceId: WorkspaceId) =>
+		const validateFallbacks = (
+			model: AgentModelWithCredential,
+			workspaceId: WorkspaceId,
+			named: ReadonlyArray<string> = [],
+		) =>
 			Effect.forEach(
 				model.fallbacks ?? [],
 				({ id }) =>
 					Effect.gen(function* () {
-						yield* validateExecution({ id }, workspaceId)
+						yield* validateExecution({ id }, workspaceId, { named })
 						const provider = yield* providerForModel(id, workspaceId)
 						const hasCredential = typeof model.provider_credential_id === "string"
 						yield* requireBackupKey({ id, provider }, hasCredential, configuredProviders)
@@ -770,13 +774,18 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				if (toolsInput === undefined) {
 					yield* toolsetsNameServers(savedTools, serverNames)
 				}
+				const named = [
+					head.model_id,
+					...(modelFallbacksField(head.model_fallbacks).fallbacks ?? []).map(({ id }) => id),
+				]
 				resolvedModel = yield* validateAgentModel(model, workspaceId, {
+					named,
 					autoResolveCredential:
 						modelInput !== undefined &&
 						submittedModel.provider_credential_id === undefined &&
 						(providerChanged || head.provider_credential_id === ""),
 				})
-				yield* validateFallbacks(resolvedModel, workspaceId)
+				yield* validateFallbacks(resolvedModel, workspaceId, named)
 			}
 			const tools =
 				toolsInput === undefined

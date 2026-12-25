@@ -1,6 +1,5 @@
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { sha256Hex } from "../Sha256Hex.ts"
-import type { PlatformPage } from "./PlatformDispatch.ts"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import {
 	AGENT_UNAVAILABLE,
@@ -35,27 +34,22 @@ import {
 	addRunUsage,
 	criteriaArtifactRead,
 	decodeGraph,
-	decodePlatformAutomationConfig,
 	decodeSessionInputs,
 	encodeSessionInputs,
 	hasAutomationSessionInputs,
 	IncomingAutomationEvent,
 	incomingEventText,
 	isWorkflowParked,
-	nextPlatformAutomationOrigin,
 	overrideAutomationSessionInputs,
 	renderStartingMessage,
 	startingMessage,
 	retryWorkflowAction,
 	sessionIdOfNextRun,
 	triggerContext,
-	triggerDedupeKey,
 	walkGraph,
 	workflowForkBranchId,
 	workflowForkId,
-	workflowRecoveryPoint,
 	workflowToolOutcomeUnconfirmed,
-	automationRunPosition,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationDelivery,
@@ -69,11 +63,10 @@ import type {
 import { LISTED } from "@checkfu/domain/Listing"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
-import { MessageText, SessionId } from "@checkfu/domain/Session"
+import { MessageText, SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
 import type { TurnOutput } from "@checkfu/pi/session-protocol"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
-	AutomationPlatformTrigger,
 	MAX_AUTOMATION_CHILD_DEPTH,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	DEFAULT_AUTOMATION_BATCH_CONCURRENCY,
@@ -96,7 +89,6 @@ import type {
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -112,21 +104,21 @@ import { keyedSession } from "../Session/SessionKey.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
-import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationClient, runBudgetStanding } from "./AutomationClient.ts"
 import { makeWorkflowConsolidation } from "./WorkflowConsolidation.ts"
+import { makePlatformEventDispatch } from "./AutomationPlatformEvents.ts"
 import { makeAutomationPoll } from "./AutomationPolling.ts"
+import { makeRunRecovery } from "./AutomationRunRecovery.ts"
 import type { AutomationClientService, AutomationStub } from "./AutomationClient.ts"
 import { LocalAutomationRun } from "./AutomationRun.do.ts"
 import { AutomationRunExecutor, startEventRun } from "./AutomationRunExecutorService.ts"
 import type {
 	AutomationRunExecutorService,
-	PlatformEventInput,
-	RecoverableStepCandidate,
 	StartAutomationRunInput,
 	StartAutomationRunResult,
+	StartRunInternalExtra,
 } from "./AutomationRunExecutorService.ts"
 import { ADMISSION_CHECK_INTERVAL_MS, deterministicScheduleSlotId } from "./AutomationStore.ts"
 import type {
@@ -150,9 +142,9 @@ import {
 	parseRunOutcome,
 	parseRunPosition,
 	parseRunProgress,
-	parseRunRecovery,
 	readAutomationUserState,
 	commitAutomationUserState,
+	inlineWorkflowRunId,
 } from "./AutomationRunRecords.ts"
 import type {
 	LightweightNode,
@@ -246,8 +238,6 @@ const DEFAULT_YES_NO_SURE_AT = 0.7
 
 export const nodeVisitKey = (node: string, visit: number): string =>
 	visit === 1 ? node : `${node}/${visit}`
-
-const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`
 
 const decodeIncomingEvent = Schema.decodeUnknownOption(IncomingAutomationEvent)
 
@@ -502,9 +492,6 @@ const runDeliveryFromInput = (input: StartAutomationRunInput): AutomationDeliver
 // How soon a run whose agent step's turn still runs asks after it again: soon at first, then
 // less often as the turn runs on, so a long turn rings its run's alarm a few times a minute.
 const agentTurnRingMs = (runningMs: number) => Math.min(15_000, 2000 + Math.floor(runningMs / 2))
-
-const sourceUnavailable = new Error("Platform source unavailable")
-const unavailableSource = () => Effect.die(sourceUnavailable)
 
 const runEventType = (status: AutomationRunSettlement["public_status"]) =>
 	status === "started" ? "automation_run.succeeded" : (`automation_run.${status}` as const)
@@ -936,6 +923,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			params.budgeted && sessionKey === undefined ? { budget_run_id: params.rootRunId } : {}
 		// The same for every drive of the step, so the Session keeps one message.
 		const eventId = `workflow-message/${params.candidateSessionId}`
+		const keyedSessionGone = {
+			opened: false as const,
+			error_type: RESOURCE_UNAVAILABLE,
+			message: "The reused session was archived or deleted before it got the message.",
+			unrecoverable: false,
+		}
 		const sendToKeyed = Effect.fnUntraced(function* () {
 			const sent = yield* whenRunningSlotFrees(
 				sessionRunner.sendUserMessage({
@@ -968,23 +961,56 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				case "queue_full":
 					return {
 						opened: false as const,
-						error_type: ERROR_CODES.sessionQueueFull,
-						message: "The reused session has too many waiting messages.",
+						...(sent.awaiting_action === true
+							? {
+									error_type: ERROR_CODES.sessionAwaitingAction,
+									message: "The reused session is waiting for an action and takes no message.",
+								}
+							: {
+									error_type: ERROR_CODES.sessionQueueFull,
+									message: "The reused session has too many waiting messages.",
+								}),
 						unrecoverable: false,
 					}
 				case "not_found":
 				case "terminated":
-					return {
-						opened: false as const,
-						error_type: RESOURCE_UNAVAILABLE,
-						message: "The reused session was archived or deleted before it got the message.",
-						unrecoverable: false,
-					}
+					return keyedSessionGone
 			}
 		})
 		if (sessionKey !== undefined) {
 			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
+			if (existing === null && (yield* sessions.forSession(sessionId).slot()) === "deleted") {
+				return keyedSessionGone
+			}
 			if (existing !== null && existing.turn > 0) {
+				const opener = existing.automation_run
+				if (
+					params.node?.then === undefined &&
+					opener?.automation_id === params.automationId &&
+					opener.run_id === params.rootRunId &&
+					opener.branch_id === params.branchId &&
+					opener.node === params.nodeId
+				) {
+					// v0.0.9 opened it for this step and numbered its first messages: an incoming event, then the prompt.
+					const promptId = submittedSessionEventId(
+						sessionId,
+						`evt_initial_${incomingEvent === undefined ? 0 : 1}`,
+					)
+					const firstTurn = yield* sessions
+						.forSession(sessionId)
+						.readTurnEvents(1, ["user.message"])
+					const sentIds = new Set(
+						firstTurn.flatMap((event) => (event.type === "user.message" ? [event.eventId] : [])),
+					)
+					if (sentIds.has(promptId) && !sentIds.has(eventId)) {
+						return {
+							opened: true as const,
+							session_id: sessionId,
+							turn: 1,
+							agent: { id: agentId, version: agentVersion },
+						}
+					}
+				}
 				return yield* sendToKeyed()
 			}
 		}
@@ -3966,22 +3992,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			)
 		})
 
-	interface StartRunInternalExtra {
-		readonly rerun_of?: number
-		readonly parent_run_id?: string
-		readonly parent_wait_id?: string
-		readonly parent_fork_node?: string
-		readonly parent_branch_name?: string
-		readonly parent_join_kind?: "child" | "parallel" | "each_child"
-		readonly ancestors?: ReadonlyArray<string>
-		readonly parent_budget_run_id?: string
-		readonly recovery?: StoredRunRecoverySource
-		readonly priorSteps?: ReadonlyArray<AutomationRunStep>
-		readonly overrideGraphJson?: string
-		readonly overrideRevision?: number
-		readonly scheduled_at?: number | null
-	}
-
 	type PreparedStartRunResult =
 		| Exclude<StartAutomationRunResult, { readonly status: "started" }>
 		| {
@@ -5050,359 +5060,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 		})
 
-	const findFailedInlineLeaf = (
-		runId: string,
-		graph: AutomationGraph,
-		steps: ReadonlyArray<AutomationRunStep>,
-		depth = 0,
-	): Effect.Effect<NonNullable<RecoverableStepCandidate["branch"]> | undefined> =>
-		Effect.gen(function* () {
-			if (depth > 8) {
-				return undefined
-			}
-			const last = steps.at(-1)
-			if (last === undefined || last.type !== "parallel" || last.exit !== "error") {
-				return undefined
-			}
-			const node = graph.nodes[last.node]
-			if (node === undefined || node.type !== "parallel") {
-				return undefined
-			}
-			const forkId = workflowForkId(runId, steps.length)
-			const failedInline: Array<{
-				readonly branchRunId: string
-				readonly steps: ReadonlyArray<AutomationRunStep>
-			}> = []
-			const declared = Object.entries(node.branches)
-			for (const [index, [branchName, spec]] of declared.entries()) {
-				if (spec === undefined || !("type" in spec) || spec.type !== "inline") {
-					const branchExit = last.branch_exits?.[branchName]
-					if (branchExit !== undefined && branchExit !== "out") {
-						return undefined
-					}
-					continue
-				}
-				const branchRunId =
-					last.branch_runs?.[branchName] ??
-					inlineWorkflowRunId(
-						yield* Effect.promise(() => sha256Hex(workflowForkBranchId(forkId, index + 1))),
-					)
-				const branchStub = automations.forRun(branchRunId)
-				const branchMeta = yield* branchStub.getRun()
-				if (branchMeta === null || branchMeta.status !== "failed") {
-					continue
-				}
-				const branchDetails = yield* branchStub.getDetails()
-				const branchProgress = parseRunProgress(branchDetails.progress_json)
-				failedInline.push({ branchRunId, steps: branchProgress.steps })
-			}
-			if (failedInline.length !== 1) {
-				return undefined
-			}
-			const failed = failedInline[0]
-			if (failed === undefined) {
-				return undefined
-			}
-			const direct = workflowRecoveryPoint(graph, failed.steps)
-			if (direct !== undefined) {
-				return {
-					branch_id: failed.branchRunId,
-					node: direct.node,
-					position: direct.position,
-				}
-			}
-			return yield* findFailedInlineLeaf(failed.branchRunId, graph, failed.steps, depth + 1)
+	const { findRecoverableStep, recoverRun } = makeRunRecovery({ automations, startRunInternal })
+	const { dispatchPlatformPage, sendPlatformEvent, dispatchPlatformEvent } =
+		makePlatformEventDispatch({
+			automations,
+			remoteAutomations,
+			tenants,
+			sessions,
+			scope,
+			nextUuid,
+			startRun,
 		})
-
-	const findRecoverableStep: AutomationRunExecutorService["findRecoverableStep"] = ({ run_id }) =>
-		Effect.gen(function* () {
-			const stub = automations.forRun(run_id)
-			const meta = yield* stub.getRun()
-			if (meta === null || meta.status !== "failed") {
-				return undefined
-			}
-			const details = yield* stub.getDetails()
-			const decodedGraph = decodeGraph(meta.graphJson || undefined)
-			if (Option.isNone(decodedGraph)) {
-				return undefined
-			}
-			const progress = parseRunProgress(details.progress_json)
-			const direct = workflowRecoveryPoint(decodedGraph.value, progress.steps)
-			if (direct !== undefined) {
-				return { node: direct.node, position: direct.position }
-			}
-			const last = progress.steps.at(-1)
-			if (last === undefined || last.type !== "parallel" || last.exit !== "error") {
-				return undefined
-			}
-			const leaf = yield* findFailedInlineLeaf(run_id, decodedGraph.value, progress.steps)
-			if (leaf === undefined) {
-				return undefined
-			}
-			return {
-				node: last.node,
-				position: progress.steps.length,
-				branch: leaf,
-			}
-		})
-
-	const recoverRun: AutomationRunExecutorService["recoverRun"] = (input) =>
-		Effect.gen(function* () {
-			const sourceStub = automations.forRun(input.run_id)
-			const sourceMeta = yield* sourceStub.getRun()
-			if (
-				sourceMeta === null ||
-				sourceMeta.automationId !== input.automation_id ||
-				sourceMeta.tenantId !== input.workspace_id
-			) {
-				return { status: "not_found" as const }
-			}
-			const sourceDetails = yield* sourceStub.getDetails()
-			const sourceTrigger = parseRunTrigger(sourceMeta.triggerJson)
-			if (
-				sourceDetails.delivery_erased ||
-				sourceDetails.delivery_sealed ||
-				sourceTrigger === null
-			) {
-				return { status: "paused" as const }
-			}
-			const existingRecovery = parseRunRecovery(sourceDetails.recovery_json)
-			if (existingRecovery.recovery_run_id !== undefined) {
-				return { status: "duplicate" as const, run_id: existingRecovery.recovery_run_id }
-			}
-			const progress = parseRunProgress(sourceDetails.progress_json)
-			const candidate = yield* findRecoverableStep({ run_id: input.run_id })
-			if (candidate === undefined) {
-				return { status: "not_found" as const }
-			}
-			const recoveryNode = candidate.node
-			const recoveryPosition = candidate.position
-			const recoveryBranch = candidate.branch
-			const started = yield* startRunInternal(
-				{
-					automation_id: input.automation_id,
-					workspace_id: input.workspace_id,
-					trigger_type: "replay",
-					slot_id: `recover:${input.run_id}`,
-					resume_from_run_id: input.run_id,
-					start_node: recoveryNode,
-					...(sourceTrigger.delivery === undefined ? {} : { delivery: sourceTrigger.delivery }),
-				},
-				{
-					recovery: {
-						run_id: input.run_id,
-						run: sourceTrigger.run,
-						node: recoveryNode,
-						position: recoveryPosition,
-						...(recoveryBranch === undefined ? {} : { branch: recoveryBranch }),
-					},
-					priorSteps: progress.steps.slice(0, Math.max(0, recoveryPosition - 1)),
-					overrideGraphJson: sourceMeta.graphJson,
-					overrideRevision: sourceDetails.automation_version,
-				},
-			)
-			// A resume cut before it was recorded answers here as a duplicate of the run it started.
-			if (started.status === "started" || started.status === "duplicate") {
-				const recovery = automationRunPosition(started.run_id)
-				yield* sourceStub.patchDetails({
-					recovery_json: JSON.stringify({
-						...existingRecovery,
-						recovery_run_id: started.run_id,
-						...(recovery === undefined ? {} : { recovery_run: recovery.run }),
-					} satisfies StoredRunRecoveryMeta),
-				})
-			}
-			return started
-		})
-
-	const isPlatformEvent = Schema.is(AutomationPlatformTrigger.fields.event)
-
-	const pageSize = 8
-	const dispatchPlatformPage: AutomationRunExecutorService["dispatchPlatformPage"] = (page) =>
-		Effect.gen(function* () {
-			const { event } = page
-			if (!isPlatformEvent(event.eventType)) {
-				return []
-			}
-			let producer: { readonly automation_id: AutomationId; readonly run_id: string } | undefined
-			const sessionId =
-				event.originSessionId ?? (event.resourceType === "session" ? event.resourceId : undefined)
-			if (sessionId !== undefined) {
-				const snapshot = yield* sessions
-					.forSession(sessionId)
-					.getSnapshot()
-					.pipe(Effect.catchDefect(unavailableSource))
-				// A missing Session has no recoverable context. Its default details would look producerless.
-				if (!snapshot || snapshot.meta.tenantId !== event.workspaceId) {
-					return []
-				}
-				const context = Option.liftThrowable(decodeSessionExtendedContext)(
-					snapshot.details.system_context_json,
-				)
-				if (Option.isNone(context)) {
-					return []
-				}
-				const run = context.value.automation_run
-				if (run) {
-					producer = { automation_id: AutomationId.make(run.automation_id), run_id: run.run_id }
-				}
-			} else if (event.resourceType === "automation_run") {
-				if (event.automationId === undefined) {
-					return []
-				}
-				producer = {
-					automation_id: AutomationId.make(event.automationId),
-					run_id: event.resourceId,
-				}
-			}
-
-			let sourceTrigger: StoredRunTrigger | null = null
-			if (producer !== undefined) {
-				const sourceMeta = yield* automations
-					.forRun(producer.run_id)
-					.getRun()
-					.pipe(Effect.catchDefect(unavailableSource))
-				if (
-					!sourceMeta ||
-					sourceMeta.automationId !== producer.automation_id ||
-					sourceMeta.tenantId !== event.workspaceId
-				) {
-					return []
-				}
-				sourceTrigger = parseRunTrigger(sourceMeta.triggerJson)
-				if (
-					!sourceTrigger ||
-					(sourceTrigger.trigger_type === "platform" && !sourceTrigger.platform_origin)
-				) {
-					return []
-				}
-			}
-
-			const body = {
-				id: event.eventId,
-				type: event.eventType,
-				occurred_at: DateTime.formatIso(DateTime.makeUnsafe(event.occurredAt)),
-				resource: { id: event.resourceId, type: event.resourceType },
-				...(producer === undefined ? {} : { automation_id: producer.automation_id }),
-			}
-			const delivery: AutomationDelivery = {
-				source: "platform",
-				event: event.eventType,
-				body: JSON.stringify(body),
-			}
-
-			const tenant = tenants.forTenant(event.workspaceId)
-			const rows =
-				page.retry === undefined
-					? (page.first ??
-						(yield* tenant.platformPage(event.workspaceId, event.eventType, page.after, pageSize)))
-					: [{ id: page.retry, epoch: null }]
-			const work: Array<PlatformPage> = []
-			for (const row of rows) {
-				const retry = yield* Effect.gen(function* () {
-					const targetId = AutomationId.make(row.id)
-					const autoStub = automations.forAutomation(targetId)
-					const config = yield* autoStub.getConfig()
-					if (
-						config === null ||
-						config.status === "archived" ||
-						config.tenantId !== event.workspaceId
-					) {
-						return false
-					}
-					const details = yield* autoStub.getDetails()
-					const triggers = decodePlatformAutomationConfig(details.platform_config_json ?? undefined)
-					if (row.epoch !== null && !details.platformEditing) {
-						yield* tenant.indexPlatform({
-							id: row.id,
-							workspace: event.workspaceId,
-							epoch: row.epoch,
-							events: triggers.map((trigger) => trigger.event),
-						})
-					}
-					const matched = triggers.find((candidate) => candidate.event === event.eventType)
-					if (matched === undefined || config.status !== "active") {
-						return false
-					}
-					const nextOrigin = nextPlatformAutomationOrigin(
-						targetId,
-						producer?.automation_id,
-						sourceTrigger?.platform_origin,
-						sourceTrigger?.ancestors?.map((a) => AutomationId.make(a)),
-					)
-					if (nextOrigin === null) {
-						return false
-					}
-					const dedupe = triggerDedupeKey(matched.dedupe, body)
-					const receiptKey =
-						dedupe === undefined
-							? `$internal:platform_event:${event.eventType}:delivery:${event.eventId}`
-							: `$internal:platform_event:${event.eventType}:dedupe:${dedupe}`
-					const already = yield* autoStub.getPollingCursor(receiptKey)
-					if (already !== null && already !== page.attempt) {
-						return false
-					}
-					const started = yield* startRunInternal({
-						slot_id: receiptKey,
-						platformAttempt: page.attempt,
-						automation_id: targetId,
-						workspace_id: event.workspaceId,
-						trigger_type: "platform",
-						delivery,
-						platform_origin: nextOrigin,
-					})
-					return started.status === "at_capacity" || started.status === "starting"
-				}).pipe(Effect.catchDefect(() => Effect.succeed(true)))
-				if (retry) {
-					work.push({ event, attempt: page.attempt, after: page.after, retry: row.id })
-				}
-			}
-			const last = rows.at(-1)
-			if (last && rows.length === pageSize) {
-				work.push({ event, attempt: page.attempt, after: last.id })
-			}
-			return work
-		})
-
-	const inlinePage = (page: PlatformPage): Effect.Effect<void> =>
-		Effect.gen(function* () {
-			const work = yield* dispatchPlatformPage(page).pipe(
-				Effect.catchDefect((defect) =>
-					defect === sourceUnavailable
-						? Effect.as(
-								Effect.forkIn(Effect.andThen(Effect.sleep(5000), inlinePage(page)), scope),
-								[],
-							)
-						: Effect.die(defect),
-				),
-			)
-			for (const next of work) {
-				yield* Effect.forkIn(
-					next.retry === undefined
-						? inlinePage(next)
-						: Effect.andThen(Effect.sleep(5000), inlinePage(next)),
-					scope,
-				)
-			}
-		})
-	const sendPlatformEvent = (event: PlatformEventInput): Effect.Effect<void> =>
-		Effect.gen(function* () {
-			if (!isPlatformEvent(event.eventType)) {
-				return
-			}
-			const first = yield* tenants
-				.forTenant(event.workspaceId)
-				.platformPage(event.workspaceId, event.eventType, "", pageSize)
-			if (first.length === 0) {
-				return
-			}
-			const page = { event, attempt: yield* nextUuid(), after: "", first }
-			yield* (remoteAutomations.dispatchPlatform ?? inlinePage)(page)
-		})
-	const dispatchPlatformEvent: AutomationRunExecutorService["dispatchPlatformEvent"] = (event) =>
-		sendPlatformEvent(event).pipe(
-			Effect.catchDefect((defect) => Effect.logError("dispatchPlatformEvent defect", defect)),
-		)
 
 	return {
 		startRun,

@@ -465,7 +465,7 @@ export interface SessionContextChange {
 	readonly mcp_server_credentials?: SessionExtendedContext["mcp_server_credentials"]
 	readonly model_spend_limit_micro_usd?: number | null
 	readonly workspace_model?: NonNullable<SessionExtendedContext["workspace_model"]> | null
-	readonly refused_agent_version?: number
+	readonly refused_agent_update?: NonNullable<SessionExtendedContext["refused_agent_update"]>
 }
 
 /** The stored details a request changes beside the extended context. */
@@ -1989,7 +1989,7 @@ export const makeSessionStore = (
 			mcp_server_credentials,
 			model_spend_limit_micro_usd,
 			workspace_model,
-			refused_agent_version,
+			refused_agent_update,
 		} = change
 		runtimeStore.patchDetails({
 			...patch,
@@ -2000,7 +2000,7 @@ export const makeSessionStore = (
 					? {}
 					: { model_spend_limit_micro_usd: model_spend_limit_micro_usd ?? undefined }),
 				...(workspace_model === undefined ? {} : { workspace_model: workspace_model ?? undefined }),
-				...(refused_agent_version === undefined ? {} : { refused_agent_version }),
+				...(refused_agent_update === undefined ? {} : { refused_agent_update }),
 			}),
 		})
 	}

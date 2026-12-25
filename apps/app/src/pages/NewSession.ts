@@ -69,6 +69,7 @@ import {
 	AttachmentSignIn,
 	finishAttachmentSignIn,
 } from "./attachment-recovery.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const SessionResourceSetup = Component.lazy("SessionResourceSetup", () =>
 	import("./SessionResourceSetup.ts").then(({ SessionResourceSetup }) => SessionResourceSetup),
@@ -1216,7 +1217,7 @@ const SessionForm = Html.component({
 									: "Your draft is still here. After signing in, select Start session to continue.",
 						},
 						onEmit: { Authenticated: () => Message.Authenticated() },
-						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+						fallback: (result) => loadingPart(h, result, "sign-in"),
 					}),
 					discard,
 				)
@@ -1637,7 +1638,7 @@ const SessionForm = Html.component({
 								Authenticated: () => Message.AttachmentAuthenticated(),
 								Dismissed: () => Message.DismissAttachmentSignIn(),
 							},
-							fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+							fallback: (result) => loadingPart(h, result, "sign-in"),
 						})
 					: null,
 				editor,
@@ -1785,7 +1786,7 @@ export const NewSession = Html.component({
 							key: source,
 							props: { source, search: h.props, ...lists },
 							onEmit: (action) => action,
-							fallback: () => h.p.attr("role", "status").children("Loading the source workspace…"),
+							fallback: (result) => loadingPart(h, result, "source workspace"),
 						})
 					: renderSessionDraft(h, h.props, lists, (action) => action),
 			)

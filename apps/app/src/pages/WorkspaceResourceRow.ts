@@ -26,6 +26,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { editRepositoryUrl } from "../repository-url-edit.ts"
 import { RESOURCE_LABELS, checkoutError, repositoryUrlOf } from "../session-resources.ts"
 import { namedOptions } from "../option-labels.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.lg },
@@ -200,7 +201,7 @@ const ResourcePicker = Html.component({
 					: FindWorkspace(h, {
 							props: { kind: "artifact", fieldId, selected },
 							onEmit: { Selected: PickerMessage.Selected },
-							fallback: () => h.p.attr("role", "status").children("Loading Artifact search…"),
+							fallback: (result) => loadingPart(h, result, "Artifact search"),
 						}),
 				createSkill,
 				list === undefined && problem === undefined

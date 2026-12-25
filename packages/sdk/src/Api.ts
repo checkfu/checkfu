@@ -6921,7 +6921,7 @@ export const InboundChannel = Schema.Struct({
 		}),
 	).annotate({
 		description:
-			"The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again.",
+			"The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has. The move is tried again before a message that comes an hour later or more, or once the agent has a newer version.",
 	}),
 	bot_user_id: Schema.optionalKey(channelResource).annotate({
 		description: "The bot the credential answers for. Absent while the channel is pending.",

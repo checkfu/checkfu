@@ -69,6 +69,7 @@ import {
 	latestTranscriptMessage,
 	transcriptMatches,
 } from "./SessionTranscript.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const ArchiveConfirmation = Component.lazy("SessionArchiveConfirmation", () =>
 	import("../effect-ui/ConfirmAction.ts").then((module) => module.SessionArchiveConfirmation),
@@ -115,12 +116,6 @@ const requestBeforeHistory = (
 ) =>
 	(events[0]?.seq ?? Infinity) > request &&
 	!events.some((event) => event.type === "session.status_idle" && event.turn < turn)
-
-/** What stands in for a part of the page while its code loads, or once it could not. */
-const loading = <M>(h: Html.H<M>, result: { readonly _tag: string }, part: string) =>
-	result._tag === "Failure"
-		? h.p.attr("role", "alert").children(`Could not load the ${part}. Reload the page.`)
-		: h.p.attr("role", "status").children(`Loading ${part}…`)
 
 const loadSessionInspector = () => import("./SessionInspectorSections.ts")
 const SessionInspectorSummary = Component.lazy("SessionInspectorSummary", () =>
@@ -978,7 +973,7 @@ export const SessionDetail = Html.component({
 									: "Your tool response is still here. Review it and submit it after signing in.",
 						},
 						onEmit: { Authenticated: () => Message.Authenticated() },
-						fallback: (result) => loading(h, result, "sign-in"),
+						fallback: (result) => loadingPart(h, result, "sign-in"),
 					}),
 					discard,
 				)
@@ -1068,7 +1063,7 @@ export const SessionDetail = Html.component({
 						canChange: open && session.status === "idle" && waiting.size === 0 && !model.sending,
 						eventView: showingEvents,
 					},
-					fallback: (result) => loading(h, result, "session details"),
+					fallback: (result) => loadingPart(h, result, "session details"),
 				})
 			const environmentName = valueOf(h.queries.environment)
 			const scheduleHref = hrefWith("/automations/new", { from_session: session.id })
@@ -1173,7 +1168,7 @@ export const SessionDetail = Html.component({
 					SessionInspectorSummary(h, {
 						props: { session, environmentName: environmentName ?? null },
 						onEmit: { Link: ({ href }) => to(href) },
-						fallback: (result) => loading(h, result, "session summary"),
+						fallback: (result) => loadingPart(h, result, "session summary"),
 					}),
 					h.div
 						.attrs({ role: "group", "aria-label": "Session actions", ...sx(styles.sessionActions) })
@@ -1217,7 +1212,7 @@ export const SessionDetail = Html.component({
 								Saved: () => Message.SaveTitle(),
 								Cancelled: () => Message.CancelRename(),
 							},
-							fallback: (result) => loading(h, result, "title field"),
+							fallback: (result) => loadingPart(h, result, "title field"),
 						}),
 				!archived && reviewingArchive
 					? ArchiveConfirmation(h, {
@@ -1229,7 +1224,7 @@ export const SessionDetail = Html.component({
 								Confirm: () => Message.ConfirmArchive(),
 								Cancel: () => Message.CancelArchive(),
 							},
-							fallback: (result) => loading(h, result, "archive confirmation"),
+							fallback: (result) => loadingPart(h, result, "archive confirmation"),
 						})
 					: null,
 				review !== undefined && history !== undefined && (!open || !waiting.has(review))
@@ -1427,7 +1422,7 @@ export const SessionDetail = Html.component({
 														Changed: ({ images, reading }) =>
 															Message.ImagesChanged({ images, reading }),
 													},
-													fallback: (result) => loading(h, result, "image picker"),
+													fallback: (result) => loadingPart(h, result, "image picker"),
 												})
 											: null,
 										h.div.attrs(sx(styles.composerActions)).children(
@@ -1491,7 +1486,7 @@ export const SessionDetail = Html.component({
 										? {}
 										: { limit: session.model_spend_limit_micro_usd }),
 								},
-								fallback: (result) => loading(h, result, "model usage"),
+								fallback: (result) => loadingPart(h, result, "model usage"),
 							}),
 							open ||
 								session.resources.length +
@@ -1508,7 +1503,7 @@ export const SessionDetail = Html.component({
 													Toggled: ({ open }) => Message.ToggleResources({ open }),
 													Changed: () => Message.RetrySession(),
 												},
-												fallback: (result) => loading(h, result, "resources"),
+												fallback: (result) => loadingPart(h, result, "resources"),
 											}),
 										)
 								: null,
@@ -1525,7 +1520,7 @@ export const SessionDetail = Html.component({
 											problem: outputProblem,
 											waiting: outputs.waiting,
 										},
-										fallback: (result) => loading(h, result, "saved files"),
+										fallback: (result) => loadingPart(h, result, "saved files"),
 									}),
 								),
 						),

@@ -137,7 +137,7 @@ import type {
 	WorkspaceEnvironment,
 	WorkspacePreparation,
 } from "../../src/Workspace/WorkspaceShapes.ts"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as Schema from "effect/Schema"
 import { allowedHostsOf } from "../../src/Workspace/MachineEgress.ts"
 import { readSkill } from "../../src/Skills/ReadSkill.ts"
@@ -440,6 +440,27 @@ const filesIn = (mount: PassthroughMount, root: string) => ({
 		return read === null ? null : await new Response(read.body).text()
 	},
 })
+
+/** Runs one turn of a session, opening the session first when the test has not. */
+export const runSessionTurn = (
+	harness: Harness["Service"],
+	args: Parameters<Harness["Service"]["runTurn"]>[0],
+) =>
+	Effect.gen(function* () {
+		const session = (yield* SessionClient).forSession(args.session_id)
+		if ((yield* session.getSnapshot()) === null) {
+			yield* session.init({
+				sessionId: args.session_id,
+				tenantId: DEFAULT_WORKSPACE_ID,
+				agentId: args.agent_id,
+				agentVersion: args.agent_version,
+				environmentId: args.environment_id,
+				harness: "pi",
+				model: "test-model",
+			})
+		}
+		return yield* harness.runTurn(args)
+	})
 
 export const makePiDurableTestLayer = (
 	handler: (

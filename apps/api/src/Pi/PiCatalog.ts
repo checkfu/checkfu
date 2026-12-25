@@ -14,6 +14,7 @@ import {
 	shouldBindCloudflareAiGateway,
 	MODEL_RETIREMENTS,
 	modelRetirement,
+	modelRetirementForNewAgents,
 } from "@checkfu/pi/providers"
 import type { ModelRetirement, ProviderSpec } from "@checkfu/pi/providers"
 import { AlchemyContext } from "alchemy/AlchemyContext"
@@ -274,10 +275,9 @@ export const ModelRetirements = Context.Reference<ReadonlyArray<ModelRetirement>
 	{ defaultValue: () => MODEL_RETIREMENTS },
 )
 
-/** When the model's provider stops serving it and what to use instead, or undefined when no day is published. */
-export const retirementOf = (modelId: string) =>
+const retirementIn = (find: typeof modelRetirement) => (modelId: string) =>
 	Effect.gen(function* () {
-		const found = modelRetirement(modelId, yield* ModelRetirements)
+		const found = find(modelId, yield* ModelRetirements)
 		if (found === undefined) {
 			return undefined
 		}
@@ -293,8 +293,17 @@ export const retirementOf = (modelId: string) =>
 		}
 	})
 
+/** When a new agent can no longer name the model and what to use instead, or undefined when no day is published. */
+export const retirementOf = retirementIn(modelRetirementForNewAgents)
+
+/** The model a new agent takes instead of a retired one, or undefined when it can still name the model. */
+export const replacementForNewAgents = (modelId: string) =>
+	Effect.map(retirementOf(modelId), (found) =>
+		found?.retired === true ? found.replaced_by : undefined,
+	)
+
 /** The model to use instead of a retired one, or undefined when its provider still serves the model. */
 export const replacementForRetired = (modelId: string) =>
-	Effect.map(retirementOf(modelId), (found) =>
+	Effect.map(retirementIn(modelRetirement)(modelId), (found) =>
 		found?.retired === true ? found.replaced_by : undefined,
 	)
