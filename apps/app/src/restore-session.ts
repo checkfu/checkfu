@@ -68,6 +68,7 @@ const sessionCheck = (root: HTMLElement) => {
 				signInObserver.disconnect()
 				showDashboard()
 			} else if (response?.status === 401) {
+				notice.dataset["signedOut"] = ""
 				location.reload()
 			} else {
 				status.textContent = "Could not check your session."
