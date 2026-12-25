@@ -191,6 +191,8 @@ import { withObjectLogs } from "../ObjectLogs.ts"
 
 const DISCARDED = "discarded"
 const NEWEST_TURN = "newest-turn"
+/** The session's first turn, kept only when it is not turn 1. */
+const FIRST_TURN = "first-turn"
 const LOCAL_WRITES = "local-writes"
 const LOCAL_SAVE = "local-save"
 
@@ -351,17 +353,18 @@ export const bindWorkspaceStorage = async (input: {
 
 /**
  * A session's first turn starts from the repositories its machine cloned. Saving that state and
- * recording it as the commit before turn 1 keeps the clone out of run 1's diff, which then holds
+ * recording it as the commit before that turn keeps the clone out of its run's diff, which then holds
  * only what the agent changed. Later turns have the saves of the turns before them.
  */
 export const saveCloneBaseline = async (input: {
 	readonly turn: number
+	readonly firstTurn: number
 	readonly repositories: number
 	readonly recorded: boolean
 	readonly checkpoint: () => Promise<void>
 	readonly record: (turn: number) => Promise<void>
 }): Promise<void> => {
-	if (input.turn !== 1 || input.repositories === 0 || input.recorded) {
+	if (input.turn !== input.firstTurn || input.repositories === 0 || input.recorded) {
 		return
 	}
 	await input.checkpoint()
@@ -1181,6 +1184,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						},
 					)
 				}
+				const firstTurn = () => storage.kv.get<number>(FIRST_TURN) ?? 1
 				const recordCommit = async (turn: number, signal: AbortSignal): Promise<void> => {
 					const commitId = storage.kv.get<string>(AGENT_COMMIT)
 					if (commitId === undefined || storage.kv.get<string>(RECORDED_COMMIT) === commitId) {
@@ -1291,9 +1295,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					const clonedCount = repositories.length - unavailable.length
 					if (clonedCount > 0) {
 						await machine.setUp(signal)
-						// A save that fails leaves the clone in run 1's diff, which is a lesser fault than a failed turn.
+						// A save that fails leaves the clone in the first run's diff, which is a lesser fault than a failed turn.
 						await saveCloneBaseline({
 							turn,
+							firstTurn: firstTurn(),
 							repositories: clonedCount,
 							recorded: storage.kv.get<string>(RECORDED_COMMIT) !== undefined,
 							checkpoint: () => machine.checkpoint(signal),
@@ -1301,9 +1306,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}).catch((error: unknown) => {
 							if (!signal.aborted) {
 								fork(
-									Effect.logWarning("The cloned repository could not be saved before turn 1").pipe(
-										Effect.annotateLogs({ error: String(error) }),
-									),
+									Effect.logWarning(
+										"The cloned repository could not be saved before the first turn",
+									).pipe(Effect.annotateLogs({ error: String(error) })),
 								)
 							}
 						})
@@ -2312,7 +2317,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 											return Promise.resolve<OutputsListing>({ ok: true, files: [], skipped: [] })
 										}
 										const task =
-											turn === 1
+											turn === firstTurn()
 												? mounted().find((repo) => repo.coding_task !== undefined)
 												: undefined
 										const held =
@@ -2386,6 +2391,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						Effect.promise(async () => {
 							if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
 								return INTERRUPTED
+							}
+							if (token.first === true) {
+								storage.kv.put(FIRST_TURN, token.turn)
 							}
 							if (gitIdentity === undefined) {
 								storage.kv.delete(GIT_IDENTITY)

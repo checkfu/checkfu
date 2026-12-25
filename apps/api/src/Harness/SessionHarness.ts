@@ -1350,7 +1350,7 @@ export const SessionHarnessLive = boundedHarness(
 								workspaces
 									.prepareWorkspace(
 										args.session_id,
-										token,
+										args.first_turn === true ? { ...token, first: true } : token,
 										repositories,
 										environmentConfig,
 										args.environment_id,

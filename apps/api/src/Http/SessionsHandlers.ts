@@ -2563,7 +2563,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			if (parseTenantEnvironmentConfig(environment)?.type !== "cloud") {
 				return yield* reject(400, "Only cloud workspaces save a reusable checkout.")
 			}
-			const { lineageId, cloneCommitId } = yield* sessions.forSession(sourceTask).getRunCommits(1)
+			const sourceSession = sessions.forSession(sourceTask)
+			const { lineageId, cloneCommitId } = yield* sourceSession.getRunCommits(
+				yield* sourceSession.getFirstTurn(),
+			)
 			if (!cloneCommitId) {
 				return yield* reject(409, "The source task has no saved checkout yet.")
 			}
@@ -3498,11 +3501,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (repository?.type !== "github_repository" || repository.coding_task === undefined) {
 					return yield* reject(404, "Coding task not found.")
 				}
-				const record = (yield* sessions
-					.forSession(id)
-					.listSessionOutputs({ order: "asc", limit: 1 })).data[0]
+				const stub = sessions.forSession(id)
+				const turn = yield* stub.getFirstTurn()
+				const record = (yield* stub.listSessionOutputs({ order: "asc", limit: 1 })).data[0]
 				const files =
-					record?.turn === 1
+					record?.turn === turn
 						? decodeSavedOutputs(record.saved_json).flatMap((file) => {
 								const match = /^coding-([0-9a-f]{40})-([0-9a-f]{40})\.(diff|patch)$/u.exec(
 									file.path,
@@ -3512,12 +3515,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									: []
 							})
 						: []
-				return { repository, task: repository.coding_task, files, captured: record !== undefined }
+				return {
+					repository,
+					task: repository.coding_task,
+					turn,
+					files,
+					captured: record !== undefined,
+				}
 			})
 		const taskStatus = (id: SessionId) =>
 			Effect.gen(function* () {
-				const { repository, task, files, captured } = yield* taskOf(id)
-				const record = yield* sessions.forSession(id).getRun(1)
+				const { repository, task, turn, files, captured } = yield* taskOf(id)
+				const record = yield* sessions.forSession(id).getRun(turn)
 				const run = record === null ? undefined : serializeSessionRun(id, record, [])
 				const summary = run?.text ?? null
 				const pr = summary
