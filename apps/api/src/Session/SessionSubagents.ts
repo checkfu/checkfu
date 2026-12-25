@@ -290,6 +290,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 								}
 							: { mcp_server_credentials: [] }),
 						...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),
+						...(ext.budget_run_id === undefined ? {} : { budget_run_id: ext.budget_run_id }),
 						machine_credentials: ext.machine_credentials,
 						vault_ids: ext.vault_ids,
 						lineage_id: meta.lineageId,
@@ -370,7 +371,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					workspace_id: workspaceId,
 					event_id: `subagent_stop_${turn}_${taskId}`,
 				})
-				return stopped.status === "ok" || stopped.status === "not_running"
+				return stopped.status === "ok"
 					? answered(`Subagent ${request.subagent_id} is stopped.`)
 					: failed(`Subagent ${request.subagent_id} could not be stopped: ${stopped.status}.`)
 			}

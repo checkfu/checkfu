@@ -14,7 +14,6 @@ import {
 	lineageBlobKey,
 	makeRepoStore,
 	putStreamBuffered,
-	sessionDepCacheKey,
 } from "../src/Repo/RepoStore.ts"
 import type { RepoR2Port, TreeEntry } from "../src/Repo/RepoStore.ts"
 import { makeMemoryR2 as memoryR2Port } from "../src/Repo/RepoClientMemory.ts"
@@ -74,10 +73,9 @@ const makeMemoryR2 = () => {
 }
 
 describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
-	it("enforces monotonic migrations and lineage/cache R2 key separation", () => {
+	it("enforces monotonic migrations and lineage R2 key separation", () => {
 		expect(() => assertMonotonicMigrations(REPO_MIGRATIONS)).not.toThrow()
 		expect(lineageBlobKey("t1", "lin_1", "a".repeat(64))).toBe(`blobs/t1/lin_1/${"a".repeat(64)}`)
-		expect(sessionDepCacheKey("t1", "sess_1")).toBe("dep-cache/t1/sessions/sess_1.tar.gz")
 	})
 
 	it("commits a ref, flushes R2 outbox with <=6 concurrency, and recovers from R2 errors", async () => {
@@ -446,6 +444,33 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 					text: "\turl = https://github.com/octocat/Hello-World",
 				},
 			])
+		} finally {
+			close()
+		}
+	})
+
+	it("keeps the files of every change that is applied side by side", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeRepoStore(sql, makeMemoryR2().port)
+			store.ensureLineage("t_acme", "lin_beside")
+			const refName = "refs/heads/main"
+			const change = (path: string, deletes: ReadonlyArray<string> = []) =>
+				store.applyFileChanges({
+					refName,
+					author: "agent",
+					message: path,
+					writes: [{ path, bytes: new TextEncoder().encode(path) }],
+					deletes,
+				})
+			await change("old.txt")
+			await Promise.all([change("a.txt"), change("b.txt", ["old.txt"]), change("c.txt")])
+			expect(store.entriesOfRef(refName).map(({ path }) => path)).toEqual([
+				"a.txt",
+				"b.txt",
+				"c.txt",
+			])
+			expect(store.listCommitHistory(refName, 10)).toHaveLength(4)
 		} finally {
 			close()
 		}

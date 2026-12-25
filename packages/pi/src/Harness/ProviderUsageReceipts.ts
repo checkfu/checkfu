@@ -30,6 +30,22 @@ export type ProviderUsageRecorder = ModelUsageRecorder & {
 	) => Promise<void>
 }
 
+const unlessAborted = async <A>(work: Promise<A>, signal: AbortSignal | undefined): Promise<A> => {
+	const stopped = Promise.withResolvers<never>()
+	const stop = () => {
+		stopped.reject(new Error("The model request's turn has ended."))
+	}
+	signal?.addEventListener("abort", stop, { once: true })
+	if (signal?.aborted === true) {
+		stop()
+	}
+	try {
+		return await Promise.race([work, stopped.promise])
+	} finally {
+		signal?.removeEventListener("abort", stop)
+	}
+}
+
 /**
  * Concurrent-safe receipt journal keyed by `request_id` under `key`.
  * Multiple parallel subagent model calls (and concurrent parent + child requests)
@@ -89,12 +105,11 @@ export const makeKeyedProviderUsageReceipts = (
 	}
 	return {
 		recover,
-		begin: async (input: BeginUsageInput, assertActive?: () => void) => {
-			await recover()
+		begin: async (input: BeginUsageInput, signal?: AbortSignal) => {
+			await unlessAborted(recover(), signal)
 			if (active.has(input.request_id)) {
 				throw new Error("A model request is still active.")
 			}
-			assertActive?.()
 			if (storage.kv.get<SettleUsageInput>(keyOf(input.request_id)) !== undefined) {
 				throw new Error("A model request receipt is awaiting settlement.")
 			}
@@ -106,8 +121,8 @@ export const makeKeyedProviderUsageReceipts = (
 					...cancelledRequest,
 					close_unadmitted: true,
 				})
-				assertActive?.()
-				await record.begin(input)
+				signal?.throwIfAborted()
+				await record.begin(input, signal)
 			} catch (error) {
 				active.delete(input.request_id)
 				throw error

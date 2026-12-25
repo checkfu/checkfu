@@ -979,6 +979,22 @@ describe("Durable session deletion", () => {
 		}
 	})
 
+	it("lets a session go once its eval settlement was tried, and not before", () => {
+		const memory = makeSessionClientMemory()
+		try {
+			const store = memory.storeFor("sesn_eval")
+			const sql = makeNodeDoSql(memory.dbFor("sesn_eval"))
+			sql.exec(
+				"INSERT INTO tenant_outbox (kind,payload_json,queued_at,attempts,next_attempt_at) VALUES ('eval_settlement','{}',0,0,0)",
+			)
+			expect(store.blocksErasure()).toBe(true)
+			sql.exec("UPDATE tenant_outbox SET attempts = 1")
+			expect(store.blocksErasure()).toBe(false)
+		} finally {
+			memory.close()
+		}
+	})
+
 	it.each([1, 11, 12, 13])(
 		"retains settlement through %i refusals, restart and a lost acknowledgement",
 		async (refused) => {

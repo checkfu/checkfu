@@ -77,6 +77,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
+import * as Struct from "effect/Struct"
 import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../ResourceIds.ts"
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
@@ -87,6 +88,7 @@ import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import type { SessionToolConfirmationRecord } from "../Session/SessionRuntimeStore.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
+import type { SessionEventRow } from "../Session/SessionStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
 import {
@@ -101,7 +103,6 @@ import {
 	tokenChannel,
 } from "./CatalogChannels.ts"
 import {
-	DISCORD_REPLY_MS,
 	discordActionRequest,
 	discordActionUpdateRequest,
 	discordApplicationRequest,
@@ -137,6 +138,7 @@ import {
 import type { KeySet, TokenGrant } from "./TokenChannels.ts"
 import { readBearer } from "../Connection/TokenResponse.ts"
 import type { Bearer } from "../Connection/TokenResponse.ts"
+import { slackMentionAdmission } from "./SlackMention.ts"
 
 type PendingInput = Omit<
 	CreateInboundChannel,
@@ -276,6 +278,8 @@ interface Service {
 		conversationId: string,
 		text: string,
 		agentId: string | null,
+		/** The session the message's replies go to, in a thread the message starts. */
+		takeFor: SessionId | null,
 	) => Effect.Effect<ChannelSend>
 	/** The public origin links to this deployment open under, or null when no request has shown it. */
 	readonly apiOrigin: (id: string, workspace: WorkspaceId) => Effect.Effect<string | null>
@@ -447,10 +451,26 @@ interface IdentityPage {
 }
 
 type ChannelSend =
-	| { readonly status: "sent"; readonly id: string; readonly createdAt: number }
+	| {
+			readonly status: "sent"
+			readonly id: string
+			readonly conversationId: string
+			readonly createdAt: number
+			/** Whether the message started a thread whose replies go to the session that sent it. */
+			readonly takesReplies: boolean
+	  }
 	| { readonly status: "rate_limited"; readonly retryAt: number }
 	| { readonly status: "too_long"; readonly limit: number }
-	| { readonly status: "not_found" | "unrelated" | "unavailable" | "refused" }
+	| {
+			/** `uncertain` had no answer, so the message may have been posted. */
+			readonly status:
+				| "not_found"
+				| "unrelated"
+				| "unavailable"
+				| "refused"
+				| "uncertain"
+				| "no_thread"
+	  }
 
 interface SendWindow {
 	readonly start: number
@@ -472,6 +492,28 @@ interface ReplyJob {
 	readonly messageId?: string
 	/** The tool calls whose wait for approval the conversation was already told about. */
 	readonly asked?: ReadonlyArray<string>
+	/** When a press last let the turn go on, so its end is looked for quickly again. */
+	readonly resumedAt?: number
+}
+
+/**
+ * A message the channel sent into a turn, with what a reply to it needs. It is kept under its turn until that
+ * turn's reply is read: a turn that ended without reading the message has by then moved it to a later turn.
+ */
+interface SentMessage {
+	/** Its place in the session's events, which a move to another turn does not change. */
+	readonly seq: number
+	readonly receivedAt: number
+	readonly address?: ChannelAddress
+	readonly messageId?: string
+}
+const sentPrefix = (session: SessionId, turn: number) => `sent:${session}:${turn}:`
+
+/** A message its session took: the wait for its turn's reply, and the message to keep under that turn. */
+interface Admitted {
+	readonly wait: ReplyJob
+	readonly id: string
+	readonly sent: SentMessage
 }
 
 /** Approve and Deny buttons sent for one tool call that waits on approval. */
@@ -518,7 +560,15 @@ interface ThreadQueue {
 const queueKey = (thread: string) => `queue:${thread}`
 const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
-const REPLY_MS = 10 * 60 * 1000
+/** How long a message waits for its session to take it. */
+const ADMIT_MS = 10 * 60 * 1000
+/** How long a turn may take, waits for approval included, before its reply is dropped. */
+const REPLY_MS = 24 * 60 * 60 * 1000
+const QUICK_REPLY_MS = 10 * 60 * 1000
+const MAX_REPLY_POLL_MS = 5 * 60 * 1000
+/** How long until a running turn is looked at again: 2 seconds at first, then 30 seconds growing to 5 minutes. */
+const replyPollMs = (waitedMs: number) =>
+	waitedMs < QUICK_REPLY_MS ? 2000 : Math.min(MAX_REPLY_POLL_MS, Math.round(waitedMs / 20))
 /** Why a message from the chat was dropped or a reply to it was not sent, as the webhook event names it. */
 type DeliveryFailure =
 	| "reply_refused"
@@ -537,6 +587,7 @@ const REPLY_FAILURES = {
 } as const satisfies Record<Exclude<ChannelSendOutcome["status"], "sent">, DeliveryFailure>
 const MAX_REPLY_PARTS = 10
 const REFUSAL_REPLY = "I can't help with that request."
+const STOPPED_REPLY = "I stopped before I could finish that request. You can ask again."
 const MAX_ASKED = 64
 const MAX_PROMPTS = 5
 const PRESS_MS = 10 * 60 * 1000
@@ -611,6 +662,7 @@ const DISCORD_APPLICATION_LIMIT = 64 * 1024
 const CONVERSATION = "conversation:"
 const conversationKey = (id: string) => `${CONVERSATION}${id}`
 const sendWindowKey = (id: string) => `send-window:${id}`
+const takenKey = (id: string) => `taken:${id}`
 const IDENTITY = "identity:"
 const EVENT = "event:"
 const EVENT_COUNT = "event-count"
@@ -722,15 +774,33 @@ const channelSource = (binding: Binding) =>
 
 const boundedId = (value: string) => value.length > 0 && value.length <= 512
 
-const channelSenders = ({
-	senders,
-	sender_vaults,
-	connection_requests,
-}: Pick<ChannelInput, "senders" | "sender_vaults" | "connection_requests">) => ({
+type SenderSettings = Pick<ChannelInput, "senders" | "sender_vaults" | "connection_requests">
+
+const channelSenders = ({ senders, sender_vaults, connection_requests }: SenderSettings) => ({
 	...(senders === undefined ? {} : { senders }),
 	...(sender_vaults === undefined ? {} : { sender_vaults }),
 	...(connection_requests === undefined ? {} : { connection_requests }),
 })
+
+/** The channel's settings for its senders after a change; null when two of them exclude each other. */
+const changedSenders = (current: SenderSettings, patch: ChannelPatch) => {
+	const senders = patch.senders ?? current.senders
+	const vaults = patch.sender_vaults === undefined ? current.sender_vaults : patch.sender_vaults
+	const requests =
+		patch.connection_requests === undefined
+			? current.connection_requests
+			: patch.connection_requests
+	return vaults && senders?.type === "linked"
+		? null
+		: channelSenders({
+				...(senders === undefined ? {} : { senders }),
+				...(vaults ? { sender_vaults: vaults } : {}),
+				...(requests ? { connection_requests: requests } : {}),
+			})
+}
+
+const withoutSenders = <A extends SenderSettings>(of: A) =>
+	Struct.omit(of, ["senders", "sender_vaults", "connection_requests"])
 
 function deliveryRoute(
 	channel: BoundChannel,
@@ -956,10 +1026,21 @@ const channelObject = Effect.gen(function* () {
 			const stub = sessionClient.forSession(sessionId)
 			let afterSeq = 0
 			let pendingReply: string | undefined
-			let waiting = false
+			let settled: "requires_action" | "stopped" | "silent" | undefined
 			for (;;) {
-				const page = yield* stub.listEvents({ afterSeq, limit: 200 })
+				const page = yield* stub.listEvents({
+					afterSeq,
+					turn: targetTurn,
+					types: [
+						"agent.message",
+						"session.status_running",
+						"session.status_idle",
+						"session.status_terminated",
+					],
+					limit: 200,
+				})
 				for (const event of page.data) {
+					// A session object on an earlier release ignores the turn filter.
 					if (event.turn !== targetTurn) {
 						continue
 					}
@@ -972,22 +1053,33 @@ const channelObject = Effect.gen(function* () {
 							)
 						}
 					} else if (event.type === "session.status_running") {
-						waiting = false
+						settled = undefined
+					} else if (event.type === "session.status_terminated") {
+						settled = "stopped"
 					} else if (event.type === "session.status_idle") {
 						const decoded = decodeSessionStatusIdlePayload(event.payloadJson)
 						const stopType = Option.isSome(decoded) ? decoded.value.stop_reason?.type : undefined
 						if (stopType === "refusal") {
 							return { type: "reply", text: REFUSAL_REPLY } as const
 						}
-						waiting = stopType === "requires_action"
-						if (!waiting && pendingReply !== undefined) {
+						if (stopType !== "requires_action" && pendingReply !== undefined) {
 							return { type: "reply", text: pendingReply } as const
 						}
+						settled =
+							stopType === "requires_action"
+								? "requires_action"
+								: stopType === "end_turn" || stopType === "interrupted"
+									? "silent"
+									: "stopped"
 						pendingReply = undefined
 					}
 				}
 				if (!page.hasMore || page.nextAfterSeq === null) {
-					return waiting ? ({ type: "requires_action" } as const) : undefined
+					return settled === undefined
+						? undefined
+						: settled === "stopped"
+							? ({ type: "reply", text: STOPPED_REPLY } as const)
+							: ({ type: settled } as const)
 				}
 				afterSeq = page.nextAfterSeq
 			}
@@ -1002,14 +1094,14 @@ const channelObject = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const stub = sessionClient.forSession(sessionId)
 			let afterSeq = 0
-			let alreadySent = false
+			let sent: Pick<SessionEventRow, "seq" | "turn"> | undefined
 			const unsentTexts: Array<string> = []
 			const unsentImages: Array<{ readonly file_id: string }> = []
 			for (;;) {
-				const page = yield* stub.listEvents({ afterSeq, limit: 200 })
+				const page = yield* stub.listEvents({ afterSeq, types: ["user.message"], limit: 200 })
 				for (const event of page.data) {
 					if (event.eventId === commandId) {
-						alreadySent = true
+						sent = { seq: event.seq, turn: event.turn }
 					}
 					if (event.type === "user.message" && event.turn > currentTurn) {
 						const decoded = decodeUserMessagePayload(event.payloadJson)
@@ -1026,7 +1118,28 @@ const channelObject = Effect.gen(function* () {
 				}
 				afterSeq = page.nextAfterSeq
 			}
-			return { alreadySent, unsentTexts, unsentImages }
+			return { sent, unsentTexts, unsentImages }
+		})
+
+	/** The turn each of these user messages is in now. Reads from the oldest of them to the newest message. */
+	const readMessageTurns = (sessionId: SessionId, seqs: ReadonlyArray<number>) =>
+		Effect.gen(function* () {
+			const stub = sessionClient.forSession(sessionId)
+			const turns = new Map<number, number>()
+			let afterSeq = Math.min(...seqs) - 1
+			while (turns.size < seqs.length) {
+				const page = yield* stub.listEvents({ afterSeq, types: ["user.message"], limit: 200 })
+				for (const event of page.data) {
+					if (seqs.includes(event.seq)) {
+						turns.set(event.seq, event.turn)
+					}
+				}
+				if (!page.hasMore || page.nextAfterSeq === null) {
+					break
+				}
+				afterSeq = page.nextAfterSeq
+			}
+			return turns
 		})
 
 	return {
@@ -1035,6 +1148,7 @@ const channelObject = Effect.gen(function* () {
 		readPublishedTurnReply,
 		pendingApprovals,
 		readSessionMessageState,
+		readMessageTurns,
 		inputs,
 		vault,
 		images,
@@ -1058,6 +1172,7 @@ const channelObject = Effect.gen(function* () {
 				readPublishedTurnReply,
 				pendingApprovals,
 				readSessionMessageState,
+				readMessageTurns,
 				inputs,
 				vault,
 				images,
@@ -1375,19 +1490,33 @@ const channelObject = Effect.gen(function* () {
 				return yield* identityFor(owned, sender)
 			})
 
-			const sessionFor = Effect.fnUntraced(function* (
+			/** The session that takes a thread's messages, while it runs for the channel's agent. */
+			const holderOf = Effect.fnUntraced(function* (owned: Binding, thread: string) {
+				const key = takenKey(yield* conversationIdOf(digest, owned.channel.id, thread))
+				const taken = yield* storage.get<SessionId>(key)
+				if (taken === undefined) {
+					return null
+				}
+				const holder = yield* sessionRunner.getSession(taken, owned.workspaceId)
+				if (
+					holder !== null &&
+					holder.agent_id === owned.channel.agent_id &&
+					holder.status !== "terminated"
+				) {
+					return taken
+				}
+				yield* storage.delete(key)
+				return null
+			})
+
+			const sessionIdFor = Effect.fnUntraced(function* (
 				owned: Binding,
-				job: Pick<DeliveryJob, "thread" | "kind" | "sender" | "address">,
-				test?: { readonly title: string; readonly metadata: Readonly<Record<string, string>> },
+				job: Pick<DeliveryJob, "thread" | "kind" | "sender">,
+				/** `identityFor` names the session without making the sender a vault. */
+				identityOf: typeof senderIdentity = senderIdentity,
 			) {
 				// A shared conversation never runs with one member's vaults.
-				const identity =
-					job.kind === "direct" ? yield* senderIdentity(owned, job.sender) : undefined
-				const [connectVault, ...otherVaults] = identity?.vaultIds ?? []
-				const sessionInputs =
-					identity === undefined
-						? owned.sessionInputs
-						: { ...owned.sessionInputs, vault_ids: identity.vaultIds }
+				const identity = job.kind === "direct" ? yield* identityOf(owned, job.sender) : undefined
 				const session = SessionId.make(
 					yield* idempotentId(digest, "sess", [
 						"channel",
@@ -1402,6 +1531,20 @@ const channelObject = Effect.gen(function* () {
 						...(identity === undefined ? [] : ["identity", ...identity.vaultIds]),
 					]),
 				)
+				return { identity, session }
+			})
+
+			const sessionFor = Effect.fnUntraced(function* (
+				owned: Binding,
+				job: Pick<DeliveryJob, "thread" | "kind" | "sender" | "address">,
+				test?: { readonly title: string; readonly metadata: Readonly<Record<string, string>> },
+			) {
+				const { identity, session } = yield* sessionIdFor(owned, job)
+				const [connectVault, ...otherVaults] = identity?.vaultIds ?? []
+				const sessionInputs =
+					identity === undefined
+						? owned.sessionInputs
+						: { ...owned.sessionInputs, vault_ids: identity.vaultIds }
 				const current = yield* sessionRunner.getSession(session)
 				if (current !== null) {
 					if (current.workspace_id !== owned.workspaceId || current.status === "terminated") {
@@ -1749,7 +1892,6 @@ const channelObject = Effect.gen(function* () {
 				pending: ApprovalAsk,
 				limits: ChannelActionLimits,
 				key: string,
-				window: number,
 			) {
 				const token = yield* randomId(random, PROMPT_TOKEN)
 				const actions = [
@@ -1771,7 +1913,7 @@ const channelObject = Effect.gen(function* () {
 						...(job.address === undefined ? {} : { address: job.address }),
 					} satisfies ApprovalPrompt)
 					yield* forget.schedule(promptKey(token), {
-						after: Duration.millis(window),
+						after: Duration.millis(REPLY_MS),
 						payload: promptKey(token),
 					})
 					const outcome = yield* sendButtons(
@@ -1798,18 +1940,91 @@ const channelObject = Effect.gen(function* () {
 				)
 			})
 
+			// Stores the wait for a turn's reply, unless the turn has one.
+			const awaitReply = Effect.fnUntraced(function* (wait: ReplyJob) {
+				const key = replyKey(wait.session, wait.turn)
+				if ((yield* storage.get<ReplyJob>(key)) === undefined) {
+					yield* storage.put(key, wait)
+					yield* reply.schedule(key, { after: "1 second", payload: key })
+					yield* forget.schedule(key, { after: "2 days", payload: key })
+				}
+			})
+
+			const keepSent = Effect.fnUntraced(function* ({ wait, id, sent }: Admitted) {
+				const key = `${sentPrefix(wait.session, wait.turn)}${id}`
+				yield* storage.put(key, sent)
+				yield* forget.schedule(key, { after: "2 days", payload: key })
+			})
+
+			// A message the turn ended without reading was moved to a later turn, which answers it there.
+			const followMoved = Effect.fnUntraced(function* (job: ReplyJob) {
+				const sent = yield* storage.list<SentMessage>({
+					prefix: sentPrefix(job.session, job.turn),
+				})
+				if (sent.size === 0) {
+					return
+				}
+				const turns = yield* readMessageTurns(
+					job.session,
+					[...sent.values()].map(({ seq }) => seq),
+				)
+				for (const [key, { seq, ...from }] of sent) {
+					const turn = turns.get(seq)
+					yield* storage.transaction(
+						Effect.gen(function* () {
+							if (turn !== undefined && turn > job.turn) {
+								yield* awaitReply({
+									session: job.session,
+									thread: job.thread,
+									turn,
+									state: "pending",
+									...from,
+								})
+							}
+							yield* storage.delete(key)
+						}),
+					)
+				}
+			})
+
+			// A wait that is over follows nothing, so a message sent into its turn waits where it is now.
+			const placed = Effect.fnUntraced(function* (taken: Admitted) {
+				const { wait, sent } = taken
+				const waiting = yield* storage.get<ReplyJob>(replyKey(wait.session, wait.turn))
+				if (waiting === undefined || waiting.state === "pending") {
+					return taken
+				}
+				const turn = (yield* readMessageTurns(wait.session, [sent.seq])).get(sent.seq)
+				return turn === undefined || turn <= wait.turn
+					? taken
+					: { ...taken, wait: { ...wait, turn } }
+			})
+
 			const runReply = Effect.fnUntraced(function* (key: string) {
 				const job = yield* storage.get<ReplyJob>(key)
-				if (job === undefined || job.state !== "pending") {
+				if (job === undefined || (job.state !== "pending" && job.state !== "sending")) {
 					return
 				}
 				const owned = yield* binding
+				if (job.state === "sending") {
+					// The channel stopped during this send. It may have arrived, so it is not repeated.
+					if (owned !== undefined) {
+						yield* reportFailure(owned, job.thread, key, REPLY_FAILURES.uncertain)
+					}
+					yield* storage.put(key, { ...job, state: "uncertain" } satisfies ReplyJob)
+					return
+				}
 				const now = yield* Clock.currentTimeMillis
 				const resource = owned?.resource
-				const window = owned?.channel.type === "discord" ? DISCORD_REPLY_MS : REPLY_MS
+				if (owned !== undefined && now - job.receivedAt >= REPLY_MS) {
+					yield* reportFailure(owned, job.thread, key, "message_expired")
+					yield* storage.delete(key)
+					return
+				}
+				const waited = now - (job.resumedAt ?? job.receivedAt)
+				const later = Duration.millis(replyPollMs(waited))
 				if (
 					owned === undefined ||
-					now - job.receivedAt >= window ||
 					(resource !== undefined &&
 						(resource.phase !== "registered" ||
 							resource.receipt === undefined ||
@@ -1830,7 +2045,7 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				if (access === "unavailable") {
-					yield* reschedule(reply, key, key)
+					yield* reschedule(reply, key, key, later)
 					return
 				}
 				const turn = yield* readPublishedTurnReply(job.session, job.turn)
@@ -1851,7 +2066,7 @@ const channelObject = Effect.gen(function* () {
 					}
 					if (first !== undefined && limits !== null) {
 						for (const pending of told) {
-							yield* askInChat(owned, route, job, pending, limits, key, window)
+							yield* askInChat(owned, route, job, pending, limits, key)
 						}
 					} else if (first !== undefined) {
 						yield* sendPart(
@@ -1864,14 +2079,21 @@ const channelObject = Effect.gen(function* () {
 							true,
 						)
 					}
-					yield* reschedule(reply, key, key)
+					yield* reschedule(reply, key, key, later)
+					return
+				}
+				if (turn !== undefined) {
+					yield* followMoved(job)
+				}
+				if (turn?.type === "silent") {
+					yield* storage.delete(key)
 					return
 				}
 				const text = turn?.text
 				if (text === undefined) {
-					// Polled every two seconds; an indication every other poll keeps it showing.
+					// While it is polled every two seconds, an indication every other poll keeps it showing.
 					const polls = (yield* reply.getStatus(key))?.progress ?? 0
-					if (polls % 2 === 0) {
+					if (waited < QUICK_REPLY_MS && polls % 2 === 0) {
 						yield* indicateTyping(
 							owned,
 							route,
@@ -1880,7 +2102,7 @@ const channelObject = Effect.gen(function* () {
 							`${key}:typing:${polls}`,
 						).pipe(Effect.catchDefect(() => Effect.void))
 					}
-					yield* reschedule(reply, key, key)
+					yield* reschedule(reply, key, key, later)
 					return
 				}
 				// A text message or a threaded resource reply stays one message, cut at its limit.
@@ -1911,7 +2133,7 @@ const channelObject = Effect.gen(function* () {
 						const wait = replyWaitMs(attempts, outcome.retryAfterMs)
 						if (
 							attempts < MAX_REPLY_ATTEMPTS &&
-							(yield* Clock.currentTimeMillis) + wait < job.receivedAt + window
+							(yield* Clock.currentTimeMillis) + wait < job.receivedAt + REPLY_MS
 						) {
 							yield* storage.put(key, {
 								...job,
@@ -2050,6 +2272,15 @@ const channelObject = Effect.gen(function* () {
 								...prompt,
 								answered: true,
 							} satisfies ApprovalPrompt)
+							const waiting = replyKey(prompt.session, prompt.turn)
+							const waitingJob = yield* storage.get<ReplyJob>(waiting)
+							if (waitingJob !== undefined) {
+								yield* storage.put(waiting, {
+									...waitingJob,
+									resumedAt: yield* Clock.currentTimeMillis,
+								} satisfies ReplyJob)
+								yield* reschedule(reply, waiting, waiting)
+							}
 						}
 					}
 					yield* storage.put(key, { ...job, decision } satisfies PressJob)
@@ -2121,13 +2352,44 @@ const channelObject = Effect.gen(function* () {
 
 			const admitMessage = Effect.fnUntraced(function* (
 				job: DeliveryJob,
-			): Effect.fn.Return<ReplyJob | "retry" | DeliveryFailure | null> {
+			): Effect.fn.Return<Admitted | "retry" | DeliveryFailure | null> {
 				const owned = yield* binding
 				if (owned === undefined) {
 					return null
 				}
-				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= REPLY_MS) {
-					return "message_expired"
+				const commandId = yield* idempotentCommandId(digest, "channel-message", [
+					owned.channel.id,
+					job.deliveryId,
+				])
+				const from = {
+					receivedAt: job.receivedAt,
+					...(job.address === undefined ? {} : { address: job.address }),
+					...(job.messageId === undefined ? {} : { messageId: job.messageId }),
+				}
+				const replyTo = (
+					session: SessionId,
+					{ seq, turn }: Pick<SessionEventRow, "seq" | "turn">,
+				): Admitted => ({
+					wait: { session, thread: job.thread, turn, state: "pending", ...from },
+					id: commandId,
+					sent: { seq, ...from },
+				})
+				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= ADMIT_MS) {
+					// An earlier try may have sent it and lost the receipt. A message this old only reads. None of
+					// these reads has a typed failure, so the catch ends the message however one fails, where a
+					// retry would hold its conversation's later messages.
+					const taken = yield* Effect.gen(function* () {
+						const session =
+							(yield* holderOf(owned, job.thread)) ??
+							(yield* sessionIdFor(owned, job, identityFor)).session
+						const view = yield* sessionRunner.getSession(session, owned.workspaceId)
+						if (view === null) {
+							return undefined
+						}
+						const { sent } = yield* readSessionMessageState(session, view.turn, commandId)
+						return sent === undefined ? undefined : replyTo(session, sent)
+					}).pipe(Effect.catchDefect(() => Effect.undefined))
+					return taken ?? "message_expired"
 				}
 				const access = yield* vault.active(owned)
 				if (access !== "active") {
@@ -2137,17 +2399,14 @@ const channelObject = Effect.gen(function* () {
 				if (owned.channel.senders?.type === "linked" && !(yield* admitsSender(owned, job.sender))) {
 					return null
 				}
-				const session = yield* sessionFor(owned, job)
+				const holder = yield* holderOf(owned, job.thread)
+				const session = holder ?? (yield* sessionFor(owned, job))
 				if (session === "retry") {
 					return "retry"
 				}
 				if (session === null) {
 					return "session_unavailable"
 				}
-				const commandId = yield* idempotentCommandId(digest, "channel-message", [
-					owned.channel.id,
-					job.deliveryId,
-				])
 				let image = job.image ?? null
 				if (job.file !== undefined && job.image === undefined) {
 					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
@@ -2207,8 +2466,9 @@ const channelObject = Effect.gen(function* () {
 					return "session_unavailable"
 				}
 				const messageState = yield* readSessionMessageState(session, snapshot.turn, commandId)
-				if (messageState.alreadySent) {
-					return null
+				// Taken by an earlier try whose receipt was lost.
+				if (messageState.sent !== undefined) {
+					return replyTo(session, messageState.sent)
 				}
 				if (image !== null && snapshot.status === "running") {
 					const next = [...messageState.unsentImages, image]
@@ -2233,6 +2493,14 @@ const channelObject = Effect.gen(function* () {
 					text,
 					...(image === null ? {} : { images: [image] }),
 					event_id: commandId,
+					// Several people can write to one that took the thread: each message names its own sender, and
+					// joins a running turn only when that turn is the same person's.
+					...(holder === null
+						? {}
+						: {
+								steers_own_turn_only: true as const,
+								...(job.sender === undefined ? {} : { actor: job.sender }),
+							}),
 					while_running: "steer",
 				})
 				if (
@@ -2245,15 +2513,7 @@ const channelObject = Effect.gen(function* () {
 				if (sent.status === "queue_full" || sent.status === "concurrency_limited") {
 					return "retry"
 				}
-				return {
-					session,
-					thread: job.thread,
-					turn: sent.turn,
-					receivedAt: job.receivedAt,
-					state: "pending",
-					...(job.address === undefined ? {} : { address: job.address }),
-					...(job.messageId === undefined ? {} : { messageId: job.messageId }),
-				}
+				return replyTo(session, { seq: sent.event.seq, turn: sent.turn })
 			})
 			const work = Effect.fnUntraced(function* (id: string) {
 				const job = yield* storage.get<DeliveryJob>(jobKey(id))
@@ -2277,7 +2537,9 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				const owned = yield* binding
-				const replyJob = typeof admitted === "string" ? null : admitted
+				const taken =
+					typeof admitted === "string" || admitted === null ? null : yield* placed(admitted)
+				const replyJob = taken?.wait ?? null
 				if (typeof admitted === "string" && owned !== undefined) {
 					yield* reportFailure(owned, job.thread, jobKey(id), admitted)
 				}
@@ -2304,13 +2566,9 @@ const channelObject = Effect.gen(function* () {
 						if (conversation !== undefined) {
 							yield* storage.put(conversationKey(conversation.id), conversation)
 						}
-						if (replyJob !== null) {
-							const replyId = replyKey(replyJob.session, replyJob.turn)
-							if ((yield* storage.get<ReplyJob>(replyId)) === undefined) {
-								yield* storage.put(replyId, replyJob)
-								yield* reply.schedule(replyId, { after: "1 second", payload: replyId })
-								yield* forget.schedule(replyId, { after: "1 day", payload: replyId })
-							}
+						if (taken !== null) {
+							yield* awaitReply(taken.wait)
+							yield* keepSent(taken)
 						}
 						const head = yield* storage.get<ThreadQueue>(key)
 						if (head === undefined || head.head !== job.position) {
@@ -3857,7 +4115,14 @@ const channelObject = Effect.gen(function* () {
 				}
 				let queued = false
 				let acknowledgement: string | undefined
-				for (const event of deliveries) {
+				for (const received of deliveries) {
+					const admission: ChannelDelivery["admission"] =
+						received.admission ??
+						(signedDirectChannel(owned.channel.type)
+							? slackMentionAdmission(request.body)
+							: undefined)
+					const event: ChannelDelivery =
+						admission === undefined ? received : { ...received, admission }
 					for (const action of event.actions ?? []) {
 						acknowledgement = action.acknowledgement ?? acknowledgement
 						if (yield* admitPress(owned, action, pressAddress(action), now)) {
@@ -4153,26 +4418,26 @@ const channelObject = Effect.gen(function* () {
 				if (finishing && (credential === undefined || signing_secret === undefined)) {
 					return "invalid_finish"
 				}
-				const senders = patch.senders ?? pending.channel.senders
-				if (pending.channel.sender_vaults !== undefined && senders?.type === "linked") {
+				const senders = changedSenders(pending.channel, patch)
+				if (senders === null) {
 					return "invalid_senders"
 				}
 				const input: PendingInput = {
-					...pending.input,
+					...withoutSenders(pending.input),
 					...(patch.agent_id === undefined ? {} : { agent_id: patch.agent_id }),
 					...(patch.environment_id === undefined ? {} : { environment_id: patch.environment_id }),
-					...(senders === undefined ? {} : { senders }),
+					...senders,
 				}
 				if (credential === undefined || signing_secret === undefined) {
 					if ((yield* target(input, workspace)) === null) {
 						return "invalid_target"
 					}
 					const channel: InboundChannel = {
-						...pending.channel,
+						...withoutSenders(pending.channel),
 						credential: null,
 						agent_id: input.agent_id,
 						environment_id: input.environment_id,
-						...(senders === undefined ? {} : { senders }),
+						...senders,
 					}
 					return yield* storage.transaction(
 						Effect.gen(function* () {
@@ -4233,16 +4498,16 @@ const channelObject = Effect.gen(function* () {
 				) {
 					return "not_pending"
 				}
-				const senders = patch.senders ?? owned.channel.senders
-				if (owned.channel.sender_vaults !== undefined && senders?.type === "linked") {
+				const senders = changedSenders(owned.channel, patch)
+				if (senders === null) {
 					return "invalid_senders"
 				}
 				const channel: BoundChannel = {
-					...owned.channel,
+					...withoutSenders(owned.channel),
 					credential: owned.credential,
 					...(patch.agent_id === undefined ? {} : { agent_id: patch.agent_id }),
 					...(patch.environment_id === undefined ? {} : { environment_id: patch.environment_id }),
-					...(senders === undefined ? {} : { senders }),
+					...senders,
 				}
 				if (
 					(channel.agent_id !== owned.channel.agent_id ||
@@ -4257,10 +4522,15 @@ const channelObject = Effect.gen(function* () {
 						if (current?.workspaceId !== workspace) {
 							return null
 						}
+						const { connectOrigin, ...rest } = current
+						const linksFrom = connectOrigin ?? patch.api_origin ?? current.apiOrigin
 						yield* storage.put(BINDING, {
-							...current,
+							...rest,
 							channel,
 							...(patch.api_origin === undefined ? {} : { apiOrigin: patch.api_origin }),
+							...(channel.connection_requests === undefined || linksFrom === undefined
+								? {}
+								: { connectOrigin: linksFrom }),
 						} satisfies Binding)
 						return channel
 					}),
@@ -4297,6 +4567,7 @@ const channelObject = Effect.gen(function* () {
 				conversationId: string,
 				text: string,
 				agentId: string | null,
+				takeFor: SessionId | null,
 			): Effect.fn.Return<ChannelSend> {
 				const owned = yield* binding
 				const conversation = yield* storage.get<Conversation>(conversationKey(conversationId))
@@ -4312,6 +4583,14 @@ const channelObject = Effect.gen(function* () {
 				}
 				if (text.length > route.maxReplyCharacters) {
 					return { status: "too_long", limit: route.maxReplyCharacters }
+				}
+				const { address } = conversation
+				// Only an installed app's channel answers in a thread named after the message above it.
+				if (
+					takeFor !== null &&
+					(address === undefined || !signedDirectChannel(owned.channel.type))
+				) {
+					return { status: "no_thread" }
 				}
 				const now = yield* Clock.currentTimeMillis
 				const retryAt = yield* storage.transaction(
@@ -4339,19 +4618,52 @@ const channelObject = Effect.gen(function* () {
 				const key = `channel:${owned.channel.id}:message:${id}`
 				const sent =
 					owned.channel.type === "discord"
-						? yield* replyDiscord(owned, conversation.address, text, key, undefined)
+						? yield* replyDiscord(owned, address, text, key, undefined)
 						: yield* deliverText(
 								owned,
 								route,
 								conversation.thread,
-								conversation.address,
+								takeFor !== null && address !== undefined ? { ...address, thread: null } : address,
 								text,
 								key,
 								[owned.channel.id, id],
 							)
-				return sent.status === "sent"
-					? { status: "sent", id, createdAt: now }
-					: { status: "refused" }
+				if (sent.status !== "sent") {
+					return { status: sent.status === "uncertain" ? "uncertain" : "refused" }
+				}
+				if (takeFor === null || address === undefined || sent.messageId === undefined) {
+					return { status: "sent", id, conversationId, createdAt: now, takesReplies: false }
+				}
+				const thread = `${address.space}:${sent.messageId}`
+				const taken: Conversation = {
+					id: yield* conversationIdOf(digest, owned.channel.id, thread),
+					thread,
+					kind: conversation.kind,
+					session: takeFor,
+					lastActivityAt: now,
+					address: { ...address, thread: sent.messageId },
+				}
+				// The message is posted by now, so a thread that could not be recorded is still a sent message.
+				const recorded = yield* storage
+					.transaction(
+						Effect.andThen(
+							storage.put(conversationKey(taken.id), taken),
+							storage.put(takenKey(taken.id), takeFor),
+						),
+					)
+					.pipe(
+						Effect.as(true),
+						Effect.catchCause((cause) =>
+							Effect.as(Effect.logError("A thread's holder was not recorded", cause), false),
+						),
+					)
+				return {
+					status: "sent",
+					id,
+					conversationId: recorded ? taken.id : conversationId,
+					createdAt: now,
+					takesReplies: recorded,
+				}
 			})
 			return {
 				enroll: (id: string) => reportDefects(Effect.orDie(storage.put(enrolledKey(id), true))),
@@ -4541,7 +4853,8 @@ const channelObject = Effect.gen(function* () {
 					conversationId: string,
 					text: string,
 					agentId: string | null,
-				) => reportDefects(Effect.orDie(send(workspace, conversationId, text, agentId))),
+					takeFor: SessionId | null,
+				) => reportDefects(Effect.orDie(send(workspace, conversationId, text, agentId, takeFor))),
 				apiOrigin: (workspace: WorkspaceId) =>
 					reportDefects(
 						Effect.orDie(
@@ -4751,7 +5064,7 @@ export const InboundChannelsLive = Layer.effect(
 				callPlacedObject<ChannelIdentity | null>(objects, id, "identity", workspace, identityId),
 			deleteIdentity: (id, workspace, identityId) =>
 				callPlacedObject<boolean>(objects, id, "deleteIdentity", workspace, identityId),
-			send: (id, workspace, conversationId, text, agentId) =>
+			send: (id, workspace, conversationId, text, agentId, takeFor) =>
 				callPlacedObject<ChannelSend>(
 					objects,
 					id,
@@ -4760,6 +5073,7 @@ export const InboundChannelsLive = Layer.effect(
 					conversationId,
 					text,
 					agentId,
+					takeFor,
 				),
 			apiOrigin: (id, workspace) =>
 				callPlacedObject<string | null>(objects, id, "apiOrigin", workspace),

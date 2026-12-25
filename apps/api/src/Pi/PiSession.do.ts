@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { CallerClaims, durableSessionMcp } from "@checkfu/pi/mcp"
+import type { CallerClaims, DurableSessionMcp } from "@checkfu/pi/mcp"
 import type { HarnessSession } from "@checkfu/pi"
 import type { PiDurableBackend, SqliteTurnFence } from "@checkfu/pi/pi"
 import { makePiHarnessBackend as makeBackend, makePiSession } from "@checkfu/pi/pi"
@@ -67,7 +67,7 @@ type ErasableHarnessSession = HarnessSession & {
 	readonly eraseConversation: () => Effect.Effect<void>
 }
 
-type McpOptions = Parameters<typeof durableSessionMcp>
+type McpOptions = Parameters<DurableSessionMcp>
 
 type SessionAutomationMcp = (
 	session: string,
@@ -89,6 +89,7 @@ export const recordHarnessUsage = (
 		method: "beginModelUsage" | "settleModelUsage",
 		sessionId: string,
 		send: (stub: Cloudflare.DurableObjectStub<SessionObjectShape>) => Effect.Effect<A>,
+		signal?: AbortSignal,
 	) =>
 		run(
 			traceRpcEffect(
@@ -107,10 +108,11 @@ export const recordHarnessUsage = (
 				),
 				Effect.retry({ times: 5, schedule: Schedule.exponential("200 millis") }),
 			),
+			{ signal },
 		)
 	return makeModelUsageRecorder({
-		begin: (input) =>
-			call("beginModelUsage", input.session_id, (stub) => stub.beginModelUsage(input)),
+		begin: (input, signal) =>
+			call("beginModelUsage", input.session_id, (stub) => stub.beginModelUsage(input), signal),
 		settle: (input) =>
 			call("settleModelUsage", input.session_id, (stub) => stub.settleModelUsage(input)),
 	})
@@ -154,7 +156,7 @@ const guardedSessionMcp =
 		allowLoopback: boolean,
 		followUps: SessionAutomationMcp,
 		signCaller: (claims: CallerClaims) => Promise<string | null>,
-	): ReturnType<typeof durableSessionMcp> =>
+	): ReturnType<DurableSessionMcp> =>
 	async (session, admittedTurn, agentTools) => {
 		const { makeSessionMcp, vaultsOver } = await import("@checkfu/pi/mcp")
 		return makeSessionMcp({

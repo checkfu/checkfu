@@ -22,11 +22,11 @@ flowchart TD
 
 You can supply model credentials in three ways:
 
-| Tier                    | Configured via                                                                                            | Scope            | Notes                                                                           |
-| :---------------------- | :-------------------------------------------------------------------------------------------------------- | :--------------- | :------------------------------------------------------------------------------ |
-| **Deployment built-in** | Env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, Cloudflare AI) | All Workspaces   | Default fallback when an Agent omits `provider_credential_id`.                  |
-| **Workspace saved key** | `POST /v1/provider_credentials` or Dashboard **Vaults**                                                   | Single Workspace | Curated, indexed, or custom-described providers; no redeploy required.          |
-| **Deployment custom**   | `CHECKFU_PROVIDERS` + `CHECKFU_PROVIDER_SECRET_*`                                                         | All Workspaces   | Any `openai-responses`, `openai-completions`, or `anthropic-messages` endpoint. |
+| Tier                    | Configured via                                                                        | Scope            | Notes                                                                           |
+| :---------------------- | :------------------------------------------------------------------------------------ | :--------------- | :------------------------------------------------------------------------------ |
+| **Deployment built-in** | Env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, Cloudflare AI) | All Workspaces   | Default fallback when an Agent omits `provider_credential_id`.                  |
+| **Workspace saved key** | `POST /v1/provider_credentials` or Dashboard **Vaults**                               | Single Workspace | Curated, indexed, or custom-described providers; no redeploy required.          |
+| **Deployment custom**   | `CHECKFU_PROVIDERS` + `CHECKFU_PROVIDER_SECRET_*`                                     | All Workspaces   | Any `openai-responses`, `openai-completions`, or `anthropic-messages` endpoint. |
 
 ## Saved provider credentials
 
@@ -49,7 +49,7 @@ Any provider in the integrations catalog with a fixed inference host works out o
 | `vercel-ai-gateway` | `vercel-ai-gateway/<model-id>`           | Unpriced               |
 | `xai`               | `xai/<model-id>`                         | Yes                    |
 
-The built-in pricing tables ship with each release. A deployment's operator can store refreshed prices as `prices/refreshed.json` in the artifact bucket (`{ "source", "refreshed_at", "prices": { "<provider>": { "<model-id>": { "input", "output", "cache_read", "cache_write" } } } }`, USD per million tokens). A session opened after the table is stored prices the models it holds from it, and every other model from the built-in table. Each request keeps the prices it was dispatched with, so earlier usage is never repriced, and its pricing `source` names the table and when it was refreshed. With `CHECKFU_PRICE_REFRESH=openrouter` the API Worker rewrites the table once a day from OpenRouter's published per-token prices for the `openrouter` provider, leaving out models whose price is variable; a failed refresh keeps the last table.
+The built-in pricing tables ship with each release. A deployment's operator can store refreshed prices as `prices/refreshed.json` in the artifact bucket (`{ "source", "refreshed_at", "prices": { "<provider>": { "<model-id>": { "input", "output", "cache_read", "cache_write" } } } }`, USD per million tokens). A session opened after the table is stored prices the models it holds from it, and every other model from the built-in table. A model the built-in table prices by tier or with an image-output rate keeps its built-in price, because the table holds one rate of each kind. Each request keeps the prices it was dispatched with, so earlier usage is never repriced, and its pricing `source` names the table and when it was refreshed. With `CHECKFU_PRICE_REFRESH=openrouter` the API Worker rewrites the table once a day from OpenRouter's published per-token prices for the `openrouter` provider, leaving out models whose price is variable; a failed refresh keeps the last table.
 
 ```sh
 printf '{"key":"%s"}' "$GROQ_API_KEY" | checkfu provider-credentials create --provider groq --display-name "Team Groq"
@@ -106,7 +106,6 @@ Revoking a credential immediately blocks further requests from every Agent versi
 | `anthropic`             | `ANTHROPIC_API_KEY`                                                                    | `anthropic/claude-sonnet-5-5`                                    |
 | `openai`                | `OPENAI_API_KEY`                                                                       | `openai/gpt-6.2-sol`                                             |
 | `openrouter`            | `OPENROUTER_API_KEY`                                                                   | `openrouter/anthropic/claude-sonnet-5.5`                         |
-| `deepseek`              | `DEEPSEEK_API_KEY`                                                                     | `deepseek/deepseek-chat`                                         |
 | `cloudflare-ai-gateway` | `CLOUDFLARE_GATEWAY_ID` (+ `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` for HTTPS) | `cloudflare-ai-gateway/claude-sonnet-5-5`                        |
 | `cloudflare-workers-ai` | `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`                                       | `cloudflare-workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017` |
 

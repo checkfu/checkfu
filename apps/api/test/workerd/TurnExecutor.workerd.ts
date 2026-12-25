@@ -17,6 +17,7 @@ import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIRespon
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import type { TurnProbe } from "./TurnExecutorFixture.ts"
 import { apiAt, startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const fixture = {
 	config: "apps/api/test/workerd/TurnExecutorFixture.stack.ts",
@@ -24,7 +25,7 @@ const fixture = {
 	worker: "TurnExecutorTestWorker",
 }
 
-const piOpenAIModel = { harness: "pi", provider: "openai", modelId: "gpt-4o-mini" } as const
+const piOpenAIModel = { harness: "pi", provider: "openai", modelId: TEST_MODEL } as const
 const piAnthropicModel = {
 	harness: "pi",
 	provider: "anthropic",

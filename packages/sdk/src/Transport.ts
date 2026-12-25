@@ -32,6 +32,7 @@ import {
 	idempotencyKeyRefusal,
 	makeLogger,
 	isRedirectStatus,
+	keyFunctionAnswerError,
 	parseNormalizedApiUrl,
 	toHeaderMap,
 } from "./TransportCore.ts"
@@ -482,7 +483,9 @@ const resolveBearer = (
 	return Effect.tryPromise({ try: apiKey, catch: missingKey }).pipe(
 		Effect.flatMap((key) => {
 			const trimmed = typeof key === "string" ? key.trim() : ""
-			return trimmed.length > 0 ? Effect.succeed(trimmed) : Effect.fail(missingKey(key))
+			return trimmed.length > 0
+				? Effect.succeed(trimmed)
+				: Effect.fail(missingKey(keyFunctionAnswerError(key)))
 		}),
 	)
 }

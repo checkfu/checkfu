@@ -167,10 +167,6 @@ export const commitOutcome = (
 export const lineageBlobKey = (tenantId: string, lineageId: string, sha256: string): string =>
 	`blobs/${tenantId}/${lineageId}/${sha256}`
 
-/** Builds the R2 object key for a per-session dependency cache archive. */
-export const sessionDepCacheKey = (tenantId: string, sessionId: string): string =>
-	`dep-cache/${tenantId}/sessions/${sessionId}.tar.gz`
-
 /** Storage adapter used by `RepoStore` for durable blob persistence in R2. */
 export interface RepoR2Port {
 	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
@@ -468,6 +464,17 @@ export const makeRepoStore = (
 			const nextShared = sharedWaiters.shift()
 			nextShared?.()
 		}
+	}
+
+	let headTurn: Promise<unknown> = Promise.resolve()
+	/**
+	 * Runs work that moves a ref's head after the work before it, so a tree built from a head is
+	 * committed on that head. The caller holds the shared lock.
+	 */
+	const withHeadTurn = <T>(work: () => Promise<T>): Promise<T> => {
+		const next = headTurn.then(work)
+		headTurn = next.catch(() => undefined)
+		return next
 	}
 
 	const withSharedLock = async <T>(fn: () => Promise<T> | T): Promise<T> => {
@@ -1204,7 +1211,7 @@ export const makeRepoStore = (
 		readonly metadata?: unknown
 		readonly expectedParentId?: string | null
 		readonly orphan?: boolean
-	}) => withSharedLock(() => commitRefUnlocked(input))
+	}) => withSharedLock(() => withHeadTurn(() => commitRefUnlocked(input)))
 
 	/**
 	 * Commits `changes` on `refName` to the tree of its head, which must be `parentCommitId`. With
@@ -1274,16 +1281,18 @@ export const makeRepoStore = (
 					added.push(after)
 				}
 			})
-			const made = await commitRefUnlocked(
-				{
-					refName: input.refName,
-					treeId,
-					author: input.author,
-					message: input.message,
-					metadata: receipt,
-					...expected,
-				},
-				true,
+			const made = await withHeadTurn(() =>
+				commitRefUnlocked(
+					{
+						refName: input.refName,
+						treeId,
+						author: input.author,
+						message: input.message,
+						metadata: receipt,
+						...expected,
+					},
+					true,
+				),
 			)
 			sql.exec(
 				"DELETE FROM blob_grants WHERE ref_name = ? AND grant_id <= ?",
@@ -1486,10 +1495,8 @@ export const makeRepoStore = (
 	}
 
 	const applyFileChangesUnlocked = async (input: ApplyFileChangesInput) => {
-		const map = new Map(entriesOfRef(input.refName).map((entry) => [entry.path, entry]))
-		for (const rawPath of input.deletes ?? []) {
-			map.delete(normalizeTreePath(rawPath))
-		}
+		const deleted = (input.deletes ?? []).map(normalizeTreePath)
+		const written: Array<TreeEntry> = []
 		let queuedOutbox = false
 		for (const write of input.writes ?? []) {
 			const path = normalizeTreePath(write.path)
@@ -1497,22 +1504,30 @@ export const makeRepoStore = (
 			if (stored.queuedOutbox) {
 				queuedOutbox = true
 			}
-			map.set(path, {
+			written.push({
 				path,
 				sha256: stored.sha256,
 				size: stored.size,
 				mode: write.mode ?? 0o644,
 			})
 		}
-		const treeId = await createTreeUnlocked([...map.values()])
-		const committed = await commitRefUnlocked({
-			refName: input.refName,
-			treeId,
-			author: input.author,
-			message: input.message,
-			...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+		return withHeadTurn(async () => {
+			const files = new Map(entriesOfRef(input.refName).map((entry) => [entry.path, entry]))
+			for (const path of deleted) {
+				files.delete(path)
+			}
+			for (const entry of written) {
+				files.set(entry.path, entry)
+			}
+			const committed = await commitRefUnlocked({
+				refName: input.refName,
+				treeId: await createTreeUnlocked([...files.values()]),
+				author: input.author,
+				message: input.message,
+				...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+			})
+			return { ...committed, queuedOutbox }
 		})
-		return { ...committed, queuedOutbox }
 	}
 
 	const applyFileChanges = (input: ApplyFileChangesInput) =>
@@ -1588,13 +1603,15 @@ export const makeRepoStore = (
 			if (history[0] === target) {
 				return target
 			}
-			const restored = await commitRefUnlocked({
-				refName: input.refName,
-				treeId: target.treeId,
-				author: input.author,
-				message: `restore ${input.targetCommitId.slice(0, 12)}`,
-				metadata: { restored_from: input.targetCommitId },
-			})
+			const restored = await withHeadTurn(() =>
+				commitRefUnlocked({
+					refName: input.refName,
+					treeId: target.treeId,
+					author: input.author,
+					message: `restore ${input.targetCommitId.slice(0, 12)}`,
+					metadata: { restored_from: input.targetCommitId },
+				}),
+			)
 			return restored.commit
 		})
 

@@ -4,6 +4,7 @@ import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS } from "./PiSessionStack.ts"
 import { apiAt, sleep, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const PAUSED = { status: 409, body: { error: { code: "workspace_paused" } } }
 
@@ -32,7 +33,7 @@ it(
 		const prepare = async (name: string) => {
 			const workspace = await created("/v1/workspaces", { name })
 			const headers = { [WORKSPACE_HEADER]: workspace }
-			const agent = await created("/v1/agents", { name, model: "gpt-4o-mini" }, workspace)
+			const agent = await created("/v1/agents", { name, model: TEST_MODEL }, workspace)
 			const environment_id = await created("/v1/environments", { name }, workspace)
 			const session = await created("/v1/sessions", { agent, environment_id }, workspace)
 			const automation = await created(

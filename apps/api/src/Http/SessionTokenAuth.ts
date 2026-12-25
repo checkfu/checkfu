@@ -66,7 +66,7 @@ export const makeSessionTokenVerifier = Effect.gen(function* () {
 					? null
 					: yield* Effect.promise(() => verifySessionToken(token, secret, nowSec))
 			if (claims === null) {
-				return yield* reject(401, "Invalid or expired session token.")
+				return yield* reject(401, "Invalid or expired session token. Mint a new one.")
 			}
 			// a token issued before its session's tokens were revoked opens nothing
 			const unrevoked = Option.isNone(tenants)
@@ -140,7 +140,9 @@ export const authorizeSessionTokenEvents = (
 				grant,
 				event.type === "user.tool_confirmation" || event.type === "user.custom_tool_result"
 					? ["actions:respond"]
-					: ["events:write"],
+					: event.type === "user.answer"
+						? ["events:write", "actions:respond"]
+						: ["events:write"],
 			)
 			yield* requireTokenActor(grant, event.actor, `events[${index}]`)
 		}
