@@ -37,12 +37,8 @@ const program = Effect.gen(function* () {
 		system: "You are concise and helpful.",
 	})
 
-	const env = yield* client.environments.create({ name: "default" })
-
-	const session = yield* client.sessions.create({
-		agent: agent.id,
-		environment_id: env.id,
-	})
+	// Without environment_id the session uses the workspace's default environment.
+	const session = yield* client.sessions.create({ agent: agent.id })
 
 	yield* client.sessions.events.send(session.id, {
 		events: [{ type: "user.message", content: [{ type: "text", text: "Hello Checkfu!" }] }],
@@ -98,8 +94,7 @@ import Checkfu from "@checkfu/sdk"
 const client = new Checkfu()
 
 const agent = await client.agents.create({ name: "Assistant", model: "your-model-id" })
-const env = await client.environments.create({ name: "default" })
-const session = await client.sessions.create({ agent: agent.id, environment_id: env.id })
+const session = await client.sessions.create({ agent: agent.id })
 
 await client.sessions.events.send(session.id, {
 	events: [{ type: "user.message", content: [{ type: "text", text: "Hello Checkfu!" }] }],
