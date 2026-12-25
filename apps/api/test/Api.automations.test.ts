@@ -6250,9 +6250,11 @@ it("returns the same rerun receipt after an edit removes the original start node
 			})
 			expect(changed.status).toBe(200)
 			expect(yield* call(apiFetch, "POST", replay, undefined, headers)).toEqual(accepted)
-			expect((yield* call<ErrorBody>(apiFetch, "POST", replay)).body.error.code).toBe(
-				"automation_graph_unusable",
-			)
+			expect((yield* call<ErrorBody>(apiFetch, "POST", replay)).body.error).toMatchObject({
+				code: "automation_graph_unusable",
+				message:
+					"The published workflow has no step old_end. Send start with one of its steps: new_end.",
+			})
 			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 2 })
 		}),
 	))

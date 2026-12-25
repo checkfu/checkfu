@@ -755,6 +755,19 @@ describe("Automation branch access and top-level run node validation", () => {
 							definition: { name: "Draft with foreign child", ...runGraph(wsBChild.body.id) },
 						}),
 					).toMatchObject({ status: 400, body: expectedError })
+
+					yield* api.post(`/v1/automations/${wsAActive.body.id}/archive`)
+					const fired = yield* api.post<RunBody>(`/v1/automations/${validParent.body.id}/run`)
+					const failed = yield* pollUntil(
+						api.get<RunBody>(`/v1/automation_runs/${fired.body.id}`),
+						({ body }) => body.status === "failed",
+					)
+					expect(failed.body).toMatchObject({
+						error: {
+							type: "workflow_child_unavailable",
+							message: `Child automation ${wsAActive.body.id} is archived. Choose another one in this step, then rerun.`,
+						},
+					})
 				}),
 			),
 	)
