@@ -1,3 +1,4 @@
+import { isWorkflowTextType } from "@checkfu/domain/Automation"
 import type { WorkflowResourceResult } from "@checkfu/domain/Automation"
 import { FileId } from "@checkfu/domain/File"
 import { LISTED, listingSearchKey } from "@checkfu/domain/Listing"
@@ -33,17 +34,6 @@ const invalid = refuseWorkflowResource(
 )
 const utf8 = new TextEncoder()
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
-const textApplications = new Set([
-	"application/json",
-	"application/xml",
-	"application/yaml",
-	"application/javascript",
-])
-
-const allowsWorkflowText = (contentType: string) => {
-	const mediaType = contentType.split(";", 1)[0]?.toLowerCase() ?? ""
-	return mediaType.startsWith("text/") || textApplications.has(mediaType)
-}
 
 export const workflowText = (bytes: Uint8Array) =>
 	Effect.try({ try: () => decoder.decode(bytes), catch: () => unsupported })
@@ -65,7 +55,7 @@ const fileWriteBytes = (node: Extract<FileStep, { readonly action: "write" }>) =
 	if (!Schema.is(FileName)(node.name) || !Schema.is(ArtifactContentType)(node.mime_type)) {
 		return Effect.fail(invalid)
 	}
-	if (!allowsWorkflowText(node.mime_type)) {
+	if (!isWorkflowTextType(node.mime_type)) {
 		return Effect.fail(unsupported)
 	}
 	const bytes = utf8.encode(node.content)
@@ -101,7 +91,7 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 			) {
 				return yield* Effect.fail(unavailable)
 			}
-			if (!allowsWorkflowText(file.content_type)) {
+			if (!isWorkflowTextType(file.content_type)) {
 				return yield* Effect.fail(unsupported)
 			}
 			if (file.size > MAX_AUTOMATION_STORED_OUTPUT_BYTES) {
