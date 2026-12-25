@@ -38432,6 +38432,7 @@
 			"fields": [
 				"$schema",
 				"agent",
+				"agent_updates",
 				"application_id",
 				"channel",
 				"connection_requests",
@@ -38450,7 +38451,7 @@
 			],
 			"required": ["agent", "channel", "token_env"],
 			"defs": [],
-			"schemaHash": "f4d232ac160df6d805950bf155332de973e3812a80eaf7fb1110f0ed32b2ff40"
+			"schemaHash": "99e0f709b471709244565b41dcfe9c084e96c2d8124cc270984e98fc78403246"
 		},
 		"environment": {
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],
