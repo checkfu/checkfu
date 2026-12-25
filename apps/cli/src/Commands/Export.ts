@@ -103,6 +103,20 @@ const agentReference = (
 const idReference = (id: Schema.Json | undefined, files: ReadonlyMap<string, Exported>) =>
 	typeof id === "string" ? (files.get(id)?.reference ?? id) : id
 
+const withVaultFiles = (
+	object: Schema.JsonObject,
+	files: ReadonlyMap<string, Exported>,
+): Schema.JsonObject => {
+	const ids = object["vault_ids"]
+	return isJsonArray(ids)
+		? withField(
+				object,
+				"vault_ids",
+				ids.map((id) => idReference(id, files) ?? id),
+			)
+		: object
+}
+
 const stepWithReferences = (
 	step: Schema.JsonObject,
 	files: ReadonlyMap<string, Exported>,
@@ -128,7 +142,14 @@ const stepWithReferences = (
 				: step
 		case "agent":
 		case "batch":
-			return withField(step, "agent", agentReference(step["agent"], files))
+			return withVaultFiles(
+				withField(
+					withField(step, "agent", agentReference(step["agent"], files)),
+					"environment_id",
+					idReference(step["environment_id"], files),
+				),
+				files,
+			)
 		case "memory":
 			return withField(step, "memory_store_id", idReference(step["memory_store_id"], files))
 		case "sessions":
@@ -216,14 +237,10 @@ const withFileReferences = (
 	if (kind !== "automation") {
 		return body
 	}
-	const { agent, environment_id, vault_ids, resources, nodes } = body
+	const { agent, environment_id, resources, nodes } = body
 	const linked = [
 		["agent", agentReference(agent, files)],
 		["environment_id", idReference(environment_id, files)],
-		[
-			"vault_ids",
-			isJsonArray(vault_ids) ? vault_ids.map((id) => idReference(id, files) ?? id) : vault_ids,
-		],
 		[
 			"resources",
 			isJsonArray(resources)
@@ -248,7 +265,7 @@ const withFileReferences = (
 	] as const
 	return linked.reduce<Schema.JsonObject>(
 		(object, [field, value]) => withField(object, field, value),
-		body,
+		withVaultFiles(body, files),
 	)
 }
 
