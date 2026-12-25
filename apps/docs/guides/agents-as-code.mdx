@@ -89,6 +89,7 @@ Automations, Channels and Agents can reference sibling files by relative path in
 - An Agent lists its [subagents](/concepts/agents#subagents) the same way: `subagents.agents: [{ agent_id: ./researcher.md }]`. Without `version`, changing the subagent's file also updates the Agent that lists it.
 - `automation_id: ./child.yaml` names the Automation that a `run` step, an `each` step's `run` action, or a `parallel` branch starts.
 - `environment_id`, `vault_ids`, and mounted `memory_store_id` paths resolve to the IDs recorded in `checkfu-lock.json`. Secrets never live in project files—add or rotate Vault credentials through the [Vault API](/concepts/vaults), and supply Channel secrets via environment variables.
+- An Agent mounts a Memory Store of the project the same way: `memory_stores: [{ type: memory_store, memory_store_id: ../memory_stores/reports.yaml }]`. `export` writes the mount by file when it exports the store too.
 - **Metadata:** For Agents, Environments, Memory Stores, Vaults, and Automations, project files declare the complete desired metadata map (omitting a key deletes it; omitting the map clears it). Direct API updates patch metadata instead.
 
 ## Lockfile and flags
