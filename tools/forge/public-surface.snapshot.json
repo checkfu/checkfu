@@ -22404,9 +22404,9 @@
 				"schemaHash": "c2a3f8a5f7a5b58d5fd705afa974c55d7e305d3097c2af32ad51601694736651"
 			},
 			"AgentMessageResource": {
-				"fields": ["run_id", "session_id", "status", "text", "type"],
+				"fields": ["error", "run_id", "session_id", "status", "text", "type", "warning"],
 				"required": ["run_id", "session_id", "status", "text", "type"],
-				"schemaHash": "c153ba2b98422415c0807e7b939d72a7879f63bfc6aca10615ac11fee4515609"
+				"schemaHash": "16c81070a9ccbbdbd07d13ce2e7a885c871af3fe3c88411ffec7850546792e71"
 			},
 			"ApiOAuthVaultCredential": {
 				"fields": [
@@ -23478,7 +23478,8 @@
 					"turn",
 					"type",
 					"usage",
-					"verification"
+					"verification",
+					"warning"
 				],
 				"required": [
 					"completed_at",
@@ -23499,7 +23500,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "c3043fd72bbf9c2d2c2fcc9e7b1be13bfc043cf33bccec83a2e32f1d567a3b1d"
+				"schemaHash": "073e7694310cbf539573ec26b7ad7d990f11ee50424178c919f8415822d89824"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
