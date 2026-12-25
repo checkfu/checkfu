@@ -5317,6 +5317,12 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 			explanation: Schema.NullOr(Schema.String),
 		}),
 	).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	interrupted: Schema.optionalKey(
+		Schema.Literal(true).annotate({
+			description:
+				"True when an interrupt ended the turn: a user.interrupt event, or a message sent while the turn waited for an answer. The stop_reason of such a turn is end_turn, as after a reply. Every other event omits it, and so do older servers.",
+		}),
+	),
 	budget_stop: Schema.optionalKey(
 		BudgetStop.annotate({
 			description:

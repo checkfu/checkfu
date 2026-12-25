@@ -23356,6 +23356,7 @@
 					"id",
 					"imported",
 					"input",
+					"interrupted",
 					"is_error",
 					"machine",
 					"mcp_server_name",
@@ -23431,7 +23432,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "06266198e406abd997e9ba126a0cae881aa61cfcda866796c4ffdc525299f18e"
+				"schemaHash": "3f3abe321db892de2d894367aa2a6c1eea228a8d0f8ef3e56bd160332b243fb4"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23820,6 +23821,7 @@
 					"cost",
 					"created_at",
 					"id",
+					"interrupted",
 					"processed_at",
 					"seq",
 					"stop_details",
@@ -23829,7 +23831,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "986d83c01af576dda4f7d6a68f4ee62897c69f281bfa06059ec2182714fcfa6e"
+				"schemaHash": "7e9dab9e91bcd4b3f46b74b383372b23564abc8734949120ddd3f5a3d39d4424"
 			},
 			"session.status_queued": {
 				"fields": ["created_at", "id", "position", "processed_at", "reason", "seq", "turn", "type"],
