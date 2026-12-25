@@ -83,4 +83,8 @@ export const logoutCommand = Command.make("logout", {}, () =>
 			Option.isSome(removed) ? `Removed ${removed.value}.` : "No saved deployment.",
 		)
 	}),
-).pipe(Command.withDescription("Forget the saved deployment URL and API key"))
+).pipe(
+	Command.withDescription(
+		"Revoke a saved browser grant and forget the saved deployment URL and API key",
+	),
+)

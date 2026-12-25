@@ -58,7 +58,9 @@ const runFlags = {
 	),
 	model: Flag.String("model").pipe(
 		Flag.withMetavar("MODEL"),
-		Flag.withDescription("Model ID to use for the run"),
+		Flag.withDescription(
+			"Model ID to use for the run. With --session, the session keeps this model for later turns",
+		),
 		Flag.optional,
 	),
 	timeout: Flag.Int("timeout").pipe(
