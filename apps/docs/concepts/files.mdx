@@ -56,7 +56,7 @@ A file of up to 500 MiB is uploaded in parts of 8 MiB, which can be sent in any 
 2. `PUT /v1/files/{file_id}/parts/{n}` sends part `n` (from 1) as a raw body: `part_size` bytes, or the rest of the file for the last part, with that exact `Content-Length`. Sending a part again replaces it.
 3. `POST /v1/files/{file_id}/complete` with the file's `sha256` joins the parts and answers the File. A missing part answers `409` naming it and keeps the upload; a different SHA-256 answers `400` and removes it. Completing again answers the same File.
 
-`GET /v1/files/{file_id}/upload` lists the parts received so far, to resume. An upload not completed within 24 hours is removed.
+`GET /v1/files/{file_id}/upload` lists the parts received so far, to resume. An upload not completed within 24 hours is removed. A `503` with `File storage is unavailable. Retry the request.` keeps the parts received, so send the same request again.
 
 `client.files.upload` in both SDK clients and `checkfu files upload` do this by themselves for a file over 16 MiB, retrying each part on its own.
 

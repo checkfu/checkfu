@@ -9,7 +9,7 @@ A workspace has two settings, `default_model` and `default_fast_model`, set with
 - While a setting is unset, an agent that names it cannot be saved, and an older version of an agent that names it starts no session, whatever would open it. The error names the setting. An Automation run of such a version fails with that error, and an Automation of one agent pauses.
 - Only the deployment's root key may change the settings, as with a workspace's limits. Each change is in the audit log as `workspace.default_models_changed`.
 
-Breaking: `workspace-default` and `workspace-fast` are refused as the ID of a custom provider or of one of its models. If your `CHECKFU_PROVIDERS` uses either name, rename it first: the deploy stops on it.
+Breaking: `workspace-default` and `workspace-fast` are refused as the ID of a custom provider or of one of its models. Rename one that uses either name before you deploy.
 
 Agents that name a model are not affected.
 

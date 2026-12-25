@@ -200,6 +200,7 @@ export const DashboardRoute = Route.union({
 		},
 	}),
 	ApiKeys: Route.make("/api-keys", { search: { include_archived: optionalTextKey } }),
+	Models: Route.make("/models", { search: { provider: optionalTextKey } }),
 	Budgets: Route.make("/budgets"),
 	Usage: Route.make("/usage", { search: { days: optionalTextKey } }),
 	SignIns: Route.make("/browser-sessions"),

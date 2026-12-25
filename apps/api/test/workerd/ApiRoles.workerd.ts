@@ -36,6 +36,7 @@ const expected = {
 	memoryMounts: ["harness", []],
 	machineCredentials: ["harness", []],
 	newWorkPaused: ["harness", false],
+	environmentTakesRunner: ["harness", false],
 	wakeSession: ["harness", true],
 	resultTakenBy: ["harness", null],
 	reportMachineTime: ["harness", undefined],

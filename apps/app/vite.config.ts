@@ -51,17 +51,17 @@ const tokensFirst: Plugin = {
 }
 
 // Consolidate the browser libraries and dashboard bootstrap. Credential helpers, authoring
-// codecs, address checks, and document shortcuts load with the features that use them.
+// codecs, address and byte size checks, and document shortcuts load with the features that use them.
 const browserRuntime = (id: string) => {
 	const path = id.replaceAll("\\", "/")
 	return (
 		path === "\0vite/preload-helper.js" ||
 		/\/src\/(?:checkfu-logo|dashboard-navigation)\.svg\?no-inline$/u.test(path) ||
 		(/node_modules\/(?:effect|@stylexjs\/stylex)\//u.test(path) &&
-			!/node_modules\/effect\/dist\/(?:http-api\/|http\/Http|net\/|ui\/html\/Html(?:Files|Subscription)\.js$)/u.test(
+			!/node_modules\/effect\/dist\/(?:http-api\/|http\/|net\/|socket\/|ByteSize\.js$|encoding\/Sse\.js$|ui\/html\/Html(?:Files|Subscription)\.js$)/u.test(
 				path,
 			)) ||
-		/\/src\/(?:api|return-to|session-early|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|KeepFocus|entry|query-result|routes|Logo))\.[tj]s$/u.test(
+		/\/src\/(?:api|dashboard-fetch|return-to|session-early|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|entry|query-result|routes|Logo))\.[tj]s$/u.test(
 			path,
 		) ||
 		/\/(?:src\/(?:Boundary|ErrorBodyLimit|ErrorCodes|Fetch|IdempotencyKey|JsonParse|Limits|PathSegment)|generated\/(?:FetchBindings|OperationBindings))\.[tj]s$/u.test(
@@ -101,7 +101,8 @@ export default defineConfig({
 			build: {
 				minify: "terser",
 				// No browser that runs this build has the Safari 10 bugs that Vite works around.
-				terserOptions: { compress: { passes: 4 }, safari10: false },
+				// Repeated calls compress better than the bodies that a higher `inline` writes in their place.
+				terserOptions: { compress: { passes: 4, inline: 1 }, safari10: false },
 				modulePreload: { polyfill: false },
 				rolldownOptions: {
 					// Inline shared browser constants before measuring the production chunks.
@@ -117,7 +118,7 @@ export default defineConfig({
 							groups: [
 								{
 									name: "automation-form",
-									test: /[/\\](?:AutomationForm|NewAutomation|SessionSchedule|automation-form-draft|automation-form-messages|session-schedule)\.ts$/u,
+									test: /[/\\](?:AutomationForm|NewAutomation|effect-ui[/\\]SessionSchedule|automation-form-draft|automation-form-messages|session-schedule)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{

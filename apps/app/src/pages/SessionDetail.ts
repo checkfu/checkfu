@@ -9,6 +9,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { newIdempotencyKey } from "../api.ts"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
@@ -348,6 +349,9 @@ const Model = Schema.Struct({
 const acceptsReply = (session: { readonly archived_at: string | null; readonly status: string }) =>
 	session.archived_at === null && session.status !== "terminated"
 
+const endedIn = (tail: (typeof Model.Type)["tail"]) =>
+	tail.some(({ type }) => type === "session.status_terminated" || type === "session.archived")
+
 const hasReply = (model: typeof Model.Type) =>
 	model.draft.trim() !== "" ||
 	model.images.length > 0 ||
@@ -441,6 +445,7 @@ export const SessionDetail = Html.component({
 			const archived = history?.items.some((event) => event.type === "session.archived") === true
 			return [
 				(session === undefined || acceptsReply(session)) &&
+					!endedIn(model.tail) &&
 					model.navigation !== "leaving" &&
 					hasReply(model) &&
 					blockDraftNavigation("session-reply", (attempt) => Message.ReviewNavigation({ attempt })),
@@ -482,8 +487,6 @@ export const SessionDetail = Html.component({
 			const stored = history?.items.toReversed() ?? []
 			const events = transcriptEvents(stored, model.tail)
 			const { fold, waiting, unseen } = sessionCallsOf(events)
-			const endedIn = (tail: typeof model.tail) =>
-				tail.some(({ type }) => type === "session.status_terminated" || type === "session.archived")
 			const open = session !== undefined && acceptsReply(session) && !endedIn(model.tail)
 			const refresh = RefreshSession.make({ sessionId })
 			const write = (action: SessionWrite) =>
@@ -917,9 +920,7 @@ export const SessionDetail = Html.component({
 										signInRequired,
 										rename: { ...model.rename, pending: false, error },
 									})
-								: $.evolve({ rename: null }).run(
-										HtmlCommand.focus(RenameTrigger, () => Component.noop),
-									)
+								: $.evolve({ rename: null }).run(focusWhenLost(RenameTrigger))
 						case "Archive":
 							return $.evolve({
 								signInRequired,
@@ -1001,7 +1002,7 @@ export const SessionDetail = Html.component({
 			const rename = archived ? null : model.rename
 			const title = sessionTitle(session) ?? ""
 			const reviewingArchive = model.archive === "review" || model.archive === "pending"
-			const open = acceptsReply(session)
+			const open = acceptsReply(session) && !endedIn(model.tail)
 			// Only a message that no turn has taken yet can be waiting, so other sessions are not asked.
 			const unprocessed = events.flatMap((event) =>
 				event.type === "user.message" && event.processed_at === null ? [event] : [],
@@ -1076,7 +1077,15 @@ export const SessionDetail = Html.component({
 				terminated: ["Terminated", "red"],
 			} as const
 			const [label, tone] =
-				statuses[archived ? "archived" : waiting.size > 0 ? "waiting" : session.status]
+				statuses[
+					archived
+						? "archived"
+						: model.tail.some(({ type }) => type === "session.status_terminated")
+							? "terminated"
+							: waiting.size > 0
+								? "waiting"
+								: session.status
+				]
 			const captured = events.findLast((event) => captureTurnOf(event) !== undefined)
 			const outputTurn = captured === undefined ? 0 : (captureTurnOf(captured) ?? 0)
 			const outputs = h.queries.output

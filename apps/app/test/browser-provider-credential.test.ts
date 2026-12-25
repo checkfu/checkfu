@@ -499,7 +499,7 @@ it.skipIf(!required && !chrome)(
 							{
 								error: {
 									type: "model_authentication_error",
-									message: rejection,
+									message: `${rejection}. The request used the saved provider credential ${editorCredential}; replace its key with "checkfu provider-credentials update" or POST /v1/provider_credentials/${editorCredential}.`,
 									retry_status: { type: "exhausted" },
 								},
 							},
@@ -524,7 +524,7 @@ it.skipIf(!required && !chrome)(
 						expect(afterRejected.body.data).toHaveLength(2)
 						const usageAfterRejected = await apiJson(usagePath)
 
-						await go("/vaults")
+						await go("/models")
 						await click("button", `Revoke ${duplicateLabel}`)
 						await contains(`Revoke ${name} for OpenAI? Credential ID ${duplicate}`)
 						await click("button", "Cancel")
@@ -537,7 +537,7 @@ it.skipIf(!required && !chrome)(
 								evaluate<boolean>(
 									`[...document.querySelectorAll("button")].every(button => button.getAttribute("aria-label") !== ${JSON.stringify(`Revoke ${agentKeyName} · OpenAI`)})`,
 								),
-							"the editor credential removed from Vaults",
+							"the editor credential removed from the Models page",
 						)
 						const revoked = await apiJson<{
 							readonly data: ReadonlyArray<{ readonly id: string }>
@@ -555,7 +555,7 @@ it.skipIf(!required && !chrome)(
 						)
 						await click("button", "Send")
 						await contains(
-							"Choose an active model credential on the agent and start a new session.",
+							"Choose an active one for the agent, or for the workspace's default model if the agent uses it, and start a new session.",
 						)
 						await contains(answer)
 						await waitForSession(session, (state) => state.status === "idle" && state.turn === 3)

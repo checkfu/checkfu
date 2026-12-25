@@ -103,7 +103,6 @@ const CatalogPage = Schema.Struct({
 const CatalogProps = Schema.Struct({
 	...CatalogPage.fields,
 	connector: Schema.optionalKey(Schema.String),
-	provider: Schema.optionalKey(Schema.String),
 })
 
 const nameSearch: Partial<Record<CatalogKind, { label: string; limit: number }>> = {
@@ -129,17 +128,16 @@ const listing = (props: typeof CatalogProps.Type): typeof CatalogPage.Type => {
 	}
 }
 const catalogHref = (
-	{ kind, connector, provider, include_archived, name }: typeof CatalogProps.Type,
+	{ kind, connector, include_archived, name }: typeof CatalogProps.Type,
 	page?: string,
 	includeArchived = include_archived === "true",
 ) =>
 	hrefWith(`/${kind}`, {
 		page,
 		connector,
-		provider,
 		include_archived: includeArchived ? "true" : undefined,
 		name: searchText(kind, name),
-	}) + (provider === undefined ? "" : "#provider-credentials")
+	})
 
 const BadgeTone = Schema.Literals(["green", "yellow", "gray", "neutral"])
 const CatalogRow = Schema.Struct({

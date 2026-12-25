@@ -101,6 +101,7 @@ import type { LayerBuildOutcome } from "./EnvironmentLayers.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import {
 	COUNTED_WORK_MS,
+	MACHINE_USE_KEYS,
 	MACHINE_USE_REPORT_MS,
 	makeMachineUses,
 	unreportedStretches,
@@ -117,7 +118,12 @@ import {
 	provisionFromLayer,
 } from "./EnvironmentLayers.ts"
 import { storeInParts } from "./PartUpload.ts"
-import { AGENT_COMMIT, isMachineStartFailed, makeWorkspaceMachine } from "./WorkspaceMachine.ts"
+import {
+	AGENT_COMMIT,
+	MACHINE,
+	isMachineStartFailed,
+	makeWorkspaceMachine,
+} from "./WorkspaceMachine.ts"
 import type { StoredFiles } from "./WorkspaceMachine.ts"
 import { restoreWorkspace } from "./WorkspaceRestore.ts"
 import type { SubagentWorkspace } from "./SubagentFiles.ts"
@@ -228,6 +234,8 @@ const readGitIdentity = Schema.decodeUnknownOption(AgentGitIdentity)
 const STORAGE_SCOPE = "storage-scope"
 const SLEEP = "sleep"
 const AWAKE_MACHINE = "awake-machine"
+/** What removing a machine and reporting its time need, kept until both are done. */
+const MACHINE_KEYS = [DISCARDED, MACHINE, ENVIRONMENT_CONFIG, AWAKE_MACHINE, ...MACHINE_USE_KEYS]
 /** How long a prewarmed machine that no work uses stays up. */
 const UNUSED_PREWARM_MS = 30_000
 /** How soon a machine that was busy at its check is looked at again. */
@@ -969,7 +977,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					disk: {
 						headCommitId: () => disk().headCommitId(),
 						read: () => disk().read(),
-						replace: (archive) => disk().replace(archive),
+						replace: async (archive) => {
+							if (storage.kv.get(DISCARDED) === true) {
+								throw new Error(WORKSPACE_DISCARDED)
+							}
+							return disk().replace(archive)
+						},
 					},
 					directory: WORKING_DIRECTORY,
 					extraDirectories: [SESSION_OUTPUTS_PATH],
@@ -2263,6 +2276,39 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}
 					})
 
+				const eraseStored = (keep: ReadonlyArray<string>): void => {
+					storage.transactionSync(() => {
+						purgeTables({ exec: (query) => storage.sql.exec(query) })
+						for (const [key] of storage.kv.list()) {
+							if (!keep.includes(key)) {
+								storage.kv.delete(key)
+							}
+						}
+					})
+					cachedLocalWrites = undefined
+				}
+				/** Whether the machine can still be removed: not once its environment takes no runner again. */
+				const canReachMachine = async (): Promise<boolean> => {
+					const pinned = preparedEnvironment()
+					if (pinned?.config?.type !== "self_hosted" || pinned.environment_id === undefined) {
+						return true
+					}
+					const takesRunner = await call(api.environmentTakesRunner(pinned.environment_id)).catch(
+						(error: unknown) => {
+							void runPromise(Effect.logWarning("Environment not read", sessionId, error))
+							return true
+						},
+					)
+					if (!takesRunner) {
+						await runPromise(
+							Effect.logWarning("Machine given up: its environment takes no runner again").pipe(
+								Effect.annotateLogs({ environment_id: pinned.environment_id }),
+							),
+						)
+					}
+					return takesRunner
+				}
+
 				return {
 					fetch: Effect.gen(function* () {
 						const request = yield* HttpServerRequest.toWeb(
@@ -2690,18 +2736,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							yield* usesReport
 								.cancel(REPORT_MACHINE_USES)
 								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
-							if (yield* Effect.promise(() => machine.remove())) {
+							// The stored files do not wait for a machine whose runner may be offline.
+							const removed = yield* Effect.promise(() =>
+								machine.remove(() => {
+									eraseStored(MACHINE_KEYS)
+									return canReachMachine()
+								}),
+							)
+							if (removed) {
 								yield* Effect.logInfo("Machine removed", sessionId)
 							}
-							storage.transactionSync(() => {
-								purgeTables({ exec: (query) => storage.sql.exec(query) })
-								for (const [key] of storage.kv.list()) {
-									if (key !== DISCARDED) {
-										storage.kv.delete(key)
-									}
-								}
-							})
-							cachedLocalWrites = undefined
+							eraseStored([DISCARDED])
 						}),
 				}
 			}).pipe(

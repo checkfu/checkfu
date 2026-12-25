@@ -400,7 +400,7 @@ export const Integrations = Html.component({
 			return h.div.attrs(sx(styles.root)).children(
 				PageHeader(h, {
 					title: "Integrations",
-					description: "Receive events. Manage model keys and tool connections in Vaults.",
+					description: "Receive events. Manage tool connections in Vaults.",
 					actions: [
 						actionLink(
 							h,
@@ -666,7 +666,7 @@ export const Integrations = Html.component({
 							.children(
 								h.h2
 									.attrs({ id: "incoming-endpoint-receipt", tabindex: "-1", ...sx(ui.label) })
-									.onMount(FocusOnMount({ enabled: true }))
+									.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
 									.children(`${nameFor(reveal)} endpoint created`),
 								InboundReceiptSteps(h, {
 									props: {

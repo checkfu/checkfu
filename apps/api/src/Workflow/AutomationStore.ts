@@ -80,6 +80,11 @@ export interface RunModelSpend {
 	readonly unpriced_requests: number
 }
 
+/** `stored` is false for a request the run already had. v0.0.9 does not say. */
+export interface RecordedModelRequest extends RunModelSpend {
+	readonly stored?: boolean
+}
+
 /**
  * Everything a Session or a child run has spent so far for a run. The totals only grow, so a report
  * sent twice or late does no harm.
@@ -1278,14 +1283,15 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		})
 
 	// A request is kept once, so one taken up again after a crash is neither counted nor sent twice.
-	const recordModelRequest = (usage: RunModelUsage, priced: boolean): RunModelSpend =>
+	const recordModelRequest = (usage: RunModelUsage, priced: boolean): RecordedModelRequest =>
 		sql.transaction(() => {
 			if (isErased()) {
 				return getModelSpend()
 			}
 			const ts = now()
-			sql.exec(
-				"INSERT INTO run_model_requests (request_id, payload_json, cost_micro_usd, priced, queued_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (request_id) DO NOTHING",
+			const row = sqlOne(
+				sql,
+				"INSERT INTO run_model_requests (request_id, payload_json, cost_micro_usd, priced, queued_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (request_id) DO NOTHING RETURNING 1",
 				usage.id,
 				JSON.stringify(priced ? usage : { ...usage, unpriced: true }),
 				usage.cost_micro_usd,
@@ -1293,7 +1299,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 				ts,
 				ts,
 			)
-			return getModelSpend()
+			return { ...getModelSpend(), stored: row !== undefined }
 		})
 
 	const nextUsageAttemptAt = (): number | null => {

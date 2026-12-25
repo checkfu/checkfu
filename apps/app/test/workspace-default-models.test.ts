@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { BrowserHost } from "effect/ui/html"
 import { afterEach, expect, it, vi } from "vitest"
 import { WorkspaceDefaultModels } from "../src/pages/WorkspaceDefaultModels.ts"
-import { choose, mountView, stubApi, submit, type } from "./native-dom.ts"
+import { choose, mountRoute, mountView, stubApi, submit, type } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -15,15 +15,34 @@ interface Model {
 	readonly provider_credential_id: string | null
 }
 
-const open = async (refusal?: string) => {
+interface Facts {
+	readonly unusable_reason?: string
+	readonly retires_on?: string
+	readonly replaced_by?: string
+}
+
+interface Setup {
+	readonly refusal?: string
+	readonly main?: Model
+	/** What the API says of a model by its ID; it knows no other. */
+	readonly facts?: Readonly<Record<string, Facts>>
+}
+
+const open = async ({ refusal, main, facts = { "openai/gpt-6": {} } }: Setup = {}) => {
 	let workspace: Record<"default_model" | "default_fast_model", Model | null> = {
-		default_model: { id: "openai/gpt-6", provider_credential_id: null },
+		default_model: main ?? { id: "openai/gpt-6", provider_credential_id: null },
 		default_fast_model: null,
 	}
 	const sent = stubApi(({ method, path, body }) => {
 		const { pathname } = new URL(path, "https://dashboard.test")
 		if (pathname === "/v1/models") {
 			return { body: { data: [], next_page: null } }
+		}
+		if (pathname.startsWith("/v1/models/")) {
+			const found = facts[decodeURIComponent(pathname.slice("/v1/models/".length))]
+			return found === undefined
+				? { status: 404, body: { error: { type: "not_found_error", message: "Not found." } } }
+				: { body: { unusable_reason: null, ...found } }
 		}
 		if (pathname === "/v1/provider_credentials") {
 			return {
@@ -53,7 +72,7 @@ const open = async (refusal?: string) => {
 		}
 		return { body: workspace }
 	})
-	const view = await mountView("/vaults", (container) =>
+	const view = await mountView("/models", (container) =>
 		BrowserHost.mountEffect(WorkspaceDefaultModels, Effect.succeed({}), container),
 	)
 	const form = async (name: string) => {
@@ -107,7 +126,7 @@ it("shows a default the model list no longer has, and leaves it alone when the o
 
 it("shows why a change was refused and keeps what was typed", async () => {
 	const refusal = "Only the deployment's root API key can change a workspace's default models."
-	const { form } = await open(refusal)
+	const { form } = await open({ refusal })
 	const main = await form("Default model")
 	const input = main.getByLabelText<HTMLInputElement>("Default model")
 	await type(input, "openai/gpt-7")
@@ -119,4 +138,79 @@ it("shows why a change was refused and keeps what was typed", async () => {
 	await waitFor(() =>
 		expect(main.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false),
 	)
+})
+
+it.each([
+	[
+		"its provider has no credential",
+		{ id: "openai/gpt-6", provider_credential_id: null },
+		{ unusable_reason: "provider_not_configured" },
+		/provider has no credential/u,
+	],
+	[
+		"no list has it and its provider has no saved key",
+		{ id: "openai/gpt-6", provider_credential_id: null },
+		undefined,
+		/not in the list of models/u,
+	],
+	[
+		"its saved key was revoked",
+		{ id: "groq/quick", provider_credential_id: `pcrd_${"b".repeat(32)}` },
+		{},
+		/was revoked/u,
+	],
+	[
+		"its provider stops serving it",
+		{ id: "openai/gpt-6", provider_credential_id: null },
+		{ retires_on: "2027-03-14", replaced_by: "gpt-7" },
+		/^Retires on .*2027.* Use gpt-7 instead\.$/u,
+	],
+])("says next to a default model that %s, until another is typed", async (_, main, found, note) => {
+	const { form } = await open({ main, facts: found === undefined ? {} : { [main.id]: found } })
+	const shown = await form("Default model")
+	await shown.findByText(note)
+	await type(shown.getByLabelText<HTMLInputElement>("Default model"), "openai/gpt-7")
+	await waitFor(() => expect(shown.queryByText(note)).toBeNull())
+})
+
+it("says nothing of a default model its provider's saved key may serve", async () => {
+	const main = { id: "groq/unlisted", provider_credential_id: null }
+	const { form } = await open({ main, facts: {} })
+	const shown = await form("Default model")
+	await shown.findByLabelText("Model credential")
+	expect(shown.queryByRole("alert")).toBeNull()
+})
+
+it.each([
+	["/vaults#workspace-default-models", "/models#workspace-default-models"],
+	["/vaults#provider-credentials", "/models#provider-credentials"],
+	[
+		"/vaults?provider=anthropic#provider-credentials",
+		"/models?provider=anthropic#provider-credentials",
+	],
+	["/vaults?connector=linear&provider=openai", "/vaults?connector=linear&provider=openai"],
+	["/vaults", "/vaults"],
+])("opens %s at %s", async (address, opened) => {
+	stubApi(({ path }) => {
+		const { pathname } = new URL(path, "https://dashboard.test")
+		return pathname === "/auth/session"
+			? { status: 204, body: null }
+			: pathname.startsWith("/v1/workspaces/")
+				? { body: { default_model: null, default_fast_model: null } }
+				: { body: { data: [], next_page: null, prev_page: null } }
+	})
+	// The tests route in memory; the page reads the fragment from the window.
+	window.history.replaceState(null, "", address)
+	const page = await mountRoute(address)
+	await page.findByRole("heading", {
+		level: 1,
+		name: opened.startsWith("/models") ? "Models" : "Vaults",
+	})
+	await waitFor(() => {
+		const { url, hash } = page.location()
+		expect(url + hash).toBe(opened)
+	})
+	if (opened === "/vaults") {
+		expect(page.getByRole("link", { name: "Models page" }).getAttribute("href")).toBe("/models")
+	}
 })

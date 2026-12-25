@@ -20,5 +20,5 @@ export const failedHarnessTurn = (
 export const unavailableModelCredential = () =>
 	failedHarnessTurn(
 		"model_credential_unavailable",
-		"This session's model credential is no longer available. Choose an active model credential on the agent and start a new session.",
+		"This session's model credential is no longer available. Choose an active one for the agent, or for the workspace's default model if the agent uses it, and start a new session.",
 	)

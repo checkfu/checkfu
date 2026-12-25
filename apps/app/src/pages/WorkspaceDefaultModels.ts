@@ -12,6 +12,7 @@ import { apiRequest, errorMessage } from "../api.ts"
 import {
 	AgentCredentials,
 	ListModels,
+	ModelRetirement,
 	WorkspaceModelAlias,
 	WorkspaceModelChoice,
 	WorkspaceModels,
@@ -20,7 +21,9 @@ import {
 import { FocusFragmentTarget, FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { credentialLabels, isProviderCredentialId } from "../model-provider-credentials.ts"
+import type { CredentialChoice } from "../model-provider-credentials.ts"
 import { getActiveWorkspaceId } from "../workspace-selection.ts"
+import { RetirementNote } from "./RetirementNote.ts"
 
 const styles = stylex.create({
 	panel: { maxWidth: "42rem", display: "flex", flexDirection: "column", rowGap: space.xl },
@@ -44,6 +47,26 @@ const focusOutcome = FocusOnMount({ enabled: true, onlyWhenUnfocused: true })
 const labels: Record<typeof WorkspaceModelAlias.Type, string> = {
 	"workspace-default": "Default model",
 	"workspace-fast": "Fast model",
+}
+
+/** Why sessions cannot use the credential a saved default model needs, or null when nothing says so. */
+const credentialProblem = (
+	{ id, credential }: typeof WorkspaceModelChoice.Type,
+	keys: ReadonlyArray<CredentialChoice> | undefined,
+	model: { readonly reason: string | null | undefined; readonly unlisted: boolean },
+) => {
+	if (credential !== "") {
+		return keys === undefined || keys.some((key) => key.id === credential)
+			? null
+			: "The credential saved for this model was revoked. Choose another one."
+	}
+	if (model.reason === "provider_not_configured") {
+		return "This model’s provider has no credential, so no session can run on it. Add one under Model provider credentials."
+	}
+	// A provider described by the workspace may serve a model that no list names.
+	return model.unlisted && keys?.some(({ provider }) => id.startsWith(`${provider}/`)) === false
+		? "This model is not in the list of models this workspace can use. Check its ID, and that its provider has a credential."
+		: null
 }
 
 const Message = UiSchema.TaggedEnum({
@@ -111,6 +134,11 @@ const DefaultModelForm = Html.component({
 			debounce: "150 millis",
 		},
 		keys: { query: AgentCredentials, args: () => ({}) },
+		saved: {
+			query: ModelRetirement,
+			args: ({ props: { current } }) => (current.id === "" ? undefined : { id: current.id }),
+			dropPrevious: true,
+		},
 	},
 })
 	.make({
@@ -138,6 +166,12 @@ const DefaultModelForm = Html.component({
 			const labelFor = credentialLabels(keys)
 			const list = h.id("models")
 			const unchanged = id.trim() === current.id && credential === current.credential
+			const problem = unchanged
+				? credentialProblem(current, valueOf(h.queries.keys), {
+						reason: valueOf(h.queries.saved)?.unusable_reason,
+						unlisted: errorOf(h.queries.saved)?.unavailable === true,
+					})
+				: null
 			return h.form
 				.attrs({ "aria-label": labels[alias], ...sx(styles.form) })
 				.on("submit", Message.Submitted())
@@ -182,6 +216,8 @@ const DefaultModelForm = Html.component({
 										),
 									),
 							]),
+					problem === null ? null : Callout(h, "error", [problem]),
+					unchanged && id !== "" ? RetirementNote(h, { props: { id: current.id } }) : null,
 					error === null
 						? null
 						: h.div
@@ -202,7 +238,14 @@ const DefaultModelForm = Html.component({
 				)
 		},
 	})
-	.pipe(Component.provide([ListModels.layer, AgentCredentials.layer, SaveModel.layer]))
+	.pipe(
+		Component.provide([
+			ListModels.layer,
+			AgentCredentials.layer,
+			ModelRetirement.layer,
+			SaveModel.layer,
+		]),
+	)
 
 export const WorkspaceDefaultModels = Html.component({
 	name: "WorkspaceDefaultModels",

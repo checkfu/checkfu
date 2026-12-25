@@ -1,4 +1,5 @@
 import { unwrapWebhookEvent, verifyWebhookSignature } from "@checkfu/sdk"
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
@@ -36,6 +37,10 @@ interface WebhookJson {
 	readonly consecutive_failures: number
 	readonly last_failure_at: string | null
 	readonly signing_secret?: string
+}
+
+interface WebhookPage {
+	readonly data: ReadonlyArray<{ readonly id: string; readonly url: string }>
 }
 
 interface WebhookDeliveryJson {
@@ -812,6 +817,85 @@ describe("Webhooks HTTP API", () => {
 					expect(webhook.event_types).toEqual([
 						"session.status_idled",
 						"session.status_run_started",
+					])
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	})
+
+	it("delivers to every listed webhook of a workspace after creates that were cut off and sent again", async () => {
+		const harness = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 5, 3),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const tenants = yield* TenantClient
+					let cut = false
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(TenantClient, {
+							...tenants,
+							directory: {
+								...tenants.directory,
+								registerWebhookDirectory: (...args) =>
+									Effect.suspend(() => {
+										if (cut) {
+											cut = false
+											return Effect.die("connection lost")
+										}
+										return tenants.directory.registerWebhookDirectory(...args)
+									}),
+							},
+						}),
+					)
+					const call = (
+						method: string,
+						path: string,
+						body?: unknown,
+						headers: Readonly<Record<string, string>> = {},
+					) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								headers: { ...AUTH_HEADERS, ...headers },
+								...(body === undefined ? {} : { body }),
+							})
+							const json = yield* Effect.promise(() => response.json())
+							return { status: response.status, body: json as WebhookJson & WebhookPage }
+						})
+					const workspace = {
+						[WORKSPACE_HEADER]: (yield* call("POST", "/v1/workspaces", { name: "Team" })).body.id,
+					}
+
+					for (const [name, key] of [
+						["plain", {}],
+						["keyed", { "idempotency-key": "cut-create" }],
+					] as const) {
+						const create = call(
+							"POST",
+							"/v1/webhooks",
+							{ url: `https://hooks.example.com/${name}`, event_types: ["*"] },
+							{ ...workspace, ...key },
+						)
+						cut = true
+						expect((yield* create).status).toBe(500)
+						expect((yield* create).status).toBe(201)
+					}
+
+					const listed = (yield* call("GET", "/v1/webhooks", undefined, workspace)).body.data
+					for (const { id } of listed) {
+						const path = `/v1/webhooks/${id}`
+						expect((yield* call("POST", `${path}/test`, undefined, workspace)).status).toBe(201)
+					}
+					expect(harness.webhookDeliveries.sentRequests.map(({ url }) => url).toSorted()).toEqual(
+						listed.map(({ url }) => url).toSorted(),
+					)
+					expect(listed.map(({ url }) => url).toSorted()).toEqual([
+						"https://hooks.example.com/keyed",
+						"https://hooks.example.com/plain",
 					])
 				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
 			)

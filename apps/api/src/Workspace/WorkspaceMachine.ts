@@ -289,7 +289,8 @@ ${SAVE}`
 	}
 }
 
-const MACHINE = "machine"
+/** The record of the session's machine. */
+export const MACHINE = "machine"
 const SETUP = "machine-setup"
 const SAVE_STATE = "machine-save"
 const COMMANDS = "machine-active-commands"
@@ -1557,9 +1558,10 @@ export const makeWorkspaceMachine = (options: {
 						Math.min(SLEEP_RETRY_MAX_MS, idleMs * 2 ** (failures - SLEEP_SAVE_ATTEMPTS)),
 					)
 		},
-		remove: (): Promise<boolean> =>
+		/** Removes the machine, unless `before` says to leave it. No save is in progress while `before` runs. */
+		remove: (before?: () => Promise<boolean>): Promise<boolean> =>
 			inTurn(async () => {
-				if (record().phase === "local") {
+				if (record().phase === "local" || (await before?.()) === false) {
 					return false
 				}
 				attached = undefined
