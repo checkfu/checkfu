@@ -1,6 +1,9 @@
 import { spawnSync } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { sandboxContainerImage } from "@checkfu/pi/container-image"
 import * as Effect from "effect/Effect"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -236,6 +239,47 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			expect(await exited(stopping)).toBe(0)
 			expect(containers()).toEqual([])
 			expect(runnerLogs.join("")).not.toContain(key)
+		},
+	)
+
+	it(
+		"gives sessions the folders named on the runner's command line, and writes only to a writable one",
+		{
+			timeout: 600_000,
+			tags: ["acceptance"],
+		},
+		async () => {
+			const folder = mkdtempSync(join(tmpdir(), "checkfu-host-"))
+			try {
+				const docs = join(folder, "docs")
+				const out = join(folder, "out")
+				mkdirSync(docs)
+				mkdirSync(out)
+				writeFileSync(join(docs, "note.txt"), "from the host")
+				const running = startRunner(image, ["--mount", `${docs}:docs`, "--mount", `${out}:out:rw`])
+				const session = await helpers.createSession()
+				const outputs = await turn(session.id, 1, "Use the mounted folders.", [
+					{
+						kind: "tool_call",
+						name: "bash",
+						arguments: {
+							command:
+								"ls /mnt/host; cat /mnt/host/docs/note.txt; echo; touch /mnt/host/docs/new 2>&1 || true; echo written > /mnt/host/out/report.txt && echo workspace > /workspace/a.txt && cat /mnt/host/out/report.txt",
+						},
+					},
+				])
+				expect(outputs.join("\n")).toContain("docs\nout\nfrom the host\n")
+				expect(outputs.join("\n")).toContain("Read-only file system")
+				expect(outputs.join("\n")).toContain("written")
+				expect(readFileSync(join(out, "report.txt"), "utf8")).toBe("written\n")
+				expect(statSync(join(out, "report.txt")).uid).toBe(process.getuid?.())
+				running.kill("SIGINT")
+				running.kill("SIGINT")
+				expect(await exited(running)).toBe(0)
+				expect(containers()).toEqual([])
+			} finally {
+				rmSync(folder, { recursive: true, force: true })
+			}
 		},
 	)
 
