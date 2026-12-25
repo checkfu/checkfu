@@ -4,7 +4,6 @@ import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
 	APIUserAbortError,
-	BadRequestError,
 	isCheckfuError,
 	isTransientHttpStatus,
 } from "./ErrorClasses.ts"
@@ -15,6 +14,7 @@ import type { JsonObject, JsonValue } from "./JsonParse.ts"
 import { MAX_QUERY_INTEGER } from "./Limits.ts"
 import { applyDefaults } from "./ResponseDefaults.ts"
 import {
+	cancelBody,
 	errorFromResponse,
 	fetchOnce,
 	isTransportFailure,
@@ -24,6 +24,7 @@ import {
 import type { PromiseSdkRuntime } from "./PromiseTransport.ts"
 import {
 	idempotencyKeyRefusal,
+	invalidRequest,
 	lookupHeader,
 	makeReadPacer,
 	mergeHeaderMaps,
@@ -266,12 +267,6 @@ const toSdkError = (failure: ConnectionFailure): CheckfuSdkError => {
 
 const clampTimeout = (value: number): number =>
 	Number.isFinite(value) ? timerDelay(Math.max(0, value)) : 0
-
-const cancelBody = (response: Response): void => {
-	if (response.body !== null && !response.bodyUsed) {
-		void response.body.cancel().catch(() => undefined)
-	}
-}
 
 const streamAborted = () => new APIUserAbortError({ message: "Event stream was aborted." })
 
@@ -841,9 +836,6 @@ export const decodeSessionEventJson = (raw: string): JsonObject | UnknownSession
 	return { type: "unknown_event", id, seq, event_type: type, raw: event }
 }
 
-const invalidParameter = (message: string) =>
-	new BadRequestError({ status: 400, errorType: "invalid_request_error", message })
-
 const parseCursor = (value: string): number | undefined => {
 	if (!/^\d{1,15}$/u.test(value)) {
 		return undefined
@@ -883,10 +875,10 @@ export async function* streamSessionEvents(
 			? validatePathSegment(sessionId, "session_id")
 			: "Invalid session_id: expected a single path segment of at most 256 characters."
 	if (pathError !== undefined) {
-		throw invalidParameter(pathError)
+		throw invalidRequest(pathError)
 	}
 	if (after !== undefined && (!Number.isInteger(after) || after < 0)) {
-		throw invalidParameter("after must be a non-negative integer.")
+		throw invalidRequest("after must be a non-negative integer.")
 	}
 	const rawHeaderCursor = lookupHeader(
 		mergeHeaderMaps(runtime.config.defaultHeaders, headers),

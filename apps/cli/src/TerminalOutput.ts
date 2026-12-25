@@ -27,26 +27,20 @@ export const escapeTerminalControlCharacters = (value: string): string =>
 export const stringifyTerminalSafeJson = (value: unknown, space?: number): string =>
 	(JSON.stringify(value, null, space) ?? "null").replaceAll(UNSAFE_IN_JSON, unicodeEscape)
 
-const writeStdout = (text: string): Effect.Effect<void, CliFailure, Stdio.Stdio> =>
+const write = (
+	to: "stdout" | "stderr",
+	text: string,
+): Effect.Effect<void, CliFailure, Stdio.Stdio> =>
 	Effect.gen(function* () {
 		const stdio = yield* Stdio.Stdio
 		yield* Stream.make(text).pipe(
-			Stream.run(stdio.stdout({ endOnDone: false })),
-			Effect.mapError((err) => failure(err.message)),
-		)
-	})
-
-const writeStderr = (text: string): Effect.Effect<void, CliFailure, Stdio.Stdio> =>
-	Effect.gen(function* () {
-		const stdio = yield* Stdio.Stdio
-		yield* Stream.make(text).pipe(
-			Stream.run(stdio.stderr({ endOnDone: false })),
+			Stream.run(stdio[to]({ endOnDone: false })),
 			Effect.mapError((err) => failure(err.message)),
 		)
 	})
 
 export const writeStdoutLine = (line: string): Effect.Effect<void, CliFailure, Stdio.Stdio> =>
-	writeStdout(`${line}\n`)
+	write("stdout", `${line}\n`)
 
 export const writeStderrLine = (line: string): Effect.Effect<void, CliFailure, Stdio.Stdio> =>
-	writeStderr(`${escapeTerminalControlCharacters(line)}\n`)
+	write("stderr", `${escapeTerminalControlCharacters(line)}\n`)

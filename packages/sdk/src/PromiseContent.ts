@@ -2,7 +2,7 @@
 // and receive webhooks. They sit beside the generated methods with the same retry, idempotency and
 // error behavior.
 import { contentRange, byteCount, matchesRange, requestedRange } from "./ByteRanges.ts"
-import { APIConnectionError, BadRequestError, CheckfuConfigError } from "./ErrorClasses.ts"
+import { APIConnectionError, CheckfuConfigError } from "./ErrorClasses.ts"
 import {
 	ArtifactsResource,
 	ArtifactsVersionsResource,
@@ -24,6 +24,7 @@ import {
 import type { PromiseRequestOptions, PromiseSdkRuntime, WithRequestId } from "./PromiseRuntime.ts"
 import {
 	abortedError,
+	cancelBody,
 	forbidIdempotencyKey,
 	linkSignals,
 	readBodyText,
@@ -32,6 +33,7 @@ import {
 } from "./PromiseTransport.ts"
 import type { PreparedRequest, ReadContext, TransportRequestOptions } from "./PromiseTransport.ts"
 import {
+	invalidRequest,
 	lookupHeader,
 	makeReadPacer,
 	mergeHeaderMaps,
@@ -62,12 +64,6 @@ const downloadByteLimit = (maxBytes: number | undefined, ceiling: number): numbe
 		throw new CheckfuConfigError({ message: "maxBytes must be a non-negative safe integer." })
 	}
 	return Math.min(requested, ceiling)
-}
-
-const cancelBody = (response: Response): void => {
-	if (response.body !== null && !response.bodyUsed) {
-		void response.body.cancel().catch(() => undefined)
-	}
 }
 
 const permanent = (message: string) => new APIConnectionError({ message, transient: false })
@@ -152,9 +148,6 @@ const collectBinaryContent = async (
 	}
 	return size === bytes.byteLength ? bytes : bytes.slice(0, size)
 }
-
-const invalidRequest = (message: string) =>
-	new BadRequestError({ status: 400, errorType: "invalid_request_error", message })
 
 const pathSegment = (value: string | number, name: string): string => {
 	if (typeof value === "number" && !(Number.isSafeInteger(value) && value > 0)) {

@@ -73,6 +73,30 @@ const render = (events: ReadonlyArray<JsonSessionEvent>, answers = false) =>
 const noSend = true
 const count = (html: string, text: string) => html.split(text).length - 1
 
+describe("a failed turn", () => {
+	const failed = (type: string) =>
+		event<"session.error">({
+			type: "session.error",
+			error: { type, message: "The model refused.", retry_status: { type: "exhausted" } },
+		})
+	const link = 'href="/models#provider-credentials"'
+
+	it.each(["model_authentication_error", "missing_api_key_error"])(
+		"links to the model provider keys after %s",
+		async (type) => {
+			const html = await render([failed(type)])
+			expect(html).toContain("The model refused.")
+			expect(html).toContain(link)
+		},
+	)
+
+	it("does not blame the key for another failure", async () => {
+		const html = await render([failed("model_overloaded_error")])
+		expect(html).toContain("The model refused.")
+		expect(html).not.toContain(link)
+	})
+})
+
 describe("tool calls", () => {
 	it("pairs a result with its use whichever arrives first", () => {
 		const calls = toolCallsOf([result("tu_1", "file text"), use("tu_1", "read")])

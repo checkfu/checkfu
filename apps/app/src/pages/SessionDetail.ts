@@ -1463,7 +1463,13 @@ export const SessionDetail = Html.component({
 														)
 														.children("Interrupt")
 												: null,
-											Button(h, { type: "submit" }).disabled(!canSend).children("Send"),
+											Button(h, { type: "submit" })
+												.attrs({
+													"aria-keyshortcuts": "Control+Enter Meta+Enter",
+													title: "Send (Ctrl or ⌘ + Enter)",
+												})
+												.disabled(!canSend)
+												.children("Send"),
 										),
 									)
 							: null,

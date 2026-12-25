@@ -1358,6 +1358,9 @@ describe("Messaging an agent", () => {
 		const { layer, closeAll } = makePiDurableTestLayer(
 			(model, context) => {
 				const text = extractLastUserText(context)
+				if (text === "Break") {
+					return Promise.reject(new Error("401 invalid x-api-key"))
+				}
 				return Promise.resolve(
 					text.startsWith("Look") && toolResultCount(context) === 0
 						? {
@@ -1428,6 +1431,15 @@ describe("Messaging an agent", () => {
 					expect(second.body.run_id).not.toBe(first.body.run_id)
 					const other = yield* message({ input: "Hello" })
 					expect(other.body.session_id).not.toBe(first.body.session_id)
+					expect((yield* message({ input: "Break" })).body).toMatchObject({
+						status: "failed",
+						text: null,
+						error: {
+							type: "model_authentication_error",
+							message: expect.stringContaining("invalid x-api-key"),
+						},
+						warning: null,
+					})
 
 					const actors: Array<string | null> = []
 					for (const actor of ["alice", "bob", undefined]) {
