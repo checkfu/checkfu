@@ -18,7 +18,7 @@ Run `checkfu <command> --help` for full flag help, or `checkfu deploy` to [deplo
 
 ## Connect to a deployment
 
-`checkfu deploy` saves a connection for the deployed stage automatically. For an existing deployment, run `checkfu --base-url "$CHECKFU_BASE_URL" login` (reads `CHECKFU_API_KEY` or prompts, verifies it, and saves both). For [browser approval](/reference/mcp), add `--browser "$DASHBOARD_ORIGIN"` to the login command. `checkfu logout` revokes a saved browser grant and removes the saved connection.
+`checkfu deploy` saves a connection for the deployed stage automatically. For an existing deployment, run `checkfu --base-url "$CHECKFU_BASE_URL" login` (reads `CHECKFU_API_KEY` or prompts, verifies it, and saves both). For [browser approval](/reference/mcp), add `--browser "$DASHBOARD_ORIGIN"` to the login command. `checkfu logout` revokes a saved browser grant and removes the saved connection. When the dashboard does not confirm the revoke, `checkfu logout` still removes the saved connection, exits with code 2, and says where in the dashboard to end the access.
 
 - **Config directory:** Resolved in order from `CHECKFU_CONFIG_DIR`, `$XDG_CONFIG_HOME/checkfu`, `$APPDATA/checkfu`, `$HOME/.config/checkfu`, or `$USERPROFILE/.config/checkfu`.
 - **Base URL:** Resolved in order from `--base-url`, `CHECKFU_BASE_URL`, the saved connection, or `http://localhost:1337`.
