@@ -137,10 +137,11 @@ state() { if [ -s "$d/$1.exit" ]; then echo "exited $(cat "$d/$1.exit")"; elif a
 // A stopped process keeps only its .stopped mark, so a later call can say it was stopped.
 const GONE = `[ -e "$d/$id.pid" ] || { if [ -e "$d/$id.stopped" ]; then echo stopped; else echo missing; fi; exit 0; }`
 
+// The state is read before the size, so output of a process seen as ended is all there.
 const READ = `d=${dir}; id=$1; offset=$2; ${GONE}
 ${STATE}
-size=$(($(wc -c <"$d/$id.log"))); left=$((size - offset)); [ "$left" -ge 0 ] || left=0; [ "$left" -le ${READ_BYTES} ] || left=${READ_BYTES}
-echo "$(state "$id") $size $((offset < size ? offset + left : size))"; tail -c +$((offset + 1)) "$d/$id.log" | head -c "$left"`
+now=$(state "$id"); size=$(($(wc -c <"$d/$id.log"))); left=$((size - offset)); [ "$left" -ge 0 ] || left=0; [ "$left" -le ${READ_BYTES} ] || left=${READ_BYTES}
+echo "$now $size $((offset < size ? offset + left : size))"; tail -c +$((offset + 1)) "$d/$id.log" | head -c "$left"`
 
 const WRITE = `d=${dir}; id=$1; ${GONE}
 ${STATE}
@@ -440,6 +441,7 @@ export const runProcessTool = async (
 			const from = decoded.offset ?? 0
 			let offset = from
 			let seen = ""
+			let lastLine = ""
 			const deadline =
 				Date.now() + (decoded.timeout_seconds ?? DEFAULT_PROCESS_WATCH_SECONDS) * 1000
 			for (;;) {
@@ -447,27 +449,31 @@ export const runProcessTool = async (
 				if (read._tag === "Gone") {
 					return goneAnswer(decoded.process_id, read.gone)
 				}
-				seen += read.text
 				offset = read.next
-				const matched = seen.split("\n").find((line) => pattern.test(line))
-				const tail = seen.slice(-READ_BYTES)
+				const lines = (lastLine + read.text).split("\n")
+				lastLine = lines.at(-1) ?? ""
+				const matched = lines.find((line) => pattern.test(line))
+				seen = (seen + read.text).slice(-READ_BYTES)
 				if (matched !== undefined) {
 					return answered(
-						`${decoded.process_id} printed a matching line: ${matched}\nOutput since the watch began (from offset ${from}):\n${tail}`,
+						`${decoded.process_id} printed a matching line: ${matched}\nOutput since the watch began (from offset ${from}):\n${seen}`,
 					)
 				}
-				if (read.state !== "running") {
+				const allRead = read.next >= read.size
+				if (allRead && read.state !== "running") {
 					options.sawEnd(decoded.process_id)
 					return answered(
-						`${decoded.process_id} ${read.state} before printing a matching line.\nOutput since the watch began (from offset ${from}):\n${tail}`,
+						`${decoded.process_id} ${read.state} before printing a matching line.\nOutput since the watch began (from offset ${from}):\n${seen}`,
 					)
 				}
 				if (Date.now() >= deadline || signal.aborted) {
 					return answered(
-						`No matching line yet; ${decoded.process_id} still runs. Read on from offset ${offset}.\nOutput since the watch began:\n${tail}`,
+						`No matching line yet; ${decoded.process_id} ${read.state === "running" ? "still runs" : read.state}. Read on from offset ${offset}.\nOutput since the watch began (from offset ${from}):\n${seen}`,
 					)
 				}
-				await options.sleep(WATCH_POLL_MS, signal)
+				if (allRead) {
+					await options.sleep(WATCH_POLL_MS, signal)
+				}
 			}
 		}
 	}
