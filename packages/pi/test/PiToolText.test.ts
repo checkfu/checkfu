@@ -33,6 +33,19 @@ describe("boundModelOutput", () => {
 		)
 	})
 
+	it("shows the start of a first line longer than the text may be, and says how much it leaves out", () => {
+		const text = "word ".repeat(30_000)
+		const result = shown(text)
+		const head = headOf(result)
+		expect(text.startsWith(head)).toBe(true)
+		expect(bytes(head)).toBeGreaterThan(MOST - 1024)
+		expect(bytes(result)).toBeLessThanOrEqual(MOST)
+		const more = bytes(text) - bytes(head)
+		expect(result.slice(head.length)).toBe(
+			`\n[truncated: ${more} bytes more; the whole result is saved at ${SAVED}]`,
+		)
+	})
+
 	it("cuts a long line between characters, not inside one", () => {
 		const text = `ok\n${"😀".repeat(20_000)}`
 		const head = headOf(shown(text))
