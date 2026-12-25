@@ -368,9 +368,18 @@ const withExecutor = (
 		),
 	).finally(cluster.close)
 
-const startByHand = (executor: AutomationRunExecutor["Service"], automationId: AutomationId) =>
+const startByHand = (
+	executor: AutomationRunExecutor["Service"],
+	automationId: AutomationId,
+	body = "{}",
+) =>
 	executor
-		.startRun({ automation_id: automationId, workspace_id: WORKSPACE_ID, trigger_type: "manual" })
+		.startRun({
+			automation_id: automationId,
+			workspace_id: WORKSPACE_ID,
+			trigger_type: "manual",
+			delivery: { source: "manual", body },
+		})
 		.pipe(
 			Effect.map((started) => {
 				if (started.status !== "started") {
@@ -1185,6 +1194,78 @@ describe("Automation run recovery after its driver goes silent", () => {
 			)
 		},
 	)
+
+	it.each([
+		["wait", "before it opens the wait", String.raw`\"active_wait\":{`],
+		["child", "as it takes the result", String.raw`\"pending_join\":null`],
+		["each", "as it takes the result", String.raw`\"pending_join\":null`],
+		["parallel", "as it takes the result", String.raw`\"pending_join\":null`],
+	] as const)("goes on after a %s when it is cut %s", async (kind, _when, saved) => {
+		let clockMs = 1_700_007_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const childId = AutomationId.make("auto_joined_child")
+		const parentId = AutomationId.make("auto_joining_parent")
+		registerAutomation(cluster.getAutomationStore(childId), childId, "Child", {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		})
+		const child = { automation_id: childId }
+		const then = { out: "done", error: null }
+		const first = {
+			wait: { type: "wait", for: 60, then: { out: "done" } },
+			child: { type: "run", ...child, timeout: 3600, then },
+			each: {
+				type: "each",
+				items: "{{trigger.body}}",
+				do: { type: "run", ...child, timeout: 3600 },
+				then,
+			},
+			parallel: { type: "parallel", branches: { first: child, second: child }, then },
+		} satisfies Readonly<Record<string, AutomationGraph["nodes"][string]>>
+		registerAutomation(cluster.getAutomationStore(parentId), parentId, "Parent", {
+			start: "first",
+			nodes: {
+				first: first[kind],
+				done: { type: "end", result: "joined" },
+			},
+		})
+		const cut = silencingClient(
+			cluster.client,
+			(method, args) =>
+				method === "patchDetails" && JSON.stringify(args[0] ?? null).includes(saved),
+		)
+		cluster.setRunWrapper(cut.hold)
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const parent = cluster.getRunEntry(
+						(yield* startByHand(executor, parentId, '["one"]')).run_id,
+					)
+					const run = () => parent.controller.store.getRun()
+					const children = [1, 2].map((n) => cluster.getRunEntry(automationRunId(childId, n)))
+					void parent.controller.fireAlarm(clockMs)
+					yield* waitUntil(
+						() => cut.silenced() || run()?.status === "waiting",
+						"the parent to park",
+					)
+					clockMs += RECOVERY_TICK_INTERVAL_MS
+					for (const { controller } of children) {
+						void controller.fireAlarm(clockMs)
+					}
+					yield* waitUntil(cut.silenced, "the parent to be cut")
+					cut.speak()
+					for (let ring = 0; ring < 2; ring += 1) {
+						clockMs += 60_000
+						yield* Effect.promise(() => parent.controller.fireAlarm(clockMs))
+					}
+					yield* waitUntil(() => run()?.status === "completed", "the parent to go on")
+					expect(parseRunOutcome(run()?.outputsJson ?? "")?.result).toBe("joined")
+				}),
+			{ client: cut.client },
+		)
+	})
 
 	it("leaves an action a cut piece had in flight to the recovery tick, which takes it up with a strike", async () => {
 		let clockMs = 1_700_009_000_000
