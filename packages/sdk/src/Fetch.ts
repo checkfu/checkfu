@@ -5,7 +5,7 @@ import type { ErrorCode } from "./ErrorCodes.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { errorBodyLimit } from "./ErrorBodyLimit.ts"
 import { SdkFetchFlags } from "./generated/FetchBindings.ts"
-import type { SdkFetchRoute } from "./generated/FetchBindings.ts"
+import type { JsonListSessionEventsResponse, SdkFetchRoute } from "./generated/FetchBindings.ts"
 import type { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
 import type { CheckfuOperations } from "./generated/Resources.ts"
 import { isPathParameterValue, isSinglePathSegment, pathParameterMessage } from "./PathSegment.ts"
@@ -62,7 +62,10 @@ export type FetchInput<Op extends JsonOperationId> = PathField<Op> &
 	BodyField<Op> &
 	KeyField<Op> & { readonly signal?: AbortSignal }
 
-export type FetchResult<Op extends JsonOperationId> = JsonResultOf<Shape<Op>>
+// The body arrives as sent, so an event of a later type is not the `unknown_event` the Effect client makes of it.
+export type FetchResult<Op extends JsonOperationId> = Op extends "sessions.events.list"
+	? JsonListSessionEventsResponse
+	: JsonResultOf<Shape<Op>>
 
 type OptionalWhenEmpty<Input> =
 	Record<never, never> extends Input ? [input?: Input] : [input: Input]
