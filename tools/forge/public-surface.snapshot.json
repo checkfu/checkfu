@@ -18133,6 +18133,7 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"agent",
+						"client_capabilities",
 						"connect",
 						"environment_id",
 						"if_exists",
@@ -18147,7 +18148,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["agent"],
-					"schemaHash": "6822ed861080b23097d777957f615c3ac40a528f2a59a1b19e18ca010458f1ad"
+					"schemaHash": "659fabbd3ca7dc7b68cea211d5114cae5fe9ba77f1206f0af526f343f385ccc3"
 				},
 				"responses": {
 					"201": {
@@ -23355,6 +23356,7 @@
 					"truncated",
 					"turn",
 					"type",
+					"ui",
 					"unconfirmed",
 					"usage"
 				],
@@ -23393,7 +23395,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "64cf3d5e00e875b8a7916e7ebabfb36d3ad3ebc4c83b55283d475325ed6972f7"
+				"schemaHash": "232f3e027916367f75a0e70141bc62cd72ac3dcab609cdf334386387fd107945"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23609,6 +23611,7 @@
 					"tool_use_id",
 					"truncated",
 					"type",
+					"ui",
 					"unconfirmed"
 				],
 				"required": [
@@ -23621,7 +23624,7 @@
 					"tool_use_id",
 					"type"
 				],
-				"schemaHash": "b27a49b64ccf632c472454edae072bdd7694562c7d5e5c93b283e75fe6c1f3b6"
+				"schemaHash": "a59a7e0f090d2c6dfae030f273ce79f510da33fc619366a2e6873b1046e792bf"
 			},
 			"agent.mcp_tool_use": {
 				"fields": [
@@ -26102,6 +26105,7 @@
 					"McpServerName",
 					"McpServers",
 					"McpServerUrl",
+					"McpServerView",
 					"McpToolset",
 					"MEMORY_MOUNT_ROOT",
 					"MemoryAccess",
@@ -26601,6 +26605,7 @@
 					"MachineCredential",
 					"McpServer",
 					"McpServerCredential",
+					"McpServerView",
 					"McpToolset",
 					"MemoryAccess",
 					"MemoryId",
@@ -27763,6 +27768,7 @@
 					"McpServerName",
 					"McpServers",
 					"McpServerUrl",
+					"McpServerView",
 					"McpToolset",
 					"MEMORY_MOUNT_ROOT",
 					"MemoryAccess",
@@ -28079,6 +28085,7 @@
 					"MachineCredential",
 					"McpServer",
 					"McpServerCredential",
+					"McpServerView",
 					"McpToolset",
 					"MemoryAccess",
 					"MemoryId",
@@ -35782,6 +35789,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "VALUE|JSON|@FILE"
+				},
+				{
+					"name": "client-capabilities",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				},
 				{
 					"name": "connect",

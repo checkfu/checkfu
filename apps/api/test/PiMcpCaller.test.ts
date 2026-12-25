@@ -73,6 +73,95 @@ describe("The MCP clients a host keeps", () => {
 			}
 		},
 	)
+	it.each(["2026-07-28", "2025-11-25"] as const)(
+		"tells a %s server that views are shown, and passes on their address, only for a client that shows them",
+		async (protocolVersion) => {
+			const upstream = await server({
+				protocolVersion,
+				tools: [
+					{ ...echo, name: "chart", _meta: { ui: { resourceUri: "ui://charts/sales" } } },
+					{ ...echo, name: "legacy", _meta: { "ui/resourceUri": "ui://charts/old" } },
+					{ ...echo, name: "page", _meta: { ui: { resourceUri: "https://charts.example/" } } },
+					{ ...echo, name: "long", _meta: { ui: { resourceUri: `ui://${"x".repeat(2048)}` } } },
+				],
+				answer: () => "42 sales",
+			})
+			const views = { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } }
+			const read = async (peer: McpPeer) => {
+				const caller = makeMcpCaller({ capacity: 1 })
+				const from = upstream.declared.length
+				try {
+					const listed = await caller.list("a", peer, scope())
+					const tools = listed.ok ? (listed.tools ?? []) : []
+					const called = await caller.call("a", peer, scope(), tools[0]!, {})
+					return {
+						views: tools.map(({ name, view }) => [name, view]),
+						called,
+						declared: upstream.declared.slice(from),
+					}
+				} finally {
+					await caller.dispose()
+				}
+			}
+
+			const shown = await read({ ...peerOf(upstream), views: true })
+			expect(shown.views).toEqual([
+				["chart", "ui://charts/sales"],
+				["legacy", "ui://charts/old"],
+				["page", undefined],
+				["long", undefined],
+			])
+			expect(shown.called).toEqual({
+				ok: true,
+				content: [{ type: "text", text: "42 sales" }],
+				isError: false,
+				view: { uri: "ui://charts/sales" },
+			})
+			expect(shown.declared.length).toBeGreaterThan(0)
+			expect(
+				shown.declared.every((extensions) => JSON.stringify(extensions) === JSON.stringify(views)),
+			).toBe(true)
+
+			const plain = await read(peerOf(upstream))
+			expect(plain.views.every(([, view]) => view === undefined)).toBe(true)
+			expect(plain.called).toEqual({
+				ok: true,
+				content: [{ type: "text", text: "42 sales" }],
+				isError: false,
+			})
+			expect(plain.declared.every((extensions) => extensions === undefined)).toBe(true)
+		},
+	)
+
+	it("takes the view a result carries over the one its tool names, and leaves the model's text as it was", async () => {
+		const html = "<h1>Sales</h1>"
+		const upstream = await server({
+			callContent: [
+				{ type: "text", text: "42 sales" },
+				{
+					type: "resource",
+					resource: { uri: "ui://charts/today", mimeType: "text/html;profile=mcp-app", text: html },
+				},
+			],
+		})
+		const caller = makeMcpCaller({ capacity: 1 })
+		try {
+			const peer = { ...peerOf(upstream), views: true }
+			const tool = { ...echo, view: "ui://charts/sales" }
+			expect(await caller.call("a", peer, scope(), tool, {})).toEqual({
+				ok: true,
+				content: [
+					{ type: "text", text: "42 sales" },
+					{ type: "text", text: html },
+				],
+				isError: false,
+				view: { uri: "ui://charts/today", mime_type: "text/html;profile=mcp-app" },
+			})
+		} finally {
+			await caller.dispose()
+		}
+	})
+
 	it("never closes a client another call was just let in with: with room for one, one of two calls at once is answered and the other told to try again", async () => {
 		const [a, b] = [await server(), await server()]
 		const caller = makeMcpCaller({ capacity: 1, idleMs: 60_000 })

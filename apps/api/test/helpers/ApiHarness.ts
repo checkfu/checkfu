@@ -199,6 +199,8 @@ export interface TestMcpTool {
 	readonly server: string
 	readonly name: string
 	readonly readOnly?: boolean
+	/** The view the tool names. */
+	readonly view?: string
 	readonly parameters?: Tool["inputSchema"]
 	readonly run: (args: unknown) => string | Promise<string>
 }
@@ -234,6 +236,7 @@ const fixtureMcpFetch = (tools: ReadonlyArray<TestMcpTool>): typeof fetch => {
 							...(tool.readOnly === undefined
 								? {}
 								: { annotations: { readOnlyHint: tool.readOnly } }),
+							...(tool.view === undefined ? {} : { _meta: { ui: { resourceUri: tool.view } } }),
 						})),
 					}))
 					server.server.setRequestHandler("tools/call", async ({ params }) => {

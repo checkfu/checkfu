@@ -600,6 +600,7 @@ const SpilloverMetaFieldsSchema = Schema.Struct({
 	rejected: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 	unconfirmed: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
 	machine: Schema.optionalKey(Schema.Unknown),
+	ui: Schema.optionalKey(Schema.Unknown),
 	actor: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 	traceparent: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 })

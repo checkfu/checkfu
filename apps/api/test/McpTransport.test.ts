@@ -1063,6 +1063,30 @@ describe("A session's MCP servers", () => {
 		expect(asked).toEqual(["list vlt_1/cred_1", "call vlt_1/cred_1"])
 	})
 
+	it("asks a server behind a vault for its views when the session's client shows them, and names the server on the result", async () => {
+		const server = await scripted({
+			tools: [{ ...echo, _meta: { ui: { resourceUri: "ui://docs/echo" } } }],
+		})
+		const binding = { name: "docs", url: server.url, credential_id: "cred_1", vault_id: "vlt_1" }
+		const published = async (servers: Parameters<typeof turn>[0]) => {
+			const { mcp, call } = session({ cred_1: server.url })
+			await prepare(mcp, turn(servers))
+			const { details } = (await call("mcp__docs__echo", { text: "x" })) as {
+				readonly details: { readonly "checkfu.mcp-published": Schema.Json }
+			}
+			return details["checkfu.mcp-published"]
+		}
+		expect(await published([{ ...binding, views: true }])).toMatchObject({
+			content: [{ type: "text", text: expect.stringContaining("echo:x") }],
+			ui: { server_name: "docs", uri: "ui://docs/echo" },
+		})
+		expect(server.declared.slice(-1)).toEqual([
+			{ "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } },
+		])
+		expect(await published([binding])).not.toHaveProperty("ui")
+		expect(server.declared.at(-1)).toBeUndefined()
+	})
+
 	it("stops waiting for a vault and tells it which call to cut off when the turn is interrupted", async () => {
 		const server = await scripted()
 		const servers = [{ name: "docs", url: server.url, credential_id: "cred_1", vault_id: "vlt_1" }]

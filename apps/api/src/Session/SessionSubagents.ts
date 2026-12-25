@@ -321,6 +321,9 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 							: { mcp_server_credentials: [] }),
 						...(workspaceModel === undefined ? {} : { workspace_model: workspaceModel }),
 						...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),
+						...(ext.client_capabilities === undefined
+							? {}
+							: { client_capabilities: ext.client_capabilities }),
 						...(ext.budget_run_id === undefined ? {} : { budget_run_id: ext.budget_run_id }),
 						machine_credentials: ext.machine_credentials,
 						vault_ids: ext.vault_ids,

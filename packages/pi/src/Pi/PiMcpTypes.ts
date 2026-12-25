@@ -4,6 +4,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { clampToolTitle } from "../Protocol/ToolEventBounds.ts"
 import type { ToolDisplay } from "../Protocol/ToolEventBounds.ts"
+import { McpServerView, McpView, McpViewUri } from "../Protocol/SessionFields.ts"
 
 const McpToolAnnotations = Schema.Struct({
 	readOnlyHint: Schema.optionalKey(Schema.Boolean),
@@ -19,6 +20,7 @@ export const McpToolDescriptor = Schema.Struct({
 	inputSchema: Schema.JsonObject,
 	outputSchema: Schema.optionalKey(Schema.JsonObject),
 	annotations: Schema.optionalKey(McpToolAnnotations),
+	view: Schema.optionalKey(McpViewUri),
 })
 /** Decoded metadata and schema descriptor for a single MCP tool. */
 export type McpToolDescriptor = typeof McpToolDescriptor.Type
@@ -81,6 +83,7 @@ export const MCP_PUBLISHED_KEY = "checkfu.mcp-published"
 const PublishedResult = Schema.Struct({
 	content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
 	truncated: Schema.optionalKey(Schema.Literal(true)),
+	ui: Schema.optionalKey(McpServerView),
 })
 const decodePublished = Schema.decodeUnknownOption(PublishedResult)
 
@@ -157,6 +160,7 @@ export const McpCallOutcome = Schema.Union([
 		content: Schema.Array(McpContent),
 		structuredContent: Schema.optionalKey(Schema.Json),
 		isError: Schema.Boolean,
+		view: Schema.optionalKey(McpView),
 	}),
 	Schema.Struct({
 		ok: Schema.Literal(false),

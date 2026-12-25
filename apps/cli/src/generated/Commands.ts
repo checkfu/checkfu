@@ -13016,6 +13016,14 @@ const sessionsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "clientCapabilities",
+			flagName: "client-capabilities",
+			wireName: "client_capabilities",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "mcpServerCredentials",
 			flagName: "mcp-server-credentials",
 			wireName: "mcp_server_credentials",
@@ -13105,6 +13113,13 @@ const sessionsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Let the agent offer to connect an account. An API key needs the vaults:write scope for this. The agent's request_connection tool returns a link that works for 15 minutes; the agent gives it to the person, and the tool's result event carries it. The account is saved in vault_id, and the next turn can use it. Everyone who talks to the session can get the link, so use a vault that belongs to that person. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		clientCapabilities: FlagString("client-capabilities").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"What your client can do beyond showing text. mcp_views: it shows the views connected MCP servers send. The session's servers are told so, and agent.mcp_tool_result carries a view's address in ui. A fork and a subagent session keep it. Omit it to get text only. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

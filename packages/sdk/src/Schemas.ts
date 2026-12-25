@@ -1964,6 +1964,21 @@ export const MachineUseReason = Schema.Literals([
 		"request: an API call worked in the machine. background_process: a process left running kept it awake. verify: a run's verify command. prepare: the turn cloned its repositories or set the machine up before the first tool call. interrupted_call: a tool call worked in the machine until an interrupt or an archive stopped it, so its result does not say the time.",
 })
 
+/** The view a connected MCP server offers with a tool result: the address of its `ui://` resource. */
+export const McpServerView = Schema.Struct({
+	server_name: McpServerName.annotate({
+		description: "The connected server the view comes from, by its name in the session.",
+	}),
+	uri: Schema.String.check(Schema.isStartingWith("ui://"), Schema.isMaxLength(2048)),
+	mime_type: Schema.optionalKey(
+		Schema.String.check(Schema.isMaxLength(255)).annotate({
+			description: "The view's content type, when the server stated it with the result.",
+		}),
+	),
+})
+/** The view a connected MCP server offers with a tool result. */
+export type McpServerView = typeof McpServerView.Type
+
 /** Time a session's machine worked. */
 export const MachineTime = Schema.Struct({
 	started_at: Schema.DateTimeUtc,
@@ -2105,6 +2120,12 @@ export const SessionEventFields = {
 	},
 	"agent.mcp_tool_result": {
 		tool_use_id: ResourceId,
+		ui: Schema.optionalKey(
+			McpServerView.annotate({
+				description:
+					"The view the server offers with this result, an MCP ui:// resource. Present only when the session was created with client_capabilities mcp_views. The view is the server's own content: Checkfu does not check or draw it.",
+			}),
+		),
 		content: Schema.Array(TextBlock),
 		is_error: Schema.Boolean,
 		truncated: Schema.optionalKey(Schema.Literal(true)),

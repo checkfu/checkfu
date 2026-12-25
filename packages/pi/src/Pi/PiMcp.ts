@@ -599,6 +599,9 @@ export const mcpExtension = (
 						[MCP_PUBLISHED_KEY]: {
 							content: published.content.map(({ type, text }) => ({ type, text })),
 							...(published.truncated === true ? { truncated: true } : {}),
+							...(outcome.view === undefined
+								? {}
+								: { ui: { server_name: binding.name, ...outcome.view } }),
 						},
 					},
 					...(prepared?.truncated === true

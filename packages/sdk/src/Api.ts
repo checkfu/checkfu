@@ -1708,6 +1708,12 @@ export const CreateSessionBody = Schema.Struct({
 				"Let the agent offer to connect an account. An API key needs the vaults:write scope for this. The agent's request_connection tool returns a link that works for 15 minutes; the agent gives it to the person, and the tool's result event carries it. The account is saved in vault_id, and the next turn can use it. Everyone who talks to the session can get the link, so use a vault that belongs to that person.",
 		}),
 	),
+	client_capabilities: Schema.optionalKey(
+		Schema.Array(Schema.Literal("mcp_views")).check(Schema.isMaxLength(16)).annotate({
+			description:
+				"What your client can do beyond showing text. mcp_views: it shows the views connected MCP servers send. The session's servers are told so, and agent.mcp_tool_result carries a view's address in ui. A fork and a subagent session keep it. Omit it to get text only.",
+		}),
+	),
 	mcp_server_credentials: Schema.optionalKey(
 		McpServerCredentialBindings.annotate({
 			description:

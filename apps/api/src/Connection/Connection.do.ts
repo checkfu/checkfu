@@ -569,9 +569,10 @@ const makeConnection = connectionInit.pipe(
 				limit: number,
 				callId: string,
 				expectedAuthorization?: string,
+				views?: boolean,
 			): Effect.Effect<Schema.Json> =>
 				Effect.promise(() =>
-					mcp().list(credentialId, sessionKey, url, limit, callId, expectedAuthorization),
+					mcp().list(credentialId, sessionKey, url, limit, callId, expectedAuthorization, views),
 				),
 			mcpCall: (
 				credentialId: string,
@@ -584,6 +585,7 @@ const makeConnection = connectionInit.pipe(
 				idempotencyKey?: string,
 				callerToken?: string,
 				continuation?: McpContinuation,
+				views?: boolean,
 			): Effect.Effect<Schema.Json> =>
 				Effect.promise(() =>
 					mcp().call(
@@ -597,6 +599,7 @@ const makeConnection = connectionInit.pipe(
 						idempotencyKey,
 						callerToken,
 						continuation,
+						views,
 					),
 				),
 			mcpEventRpc: (

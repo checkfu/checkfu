@@ -33,6 +33,7 @@ import type {
 	McpToolDescriptor,
 } from "./PiMcpTypes.ts"
 import { isJsonObject } from "../Protocol/Json.ts"
+import { McpView, McpViewUri } from "../Protocol/SessionFields.ts"
 
 const MAX_STRUCTURED_CHARS = 262_144
 
@@ -342,11 +343,53 @@ const withTasks = (transport: McpClient.Transport): McpClient.Transport => ({
 		}),
 })
 
-/** Connects to an HTTP MCP server, negotiating supported protocol versions through the egress `exit` guard. */
+const VIEWS = "io.modelcontextprotocol/ui"
+const VIEW_MIME_TYPE = "text/html;profile=mcp-app"
+const declaringViews = (capabilities: unknown) => {
+	const declared = record(capabilities)
+	return {
+		...declared,
+		extensions: { ...record(declared["extensions"]), [VIEWS]: { mimeTypes: [VIEW_MIME_TYPE] } },
+	}
+}
+// The client only takes the extensions it implements itself, and it never reads a view.
+const withViews = (transport: McpClient.Transport): McpClient.Transport => ({
+	...transport,
+	request: (message, tool) => {
+		const params = record(message.params)
+		const meta = record(params["_meta"])
+		return transport.request(
+			message.method === "initialize"
+				? {
+						...message,
+						params: { ...params, capabilities: declaringViews(params["capabilities"]) },
+					}
+				: CLIENT_CAPABILITIES in meta
+					? {
+							...message,
+							params: {
+								...params,
+								_meta: {
+									...meta,
+									[CLIENT_CAPABILITIES]: declaringViews(meta[CLIENT_CAPABILITIES]),
+								},
+							},
+						}
+					: message,
+			tool,
+		)
+	},
+})
+
+/**
+ * Connects to an HTTP MCP server, negotiating supported protocol versions through the egress `exit` guard. With
+ * `views`, the server is told that the client shows its views.
+ */
 export const connectMcp = (
 	url: string,
 	exit: McpExit,
 	fetchFn: typeof fetch = fetch,
+	views = false,
 ): Effect.Effect<McpClient.McpClient, McpClientError, Scope.Scope> => {
 	const target = new URL(url).href
 	const speaking = (protocol: (typeof MCP_PROTOCOLS)[number]) =>
@@ -361,7 +404,7 @@ export const connectMcp = (
 			Effect.provideServiceEffect(
 				McpClient.Transport,
 				McpClient.http({ url: target, protocol, maxMessageBytes: MAX_MCP_RESPONSE_BYTES }).pipe(
-					Effect.map(withTasks),
+					Effect.map((transport) => withTasks(views ? withViews(transport) : transport)),
 				),
 			),
 			Effect.provideService(HttpClient.HttpClient, leaving(target, exit, fetchFn)),
@@ -379,9 +422,20 @@ export const connectMcp = (
 const decodeTools = Schema.decodeUnknownOption(McpToolDescriptors)
 const MCP_TOOL_HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint"] as const
 
-/** Lists and validates tool descriptors from a connected MCP client. */
+const decodeViewUri = Schema.decodeUnknownOption(McpViewUri)
+const decodeView = Schema.decodeUnknownOption(McpView)
+
+const toolView = (meta: unknown): string | undefined => {
+	const declared = record(meta)
+	return Option.getOrUndefined(
+		decodeViewUri(record(declared["ui"])["resourceUri"] ?? declared["ui/resourceUri"]),
+	)
+}
+
+/** Lists and validates tool descriptors from a connected MCP client, each with its view when `views` is set. */
 export const listMcpTools = (
 	client: Pick<McpClient.McpClient, "listTools">,
+	views = false,
 ): Effect.Effect<Option.Option<ReadonlyArray<McpToolDescriptor>>, McpClientError> =>
 	Effect.map(client.listTools(), (tools) =>
 		decodeTools(
@@ -393,6 +447,7 @@ export const listMcpTools = (
 						return typeof value === "boolean" ? [[hint, value]] : []
 					}),
 				)
+				const view = views ? toolView(tool._meta) : undefined
 				return {
 					name: tool.name,
 					...(title === undefined ? {} : { title: clampToolTitle(title) }),
@@ -400,6 +455,7 @@ export const listMcpTools = (
 					inputSchema: tool.inputSchema,
 					...(tool.outputSchema === undefined ? {} : { outputSchema: tool.outputSchema }),
 					...(Object.keys(hints).length === 0 ? {} : { annotations: hints }),
+					...(view === undefined ? {} : { view }),
 				}
 			}),
 		),
@@ -439,6 +495,23 @@ const content = (block: McpSchema.ContentBlock): McpContent => {
 	}
 }
 
+/** The view a result carries itself, else the one its tool names. */
+const resultView = (
+	blocks: ReadonlyArray<McpSchema.ContentBlock>,
+	tool: McpToolDescriptor,
+): typeof McpView.Type | undefined => {
+	for (const block of blocks) {
+		if (block.type === "resource") {
+			const { uri, mimeType } = block.resource
+			const view = decodeView({ uri, ...(mimeType === undefined ? {} : { mime_type: mimeType }) })
+			if (Option.isSome(view)) {
+				return view.value
+			}
+		}
+	}
+	return tool.view === undefined ? undefined : { uri: tool.view }
+}
+
 const asTool = Schema.decodeUnknownOption(McpSchema.Tool)
 const isJson = Schema.is(Schema.Json)
 
@@ -448,6 +521,7 @@ export const callMcpTool = (
 	descriptor: McpToolDescriptor,
 	args: Schema.JsonObject,
 	continuation?: McpContinuation,
+	views = false,
 ): Effect.Effect<McpCallOutcome, McpClientError> =>
 	Option.match(asTool(descriptor), {
 		onNone: () =>
@@ -478,6 +552,7 @@ export const callMcpTool = (
 					Effect.provideService(taskRequest, tasks ? request : undefined),
 					Effect.map((result): McpCallOutcome => {
 						const blocks = result.content.map(content)
+						const view = views ? resultView(result.content, descriptor) : undefined
 						const structured = isJson(result.structuredContent)
 							? result.structuredContent
 							: undefined
@@ -500,6 +575,7 @@ export const callMcpTool = (
 							content: blocks,
 							...(structured === undefined ? {} : { structuredContent: structured }),
 							isError: result.isError === true,
+							...(view === undefined ? {} : { view }),
 						}
 					}),
 					Effect.catchIf(

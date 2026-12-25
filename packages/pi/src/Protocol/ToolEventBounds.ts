@@ -10,6 +10,7 @@ import {
 } from "./SessionFields.ts"
 import type {
 	MachineTime,
+	McpServerView,
 	PermissionRule,
 	PermissionSource,
 	TextBlock,
@@ -68,6 +69,7 @@ export interface TranscriptToolResult {
 	readonly rejected?: ToolRejection
 	readonly unconfirmed?: true
 	readonly machine?: MachineTime
+	readonly ui?: McpServerView
 	readonly subagent_session_id?: string
 	readonly use_published?: true
 }
@@ -234,6 +236,7 @@ export const boundToolEvents = (
 				...(result.unconfirmed === true ? { unconfirmed: true as const } : {}),
 				...(result.rejected === undefined ? {} : { rejected: result.rejected }),
 				...(result.machine === undefined ? {} : { machine: result.machine }),
+				...(result.ui === undefined ? {} : { ui: result.ui }),
 				...(result.subagent_session_id === undefined
 					? {}
 					: { subagent_session_id: result.subagent_session_id }),

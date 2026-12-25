@@ -1223,3 +1223,103 @@ describe("OpenAPI toolsets on agents", () => {
 		)
 	})
 })
+
+describe("Views of connected servers", () => {
+	it("names a tool's view on the result event of a session whose client shows views, a fork too, and of no other", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model, context) => {
+				const reply = makeAssistantReply(model, null, "Done", 1, 1)
+				return context.messages.at(-1)?.role === "toolResult"
+					? reply
+					: {
+							...reply,
+							content: [
+								{ type: "toolCall", id: "call_1", name: "mcp__docs__chart", arguments: {} },
+							],
+							stopReason: "toolUse",
+						}
+			},
+			{
+				mcpTools: [
+					{ server: "docs", name: "chart", view: "ui://charts/sales", run: () => "42 sales" },
+				],
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const call: Call = (method, path, payload) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(payload === undefined ? {} : { body: payload }),
+							})
+							const text = yield* Effect.promise(() => res.text())
+							return { status: res.status, body: text.length === 0 ? null : JSON.parse(text) }
+						})
+					const agent = yield* call("POST", "/v1/agents", {
+						name: "Analyst",
+						model: "gpt-4o-mini",
+						mcp_servers: [{ type: "url", name: "docs", url: DOCS }],
+						tools: [
+							{
+								type: "mcp_toolset",
+								mcp_server_name: "docs",
+								default_config: { permission_policy: { type: "always_allow" } },
+							},
+						],
+					})
+					expect(agent.status).toBe(201)
+					const env = yield* environment(call)
+					const open = (options: { readonly client_capabilities?: ReadonlyArray<string> }) =>
+						Effect.map(
+							call("POST", "/v1/sessions", {
+								agent: agent.body.id,
+								environment_id: env.id,
+								...options,
+							}),
+							(session) => {
+								expect(session.status).toBe(201)
+								return session.body.id as string
+							},
+						)
+					const lastResult = Effect.fnUntraced(function* (id: string) {
+						const run = yield* call("POST", `/v1/sessions/${id}/runs`, {
+							prompt: "Chart the sales",
+							wait: true,
+						})
+						expect(run.body.status).toBe("completed")
+						const events = yield* call("GET", `/v1/sessions/${id}/events?limit=100`)
+						return (events.body.data as ReadonlyArray<{ type: string }>).findLast(
+							({ type }) => type === "agent.mcp_tool_result",
+						)
+					})
+
+					const shown = yield* open({ client_capabilities: ["mcp_views"] })
+					const ui = { server_name: "docs", uri: "ui://charts/sales" }
+					const content = [{ type: "text", text: "42 sales" }]
+					expect(yield* lastResult(shown)).toMatchObject({ content, ui })
+					const fork = yield* call("POST", `/v1/sessions/${shown}/fork`, {})
+					expect(fork.status).toBe(201)
+					expect(yield* lastResult(fork.body.id)).toMatchObject({ content, ui })
+
+					const plain = yield* lastResult(yield* open({}))
+					expect(plain).toMatchObject({ content })
+					expect(plain).not.toHaveProperty("ui")
+
+					const unknown = yield* call("POST", "/v1/sessions", {
+						agent: agent.body.id,
+						environment_id: env.id,
+						client_capabilities: ["holograms"],
+					})
+					expect(unknown.status).toBe(400)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})

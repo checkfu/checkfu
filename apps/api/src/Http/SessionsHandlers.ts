@@ -56,6 +56,7 @@ import {
 	MAX_SESSION_MEMORY_STORES,
 	MAX_SESSION_REPOSITORIES,
 	MAX_SESSION_SKILLS,
+	McpServerView,
 	ModelUsage,
 	SessionRemovedResources,
 	TextBlock as TextBlockSchema,
@@ -569,6 +570,7 @@ const parseJsonObj = (raw: string): Schema.JsonObject =>
 
 const decodeTextBlocks = Schema.decodeUnknownOption(Schema.Array(TextBlockSchema))
 const isToolRejection = Schema.is(ToolRejection)
+const isServerView = Schema.is(McpServerView)
 const decodeModelUsage = Schema.decodeUnknownOption(ModelUsage)
 const isMessageImage = (value: unknown): value is MessageImage =>
 	typeof value === "object" &&
@@ -799,6 +801,7 @@ export type DomainSessionEvent = {
 	readonly subagent_id?: unknown
 	readonly rejected?: unknown
 	readonly unconfirmed?: unknown
+	readonly ui?: unknown
 	readonly machine?: unknown
 	readonly reason?: unknown
 	readonly position?: unknown
@@ -1045,6 +1048,7 @@ export const serializeSessionEvent = (
 				...(event.truncated === true ? { truncated: true as const } : {}),
 				...(isToolRejection(event.rejected) ? { rejected: event.rejected } : {}),
 				...(event.unconfirmed === true ? { unconfirmed: true as const } : {}),
+				...(isServerView(event.ui) ? { ui: event.ui } : {}),
 				...(typeof event.subagent_id === "string"
 					? { subagent_id: toolUseEventId(id, event.subagent_id) }
 					: {}),
@@ -1157,7 +1161,12 @@ const storedEventOf = (
 				: {}),
 		}
 		return type === "agent.mcp_tool_result"
-			? { ...common, type, mcp_tool_use_id: useId }
+			? {
+					...common,
+					type,
+					mcp_tool_use_id: useId,
+					...(isServerView(parsed.ui) ? { ui: parsed.ui } : {}),
+				}
 			: { ...common, type }
 	}
 	switch (type) {
@@ -1464,6 +1473,7 @@ const storedEventOf = (
 				...(parsed.subagent_id === undefined ? {} : { subagent_id: parsed.subagent_id }),
 				...(parsed.rejected === undefined ? {} : { rejected: parsed.rejected }),
 				...(parsed.unconfirmed === undefined ? {} : { unconfirmed: parsed.unconfirmed }),
+				...(parsed.ui === undefined ? {} : { ui: parsed.ui }),
 				...machineTime(parsed.machine),
 				...(parsed.subagent_session_id === undefined
 					? {}
@@ -2745,6 +2755,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							}),
 					...((payload.vault_ids?.length ?? 0) === 0 ? {} : { vault_ids: payload.vault_ids }),
 					...(payload.connect === undefined ? {} : { connect: payload.connect }),
+					...((payload.client_capabilities?.length ?? 0) === 0
+						? {}
+						: { client_capabilities: payload.client_capabilities }),
 					...((payload.mcp_server_credentials?.length ?? 0) === 0
 						? {}
 						: { mcp_server_credentials: payload.mcp_server_credentials }),
@@ -3029,6 +3042,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							given.machine === undefined ? [] : decodeMachineCredentials(given.machine),
 						vault_ids: vaultIds,
 						...connect,
+						...(payload.client_capabilities === undefined
+							? {}
+							: { client_capabilities: payload.client_capabilities }),
 						...(key === undefined ? {} : { key }),
 						...(ends === undefined ? {} : { ends }),
 						...(spendLimit.model_spend_limit_micro_usd === undefined

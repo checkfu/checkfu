@@ -66,6 +66,8 @@ export interface SessionExtendedContext {
 	/** Where such a link of a session made by API is served and returns to. A channel's session asks its channel. */
 	readonly connect_link?: { readonly origin: string; readonly return_url: string | null }
 	readonly unattended?: Unattended
+	/** What the client that made the session can do, such as show a connected server's views. */
+	readonly client_capabilities?: ReadonlyArray<string>
 	readonly usage: ModelUsage
 	readonly turn_usage: ModelUsage
 	readonly preview: SessionPreviewStateRecord
@@ -173,6 +175,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 		Schema.Struct({ origin: Schema.String, return_url: Schema.NullOr(Schema.String) }),
 	),
 	unattended: Schema.optionalKey(Unattended),
+	client_capabilities: Schema.optionalKey(Schema.Array(Schema.String)),
 	usage: Schema.optionalKey(StoredModelUsageSchema),
 	turn_usage: Schema.optionalKey(StoredModelUsageSchema),
 	preview: Schema.optionalKey(StoredPreviewStateSchema),
@@ -243,6 +246,9 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		...(record.connect_vault === undefined ? {} : { connect_vault: record.connect_vault }),
 		...(record.connect_link === undefined ? {} : { connect_link: record.connect_link }),
 		...(record.unattended === undefined ? {} : { unattended: record.unattended }),
+		...(record.client_capabilities === undefined
+			? {}
+			: { client_capabilities: record.client_capabilities }),
 		usage: record.usage ?? EMPTY_MODEL_USAGE,
 		turn_usage: record.turn_usage ?? EMPTY_MODEL_USAGE,
 		preview: record.preview ?? EMPTY_PREVIEW_STATE,

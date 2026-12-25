@@ -619,6 +619,7 @@ export interface OpenSessionInput {
 	/** Where such a link of a session made by API is served and returns to. A channel's session asks its channel. */
 	readonly connect_link?: { readonly origin: string; readonly return_url: string | null }
 	readonly unattended?: Unattended
+	readonly client_capabilities?: SessionExtendedContext["client_capabilities"]
 	readonly runtime?: SessionRuntime
 	/** What a fork keeps of its source's conversation: its turns through `turn`. */
 	readonly inherited?: {

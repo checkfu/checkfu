@@ -1959,6 +1959,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.connect_vault === undefined ? {} : { connect_vault: input.connect_vault }),
 				...(input.connect_link === undefined ? {} : { connect_link: input.connect_link }),
 				...(unattended === undefined ? {} : { unattended }),
+				...(input.client_capabilities === undefined
+					? {}
+					: { client_capabilities: input.client_capabilities }),
 				...(input.model_spend_limit_micro_usd === undefined
 					? {}
 					: { model_spend_limit_micro_usd: input.model_spend_limit_micro_usd }),
@@ -3676,6 +3679,9 @@ const executeForkSession = (
 					input.configuration?.mcp_server_credentials ?? sourceExt.mcp_server_credentials,
 				machine_credentials: sourceExt.machine_credentials,
 				vault_ids: sourceExt.vault_ids,
+				...(sourceExt.client_capabilities === undefined
+					? {}
+					: { client_capabilities: sourceExt.client_capabilities }),
 				...(agent.workspace_model === undefined ? {} : { workspace_model: agent.workspace_model }),
 				...(spendLimit === undefined ? {} : { model_spend_limit_micro_usd: spendLimit }),
 				lineage_id: firstPage.lineageId,

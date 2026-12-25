@@ -9767,6 +9767,7 @@ export type JsonCreateSessionBodyInput = {
 	readonly connect?:
 		| { readonly vault_id: string; readonly return_url?: string | undefined }
 		| undefined
+	readonly client_capabilities?: ReadonlyArray<"mcp_views"> | undefined
 	readonly mcp_server_credentials?:
 		| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
 		| undefined
@@ -10461,6 +10462,7 @@ export type JsonAgentMcpToolResultSessionEvent = {
 	readonly created_at: string
 	readonly processed_at: string | null
 	readonly tool_use_id: string
+	readonly ui?: { readonly server_name: string; readonly uri: string; readonly mime_type?: string }
 	readonly content: ReadonlyArray<JsonTextBlock>
 	readonly is_error: boolean
 	readonly truncated?: true
@@ -16957,6 +16959,11 @@ export interface PromiseOperationTypes {
 						readonly created_at: string
 						readonly processed_at: string | null
 						readonly tool_use_id: string
+						readonly ui?: {
+							readonly server_name: string
+							readonly uri: string
+							readonly mime_type?: string
+						}
 						readonly content: ReadonlyArray<JsonTextBlock>
 						readonly is_error: boolean
 						readonly truncated?: true

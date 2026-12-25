@@ -18,6 +18,12 @@ export const McpServerBinding = Schema.Struct({
 			"Whether the host matched url to an MCP server of the curated catalog, whose tool annotations it trusts.",
 	}),
 	caller_token: Schema.optionalKey(Schema.Literal(true)),
+	views: Schema.optionalKey(
+		Schema.Literal(true).annotate({
+			description:
+				"The session's client shows views, so the server is told so and its views are passed on.",
+		}),
+	),
 	connect: Schema.optionalKey(
 		Schema.String.check(Schema.isMinLength(1)).annotate({
 			description:

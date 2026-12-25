@@ -560,10 +560,11 @@ export const SessionHarnessLive = boundedHarness(
 				if (snapshot === null || snapshot.details.deleted) {
 					return null
 				}
+				const context = decodeSessionExtendedContext(snapshot.details.system_context_json)
 				return {
 					...buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details),
-					connect_vault: decodeSessionExtendedContext(snapshot.details.system_context_json)
-						.connect_vault,
+					connect_vault: context.connect_vault,
+					client_capabilities: context.client_capabilities ?? [],
 					storage: {
 						tenantId: snapshot.meta.tenantId,
 						lineageId: snapshot.meta.lineageId,
@@ -1541,6 +1542,7 @@ export const SessionHarnessLive = boundedHarness(
 						connectionRequests && apis.length > 0
 							? (yield* Effect.promise(() => import("../Connection/Catalog.ts"))).connectService
 							: undefined
+					const views = sessionView.client_capabilities.includes("mcp_views")
 					const mcp = repliesOnly
 						? undefined
 						: {
@@ -1548,13 +1550,14 @@ export const SessionHarnessLive = boundedHarness(
 									toolServers,
 									[...opened, ...late],
 									(server) => configured.mcp_servers.includes(server) && isCatalogMcpServer(server),
-								).map((binding) =>
-									apis.some(({ name }) => name === binding.name) &&
-									connectable !== undefined &&
-									connectable(binding.name) !== null
+								).map((binding) => {
+									if (!apis.some(({ name }) => name === binding.name)) {
+										return views ? { ...binding, views: true as const } : binding
+									}
+									return connectable !== undefined && connectable(binding.name) !== null
 										? { ...binding, connect: binding.name }
-										: binding,
-								),
+										: binding
+								}),
 								networking: environmentNetworking,
 								caller: {
 									workspace_id: sessionView.workspace_id,

@@ -16,6 +16,8 @@ export interface ScriptedMcpServer {
 		readonly inputResponses?: unknown
 		readonly requestState?: string
 	}>
+	/** The extensions the client named, one entry a request that carried its capabilities. */
+	readonly declared: ReadonlyArray<unknown>
 	readonly holdHandshakes: () => () => void
 	readonly holdMethod: (method: string) => () => void
 	readonly expireSessions: () => void
@@ -31,6 +33,7 @@ interface Message {
 			string,
 			{ extensions?: { readonly "io.modelcontextprotocol/tasks"?: object } }
 		>
+		readonly capabilities?: { readonly extensions?: object }
 		readonly cursor?: string
 		readonly name?: string
 		readonly requestId?: string | number
@@ -66,6 +69,7 @@ export const startScriptedMcpServer = async (
 			readonly name: string
 			readonly description: string
 			readonly inputSchema: unknown
+			readonly _meta?: unknown
 		}>
 		readonly taskDelayMs?: number
 		readonly taskEnd?: "failed" | "cancelled" | "input_required"
@@ -92,6 +96,7 @@ export const startScriptedMcpServer = async (
 		readonly inputResponses?: unknown
 		readonly requestState?: string
 	}> = []
+	const declared: Array<unknown> = []
 	const answers = new Map<string, () => void>()
 	let pings = 0
 	const sockets = new Set<Socket>()
@@ -327,6 +332,12 @@ export const startScriptedMcpServer = async (
 				return
 			}
 			methods.push(message.method)
+			const capabilities =
+				message.params?.capabilities ??
+				message.params?._meta?.["io.modelcontextprotocol/clientCapabilities"]
+			if (capabilities !== undefined) {
+				declared.push(capabilities.extensions)
+			}
 			if (session !== undefined && !sessions.has(session)) {
 				response.writeHead(404).end()
 				return
@@ -414,6 +425,7 @@ export const startScriptedMcpServer = async (
 		closedStreams,
 		cancellations,
 		calls,
+		declared,
 		holdHandshakes: () => holdMethod("initialize"),
 		holdMethod,
 		expireSessions: () => sessions.clear(),

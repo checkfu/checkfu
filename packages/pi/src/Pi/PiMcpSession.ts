@@ -136,6 +136,7 @@ export interface SessionVaults {
 		limit: number,
 		signal: AbortSignal | undefined,
 		expectedAuthorization?: string,
+		views?: boolean,
 	) => Promise<McpListOutcome>
 	readonly call: (
 		vaultId: string,
@@ -148,6 +149,7 @@ export interface SessionVaults {
 		idempotencyKey?: string,
 		callerToken?: string,
 		continuation?: McpContinuation,
+		views?: boolean,
 	) => Promise<McpCallOutcome>
 	readonly api: (
 		vaultId: string,
@@ -171,6 +173,7 @@ export interface VaultMcpRemote {
 		limit: number,
 		callId: string,
 		expectedAuthorization?: string,
+		views?: boolean,
 	) => Promise<Schema.Json>
 	readonly mcpCall: (
 		credentialId: string,
@@ -183,6 +186,7 @@ export interface VaultMcpRemote {
 		idempotencyKey?: string,
 		callerToken?: string,
 		continuation?: McpContinuation,
+		views?: boolean,
 	) => Promise<Schema.Json>
 	readonly mcpCancel: (callId: string) => Promise<void>
 	readonly apiCall: (
@@ -305,7 +309,7 @@ export const vaultsOver = (
 				return null
 			}
 		},
-		list: (vaultId, credentialId, url, limit, signal, expectedAuthorization) =>
+		list: (vaultId, credentialId, url, limit, signal, expectedAuthorization, views) =>
 			asked(
 				vaultId,
 				credentialId,
@@ -318,7 +322,9 @@ export const vaultsOver = (
 						url,
 						limit,
 						callId,
-						...authorizationArgs(expectedAuthorization),
+						...(views === true
+							? ([expectedAuthorization, true] as const)
+							: authorizationArgs(expectedAuthorization)),
 					),
 				{ type: "list" },
 			),
@@ -333,6 +339,7 @@ export const vaultsOver = (
 			idempotencyKey,
 			callerToken,
 			continuation,
+			views,
 		) =>
 			asked(
 				vaultId,
@@ -351,6 +358,7 @@ export const vaultsOver = (
 						idempotencyKey,
 						callerToken,
 						continuation,
+						...(views === true ? ([true] as const) : []),
 					),
 				{ type: "call" },
 			),
@@ -445,6 +453,7 @@ export const makeSessionMcp = (options: {
 			const refused = refusal(binding, scope.turn, scope.signal)
 			return refused === undefined ? NO_CREDENTIAL : { refused, kind: "connection" }
 		},
+		...(binding.views === true ? { views: true } : {}),
 	})
 
 	const apiOf = (binding: McpServerBinding): OpenApiToolset | undefined =>
@@ -488,7 +497,9 @@ export const makeSessionMcp = (options: {
 							url,
 							MAX_TOOL_LIST_BYTES,
 							deadline,
-							...authorizationArgs(generation),
+							...(binding.views === true
+								? ([generation, true] as const)
+								: authorizationArgs(generation)),
 						),
 					signal,
 					options.listTimeoutMs,
@@ -876,6 +887,7 @@ export const makeSessionMcp = (options: {
 					idempotencyKey,
 					callerToken,
 					continuation,
+					...(binding.views === true ? ([true] as const) : []),
 				)
 	}
 

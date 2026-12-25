@@ -242,6 +242,18 @@ export const MachineTime = Schema.Struct({
 })
 export type MachineTime = typeof MachineTime.Type
 
+/** A view a connected server offers with a tool: an MCP `ui://` resource. */
+export const McpViewUri = Schema.String.check(
+	Schema.isStartingWith("ui://"),
+	Schema.isMaxLength(2048),
+)
+export const McpView = Schema.Struct({
+	uri: McpViewUri,
+	mime_type: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(255))),
+})
+export const McpServerView = Schema.Struct({ server_name: McpServerName, ...McpView.fields })
+export type McpServerView = typeof McpServerView.Type
+
 export const ToolResult = Schema.Struct({
 	type: Schema.Literal("tool_result"),
 	tool_use_id: ResourceId,
@@ -252,6 +264,7 @@ export const ToolResult = Schema.Struct({
 	mcp: Schema.optionalKey(Schema.Literal(true)),
 	unconfirmed: Schema.optionalKey(Schema.Literal(true)),
 	machine: Schema.optionalKey(MachineTime),
+	ui: Schema.optionalKey(McpServerView),
 	subagent_session_id: Schema.optionalKey(ResourceId),
 	subagent_id: Schema.optionalKey(ResourceId),
 })

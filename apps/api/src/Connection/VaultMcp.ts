@@ -1,5 +1,5 @@
 import type * as Schema from "effect/Schema"
-import type { McpCaller } from "@checkfu/pi/mcp-client"
+import type { McpCaller, McpPeer } from "@checkfu/pi/mcp-client"
 import {
 	MAX_MCP_RESPONSE_BYTES,
 	MCP_CREDENTIAL_EMPTY,
@@ -136,12 +136,13 @@ export const makeVaultMcp = (
 		ask: (
 			client: McpCaller,
 			key: string,
-			peer: { readonly url: string; readonly exit: McpExit },
+			peer: McpPeer,
 			scope: McpCallScope,
 		) => Promise<McpListOutcome | McpCallOutcome>,
 		expectedAuthorization?: string,
 		idempotencyKey?: string,
 		callerToken?: string,
+		views?: boolean,
 	): Promise<Schema.Json> =>
 		withCall(callId, async (signal) => {
 			const exit = exitOf(credentialId, expectedAuthorization)
@@ -155,7 +156,7 @@ export const makeVaultMcp = (
 						: await ask(
 								await loaded(),
 								`${sessionKey}\n${credentialId}\n${url}\n${expectedAuthorization ?? ""}`,
-								{ url, exit },
+								{ url, exit, ...(views === true ? { views } : {}) },
 								scope,
 							)
 			} catch {
@@ -228,6 +229,7 @@ export const makeVaultMcp = (
 			limit: number,
 			callId: string,
 			expectedAuthorization?: string,
+			views?: boolean,
 		): Promise<Schema.Json> =>
 			answered(
 				credentialId,
@@ -237,6 +239,9 @@ export const makeVaultMcp = (
 				callId,
 				(client, key, peer, scope) => client.list(key, peer, scope),
 				expectedAuthorization,
+				undefined,
+				undefined,
+				views,
 			),
 		call: (
 			credentialId: string,
@@ -249,6 +254,7 @@ export const makeVaultMcp = (
 			idempotencyKey?: string,
 			callerToken?: string,
 			continuation?: McpContinuation,
+			views?: boolean,
 		): Promise<Schema.Json> =>
 			answered(
 				credentialId,
@@ -260,6 +266,7 @@ export const makeVaultMcp = (
 				expectedAuthorization,
 				idempotencyKey,
 				callerToken,
+				views,
 			),
 		cancel: (callId: string): void => {
 			const abort = running.get(callId)

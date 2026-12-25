@@ -43,6 +43,8 @@ import type {
 export interface McpPeer {
 	readonly url: string
 	readonly exit: McpExit
+	/** The client behind this connection shows views, so the server is told and its views are kept. */
+	readonly views?: boolean
 }
 
 const INTERRUPTED: McpFailure = {
@@ -131,7 +133,7 @@ export const makeMcpCaller = (options: {
 				lookup: ({ peer }: ClientKey) =>
 					Effect.suspend(() => {
 						const started = (lookups += 1)
-						return connectMcp(peer.url, peer.exit, options.fetch).pipe(
+						return connectMcp(peer.url, peer.exit, options.fetch, peer.views).pipe(
 							Effect.map((client): Lookup => ({ ok: true, client })),
 							Effect.catch((error) => Effect.succeed<Lookup>({ ok: false, error, started })),
 						)
@@ -269,7 +271,9 @@ export const makeMcpCaller = (options: {
 		list: (key: string, peer: McpPeer, scope: McpCallScope): Promise<McpListOutcome> =>
 			withMcpDeadline(
 				async (signal) => {
-					const listed = await run(key, peer, { ...scope, signal }, undefined, listMcpTools)
+					const listed = await run(key, peer, { ...scope, signal }, undefined, (client) =>
+						listMcpTools(client, peer.views),
+					)
 					if (!Option.isOption(listed)) {
 						return listed
 					}
@@ -287,7 +291,7 @@ export const makeMcpCaller = (options: {
 			continuation?: McpContinuation,
 		): Promise<McpCallOutcome> =>
 			run(key, peer, scope, options.callTimeoutMs ?? MCP_CALL_TIMEOUT_MS, (client) =>
-				callMcpTool(client, tool, args, continuation),
+				callMcpTool(client, tool, args, continuation, peer.views),
 			),
 		drop: (matches: (key: string) => boolean): Promise<void> =>
 			runtime.runPromise(

@@ -475,6 +475,7 @@ const readTurnSnapshot = async (
 							: {}),
 						...(rejected === undefined ? {} : { rejected }),
 						...(machine === undefined ? {} : { machine }),
+						...(published?.ui === undefined ? {} : { ui: published.ui }),
 						...(subagentSession === undefined ? {} : { subagent_session_id: subagentSession }),
 						...(waitedOnAnAnswer(message.details) ? { use_published: true as const } : {}),
 					})
