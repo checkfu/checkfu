@@ -14,7 +14,7 @@ concurrency:
 jobs:
   one-case:
     runs-on: ubuntu-26.04
-    timeout-minutes: 25
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -22,6 +22,13 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           machine-images: "true"
-      - name: Run the case
-        timeout-minutes: 15
+      - name: The case on the new code
+        timeout-minutes: 12
         run: bun run --cwd apps/api test:workerd test/workerd/PiSession.workerd.ts -t "starts Automations when a session saves"
+      - name: The case on the old code, which must fail
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: |
+          git fetch -q --depth 1 origin cec5d1bfcfd33d53683b68e23851d939b98ca9ca
+          git checkout -q cec5d1bfcfd33d53683b68e23851d939b98ca9ca -- apps/api/src packages/domain/src
+          if bun run --cwd apps/api test:workerd test/workerd/PiSession.workerd.ts -t "starts Automations when a session saves"; then exit 1; fi
