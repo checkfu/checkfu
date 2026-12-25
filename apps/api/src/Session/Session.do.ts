@@ -1693,6 +1693,8 @@ export const makeSessionObjectController = (
 				) {
 					return
 				}
+				// The calls below reach a harness that may not answer; what the session has yet to report goes first.
+				await flushAndSchedule(nowMs)
 				await executeArchiveTeardown()
 			},
 			[RECOVERY_JOB_KIND]: async () => {
@@ -1843,6 +1845,7 @@ export const makeSessionObjectController = (
 		getMeta: () => Effect.sync(() => store().getMeta()),
 		getState: () => Effect.sync(() => store().getState()),
 		getSnapshot: () => Effect.sync(getSnapshot),
+		getSettledSpend: () => Effect.sync(() => store().getSettledSpend()),
 		slot: () => Effect.sync(() => store().slot()),
 		failInterruptedTurn: (fence) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2072,6 +2075,7 @@ export const makeSessionObjectController = (
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
+		getFirstTurn: () => Effect.sync(() => store().getFirstTurn()),
 		readTurnEvents: (turn, payloadTypes) =>
 			Effect.promise(() => store().readTurnEvents(turn, payloadTypes)),
 		getRunCommits: (turn) => Effect.sync(() => store().getRunCommits(turn)),
@@ -2607,6 +2611,7 @@ export const SessionDOLive = SessionDO.make(
 					getMeta: controller.getMeta,
 					getState: controller.getState,
 					getSnapshot: controller.getSnapshot,
+					getSettledSpend: controller.getSettledSpend,
 					slot: controller.slot,
 					applyAction: controller.applyAction,
 					failInterruptedTurn: controller.failInterruptedTurn,
@@ -2633,6 +2638,7 @@ export const SessionDOLive = SessionDO.make(
 					getRun: controller.getRun,
 					getRunForEvent: controller.getRunForEvent,
 					getTurnActor: controller.getTurnActor,
+					getFirstTurn: controller.getFirstTurn,
 					readTurnEvents: controller.readTurnEvents,
 					getRunCommits: controller.getRunCommits,
 					listRuns: controller.listRuns,

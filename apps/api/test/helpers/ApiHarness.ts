@@ -1043,7 +1043,9 @@ export const makePiDurableTestLayer = (
 				}),
 			prepareWorkspace: (sessionId, token, repositories, config, environmentId) =>
 				Effect.gen(function* (): Effect.fn.Return<WorkspacePreparation> {
-					workspaceCalls.push(`prepare ${sessionId} ${token.turn}`)
+					workspaceCalls.push(
+						`prepare ${sessionId} ${token.turn}${token.first === true ? " first" : ""}`,
+					)
 					yield* beforePrepare?.(token.turn) ?? Effect.void
 					if (refusedWorkspaces.has(sessionId)) {
 						return { ok: false, interrupted: true }

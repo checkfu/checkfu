@@ -3,6 +3,7 @@ import { saveCloneBaseline } from "../src/Workspace/SessionWorkspace.do.ts"
 
 const run = async (input: {
 	readonly turn: number
+	readonly firstTurn?: number
 	readonly repositories: number
 	readonly recorded?: boolean
 	readonly checkpoint?: () => Promise<void>
@@ -10,6 +11,7 @@ const run = async (input: {
 	const calls: Array<string> = []
 	await saveCloneBaseline({
 		turn: input.turn,
+		firstTurn: input.firstTurn ?? 1,
 		repositories: input.repositories,
 		recorded: input.recorded ?? false,
 		checkpoint:
@@ -31,6 +33,13 @@ describe("saveCloneBaseline", () => {
 		expect(await run({ turn: 1, repositories: 1 })).toEqual(["checkpoint", "record 0"])
 	})
 
+	it("records the clone before the first turn that runs when the turns before it were skipped", async () => {
+		expect(await run({ turn: 3, firstTurn: 3, repositories: 1 })).toEqual([
+			"checkpoint",
+			"record 2",
+		])
+	})
+
 	it("saves nothing for a session without a repository", async () => {
 		expect(await run({ turn: 1, repositories: 0 })).toEqual([])
 	})
@@ -48,6 +57,7 @@ describe("saveCloneBaseline", () => {
 		await expect(
 			saveCloneBaseline({
 				turn: 1,
+				firstTurn: 1,
 				repositories: 1,
 				recorded: false,
 				checkpoint: () => Promise.reject(new Error("save failed")),
