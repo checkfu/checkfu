@@ -59,6 +59,16 @@ describe("bundle measurement", () => {
 		expect(chunksInImportCycles(dir)).toEqual(["Entry.js", "a.js", "b.js"])
 	})
 
+	it("follows imports between folders", () => {
+		const dir = bundle({
+			"Entry.js": 'import{a}from"./chunks/a.js";export default a',
+			"chunks/a.js": 'import{b}from"./deep/b.js";export const a=b',
+			"chunks/b.js": "export const b=1",
+			"chunks/deep/b.js": 'import{a}from"../a.js";export const b=()=>a',
+		})
+		expect(chunksInImportCycles(dir)).toEqual(["Entry.js", "chunks/a.js", "chunks/deep/b.js"])
+	})
+
 	it("measures a Worker that imports a compiled Wasm module", async () => {
 		const entry = [
 			'import wasm from "./vm.wasm"',
