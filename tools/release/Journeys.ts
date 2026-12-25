@@ -44,6 +44,7 @@ const workerdGroups = {
 	"self-hosted": workerd(undefined, ["SelfHostedRunner"]),
 	"harness-automations": workerd(undefined, [
 		"HarnessAutomations",
+		"RunBudget",
 		"SessionAutomationFollowUps",
 		"HarnessAutomationTriggers",
 	]),
