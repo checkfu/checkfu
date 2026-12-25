@@ -5991,6 +5991,22 @@ const budgetsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "dryRun",
+			flagName: "dry-run",
+			wireName: "dry_run",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "reason",
+			flagName: "reason",
+			wireName: "reason",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -6018,11 +6034,21 @@ const budgetsUpdateCommand = CommandMake(
 			FlagWithDescription('Updated hard-limit action: "alert" or "block".'),
 			FlagOptional,
 		),
+		dryRun: FlagBoolean("dry-run").pipe(
+			FlagWithDescription(
+				"Answer with the budget as it would be, and with its effect, and save nothing.",
+			),
+			FlagOptional,
+		),
+		reason: FlagString("reason").pipe(
+			FlagWithDescription("Why the budget changes, kept in the audit log."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(budgetsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Update a budget's name, thresholds, or enforcement action. (accepts flags and/or JSON/YAML on stdin)",
+		"Update a budget's name, thresholds, or enforcement action. dry_run previews the change. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -12071,7 +12097,7 @@ const runsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(runsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
+		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

@@ -220,6 +220,8 @@ const MOUNT_STATE = "mount-state"
 const STORAGE_SCOPE = "storage-scope"
 const SLEEP = "sleep"
 const AWAKE_MACHINE = "awake-machine"
+/** How long a prewarmed machine that no work uses stays up. */
+const UNUSED_PREWARM_MS = 30_000
 /** How soon a machine that was busy at its check is looked at again. */
 const RECHECK_MS = 60_000
 const FINISH_SAVE = "finish-save"
@@ -2111,7 +2113,16 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 							await fence.run(token, async (signal) => {
 								if (await machine.prewarm(signal)) {
-									await runObject(sleepAfter(Duration.seconds(30)))
+									const { idleMs } = machineSize()
+									const unusedMs = Math.min(UNUSED_PREWARM_MS, idleMs)
+									const now = Date.now()
+									storage.kv.put(AWAKE_MACHINE, {
+										workedAt: now + unusedMs - idleMs,
+										reportedTo: now,
+										processes: "none",
+										work: [],
+									} satisfies AwakeMachine)
+									await runObject(sleepAfter(Duration.millis(unusedMs)))
 								}
 							})
 						}),
