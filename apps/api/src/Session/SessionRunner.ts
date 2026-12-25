@@ -322,7 +322,7 @@ export interface SessionRunnerService {
 				readonly event: SessionEventRow
 				readonly turn: number
 				readonly started: boolean
-				/** What a message that started no turn waits for; absent for a repeat of an earlier one. */
+				/** What the message waits for, null when for nothing; absent for a repeat of an earlier one. */
 				readonly queue?: MessageQueue | null
 		  }
 		| { readonly status: "not_found" }
@@ -2818,7 +2818,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						})
 					}
 					return {
-						result: { status: "ok" as const, event, turn, started: true },
+						result: { status: "ok" as const, event, turn, started: true, queue: null },
 						fork: {
 							turn,
 							batch,

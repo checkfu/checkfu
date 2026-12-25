@@ -4618,11 +4618,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								queued: !res.started,
 								content: messageBlocks(item.content, item.images),
 								scheduled_for: null,
-								...(res.started || res.queue === null
-									? queueFields(null)
-									: res.queue === undefined
-										? {}
-										: queueFields(res.queue)),
+								...(res.queue === undefined ? {} : queueFields(res.queue)),
 							})
 						})
 
