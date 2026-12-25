@@ -7319,6 +7319,7 @@ export type JsonArtifactMountParams = {
 	readonly type: "artifact"
 	readonly artifact_id: string
 	readonly version?: number
+	readonly access?: "read_only" | "read_write"
 	readonly mount_path?: string
 }
 export type JsonAutomationSessionResource =
@@ -7899,6 +7900,7 @@ export type JsonArtifactMountParamsInput = {
 	readonly type: "artifact"
 	readonly artifact_id: string
 	readonly version?: number | undefined
+	readonly access?: "read_only" | "read_write" | undefined
 	readonly mount_path?: string | undefined
 }
 export type JsonFileMountParamsInput = {
@@ -15398,6 +15400,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15533,6 +15536,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15680,6 +15684,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -15847,6 +15852,7 @@ export interface PromiseOperationTypes {
 							readonly manifest: string
 							readonly name: string
 							readonly mount_path: string
+							readonly access?: "read_write"
 							readonly created_at: string
 							readonly updated_at: string
 					  }
@@ -15979,6 +15985,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16114,6 +16121,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16249,6 +16257,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16378,6 +16387,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -16962,6 +16972,7 @@ export interface PromiseOperationTypes {
 					readonly manifest: string
 					readonly name: string
 					readonly mount_path: string
+					readonly access?: "read_write"
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -17042,6 +17053,7 @@ export interface PromiseOperationTypes {
 						readonly manifest: string
 						readonly name: string
 						readonly mount_path: string
+						readonly access?: "read_write"
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -17118,6 +17130,7 @@ export interface PromiseOperationTypes {
 					readonly manifest: string
 					readonly name: string
 					readonly mount_path: string
+					readonly access?: "read_write"
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -17191,6 +17204,7 @@ export interface PromiseOperationTypes {
 					readonly manifest: string
 					readonly name: string
 					readonly mount_path: string
+					readonly access?: "read_write"
 					readonly created_at: string
 					readonly updated_at: string
 			  }

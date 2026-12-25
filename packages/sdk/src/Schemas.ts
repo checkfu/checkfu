@@ -2329,6 +2329,12 @@ export const ArtifactMount = Schema.Struct({
 	manifest: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
 	name: Schema.String,
 	mount_path: ArtifactMountPath,
+	access: Schema.optionalKey(
+		Schema.Literal("read_write").annotate({
+			description:
+				"Present when the session may save new versions of the artifact. Each save moves this mount to the version it made.",
+		}),
+	),
 })
 export type ArtifactMount = typeof ArtifactMount.Type
 
@@ -2386,7 +2392,7 @@ export const SkillMountPath = MountPath.check(
 export const skillMountPath = (name: string): string => `${SKILL_MOUNT_ROOT}/${name}`
 
 export const SkillMount = Schema.Struct({
-	...ArtifactMount.fields,
+	...Struct.omit(ArtifactMount.fields, ["access"]),
 	type: Schema.Literal("skill"),
 	name: SkillName,
 	description: SkillDescription,
@@ -2398,10 +2404,16 @@ const GitHubRepositoryMount = GitHubRepositoryResource.mapFields((fields) => ({
 	...fields,
 	requires_token: Schema.optionalKey(Schema.Literal(true)),
 }))
+const StoredArtifactMount = ArtifactMount.mapFields((fields) => ({
+	...fields,
+	older_copies: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ path: Schema.String, sha256: Schema.String })),
+	),
+}))
 export const SessionMount = Schema.Union([
 	GitHubRepositoryMount,
 	MemoryStoreResource,
-	ArtifactMount,
+	StoredArtifactMount,
 	SkillMount,
 	FileMount,
 ])
@@ -2417,7 +2429,9 @@ export const memoryStoresOf = (
 ): ReadonlyArray<MemoryStoreResource> =>
 	resources.filter((resource) => resource.type === "memory_store")
 
-export const artifactsOf = (resources: ReadonlyArray<SessionMount>): ReadonlyArray<ArtifactMount> =>
+export const artifactsOf = (
+	resources: ReadonlyArray<SessionMount>,
+): ReadonlyArray<typeof StoredArtifactMount.Type> =>
 	resources.filter((resource) => resource.type === "artifact")
 
 export const skillsOf = (resources: ReadonlyArray<SessionMount>): ReadonlyArray<SkillMount> =>
@@ -3651,9 +3665,15 @@ export const MemoryStoreParams = Schema.Struct({
 
 export const ArtifactMountParams = Schema.Struct({
 	type: Schema.Literal("artifact"),
-	artifact_id: ResourceId.annotate({ description: "Artifact whose files to mount, read-only" }),
+	artifact_id: ResourceId.annotate({ description: "Artifact whose files to mount" }),
 	version: Schema.optionalKey(
 		PositiveInt.annotate({ description: "Version to mount (default: the current version)" }),
+	),
+	access: Schema.optionalKey(
+		Schema.Literals(["read_only", "read_write"]).annotate({
+			description:
+				"read_only (default) only mounts the files. read_write also lets the agent save changed files as the artifact's next version with save_artifact. It needs the artifacts:write scope, takes no version, and is refused on an inbound channel.",
+		}),
 	),
 	mount_path: Schema.optionalKey(
 		ArtifactPath.check(

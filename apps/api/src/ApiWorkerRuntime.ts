@@ -640,6 +640,10 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionFileSave(...args))),
 		sessionArtifactSave: (...args) =>
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactSave(...args))),
+		sessionArtifactUpdateCheck: (...args) =>
+			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactUpdateCheck(...args))),
+		sessionArtifactUpdate: (...args) =>
+			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactUpdate(...args))),
 		sessionSubagent: (...args) =>
 			fromHarness(
 				Effect.flatMap(

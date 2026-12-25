@@ -592,6 +592,12 @@ describe("a session's machine, in a container of its image", () => {
 				checkSource: async () => {
 					throw new Error("An ordinary save does not check for a source Artifact.")
 				},
+				checkUpdate: async () => {
+					throw new Error("An ordinary save does not check a mounted Artifact.")
+				},
+				updateArtifact: async () => {
+					throw new Error("An ordinary save does not change a mounted Artifact.")
+				},
 				saveFile: async ({ directory, path }, bytes) => {
 					expect(directory).toBe(root)
 					saved.set(path, new TextDecoder().decode(bytes))
