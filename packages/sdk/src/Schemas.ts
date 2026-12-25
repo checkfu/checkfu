@@ -1542,7 +1542,11 @@ export type EnvironmentRunnerKey = typeof EnvironmentRunnerKey.Type
 
 /** A folder of a runner's machine that its sessions see. */
 export const RunnerMount = Schema.Struct({
-	name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/u)).annotate({
+	name: Schema.String.check(
+		Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/u, {
+			expected: "a folder name of up to 64 lowercase letters, digits, - or _",
+		}),
+	).annotate({
 		description: "The folder is at /mnt/host/<name> in the machine",
 	}),
 	access: MemoryAccess,
