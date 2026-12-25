@@ -200,6 +200,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionDO.moveAgentVersion is new",
 			"SessionDO.patchSettings is new",
 			"SessionDO.resultTakenBy is new",
+			"SessionDO.runnerChangeContext is new",
 			"SessionDO.runnerSteerQueuedMessage is new",
 			"SessionDO.selectRuntime is new",
 			"SessionDO.wakeForProcess is new",
@@ -346,6 +347,35 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.updateWorkspace argument 1.default_model is new and optional",
 			"TenantDO.updateWorkspace argument 1.limits.when_full is new and optional",
 		],
+	},
+	{
+		reason:
+			"An agent of the previous release has no `model_fallbacks`, and its object lacks `getFiles`, which is asked before a new agent is saved. A save with one of these settings is then asked to come again.",
+		changes: [
+			"TenantDO.createAgentV2 argument 1.max_tool_calls_per_turn is new and optional",
+			"TenantDO.createAgentV2 argument 1.model_fallbacks is new and optional",
+			"TenantDO.updateAgentV2 argument 1.max_tool_calls_per_turn is new and optional",
+			"TenantDO.updateAgentV2 argument 1.model_fallbacks is new and optional",
+		],
+	},
+	{
+		reason:
+			"An update with one of these settings first asks for `apiOrigin`. The previous release lacks it, so the caller is asked to come again before anything is stored.",
+		changes: [
+			"ChannelPatch.agent_updates is new and optional",
+			"ChannelPatch.connection_requests is new and optional",
+			"ChannelPatch.sender_vaults is new and optional",
+		],
+	},
+	{
+		reason:
+			"An exporter with it first asks for `getFiles`. The previous release lacks it, so the caller is asked to come again before the exporter is stored.",
+		changes: ['ExporterConfig.protocol may now be "otlp_http_protobuf"'],
+	},
+	{
+		reason:
+			"The previous release ignores it and lists the newest runs of the set. The Worker leaves out those of another agent, agent version or set version, so an older run can be missing until the object runs the new code.",
+		changes: ["TenantDO.listEvalRuns argument 3.suggestion is new and optional"],
 	},
 	{
 		reason:
