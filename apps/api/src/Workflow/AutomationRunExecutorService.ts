@@ -7,6 +7,7 @@ import type {
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
+import type { BatchDoneItems } from "./AutomationRunRecords.ts"
 import type { AutomationRunMeta, AutomationRunSettlement } from "./AutomationStore.ts"
 import * as Effect from "effect/Effect"
 
@@ -25,6 +26,7 @@ export interface StartAutomationRunInput {
 	readonly scheduled_at?: number
 	readonly resume_from_run_id?: string
 	readonly start_node?: string
+	readonly done_items?: BatchDoneItems
 	readonly platformAttempt?: string
 	readonly platform_origin?: PlatformAutomationOrigin
 }

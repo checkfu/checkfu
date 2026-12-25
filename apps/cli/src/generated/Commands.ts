@@ -3446,6 +3446,14 @@ const automationRunsRerunCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "items",
+			flagName: "items",
+			wireName: "items",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -3466,6 +3474,12 @@ const automationRunsRerunCommand = CommandMake(
 		start: FlagString("start").pipe(
 			FlagWithDescription(
 				"The node to run from; left out, the workflow's entry or its one default agent node.",
+			),
+			FlagOptional,
+		),
+		items: FlagLiterals("items", ["failed"]).pipe(
+			FlagWithDescription(
+				"Runs a batch step for only the items that failed or never started in this run, once it has ended. start names the step; left out, the workflow's one batch step. Items keep their index.",
 			),
 			FlagOptional,
 		),
@@ -12007,6 +12021,181 @@ const providerCredentialsUpdateCommand = CommandMake(
 	),
 )
 
+const runsBatchCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "runs batch",
+	apiGroup: "automations",
+	apiEndpoint: "createBatchRun",
+	hasBody: true,
+	flags: [
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agent",
+			flagName: "agent",
+			wireName: "agent",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "prompt",
+			flagName: "prompt",
+			wireName: "prompt",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "items",
+			flagName: "items",
+			wireName: "items",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "outputSchema",
+			flagName: "output-schema",
+			wireName: "output_schema",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "concurrency",
+			flagName: "concurrency",
+			wireName: "concurrency",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "timeout",
+			flagName: "timeout",
+			wireName: "timeout",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "itemSpendLimitMicroUsd",
+			flagName: "item-spend-limit-micro-usd",
+			wireName: "item_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "runBudgetMicroUsd",
+			flagName: "run-budget-micro-usd",
+			wireName: "run_budget_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const runsBatchCommand = CommandMake(
+	"batch",
+	{
+		name: FlagString("name").pipe(
+			FlagWithDescription(
+				'Name of the automation that keeps the batch, "Batch run" when left out.',
+			),
+			FlagOptional,
+		),
+		agent: FlagString("agent").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'Required. The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The Environment of each item's Session."),
+			FlagOptional,
+		),
+		prompt: FlagString("prompt").pipe(
+			FlagWithDescription(
+				"Required. The message each item's Session starts with. {{trigger.item}} and {{trigger.index}} name the item, as in an each step.",
+			),
+			FlagOptional,
+		),
+		items: FlagString("items").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Required. The items, each a JSON value. Together they take up to 64 KiB as JSON. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		outputSchema: FlagString("output-schema").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"A JSON Schema each item's reply must match. A reply that does not match is sent back once with the errors, and an item whose reply still does not match fails. The item's output is then the JSON value as text, up to 16,384 characters. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		concurrency: FlagInt("concurrency").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How many items' Sessions run at once; 10 when absent. The next item starts as one finishes.",
+			),
+			FlagOptional,
+		),
+		timeout: FlagInt("timeout").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("How many seconds an item's Session may take, 3600 when left out."),
+			FlagOptional,
+		),
+		itemSpendLimitMicroUsd: FlagInt("item-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items.",
+			),
+			FlagOptional,
+		),
+		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Millionths of one US dollar"),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(runsBatchCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Retrying with the same Idempotency-Key returns the same run. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const runsCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "runs create",
 	apiGroup: "sessions",
@@ -18679,6 +18868,7 @@ export const buildGeneratedResourceCommands = <
 		CommandMake("runs").pipe(
 			CommandWithDescription("List workspace runs or run a prompt without keeping a session"),
 			CommandWithSubcommands([
+				runsBatchCommand,
 				runsCreateCommand,
 				runsListCommand,
 				...(extras?.["runs"] ?? ([] as const)),

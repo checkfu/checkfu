@@ -282,6 +282,8 @@ export interface SessionRunnerService {
 			readonly actor?: string
 			readonly traceparent?: string
 		}>
+		/** The JSON Schema the first turn's reply must match. */
+		readonly output?: TurnOutputContract
 	}) => Effect.Effect<{
 		readonly started: boolean
 		readonly turn: number
@@ -2020,6 +2022,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}
 					if (turnCtx.limited !== null) {
 						return { limited: turnCtx.limited }
+					}
+					const { output } = input
+					if (output !== undefined) {
+						yield* updateExtendedContext(input.session_id, (cur) => ({
+							...cur,
+							output_contracts: { [String(state.turn + 1)]: output },
+						}))
 					}
 					const transition = yield* stub.applyAction({
 						type: "start_turn",

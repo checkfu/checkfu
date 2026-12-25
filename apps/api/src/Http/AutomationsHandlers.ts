@@ -103,11 +103,13 @@ import type {
 	AutomationRun,
 	AutomationRunFirstTurn,
 	CreateAutomationBody,
+	CreateBatchRunBody,
 	HandlerError,
 	RestoreAutomationDraftBody,
 	SaveAutomationDraftBody,
 	UpdateAutomationBody,
 } from "./Api.ts"
+import { checkOutputSchema } from "./AgentToolInputs.ts"
 import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import {
 	AutomationDraftDefinition,
@@ -176,6 +178,8 @@ const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 const MAX_LIVE_AUTOMATIONS = 100
 const MAX_DECISION_LABELS = 500
 const CREATE_CMD_KEY = "$internal:create_cmd"
+const BATCH_NODE = "batch"
+const DONE_ITEMS_PAGE = 200
 const RUN_IDEM_KEY = "$internal:run_idem"
 
 const AUTOMATION_LIMIT_MESSAGE =
@@ -351,6 +355,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			workspace: WorkspaceId,
 		) {
 			for (const [id, node] of Object.entries(graph.nodes)) {
+				if (node.type === "batch" && node.output_schema !== undefined) {
+					yield* checkOutputSchema(node.output_schema, `${id}: output_schema`)
+				}
 				const candidate = node.type === "each" ? node.do : node
 				const source = node.type === "agent" ? node.criteria?.source : undefined
 				const action = source === undefined ? candidate : criteriaArtifactRead(source)
@@ -2240,6 +2247,125 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			})
 		})
 
+		const rerunFailedItems = Effect.fnUntraced(function* (
+			original: string,
+			requested: string | undefined,
+			key: string | undefined,
+		) {
+			const workspaceId = yield* CurrentWorkspace
+			const { position, meta, details } = yield* loadRunRecord(original, workspaceId)
+			if (details.delivery_erased) {
+				return yield* reject(409, "The run’s delivery was deleted and can no longer be replayed.")
+			}
+			if (meta.status === "running" || meta.status === "waiting") {
+				return yield* reject(409, "Wait for the run to end before you retry its failed items.")
+			}
+			const { config } = yield* loadAutomation(position.id, workspaceId)
+			const { nodes } = graphOfSnapshot(config.graphJson === "" ? undefined : config.graphJson)
+			const batches = Object.keys(nodes).filter((id) => nodes[id]?.type === "batch")
+			const node =
+				requested === undefined && batches.length === 1
+					? batches[0]
+					: batches.find((id) => id === requested)
+			if (node === undefined) {
+				return yield* reject(400, "Name the batch step whose failed items should run in start.", {
+					code: ERROR_CODES.automationGraphUnusable,
+				})
+			}
+			const trigger = parseRunTrigger(meta.triggerJson)
+			const stub = automations.forRun(original)
+			const visit = (yield* stub.latestBatchVisit(node)) ?? 1
+			if (meta.status === "completed" && (yield* stub.countBatchItems(node, visit)).failed === 0) {
+				return yield* reject(409, `No item of ${node} failed in this run.`)
+			}
+			const indexes =
+				visit === 1 && trigger?.done_items?.node === node ? [...trigger.done_items.indexes] : []
+			let afterIndex = -1
+			for (;;) {
+				const page = yield* stub.listBatchItems({
+					node,
+					visit,
+					status: "done",
+					afterIndex,
+					limit: DONE_ITEMS_PAGE,
+				})
+				indexes.push(...page.map(({ index }) => index))
+				const last = page.at(-1)
+				if (last === undefined || page.length < DONE_ITEMS_PAGE) {
+					break
+				}
+				afterIndex = last.index
+			}
+			return yield* queueRunWithIdempotency({
+				id: position.id,
+				workspaceId,
+				idempotencyKey: key,
+				scopePrefix: "rerun-failed-items",
+				fingerprint: JSON.stringify([original, node]),
+				graphJson: config.graphJson,
+				start: (slot) =>
+					executor.startRun({
+						slot_id: slot,
+						automation_id: position.id,
+						workspace_id: workspaceId,
+						trigger_type: "replay",
+						resume_from_run_id: original,
+						start_node: node,
+						done_items: { node, indexes },
+						...(trigger?.delivery === undefined ? {} : { delivery: trigger.delivery }),
+					}),
+			})
+		})
+
+		const createBatchRun = Effect.fnUntraced(function* (
+			{
+				name = "Batch run",
+				agent,
+				environment_id,
+				items,
+				run_budget_micro_usd,
+				...step
+			}: CreateBatchRunBody,
+			key: string | undefined,
+		) {
+			const workspaceId = yield* CurrentWorkspace
+			const { agent_id } = yield* agentOf(agent)
+			const { resolvedAgentVersion } = yield* validateAgentAndEnvironment(
+				workspaceId,
+				agent_id,
+				null,
+				environment_id,
+			)
+			const definition: CreateAutomationBody = {
+				name,
+				agent:
+					typeof agent === "string" && resolvedAgentVersion !== null
+						? { type: "agent", id: agent_id, version: resolvedAgentVersion }
+						: agent,
+				environment_id,
+				start: BATCH_NODE,
+				nodes: {
+					[BATCH_NODE]: {
+						type: "batch",
+						items: "{{trigger.body.items}}",
+						...step,
+						then: { out: null, error: null },
+					},
+				},
+				...(run_budget_micro_usd === undefined ? {} : { run_budget_micro_usd }),
+			}
+			const definitionKey = yield* idempotentCommandId(digest, "batch-run", [
+				canonicalJson(definition),
+			])
+			// An automation archived or edited since no longer runs this definition, so the next copy does.
+			for (let copy = 1; ; copy++) {
+				const automation = yield* create(definition, `${definitionKey}:${copy}`)
+				if (automation.archived_at === null && automation.revision === 1) {
+					return yield* runWithInput(AutomationId.make(automation.id), key, { items })
+				}
+			}
+		})
+
 		const recoverFailedRun = Effect.fnUntraced(function* (source: string, key: string | undefined) {
 			const workspaceId = yield* CurrentWorkspace
 			const { position, details } = yield* loadRunRecord(source, workspaceId)
@@ -2701,7 +2827,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				eraseDelivery(params.automation_run_id).pipe(handled),
 			)
 			.handle("rerun", ({ params, query, headers }) =>
-				rerun(params.automation_run_id, query.start, headers["idempotency-key"]).pipe(handled),
+				query.items === undefined
+					? rerun(params.automation_run_id, query.start, headers["idempotency-key"]).pipe(handled)
+					: rerunFailedItems(
+							params.automation_run_id,
+							query.start,
+							headers["idempotency-key"],
+						).pipe(handled),
+			)
+			.handle("createBatchRun", ({ payload, headers }) =>
+				createBatchRun(payload, headers["idempotency-key"]).pipe(handled),
 			)
 			.handle("recoverFailedRun", ({ params, headers }) =>
 				recoverFailedRun(params.automation_run_id, headers["idempotency-key"]).pipe(handled),

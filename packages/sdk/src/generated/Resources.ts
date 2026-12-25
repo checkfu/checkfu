@@ -1574,6 +1574,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"provider_credentials", "update">,
 		EndpointJsonBody<"provider_credentials", "update">
 	>
+	readonly "runs.batch": OperationShape<
+		EndpointParams<"automations", "createBatchRun">,
+		EndpointQuery<"automations", "createBatchRun">,
+		RequestBody<"automations", "createBatchRun">,
+		EndpointSuccess<"automations", "createBatchRun">,
+		EndpointJsonSuccess<"automations", "createBatchRun">,
+		EndpointJsonBody<"automations", "createBatchRun">
+	>
 	readonly "runs.create": OperationShape<
 		EndpointParams<"sessions", "createStatelessRun">,
 		EndpointQuery<"sessions", "createStatelessRun">,
@@ -4547,7 +4555,10 @@ export class EffectAutomationRunsResource {
 							() =>
 								this.#runtime.raw.automations.rerun({
 									params: pathParams,
-									query: params?.["start"] === undefined ? {} : { start: params?.["start"] },
+									query: {
+										...(params?.["start"] === undefined ? {} : { start: params["start"] }),
+										...(params?.["items"] === undefined ? {} : { items: params["items"] }),
+									},
 									headers: key === undefined ? {} : { "idempotency-key": key },
 									responseMode: "decoded-and-response",
 								}),
@@ -11544,6 +11555,43 @@ export class EffectRunsResource {
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Retrying with the same Idempotency-Key returns the same run. */
+	batch(
+		params: RequestBody<"automations", "createBatchRun">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"automations", "createBatchRun">>, CheckfuSdkError>
+	batch(
+		params: RequestBody<"automations", "createBatchRun">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"automations", "createBatchRun">, CheckfuSdkError>
+	batch(
+		params: RequestBody<"automations", "createBatchRun">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"automations", "createBatchRun">
+		| WithResponse<EndpointSuccess<"automations", "createBatchRun">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.runs.batch",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.automations.createBatchRun({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: requestPayload("automations", "createBatchRun", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "automations", endpoint: "createBatchRun" }),
+				),
+			),
+			options,
+		)
 	}
 
 	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. */

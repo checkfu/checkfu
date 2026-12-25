@@ -1488,6 +1488,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "runs_batch",
+		title: "Run a prompt over a list of items",
+		description:
+			"Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Retrying with the same Idempotency-Key returns the same run.",
+		method: "POST",
+		path: "/v1/runs/batch",
+		readOnly: false,
+		idempotencyKey: "optional",
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "runs_create",
 		title: "Run a prompt without keeping a session",
 		description:

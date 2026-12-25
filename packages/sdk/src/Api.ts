@@ -135,7 +135,10 @@ import {
 	MAX_FILE_BYTES,
 	AutomationId,
 	AutomationConnections,
+	AutomationBatchNode,
 	AutomationRunBudget,
+	MAX_BATCH_RUN_ITEMS,
+	MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS,
 	AutomationDescription,
 	AutomationName,
 	AutomationNodeId,
@@ -3223,6 +3226,37 @@ export const CreateAutomationBody = Schema.Struct({
 /** Decoded request body type for creating a new automation workflow. */
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
 
+/** Request body schema for running one prompt over a list of items. */
+export const CreateBatchRunBody = Schema.Struct({
+	name: Schema.optionalKey(
+		CreateAutomationBody.fields.name.annotate({
+			description: 'Name of the automation that keeps the batch, "Batch run" when left out.',
+		}),
+	),
+	agent: AutomationAgentReference.annotate({
+		description:
+			'The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile.',
+	}),
+	environment_id: ResourceId.annotate({ description: "The Environment of each item's Session." }),
+	prompt: AutomationBatchNode.fields.prompt,
+	items: Schema.Array(Schema.Json)
+		.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_BATCH_RUN_ITEMS))
+		.annotate({
+			description: "The items, each a JSON value. Together they take up to 64 KiB as JSON.",
+		}),
+	output_schema: AutomationBatchNode.fields.output_schema,
+	concurrency: AutomationBatchNode.fields.concurrency,
+	timeout: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS)).annotate({
+			description: "How many seconds an item's Session may take, 3600 when left out.",
+		}),
+	),
+	item_spend_limit_micro_usd: AutomationBatchNode.fields.item_spend_limit_micro_usd,
+	run_budget_micro_usd: automationGraphFields.run_budget_micro_usd,
+})
+/** Decoded request body type for running one prompt over a list of items. */
+export type CreateBatchRunBody = typeof CreateBatchRunBody.Type
+
 /** Schema for the editable automation definition stored inside a draft (without metadata). */
 export const AutomationDraftDocument = CreateAutomationBody.mapFields(
 	({ metadata: _metadata, ...definition }) => definition,
@@ -4253,7 +4287,10 @@ export const AutomationBatchItem = Schema.Union([
 		index: Schema.Int,
 		status: Schema.Literal("done"),
 		session_id: SessionId,
-		output: Schema.String.annotate({ description: "The item's reply, up to 2,048 characters." }),
+		output: Schema.String.annotate({
+			description:
+				"The item's reply, up to 2,048 characters. With an output_schema, the whole JSON value as text.",
+		}),
 	}),
 	Schema.Struct({
 		index: Schema.Int,
@@ -10902,6 +10939,25 @@ const Automations = HttpApiGroup.make("automations")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.post("createBatchRun", "/v1/runs/batch", {
+			headers: IdempotencyHeaders,
+			payload: CreateBatchRunBody,
+			success: AutomationRunQueued,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Run a prompt over a list of items")
+			.annotate(
+				OpenApi.Description,
+				"Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Retrying with the same Idempotency-Key returns the same run.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "runs",
+				"x-forge-method-name": "batch",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "createBatchRun" },
+				"x-checkfu-mcp": { name: "runs_batch", destructive: false },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("listRuns", "/v1/automations/:automation_id/runs", {
 			params: automationParams,
 			query: {
@@ -11110,6 +11166,12 @@ const Automations = HttpApiGroup.make("automations")
 					AutomationNodeId.annotate({
 						description:
 							"The node to run from; left out, the workflow's entry or its one default agent node.",
+					}),
+				),
+				items: Schema.optionalKey(
+					Schema.Literal("failed").annotate({
+						description:
+							"Runs a batch step for only the items that failed or never started in this run, once it has ended. start names the step; left out, the workflow's one batch step. Items keep their index.",
 					}),
 				),
 			},
