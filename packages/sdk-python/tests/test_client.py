@@ -461,6 +461,11 @@ class Calls(BothClients):
                 self.assertIn("Check before you send it again", result.__notes__[0])
             for result, _, _ in await self.both([failure] * 3, lambda api: api.agents.list()):
                 self.assertFalse(hasattr(result, "__notes__"))
+            create = lambda api: api.agents.create(body={})
+            for result, sent, _ in await self.both([failure, httpx.ConnectError("refused")], create, max_retries=1):
+                self.assertIn(repr(sent[0].headers["Idempotency-Key"]), result.__notes__[0])
+        for result, _, _ in await self.both([httpx.ConnectError("refused")] * 3, lambda api: api.agents.create(body={})):
+            self.assertFalse(hasattr(result, "__notes__"))
 
     async def test_does_not_repeat_what_will_not_change(self):
         for status, headers in ((400, {}), (404, {}), (409, {}), (503, {"x-should-retry": "false"})):

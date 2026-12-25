@@ -19621,7 +19621,9 @@
 						"name": "status",
 						"in": "query",
 						"schema": {
-							"$ref": "#/components/schemas/SessionRunStatus"
+							"type": "string",
+							"enum": ["queued", "running", "requires_action", "completed", "stopped", "failed"],
+							"description": "Only runs with this status: completed, stopped or failed. A run that is queued, running or waiting for an answer (requires_action) is not in this list; list the runs of its session to see it."
 						},
 						"required": false
 					},
@@ -55486,6 +55488,10 @@
 							"replaced_by": {
 								"type": "string"
 							},
+							"identity_id": {
+								"type": "string",
+								"description": "The new channel identity, on inbound_channel.identity_created events"
+							},
 							"vault_id": {
 								"type": "string",
 								"description": "Parent Vault, on vault_credential events"
@@ -59485,7 +59491,7 @@
 							"additionalProperties": false
 						},
 						"maxItems": 20,
-						"description": "MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>."
+						"description": "MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only."
 					},
 					"tools": {
 						"type": "array",
@@ -71544,6 +71550,7 @@
 					"file.created",
 					"file.deleted",
 					"inbound_channel.delivery_failed",
+					"inbound_channel.identity_created",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test",
@@ -71606,6 +71613,7 @@
 					"file.created",
 					"file.deleted",
 					"inbound_channel.delivery_failed",
+					"inbound_channel.identity_created",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test"

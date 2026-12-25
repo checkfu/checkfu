@@ -2135,7 +2135,23 @@ describe("Automation run recovery after its driver goes silent", () => {
 		readonly v009?: true
 		/** when the fork's kept results are erased: before the resumed run goes on, or once its drive is cut past the fork */
 		readonly erased?: "at once" | "past the fork"
+		/** the first run's delivery is deleted before the run that resumed it is resumed */
+		readonly deleted?: true
+		readonly result?: string
 	}> = [
+		{
+			name: "takes the kept result of a branch whose own run was deleted",
+			nodes: {
+				fork: fork({ left: inline("fails"), right: inline("other") }, "done"),
+				other: fetchPath("other", "told"),
+				told: { type: "end", result: "kept" },
+				done: { type: "end", result: "{{nodes.fork.output.right.result}}" },
+			},
+			failsAt: [1, 2],
+			sent: { seed: 1, other: 1, fails: 3 },
+			deleted: true,
+			result: "kept",
+		},
 		{
 			name: "goes on inside a fork within a branch",
 			nodes: {
@@ -2199,7 +2215,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 	]
 	it.each(resumes)(
 		"$name without a finished step run twice",
-		async ({ nodes, failsAt, sent: expected, v009, erased }) => {
+		async ({ nodes, failsAt, sent: expected, v009, erased, deleted, result = "seed" }) => {
 			let clockMs = 1_700_009_970_000
 			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 			const automationId = AutomationId.make("auto_resume_once")
@@ -2302,9 +2318,15 @@ describe("Automation run recovery after its driver goes silent", () => {
 								}),
 							})
 						}
+						const first = automationRunId(automationId, 1)
+						const eraseContents = (id: string): void =>
+							cluster.getRunEntry(id).controller.store.eraseContents().forEach(eraseContents)
 						let { run_id } = yield* startByHand(executor, automationId)
 						for (const _failure of failsAt) {
 							expect(yield* outcomeOf(run_id)).toMatchObject({ public_status: "failed" })
+							if (deleted === true && run_id !== first) {
+								eraseContents(first)
+							}
 							if (v009 === true) {
 								const { store } = cluster.getRunEntry(run_id).controller
 								const { steps, ...progress } = parseRunProgress(store.getDetails().progress_json)
@@ -2352,7 +2374,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						expect(yield* outcomeOf(run_id)).toMatchObject(
 							erased === "at once"
 								? { public_status: "failed", error: { type: "workflow_output_erased" } }
-								: { public_status: "succeeded", result: "seed" },
+								: { public_status: "succeeded", result },
 						)
 						expect(sent).toEqual(expected)
 						expect(stored.size).toBe(1)
@@ -3790,6 +3812,151 @@ describe("Automation run recovery after its driver goes silent", () => {
 		} finally {
 			cluster.close()
 		}
+	})
+})
+
+describe("A run whose graph this release cannot read", () => {
+	const unreadable = {
+		type: "graph_unusable",
+		message:
+			"This version of Checkfu cannot read the steps of this workflow, so the run stopped. A newer version may have saved the workflow.",
+	}
+	const post = {
+		type: "http",
+		method: "POST",
+		url: "https://example.com/orders",
+		then: { out: "later", error: null, refused: null },
+	}
+	const later = { type: "step_of_a_newer_release", then: { out: null } }
+	/** An HTTP client counting what it sends. */
+	const countingHttp = () => {
+		const sent = { count: 0 }
+		const http: WorkflowHttp["Service"] = {
+			send: () =>
+				Effect.sync(() => {
+					sent.count += 1
+					return { output: { status: 200, body: "ordered" } }
+				}),
+		}
+		return { sent, http }
+	}
+	const readRun = ({ controller }: SharedRunEntry) => {
+		const run = controller.store.getRun()
+		return { status: run?.status, outcome: parseRunOutcome(run?.outputsJson ?? "") }
+	}
+
+	it.each([
+		["starts with a step it does not know", { start: "later", nodes: { later } }],
+		["has a step it does not know after a request", { start: "post", nodes: { post, later } }],
+		[
+			"waits before a step it does not know",
+			{ start: "hold", nodes: { hold: { type: "wait", for: 60, then: { out: "later" } }, later } },
+		],
+		["has no steps it can find", {}],
+	])("fails once and starts no step when the graph %s", async (_what, graph) => {
+		let clockMs = 1_700_020_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_unreadable")
+		const store = cluster.getAutomationStore(automationId)
+		store.upsertConfig({
+			automationId,
+			tenantId: WORKSPACE_ID,
+			name: "Unreadable",
+			status: "active",
+			graphJson: JSON.stringify(graph),
+			maxConcurrency: 1,
+		})
+		store.patchDetails({ revision: 1 })
+		const { sent, http } = countingHttp()
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const entry = cluster.getRunEntry(run_id)
+					yield* waitUntil(() => store.activeRunCount() === 0, "the run to end")
+					const failed = {
+						status: "failed",
+						outcome: { public_status: "failed", error: unreadable },
+					}
+					expect(readRun(entry)).toEqual(failed)
+
+					clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
+					yield* Effect.promise(() => entry.controller.fireAlarm(clockMs))
+					yield* executor.resumeInterruptedRun({ runId: run_id })
+					expect(readRun(entry)).toEqual(failed)
+					expect(entry.listAlarmJobs()).toEqual([])
+					expect(cluster.runControllers()).toHaveLength(1)
+					expect(sent.count).toBe(0)
+				}),
+			{ http },
+		)
+	})
+
+	it("fails when its wait ends, and keeps the result of a run that has ended", async () => {
+		let clockMs = 1_700_021_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_unreadable_later")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Hold", {
+			start: "hold",
+			nodes: {
+				hold: { type: "wait", for: 60, then: { out: "done" } },
+				done: { type: "end", result: "held" },
+			},
+		})
+		const { sent, http } = countingHttp()
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const start = Effect.gen(function* () {
+						const { run_id } = yield* startByHand(executor, automationId)
+						const entry = cluster.getRunEntry(run_id)
+						yield* waitUntil(() => readRun(entry).status === "waiting", "the run to wait")
+						return { run_id, entry }
+					})
+					const replaceGraph = ({ db }: SharedRunEntry) =>
+						db
+							.prepare("UPDATE run_meta SET graph_json = ?")
+							.run(JSON.stringify({ start: "hold", nodes: { hold: post, later } }))
+					const ended = yield* start
+					clockMs += 60_000
+					yield* Effect.promise(() => ended.entry.controller.fireAlarm(clockMs))
+					yield* waitUntil(
+						() => readRun(ended.entry).status === "completed",
+						"the first run to end",
+					)
+					const result = readRun(ended.entry)
+					expect(result.outcome).toMatchObject({ public_status: "succeeded", result: "held" })
+
+					const parked = yield* start
+					replaceGraph(ended.entry)
+					replaceGraph(parked.entry)
+					clockMs += 60_000
+					yield* Effect.promise(() => parked.entry.controller.fireAlarm(clockMs))
+					yield* waitUntil(
+						() => readRun(parked.entry).status === "failed",
+						"the parked run to fail",
+					)
+					expect(readRun(parked.entry).outcome).toMatchObject({
+						public_status: "failed",
+						error: unreadable,
+					})
+
+					yield* executor.resumeInterruptedRun({ runId: ended.run_id })
+					yield* executor.resumeAfterWait({
+						runId: ended.run_id,
+						waitId: "hold",
+						resolution: "elapsed",
+						timedOut: true,
+					})
+					expect(readRun(ended.entry)).toEqual(result)
+					expect(sent.count).toBe(0)
+				}),
+			{ http },
+		)
 	})
 })
 
