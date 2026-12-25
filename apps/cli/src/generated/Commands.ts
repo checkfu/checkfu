@@ -9411,6 +9411,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "agentUpdates",
+			flagName: "agent-updates",
+			wireName: "agent_updates",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "credential",
 			flagName: "credential",
 			wireName: "credential",
@@ -9536,6 +9544,12 @@ const inboundChannelsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		agentUpdates: FlagLiterals("agent-updates", ["follow", "keep"]).pipe(
+			FlagWithDescription(
+				"What an open conversation runs once its agent has a newer version. follow, the default, moves the conversation's session to the agent's current version before its next message, as agent_version does when a session is updated. A turn that runs or waits for an answer finishes first, and a later message makes the move. keep leaves the session on the version it was opened with.",
 			),
 			FlagOptional,
 		),
@@ -9985,6 +9999,14 @@ const inboundChannelsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "agentUpdates",
+			flagName: "agent-updates",
+			wireName: "agent_updates",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "senders",
 			flagName: "senders",
 			wireName: "senders",
@@ -10051,6 +10073,12 @@ const inboundChannelsUpdateCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription(
 				"New environment. Each conversation's next message opens a session in it.",
+			),
+			FlagOptional,
+		),
+		agentUpdates: FlagLiterals("agent-updates", ["follow", "keep"]).pipe(
+			FlagWithDescription(
+				"follow moves each open conversation to its agent's current version before its next message. keep leaves every conversation on the version it has.",
 			),
 			FlagOptional,
 		),
