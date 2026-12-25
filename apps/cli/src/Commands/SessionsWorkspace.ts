@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { usageError } from "../Errors.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
-import { downloadTarget, downloadTo } from "./Download.ts"
+import { downloadTarget, downloadTo, requireFullDownload } from "./Download.ts"
 
 const SHA256_ETAG = /^"([0-9a-f]{64})"$/u
 const BYTE_COUNT = /^\d+$/u
@@ -51,16 +51,7 @@ export const workspaceDownloadCommand = Command.make(
 						query: { path: input.path, ...(atCommit === undefined ? {} : { at_commit: atCommit }) },
 						responseMode: "response-only",
 					})
-					if (response.status !== 200) {
-						if (response.status === 206 || response.status === 304) {
-							yield* cancelResponseBody(response)
-							return yield* usageError(
-								`The server returned HTTP ${response.status} for a full download.`,
-							)
-						}
-						yield* decodeWorkspaceDownloadResponse(response)
-						return yield* usageError("Unexpected workspace file download response.")
-					}
+					yield* requireFullDownload(response, "workspace file", decodeWorkspaceDownloadResponse)
 					const sha256 = SHA256_ETAG.exec(response.headers["etag"] ?? "")?.[1]
 					const length = response.headers["content-length"]
 					if (sha256 === undefined || length === undefined || !BYTE_COUNT.test(length)) {
