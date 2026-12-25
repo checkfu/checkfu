@@ -504,6 +504,74 @@ it("drops the note of a move once the session is on another version", async () =
 	})
 })
 
+it("reads the scheduled messages when asked, says when each is sent, and stops a repeating one", async () => {
+	const input = (id: string, text: string, scheduled_for: string | null, more = {}) => ({
+		type: "session_input",
+		id,
+		turn: null,
+		queued_at: at,
+		content: [{ type: "text", text }],
+		scheduled_for,
+		...more,
+	})
+	let held = [
+		input("evt_waiting", "Waits behind the turn.", null),
+		input("evt_once", "Remind me to stretch.", "2026-12-01T09:00:00.000Z"),
+		input("evt_daily", "Plan the day.", "2026-12-02T08:00:00.000Z", {
+			repeat: { expression: "0 8 * * *", timezone: "Europe/London" },
+		}),
+	]
+	let refusal: string | undefined = "Try again shortly."
+	const sent = stubApi(({ path, method }) => {
+		if (path.includes("/events")) {
+			return { body: { data: [], next_page: null } }
+		}
+		if (method !== "DELETE") {
+			return { body: { data: held, next_page: null } }
+		}
+		if (refusal !== undefined) {
+			const body = { type: "error", error: { type: "conflict_error", message: refusal } }
+			refusal = undefined
+			return { status: 409, body }
+		}
+		held = held.filter(({ id }) => id !== "evt_daily")
+		return { body: { type: "session_input_cancelled", id: "evt_daily" } }
+	})
+	await withDiagnostics({ session, canChange: true }, async (container, setProps) => {
+		const view = within(container)
+		const reads = () =>
+			sent.filter(({ path, method }) => method === "GET" && path.includes("/inputs")).length
+		expect(reads()).toBe(0)
+		view.getByText("Scheduled messages").click()
+		const list = await view.findByRole("list", { name: "Scheduled messages" })
+		const rows = within(list).getAllByRole("listitem")
+		expect(rows.map((row) => row.textContent)).toEqual([
+			expect.stringContaining("Remind me to stretch.Sends at "),
+			expect.stringMatching(
+				/Plan the day\.Repeats: Every day at 08:00 · Europe\/London\. Next at .*8:00/u,
+			),
+		])
+		const stop = { name: "Stop: Plan the day." }
+		view.getByRole("button", stop).click()
+		await view.findByText("Try again shortly.")
+		await waitFor(() => expect(document.activeElement).toBe(view.getByRole("button", stop)))
+		view.getByRole("button", stop).click()
+		await waitFor(() => expect(view.queryByText(/Plan the day/u)).toBeNull())
+		await waitFor(() => expect(document.activeElement?.tagName).toBe("SUMMARY"))
+		expect(view.getByText(/Remind me to stretch/u)).toBeDefined()
+		expect(sent.filter(({ method }) => method === "DELETE").map(({ path }) => path)).toEqual(
+			Array.from({ length: 2 }, () => `/v1/sessions/${session.id}/inputs/evt_daily`),
+		)
+
+		held = [input("evt_new", "Water the plants.", "2026-12-03T09:00:00.000Z")]
+		setProps({ session: { ...session, status: "running", turn: 2 }, canChange: true })
+		await view.findByText(/Water the plants/u)
+		held = []
+		button(container, "Refresh details").click()
+		await view.findByText("No messages are scheduled.")
+	})
+})
+
 it("guides pinned Session model changes and keeps manual IDs and server validation", async () => {
 	const pinned: JsonSession = {
 		...session,
