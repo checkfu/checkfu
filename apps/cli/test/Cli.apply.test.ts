@@ -1179,7 +1179,7 @@ describe("YAML projects", () => {
 				.split(/\n\s*\n/u),
 			...Array.from(guide.matchAll(/`(checkfu [^`]+)`/gu), ([, command]) => command ?? ""),
 		]
-		expect(commands).toHaveLength(3)
+		expect(commands).toHaveLength(4)
 		const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 		const judged: Array<unknown> = []
 		const network: typeof fetch = async (input, init) => {
@@ -1193,10 +1193,17 @@ describe("YAML projects", () => {
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
+					const store = yield* Effect.acquireRelease(
+						Effect.sync(makeProviderCredentialTestStore),
+						(store) => Effect.sync(store.close),
+					)
 					const cli = yield* makeTestServer(undefined, {
 						typesafeKey: "workflow-documentation-fixture",
 						systemOneNetwork: network,
-					}).pipe(Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture-model"))
+					}).pipe(
+						Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture-model"),
+						Effect.provideService(ProviderCredentialRegistry, store.registry),
+					)
 					const json = (result: CliRunResult) => {
 						expect(result.exitCode, result.stderr).toBe(0)
 						return decodeJson(result.stdout)
@@ -1238,6 +1245,7 @@ describe("YAML projects", () => {
 					expect(created).toMatchObject(graph)
 					variables.set("$AUTOMATION_ID", created.id)
 					expect(json(yield* runExample(commands[2]!))).toMatchObject({ data: [] })
+					expect(json(yield* runExample(commands[3]!))).toMatchObject({ data: [] })
 				}),
 			),
 		)
