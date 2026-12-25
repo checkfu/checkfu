@@ -163,6 +163,9 @@ describe("Provider credentials", () => {
 						},
 					})
 					expect((updated.body as CredentialBody).updated_at > first.updated_at).toBe(true)
+					for (const body of [{ display_name: "Renamed", metadata: { stage: "prod" } }, {}]) {
+						expect((yield* call("POST", `${path}/${first.id}`, body)).status).toBe(200)
+					}
 
 					expect(yield* call("DELETE", `${path}/${first.id}`)).toEqual({
 						status: 200,
@@ -195,9 +198,13 @@ describe("Provider credentials", () => {
 						"provider_credential.created",
 						"provider_credential.updated",
 						"provider_credential.deleted",
-						"provider_credential.deleted",
 					])
-					expect(ofFirst.map((record) => record.actor_id)).toEqual(["root", "root", "root", "root"])
+					expect(ofFirst.map((record) => record.actor_id)).toEqual(["root", "root", "root"])
+					expect(
+						audit.data
+							.filter((record) => record.resource_id === router.id)
+							.map((record) => record.action),
+					).toEqual(["provider_credential.created"])
 					expect(ofFirst.at(-2)?.detail).toEqual({ key_replaced: true })
 					expect(JSON.stringify(audit)).not.toContain(KEY)
 				}),

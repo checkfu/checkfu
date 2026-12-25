@@ -1,3 +1,4 @@
+import { canonicalJson } from "@checkfu/sdk/Security"
 import { CATALOG_PROVIDERS, deriveStoredProvider } from "@checkfu/pi/catalog-providers"
 import { findProvider } from "@checkfu/pi/providers"
 import {
@@ -156,6 +157,8 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							metadata,
 							...(payload.definition === undefined ? {} : { definition: payload.definition }),
 						})
+						const before =
+							fingerprint === null ? null : yield* services.getProviderCredential(id, workspaceId)
 						const credential = yield* services.createProviderCredential(
 							id,
 							payload.provider,
@@ -172,12 +175,14 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 						if (credential === null) {
 							return yield* reusedKey
 						}
-						yield* appendWorkspaceAudit({
-							workspace_id: workspaceId,
-							action: "provider_credential.created",
-							resource_id: id,
-							detail: { provider: payload.provider },
-						})
+						if (before === null) {
+							yield* appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action: "provider_credential.created",
+								resource_id: id,
+								detail: { provider: payload.provider },
+							})
+						}
 						return credential
 					}),
 				)
@@ -206,6 +211,10 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
 						const services = yield* registry
+						const before =
+							payload.key === undefined
+								? yield* services.getProviderCredential(params.credential_id, workspaceId)
+								: null
 						const result = yield* services.updateProviderCredential(
 							params.credential_id,
 							{
@@ -218,12 +227,17 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							workspaceId,
 						)
 						if (result.status === "updated") {
-							yield* appendWorkspaceAudit({
-								workspace_id: workspaceId,
-								action: "provider_credential.updated",
-								resource_id: params.credential_id,
-								detail: { key_replaced: payload.key !== undefined },
-							})
+							if (
+								before?.display_name !== result.credential.display_name ||
+								canonicalJson(before.metadata) !== canonicalJson(result.credential.metadata)
+							) {
+								yield* appendWorkspaceAudit({
+									workspace_id: workspaceId,
+									action: "provider_credential.updated",
+									resource_id: params.credential_id,
+									detail: { key_replaced: payload.key !== undefined },
+								})
+							}
 							return result.credential
 						}
 						if (result.status === "key_refused") {
@@ -238,14 +252,17 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
 						const services = yield* registry
+						const before = yield* services.getProviderCredential(params.credential_id, workspaceId)
 						if (!(yield* services.deleteProviderCredential(params.credential_id, workspaceId))) {
 							return yield* notFound(params.credential_id)
 						}
-						yield* appendWorkspaceAudit({
-							workspace_id: workspaceId,
-							action: "provider_credential.deleted",
-							resource_id: params.credential_id,
-						})
+						if (before !== null) {
+							yield* appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action: "provider_credential.deleted",
+								resource_id: params.credential_id,
+							})
+						}
 						return { id: params.credential_id, type: "provider_credential_deleted" as const }
 					}),
 				)
