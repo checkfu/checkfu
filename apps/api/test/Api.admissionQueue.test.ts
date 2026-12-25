@@ -605,6 +605,34 @@ it(
 )
 
 it(
+	"is not settled while a message waits behind a turn whose message was taken back",
+	{ timeout: 60_000 },
+	async () => {
+		const model = gatedModel()
+		await inWorld(model.handler, (call) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				yield* ask(call, first, "one")
+				yield* waitFor(call, first, "running", 1)
+				yield* ask(call, second, "a", "alice", { admission: "queue" })
+				const input = yield* waitingInput(call, second)
+				yield* ask(call, second, "b", "bob", { admission: "queue" })
+				yield* call("DELETE", `/v1/sessions/${second}/inputs/${input}`)
+				const queued = yield* runsOf(call, second)
+				const read = call("GET", `/v1/sessions/${second}`)
+				const behind = (yield* read).body
+				yield* call("DELETE", `/v1/sessions/${second}/inputs/${yield* waitingInput(call, second)}`)
+				const empty = (yield* read).body
+				model.releaseAll()
+				expect(queued).toEqual([[2, "queued", "bob", false]])
+				expect(behind).toMatchObject({ status: "idle", settled: false })
+				expect(empty).toMatchObject({ status: "idle", settled: true })
+			}),
+		)
+	},
+)
+
+it(
 	"lists, replays and forks no run for a turn whose only message was taken back",
 	{ timeout: 60_000 },
 	async () => {

@@ -17,20 +17,16 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
 export {
-	ArtifactFile,
 	ArtifactFileInput,
-	ArtifactKeptFileInput,
 	ArtifactPath,
 	ArtifactVersionFileInput,
 	MAX_ARTIFACT_BODY_BYTES,
 	MAX_ARTIFACT_FILES,
-	MAX_ARTIFACT_FILE_BYTES,
-	MAX_ARTIFACT_TOTAL_BYTES,
 	MAX_INLINE_FILE_BYTES,
 	MAX_INLINE_TOTAL_BYTES,
 } from "@checkfu/sdk/Schemas"
 
-export const DEFAULT_ARTIFACT_CONTENT_TYPE = "application/octet-stream"
+const DEFAULT_ARTIFACT_CONTENT_TYPE = "application/octet-stream"
 
 export const ArtifactManifest = Schema.Struct({
 	files: Schema.Array(ArtifactFile),
@@ -44,12 +40,12 @@ export class InvalidArtifactFiles extends Schema.TaggedError<
 	{ readonly brand: unique symbol }
 >()("InvalidArtifactFiles", { message: Schema.String }) {}
 
-export interface ArtifactBlob {
+interface ArtifactBlob {
 	readonly sha256: string
 	readonly bytes: Uint8Array
 }
 
-export interface SealedArtifactFiles {
+interface SealedArtifactFiles {
 	readonly manifest: ArtifactManifest
 	readonly manifest_json: string
 	readonly manifest_hash: string
@@ -61,7 +57,7 @@ export interface BuiltArtifactVersion extends SealedArtifactFiles {
 	readonly blobs: ReadonlyArray<ArtifactBlob>
 }
 
-export interface ArtifactFileEntry {
+interface ArtifactFileEntry {
 	readonly path: string
 	readonly sha256: string
 	readonly size: number
@@ -117,7 +113,7 @@ const overBudget = (path: string, size: number, totalBytes: number) =>
 				})
 			: undefined
 
-export const sealArtifactFiles = (
+const sealArtifactFiles = (
 	digest: Digest.Digest["Service"],
 	files: ReadonlyArray<ArtifactFileEntry>,
 ): Effect.Effect<SealedArtifactFiles, InvalidArtifactFiles> =>

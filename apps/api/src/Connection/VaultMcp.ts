@@ -30,7 +30,7 @@ import type { HeldSecret, PutMode, PutOutcome, SecretCustody } from "./SecretCus
 import { APPROVAL_AUTHORIZATION_CHANGED } from "./CredentialResolver.ts"
 import type { CredentialResolver } from "./CredentialResolver.ts"
 
-export const MAX_VAULT_MCP_CLIENTS = 128
+const MAX_VAULT_MCP_CLIENTS = 128
 
 export const VAULT_MCP_IDLE_MS = 15 * 60 * 1000
 

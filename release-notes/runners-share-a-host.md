@@ -4,4 +4,6 @@
 
 Two runners for the same environment on one host still need different `--runner-id` values.
 
+If an older runner crashed on this host, the new one does not find what it left. Remove the forwarder with `docker rm -f $(docker ps -aq --filter label=checkfu.runner-egress=<runner id>)`, then the networks with `docker network rm $(docker network ls -q --filter label=checkfu.runner-egress=<runner id>)`.
+
 Config changes: none.

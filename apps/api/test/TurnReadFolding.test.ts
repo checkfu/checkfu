@@ -14,6 +14,7 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as HttpEffect from "effect/http/HttpEffect"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
+import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
 import { FileStore } from "../src/Files/FileStore.ts"
@@ -1163,8 +1164,14 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					yield* releaseTurn.open
 					expect((yield* c.runnerWaitForTurnSettlement(sid, 1, 5000)).settled).toBe(true)
 					yield* waitOutputs(c, 1)
+					const delivered = yield* deliveryStore.listDeliveries(webhookId, { limit: 20 }).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("5 millis"),
+							times: 400,
+							until: ({ data }) => data.length > 0,
+						}),
+					)
 					expect(counted.countOf("listWebhookEndpoints")).toBe(1)
-					const delivered = yield* deliveryStore.listDeliveries(webhookId, { limit: 20 })
 					expect(delivered.data.map((d) => d.event_type)).toEqual(["session.status_idled"])
 
 					dispatchAllowed = false
@@ -1340,7 +1347,33 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 						})).status,
 					).toBe(200)
 					yield* Effect.promise(waitIdle)
-					expect(countOf("getSnapshot")).toBeGreaterThan(1)
+					// One for the message that was sent, and one for each of the turn's events but its two messages.
+					expect(countOf("getSnapshot")).toBe(5)
+					const turns = [1, 2, 3].flatMap((turn) =>
+						["start", "end"].map((edge) => ({
+							eventId: `evt_${edge}_${turn}`,
+							turn: 2,
+							type: `span.model_request_${edge}`,
+							payload: {
+								type: `span.model_request_${edge}`,
+								model_request_start_id: `req_${turn}`,
+							},
+						})),
+					)
+					for (const event of turns) {
+						yield* controllers.get(session.id)!.appendEvent(event)
+					}
+					rpcCounts.clear()
+					const ends = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events?types=span.model_request_end&limit=3&order=desc`,
+						headers: AUTH_HEADERS,
+					})
+					expect(yield* Effect.promise(() => ends.json())).toMatchObject({
+						data: [3, 2, 1].map((turn) => ({ start_event_id: `evt_start_${turn}` })),
+					})
+					// The page, and one search for the starts it leaves out.
+					expect(countOf("listEvents")).toBe(2)
 					yield* Effect.promise(() => deltaReader.cancel())
 
 					// Invalid cursor must reject before opening any SessionDO.subscribeEvents subscription.

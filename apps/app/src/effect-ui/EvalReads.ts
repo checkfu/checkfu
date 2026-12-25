@@ -9,6 +9,7 @@ import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
+import { valueOf } from "./query-result.ts"
 
 const EvalsChanged = Query.Tag("dashboard/EvalsChanged")
 
@@ -110,6 +111,9 @@ const Comparison = Schema.Struct({
 })
 export type EvalComparison = typeof Comparison.Type
 
+/** How often a page reads a run that is still going. */
+const WHILE_RUNNING = "5 seconds"
+
 const page = <S extends Schema.Top>(row: S) =>
 	Schema.Struct({
 		rows: Schema.Array(row),
@@ -177,6 +181,10 @@ export class ListEvalRuns extends Query.InfiniteService<ListEvalRuns>()("dashboa
 	next: nextPage,
 	error: CollectionError,
 	staleTime: 0,
+	refetchInterval: (result) =>
+		valueOf(result)?.some(({ rows }) => rows.some(({ status }) => status === "running")) === true
+			? WHILE_RUNNING
+			: undefined,
 }) {
 	static readonly layer = this.toLayer(({ id }, cursor) =>
 		Effect.tryPromise({
@@ -200,6 +208,7 @@ export class ReadEvalRun extends Query.Service<ReadEvalRun>()("dashboard/ReadEva
 	tags: [EvalsChanged],
 	error: CollectionError,
 	staleTime: 0,
+	refetchInterval: (result) => (valueOf(result)?.status === "running" ? WHILE_RUNNING : undefined),
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
@@ -215,6 +224,8 @@ export class CompareEvalRuns extends Query.Service<CompareEvalRuns>()("dashboard
 	tags: [EvalsChanged],
 	error: CollectionError,
 	staleTime: 0,
+	refetchInterval: (result) =>
+		valueOf(result)?.better === "undecided" ? WHILE_RUNNING : undefined,
 }) {
 	static readonly layer = this.toLayer(({ id, with: other }) =>
 		Effect.tryPromise({

@@ -933,6 +933,15 @@ export const AgentMaxIdenticalToolCalls = Schema.Int.check(
 	description: `A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (${MIN_AGENT_IDENTICAL_TOOL_CALLS} to ${MAX_AGENT_IDENTICAL_TOOL_CALLS}). Off when left out. Pinned into each agent version.`,
 })
 
+/** More than this would record more than one Worker invocation may write. */
+export const MAX_AGENT_TOOL_CALLS_PER_TURN = 1000
+
+export const AgentMaxToolCallsPerTurn = Schema.Int.check(
+	Schema.isBetween({ minimum: 1, maximum: MAX_AGENT_TOOL_CALLS_PER_TURN }),
+).annotate({
+	description: `How many tool calls one turn may make (1 to ${MAX_AGENT_TOOL_CALLS_PER_TURN}). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. ${MAX_TOOL_CALLS_PER_TURN} when left out. Pinned into each agent version.`,
+})
+
 export const MAX_GIT_IDENTITY_NAME_LENGTH = 128
 export const MAX_GIT_IDENTITY_EMAIL_LENGTH = 254
 
@@ -986,6 +995,7 @@ export const AgentSnapshot = Schema.Struct({
 	turn_timeout_seconds: Schema.optionalKey(AgentTurnTimeoutSeconds),
 	stream_idle_timeout_seconds: Schema.optionalKey(AgentStreamIdleTimeoutSeconds),
 	max_identical_tool_calls: Schema.optionalKey(AgentMaxIdenticalToolCalls),
+	max_tool_calls_per_turn: Schema.optionalKey(AgentMaxToolCallsPerTurn),
 	handoff_tools: Schema.optionalKey(HandoffTools),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
@@ -2994,6 +3004,7 @@ import {
 	MAX_MACHINE_CREDENTIALS,
 	MAX_TITLE_LENGTH as TITLE_LENGTH_LIMIT,
 	MAX_DENY_MESSAGE_LENGTH as DENY_MESSAGE_LENGTH_LIMIT,
+	MAX_TOOL_CALLS_PER_TURN,
 	MAX_WORKSPACE_RUNNING_SESSIONS,
 	MAX_EVENT_ARCHIVE_AFTER_TURNS,
 	WORKSPACE_REQUESTS_PER_MINUTE,

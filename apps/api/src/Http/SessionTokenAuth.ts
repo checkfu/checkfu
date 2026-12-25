@@ -91,7 +91,7 @@ export const makeSessionTokenVerifier = Effect.gen(function* () {
 })
 
 /** Refuses a session token that carries none of the scopes. */
-export const requireSessionTokenScope = (
+const requireSessionTokenScope = (
 	claims: SessionTokenClaims,
 	scopes: ReadonlyArray<SessionTokenScope>,
 ) =>

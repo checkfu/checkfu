@@ -1,8 +1,9 @@
 import type { Workspace } from "@cloudflare/computer"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
+import { sha256Hex } from "../Sha256Hex.ts"
 import { throwIfCallStopped } from "./CallSignal.ts"
-import { bytesOf, sha256Of } from "./LocalWorkspaceSave.ts"
+import { bytesOf } from "./LocalWorkspaceSave.ts"
 
 /** The sha256 the caller last read the file with, or null when it expects no file there. */
 const ExpectedSha256 = Schema.optionalKey(Schema.NullOr(Schema.String))
@@ -116,7 +117,7 @@ export const editRefusal = async (
 	}
 	if (edit.expectedSha256 !== undefined) {
 		const body = await files.fs.readFile(edit.path).catch(absentAsUndefined)
-		const found = body === undefined ? null : await sha256Of(await bytesOf(body))
+		const found = body === undefined ? null : await sha256Hex(await bytesOf(body))
 		if (found !== edit.expectedSha256) {
 			return found === null
 				? `${edit.path} does not exist, so it is not the file you last read.`

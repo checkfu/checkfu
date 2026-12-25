@@ -52,7 +52,7 @@ export class McpEventRunner extends Context.Service<McpEventRunner, McpEventRunn
 	"@checkfu/api/Incoming/McpEventRunner",
 ) {}
 
-export const makeMcpEventRunner = Effect.gen(function* () {
+const makeMcpEventRunner = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const automations = yield* AutomationClient
 	const remote = yield* Effect.serviceOption(McpEventRegistration)
@@ -132,24 +132,21 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 	}
 
 	const armRecovery = (target: Target, dueAtMs: number): Effect.Effect<void> =>
-		automations
-			.forAutomation(target.automationId)
-			.armMcpEventRecovery({
-				workspaceId: target.workspaceId,
-				subscriptionId: target.subscriptionId,
-				dueAtMs: dueAtMs + RECOVERY_GRACE_MS,
-			})
-			.pipe(
-				Effect.catchDefect((defect) =>
-					Effect.logWarning("Could not arm the MCP event subscription recovery alarm.", defect),
-				),
-			)
+		automations.forAutomation(target.automationId).armMcpEventRecovery({
+			workspaceId: target.workspaceId,
+			subscriptionId: target.subscriptionId,
+			dueAtMs: dueAtMs + RECOVERY_GRACE_MS,
+		})
 
 	// In-memory timers die with the isolate; the AutomationDO alarm resumes the work after a restart.
 	const later = (target: Target, delayMs: number, task: Effect.Effect<void>): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			const nowMs = yield* Clock.currentTimeMillis
-			yield* armRecovery(target, nowMs + Math.max(0, delayMs))
+			yield* armRecovery(target, nowMs + Math.max(0, delayMs)).pipe(
+				Effect.catchDefect((defect) =>
+					Effect.logWarning("Could not arm the MCP event subscription recovery alarm.", defect),
+				),
+			)
 			yield* scheduleDelayed(target.subscriptionId, delayMs, task)
 		})
 
@@ -347,6 +344,9 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 			}
 			const { binding, configuration, target } = found
 			const nowMs = yield* Clock.currentTimeMillis
+			// The alarm that asks for this is done once it returns, so it fails unless the next one is armed.
+			const resume = (task: Effect.Effect<void>) =>
+				Effect.andThen(armRecovery(target, nowMs), scheduleDelayed(subscriptionId, 0, task))
 			const existing = timers.get(subscriptionId)
 			if (existing !== undefined && existing.size > 0) {
 				// This isolate still holds the work; look again in case it is evicted before finishing.
@@ -358,11 +358,12 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 					yield* armRecovery(target, binding.settle_by)
 					return
 				}
+				yield* armRecovery(target, nowMs)
 				yield* expireLease(target, binding.attempt, 0)
 				return
 			}
 			if (binding.status === "ready") {
-				yield* later(target, 0, runLeaseAttempt(workspaceId, subscriptionId, binding.attempt))
+				yield* resume(runLeaseAttempt(workspaceId, subscriptionId, binding.attempt))
 				return
 			}
 			if (binding.status === "active" && binding.lease !== null) {
@@ -371,7 +372,7 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 					yield* armRecovery(target, due)
 					return
 				}
-				yield* later(target, 0, runLeaseAttempt(workspaceId, subscriptionId, binding.attempt))
+				yield* resume(runLeaseAttempt(workspaceId, subscriptionId, binding.attempt))
 				return
 			}
 			if (
@@ -379,7 +380,7 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 				configuration.reconcile_by_subscribe &&
 				binding.reconciliations < MAX_MCP_EVENT_RECONCILIATIONS
 			) {
-				yield* later(target, 0, runLeaseAttempt(workspaceId, subscriptionId, binding.attempt))
+				yield* resume(runLeaseAttempt(workspaceId, subscriptionId, binding.attempt))
 				return
 			}
 			if (
@@ -387,7 +388,7 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 				binding.cleanup === "unclaimed" &&
 				binding.lease !== null
 			) {
-				yield* later(target, 0, runCleanup(workspaceId, subscriptionId))
+				yield* resume(runCleanup(workspaceId, subscriptionId))
 				return
 			}
 			if (binding.status === "revoked" && binding.cleanup === "claimed" && binding.lease !== null) {
@@ -395,9 +396,7 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 					yield* armRecovery(target, binding.cleanup_settle_by)
 					return
 				}
-				yield* later(
-					target,
-					0,
+				yield* resume(
 					takeOverCleanup(workspaceId, subscriptionId, configuration, binding.lease.remote_id),
 				)
 			}

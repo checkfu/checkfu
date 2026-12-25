@@ -7,7 +7,7 @@ import * as Option from "effect/Option"
 import type { DurableObjectSqlLike, SqlRow } from "./SqlStorage.ts"
 
 /** Environment variable pointing to a local loopback telemetry collector during `workerd` tests. */
-export const TURN_TELEMETRY_URL_ENV = "CHECKFU_TURN_TELEMETRY_URL"
+const TURN_TELEMETRY_URL_ENV = "CHECKFU_TURN_TELEMETRY_URL"
 
 /** Durable Object names reported in SQLite row-budget telemetry. */
 export type TelemetryObjectName =
@@ -26,7 +26,7 @@ interface TenantTiming {
 }
 
 /** Structured telemetry event posted to the local `workerd` test collector. */
-export type TurnTelemetryEvent =
+type TurnTelemetryEvent =
 	| {
 			readonly kind: "activation"
 			readonly object: TelemetryObjectName
@@ -102,7 +102,7 @@ export const loopbackTestUrl = (
 	}).pipe(Effect.orDie)
 
 /** Resolve the loopback telemetry URL if explicitly configured outside production. */
-export const readTurnTelemetryUrl: Effect.Effect<string | undefined> = loopbackTestUrl(
+const readTurnTelemetryUrl: Effect.Effect<string | undefined> = loopbackTestUrl(
 	Config.option(Config.String(TURN_TELEMETRY_URL_ENV)),
 )
 
@@ -117,9 +117,7 @@ export const turnTelemetryWorkerEnv: Effect.Effect<Readonly<Record<string, strin
 let observed = false
 
 /** Create a microtask-batched loopback telemetry reporter, or `undefined` when disabled. */
-export const makeTurnTelemetryReporter = (
-	url: string | undefined,
-): TurnTelemetryReporter | undefined => {
+const makeTurnTelemetryReporter = (url: string | undefined): TurnTelemetryReporter | undefined => {
 	if (url === undefined) {
 		return undefined
 	}

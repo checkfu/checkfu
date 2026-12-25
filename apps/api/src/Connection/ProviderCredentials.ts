@@ -141,10 +141,10 @@ export const PROVIDER_CREDENTIALS_TABLE = `
 	)
 `
 
-export const PROVIDER_CREDENTIALS_ACTIVE_INDEX =
+const PROVIDER_CREDENTIALS_ACTIVE_INDEX =
 	"CREATE INDEX IF NOT EXISTS provider_credentials_active ON provider_credentials (created_at DESC, id) WHERE secret IS NOT NULL"
 
-export const PROVIDER_CREDENTIALS_WORKSPACE_INDEX =
+const PROVIDER_CREDENTIALS_WORKSPACE_INDEX =
 	"CREATE INDEX IF NOT EXISTS provider_credentials_workspace ON provider_credentials (workspace_id, created_at DESC, id) WHERE secret IS NOT NULL"
 
 export interface ProviderCredentialChange {

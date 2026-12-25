@@ -648,6 +648,14 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 	},
 	{
 		version: 67,
+		name: "agent_max_tool_calls_per_turn",
+		statements: [
+			"ALTER TABLE agents_v2 ADD COLUMN max_tool_calls_per_turn INTEGER",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN max_tool_calls_per_turn INTEGER",
+		],
+	},
+	{
+		version: 68,
 		name: "workspace_queue_when_full",
 		statements: ["ALTER TABLE workspaces ADD COLUMN queue_when_full INTEGER NOT NULL DEFAULT 0"],
 	},

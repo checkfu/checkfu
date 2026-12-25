@@ -95,7 +95,7 @@ export const machineSizeOf = (
 })
 
 /** A prepared filesystem is valid only for its original machine image. */
-export interface MachineSnapshot {
+interface MachineSnapshot {
 	readonly id: string
 	readonly image: string
 }

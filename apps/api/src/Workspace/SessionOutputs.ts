@@ -1,3 +1,4 @@
+import { sha256Hex } from "../Sha256Hex.ts"
 import {
 	MAX_OUTPUT_ENTRIES,
 	MAX_OUTPUT_FILES,
@@ -36,8 +37,8 @@ export const OutputFile = Schema.Struct({
 })
 export type OutputFile = typeof OutputFile.Type
 
-export const OutputSkipped = Schema.Struct({ path: Schema.String, reason: Schema.String })
-export type OutputSkipped = typeof OutputSkipped.Type
+const OutputSkipped = Schema.Struct({ path: Schema.String, reason: Schema.String })
+type OutputSkipped = typeof OutputSkipped.Type
 
 export const OutputsListing = Schema.Union([
 	Schema.Struct({
@@ -58,7 +59,7 @@ export const OutputEntry = Schema.Struct({
 	size: NonNegativeInt,
 })
 
-export interface OutputHash {
+interface OutputHash {
 	readonly size: number
 	readonly sha256: string
 }
@@ -255,9 +256,6 @@ const hasCode = (error: unknown, code: string): boolean =>
 
 const changedDuringCapture = (error: unknown): boolean =>
 	["ENOENT", "ENOTDIR", "EAGAIN"].some((code) => hasCode(error, code))
-
-const sha256Hex = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
-	Hex.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
 
 export const makeSessionOutputs = (
 	files: {

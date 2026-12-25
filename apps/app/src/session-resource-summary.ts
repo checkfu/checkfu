@@ -1,3 +1,4 @@
+import { byteSize } from "./artifact-view.ts"
 import { RESOURCE_LABELS } from "./session-resources.ts"
 import type { SessionResourceItem } from "./session-resources.ts"
 
@@ -44,9 +45,7 @@ export const describeResource = (resource: SessionResourceItem): ResourceSummary
 				label: "File",
 				name: resource.mount_path,
 				detail:
-					resource.file_status === "deleted"
-						? "deleted"
-						: `${resource.size.toLocaleString("en-US")} bytes · read-only`,
+					resource.file_status === "deleted" ? "deleted" : `${byteSize(resource.size)} · read-only`,
 			}
 	}
 }

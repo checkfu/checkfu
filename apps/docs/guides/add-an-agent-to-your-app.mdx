@@ -267,8 +267,9 @@ createServer(async (req, res) => {
 			res.writeHead(404).end()
 		}
 	} catch (error) {
-		if (!res.headersSent)
-			res.writeHead(error instanceof Checkfu.APIError ? error.status : 500).end(String(error))
+		// An APIError without a status means that Checkfu could not be reached.
+		const status = error instanceof Checkfu.APIError ? (error.status ?? 502) : 500
+		if (!res.headersSent) res.writeHead(status).end(String(error))
 	}
 }).listen(3000, "127.0.0.1", () => console.log("Listening on http://127.0.0.1:3000"))
 ```

@@ -31,21 +31,21 @@ export const AUDIT_RECORD_COLUMNS =
 	"id, workspace_id, sequence, action, actor_id, resource_id, detail_json, previous_head_hash, content_hash, head_hash, redaction_target_record_id, redaction_original_hash, redaction_replacement_hash, occurred_at_ms"
 
 /** Default workspace identifier used as the directory `TenantDO` key. */
-export const DEFAULT_WORKSPACE_ID_VALUE = "ws_default"
+const DEFAULT_WORKSPACE_ID_VALUE = "ws_default"
 /** Display name assigned to the auto-provisioned default workspace. */
-export const DEFAULT_WORKSPACE_NAME_VALUE = "Default"
+const DEFAULT_WORKSPACE_NAME_VALUE = "Default"
 /** Grace window in milliseconds during which a rotated webhook secret remains valid. */
-export const WEBHOOK_SECRET_ROTATION_GRACE_MS = 86_400_000
+const WEBHOOK_SECRET_ROTATION_GRACE_MS = 86_400_000
 /** Failure duration window in milliseconds before a failing webhook is automatically disabled. */
-export const SUSTAINED_FAILURE_DISABLE_WINDOW_MS = 86_400_000
+const SUSTAINED_FAILURE_DISABLE_WINDOW_MS = 86_400_000
 /** Retention window in milliseconds for `webhook_outcome_dedup` rows, matching the 14-day delivery retention window. */
 export const WEBHOOK_OUTCOME_DEDUP_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const WEBHOOK_OUTCOME_DEDUP_PRUNE_BATCH = 500
 /** Settled-spend multiplier over hard limit that triggers runaway budget abort. */
-export const RUNAWAY_BUDGET_ABORT_MULTIPLIER = 2
+const RUNAWAY_BUDGET_ABORT_MULTIPLIER = 2
 
 /** Lifecycle status of a tenant workspace. */
-export type WorkspaceStatusValue = "active" | "archived" | "erasing" | "erased"
+type WorkspaceStatusValue = "active" | "archived" | "erasing" | "erased"
 
 /**
  * Whether blocking budgets let a model request start: none priced in money applies (`open`), one
@@ -183,7 +183,7 @@ export type TenantWorkspaceBudgetWindowKind = "daily" | "monthly" | "lifetime"
 /** Enforcement action taken when a workspace budget reaches its limit. */
 export type TenantWorkspaceBudgetAction = "alert" | "block"
 /** Lifecycle status of a workspace budget. */
-export type TenantWorkspaceBudgetStatus = "active" | "paused" | "archived"
+type TenantWorkspaceBudgetStatus = "active" | "paused" | "archived"
 
 /** Input for atomically debiting matching active workspace budgets and checking runaway thresholds. */
 export interface TenantSettleWorkspaceBudgetsInput {
@@ -210,7 +210,7 @@ export interface TenantSettleWorkspaceBudgetsInput {
  * settlement in the workspace takes the pending alerts under its own request id, so the callers that publish
  * a settlement's alerts publish these too, and an outbox that delivers the settlement again delivers them again.
  */
-export const STORAGE_ALERT_PENDING = "storage_count"
+const STORAGE_ALERT_PENDING = "storage_count"
 
 /** A budget's spend reached its soft or hard limit in a window; it is told once per window and limit. */
 export interface TenantBudgetAlert {
@@ -281,7 +281,7 @@ export type TenantBudgetCreateResult =
 	| { readonly ok: false; readonly error: "already_exists" | "idempotency_reused" | "invalid" }
 
 /** Operational status of a workspace webhook endpoint. */
-export type TenantWebhookStatus =
+type TenantWebhookStatus =
 	| "active"
 	| "paused"
 	| "disabled_redirect"
@@ -401,7 +401,7 @@ export const computeBudgetPeriodKey = (
 }
 
 /** Converts a calendar budget period key into a monotonically comparable numeric sort order. */
-export const computeCalendarPeriodOrder = (key: string): number => {
+const computeCalendarPeriodOrder = (key: string): number => {
 	if (!/^[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?$/u.test(key)) {
 		return 0
 	}
@@ -2599,10 +2599,12 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			webhookId,
 		).map(decodeWebhookSubscriptionEntry)
 
+	const members = makeMembership(sql, now, createNamedApiKey)
+
 	return {
 		getWorkspace,
-		...makeMembership(sql, now, createNamedApiKey),
-		...makeDashboardStore(sql, now),
+		...members,
+		...makeDashboardStore(sql, now, getNamedApiKey, members.activeMember),
 		ensureDefaultWorkspace,
 		createWorkspace,
 		updateWorkspace,
@@ -2664,6 +2666,3 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		listWebhookSubscriptionHistory,
 	}
 }
-
-/** Return type of `makeTenantControlPlaneStore` exposing control-plane table operations. */
-export type TenantControlPlaneStore = ReturnType<typeof makeTenantControlPlaneStore>

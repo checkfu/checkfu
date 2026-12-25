@@ -1684,7 +1684,7 @@ describe("turnCallLog active-turn caching and old-turn pruning", () => {
 	it("caches active-turn admitted IDs, avoids repeat SQLite queries, enforces cap, and prunes older turns on rollover", () => {
 		const counter = createCountingSqlExecutor()
 		try {
-			const log = turnCallLog(counter.sql)
+			const log = turnCallLog(counter.sql, () => MAX_TOOL_CALLS_PER_TURN)
 			const turn1 = log(1)
 
 			// Cold turn load: 1 DDL + 1 SELECT + 1 INSERT for parent task 10.
