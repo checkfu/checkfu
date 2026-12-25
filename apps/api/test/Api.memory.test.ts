@@ -141,9 +141,11 @@ describe("Memory stores", () => {
 					})
 				}
 				expect(yield* json(yield* request(apiFetch, "GET", path))).toEqual(store)
-				expect(
-					(yield* request(apiFetch, "POST", archive + "?configuration_sha256=" + stale)).status,
-				).toBe(409)
+				const refused = yield* request(apiFetch, "POST", archive + "?configuration_sha256=" + stale)
+				expect(refused.status).toBe(409)
+				expect(yield* json(refused)).toMatchObject({
+					error: { message: expect.stringContaining("send the hash of what it holds now") },
+				})
 				expect((yield* request(apiFetch, "POST", current)).status).toBe(200)
 			}),
 		))
@@ -778,6 +780,23 @@ describe("Memory stores", () => {
 					precondition: { type: "content_sha256", content_sha256: sha256("Something else.") },
 				})
 				expect(stale.status).toBe(409)
+				const changed = {
+					error: {
+						message: `Memory ${memory.id} changed since it was read. Read it again before you repeat the request; a content_sha256 you send must be its current one.`,
+					},
+				}
+				expect(yield* json(stale)).toMatchObject(changed)
+				const taken = yield* request(apiFetch, "POST", base, {
+					path: "/style.md",
+					content: "Other.",
+				})
+				expect(taken.status).toBe(409)
+				expect(yield* json(taken)).toMatchObject({
+					error: {
+						message:
+							"A memory already exists at /style.md. Update that one, or choose another path.",
+					},
+				})
 
 				const guarded = yield* json<MemoryBody>(
 					yield* request(apiFetch, "POST", path, {
@@ -805,13 +824,13 @@ describe("Memory stores", () => {
 					(yield* request(apiFetch, "POST", `${base}/mem_missing`, { content: "x" })).status,
 				).toBe(404)
 
-				expect(
-					(yield* request(
-						apiFetch,
-						"DELETE",
-						`${path}?expected_content_sha256=${sha256("Two spaces.")}`,
-					)).status,
-				).toBe(409)
+				const kept = yield* request(
+					apiFetch,
+					"DELETE",
+					`${path}?expected_content_sha256=${sha256("Two spaces.")}`,
+				)
+				expect(kept.status).toBe(409)
+				expect(yield* json(kept)).toMatchObject(changed)
 				const deleted = yield* request(
 					apiFetch,
 					"DELETE",
