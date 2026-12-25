@@ -3,12 +3,13 @@ import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { sumRewrapResults } from "../Connection/CustodyCipher.ts"
-import type { CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
+import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
 import { CustodyRewrapper } from "../Connection/CustodyRewrapper.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import { CALLER_SIGNING_KEYS } from "../Connection/CallerSigning.ts"
 import { OAUTH_CLIENT_REGISTRY } from "../Connection/OAuthClientRegistry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, reject } from "./HttpHelpers.ts"
 
@@ -60,6 +61,32 @@ export const CustodyLive = HttpApiBuilder.group(CheckfuApi, "custody", (handlers
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const rewrapper = yield* CustodyRewrapper
+		const traces = yield* TraceTransport
+
+		const rewrapExporters = (workspace: string, direction: CustodyRewrapDirection) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(workspace)
+				const totals = { updated: 0, skipped: 0, locked: 0 }
+				for (const { id } of yield* tenant.listExporters(workspace)) {
+					const [exporter] = yield* tenant.listExporters(workspace, id)
+					if (exporter === undefined) {
+						continue
+					}
+					const { config, sealed } = exporter
+					const next = yield* traces.rewrapTraceHeaders(
+						workspace,
+						id,
+						config.endpoint,
+						sealed,
+						direction,
+					)
+					if (next.status === "updated") {
+						yield* tenant.resealExporter(workspace, id, sealed, next.value)
+					}
+					totals[next.status] += 1
+				}
+				return totals
+			})
 
 		return handlers.handle("rewrap", ({ payload }) =>
 			handled(
@@ -96,7 +123,13 @@ export const CustodyLive = HttpApiBuilder.group(CheckfuApi, "custody", (handlers
 										after: workspace === phase.workspace ? phase.after : "",
 										limit: PAGE,
 									})
-						result = yield* rewrapEach(holders, (id) => rewrapper.vault(id, payload.direction))
+						result = sumRewrapResults([
+							yield* rewrapEach(holders, (id) => rewrapper.vault(id, payload.direction)),
+							// On the workspace's last page, so that a sweep resumed inside a workspace covers them.
+							...(workspace === undefined || holders.length === PAGE
+								? []
+								: [yield* rewrapExporters(workspace, payload.direction)]),
+						])
 						next =
 							holders.length === PAGE
 								? `vault:${phase.page}|${workspace}|${holders.at(-1)}`

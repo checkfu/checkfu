@@ -1,6 +1,6 @@
-# Ask a paid grader once per case, however long grading takes
+# Ask a paid eval grader once per case
 
 - While one request grades an eval run, no other asks the same questions. That held for two minutes; it now holds until the grading is done.
-- Each case's grades are stored as soon as its graders have answered. When grading is cut off, the next try asks only for the cases that have none.
+- Each answer of a `rubric` or `code` grader is stored as it comes. When grading is cut off, or one grader of a case cannot answer yet, the next try asks only the graders that have not answered.
 
 Config changes: none.

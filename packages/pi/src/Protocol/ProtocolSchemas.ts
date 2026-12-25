@@ -267,6 +267,7 @@ const CustomTool = Schema.Struct({
 	description: NonEmptyString.check(Schema.isMaxLength(MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH)),
 	input_schema: Schema.JsonObject,
 	url: Schema.optionalKey(CustomToolUrl),
+	deferred: Schema.optionalKey(Schema.Boolean),
 })
 export type CustomTool = typeof CustomTool.Type
 

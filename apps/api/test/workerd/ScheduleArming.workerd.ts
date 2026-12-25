@@ -300,14 +300,16 @@ it(
 )
 
 it(
-	"polls again after its polling was edited while a poll ran",
+	"arms a schedule and a poll with the change that needs them, also while a poll runs",
 	{ timeout: 480_000, tags: ["acceptance"] },
 	async ({ signal }) => {
-		const polls: Array<string> = []
+		const calls: Array<string> = []
 		const edited = Promise.withResolvers<void>()
 		const provider = createServer((request, response) => {
-			polls.push(request.url ?? "")
-			void edited.promise.then(() => response.end())
+			calls.push(request.url ?? "")
+			void (request.url === "/before" ? edited.promise : Promise.resolve()).then(() =>
+				response.end(),
+			)
 		}).listen(0, "127.0.0.1")
 		await once(provider, "listening")
 		const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }))(
@@ -320,10 +322,10 @@ it(
 			const poll = async (body: string) =>
 				expect((await fetch(url, { method: "POST", body, signal })).status).toBe(202)
 			await poll("before")
-			await expect.poll(() => polls, { timeout: 35_000 }).toEqual(["/before"])
+			await expect.poll(() => calls, { timeout: 95_000 }).toEqual(["/run", "/before"])
 			await poll("after")
 			edited.resolve()
-			await expect.poll(() => polls, { timeout: 35_000 }).toEqual(["/before", "/after"])
+			await expect.poll(() => calls, { timeout: 95_000 }).toEqual(["/run", "/before", "/after"])
 		} finally {
 			edited.resolve()
 			await worker?.stop()

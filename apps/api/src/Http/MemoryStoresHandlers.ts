@@ -17,11 +17,12 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { makeMemoryStoreEvents, memoryStoreListingRow } from "../Memory/MemoryStoreRecords.ts"
+import { memoryStoreListingRow } from "../Memory/MemoryStoreRecords.ts"
 import { MemoryAccess, eraseMemoryVersions } from "../MemoryAccess.ts"
 import type { MemoryVersionSummary } from "../Memory/VersionedMemoryStore.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
+import { makeResourceEvents } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantMemoryStoreRecord } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -82,7 +83,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 		const access = yield* MemoryAccess
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const publishMemoryStoreEvent = yield* makeMemoryStoreEvents
+		const publishEvent = yield* makeResourceEvents
 
 		const repos = yield* RepoClient
 		const requireStore = (id: MemoryStoreId, workspaceId: WorkspaceId) =>
@@ -157,6 +158,11 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							MemoryAlreadyExists: () => reject(409, "A memory already exists at this path."),
 							MemoryNotFound: () => reject(404, "Memory does not exist."),
 							MemoryPreconditionFailed: () => reject(409, "The memory changed since it was read."),
+							MemoryPathReserved: () =>
+								reject(
+									409,
+									"No memory can be at /.checkfu or under it: the store keeps that folder.",
+								),
 							MemoryPathConflict: ({ conflicts_with }) =>
 								reject(
 									409,
@@ -238,9 +244,10 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						}
 					}
 					yield* tenant.recordListingRows([memoryStoreListingRow(created.store, LISTED)], [])
-					yield* publishMemoryStoreEvent({
+					yield* publishEvent({
 						event_id: `evt_memory_store_${created.store.id}_created`,
 						event_type: "memory_store.created",
+						resource_type: "memory_store",
 						resource_id: created.store.id,
 						workspace_id: workspaceId,
 						occurred_at: created.store.created_at,
@@ -335,9 +342,10 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						return storeResource(yield* requireStore(id, workspaceId))
 					}
 					yield* tenant.recordListingRows([memoryStoreListingRow(archived.store, ARCHIVED)], [])
-					yield* publishMemoryStoreEvent({
+					yield* publishEvent({
 						event_id: `evt_memory_store_${archived.store.id}_archived`,
 						event_type: "memory_store.archived",
+						resource_type: "memory_store",
 						resource_id: archived.store.id,
 						workspace_id: workspaceId,
 						occurred_at: archived.store.archived_at ?? archived.store.updated_at,
@@ -361,9 +369,10 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						yield* tenant.recordListingRows([memoryStoreListingRow(deleted, DELETED)], [])
 						// A write that began before the store was marked may have saved one more.
 						yield* eraseVersions
-						yield* publishMemoryStoreEvent({
+						yield* publishEvent({
 							event_id: `evt_memory_store_${deleted.id}_deleted`,
 							event_type: "memory_store.deleted",
+							resource_type: "memory_store",
 							resource_id: deleted.id,
 							workspace_id: workspaceId,
 							occurred_at: deleted.updated_at,
@@ -512,6 +521,11 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 								MemoryStoreNotFound: () =>
 									reject(404, `Memory store ${storeId} not found.`, { resource_id: storeId }),
 								MemoryVersionNotFound: () => reject(404, `Memory version ${target} not found.`),
+								MemoryStoreBusy: () =>
+									reject(
+										409,
+										"The memory store changed too often to redact this version. Try again.",
+									),
 							}),
 						)
 					if (latest?.commitId === target) {

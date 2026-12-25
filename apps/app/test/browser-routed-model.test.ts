@@ -34,7 +34,6 @@ it.skipIf(!required && !chrome)(
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
 			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
-				deepSeekBaseUrl: provider.baseUrl,
 				openRouterBaseUrl: provider.baseUrl,
 				oauthProviderUrl: provider.baseUrl,
 				logs,

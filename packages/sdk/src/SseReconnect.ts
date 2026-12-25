@@ -12,13 +12,20 @@ const MAX_SSE_ID_LINE_LENGTH = 10 * 1024 * 1024
 export const noProgressBackoffMs = (baseDelayMs: number, streak: number): number =>
 	Math.min(Math.max(baseDelayMs, 1) * 2 ** Math.min(streak, 16), MAX_SSE_NO_PROGRESS_DELAY_MS)
 
+/** No wait between two connections is longer, however many attempts failed and whatever `retry:` asks. */
+const MAX_SSE_RECONNECT_DELAY_MS = 60_000
+
+/** The wait a server's `retry:` field asks for, in whole milliseconds. */
+export const serverRetryDelayMs = (millis: number): number =>
+	Math.min(Math.max(0, Math.trunc(millis)), MAX_SSE_RECONNECT_DELAY_MS)
+
 export const retryDisconnectDelayMs = (
 	baseDelayMs: number,
 	retryDelayMs: number | undefined,
 	attempt: number,
 ): number => {
 	const base = retryDelayMs !== undefined && retryDelayMs > 0 ? retryDelayMs : baseDelayMs
-	return base * 2 ** Math.min(attempt, 16)
+	return Math.min(base * 2 ** Math.min(attempt, 16), MAX_SSE_RECONNECT_DELAY_MS)
 }
 
 type TrackerFrame = { readonly _tag: "Data" } | { readonly _tag: "IdOnly"; readonly id: string }
