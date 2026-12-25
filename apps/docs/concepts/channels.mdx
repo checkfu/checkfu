@@ -66,7 +66,7 @@ const identity = await client.inboundChannels.identities.create(channel.id, {
 
 ```sh CLI
 checkfu inbound-channels:identities create \
-  --channel-id "$CHANNEL_ID" --sender U0123456789 --vault-ids "$VAULT_ID"
+  --channel-id "$CHANNEL_ID" --sender U0123456789 --vault-ids "[\"$VAULT_ID\"]"
 ```
 
 </CodeGroup>
@@ -89,7 +89,7 @@ const { code, expires_at } = await client.inboundChannels.pairingCodes.create(ch
 
 ```sh CLI
 checkfu inbound-channels:pairing-codes create \
-  --channel-id "$CHANNEL_ID" --vault-ids "$VAULT_ID"
+  --channel-id "$CHANNEL_ID" --vault-ids "[\"$VAULT_ID\"]"
 ```
 
 </CodeGroup>
@@ -100,7 +100,7 @@ In the Dashboard, open the channel and choose **Make a pairing code**.
 - The code must be the whole message. The bot confirms the link, the Agent never sees the message, and its event has `paired: true`. A code written in a shared conversation, or within a longer message, stops working.
 - With `senders: { "type": "linked" }`, a code is how a new person gets in. With `listed`, only the listed senders can use one.
 - Someone who already has an identity is told so, and the code stays usable. Delete the identity first to change their Vaults.
-- After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of that hour. Other messages go on as before.
+- After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of that hour. A valid code from someone who already has an identity counts as one of their five. Other messages go on as before.
 - Offered on Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp, whose deliveries prove who wrote a direct message; a catalog entry's `channel.pairing_codes` says so. A channel with `sender_vaults` takes none.
 
 ## Per-sender Vaults and connect links
