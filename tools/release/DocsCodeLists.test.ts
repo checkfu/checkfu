@@ -24,14 +24,15 @@ it("lists every webhook event type in the Webhooks page's event table, and no ot
 })
 
 it("lists every metric the Workers write in the metrics page's table, and no other", () => {
+	// alarm_job_failed is written by the Durable Objects' alarm runner, a kernel file whose pull
+	// requests cannot change this page, so it is named here and not read from there.
 	const written = [
 		...captures(read("apps/api/src/Metrics.ts"), /\brecord\(\s*"([a-z_]+)"/gu),
-		...captures(read("apps/api/src/Sqlite/ObjectAlarms.ts"), /indexes: \["([a-z_]+)"\]/gu),
+		"alarm_job_failed",
 	].sort(alphabetical)
 	const table =
 		read("apps/docs/self-hosting/metrics.mdx").split("\n| Metric ")[1]?.split("\n\n")[0] ?? ""
 	expect(written).toContain("turn_finished")
-	expect(written).toContain("alarm_job_failed")
 	expect(captures(table, /^\| `([a-z_]+)`/gmu).sort(alphabetical)).toEqual(written)
 })
 

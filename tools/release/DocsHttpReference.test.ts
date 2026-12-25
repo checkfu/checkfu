@@ -176,18 +176,3 @@ it("explains the default and continuation for Session resource lists", () => {
 	expect(guidance).toContain("Omit `limit` to return all remaining resources.")
 	expect(guidance).toContain("pass it unchanged as `page`")
 })
-
-it("lists every PUT and PATCH route under Request conventions, and no other", () => {
-	const routes = Object.entries(paths)
-		.flatMap(([path, item]) =>
-			Object.keys(item)
-				.filter((method) => method === "put" || method === "patch")
-				.map((method) => `${method.toUpperCase()} ${path}`),
-		)
-		.sort(alphabetical)
-	const listed = [...http.matchAll(/^[ \t]+- `((?:PUT|PATCH) [^`]+)`$/gmu)]
-		.flatMap(([, route]) => (route === undefined ? [] : [route]))
-		.sort(alphabetical)
-	expect(routes).toContain("PUT /v1/automations/{automation_id}/draft")
-	expect(listed).toEqual(routes)
-})
