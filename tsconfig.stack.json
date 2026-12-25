@@ -1,7 +1,8 @@
 {
 	"extends": "./tsconfig.base.json",
 	"compilerOptions": {
+		"declaration": true,
 		"lib": ["ES2024", "DOM"]
 	},
-	"include": ["alchemy.run.ts", "oxlint.config.ts"]
+	"include": ["alchemy.run.ts", "apps/api/src", "oxlint.config.ts"]
 }
