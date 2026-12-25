@@ -108,7 +108,7 @@ import {
 import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
 import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLive.ts"
 import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
-import type { RunBudgetStanding } from "../Workflow/AutomationStore.ts"
+import type { RunBudgetReport, RunBudgetStanding } from "../Workflow/AutomationStore.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { WorkspaceModelUnset, workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 import { SessionClient } from "./SessionClient.ts"
@@ -637,9 +637,7 @@ const runSpendReport = (sessionId: string, spend: SessionCoreState["spend"], tur
 /** Tells the Automation run whose budget holds a Session what it has spent, and asks whether it may go on. */
 const reportToRun = (
 	runId: string | undefined,
-	sessionId: string,
-	spend: SessionCoreState["spend"],
-	turn: number,
+	report: RunBudgetReport,
 ): Effect.Effect<RunBudgetStanding> =>
 	runId === undefined
 		? Effect.succeed("open")
@@ -647,7 +645,7 @@ const reportToRun = (
 				const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
 				return automations === undefined
 					? "budget_unavailable"
-					: yield* runBudgetStanding(automations, runId, runSpendReport(sessionId, spend, turn))
+					: yield* runBudgetStanding(automations, runId, report)
 			}).pipe(Effect.catchDefect(() => Effect.succeed("budget_unavailable" as const)))
 
 // Names the budget a budget stop came from, read when the stop is written. None blocking means the
@@ -3362,9 +3360,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			const run = yield* reportToRun(
 				decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
-				input.session_id,
-				snapshot.state.spend,
-				budgetReportTurn(input.request_id, snapshot.state.turn),
+				runSpendReport(
+					input.session_id,
+					snapshot.state.spend,
+					budgetReportTurn(input.request_id, snapshot.state.turn),
+				),
 			)
 			if (run === "budget_reached" || run === "budget_unavailable") {
 				return yield* refuse(run)
@@ -3402,6 +3402,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				priced: input.priced,
 				...(input.cost_reported === true ? { cost_reported: true } : {}),
 				...(input.cached === undefined ? {} : { cached: input.cached }),
+				...(input.budget_run_id === undefined ? {} : { run_budget: true }),
 			})
 			if (settledRequest === null) {
 				// An unknown request may only be closed as failed; one settled already changes nothing.
@@ -3414,12 +3415,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const { settledAt, transition } = settledRequest
 			const stateAfter = transition.state
 			// A report that is lost is sent again with the request's debit.
-			yield* reportToRun(
-				input.budget_run_id,
-				input.session_id,
-				stateAfter.spend,
-				budgetReportTurn(input.request_id, stateAfter.turn),
-			)
+			if (settledRequest.runBudget) {
+				yield* reportToRun(settledRequest.runBudget.runId, settledRequest.runBudget.report)
+			}
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)
 			const budgetSettlement =
