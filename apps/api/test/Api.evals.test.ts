@@ -249,11 +249,25 @@ describe("Evals", () => {
 						cases: ["fast", "slow"].map((id) => ({ id, input: id, expected: "yes" })),
 						graders: [{ type: "exact_match" }],
 					})
+					const hook = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/webhooks", {
+						url: "https://hooks.example.com/evals",
+						event_types: ["eval_run.completed"],
+						filters: { agent_ids: [agent.body.id] },
+					})
+					const announced = Effect.map(
+						call<{ readonly data: ReadonlyArray<{ readonly event_id: string }> }>(
+							apiFetch,
+							"GET",
+							`/v1/webhooks/${hook.body.id}/deliveries`,
+						),
+						({ body }) => body.data.map(({ event_id }) => event_id),
+					)
 					const run = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
 						eval_set_id: set.body.id,
 						agent_id: agent.body.id,
 					})
 					expect(run.body.status).toBe("running")
+					expect(yield* announced).toEqual([])
 					gate.resolve()
 					const read = tenant.getEvalRun(DEFAULT_WORKSPACE_ID, run.body.id)
 					let row = yield* read
@@ -266,6 +280,7 @@ describe("Evals", () => {
 						}
 						row = yield* read
 					}
+					expect(yield* announced).toEqual([`evt_eval_run_completed_${run.body.id}`])
 					const listed = yield* call<{ readonly data: ReadonlyArray<EvalRun> }>(
 						apiFetch,
 						"GET",
@@ -286,6 +301,7 @@ describe("Evals", () => {
 					expect(listed.body.data[0]).toMatchObject({
 						completed_at: DateTime.formatIso(DateTime.makeUnsafe(Math.max(...times))),
 					})
+					expect(yield* announced).toHaveLength(1)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

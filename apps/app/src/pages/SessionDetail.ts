@@ -81,6 +81,9 @@ const SessionResources = Component.lazy("SessionResources", () =>
 const SessionDiagnostics = Component.lazy("SessionDiagnostics", () =>
 	import("./SessionDiagnostics.ts").then(({ SessionDiagnostics }) => SessionDiagnostics),
 )
+const SessionQueue = Component.lazy("SessionQueue", () =>
+	import("./SessionQueue.ts").then(({ SessionQueue }) => SessionQueue),
+)
 const SessionFind = Component.lazy("SessionFind", () =>
 	import("./SessionFind.ts").then(({ SessionFind }) => SessionFind),
 )
@@ -1035,6 +1038,10 @@ export const SessionDetail = Html.component({
 				rename === null ? undefined : lengthError(rename.title.trim(), MAX_TITLE_LENGTH)
 			const reviewingArchive = model.archive === "review" || model.archive === "pending"
 			const open = acceptsReply(session)
+			// Only a message that no turn has taken yet can be waiting, so other sessions are not asked.
+			const unprocessed = events.flatMap((event) =>
+				event.type === "user.message" && event.processed_at === null ? [event] : [],
+			)
 			const historyError = errorOf(h.queries.history)
 			const more = history?.more
 			const olderError = more?._tag === "Failed" ? more.error.message : null
@@ -1411,6 +1418,26 @@ export const SessionDetail = Html.component({
 										},
 									),
 								),
+						open && unprocessed.length > 0
+							? SessionQueue(h, {
+									props: {
+										sessionId: session.id,
+										senders: Object.fromEntries(
+											unprocessed.flatMap(({ id, actor }) =>
+												actor === undefined ? [] : [[id, actor]],
+											),
+										),
+									},
+									fallback: (result) =>
+										h.p
+											.attr("role", "status")
+											.children(
+												result._tag === "Failure"
+													? "Could not load the waiting messages. Reload to try again."
+													: "Loading the waiting messages…",
+											),
+								})
+							: null,
 						open && unseen.length > 0
 							? missingToolCall(h, olderError, blocked, more?._tag !== "End")
 							: null,

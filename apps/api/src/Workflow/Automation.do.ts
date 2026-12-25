@@ -126,6 +126,9 @@ export type AutomationObjectShape = {
 	readonly archive: (
 		input: Parameters<AutomationStore["archive"]>[0],
 	) => Effect.Effect<ReturnType<AutomationStore["archive"]>>
+	readonly setPauseReason: (
+		reason: string | null,
+	) => Effect.Effect<ReturnType<AutomationStore["setPauseReason"]>>
 	readonly getConfig: () => Effect.Effect<AutomationConfigRecord | null>
 	readonly getRecord: (
 		cursorKeys: ReadonlyArray<string>,
@@ -136,7 +139,10 @@ export type AutomationObjectShape = {
 		readonly subscriptionId: string
 		readonly dueAtMs: number
 	}) => Effect.Effect<void>
-	/** Arms the poll alarm at `dueAtMs` unless a poll is already due. */
+	/**
+	 * Arms the poll alarm at `dueAtMs` unless one is waiting for an earlier time. A poll already due
+	 * may be running with the configuration it read before, so it does not count as waiting.
+	 */
 	readonly armPolling: (dueAtMs: number) => Effect.Effect<void>
 	readonly getPollingCursor: (cursorKey: string) => Effect.Effect<string | null>
 	readonly setPollingCursor: (cursorKey: string, cursorValue: string) => Effect.Effect<void>
@@ -214,8 +220,7 @@ const exhaustSchedule = (current: AutomationStore) => {
 	) {
 		return
 	}
-	current.upsertConfig({ ...config, status: "paused" })
-	current.patchDetails({ pause_reason: SCHEDULE_EXHAUSTED })
+	current.setPauseReason(SCHEDULE_EXHAUSTED)
 }
 
 export const AutomationDOLive = AutomationDO.make(
@@ -431,6 +436,7 @@ export const AutomationDOLive = AutomationDO.make(
 					}),
 				),
 			upsertConfig: (input) => Effect.sync(() => store().upsertConfig(input)),
+			setPauseReason: (reason) => Effect.sync(() => store().setPauseReason(reason)),
 			getConfig: () => Effect.sync(() => store().getConfig()),
 			getRecord: (cursorKeys) => Effect.sync(() => store().getRecord(cursorKeys)),
 			armNextSchedule: (nextDueAtMs) =>
@@ -450,16 +456,17 @@ export const AutomationDOLive = AutomationDO.make(
 					})
 				}),
 			armPolling: (dueAtMs) =>
-				Effect.promise(async () => {
-					store()
-					if (
-						!alarms()
+				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.promise(async () => {
+						store()
+						const pending = alarms()
 							.list()
-							.some((job) => job.jobId === POLL_TICK_JOB_ID)
-					) {
-						await armPoll(dueAtMs)
-					}
-				}),
+							.find((job) => job.jobId === POLL_TICK_JOB_ID)
+						if (pending === undefined || pending.dueAt <= nowMs || pending.dueAt > dueAtMs) {
+							await armPoll(dueAtMs)
+						}
+					}),
+				),
 			getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),
 			setPollingCursor: (cursorKey, cursorValue) =>
 				Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),

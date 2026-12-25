@@ -474,7 +474,10 @@ describe("checkfu runner", () => {
 						dockerRunArgs
 							.map((args) => args[args.indexOf("--network") + 1])
 							.toSorted((a, b) => (a ?? "").localeCompare(b ?? "")),
-					).toEqual(["checkfu-runner-r1-session-sesn_a", "checkfu-runner-r1-session-sesn_b"])
+					).toEqual([
+						"checkfu-runner-r1-env_1-session-sesn_a",
+						"checkfu-runner-r1-env_1-session-sesn_b",
+					])
 					for (const url of proxyUrls) {
 						expect(url.hostname).toBe("checkfu-egress")
 					}

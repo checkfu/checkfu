@@ -194,7 +194,7 @@ import {
 import type { EvalCaseLaunch, EvalSetBody } from "../Evals/EvalStorage.ts"
 import { sha256Of } from "../Workspace/LocalWorkspaceSave.ts"
 import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
-import type { ProcessCall } from "../Workspace/WorkspaceShapes.ts"
+import type { MachineStatus, ProcessCall } from "../Workspace/WorkspaceShapes.ts"
 import { UsageStore, workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import {
@@ -267,10 +267,12 @@ import {
 } from "./SessionPreviewSource.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import {
+	asTokenActor,
 	authorizeSessionTokenEvents,
 	authorizeSessionTokenRun,
 	makeSessionTokenSigningSecretResolver,
 	SessionTokenGrant,
+	sessionTokenSteering,
 } from "./SessionTokenAuth.ts"
 import { ActingMember, CallerKeyCheck, requireScope } from "./ApiKeyAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
@@ -402,12 +404,14 @@ const readToolUseId = (sessionId: string, eventId: string) =>
 		Effect.catch(() => reject(400, "Invalid tool use ID.")),
 	)
 
-// An answer that names a person is taken only for a turn started for that person, or for no one.
+// An answer that names a person is taken only for a turn started for that person, or for no one. One sent
+// with a session token always speaks for the token's person, so with none it cannot answer for a person.
 const checkAnswerActors = Effect.fnUntraced(function* (
 	sessions: SessionClient["Service"],
 	sessionId: SessionId,
 	events: SendSessionEventsBody["events"],
 ) {
+	const grant = yield* SessionTokenGrant
 	for (const [index, event] of events.entries()) {
 		const asked =
 			event.type === "user.tool_confirmation"
@@ -417,9 +421,9 @@ const checkAnswerActors = Effect.fnUntraced(function* (
 					: event.type === "user.answer"
 						? event.question_id
 						: undefined
-		const actor = "actor" in event ? event.actor : undefined
+		const actor = grant === null ? ("actor" in event ? event.actor : undefined) : grant.actor
 		const toolUseId =
-			asked === undefined || actor === undefined
+			asked === undefined || (actor === undefined && grant === null)
 				? Option.none()
 				: Schema.decodeOption(ResourceId)(toolUseIdFromEvent(sessionId, asked))
 		if (Option.isNone(toolUseId)) {
@@ -431,7 +435,7 @@ const checkAnswerActors = Effect.fnUntraced(function* (
 		if (owner !== null && owner !== actor) {
 			return yield* reject(
 				403,
-				`events[${index}] answers for ${actor}, but the turn waiting for it was started for another person.`,
+				`events[${index}] answers for ${actor ?? "no one"}, but the turn waiting for it was started for another person.${grant === null ? "" : " Mint a token with actor set to that person."}`,
 			)
 		}
 	}
@@ -711,6 +715,8 @@ const serializeSession = (
 	agent: pinnedAgent(agent),
 	resources: serializeResources(snapshot.resources, { ...snapshot, resources_added_at }, goneFiles),
 })
+
+const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
 
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
 
@@ -1564,6 +1570,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 ) {
 	const { sessionId, workspaceId, eventId } = input
 	const sent = yield* runner.sendUserMessage({
+		...(yield* sessionTokenSteering),
 		session_id: sessionId,
 		workspace_id: workspaceId,
 		text: input.prompt,
@@ -2324,6 +2331,38 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					snapshot.workspace_id,
 				)
 				return yield* sessionView(snapshot, agent)
+			})
+
+		// Read after the machine: a process that ended has by then started the turn it wakes the session with.
+		const settledSession = (session: {
+			readonly id: SessionId
+			readonly status: string
+			readonly turn: number
+			readonly requires_action?: boolean
+			readonly stopping?: true
+		}) =>
+			Effect.gen(function* () {
+				if (session.status !== "idle") {
+					return session.status === "terminated" && session.stopping !== true
+				}
+				const stub = sessions.forSession(session.id)
+				const [next, scheduled, children] = yield* Effect.all(
+					[stub.getRun(session.turn + 1), stub.listScheduledInputs(), stub.listSubagentSessions()],
+					{ concurrency: "unbounded" },
+				)
+				const now = yield* Clock.currentTimeMillis
+				if (
+					(session.requires_action !== true && next !== null && next.heldBy === undefined) ||
+					scheduled.some(({ scheduledFor }) => scheduledFor <= now)
+				) {
+					return false
+				}
+				const views = yield* Effect.forEach(
+					children,
+					(child) => runner.getSession(child.sessionId),
+					{ concurrency: 8 },
+				)
+				return !views.some((child) => child?.status === "running")
 			})
 
 		const storeToken = (
@@ -3397,6 +3436,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						? Math.max(row.created_at, ...read.map(({ settledAt }) => settledAt ?? row.created_at))
 						: null)
 				if (row.results_json === null && completedAt !== null) {
+					// Announced first: once the results are kept, nothing comes back to announce them.
+					if (webhookEvents !== undefined) {
+						yield* webhookEvents.publish({
+							event_id: `evt_eval_run_completed_${id}`,
+							event_type: "eval_run.completed",
+							resource_type: "eval_run",
+							resource_id: id,
+							agent_id: row.agent_id,
+							workspace_id: workspaceId,
+							occurred_at: completedAt,
+						})
+					}
 					yield* tenant.completeEvalRun({
 						workspace_id: workspaceId,
 						id,
@@ -3657,12 +3708,32 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("get", ({ params }) =>
 				Effect.gen(function* () {
 					const view = yield* retrieve(params.session_id)
-					const read = Option.getOrUndefined(workspaces)?.serviceStatus
-					if (view.turn === 0 || read === undefined) {
-						return view
+					const read = Option.getOrUndefined(workspaces)?.machineStatus
+					const status =
+						view.turn === 0 || read === undefined
+							? NO_MACHINE
+							: yield* read(params.session_id).pipe(Effect.orElseSucceed(() => null))
+					const { services, machine } = status ?? NO_MACHINE
+					return {
+						...view,
+						...(services.length === 0 ? {} : { services }),
+						...(machine === null
+							? {}
+							: {
+									machine:
+										machine.state === "asleep"
+											? machine
+											: {
+													state: machine.state,
+													reason: machine.reason,
+													sleeps_at:
+														machine.sleepsAt === null
+															? null
+															: DateTime.makeUnsafe(machine.sleepsAt),
+												},
+								}),
+						settled: status !== null && !status.working && (yield* settledSession(view)),
 					}
-					const services = yield* read(params.session_id).pipe(Effect.orElseSucceed(() => []))
-					return services.length === 0 ? view : { ...view, services }
 				}).pipe(handled),
 			)
 			.handle("update", ({ params, payload }) =>
@@ -4101,7 +4172,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							readonly commandId: string
 						}
 					> = []
-					for (const [index, event] of payload.events.entries()) {
+					const events = yield* Effect.forEach(payload.events, asTokenActor)
+					for (const [index, event] of events.entries()) {
 						if (event.id !== undefined) {
 							if (seenEventIds.has(event.id)) {
 								return yield* reject(400, `Duplicate event id "${event.id}" in batch.`)
@@ -4482,6 +4554,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								})
 							}
 							const res = yield* runner.sendUserMessage({
+								...(yield* sessionTokenSteering),
 								session_id: id,
 								workspace_id: workspaceId,
 								text: item.content.map((b) => b.text).join("\n"),
@@ -4651,6 +4724,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								tenantId: workspaceId,
 								sessionId: params.session_id,
 								scopes,
+								...(payload.actor === undefined ? {} : { actor: payload.actor }),
 								iat,
 								exp,
 							},
@@ -4713,8 +4787,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 				}).pipe(handled),
 			)
-			.handle("createRun", ({ params, payload, headers }) =>
+			.handle("createRun", ({ params, payload: body, headers }) =>
 				Effect.gen(function* () {
+					const payload = yield* asTokenActor(body)
 					const workspaceId = yield* CurrentWorkspace
 					yield* existing(params.session_id)
 					const idempotencyKey = headers["idempotency-key"]
@@ -4797,7 +4872,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							: { runSpendLimitMicroUsd: payload.model_spend_limit_micro_usd }),
 						...(payload.wait === true ? { waitMs: payload.timeout_ms ?? 30_000 } : {}),
 					})
-				}).pipe(handled, (run) => Effect.andThen(authorizeSessionTokenRun(payload), run)),
+				}).pipe(handled, (run) => Effect.andThen(authorizeSessionTokenRun(body), run)),
 			)
 			.handle("createStatelessRun", ({ payload }) =>
 				Effect.gen(function* () {
@@ -5749,7 +5824,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					}
 					const recorded = recordedTurn(yield* stub.readTurnEvents(payload.turn))
-					const previous = payload.turn === 1 ? null : yield* stub.getRun(payload.turn - 1)
+					// A turn whose messages were all taken back never ran.
+					let previous: typeof run | null = null
+					for (let turn = payload.turn - 1; turn >= 1 && previous === null; turn -= 1) {
+						previous = yield* stub.getRun(turn)
+					}
 					const cut = recorded.message === null ? null : recorded.message.seq - 1
 					if (recorded.message === null || cut === null || cut < (previous?.lastSeq ?? 0)) {
 						return yield* reject(
@@ -5839,7 +5918,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									Duration.fromInputUnsafe(sseMaxConnectionDuration),
 									Duration.millis(Math.max(0, grant.exp * 1000 - (yield* Clock.currentTimeMillis))),
 								)
-					// A stream opened with an API key ends once the key no longer authenticates, checked at each keepalive.
+					// A stream ends once the key or session token that opened it no longer authenticates, checked at each keepalive.
 					const keyCheck = yield* CallerKeyCheck
 					const keyArchived =
 						keyCheck === null

@@ -43,7 +43,7 @@ export interface PlannedChannel {
 	readonly remote: InboundChannel | null
 }
 
-export interface RemovedChannel {
+interface RemovedChannel {
 	readonly row: PlanRow
 	readonly lock: ChannelLockEntry
 	readonly remote: InboundChannel | null
@@ -424,7 +424,7 @@ export const detailedChannelPlan = (plan: ChannelPlan) => [
 	...plan.removed.map(({ row }) => row),
 ]
 
-export interface ChannelSetup {
+interface ChannelSetup {
 	readonly file: string
 	readonly name: string
 	readonly channel: InboundChannel

@@ -451,6 +451,7 @@ describe("Checkfu Code Mode MCP server", () => {
 							const result = await client.callTool({ name, arguments: args })
 							expect(result.isError).toBe(true)
 							expect(JSON.stringify(result.content)).toContain("invalid_request_error")
+							expect(JSON.stringify(result.content)).not.toContain("RegExp")
 						}
 						expect(urls).toEqual([])
 						const typo = await client.callTool({

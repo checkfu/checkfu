@@ -83,20 +83,6 @@ jobs:
       VERIFY_GROUP: ${{ inputs.group || 'browser' }}
       DEPLOYMENT_TAG: ${{ inputs.deployment_tag }}
       UPGRADE_FROM_TAG: ${{ inputs.upgrade_from_tag }}
-      # The project journey waits for two live five-minute alarms.
-      WORKERD_JOURNEY_BUDGETS: >-
-        {
-          "project": { "journeyTimeout": 20, "jobTimeout": 35 },
-          "workflow-tools": { "journeyTimeout": 20, "jobTimeout": 35 },
-          "harness-automations": { "journeyTimeout": 20, "jobTimeout": 35 },
-          "harness-recipes": { "journeyTimeout": 14 },
-          "tool-contract": { "journeyTimeout": 30, "jobTimeout": 45 },
-          "workflow-workerd": { "journeyTimeout": 16 },
-          "workflow-restarts": { "journeyTimeout": 16 },
-          "workflow-long-delay": { "journeyTimeout": 24, "jobTimeout": 40 },
-          "crash-recovery": { "journeyTimeout": 16 },
-          "workerd-rest": { "journeyTimeout": 22 }
-        }
     steps:
       - name: Validate the requested commit
         shell: bash
@@ -114,8 +100,10 @@ jobs:
         shell: bash
         run: |
           bun --eval '
+            import { readFileSync } from "node:fs"
             import { RELEASE_TAG } from "./apps/cli/src/Deployment/Release.ts"
             import { groupNames } from "./tools/release/Journeys.ts"
+            import { DEFAULT_JOB_TIMEOUT, DEFAULT_STEP_TIMEOUT } from "./tools/release/LegDurations.ts"
             const group = process.env.VERIFY_GROUP
             const tag = process.env.DEPLOYMENT_TAG
             if (tag && (group !== "all" || !RELEASE_TAG.test(tag))) {
@@ -127,8 +115,17 @@ jobs:
             }
             const selected = group === "all" ? groupNames : groupNames.filter((name) => name === group)
             if (selected.length === 0) throw new Error("No matching verification group")
-            const budgets = JSON.parse(process.env.WORKERD_JOURNEY_BUDGETS)
-            console.log("groups=" + JSON.stringify(selected.map(group => ({ group, ...budgets[group] }))))
+            // Each Workerd group gets its time on main and ten minutes for a cold image cache.
+            const ci = Bun.YAML.parse(readFileSync(".github/workflows/ci.yml", "utf8"))
+            const legs = ci.jobs["workerd-tests"].strategy.matrix.leg
+            console.log("groups=" + JSON.stringify(selected.map((group) => {
+              const leg = legs.find((entry) => entry.group === group)
+              return leg === undefined ? { group } : {
+                group,
+                journeyTimeout: (leg.timeout ?? DEFAULT_STEP_TIMEOUT) + 10,
+                jobTimeout: (leg.jobTimeout ?? DEFAULT_JOB_TIMEOUT) + 10,
+              }
+            })))
           ' >> "$GITHUB_OUTPUT"
       - name: Verify the deployment registry contract
         if: ${{ inputs.deployment_tag != '' }}
@@ -160,7 +157,7 @@ jobs:
     needs: packages
     runs-on: ubuntu-26.04
     # Keep time for cold dependency setup outside the journey limit.
-    timeout-minutes: ${{ matrix.jobTimeout || matrix.group == 'harness-automations' && 51 || 40 }}
+    timeout-minutes: ${{ matrix.jobTimeout || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -205,8 +202,7 @@ jobs:
         if: matrix.group == 'machines'
         run: bun run verify workers
       - name: Run the journey group
-        # Allow the provider suite to complete even when the container image cache is cold.
-        timeout-minutes: ${{ matrix.journeyTimeout || matrix.group == 'harness-automations' && 36 || matrix.group == 'tool-contract' && 30 || startsWith(matrix.group, 'browser') && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'sandboxes' && 16 || 10 }}
+        timeout-minutes: ${{ matrix.journeyTimeout || startsWith(matrix.group, 'browser') && 30 || 10 }}
         shell: bash
         run: |
           actual="$(git rev-parse HEAD)"
