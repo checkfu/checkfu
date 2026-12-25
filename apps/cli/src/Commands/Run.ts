@@ -1,3 +1,4 @@
+import { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { SessionRunResource } from "@checkfu/sdk/Api"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { SessionId } from "@checkfu/sdk/Schemas"
@@ -21,7 +22,7 @@ import {
 	notFound,
 	usageError,
 } from "../Errors.ts"
-import { decodePayload, optionalTrimmed } from "../Input.ts"
+import { decodePayload, optionalTrimmed, parseJsonOrYamlDocument } from "../Input.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import { escapeTerminalControlCharacters, writeStdoutLine } from "../TerminalOutput.ts"
@@ -38,9 +39,9 @@ const DEFAULT_MODEL = "claude-sonnet-5-5"
 const runFlags = {
 	prompt: Argument.String("prompt").pipe(Argument.withDescription("Prompt to send to the agent")),
 	agent: Flag.String("agent").pipe(
-		Flag.withMetavar("ID|NAME"),
+		Flag.withMetavar("ID|NAME|JSON"),
 		Flag.withDescription(
-			"Agent ID or existing name. Values starting with agent_ are always IDs. Omitting this flag reuses or creates the default agent.",
+			'Agent ID or existing name. Values starting with agent_ are always IDs. For a profile or a version, pass the object that sessions create takes: {"type":"agent","id":"agent_123","profile":"stable"}. Omitting this flag reuses or creates the default agent.',
 		),
 		Flag.optional,
 	),
@@ -220,6 +221,28 @@ const resolveOrCreateAgent = (
 		}
 	})
 
+/** The agent of the new session: the object `sessions create` takes as it was given, or an ID or name. */
+const resolveSessionAgent = (
+	client: CheckfuClient,
+	given: string | undefined,
+	model: string | undefined,
+): Effect.Effect<CreateSessionBody["agent"], CliFailure> =>
+	Effect.gen(function* () {
+		if (given?.startsWith("{")) {
+			const { value } = yield* parseJsonOrYamlDocument(given, "--agent")
+			const agent = yield* decodePayload(CreateSessionBody.fields.agent, value, "--agent")
+			return typeof agent === "string" || model === undefined
+				? agent
+				: { ...agent, overrides: { ...agent.overrides, model } }
+		}
+		const agent = given?.startsWith(AGENT_ID_PREFIX)
+			? { id: given, modelId: undefined }
+			: yield* resolveOrCreateAgent(client, { agentName: given, model })
+		return model !== undefined && model !== agent.modelId
+			? { type: "agent", id: agent.id, overrides: { model } }
+			: agent.id
+	})
+
 const executeRun = (
 	client: CheckfuClient,
 	sessionId: SessionId,
@@ -311,13 +334,7 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 				}
 			}
 		} else {
-			const agent = agentRaw?.startsWith(AGENT_ID_PREFIX)
-				? { id: agentRaw, modelId: undefined }
-				: yield* resolveOrCreateAgent(client, { agentName: agentRaw, model })
-			const sessionAgent =
-				model !== undefined && model !== agent.modelId
-					? { type: "agent" as const, id: agent.id, overrides: { model } }
-					: agent.id
+			const sessionAgent = yield* resolveSessionAgent(client, agentRaw, model)
 			const sessionKey = yield* client.generateIdempotencyKey
 			const session = yield* client.api.sessions
 				.create({
@@ -385,6 +402,10 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 		{
 			command: `${COMMAND} run --agent agent_123 --raw-output "List open tasks"`,
 			description: "Run against a specific agent and print raw reply text",
+		},
+		{
+			command: `${COMMAND} run --agent '{"type":"agent","id":"agent_123","profile":"stable"}' "List open tasks"`,
+			description: "Run the version that an agent's profile selects",
 		},
 	]),
 )

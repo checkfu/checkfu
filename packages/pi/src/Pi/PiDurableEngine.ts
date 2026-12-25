@@ -749,6 +749,20 @@ const publishedBefore = async (
 	return newestTurnsWithin(messages, limit)
 }
 
+/**
+ * Ends the steers of a turn that keeps no answer, and waits for a run that Pi gave one of them: that run would hold up
+ * the next input.
+ */
+const endSteers = async (pi: Harness, operationId: string): Promise<void> => {
+	for (const steer of await turnSteers(pi, operationId)) {
+		await abortOperation(pi, steer)
+		const record = await submissionOf(pi, steer)
+		if (record !== undefined) {
+			await (await pi.submission(record.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
+		}
+	}
+}
+
 const omitTurnEntries = async (
 	pi: Harness,
 	operationId: string,
@@ -760,10 +774,12 @@ const omitTurnEntries = async (
 	},
 ): Promise<void> => {
 	const record = preloaded === undefined ? await submissionOf(pi, operationId) : preloaded.record
-	if (record?.type !== "input" || record.entry === undefined) {
+	if (record?.type !== "input" || (record.status !== "unanswered" && record.status !== "done")) {
 		return
 	}
-	if (record.status !== "unanswered" && record.status !== "done") {
+	// The conversation's next input or write wakes it, and Pi would answer a steer that still waits.
+	await endSteers(pi, operationId)
+	if (record.entry === undefined) {
 		return
 	}
 	const requestId = `omit:${operationId}`

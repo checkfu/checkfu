@@ -1473,6 +1473,20 @@ it("queues a late steer behind the messages already waiting, in a turn of its ow
 	}
 })
 
+it("drops a message handed to a waiting turn when the session is archived", async () => {
+	const { store, send, waiting, logged, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("handed", "alice", { steeredTurn: 1 })
+		store.applyAction({ type: "pause_for_action", callIds: ["call_1"] })
+		store.applyAction({ type: "archive" })
+		expect(waiting()).toEqual([])
+		expect(logged().map(([id]) => id)).toEqual(["one", "handed"])
+	} finally {
+		close()
+	}
+})
+
 it("gives no message the turn number a message left when it was handed to the running turn", async () => {
 	const { store, send, waiting, close } = waitingStore()
 	try {

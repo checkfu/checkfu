@@ -75,7 +75,8 @@ it("changes one default model with its key, and clears the other", async () => {
 	await type(fast.getByLabelText<HTMLInputElement>("Fast model"), " groq/quick ")
 	await choose(await fast.findByLabelText<HTMLSelectElement>("Model credential"), key)
 	await submit(fast.element)
-	await fast.findByText("Saved.")
+	const saved = await fast.findByText("Saved.")
+	await waitFor(() => expect(document.activeElement).toBe(saved))
 
 	const main = await form("Default model")
 	const input = main.getByLabelText<HTMLInputElement>("Default model")
@@ -111,7 +112,9 @@ it("shows why a change was refused and keeps what was typed", async () => {
 	const input = main.getByLabelText<HTMLInputElement>("Default model")
 	await type(input, "openai/gpt-7")
 	await submit(main.element)
-	await main.findByText(refusal)
+	const reason = await main.findByText(refusal)
+	await waitFor(() => expect(document.activeElement?.contains(reason)).toBe(true))
+	expect(main.element.contains(document.activeElement)).toBe(true)
 	expect(input.value).toBe("openai/gpt-7")
 	await waitFor(() =>
 		expect(main.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false),
