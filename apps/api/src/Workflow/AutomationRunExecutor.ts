@@ -1727,7 +1727,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					const input_tokens = usage?.input_tokens ?? 0
 					const output_tokens = usage?.output_tokens ?? 0
 					const now_ms = yield* Clock.currentTimeMillis
-					yield* rootStub.recordModelUsage(
+					const { stored } = yield* rootStub.recordModelUsage(
 						{
 							id,
 							workspace_id: params.workspaceId,
@@ -1755,7 +1755,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					if (admission === "open") {
 						return
 					}
-					if (!priced) {
+					// A request the run had already is settled by its own delivery, at the price it had.
+					if (!priced && stored !== false) {
 						yield* tenants
 							.forTenant(params.workspaceId)
 							.settleWorkspaceBudgets({
@@ -1809,6 +1810,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? Effect.void
 					: recordModelRequest(id, model, billed, billed.cost_micro_usd !== undefined, admission)
 			}
+			// A request claimed before was sent by a cut drive. Its usage may never have been stored, so
+			// it counts at an unknown price, before the budgets are asked about another one.
+			const countLostRequest = (step: string, model: string) =>
+				Effect.gen(function* () {
+					const id = `${params.runId}/${step}`
+					const lost = yield* runStub.isDispatchClaimed(id)
+					if (lost) {
+						yield* recordModelRequest(id, model, undefined, false, "guarded")
+					}
+					return lost
+				})
 			const judgmentService = Option.getOrUndefined(judgmentOpt)
 			// A decision service reports the tokens it read and no price. Its calls are counted in
 			// tokens and are held to the budgets, and are not what makes a later call's price unknown.
@@ -2685,11 +2697,31 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							yield* markInFlight
 							// Each chunk is its own metered model call; how far each Session was read is kept
 							// with the notes, so a step taken up again goes on from there.
-							const complete = (prompt: string) =>
-								Effect.gen(function* () {
+							let asked = 0
+							const admitRequest = Effect.gen(function* () {
+								for (;;) {
+									const request = `${step}/request/${asked}`
+									if (yield* countLostRequest(request, node.model)) {
+										asked += 1
+										continue
+									}
 									const admission = yield* Effect.mapError(admitModelCall, (refused) =>
 										WorkflowModelRefused.make({ ...refused, unrecoverable: false }),
 									)
+									const marker = `${params.runId}/${request}`
+									// an erased run takes no claim
+									if (
+										(yield* runStub.claimDispatch(marker)) ||
+										!(yield* runStub.isDispatchClaimed(marker))
+									) {
+										asked += 1
+										return { request, admission }
+									}
+								}
+							})
+							const complete = (prompt: string) =>
+								Effect.gen(function* () {
+									const { request, admission } = yield* admitRequest
 									const outcome = yield* Effect.exit(
 										withRuntime(
 											model.complete({
@@ -2702,12 +2734,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 											}),
 										),
 									)
-									yield* recordModelCall(
-										`${step}/${yield* nextUuid()}`,
-										node.model,
-										admission,
-										outcome,
-									)
+									yield* recordModelCall(request, node.model, admission, outcome)
 									const done = yield* Effect.mapError(outcome, ({ usage: _billed, ...refused }) =>
 										WorkflowModelRefused.make(refused),
 									)
@@ -2745,6 +2772,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										unrecoverable: false,
 									}),
 								)
+							}
+							if (yield* countLostRequest(step, request.model)) {
+								return yield* Effect.fail(WORKFLOW_MODEL_OUTCOME_UNCONFIRMED)
 							}
 							const admission = yield* Effect.mapError(admitModelCall, (refused) =>
 								WorkflowModelRefused.make({ ...refused, unrecoverable: false }),
