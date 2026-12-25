@@ -88,7 +88,9 @@ class APIError(Exception):
                 if isinstance(code, str) and _REASON.fullmatch(code):
                     self.code = code
         reason = self.code or (self.type if self.type != "invalid_request_error" else None)
-        summary = f"Checkfu returned HTTP {self.status}{f' {reason}' if reason else ''} (request {self.request_id})"
+        summary = f"Checkfu returned HTTP {self.status}{f' {reason}' if reason else ''}"
+        if self.request_id is not None:
+            summary += f" (request {self.request_id})"
         if self.status == 400 and self.type == "invalid_request_error":
             if len(message) <= 512 and _VALIDATION.fullmatch(message):
                 summary += ": " + " ".join(message.split())
@@ -472,8 +474,13 @@ class _LocalTurn:
         if kind in ("session.status_terminated", "session.archived"):
             self._stopped = kind.removeprefix("session.").removeprefix("status_"), ()
         elif self._running != self._turn:
-            # The queue drops every waiting message of the session at once, and no turn follows.
-            if kind == "session.error" and event["error"]["type"] == "admission_timeout":
+            # The error names the messages the queue dropped; others may still wait. No turn follows.
+            if (
+                kind == "session.error"
+                and event["error"]["type"] == "admission_timeout"
+                and self._message
+                in event["error"]["message"].rpartition("dropped: ")[2].removesuffix(".").split(", ")
+            ):
                 raise RuntimeError("The message waited too long for a running slot and was dropped")
             # An earlier turn that ended before the message was sent does not hold it back.
             if kind == "session.status_idle" and self._logged:

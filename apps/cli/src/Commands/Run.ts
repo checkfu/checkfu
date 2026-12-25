@@ -261,6 +261,7 @@ const executeRun = (
 	sessionId: SessionId,
 	prompt: string,
 	timeoutSeconds: number,
+	isNewSession: boolean,
 ): Effect.Effect<SessionRunResource, CliFailure> => {
 	const advice = `The prompt may still be running. Check \`checkfu sessions:runs list --session-id ${sessionId}\` before retrying.`
 	const failed = (error: Parameters<typeof formatClientError>[0]) => {
@@ -282,7 +283,28 @@ const executeRun = (
 					timeout_ms: Math.max(100, Math.min(MAX_RUN_WAIT_MS, timeoutSeconds * 1000)),
 				},
 			})
-			.pipe(Effect.mapError(failed))
+			.pipe(
+				Effect.mapError((error) => {
+					const failure = failed(error)
+					const atGateway = isGatewayError(error)
+					if (!isNewSession || !(atGateway || isApiErrorEnvelope(error))) {
+						return failure
+					}
+					// Without the ID, running the command again would leave this session behind and open another.
+					const unsure =
+						atGateway ||
+						(isApiErrorEnvelope(error) &&
+							(error.error.type === "internal_error" || error.error.type === "service_unavailable"))
+					const next = unsure
+						? advice
+						: `Session ${sessionId} was created for this run. To use it, run \`${COMMAND} run --session ${sessionId}\` with the prompt.`
+					return new CliFailure({
+						message: `${failure.message} ${next}`,
+						exitCode: failure.exitCode,
+						...(failure.server === undefined ? {} : { server: failure.server }),
+					})
+				}),
+			)
 		while (!isSettled(run)) {
 			yield* Effect.sleep(Duration.millis(POLL_INTERVAL_MS))
 			const polled = yield* client.api.sessions
@@ -387,7 +409,13 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 			sessionId = session.id
 		}
 
-		const settled = yield* executeRun(client, sessionId, prompt, timeoutSeconds)
+		const settled = yield* executeRun(
+			client,
+			sessionId,
+			prompt,
+			timeoutSeconds,
+			sessionRaw === undefined,
+		)
 
 		const root = yield* RootCommand
 		const stdio = yield* Stdio.Stdio

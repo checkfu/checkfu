@@ -80,6 +80,7 @@ import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
 import { decodeSessionExtendedContext, decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
 import {
+	acceptsModelRequest,
 	RECOVERY_TICK_INTERVAL_MS,
 	SessionRecoveryTickMs,
 	isAutoDrainableStopReason,
@@ -857,7 +858,7 @@ export const makeSessionObjectController = (
 		await alarms().schedule({
 			jobId: ADMISSION_JOB_ID,
 			kind: ADMISSION_JOB_KIND,
-			dueAt: Math.min(expiresAt, nowMs + ADMISSION_POLL_MS),
+			dueAt: nowMs + ADMISSION_POLL_MS,
 			payload: { expires_at: expiresAt },
 			policy: "retry",
 		})
@@ -883,9 +884,16 @@ export const makeSessionObjectController = (
 				runner: Pick<SessionRunnerService, "admitQueued" | "expireAdmission">,
 			) => Effect.Effect<A>,
 		) => (options.admissionRunner === undefined ? withInDoRunner(fn) : fn(options.admissionRunner))
-		if (nowMs >= payload.expires_at) {
-			await runEffect(viaRunner((runner) => runner.expireAdmission(sessionId, workspaceId)))
-			return
+		if (nowMs >= (currentStore.admissionExpiresAt() ?? payload.expires_at)) {
+			await runEffect(viaRunner((runner) => runner.expireAdmission(sessionId, workspaceId, nowMs)))
+			if (currentStore.admissionExpiresAt() === null) {
+				// A message with no record that it queued waits on without a place in line.
+				if (currentStore.getState().status === "idle" && currentStore.countPendingInputs() > 0) {
+					currentStore.releaseHeldInputs()
+					await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+				}
+				return
+			}
 		}
 		const admitted = await runEffect(
 			viaRunner((runner) => runner.admitQueued(sessionId, workspaceId)),
@@ -1937,7 +1945,7 @@ export const makeSessionObjectController = (
 					return { allowed: false as const, reason: "not_found" as const }
 				}
 				localSessionId = input.session_id
-				if (snapshot.state.status !== "running" || snapshot.state.turn !== input.turn) {
+				if (!acceptsModelRequest(snapshot.state, input)) {
 					return { allowed: false as const, reason: "turn_ended" as const }
 				}
 				const workspaceId = input.workspace_id ?? WorkspaceId.make(snapshot.meta.tenantId)
@@ -2211,12 +2219,13 @@ export const makeSessionObjectController = (
 				return result
 			}),
 		listPendingInputs: () => Effect.sync(() => store().listPendingInputs()),
-		clearPendingInputs: () =>
-			Effect.sync(() => {
-				const currentStore = store()
-				const dropped = currentStore.listPendingInputs().map((row) => row.inputId)
-				currentStore.clearPendingInputs()
-				return dropped
+		dropLateInputs: (nowMs) =>
+			Effect.promise(async () => {
+				const error = store().dropLateInputs(nowMs)
+				if (error !== null) {
+					await publishEventIfBus(store().getMeta().sessionId, error)
+				}
+				return store().admissionExpiresAt() !== null
 			}),
 		awaitAdmission: (expiresAt) =>
 			Effect.gen(function* () {
@@ -2347,6 +2356,7 @@ export const makeSessionObjectController = (
 		readHistory: (input) => Effect.sync(() => store().readHistory(input)),
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
+		findInput: (inputId) => Effect.sync(() => store().findInput(inputId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
 		getFirstTurn: () => Effect.sync(() => store().getFirstTurn()),
 		readTurnEvents: (turn, payloadTypes) =>
@@ -2946,6 +2956,7 @@ export const SessionDOLive = SessionDO.make(
 					readHistory: controller.readHistory,
 					getRun: controller.getRun,
 					getRunForEvent: controller.getRunForEvent,
+					findInput: controller.findInput,
 					getTurnActor: controller.getTurnActor,
 					getFirstTurn: controller.getFirstTurn,
 					readTurnEvents: controller.readTurnEvents,
@@ -3004,7 +3015,7 @@ export const SessionDOLive = SessionDO.make(
 					runnerDeleteSession: controller.runnerDeleteSession,
 					runnerWaitForTurnSettlement: controller.runnerWaitForTurnSettlement,
 					awaitAdmission: controller.awaitAdmission,
-					clearPendingInputs: controller.clearPendingInputs,
+					dropLateInputs: controller.dropLateInputs,
 					runnerBeginModelUsage: controller.runnerBeginModelUsage,
 					runnerSettleModelUsage: controller.runnerSettleModelUsage,
 					beginModelUsage: controller.beginModelUsage,

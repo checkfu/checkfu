@@ -348,7 +348,9 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 				})
 				if (sent.status !== "ok") {
 					return failed(
-						`Subagent ${childId} was created, but its first turn did not start: ${sent.status}. Send it the task later with subagent_message; another subagent_start makes a second subagent.`,
+						sent.status === "terminated"
+							? `Subagent ${childId} ended before it got its task. Start another with subagent_start.`
+							: `Subagent ${childId} was created, but its first turn did not start: ${sent.status}. Send it the task later with subagent_message; another subagent_start makes a second subagent.`,
 					)
 				}
 				return {

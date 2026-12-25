@@ -549,6 +549,52 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("answers the usage of the named sessions, however many dearer ones the workspace has", () => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 11)
+		try {
+			const store = makeTenantStore(sql, () => at + 1)
+			const spend = (session_id: string, cost_micro_usd: number) =>
+				store.recordUsageSettlement({
+					id: `req_${session_id}`,
+					workspace_id: "ws_named",
+					session_id,
+					agent_id: "agnt_a",
+					model: "lab/small",
+					input_tokens: 10,
+					output_tokens: 5,
+					total_tokens: 15,
+					cost_micro_usd,
+					occurred_at_ms: at,
+				})
+			for (let other = 0; other < 100; other++) {
+				spend(`sesn_other_${other}`, 9000)
+			}
+			spend("sesn_a", 7)
+			spend("sesn_b", 5)
+			for (const range of [{}, { from_ms: at }]) {
+				const named = store.listUsageLedgerRows(
+					{ workspace_id: "ws_named", session_ids: ["sesn_a", "sesn_b", "sesn_none"], ...range },
+					{ group_by: "session" },
+				)
+				expect(named.totals.cost_micro_usd).toBe(12)
+				expect(named.groups?.map(({ key, cost_micro_usd }) => [key, cost_micro_usd])).toEqual([
+					["sesn_a", 7],
+					["sesn_b", 5],
+				])
+			}
+			// Without names the answer stops at its limit; named sessions are all answered.
+			const groups = (filter: { readonly session_ids?: ReadonlyArray<string> }) =>
+				store.listUsageLedgerRows({ workspace_id: "ws_named", ...filter }, { group_by: "session" })
+					.groups
+			const everyone = Array.from({ length: 100 }, (_, other) => `sesn_other_${other}`)
+			expect(groups({})).toHaveLength(100)
+			expect(groups({ session_ids: [...everyone, "sesn_a", "sesn_b"] })).toHaveLength(102)
+		} finally {
+			close()
+		}
+	})
+
 	it("counts requests of unknown price apart from the known cost, in totals, entries, groups and series, before and after the raw rows are pruned", () => {
 		const { sql, close } = makeTestDoSql()
 		const DAY = 86_400_000

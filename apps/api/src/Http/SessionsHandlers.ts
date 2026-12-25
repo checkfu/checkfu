@@ -104,6 +104,7 @@ import {
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import type { ImageInputSource } from "../Session/ImageInputs.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
+import * as Arr from "effect/Array"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
@@ -297,7 +298,7 @@ import type {
 	EvalSetSummaryRow,
 	TenantListingUpsertRow,
 } from "../Tenant/TenantStore.ts"
-import { IDEMPOTENCY_KEY_RETENTION_MS } from "../Tenant/TenantStore.ts"
+import { IDEMPOTENCY_KEY_RETENTION_MS, MAX_USAGE_SESSIONS } from "../Tenant/TenantStore.ts"
 import {
 	decodeHandoffTools,
 	parseTenantEnvironmentConfig,
@@ -2603,6 +2604,45 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return startPage.data.find((candidate) => startIdOf(candidate) === startId)?.eventId
 			})
 
+		const rejectSummarySpend = (
+			sessionId: SessionId,
+			workspaceId: WorkspaceId,
+			stop: "budget_reached" | "budget_unavailable",
+		) =>
+			Effect.gen(function* () {
+				const session = yield* existing(sessionId)
+				const blocking = yield* tenants
+					.forTenant(workspaceId)
+					.blockingWorkspaceBudget({
+						workspace_id: workspaceId,
+						agent_id: session.agent_id,
+						session_id: sessionId,
+					})
+					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+				if (blocking !== null) {
+					return yield* reject(
+						429,
+						blocking.reason === "limit_reached"
+							? `Budget "${blocking.budget.name}" (${blocking.budget.id}) has reached its hard limit, so the summary was not written. Raise its hard_limit or pause it, or wait for its window to end.`
+							: `Budget "${blocking.budget.name}" (${blocking.budget.id}) covers a request of unknown price, so the summary was not written. Pause it, or wait for its window to end.`,
+					)
+				}
+				if (session.model_spend_limit_micro_usd !== null) {
+					return yield* reject(
+						429,
+						stop === "budget_reached"
+							? `Session ${sessionId} has reached its model_spend_limit_micro_usd, so the summary was not written. Raise the limit first.`
+							: `Session ${sessionId} has a model_spend_limit_micro_usd and made a request of unknown price, so the summary was not written. Remove the limit first.`,
+					)
+				}
+				return yield* stop === "budget_reached"
+					? reject(
+							429,
+							`The budget of the automation run that session ${sessionId} belongs to is spent, so the summary was not written.`,
+						)
+					: reject(503, "The session's budgets could not be read. Try again.")
+			})
+
 		const changeContext = (sessionId: SessionId, change: ContextChange) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
@@ -2639,6 +2679,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					case "unavailable":
 						return yield* reject(503, "The session's context could not be reached. Try again.")
+					case "budget_reached":
+					case "budget_unavailable":
+						return yield* rejectSummarySpend(sessionId, workspaceId, result.status)
 				}
 			})
 
@@ -3113,6 +3156,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					sourceTask === undefined
 						? undefined
 						: yield* taskBaseline(sourceTask, id, agentId, environmentId, resources)
+				// Before the session exists: a repeat of a create that was cut short only finds the session.
+				if (given.experimentId !== undefined) {
+					yield* tenants
+						.forTenant(workspaceId)
+						.recordExperimentSession(given.experimentId, id, given.agent_version)
+				}
 				const opened = yield* runner
 					.openSession({
 						...baseline,
@@ -3162,11 +3211,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						),
 					)
 
-				if (given.experimentId !== undefined) {
-					yield* tenants
-						.forTenant(workspaceId)
-						.recordExperimentSession(given.experimentId, id, given.agent_version)
-				}
 				yield* storeTokens(resources)
 
 				if (firstMessage !== undefined) {
@@ -3443,6 +3487,33 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
+		// Reads the usage of the cases' own sessions, each request for as many sessions as one may name.
+		const caseSpends = (
+			workspaceId: WorkspaceId,
+			from: number,
+			results: ReadonlyArray<EvalCaseResult>,
+		) =>
+			Effect.gen(function* () {
+				const ids = [...new Set(results.flatMap(({ session_id }) => session_id ?? []))]
+				const groups = yield* Effect.forEach(
+					Arr.chunksOf(ids, MAX_USAGE_SESSIONS),
+					(session_ids) =>
+						Effect.map(
+							usageStore.list(
+								{ workspace_id: workspaceId, from_ms: from, session_ids },
+								{ group_by: "session", limit: 1 },
+							),
+							(usage) => usage.groups ?? [],
+						),
+					{ concurrency: 4 },
+				)
+				const recorded = new Map(groups.flat().map((group) => [group.key, group]))
+				return (result: EvalCaseResult): EvalCaseResult => ({
+					...result,
+					...caseSpend(recorded.get(result.session_id ?? ""), result),
+				})
+			})
+
 		// Grades each case whose run has stopped; once every one has, the results are kept and not read again.
 		const gradeEvalRun = (workspaceId: WorkspaceId, row: EvalRunRow, local?: SettledCase) =>
 			Effect.gen(function* () {
@@ -3455,11 +3526,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 				const unreadable = () => reject(503, `Eval run ${id} could not be read. Try again.`)
 				const body = yield* evalSetBody(set)
-				const usage = yield* usageStore.list(
-					{ workspace_id: workspaceId, from_ms: row.created_at },
-					{ group_by: "session", limit: 1 },
-				)
-				const spendOf = (sessionId: string | null) => caseSpend(usage.groups, sessionId)
 				const judgesFor = yield* makeEvalJudges(budgeted)
 				const launches =
 					row.results_json === null
@@ -3607,10 +3673,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						completed_at: completedAt,
 					})
 				}
-				const results = graded.map((result) => ({
-					...result,
-					...spendOf(result.session_id),
-				}))
+				const results = graded.map(yield* caseSpends(workspaceId, row.created_at, graded))
 
 				const run = {
 					type: "eval_run",
@@ -4753,6 +4816,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}
 								return yield* rejectQueueFull(id, res.queue_length)
 							}
+							if (res.event.type !== "user.message") {
+								return yield* eventConflict
+							}
 							return yield* persistReceipt({
 								type: "user.message" as const,
 								id: eventId,
@@ -5590,15 +5656,20 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					yield* Effect.forEach(
 						untried,
 						(system) =>
-							startEvalRun(workspaceId, {
-								eval_set_id: payload.eval_set_id,
-								eval_set_version: set.version,
-								agent_id: params.agent_id,
-								agent_version: before.agent_version,
-								...(payload.environment_id === undefined
-									? {}
-									: { environment_id: payload.environment_id }),
-								...(system === undefined ? {} : { system }),
+							Effect.gen(function* () {
+								const test = {
+									eval_set_id: payload.eval_set_id,
+									eval_set_version: set.version,
+									agent_id: params.agent_id,
+									agent_version: before.agent_version,
+									...(payload.environment_id === undefined
+										? {}
+										: { environment_id: payload.environment_id }),
+									...(system === undefined ? {} : { system }),
+								}
+								// Two requests at once both find the test missing; the key gives them one run.
+								const key = yield* sha256Json(digest, ["instruction-suggestion-test", test])
+								return yield* startEvalRun(workspaceId, test, key)
 							}),
 						{ concurrency: 1 },
 					)
@@ -5630,27 +5701,32 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						limit: limit + 1,
 					})
 					const page = rows.slice(0, limit)
-					const completed = page.filter((row) => row.results_json !== null)
-					const oldest = completed.at(-1)
-					const usage =
-						oldest === undefined
-							? null
-							: yield* usageStore.list(
-									{ workspace_id: workspaceId, from_ms: oldest.created_at },
-									{ group_by: "session", limit: 1 },
-								)
-					const spendOf = (sessionId: string | null) => caseSpend(usage?.groups, sessionId)
+					const kept = new Map<string, ReadonlyArray<EvalCaseResult>>()
+					for (const { id, results_json } of page) {
+						if (results_json !== null) {
+							kept.set(
+								id,
+								yield* decodeEvalCaseResults(results_json).pipe(
+									Effect.catch(() => reject(503, `Eval run ${id} could not be read. Try again.`)),
+								),
+							)
+						}
+					}
+					const oldest = page.findLast(({ id }) => kept.has(id))
+					const withSpend = yield* caseSpends(
+						workspaceId,
+						oldest?.created_at ?? 0,
+						[...kept.values()].flat(),
+					)
 					const items = yield* Effect.forEach(page, (row) =>
 						Effect.gen(function* () {
 							// Recover runs started on older workers or still running when the request ended.
-							if (row.results_json === null) {
+							const results = kept.get(row.id)
+							if (results === undefined) {
 								const run = yield* readEvalRun(workspaceId, row.id)
 								const { results: _, ...item } = run
 								return { ...item, summary: run.status === "completed" ? run.summary : null }
 							}
-							const results = yield* decodeEvalCaseResults(row.results_json).pipe(
-								Effect.catch(() => reject(503, `Eval run ${row.id} could not be read. Try again.`)),
-							)
 							return {
 								type: "eval_run" as const,
 								id: row.id,
@@ -5660,12 +5736,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								agent_version: row.agent_version,
 								system: row.system_override,
 								status: "completed" as const,
-								summary: summarize(
-									results.map((result) => ({
-										...result,
-										...spendOf(result.session_id),
-									})),
-								),
+								summary: summarize(results.map(withSpend)),
 								created_at: DateTime.makeUnsafe(row.created_at),
 								completed_at:
 									row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),
