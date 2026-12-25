@@ -438,6 +438,7 @@ const apiWorkerGraph = Layer.mergeAll(
 			PlacedObjectHost,
 			InboundSecretsLive,
 			InboundChannelVaultLive.pipe(Layer.provide(TenantClientLive)),
+			AuditStoreLive,
 			InboundSubscriptionLive.pipe(Layer.provide(TenantClientLive)),
 			WebhookEventsRuntimeLive,
 		]),

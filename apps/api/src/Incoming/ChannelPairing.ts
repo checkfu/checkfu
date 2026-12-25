@@ -1,6 +1,6 @@
 import type { channels } from "@checkfu/integrations/channels"
 import type { ChannelAddress } from "@checkfu/integrations/channel-messages"
-import type { VaultId } from "@checkfu/sdk/Schemas"
+import type { VaultId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 
@@ -12,12 +12,10 @@ import * as Effect from "effect/Effect"
 const VOUCHING_CHANNELS: ReadonlySet<string> = new Set([
 	"facebook-messenger",
 	"google-chat",
-	"instagram",
 	"line",
 	"microsoft-teams",
 	"slack",
 	"telegram",
-	"viber",
 	"whatsapp",
 ] satisfies ReadonlyArray<keyof typeof channels>)
 
@@ -37,7 +35,8 @@ export const MAX_LIVE_PAIRING_CODES = 100
 export const DEFAULT_PAIRING_SECONDS = 600
 const PAIRING_WINDOW_MS = 60 * 60 * 1000
 const MAX_SENDER_TRIES = 5
-const MAX_CHANNEL_TRIES = 50
+const MAX_CHANNEL_TRIES = 1000
+const MAX_TOLD_SENDERS = 1000
 
 export const ALREADY_LINKED_TEXT = "This account is already linked, so the code was not used."
 export const LINKED_TEXT = "This account is now linked. Send a message to start."
@@ -46,16 +45,29 @@ export const LINKED_TEXT = "This account is now linked. Send a message to start.
 export interface PairingOffer {
 	readonly vaultIds: ReadonlyArray<VaultId>
 	readonly expiresAt: number
+	/** Who made the code: the actor the link is recorded under. */
+	readonly createdBy: string
 }
 
-/** The senders of the hour's codes that linked nobody, one entry a try. */
+/** One hour of codes that linked nobody. */
 export interface PairingTries {
 	readonly start: number
+	/** Who sent them, one entry a try. */
 	readonly senders: ReadonlyArray<string>
+	/** Who was told that codes are paused. */
+	readonly told: ReadonlyArray<string>
 }
 
-/** The line a sender is told once their code was taken. */
+/** The line a sender is told about their code, and the link to record before it is sent. */
 export interface PairingReply {
+	readonly linked?: {
+		readonly workspaceId: WorkspaceId
+		readonly channelId: string
+		readonly identityId: string
+		readonly sender: string
+		readonly vaultIds: ReadonlyArray<VaultId>
+		readonly createdBy: string
+	}
 	readonly text: string
 	readonly thread: string
 	readonly address: ChannelAddress
@@ -86,8 +98,19 @@ export const pairingCodesIn = (text: string): ReadonlySet<string> =>
 
 /** The tries of the running hour; an hour starts with its first try. */
 export const triesAt = (tries: PairingTries | undefined, now: number): PairingTries =>
-	tries !== undefined && now - tries.start < PAIRING_WINDOW_MS ? tries : { start: now, senders: [] }
+	tries !== undefined && now - tries.start < PAIRING_WINDOW_MS
+		? tries
+		: { start: now, senders: [], told: [] }
 
 export const mayTryPairing = ({ senders }: PairingTries, sender: string) =>
 	senders.length < MAX_CHANNEL_TRIES &&
 	senders.filter((tried) => tried === sender).length < MAX_SENDER_TRIES
+
+/** True once for each sender in an hour, and for no more senders than the hour's record holds. */
+export const shouldTellPaused = ({ told }: PairingTries, sender: string) =>
+	told.length < MAX_TOLD_SENDERS && !told.includes(sender)
+
+export const pausedText = ({ start }: PairingTries, now: number) => {
+	const minutes = Math.ceil((start + PAIRING_WINDOW_MS - now) / 60_000)
+	return `Too many wrong codes were sent, so codes are paused. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}, with a new code if yours has expired.`
+}

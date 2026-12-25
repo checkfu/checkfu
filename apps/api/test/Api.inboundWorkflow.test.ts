@@ -5772,20 +5772,40 @@ it(
 			expect(yield* people).toHaveLength(3)
 
 			const events = yield* json<{
-				data: ReadonlyArray<{ outcome: string; sender?: string }>
+				data: ReadonlyArray<{ outcome: string; paired?: boolean; sender?: string }>
 			}>(yield* api("GET", `${channel}/events?limit=100`))
-			const paired = events.data.flatMap(({ outcome, sender }) =>
-				outcome === "paired" ? [sender] : [],
+			const paired = events.data.flatMap(({ outcome, paired: byCode, sender }) =>
+				byCode === true && outcome === "received" ? [sender] : [],
 			)
 			expect(paired).toHaveLength(3)
 			expect(paired).toEqual(expect.arrayContaining(["UHUMAN", "UOTHER"]))
-			const audit = yield* api("GET", "/v1/audit?limit=100")
+			const audit = yield* json<{
+				data: ReadonlyArray<{
+					action: string
+					actor_id: string
+					resource_id: string
+					detail: { sender?: string }
+				}>
+			}>(yield* api("GET", "/v1/audit?limit=100"))
+			const audited = (action: string) => audit.data.filter((row) => row.action === action)
+			const made = audited("channel_pairing_code.created")
+			expect(made).toHaveLength(5)
+			expect(made.at(-1)).toMatchObject({
+				resource_id: created.id,
+				detail: { vault_ids: [vault.id], expires_at: first.expires_at },
+			})
+			const links = audited("channel_identity.created")
+			expect(links).toHaveLength(3)
+			expect(links.at(-1)).toMatchObject({
+				actor_id: made.at(-1)?.actor_id,
+				detail: { channel_id: created.id, sender: "UHUMAN", vault_ids: [vault.id], paired: true },
+			})
 			const sessions = yield* json<{ data: ReadonlyArray<{ id: string }> }>(
 				yield* api("GET", "/v1/sessions?limit=100"),
 			)
 			const written = [
 				JSON.stringify(events),
-				yield* Effect.promise(() => audit.text()),
+				JSON.stringify(audit),
 				JSON.stringify(replies),
 				yield* traces,
 			]
@@ -5804,12 +5824,12 @@ it(
 )
 
 it(
-	"stops reading pairing codes after five wrong ones from a sender or fifty on the channel, for the rest of the hour",
+	"drops what looks like a pairing code after five wrong ones from its sender, and says once when to try again",
 	{ timeout: 90_000 },
 	pendingSlackFixture((slack) =>
 		Effect.gen(function* () {
-			const { advance } = slack
-			const { pair, say, heard, people } = yield* linkedSlack(slack)
+			const { advance, api } = slack
+			const { channel, vault, pair, say, heard, people, json } = yield* linkedSlack(slack)
 			const minute = 60_000
 			// Without a live code there is nothing to guess, so nothing is counted.
 			for (let guess = 0; guess < 6; guess += 1) {
@@ -5820,26 +5840,44 @@ it(
 			expect(yield* say("UHUMAN", expired.code)).toBe("ignored")
 
 			const held = yield* pair(3600)
-			// Keeps a code to guess at once the sender over the limit has used the other up.
-			yield* pair(3600)
 			for (let guess = 0; guess < 5; guess += 1) {
 				expect(yield* say("UHUMAN", "BBBB-BBBB")).toBe("ignored")
 			}
+			const paused = expect.stringMatching(/^Too many wrong codes.* Try again in \d+ minutes,/u)
+			expect(yield* say("UHUMAN", held.code)).toBe("ignored")
+			expect(yield* heard(1)).toEqual([paused])
 			expect(yield* say("UHUMAN", held.code)).toBe("ignored")
 			expect(yield* people).toEqual([])
-			for (let guess = 0; guess < 45; guess += 1) {
-				expect(yield* say(`UGUESS${Math.floor(guess / 5)}`, "CCCC-CCCC")).toBe("ignored")
+
+			// The agent answers a linked sender's wrong codes until they are paused, and no longer.
+			const byHand = yield* api("POST", `${channel}/identities`, {
+				sender: "UOTHER",
+				vault_ids: [vault.id],
+			})
+			const identity = yield* json<{ id: string }>(byHand)
+			expect(byHand.status).toBe(201)
+			for (let guess = 0; guess < 5; guess += 1) {
+				expect(yield* say("UOTHER", "CCCC-CCCC")).toBe("accepted")
+				expect(yield* heard(guess + 2)).toEqual(["Reply to CCCC-CCCC"])
 			}
-			yield* advance(30 * minute)
-			const later = yield* pair(3600)
-			expect(yield* say("UOTHER", later.code)).toBe("ignored")
-			expect(yield* people).toEqual([])
-			yield* advance(30 * minute + 1)
+			expect(yield* say("UOTHER", "CCCC-CCCC")).toBe("ignored")
+			expect(yield* heard(7)).toEqual([paused])
+			const audit = yield* json<{ data: ReadonlyArray<{ action: string }> }>(
+				yield* api("GET", `/v1/audit?resource_id=${identity.id}`),
+			)
+			expect(audit.data).toMatchObject([
+				{
+					action: "channel_identity.created",
+					detail: { sender: "UOTHER", vault_ids: [vault.id] },
+				},
+			])
+
+			yield* advance(60 * minute + 1)
 			const fresh = yield* pair()
-			expect(yield* say("UHUMAN", later.code)).toBe("ignored")
+			expect(yield* say("UHUMAN", held.code)).toBe("ignored")
 			expect(yield* say("UHUMAN", fresh.code)).toBe("accepted")
-			expect(yield* heard(1)).toEqual([LINKED])
-			expect((yield* people).map(({ sender }) => sender)).toEqual(["UHUMAN"])
+			expect(yield* heard(8)).toEqual([LINKED])
+			expect((yield* people).map(({ sender }) => sender).toSorted()).toEqual(["UHUMAN", "UOTHER"])
 		}),
 	),
 )

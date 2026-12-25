@@ -6746,17 +6746,13 @@ export const ChannelEvent = Schema.Struct({
 	type: Schema.Literal("channel_event"),
 	id: ChannelEventId,
 	channel_id: InboundChannelId,
-	outcome: Schema.Literals([
-		"received",
-		"deduplicated",
-		"ignored",
-		"replied",
-		"failed",
-		"paired",
-	]).annotate({
-		description:
-			"What happened to the delivery. paired: the sender typed a pairing code and is linked to its vaults.",
-	}),
+	outcome: Schema.Literals(["received", "deduplicated", "ignored", "replied", "failed"]),
+	paired: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"True when the message was a pairing code that linked its sender to vaults. The agent does not see it.",
+		}),
+	),
 	reason: Schema.optionalKey(
 		Schema.Literals([
 			"sender_not_admitted",
@@ -7195,7 +7191,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Summary, "Make a pairing code for a channel")
 			.annotate(
 				OpenApi.Description,
-				"Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's events record it as paired. A code works once, and one that is written anywhere else in the channel stops working. Five wrong codes from one sender, or 50 on the channel, stop codes from being read for the rest of the hour. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, Instagram, LINE, Microsoft Teams, Slack, Telegram, Viber and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code.",
+				"Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels.pairingCodes",

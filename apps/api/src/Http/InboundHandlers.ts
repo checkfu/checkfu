@@ -22,7 +22,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { AuditActor, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { channelCreation, channelRegistration, tokenChannel } from "../Incoming/CatalogChannels.ts"
 import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
@@ -850,9 +850,20 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"This sender already has an identity on the channel. Delete it before linking the sender again.",
 							)
 						}
-						return "inactive_vault" in created
-							? yield* reject(400, `Vault ${created.inactive_vault} is not an active vault.`)
-							: identityResource(params.channel_id, created)
+						if ("inactive_vault" in created) {
+							return yield* reject(400, `Vault ${created.inactive_vault} is not an active vault.`)
+						}
+						yield* appendWorkspaceAudit({
+							workspace_id: workspace,
+							action: "channel_identity.created",
+							resource_id: created.id,
+							detail: {
+								channel_id: params.channel_id,
+								sender: created.sender,
+								vault_ids: created.vaultIds,
+							},
+						})
+						return identityResource(params.channel_id, created)
 					}),
 				)
 				.handle("create_pairing_code", ({ params, payload }) =>
@@ -863,6 +874,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							params.channel_id,
 							workspace,
 							payload.vault_ids,
+							yield* AuditActor,
 							payload.expires_in_seconds,
 						)
 						if (created === null) {
@@ -886,14 +898,25 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"The channel already has 100 pairing codes nobody has used. Wait for one to expire.",
 							)
 						}
-						return "inactive_vault" in created
-							? yield* reject(400, `Vault ${created.inactive_vault} is not an active vault.`)
-							: {
-									type: "channel_pairing_code" as const,
-									channel_id: params.channel_id,
-									code: created.code,
-									expires_at: DateTime.makeUnsafe(created.expiresAt),
-								}
+						if ("inactive_vault" in created) {
+							return yield* reject(400, `Vault ${created.inactive_vault} is not an active vault.`)
+						}
+						const expiresAt = DateTime.makeUnsafe(created.expiresAt)
+						yield* appendWorkspaceAudit({
+							workspace_id: workspace,
+							action: "channel_pairing_code.created",
+							resource_id: params.channel_id,
+							detail: {
+								vault_ids: payload.vault_ids,
+								expires_at: DateTime.formatIso(expiresAt),
+							},
+						})
+						return {
+							type: "channel_pairing_code" as const,
+							channel_id: params.channel_id,
+							code: created.code,
+							expires_at: expiresAt,
+						}
 					}),
 				)
 				.handle("list_identities", ({ params, query }) =>
