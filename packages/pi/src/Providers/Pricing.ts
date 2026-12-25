@@ -3,9 +3,9 @@ import { ZERO_COST, getIndexedCost } from "./CatalogCapabilities.ts"
 import { getOpenRouterCatalogEntry, PI_CATALOG_SOURCE } from "./CatalogIndex.ts"
 import type { ResolvedProviderModelPlan } from "./ModelPlans.ts"
 import { isFreeVariantId, resolveProviderModelPlan } from "./ModelResolution.ts"
-import { allProviders } from "./Providers.ts"
+import { allProviders, findProvider } from "./Providers.ts"
 import { refreshedRates } from "../Protocol/Pricing.ts"
-import type { RefreshedModelRates } from "../Protocol/Pricing.ts"
+import type { RefreshedModelRates, RefreshedPriceTable } from "../Protocol/Pricing.ts"
 import type { ProviderRuntimeConfig } from "./Types.ts"
 
 /** The pricing source of a model whose price the operator set on its custom provider. */
@@ -37,6 +37,48 @@ export const catalogCost = (
 const zeroTokenRates = ({ input, output, cacheRead, cacheWrite }: Model<Api>["cost"]): boolean =>
 	input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0
 
+/** A refreshed table holds four token rates a model, so a price with tiers or an image-output rate stays the catalog's. */
+const keepsCatalogPrice = (cost: Model<Api>["cost"]): boolean =>
+	(cost.tiers ?? []).length > 0 || cost.imageOutput !== undefined
+
+const listedPlan = (plan: ResolvedProviderModelPlan | undefined) =>
+	plan === undefined || plan.kind === "synthesized" || !plan.cataloged ? undefined : plan
+
+/** The models of a refreshed table that keep a catalog price whose four base rates differ from the table's. */
+export const catalogPricesBehind = (
+	table: RefreshedPriceTable,
+): ReadonlyArray<{
+	readonly provider: string
+	readonly model: string
+	readonly catalog: RefreshedModelRates
+	readonly refreshed: RefreshedModelRates
+}> =>
+	Object.entries(table.prices).flatMap(([provider, models]) => {
+		const spec = findProvider(provider)
+		if (spec === undefined) {
+			return []
+		}
+		return Object.entries(models).flatMap(([model, refreshed]) => {
+			const listed = listedPlan(resolveProviderModelPlan(spec, model))
+			const cost = listed === undefined ? undefined : catalogCost(listed)
+			if (cost === undefined || !keepsCatalogPrice(cost)) {
+				return []
+			}
+			const catalog = {
+				input: cost.input,
+				output: cost.output,
+				cache_read: cost.cacheRead,
+				cache_write: cost.cacheWrite,
+			}
+			const same =
+				catalog.input === refreshed.input &&
+				catalog.output === refreshed.output &&
+				catalog.cache_read === refreshed.cache_read &&
+				catalog.cache_write === refreshed.cache_write
+			return same ? [] : [{ provider, model, catalog, refreshed }]
+		})
+	})
+
 export const modelPriceEvidence = (
 	config: Pick<ProviderRuntimeConfig, "customProviders" | "minContextWindow" | "refreshedPrices">,
 	model: Pick<Model<Api>, "provider" | "id">,
@@ -56,12 +98,9 @@ export const modelPriceEvidence = (
 					explicitlyFree: zeroTokenRates(price),
 				}
 	}
-	const listed =
-		plan === undefined || plan.kind === "synthesized" || !plan.cataloged ? undefined : plan
-	const catalog = listed === undefined ? undefined : catalogCost(listed)
-	// A refreshed table holds four token rates a model: no tiers and no image-output rate.
+	const listed = listedPlan(plan)
 	const refreshed =
-		(catalog?.tiers ?? []).length > 0 || catalog?.imageOutput !== undefined
+		listed !== undefined && keepsCatalogPrice(catalogCost(listed))
 			? undefined
 			: refreshedRates(config.refreshedPrices, model.provider, model.id)
 	if (refreshed !== undefined) {
