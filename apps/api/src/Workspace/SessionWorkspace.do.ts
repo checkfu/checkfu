@@ -807,6 +807,28 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						),
 					write: (key, bytes) => runObject(Effect.asVoid(artifactBucket.put(key, bytes))),
 					remove: (key) => runObject(artifactBucket.delete(key)),
+					claim: (key, lostAfterMs) => {
+						const claim = crypto.randomUUID()
+						const lostBefore = Date.now() - lostAfterMs
+						return runObject(
+							Effect.gen(function* () {
+								const claimed = yield* artifactBucket.put(key, claim, {
+									onlyIf: { etagDoesNotMatch: "*" },
+								})
+								if (claimed !== null) {
+									return true
+								}
+								const held = yield* artifactBucket.head(key)
+								if (held === null || held.uploaded.getTime() > lostBefore) {
+									return false
+								}
+								const taken = yield* artifactBucket.put(key, claim, {
+									onlyIf: { etagMatches: held.etag },
+								})
+								return taken !== null
+							}),
+						)
+					},
 				})
 				const prepareSnapshot = async (
 					environmentId: string,

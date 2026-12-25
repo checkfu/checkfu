@@ -28,6 +28,11 @@ const memoryStore = () => {
 			objects.delete(key)
 			return Promise.resolve()
 		},
+		claim: (key) => {
+			const free = !objects.has(key)
+			objects.set(key, objects.get(key) ?? new Uint8Array())
+			return Promise.resolve(free)
+		},
 	})
 	return { store, objects }
 }
@@ -49,8 +54,16 @@ const planFor = (mode: string): MachineSetupPlan => ({
 describe("environment layers in containers of the machine's image", () => {
 	let image = ""
 	const containers: Array<string> = []
-	const machine = async (): Promise<Sandbox> => {
-		const started = await docker(["run", "--detach", "--rm", image, "sleep", "infinity"])
+	const machine = async (...options: ReadonlyArray<string>): Promise<Sandbox> => {
+		const started = await docker([
+			"run",
+			"--detach",
+			"--rm",
+			...options,
+			image,
+			"sleep",
+			"infinity",
+		])
 		const container = started.stdout.toString("utf8").trim()
 		containers.push(container)
 		return containerSandbox(container)
@@ -176,6 +189,40 @@ describe("environment layers in containers of the machine's image", () => {
 				)
 				expect(await sh(restored, "ls /tmp | grep -c checkfu-layer- || true")).toBe("0")
 			}
+		},
+	)
+
+	it(
+		"builds a layer again when a stored part is damaged, and not when the machine's disk is full",
+		{ timeout: 180_000 },
+		async () => {
+			const { store, objects } = memoryStore()
+			const { built, provisioner } = builds(store)
+			const plan: MachineSetupPlan = {
+				script: "head -c 3000000 /dev/urandom > /home/agent/tool && echo whole > /home/agent/state",
+			}
+			expect(await provisionFromLayer(await machine(), plan, provisioner)).toMatchObject({
+				ok: true,
+			})
+			expect(built).toHaveLength(1)
+
+			const full = await machine("--tmpfs", "/home/agent:size=1m")
+			await expect(provisionFromLayer(full, plan, provisioner)).rejects.toThrow(
+				"No space left on device",
+			)
+			expect(built).toHaveLength(1)
+
+			const [key = "", part = new Uint8Array()] =
+				[...objects].find(([name]) => name.endsWith("/part-000000")) ?? []
+			objects.set(key, part.slice().fill(7, 1_000_000, 1_000_100))
+			const repaired = await machine()
+			expect(await provisionFromLayer(repaired, plan, provisioner)).toMatchObject({ ok: true })
+			expect(await sh(repaired, "cat /home/agent/state")).toBe("whole")
+			expect(built).toHaveLength(2)
+			expect(await provisionFromLayer(await machine(), plan, provisioner)).toMatchObject({
+				ok: true,
+			})
+			expect(built).toHaveLength(2)
 		},
 	)
 

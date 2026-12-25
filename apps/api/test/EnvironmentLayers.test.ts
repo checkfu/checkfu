@@ -72,6 +72,11 @@ describe("environment build reporting", () => {
 				objects.delete(key)
 				return Promise.resolve()
 			},
+			claim: (key) => {
+				const free = !objects.has(key)
+				objects.set(key, objects.get(key) ?? new Uint8Array())
+				return Promise.resolve(free)
+			},
 		})
 	}
 	it("uses a prepared filesystem only for the published layer generation", async () => {
@@ -162,6 +167,86 @@ describe("environment build reporting", () => {
 		})
 		finish()
 		await lost
+	})
+	describe("a stored layer that cannot be unpacked", () => {
+		const plan = { script: "true" }
+		const fingerprint = "a".repeat(64)
+		const GOOD = 1
+		const damaged = {
+			exitCode: 1,
+			stdout: "",
+			stderr: "Read error (39) : premature end",
+		}
+		const setup = async (tested: ExecResult) => {
+			const store = memoryStore()
+			const prefix = layerPrefix("env", await planDigest(plan), fingerprint)
+			const write = async (generation: string, byte: number) => {
+				const manifest = { format: 1, generation, bytes: 1, parts: 1, seconds: 1 } as const
+				await store.writePart(`${prefix}${generation}/`, 0, Uint8Array.of(byte))
+				await store.writeManifest(prefix, manifest)
+				return manifest
+			}
+			await write("old", 0)
+			let builds = 0
+			let running = 0
+			let most = 0
+			const session = () => {
+				let staged = 0
+				const machine: Sandbox = {
+					...localMachine,
+					writeFile: (_, bytes) =>
+						Effect.sync(() => {
+							staged = Number(bytes[0])
+						}),
+					exec: (command) =>
+						Effect.sync(() => {
+							const script = command[2] ?? ""
+							if (script.includes("tar -x")) {
+								return { exitCode: staged === GOOD ? 0 : 1, stdout: "", stderr: "tar failed" }
+							}
+							return script.includes("zstd -tq")
+								? tested
+								: { exitCode: 0, stdout: fingerprint, stderr: "" }
+						}),
+				}
+				return provisionFromLayer(machine, plan, {
+					environmentId: "env",
+					store,
+					now: Date.now,
+					build: async () => {
+						builds += 1
+						running += 1
+						most = Math.max(most, running)
+						await Effect.runPromise(Effect.sleep(20))
+						running -= 1
+						return { ok: true, fingerprint, manifest: await write(`new-${builds}`, GOOD) }
+					},
+				})
+			}
+			return { session, counts: () => ({ builds, most }) }
+		}
+
+		it("is built again once, while other sessions wait for it", async () => {
+			const { session, counts } = await setup(damaged)
+			expect(await Promise.all([session(), session(), session()])).toEqual([
+				expect.objectContaining({ ok: true }),
+				expect.objectContaining({ ok: true }),
+				expect.objectContaining({ ok: true }),
+			])
+			expect(counts()).toEqual({ builds: 1, most: 1 })
+			expect(await session()).toMatchObject({ ok: true })
+			expect(counts().builds).toBe(1)
+		}, 20_000)
+
+		it.each([
+			["the archive is whole, as on a full disk", { exitCode: 0, stdout: "", stderr: "" }],
+			["the check ran out of memory", { exitCode: 1, stdout: "", stderr: "Allocation error" }],
+			["the check was killed", { exitCode: 137, stdout: "", stderr: "" }],
+		])("is kept when %s", async (_, tested) => {
+			const { session, counts } = await setup(tested)
+			await expect(session()).rejects.toThrow("Could not unpack the environment layer")
+			expect(counts().builds).toBe(0)
+		})
 	})
 	it("continues reading the original parts during a replacement build", async () => {
 		const store = memoryStore()

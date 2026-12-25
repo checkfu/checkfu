@@ -63,6 +63,13 @@ for code in "\${PIPESTATUS[@]}"; do [ "$code" -eq 0 ] || exit 1; done
 [ ! -e /etc/ld.so.preload ] && [ ! -L /etc/ld.so.preload ] || exit 1
 ldconfig 2>/dev/null || true`
 
+// Reads the archive without writing it, so a full disk cannot make a good one look damaged. Fewer
+// bytes than were sent are the machine's fault, not the layer's.
+const TEST_ARCHIVE = `[ "$(cat "$1"/* | wc -c)" -eq "$2" ] || exit 0
+cat "$1"/* | LC_ALL=C zstd -tq`
+const DAMAGED_ARCHIVE =
+	/premature end|unexpected end of file|doesn't match checksum|unsupported format|corrupt/iu
+
 /** Stored description of a finished environment layer, written after all of its parts. */
 export const LayerManifest = Schema.Struct({
 	format: Schema.Literal(LAYER_FORMAT),
@@ -103,15 +110,16 @@ export interface LayerStore {
 	readonly failure: (prefix: string) => Promise<LayerFailure | null>
 	readonly writeFailure: (prefix: string, failure: LayerFailure) => Promise<void>
 	readonly clearFailure: (prefix: string) => Promise<void>
-	/** Drops a layer's manifest, so the layer counts as missing and is built again. */
-	readonly forget: (prefix: string) => Promise<void>
+	/** Takes the one right to build a layer again. False while another machine's session holds it. */
+	readonly claimRepair: (prefix: string) => Promise<boolean>
+	readonly releaseRepair: (prefix: string) => Promise<void>
 	readonly readPart: (prefix: string, part: number) => Promise<Uint8Array>
 	readonly writePart: (prefix: string, part: number, bytes: Uint8Array) => Promise<void>
 	readonly writeManifest: (prefix: string, manifest: LayerManifest) => Promise<void>
 }
 
-/** A stored layer lost a part, as when its objects expire one by one; it counts as missing. */
-class LayerPartMissing extends Data.TaggedError("LayerPartMissing")<{
+/** A stored layer lost a part, as when its objects expire one by one, or cannot be read. */
+class LayerDamaged extends Data.TaggedError("LayerDamaged")<{
 	readonly message: string
 }> {}
 
@@ -120,6 +128,8 @@ export interface LayerObjects {
 	readonly read: (key: string) => Promise<Uint8Array | null>
 	readonly write: (key: string, bytes: Uint8Array) => Promise<void>
 	readonly remove: (key: string) => Promise<void>
+	/** Creates an object, or replaces one older than `lostAfterMs`. False when a younger one is there. */
+	readonly claim: (key: string, lostAfterMs: number) => Promise<boolean>
 }
 
 const decodeBuild = Schema.decodeUnknownSync(Schema.fromJsonString(EnvironmentBuild))
@@ -142,11 +152,12 @@ export const layerStoreOf = (objects: LayerObjects): LayerStore => {
 		failure: (prefix) => decoded(layerFailureKey(prefix), decodeFailure),
 		writeFailure: (prefix, failure) => objects.write(layerFailureKey(prefix), json(failure)),
 		clearFailure: (prefix) => objects.remove(layerFailureKey(prefix)),
-		forget: (prefix) => objects.remove(layerManifestKey(prefix)),
+		claimRepair: (prefix) => objects.claim(layerRepairKey(prefix), REPAIR_LOST_MS),
+		releaseRepair: (prefix) => objects.remove(layerRepairKey(prefix)),
 		readPart: async (prefix, part) => {
 			const bytes = await objects.read(layerPartKey(prefix, part))
 			if (bytes === null) {
-				throw new LayerPartMissing({
+				throw new LayerDamaged({
 					message: `Part ${part} of the environment layer at ${prefix} is missing.`,
 				})
 			}
@@ -171,6 +182,9 @@ const layerManifestKey = (prefix: string): string => `${prefix}manifest.json`
 /** Name of the stored object recording a layer's failed build. */
 const layerFailureKey = (prefix: string): string => `${prefix}failure.json`
 
+/** Name of the stored object that says a layer is being built again. */
+const layerRepairKey = (prefix: string): string => `${prefix}repair`
+
 /** Content digest of what setup installs; equal plans share one layer. */
 export const planDigest = async (plan: MachineSetupPlan): Promise<string> => {
 	const canonical = JSON.stringify({
@@ -191,6 +205,9 @@ export const planDigest = async (plan: MachineSetupPlan): Promise<string> => {
 
 // Setup stops after five minutes and packing after LAYER_MS, so a build this old lost its builder.
 const BUILD_LOST_MS = 2 * LAYER_MS
+// Others wait for a repair, so one whose session was lost is given up sooner. A repair that takes
+// longer than this costs a second build, not a wrong layer: each build writes parts of its own.
+const REPAIR_LOST_MS = 10 * 60 * 1000
 const INTERRUPTED_BUILD = {
 	state: "failed",
 	error_code: "start",
@@ -392,16 +409,27 @@ const restoreLayer = async (
 	const staging = `${STAGING}${crypto.randomUUID()}`
 	try {
 		let part = 0
+		let sent = 0
 		for await (const bytes of inPieces(parts, PART_BYTES)) {
 			await run(sandbox.writeFile(`${staging}/${String(part).padStart(8, "0")}`, bytes), signal)
 			part += 1
+			sent += bytes.byteLength
 		}
 		const restored = await run(
 			sandbox.exec(["bash", "-c", RESTORE, "bash", staging], { timeout: LAYER_MS }),
 			signal,
 		)
 		if (restored.exitCode !== 0) {
-			throw new Error(`Could not unpack the environment layer: ${restored.stderr.trim()}`)
+			const message = `Could not unpack the environment layer: ${restored.stderr.trim()}`
+			const tested = await run(
+				sandbox.exec(["bash", "-c", TEST_ARCHIVE, "bash", staging, String(sent)], {
+					timeout: LAYER_MS,
+				}),
+				signal,
+			)
+			throw tested.exitCode === 1 && DAMAGED_ARCHIVE.test(tested.stderr)
+				? new LayerDamaged({ message })
+				: new Error(message)
 		}
 	} finally {
 		await run(sandbox.exec(["rm", "-rf", "--", staging])).catch(() => undefined)
@@ -471,6 +499,7 @@ export const layerSnapshot = async (
 	return { type: "restore", id: ref.id, image: ref.image, layer }
 }
 
+const REPAIR_POLL_MS = 5000
 const RETRY_FIRST_MS = 60_000
 const RETRY_LAST_MS = 60 * 60_000
 
@@ -497,6 +526,8 @@ export interface LayerProvisioner {
 /**
  * Sets a machine up from the layer built for its environment and base image. A missing layer is
  * built first, in another machine; a failed build is not tried again before its recorded retry.
+ * A layer that lost a part or cannot be read is built again by one session at a time. The others
+ * wait for it, since a machine keeps the outcome of its setup for as long as it runs.
  */
 export const provisionFromLayer = async (
 	sandbox: Sandbox,
@@ -516,38 +547,53 @@ export const provisionFromLayer = async (
 		await restoreLayer(sandbox, layerParts(store, prefix, manifest), signal)
 		return { ok: true, seconds: Math.round((provisioner.now() - started) / 1000) }
 	}
-	const stored = await store.manifest(prefix)
-	if (stored !== null) {
-		try {
-			return await restore(stored)
-		} catch (error) {
-			if (!Predicate.isTagged(error, "LayerPartMissing")) {
-				throw error
+	const build = async (): Promise<LayerManifest | SetupOutcome | undefined> => {
+		const failure = await store.failure(prefix)
+		if (failure !== null && provisioner.now() < failure.retry_at) {
+			return {
+				ok: false,
+				step: failure.step,
+				tail: `${failure.tail}\n[Setup is tried again after ${new Date(failure.retry_at).toISOString()}, or at once when the environment changes.]`,
 			}
-			await store.forget(prefix)
+		}
+		const built = await provisioner.build(plan)
+		if (built === undefined || signal?.aborted === true) {
+			return undefined
+		}
+		if (!built.ok) {
+			return built
+		}
+		if (built.fingerprint !== fingerprint) {
+			return {
+				ok: false,
+				step: "start",
+				tail: "The machine's image changed while its setup was built. The next start of the machine builds it again.",
+			}
+		}
+		return built.manifest
+	}
+	const stored = await store.manifest(prefix)
+	if (stored === null) {
+		const built = await build()
+		return built !== undefined && "parts" in built ? restore(built) : built
+	}
+	try {
+		return await restore(stored)
+	} catch (error) {
+		if (!Predicate.isTagged(error, "LayerDamaged")) {
+			throw error
 		}
 	}
-	const failure = await store.failure(prefix)
-	if (failure !== null && provisioner.now() < failure.retry_at) {
-		return {
-			ok: false,
-			step: failure.step,
-			tail: `${failure.tail}\n[Setup is tried again after ${new Date(failure.retry_at).toISOString()}, or at once when the environment changes.]`,
-		}
+	while (!(await store.claimRepair(prefix))) {
+		await run(Effect.sleep(REPAIR_POLL_MS), signal)
 	}
-	const built = await provisioner.build(plan)
-	if (built === undefined || signal?.aborted === true) {
-		return undefined
+	let repaired: LayerManifest | SetupOutcome | undefined
+	try {
+		const current = await store.manifest(prefix)
+		repaired =
+			current !== null && current.generation !== stored.generation ? current : await build()
+	} finally {
+		await store.releaseRepair(prefix)
 	}
-	if (!built.ok) {
-		return built
-	}
-	if (built.fingerprint !== fingerprint) {
-		return {
-			ok: false,
-			step: "start",
-			tail: "The machine's image changed while its setup was built. The next start of the machine builds it again.",
-		}
-	}
-	return restore(built.manifest)
+	return repaired !== undefined && "parts" in repaired ? restore(repaired) : repaired
 }
