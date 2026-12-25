@@ -3,6 +3,7 @@ import { makeAutomationListingRow } from "../src/Workflow/AutomationArchive.ts"
 import { DatabaseSync } from "node:sqlite"
 import { Harness, SessionId } from "@checkfu/domain/Session"
 import type { HarnessReply, HarnessTurnInput } from "@checkfu/domain/Session"
+import { CONTEXT_CHANGE_REQUEST_PREFIX } from "@checkfu/pi/session-protocol"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -1129,14 +1130,22 @@ describe("Durable session deletion", () => {
 		},
 	)
 
+	const SUMMARY = `${CONTEXT_CHANGE_REQUEST_PREFIX}cut`
 	it.each([
 		{ cost: "its price", arrives: true, status: "settled", priced: true },
 		{ cost: "no price", arrives: true, status: "settled", priced: false },
 		{ cost: "nothing sent", arrives: true, status: "failed", priced: true },
 		{ cost: "no answer", arrives: false, status: "settled", priced: false },
+		{
+			cost: "its price, for a compact",
+			arrives: true,
+			status: "settled",
+			priced: true,
+			cut: SUMMARY,
+		},
 	] as const)(
 		"records a model call that was running when its session was deleted: $cost",
-		async ({ arrives, status, priced }) => {
+		async ({ arrives, status, priced, cut = "req_cut" }) => {
 			let clockMs = 1_700_400_000_000
 			const tenantMem = makeTenantClientMemory(() => clockMs)
 			const reports: Array<readonly [string, unknown]> = []
@@ -1165,7 +1174,7 @@ describe("Durable session deletion", () => {
 			const settle = (from: ReturnType<typeof controller>) =>
 				from.settleModelUsage({
 					session_id: id,
-					request_id: "req_cut",
+					request_id: cut,
 					cost: priced
 						? { type: "catalog_estimate", micro_usd: 42 }
 						: { type: "unknown", micro_usd: null },
@@ -1195,7 +1204,7 @@ describe("Durable session deletion", () => {
 						const request =
 							"INSERT INTO session_model_requests (request_id,turn,provider,model,status,cost_micro_usd,started_at) VALUES (?,1,'openai','gpt-4o-mini',?,?,?)"
 						sql.exec(request, "req_done", "settled", 100, clockMs)
-						sql.exec(request, "req_cut", "started", 0, clockMs)
+						sql.exec(request, cut, "started", 0, clockMs)
 
 						yield* session.beginDeletion({ workspaceId: WORKSPACE_ID })
 						expect(session.store.getSnapshot()).toBeNull()
@@ -1237,7 +1246,7 @@ describe("Durable session deletion", () => {
 											"wrun_payer",
 											{
 												payer_id: id,
-												turn: 1,
+												turn: cut === SUMMARY ? 2 : 1,
 												spent_micro_usd: priced ? 142 : 100,
 												unpriced_requests: priced ? 0 : 1,
 											},

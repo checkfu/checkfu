@@ -30,6 +30,7 @@ import type {
 	EvalSetRow,
 	EvalSummary,
 } from "../effect-ui/EvalReads.ts"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
@@ -37,6 +38,8 @@ import { signInSearch } from "../return-to.ts"
 const EvalRunStart = Component.lazy("EvalRunStart", () =>
 	import("./EvalRunStart.ts").then(({ EvalRunStart }) => EvalRunStart),
 )
+
+const RunTrigger = HtmlComponent.ref("Evals.runTrigger", "button")
 
 const styles = stylex.create({
 	stack: { display: "grid", gap: space.lg },
@@ -236,7 +239,7 @@ export const Evals = HtmlComponent.component({
 			MoreSets: ($) => $.loadMore("sets"),
 			MoreRuns: ($) => $.loadMore("runs"),
 			OpenedRun: ($) => $.set(true),
-			ClosedRun: ($) => $.set(false),
+			ClosedRun: ($) => $.set(false).run(focusWhenLost(RunTrigger)),
 			StartedRun: ($, { run }) =>
 				$.props._tag === "Sets"
 					? $.model
@@ -330,6 +333,7 @@ export const Evals = HtmlComponent.component({
 						focus: true,
 						actions: [
 							Button(h)
+								.ref(RunTrigger)
 								.disabled(set === undefined || runs === undefined || starting)
 								.on("click", Message.OpenedRun())
 								.children("Run"),

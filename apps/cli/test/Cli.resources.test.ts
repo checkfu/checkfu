@@ -205,6 +205,66 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("says that a name is no ID, and which command shows the IDs", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				for (const [args, hint] of [
+					[
+						["automations", "pause", "--automation-id", "Inbox sweep"],
+						"--automation-id takes an ID, not a name. `checkfu automations list` shows the IDs.",
+					],
+					[
+						["sessions:runs", "list", "--session-id", "Morning"],
+						"--session-id takes an ID, not a name. `checkfu sessions list` shows the IDs.",
+					],
+					[
+						["coding-tasks", "task-status", "--session-id", "Refactor"],
+						"--session-id takes an ID, not a name. `checkfu sessions list` shows the IDs.",
+					],
+					[
+						["history-stores", "retrieve", "--history-store-id", "Notes"],
+						"--history-store-id takes an ID, not a name.\n",
+					],
+				] as const) {
+					const named = yield* cli.run([...args])
+					expect(named.exitCode, named.stderr).toBe(NOT_FOUND_EXIT_CODE)
+					expect(named.stderr).toContain(hint)
+				}
+				for (const args of [
+					["agents", "retrieve", "--agent-id", "agent_gone"],
+					["models", "retrieve", "--model-id", "none"],
+				]) {
+					const gone = yield* cli.run(args)
+					expect(gone.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+					expect(gone.stderr).not.toContain("takes an ID")
+				}
+			}),
+		),
+	)
+
+	it.live("names --from and --to for other names of a time range", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				for (const [args, hint] of [
+					[["runs", "list", "--created-after", "2026-01-01"], "Did you mean --from?"],
+					[["audit", "export", "--until=2026-01-01"], "Did you mean --to?"],
+					[
+						["usage", "list", "--since", "2026-01-01", "--until", "2026-01-02"],
+						"Did you mean --from and --to?",
+					],
+				] as const) {
+					const refused = yield* cli.run([...args])
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain(hint)
+				}
+				const none = yield* cli.run(["agents", "list", "--created-after", "2026-01-01"])
+				expect(none.stderr).not.toContain("Did you mean")
+			}),
+		),
+	)
+
 	it.live("says to send a secret on stdin when it is given as a flag, without repeating it", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -305,6 +365,60 @@ describe("CLI help, errors, and resource commands", () => {
 				expect(missing.stderr).toContain("environments list shows the IDs")
 				const other = yield* cli.run(create, refuse("agent: write a prompt for this node."))
 				expect(other.stderr).not.toContain("environments list")
+			}),
+		),
+	)
+	it.live("points to the list of agents when an agent's name is given for its ID", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const named = yield* cli.run(["sessions", "create", "--agent", "Helper"])
+				expect(named.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expect(named.stderr).toContain("agents list shows the IDs of your agents.")
+				const byId = yield* cli.run(["sessions", "create", "--agent", "agent_nope"])
+				expect(byId.stderr).not.toContain("agents list")
+			}),
+		),
+	)
+	it.live("says where failed runs are when no run has the status failed", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const list = ["automation-runs", "list"]
+				const empty = {
+					interceptFetch: () => Promise.resolve(Response.json({ data: [], next_page: null })),
+				}
+				const failed = yield* cli.run([...list, "--status", "failed"], empty)
+				expect(failed.exitCode).toBe(0)
+				expect(JSON.parse(failed.stdout)).toEqual({ data: [], next_page: null })
+				expect(failed.stderr).toContain("automation-runs list --outcome failed finds it.")
+				for (const flags of [[], ["--status", "queued"], ["--outcome", "failed"]]) {
+					expect((yield* cli.run([...list, ...flags], empty)).stderr).not.toContain("finds it")
+				}
+			}),
+		),
+	)
+	it.live("shows a spend budget in dollars beside the answer in a terminal only", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const create = ["budgets", "create", "--name", "Team", "--hard-limit"]
+				const terminal = { stdoutIsTerminal: true }
+				expect((yield* cli.run([...create, "5000000"], terminal)).stderr).toContain(
+					"Team: $0.00 used of $5.00, warning at $4.00.",
+				)
+				expect((yield* cli.run([...create, "10"], terminal)).stderr).toContain(
+					"used of $0.00001, warning at $0.000008.",
+				)
+				const json = yield* cli.run(["--format", "json", ...create, "5000000"], terminal)
+				expect(JSON.parse(json.stdout)).toMatchObject({ hard_limit: 5_000_000 })
+				for (const quiet of [
+					json,
+					yield* cli.run([...create, "5000000"]),
+					yield* cli.run([...create, "5000", "--metric", "total_tokens"], terminal),
+				]) {
+					expect(quiet.stderr).not.toContain("$")
+				}
 			}),
 		),
 	)

@@ -174,3 +174,156 @@ it(
 		}
 	},
 )
+
+it(
+	"archives a subagent session that a running turn starts while its session is being deleted",
+	{ timeout: 30_000 },
+	async () => {
+		let startBeforeArchiveOf: string | undefined
+		let startSubagent = () => {}
+		const turnHeld = Promise.withResolvers<void>()
+		const world = makePiDurableTestLayer(
+			async (model) => {
+				await turnHeld.promise
+				return makeAssistantReply(model, null, "Ready", 1, 1)
+			},
+			{
+				wrapSessionClient: (client) => ({
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							archive: () => {
+								if (startBeforeArchiveOf === id) {
+									startBeforeArchiveOf = undefined
+									startSubagent()
+								}
+								return stub.archive()
+							},
+						}
+					},
+				}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const call = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+					const read = (id: string) =>
+						Effect.flatMap(call("GET", `/v1/sessions/${id}`), (response) =>
+							Effect.promise(() => response.json() as Promise<Session>),
+						)
+					const parent = yield* createIdleSession(fetch)
+					const child = yield* createIdleSession(fetch)
+					for (const { id } of [parent, child]) {
+						yield* call("POST", `/v1/sessions/${id}/events`, {
+							events: [{ type: "user.message", content: [{ type: "text", text: "Work on it" }] }],
+						})
+						expect((yield* read(id)).status).toBe("running")
+					}
+
+					startBeforeArchiveOf = parent.id
+					startSubagent = () =>
+						world.sessionClient.storeFor(parent.id).recordSubagentSession(child.id, 1)
+					expect((yield* call("DELETE", `/v1/sessions/${parent.id}`)).status).toBe(200)
+					expect(startBeforeArchiveOf).toBeUndefined()
+					expect(yield* read(child.id)).toMatchObject({
+						status: "terminated",
+						archived_at: expect.any(String),
+					})
+					expect((yield* call("GET", `/v1/sessions/${parent.id}`)).status).toBe(404)
+				}).pipe(
+					Effect.ensuring(Effect.sync(() => turnHeld.resolve())),
+					Effect.scoped,
+					Effect.provide(world.layer),
+				),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
+
+it.each([
+	"archives the subagent sessions of a run that needs no session kept after it",
+	"answers a run whose subagent session is out of reach when it ends",
+])("%s", async (name) => {
+	const reachable = !name.includes("out of reach")
+	let unreachable: string | undefined
+	const opened: Array<string> = []
+	let duringRun = () => {}
+	const world = makePiDurableTestLayer(
+		async (model) => {
+			duringRun()
+			return makeAssistantReply(model, null, "Ready", 1, 1)
+		},
+		{
+			wrapSessionClient: (client) => ({
+				forSession: (id) => {
+					const stub = client.forSession(id)
+					return {
+						...stub,
+						archive: () =>
+							id === unreachable ? Effect.die(new Error("Out of reach")) : stub.archive(),
+						init: (input) => {
+							opened.push(input.sessionId)
+							return stub.init(input)
+						},
+					}
+				},
+			}),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = (method: string, path: string, body?: unknown) =>
+					sendRequest(fetch, {
+						method,
+						path,
+						headers: AUTH_HEADERS,
+						...(body === undefined ? {} : { body }),
+					})
+				const read = (id: string) =>
+					Effect.flatMap(call("GET", `/v1/sessions/${id}`), (response) =>
+						Effect.promise(() => response.json() as Promise<Session>),
+					)
+				const child = yield* read((yield* createIdleSession(fetch)).id)
+				let parent = ""
+				unreachable = reachable ? undefined : child.id
+				duringRun = () => {
+					parent = opened.at(-1) ?? ""
+					world.sessionClient.storeFor(parent).recordSubagentSession(child.id, 1)
+				}
+				const answered = yield* call("POST", "/v1/runs", {
+					agent: child.agent.id,
+					environment_id: child.environment_id,
+					prompt: "Work on it",
+				})
+				expect(answered.status).toBe(200)
+				expect(yield* Effect.promise(() => answered.json())).toMatchObject({ status: "completed" })
+				if (!reachable) {
+					expect(yield* read(child.id)).toMatchObject({ archived_at: null })
+					expect(yield* read(parent)).toMatchObject({ archived_at: expect.any(String) })
+					return
+				}
+				expect(parent).not.toBe(child.id)
+				expect((yield* call("GET", `/v1/sessions/${parent}`)).status).toBe(404)
+				expect(yield* read(child.id)).toMatchObject({
+					status: "terminated",
+					archived_at: expect.any(String),
+				})
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})

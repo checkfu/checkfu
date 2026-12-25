@@ -1005,9 +1005,9 @@ describe("Session fork conversation", () => {
 						const stub = client.forSession(sessionId)
 						return {
 							...stub,
-							patchDetails: (patch) =>
-								publishing || patch.title === undefined
-									? stub.patchDetails(patch)
+							init: (input) =>
+								publishing || input.details === undefined
+									? stub.init(input)
 									: Effect.die(new Error("publish lost")),
 						}
 					},

@@ -226,7 +226,7 @@ describe("environment build reporting", () => {
 			}
 			void work.then(end, end)
 			while (!done) {
-				await vi.advanceTimersByTimeAsync(100)
+				await vi.advanceTimersByTimeAsync(1000)
 				await new Promise<void>((resolve) => {
 					setImmediate(resolve)
 				})
@@ -302,6 +302,20 @@ describe("environment build reporting", () => {
 			expect(await settled(session())).toMatchObject({ ok: true })
 			expect(failed).toBe(1)
 			expect(counts().builds).toBe(1)
+		})
+
+		it("stops waiting after ten minutes when no claim can be written", async () => {
+			fakeClock()
+			const good = memoryLayerObjects()
+			const { session, counts } = await setup(damaged, {
+				...good.layerObjects,
+				writeIf: () => Promise.reject(new Error("claims are refused")),
+			})
+			const since = Date.now()
+			await expect(settled(session())).rejects.toThrow("claims are refused")
+			expect(Date.now() - since).toBeGreaterThanOrEqual(10 * 60_000)
+			expect(Date.now() - since).toBeLessThan(11 * 60_000)
+			expect(counts().builds).toBe(0)
 		})
 
 		it.each([

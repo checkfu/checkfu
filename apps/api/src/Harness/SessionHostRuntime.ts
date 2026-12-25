@@ -35,6 +35,7 @@ import {
 	traceRpcEffect,
 	turnTelemetryWorkerEnv,
 } from "../Sqlite/TurnTelemetry.ts"
+import { readMachineStatus } from "../Workspace/ReadMachineStatus.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWorkspace.do.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 
@@ -286,7 +287,7 @@ export const sessionHostRoutes = (
 					return yield* sendTrace(endpoint, headers, body, protocol)
 				}),
 			),
-			machineStatus: (id) => workspace(id).machineStatus(id),
+			machineStatus: (id) => readMachineStatus(workspace(id), id),
 			environmentBuild: (id, config, action) =>
 				Effect.orDie(workspace(`build-${id}`).environmentBuild(id, config, action)),
 			prepareWorkspace: (

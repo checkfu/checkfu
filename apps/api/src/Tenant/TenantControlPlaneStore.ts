@@ -1143,6 +1143,15 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			return { ...existing, status: "archived", archived_at: ts }
 		})
 
+	const archiveKeysOf = (workspace: string, memberId: string): void => {
+		sql.exec(
+			"UPDATE named_api_keys SET status = 'archived', archived_at = ? WHERE workspace_id = ? AND member_id = ? AND status = 'active'",
+			now(),
+			workspace,
+			memberId,
+		)
+	}
+
 	const listNamedApiKeys = (options?: {
 		readonly include_archived?: boolean
 		readonly workspace_id?: string
@@ -2586,7 +2595,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			webhookId,
 		).map(decodeWebhookSubscriptionEntry)
 
-	const members = makeMembership(sql, now, createNamedApiKey)
+	const members = makeMembership(sql, now, createNamedApiKey, archiveKeysOf)
 
 	return {
 		getWorkspace,
