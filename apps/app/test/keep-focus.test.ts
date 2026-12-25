@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import { waitFor, within } from "@testing-library/dom"
+import { Effect, Schema } from "effect"
+import { BrowserHost, Html } from "effect/ui/html"
 import { afterEach, expect, it, vi } from "vitest"
+import { FocusOnMount } from "../src/effect-ui/FocusOnMount.ts"
 import { keepFocus } from "../src/effect-ui/KeepFocus.ts"
-import { click, mountRoute, stubApi } from "./native-dom.ts"
+import { click, mountRoute, mountView, stubApi } from "./native-dom.ts"
 
 afterEach(() => {
 	vi.unstubAllGlobals()
@@ -121,3 +124,48 @@ it("gives the focus of a closed question back to the control that opened it, and
 		main.remove()
 	}
 })
+
+it.each([{ preserveFormFocus: true }, { onlyWhenUnfocused: true }])(
+	"lets a form that loads later place the focus: %o",
+	async (option) => {
+		const Setup = Html.component({
+			name: "Setup",
+			model: Schema.Literals(["first", "loading", "second"]),
+			message: Schema.Literals(["loading", "second"]),
+			restore: false,
+		}).make({
+			init: () => "first",
+			update: (_, step) => step,
+			view: (h, step) =>
+				h.main.children(
+					h.button.on("click", "loading").children("Next"),
+					h.button.on("click", "second").children("Loaded"),
+					h.form.children(
+						step === "first"
+							? h.input.key("first").attr("aria-label", "First")
+							: step === "loading"
+								? "Loading"
+								: h.input
+										.key("second")
+										.attr("aria-label", "Second")
+										.onMount(FocusOnMount({ enabled: true, ...option })),
+					),
+				),
+		})
+		const page = await mountView("/", (container) =>
+			BrowserHost.mountEffect(Setup, Effect.succeed({}), container),
+		)
+		const { stop } = keepFocus(page.getByRole("main"))
+		try {
+			page.getByRole("textbox", { name: "First" }).focus()
+			await click(page.getByRole("button", { name: "Next" }))
+			await waitFor(() => expect(document.activeElement?.tagName).toBe("FORM"))
+			await click(page.getByRole("button", { name: "Loaded" }))
+			await waitFor(() =>
+				expect(document.activeElement).toBe(page.getByRole("textbox", { name: "Second" })),
+			)
+		} finally {
+			stop()
+		}
+	},
+)

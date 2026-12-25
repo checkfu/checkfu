@@ -12,7 +12,7 @@ Before you deploy:
 6. Give the times in time filters a time zone, such as `2026-12-01T00:00:00Z`. This release answers 400 without one (note "Names refuse control characters, and time filters take only documented times").
 7. Give apps that send `user.interrupt` and then wait for `session.status_idle` a time limit: an idle session now accepts the interrupt, and no such event follows (note "Let a bash call hand a long command over to the background").
 
-Then deploy the server with the `checkfu` command of this release. At the same time:
+Then deploy the server with the `checkfu` command of this release. As soon as the new server answers, and not before:
 
 - Upgrade every other installed `checkfu` command, such as the one in CI, but not runners, and every app on the Effect client: those of 0.0.9 cannot read an agent or a session from the new server. A create that such a client reports as failed may have been made: look before you repeat it.
 - Upgrade every app that calls `runWithLocalTools`. The one of 0.0.9 stops at an event type it does not know, and takes no option against it.
@@ -21,14 +21,14 @@ Then deploy the server with the `checkfu` command of this release. At the same t
 
 After the deploy:
 
-1. If you used `DEEPSEEK_API_KEY`, save that key as a provider credential in each workspace that runs DeepSeek models.
+1. If you used `DEEPSEEK_API_KEY`, save that key as a provider credential in each workspace that runs DeepSeek models. Then update each agent that already uses one: set `model.provider_credential_id`, or send its `model` again, which picks up the workspace's one saved key.
 2. If agents, sessions or workflow steps run on `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3` or `o3-pro` with an OpenAI key, move them to another model. OpenAI shut these down on 11 December. `GET /v1/models/{model_id}` names the one to use in `replaced_by`.
-3. If `CHECKFU_API_DOMAIN` is set, read each OAuth client's `redirect_uri` and register it with the service if it changed.
+3. If `CHECKFU_API_DOMAIN` is set, read each OAuth client's `redirect_uri` and register it with the service if it changed. It changes for a client that was set up through another address of the server, such as one on `workers.dev`.
 4. Upgrade the runners on your own machines. Remove `--unrestricted-egress` from their start command.
 5. Upgrade the other apps on the Promise client, and delete `allowUnknownEventTypes` from them.
 6. Upgrade the apps on the Python client. It needs Python 3.12, and it now reads `CHECKFU_WORKSPACE`: unset that variable where the app is to stay in the default workspace; an empty value is refused. Two more changes can stop a script; see the notes "Follow a session from Python for as long as it runs" and "Python rejects unsupported idempotency keys".
 
-Steps 5 and 6 come after the server because an upgraded client sends a request again when its answer is lost, and a server of 0.0.9 can start a second paid run for it.
+Upgrade no app and no installed `checkfu` command before the server, and do not keep an upgraded one on a server of 0.0.9; only the command that deploys comes first. An upgraded client sends a request again when its answer is lost, and 0.0.9 can then start a second paid run, agent message or eval run, or store a second budget. 0.0.9 also ignores what it does not know in a query: `items=failed` on a rerun runs the whole batch again, and the new `from`, `actor_id` and `resource_id` filters of the audit log have no effect.
 
 If something is wrong after the upgrade, go forward to a later release. Stored data stays as this release left it, and a session that ran a turn on this release runs no more turns on 0.0.9. What other notes say about a rollback matters only if you put 0.0.9 back some other way.
 

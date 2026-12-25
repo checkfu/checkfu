@@ -3816,6 +3816,12 @@ const automationRunsResumeCommand = CommandMake(
 	CommandWithDescription(
 		"Resume the named waiting step with its one-time token. Use the signal token endpoint to obtain it. (accepts flags and/or JSON/YAML on stdin; token is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu automation-runs resume --automation-run-id ID < body.yaml",
+			description: 'body.yaml holds {"token":"<token>"}',
+		},
+	]),
 )
 
 const automationRunsRetrieveCommandSpec: GeneratedOperationDescriptor = {
@@ -6640,6 +6646,12 @@ const codingTasksDelegateTaskCommand = CommandMake(
 	CommandWithDescription(
 		"Run one capped session on its own branch. Retry with Idempotency-Key. Subscribe to session.status_idled and session.status_terminated for signed notifications and check task status after a pause. (accepts flags and/or JSON/YAML on stdin; credential is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu coding-tasks delegate-task < body.yaml",
+			description: 'body.yaml holds {"credential":"<credential>"}',
+		},
+	]),
 )
 
 const codingTasksTaskArtifactsCommandSpec: GeneratedOperationDescriptor = {
@@ -8626,6 +8638,12 @@ const inboundBindingsConfirmCommand = CommandMake(
 	CommandWithDescription(
 		"Confirm a Notion webhook after verifying its subscription (accepts flags and/or JSON/YAML on stdin; verification_token is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu inbound-bindings confirm --binding-id ID < body.yaml",
+			description: 'body.yaml holds {"verification_token":"<verification_token>"}',
+		},
+	]),
 )
 
 const inboundBindingsCreateCommandSpec: GeneratedOperationDescriptor = {
@@ -9250,6 +9268,12 @@ const inboundBindingsSetSigningSecretCommand = CommandMake(
 	CommandWithDescription(
 		"Install or replace an incoming webhook signing secret (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu inbound-bindings set-signing-secret --binding-id ID < body.yaml",
+			description: 'body.yaml holds {"signing_secret":"<signing_secret>"}',
+		},
+	]),
 )
 
 const inboundBindingsSetupCommandSpec: GeneratedOperationDescriptor = {
@@ -9624,6 +9648,20 @@ const inboundChannelsCreateCommand = CommandMake(
 	CommandWithDescription(
 		"Bind an agent to an incoming channel (accepts flags and/or JSON/YAML on stdin; signing_secret, reply_signing_secret, verification_token are read only from stdin because they carry a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu inbound-channels create < body.yaml",
+			description: 'body.yaml holds {"signing_secret":"<signing_secret>"}',
+		},
+		{
+			command: "checkfu inbound-channels create < body.yaml",
+			description: 'body.yaml holds {"reply_signing_secret":"<reply_signing_secret>"}',
+		},
+		{
+			command: "checkfu inbound-channels create < body.yaml",
+			description: 'body.yaml holds {"verification_token":"<verification_token>"}',
+		},
+	]),
 )
 
 const inboundChannelsListCommandSpec: GeneratedOperationDescriptor = {
@@ -10153,6 +10191,12 @@ const inboundChannelsUpdateCommand = CommandMake(
 	CommandWithDescription(
 		"Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu inbound-channels update --channel-id ID < body.yaml",
+			description: 'body.yaml holds {"signing_secret":"<signing_secret>"}',
+		},
+	]),
 )
 
 const inboundChannelsIdentitiesCreateCommandSpec: GeneratedOperationDescriptor = {
@@ -11654,6 +11698,12 @@ const oauthClientsCreateCommand = CommandMake(
 	CommandWithDescription(
 		"Register your app's own OAuth client for a catalog service. Connect pages then offer end users sign-in with the service, and save the tokens in their vault. A workspace holds one OAuth client per service; a second is refused with 409. The client secret is never returned. (accepts flags and/or JSON/YAML on stdin; client_secret is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu oauth-clients create < body.yaml",
+			description: 'body.yaml holds {"client_secret":"<client_secret>"}',
+		},
+	]),
 )
 
 const oauthClientsDeleteCommandSpec: GeneratedOperationDescriptor = {
@@ -11870,6 +11920,12 @@ const oauthClientsUpdateCommand = CommandMake(
 	CommandWithDescription(
 		"Change an OAuth client's ID, settings, scopes, name or metadata, or rotate its client secret. The service cannot change. New sign-ins use the change; credentials already saved keep refreshing with the client they were signed in with. (accepts flags and/or JSON/YAML on stdin; client_secret is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu oauth-clients update --oauth-client-id ID < body.yaml",
+			description: 'body.yaml holds {"client_secret":"<client_secret>"}',
+		},
+	]),
 )
 
 const otelExportersCreateCommandSpec: GeneratedOperationDescriptor = {
@@ -11953,6 +12009,12 @@ const otelExportersCreateCommand = CommandMake(
 	CommandWithDescription(
 		"Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned. (accepts flags and/or JSON/YAML on stdin; headers is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu otel-exporters create < body.yaml",
+			description: 'body.yaml holds {"headers":{}}',
+		},
+	]),
 )
 
 const otelExportersDeleteCommandSpec: GeneratedOperationDescriptor = {
@@ -12199,6 +12261,12 @@ const providerCredentialsCreateCommand = CommandMake(
 	CommandWithDescription(
 		"Store a model provider API key that agents can select. The key is never returned. An indexed or described provider's address is saved with the key, and the key is sent nowhere else. (accepts flags and/or JSON/YAML on stdin; key is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu provider-credentials create < body.yaml",
+			description: 'body.yaml holds {"key":"<key>"}',
+		},
+	]),
 )
 
 const providerCredentialsDeleteCommandSpec: GeneratedOperationDescriptor = {
@@ -12365,6 +12433,12 @@ const providerCredentialsUpdateCommand = CommandMake(
 	CommandWithDescription(
 		"Rename a provider credential, patch its metadata, or replace its key (accepts flags and/or JSON/YAML on stdin; key is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu provider-credentials update --credential-id ID < body.yaml",
+			description: 'body.yaml holds {"key":"<key>"}',
+		},
+	]),
 )
 
 const runsBatchCommandSpec: GeneratedOperationDescriptor = {
@@ -13168,6 +13242,11 @@ const sessionsCreateCommand = CommandMake(
 			command:
 				"printf '%s\\n' 'resources:' \\\n    '  - { type: file, file_id: file_123 }' \\\n    '  - { type: skill, artifact_id: art_123, version: 1 }' \\\n    '  - { type: github_repository, url: https://github.com/example/project, access: read_only }' |\n    checkfu sessions create --agent agent_123 --environment-id env_456",
 			description: "Mount an uploaded file, a pinned Skill, and a read-only public repository",
+		},
+		{
+			command: "checkfu sessions create < body.yaml",
+			description:
+				'body.yaml holds {"resources":[{"type":"github_repository","url":"<url>"}]} or {"resources":[{"type":"memory_store","memory_store_id":"<memory_store_id>"}]} or {"resources":[{"type":"artifact","artifact_id":"<artifact_id>"}]} or {"resources":[{"type":"skill","artifact_id":"<artifact_id>"}]} or {"resources":[{"type":"file","file_id":"<file_id>"}]}',
 		},
 	]),
 )
@@ -14068,7 +14147,7 @@ const sessionsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
+		"Change a session's title, metadata, model spend limit, MCP servers or tools, or move it to another version of its Agent; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14316,7 +14395,7 @@ const sessionsEventsSendCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsEventsSendCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. (accepts flags and/or JSON/YAML on stdin)",
+		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn. To schedule a message for later, give a user.message a scheduled_for time. To repeat a message, such as every hour or every day, give it repeat with a cron expression and a timezone. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -14455,7 +14534,7 @@ const sessionsInputsCancelCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsInputsCancelCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Take back a message waiting behind the session's running turn, or one scheduled for later: it never joins a turn, and a waiting message's user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
+		"Take back a message waiting behind the session's running turn, or one scheduled for later: it never joins a turn, and a waiting message's user.message event is removed from the session's events. Taking back a repeating message stops it: it is not sent again. Answers 404 once the message joined a turn.",
 	),
 )
 
@@ -15101,6 +15180,12 @@ const sessionsResourcesUpdateCommand = CommandMake(
 	CommandWithDescription(
 		"Replace the GitHub token a mounted repository clones and pushes with (accepts flags and/or JSON/YAML on stdin; authorization_token is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu sessions:resources update --session-id ID --resource-id ID < body.yaml",
+			description: 'body.yaml holds {"authorization_token":"<authorization_token>"}',
+		},
+	]),
 )
 
 const sessionsRunsCreateCommandSpec: GeneratedOperationDescriptor = {
@@ -16820,6 +16905,12 @@ const vaultsCatalogCredentialsCreateCommand = CommandMake(
 	CommandWithDescription(
 		"Check a token with a catalog service, then store it in the vault as a static_secret credential with the service's address as a prefix scope and the service's send rule. A token the service refuses is not stored. (accepts flags and/or JSON/YAML on stdin; token is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu vaults:catalog-credentials create --vault-id ID < body.yaml",
+			description: 'body.yaml holds {"token":"<token>"}',
+		},
+	]),
 )
 
 const vaultsConnectSessionsCreateCommandSpec: GeneratedOperationDescriptor = {
@@ -17008,6 +17099,13 @@ const vaultsCredentialsCreateCommand = CommandMake(
 	CommandWithDescription(
 		"Store a credential in a vault. Its secret is never returned. (accepts flags and/or JSON/YAML on stdin; auth is read only from stdin because it carries a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu vaults:credentials create --vault-id ID < body.yaml",
+			description:
+				'body.yaml holds {"auth":{"type":"static_secret","scope":{"match":"exact","targets":["<targets>"]},"send":{"type":"header","name":"<name>","value":"<value>"},"token":"<token>"}} or {"auth":{"type":"mcp_oauth","mcp_server_url":"<mcp_server_url>","access_token":"<access_token>"}} or {"auth":{"type":"environment_variable","name":"<name>","allowed_hosts":["<allowed_hosts>"],"token":"<token>"}} or {"auth":{"type":"api_oauth","scope":{"match":"prefix","targets":["<targets>"]},"access_token":"<access_token>"}}',
+		},
+	]),
 )
 
 const vaultsCredentialsDeleteCommandSpec: GeneratedOperationDescriptor = {
@@ -17243,6 +17341,16 @@ const vaultsCredentialsUpdateCommand = CommandMake(
 	CommandWithDescription(
 		"Rename a credential or replace its secret (accepts flags and/or JSON/YAML on stdin; token, auth are read only from stdin because they carry a secret)",
 	),
+	CommandWithExamples([
+		{
+			command: "checkfu vaults:credentials update --vault-id ID --credential-id ID < body.yaml",
+			description: 'body.yaml holds {"token":"<token>"}',
+		},
+		{
+			command: "checkfu vaults:credentials update --vault-id ID --credential-id ID < body.yaml",
+			description: 'body.yaml holds {"auth":{"type":"mcp_oauth","access_token":"<access_token>"}}',
+		},
+	]),
 )
 
 const vaultsToolCallsCreateCommandSpec: GeneratedOperationDescriptor = {
@@ -18362,7 +18470,7 @@ const workspacesUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(workspacesUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Update a workspace's name, description, metadata, or admission of new work. (accepts flags and/or JSON/YAML on stdin)",
+		"Update a workspace's name, description, metadata or limits, set its default models, or pause and resume its new work. A pause with stop_running_work also stops everything that runs in the workspace: running turns are interrupted and unfinished automation runs are cancelled. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

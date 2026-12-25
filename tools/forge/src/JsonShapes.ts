@@ -17,12 +17,18 @@ const tagOf = (field: Field): string | undefined => {
 	return typeof only === "string" ? only : undefined
 }
 
-/** The lowest number each field takes, by its name: the parsed types carry no bounds. */
-export type Minimums = ReadonlyMap<string, number>
+/** What the parsed types leave out, by field name. */
+export interface Bounds {
+	/** The lowest number each field takes. */
+	readonly minimums: ReadonlyMap<string, number>
+	/** The fields that hold a list of a fixed length, whose parsed type is unknown. */
+	readonly fixedLists: ReadonlySet<string>
+}
 
-/** Reads the minimums from an OpenAPI document. A name used with several gets the highest. */
-export const numberMinimums = (openApiJson: string): Minimums => {
+/** Reads the bounds from an OpenAPI document. A name used with several minimums gets the highest. */
+export const readBounds = (openApiJson: string): Bounds => {
 	const minimums = new Map<string, number>()
+	const fixedLists = new Set<string>()
 	const visit = (node: Schema.Json): void => {
 		if (typeof node !== "object" || node === null) {
 			return
@@ -32,15 +38,18 @@ export const numberMinimums = (openApiJson: string): Minimums => {
 				if (Predicate.hasProperty(field, "minimum") && typeof field.minimum === "number") {
 					minimums.set(name, Math.max(field.minimum, minimums.get(name) ?? 1))
 				}
+				if (Predicate.hasProperty(field, "prefixItems")) {
+					fixedLists.add(name)
+				}
 			}
 		}
 		Object.values(node).forEach(visit)
 	}
 	visit(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(openApiJson))
-	return minimums
+	return { minimums, fixedLists }
 }
 
-const exampleOf = (type: Type, name: string, minimums: Minimums): Json => {
+const exampleOf = (type: Type, name: string, bounds: Bounds): Json => {
 	const [first = type] = membersOf(type).filter(
 		(member) => !(member.kind === "scalar" && member.scalar === "null"),
 	)
@@ -48,27 +57,29 @@ const exampleOf = (type: Type, name: string, minimums: Minimums): Json => {
 		case "enum":
 			return first.values[0] ?? null
 		case "array":
-			return [exampleOf(first.elem, name, minimums)]
+			return [exampleOf(first.elem, name, bounds)]
 		case "object":
-			return objectExample(first, minimums)
+			return objectExample(first, bounds)
 		case "scalar":
-			return first.scalar === "number"
-				? (minimums.get(name) ?? 1)
-				: first.scalar === "boolean"
-					? true
-					: `<${name}>`
+			if (first.scalar === "number") {
+				return bounds.minimums.get(name) ?? 1
+			}
+			if (first.scalar === "boolean") {
+				return true
+			}
+			return first.scalar === "unknown" && bounds.fixedLists.has(name) ? [`<${name}>`] : `<${name}>`
 		default:
 			return `<${name}>`
 	}
 }
 
-const objectExample = (type: ObjectType, minimums: Minimums): Json => {
+const objectExample = (type: ObjectType, bounds: Bounds): Json => {
 	const tags = type.fields.filter((field) => tagOf(field) !== undefined)
 	const others = type.fields.filter((field) => field.required && !tags.includes(field))
 	return Object.fromEntries(
 		[...tags, ...others].map((field) => [
 			field.wireName,
-			exampleOf(field.type, field.wireName, minimums),
+			exampleOf(field.type, field.wireName, bounds),
 		]),
 	)
 }
@@ -78,10 +89,10 @@ interface Shape {
 	readonly example: Json
 }
 
-const shapesOf = (type: Type, minimums: Minimums): ReadonlyArray<Shape> =>
+const shapesOf = (type: Type, bounds: Bounds): ReadonlyArray<Shape> =>
 	membersOf(type).flatMap((member): ReadonlyArray<Shape> => {
 		if (member.kind === "array") {
-			return shapesOf(member.elem, minimums).map(({ tag, example }) => ({
+			return shapesOf(member.elem, bounds).map(({ tag, example }) => ({
 				tag,
 				example: [example],
 			}))
@@ -92,29 +103,49 @@ const shapesOf = (type: Type, minimums: Minimums): ReadonlyArray<Shape> =>
 		if (member.fields.length === 0) {
 			return member.extra === undefined
 				? []
-				: shapesOf(member.extra, minimums).map(({ tag, example }) => ({
+				: shapesOf(member.extra, bounds).map(({ tag, example }) => ({
 						tag,
 						example: { "<name>": example },
 					}))
 		}
 		const [tag] = member.fields.flatMap((field) => tagOf(field) ?? [])
-		return [{ tag, example: objectExample(member, minimums) }]
+		return [{ tag, example: objectExample(member, bounds) }]
 	})
 
 const MAX_SHAPES_LENGTH = 700
+
+const shapesText = (shapes: ReadonlyArray<Shape>): string | undefined => {
+	const text = [...new Set(shapes.map(({ example }) => JSON.stringify(example)))].join(" or ")
+	return text.length <= MAX_SHAPES_LENGTH ? text : undefined
+}
+
+const tagsOf = (shapes: ReadonlyArray<Shape>): ReadonlyArray<string> => [
+	...new Set(shapes.flatMap(({ tag }) => tag ?? [])),
+]
 
 /**
  * Says in a flag's help how to write a JSON value whose objects carry a fixed `type` or like field: one example
  * for each shape, with the fields it must have, or only the types when the examples would fill the screen.
  */
-export const shapesHelp = (type: Type, minimums: Minimums): string | undefined => {
-	const shapes = shapesOf(type, minimums)
-	const tags = [...new Set(shapes.flatMap(({ tag }) => tag ?? []))]
+export const shapesHelp = (type: Type, bounds: Bounds): string | undefined => {
+	const shapes = shapesOf(type, bounds)
+	const tags = tagsOf(shapes)
 	if (tags.length === 0) {
 		return undefined
 	}
-	const examples = [...new Set(shapes.map(({ example }) => JSON.stringify(example)))].join(" or ")
-	return examples.length <= MAX_SHAPES_LENGTH
-		? `Shape, with the required fields: ${examples}`
-		: `Types: ${tags.join(", ")}`
+	const examples = shapesText(shapes)
+	return examples === undefined
+		? `Types: ${tags.join(", ")}`
+		: `Shape, with the required fields: ${examples}`
+}
+
+/** How to write one field of a request body: an example for each of its shapes, or the types it takes. */
+export const bodyFieldHelp = (name: string, type: Type, bounds: Bounds): string => {
+	const shapes = shapesOf(type, bounds)
+	const values =
+		shapes.length === 0 ? [{ tag: undefined, example: exampleOf(type, name, bounds) }] : shapes
+	return (
+		shapesText(values.map(({ tag, example }) => ({ tag, example: { [name]: example } }))) ??
+		`${name} with the type ${tagsOf(values).join(", ")}`
+	)
 }

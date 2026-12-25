@@ -995,8 +995,17 @@ describe("@checkfu/sdk", () => {
 				const queryErr = yield* Effect.flip(normalizeApiUrl("https://api.checkfu.dev?foo=bar"))
 				expect(queryErr.message).toContain("query")
 
-				const schemeErr = yield* Effect.flip(normalizeApiUrl("ftp://api.checkfu.dev"))
-				expect(schemeErr.message).toContain("Unsupported")
+				for (const url of [
+					"your-api.workers.dev",
+					"your-api.workers.dev:443",
+					"localhost:1337",
+					"ftp://api.checkfu.dev",
+				]) {
+					const schemeErr = yield* Effect.flip(normalizeApiUrl(url))
+					expect(schemeErr.message).toBe(
+						"Invalid API base URL. Start it with https://, or http:// for localhost, for example https://your-api.workers.dev.",
+					)
+				}
 			}),
 		)
 

@@ -126,6 +126,7 @@ describe("checkfu export (KIR-876)", () => {
 						},
 					})
 					expect(result.stderr).toContain("Skipped channels")
+					expect(result.stderr).toContain("Not exported: Artifacts, Files, Eval Sets, Goals")
 					const exported = rows(result)
 					expect(exported.map(({ file }) => file).sort()).toEqual([
 						"./agents/made-in-the-dashboard.yaml",

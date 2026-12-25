@@ -96,6 +96,17 @@ export const makeLogger = (
 	}
 }
 
+const errorCode = (error: unknown): string | undefined =>
+	typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+		? error.code
+		: undefined
+
+/** What to say when a request got no answer. Bun puts the reason's code on the error, Node on its cause. */
+export const connectionFailureMessage = (error: unknown, methodAndUrl: string): string => {
+	const code = errorCode(error) ?? errorCode(error instanceof Error ? error.cause : undefined)
+	return `The connection failed${code === undefined ? "" : ` with ${code}`} (${methodAndUrl}). Check the address and your network.`
+}
+
 export const isRedirectStatus = (status: number): boolean =>
 	status === 301 || status === 302 || status === 303 || status === 307 || status === 308
 
@@ -103,6 +114,9 @@ export interface NormalizeApiUrlOptions {
 	readonly allowInsecureHttp?: boolean | undefined
 	readonly stripApiVersionSuffix?: boolean | undefined
 }
+
+const INVALID_BASE_URL =
+	"Invalid API base URL. Start it with https://, or http:// for localhost, for example https://your-api.workers.dev."
 
 export const parseNormalizedApiUrl = (
 	raw: string,
@@ -118,10 +132,11 @@ export const parseNormalizedApiUrl = (
 	try {
 		parsed = new URL(trimmed)
 	} catch {
-		return {
-			ok: false,
-			message: "Invalid API base URL. Expected an http(s) URL without credentials.",
-		}
+		return { ok: false, message: INVALID_BASE_URL }
+	}
+	const protocol = parsed.protocol.toLowerCase()
+	if (protocol !== "http:" && protocol !== "https:") {
+		return { ok: false, message: INVALID_BASE_URL }
 	}
 	if (parsed.username.length > 0 || parsed.password.length > 0) {
 		return { ok: false, message: "API base URL must not contain credentials." }
@@ -129,17 +144,15 @@ export const parseNormalizedApiUrl = (
 	if (parsed.search.length > 0 || parsed.hash.length > 0) {
 		return { ok: false, message: "API base URL must not contain query parameters or fragments." }
 	}
-	const protocol = parsed.protocol.toLowerCase()
-	const hostname = parsed.hostname.toLowerCase()
-	if (protocol === "http:") {
-		if (options?.allowInsecureHttp !== true && !LOOPBACK_HOSTS.has(hostname)) {
-			return {
-				ok: false,
-				message: `Refusing to send API credentials over insecure HTTP to non-loopback host "${parsed.hostname}". Use https:// instead.`,
-			}
+	if (
+		protocol === "http:" &&
+		options?.allowInsecureHttp !== true &&
+		!LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())
+	) {
+		return {
+			ok: false,
+			message: `Refusing to send API credentials over insecure HTTP to non-loopback host "${parsed.hostname}". Use https:// instead.`,
 		}
-	} else if (protocol !== "https:") {
-		return { ok: false, message: `Unsupported API base URL scheme "${parsed.protocol}".` }
 	}
 
 	let pathname = parsed.pathname.replace(/\/+$/, "")
