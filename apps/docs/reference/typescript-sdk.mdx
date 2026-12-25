@@ -200,7 +200,7 @@ For operations that support keys, `autoIdempotencyKey: true` reuses a generated 
 
 ## Local tools and crash-safe recovery
 
-- **`defineTool` + `runWithLocalTools`:** Quick in-process execution for scripts and prototypes. `execute(input, ctx)` receives parsed input and a `LocalToolContext`. Pass `parse` to validate inputs before execution. When the turn waits for something no local tool answers, such as an approval or a custom tool that is not in `tools`, it returns with `stopReason: "requires_action"` and the calls in `pendingIds`. Pass `onRequiresAction(pendingIds)` to be told instead and keep following the turn until someone answers.
+- **`defineTool` + `runWithLocalTools`:** Quick in-process execution for scripts and prototypes. `execute(input, ctx)` receives parsed input and a `LocalToolContext`. Pass `parse` to validate inputs before execution. When the turn waits for something no local tool answers, such as an approval or a custom tool that is not in `tools`, it returns with `stopReason: "requires_action"` and the calls in `pendingIds`. Pass `onRequiresAction(pendingIds)` to be told instead and keep following the turn until someone answers. When an earlier turn ends with a refusal or at a spend limit, your message keeps waiting for the Session's next message: the call returns with that turn's `stopReason` and an empty `text`. Do not send the prompt again: the Session still has it, and the next message starts it too.
 - **`resumeToolCalls`:** Production-grade, crash-safe tool execution backed by an `ApplicationToolStore` with atomic claims and pause re-validation. See [Add an agent to your app](/guides/add-an-agent-to-your-app).
 
 ```ts
