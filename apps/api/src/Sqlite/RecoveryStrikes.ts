@@ -22,12 +22,18 @@ export interface RecoveryStrikeOutcome {
 export const recordWindowedRecoveryStrike = (
 	previousStrikes: ReadonlyArray<number>,
 	atMs: number,
+	options?: {
+		readonly windowMs?: number
+		readonly maxStrikes?: number
+	},
 ): RecoveryStrikeOutcome => {
-	const cutoff = atMs - RECOVERY_STRIKE_WINDOW_MS
+	const windowMs = options?.windowMs ?? RECOVERY_STRIKE_WINDOW_MS
+	const maxStrikes = options?.maxStrikes ?? MAX_RECOVERY_STRIKES
+	const cutoff = atMs - windowMs
 	const strikes = [...previousStrikes.filter((ts) => ts >= cutoff), atMs]
 	return {
 		strikes,
 		strikesInWindow: strikes.length,
-		exhausted: strikes.length >= MAX_RECOVERY_STRIKES,
+		exhausted: strikes.length >= maxStrikes,
 	}
 }
