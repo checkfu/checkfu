@@ -334,13 +334,6 @@ export type RawSseMethod = (request: {
 	readonly responseMode: "response-only"
 }) => Effect.Effect<HttpClientResponse.HttpClientResponse, ApiSseError>
 
-export const asIsoDateTimes = <T>(json: Schema.Json | undefined): IsoDateTimes<T> =>
-	json as IsoDateTimes<T>
-
-/** Bytes are already wire-shaped: `IsoDateTimes<Uint8Array>` is `Uint8Array`. */
-export const bytesAsIsoDateTimes = <T>(bytes: ArrayBufferView): IsoDateTimes<T> =>
-	bytes as IsoDateTimes<T>
-
 export { parseJsonAs } from "./JsonParse.ts"
 
 export const endpointParamsCodec = <G extends ApiGroupName, E extends ApiEndpointName<G>>(
