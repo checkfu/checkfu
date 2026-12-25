@@ -18,13 +18,9 @@ const conversation: Context = {
 
 /** Models that always reason: none of them accepts a request that turns reasoning off. */
 const alwaysReasoning = [
-	["openai", "gpt-5"],
-	["openai", "gpt-5-mini"],
-	["openai", "gpt-5-pro"],
 	["openai", "gpt-5.5-pro"],
 	["openai", "gpt-6.2-sol"],
-	["openai", "o3"],
-	["openai", "o3-pro"],
+	["openai", "gpt-6.3-astra"],
 	["openrouter", "openai/gpt-5"],
 	["openrouter", "openai/gpt-5-pro"],
 	["openrouter", "openai/o3"],

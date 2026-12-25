@@ -16,9 +16,8 @@ import {
 	serializeCustomProviderCatalog,
 } from "../src/Providers/CustomProviders.ts"
 import { synthesizeProviderModel } from "../src/Providers/ModelMaterialization.ts"
-import { modelPriceEvidence } from "../src/Providers/Pricing.ts"
+import { LIBRARY_PRICE_SOURCE, modelPriceEvidence } from "../src/Providers/Pricing.ts"
 import type { RefreshedPriceTable } from "../src/Protocol/Pricing.ts"
-import { PI_CATALOG_SOURCE } from "../src/Providers/CatalogIndex.ts"
 
 const makeModel = (costOverrides: Partial<Model<Api>["cost"]> = {}): Model<Api> => ({
 	id: "test-model",
@@ -297,7 +296,7 @@ describe("refreshed prices", () => {
 
 		const before = await Effect.runPromise(runtime.forSession({ sessionId: "s" }))
 		const first = snapshotRequestPricing(model, before.pricingFor(model))
-		expect(first).toMatchObject({ type: "catalog", source: PI_CATALOG_SOURCE })
+		expect(first).toMatchObject({ type: "catalog", source: LIBRARY_PRICE_SOURCE })
 		const firstJson = JSON.stringify(first)
 		const firstCost = requestCost(first, usage)
 
@@ -326,7 +325,26 @@ describe("refreshed prices", () => {
 
 		const other = { ...model, id: "gpt-4o" }
 		expect(snapshotRequestPricing(other, after.pricingFor(other))).toMatchObject({
-			source: PI_CATALOG_SOURCE,
+			source: LIBRARY_PRICE_SOURCE,
+		})
+	})
+})
+
+describe("the newest Anthropic models", () => {
+	it.each([
+		["claude-opus-5-6", { input: 4, output: 20, cache_read: 0.2, cache_write: 5 }],
+		["claude-sonnet-5-6", { input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 }],
+	])("runs %s at the library's price, never as free", async (id, per_million_tokens) => {
+		const runtime = staticPiProviderRuntime({ env: { ANTHROPIC_API_KEY: "sk-ant-fixture" } })
+		const session = await Effect.runPromise(runtime.forSession({ sessionId: "s" }))
+		const model = session.createModels().getModel("anthropic", id)
+		if (model === undefined) {
+			throw new Error(`${id} is not in the catalog`)
+		}
+		expect(snapshotRequestPricing(model, session.pricingFor(model))).toMatchObject({
+			type: "catalog",
+			source: LIBRARY_PRICE_SOURCE,
+			per_million_tokens,
 		})
 	})
 })

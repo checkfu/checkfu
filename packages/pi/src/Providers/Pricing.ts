@@ -1,4 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai"
+import { PI_AI_VERSION } from "@earendil-works/pi-ai/utils/version"
 import { getIndexedCost } from "./CatalogCapabilities.ts"
 import { getOpenRouterCatalogEntry, PI_CATALOG_SOURCE } from "./CatalogIndex.ts"
 import { isFreeVariantId, resolveProviderModelPlan } from "./ModelResolution.ts"
@@ -9,6 +10,9 @@ import type { ProviderRuntimeConfig } from "./Types.ts"
 
 /** The pricing source of a model whose price the operator set on its custom provider. */
 const OPERATOR_PRICE_SOURCE = "operator"
+
+/** The pricing source of a model read from the installed library's own tables, not from our saved index of it. */
+export const LIBRARY_PRICE_SOURCE = `@earendil-works/pi-ai@${PI_AI_VERSION}`
 
 export type ModelPriceEvidence =
 	| {
@@ -67,7 +71,7 @@ export const modelPriceEvidence = (
 			: undefined
 	return {
 		type: "catalog",
-		source: PI_CATALOG_SOURCE,
+		source: plan.kind === "indexed" ? PI_CATALOG_SOURCE : LIBRARY_PRICE_SOURCE,
 		explicitlyFree:
 			cost !== undefined &&
 			zeroTokenRates(cost) &&
