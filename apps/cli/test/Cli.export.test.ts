@@ -419,6 +419,116 @@ describe("checkfu export (KIR-876)", () => {
 			),
 		))
 
+	it("says what a project holds when a folder has no project files", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const empty = yield* cli.run(
+						["apply", "--lock-file", path.join(root, "checkfu-lock.json"), "--dry-run", root],
+						{ fileSystem: NodeFileSystem.layer },
+					)
+					expect(empty.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(empty.stderr).toContain("checkfu export <folder>")
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
+	it("applies an agent that mounts a memory store by its file, exports it the same way, and resolves the file again for a second lock file", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer().pipe(
+						Effect.provideService(IsSupportedAgentModel, () => true),
+					)
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const options = { fileSystem: NodeFileSystem.layer }
+					const root = yield* fs.makeTempDirectoryScoped()
+					const mounts = (memory_store_id: string) => ({
+						memory_stores: [
+							{ type: "memory_store", memory_store_id, access: "read_only" },
+							{ type: "default" },
+						],
+					})
+					yield* fs.makeDirectory(path.join(root, "agents"))
+					yield* fs.makeDirectory(path.join(root, "memory_stores"))
+					yield* fs.writeFileString(path.join(root, "memory_stores/notes.yaml"), "name: Notes\n")
+					yield* fs.writeFileString(
+						path.join(root, "agents/keeper.yaml"),
+						stringify({
+							name: "Keeper",
+							model: "gpt-4o-mini",
+							...mounts("../memory_stores/notes.yaml"),
+						}),
+					)
+					const apply = (lock: string, ...args: ReadonlyArray<string>) =>
+						cli.run(["apply", "--lock-file", path.join(root, lock), ...args, root], options)
+					const actions = (result: CliRunResult) =>
+						rows(result)
+							.map(({ file, action }) => `${action} ${file}`)
+							.sort()
+					const applied = (lock: string) =>
+						Effect.gen(function* () {
+							const { resources } = JSON.parse(yield* fs.readFileString(path.join(root, lock))) as {
+								readonly resources: Readonly<Record<string, { readonly id: string }>>
+							}
+							const agent = resources["./agents/keeper.yaml"]?.id ?? ""
+							const store = resources["./memory_stores/notes.yaml"]?.id ?? ""
+							const result = yield* cli.run(["agents", "retrieve", "--agent-id", agent])
+							expect(result.exitCode, result.stderr).toBe(0)
+							expect(JSON.parse(result.stdout)).toMatchObject(mounts(store))
+							return { agent, store }
+						})
+
+					expect(actions(yield* apply("checkfu-lock.json", "--yes"))).toEqual([
+						"create ./agents/keeper.yaml",
+						"create ./memory_stores/notes.yaml",
+					])
+					const unchanged = [
+						"unchanged ./agents/keeper.yaml",
+						"unchanged ./memory_stores/notes.yaml",
+					]
+					expect(actions(yield* apply("checkfu-lock.json", "--yes"))).toEqual(unchanged)
+					const first = yield* applied("checkfu-lock.json")
+
+					const target = yield* fs.makeTempDirectoryScoped()
+					rows(yield* cli.run(["export", target, "--include", "agents,memory_stores"], options))
+					expect(
+						parse(yield* fs.readFileString(path.join(target, "agents/keeper.yaml"))),
+					).toMatchObject(mounts("../memory_stores/notes.yaml"))
+					expect(actions(yield* cli.run(["apply", "--dry-run", target], options))).toEqual(
+						unchanged,
+					)
+
+					expect(actions(yield* apply("checkfu-lock.second.json", "--yes"))).toEqual([
+						"create ./agents/keeper.yaml",
+						"create ./memory_stores/notes.yaml",
+					])
+					const second = yield* applied("checkfu-lock.second.json")
+					expect(second.store).not.toBe(first.store)
+					expect(second.agent).not.toBe(first.agent)
+
+					yield* fs.writeFileString(
+						path.join(root, "agents/keeper.yaml"),
+						stringify({
+							name: "Keeper",
+							model: "gpt-4o-mini",
+							...mounts("../memory_stores/missing.yaml"),
+						}),
+					)
+					const missing = yield* apply("checkfu-lock.json", "--dry-run")
+					expect(missing.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(missing.stderr).toContain(
+						"memory_stores[0].memory_store_id must reference an existing memory_store file inside the project (../memory_stores/missing.yaml)",
+					)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it("refuses unknown directories in --include", () =>
 		Effect.runPromise(
 			Effect.scoped(
