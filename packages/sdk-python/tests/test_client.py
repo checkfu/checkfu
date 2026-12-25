@@ -93,6 +93,19 @@ class Webhooks(unittest.TestCase):
 
 
 class Client(unittest.TestCase):
+    def test_says_where_an_argument_belongs(self):
+        with Checkfu(base_url="http://localhost", api_key="test") as client:
+            for call, told in [
+                (lambda: client.sessions.create(agent="agent_1"), 'Pass agent in body={"agent": ...}'),
+                (lambda: client.agents.list(limit=5), 'Pass limit in params={"limit": ...}'),
+                (lambda: client.agents.create({"name": "A"}), "Pass a request as body="),
+            ]:
+                with self.subTest(told), self.assertRaises(TypeError) as raised:
+                    call()
+                self.assertIn(told, str(raised.exception))
+            with self.assertRaisesRegex(ValueError, "Invalid agent_id: ''"):
+                client.agents.retrieve("")
+
     def test_path_values_are_required(self):
         with Checkfu(base_url="http://localhost", api_key="test") as client:
             with self.assertRaises(TypeError):
