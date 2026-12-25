@@ -17,6 +17,7 @@ import {
 	importPiContext,
 	makeScriptedPiModels,
 	pausePiDurableTurn,
+	recordModelRequests,
 	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	replayAnswersExtension,
@@ -27,7 +28,7 @@ import {
 	withAskUser,
 } from "@checkfu/pi/testing/pi"
 import { makeSessionMcp } from "@checkfu/pi/mcp"
-import { decodeAgentTools } from "@checkfu/pi/session-protocol"
+import { canonicalSessionOf, decodeAgentTools } from "@checkfu/pi/session-protocol"
 import type {
 	HarnessTurnRequest,
 	RunVerification,
@@ -96,6 +97,7 @@ import { FileBytesLive } from "../../src/Files/FileBytesLive.ts"
 import { makeFileStoreMemory } from "../../src/Files/FileStoreMemory.ts"
 import { makeRepoClientMemory } from "../../src/Repo/RepoClientMemory.ts"
 import { SessionClient } from "../../src/Session/SessionClient.ts"
+import { acceptsModelRequest } from "../../src/Session/SessionState.ts"
 import type { SessionClientService } from "../../src/Session/SessionClient.ts"
 import { EvalSettlement, makeEvalSettlement } from "../../src/Evals/EvalSettlement.ts"
 import { makeSessionClientMemory } from "../../src/Session/SessionClientMemory.ts"
@@ -647,8 +649,25 @@ export const makePiDurableTestLayer = (
 		const gone = Deferred.makeUnsafe<never, HarnessCallFailed>()
 		const tools = sessionTools(sessionId)
 		const models = makeScriptedPiModels(handler, customProviders)
-		const backend = await createInMemoryPiDurableBackend(
+		// As on the server, a model is asked only for what the session admits. Nothing is recorded here.
+		const session = canonicalSessionOf(sessionId) ?? sessionId
+		const admitted = recordModelRequests(
 			models,
+			session,
+			() => sessionClientMem.storeFor(session).getState().turn,
+			() => ({ type: "unknown", reason: "price_unavailable" }),
+			{
+				begin: async (request) => {
+					if (!acceptsModelRequest(sessionClientMem.storeFor(session).getState(), request)) {
+						throw new Error("The session does not admit this model request.")
+					}
+					return undefined
+				},
+				settle: async () => undefined,
+			},
+		)
+		const backend = await createInMemoryPiDurableBackend(
+			admitted,
 			undefined,
 			tools.registry ?? registry?.() ?? createPiTestRegistry(sessionId),
 			(provider) =>
