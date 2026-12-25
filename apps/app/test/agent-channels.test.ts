@@ -10,7 +10,17 @@ import type { ChannelEntry } from "../src/channel-setup.ts"
 import { AddChannel } from "../src/pages/AddChannel.ts"
 import { AgentChannels } from "../src/pages/AgentChannels.ts"
 import { ChannelDetail } from "../src/pages/ChannelDetail.ts"
-import { button, click, mountRoute, mountView, stubApi, submit, type } from "./native-dom.ts"
+import {
+	button,
+	click,
+	mountRoute,
+	mountView,
+	press,
+	settle,
+	stubApi,
+	submit,
+	type,
+} from "./native-dom.ts"
 import type { Request } from "./native-dom.ts"
 
 afterEach(() => {
@@ -1009,10 +1019,12 @@ describe("a channel set up by hand", () => {
 		let failing = false
 		const refused =
 			"Session sess_bridge cannot run on version 2 of its Agent: the store is archived."
-		const sent = stubApi((request) => {
+		let answered = Promise.resolve()
+		const sent = stubApi(async (request) => {
 			const path = pathOf(request)
 			if (path === `/v1/inbound_channels/${channelId}`) {
 				if (request.method === "POST") {
+					await answered
 					if (failing) {
 						return { status: 503, body: { error: { type: "api_error", message: "Try later" } } }
 					}
@@ -1061,11 +1073,18 @@ describe("a channel set up by hand", () => {
 			wait,
 		)
 		const keep = button(view.container, "Keep open conversations on their version")
-		await waitFor(() => expect(document.activeElement).toBe(keep), wait)
 		failing = true
-		await click(keep)
+		let answer = () => {}
+		answered = new Promise<void>((resolve) => {
+			answer = resolve
+		})
+		await press(keep)
+		const elsewhere = view.getByRole("link", { name: "Open session" })
+		elsewhere.focus()
+		answer()
 		await view.findByText("Try later", undefined, wait)
-		await waitFor(() => expect(document.activeElement).toBe(keep), wait)
+		await settle()
+		expect(document.activeElement).toBe(elsewhere)
 		failing = false
 		await click(keep)
 		await view.findByText(/Open conversations stay on the version/u, undefined, wait)
