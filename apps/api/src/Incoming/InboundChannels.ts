@@ -2656,6 +2656,11 @@ const channelObject = Effect.gen(function* () {
 					return null
 				}
 				const holder = yield* holderOf(owned, job.thread)
+				// Its session hears each message as the person who wrote it, so one that names nobody is left out.
+				if (holder !== null && job.sender === undefined) {
+					yield* record(owned.channel.id, "ignored", job.thread, { reason: "sender_not_admitted" })
+					return null
+				}
 				const session = holder ?? (yield* sessionFor(owned, job))
 				if (session === "retry") {
 					return "retry"
