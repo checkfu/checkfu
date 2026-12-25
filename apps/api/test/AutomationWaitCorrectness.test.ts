@@ -3793,6 +3793,151 @@ describe("Automation run recovery after its driver goes silent", () => {
 	})
 })
 
+describe("A run whose graph this release cannot read", () => {
+	const unreadable = {
+		type: "graph_unusable",
+		message:
+			"This version of Checkfu cannot read the steps of this workflow, so the run stopped. A newer version may have saved the workflow.",
+	}
+	const post = {
+		type: "http",
+		method: "POST",
+		url: "https://example.com/orders",
+		then: { out: "later", error: null, refused: null },
+	}
+	const later = { type: "step_of_a_newer_release", then: { out: null } }
+	/** An HTTP client counting what it sends. */
+	const countingHttp = () => {
+		const sent = { count: 0 }
+		const http: WorkflowHttp["Service"] = {
+			send: () =>
+				Effect.sync(() => {
+					sent.count += 1
+					return { output: { status: 200, body: "ordered" } }
+				}),
+		}
+		return { sent, http }
+	}
+	const readRun = ({ controller }: SharedRunEntry) => {
+		const run = controller.store.getRun()
+		return { status: run?.status, outcome: parseRunOutcome(run?.outputsJson ?? "") }
+	}
+
+	it.each([
+		["starts with a step it does not know", { start: "later", nodes: { later } }],
+		["has a step it does not know after a request", { start: "post", nodes: { post, later } }],
+		[
+			"waits before a step it does not know",
+			{ start: "hold", nodes: { hold: { type: "wait", for: 60, then: { out: "later" } }, later } },
+		],
+		["has no steps it can find", {}],
+	])("fails once and starts no step when the graph %s", async (_what, graph) => {
+		let clockMs = 1_700_020_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_unreadable")
+		const store = cluster.getAutomationStore(automationId)
+		store.upsertConfig({
+			automationId,
+			tenantId: WORKSPACE_ID,
+			name: "Unreadable",
+			status: "active",
+			graphJson: JSON.stringify(graph),
+			maxConcurrency: 1,
+		})
+		store.patchDetails({ revision: 1 })
+		const { sent, http } = countingHttp()
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const entry = cluster.getRunEntry(run_id)
+					yield* waitUntil(() => store.activeRunCount() === 0, "the run to end")
+					const failed = {
+						status: "failed",
+						outcome: { public_status: "failed", error: unreadable },
+					}
+					expect(readRun(entry)).toEqual(failed)
+
+					clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
+					yield* Effect.promise(() => entry.controller.fireAlarm(clockMs))
+					yield* executor.resumeInterruptedRun({ runId: run_id })
+					expect(readRun(entry)).toEqual(failed)
+					expect(entry.listAlarmJobs()).toEqual([])
+					expect(cluster.runControllers()).toHaveLength(1)
+					expect(sent.count).toBe(0)
+				}),
+			{ http },
+		)
+	})
+
+	it("fails when its wait ends, and keeps the result of a run that has ended", async () => {
+		let clockMs = 1_700_021_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_unreadable_later")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Hold", {
+			start: "hold",
+			nodes: {
+				hold: { type: "wait", for: 60, then: { out: "done" } },
+				done: { type: "end", result: "held" },
+			},
+		})
+		const { sent, http } = countingHttp()
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const start = Effect.gen(function* () {
+						const { run_id } = yield* startByHand(executor, automationId)
+						const entry = cluster.getRunEntry(run_id)
+						yield* waitUntil(() => readRun(entry).status === "waiting", "the run to wait")
+						return { run_id, entry }
+					})
+					const replaceGraph = ({ db }: SharedRunEntry) =>
+						db
+							.prepare("UPDATE run_meta SET graph_json = ?")
+							.run(JSON.stringify({ start: "hold", nodes: { hold: post, later } }))
+					const ended = yield* start
+					clockMs += 60_000
+					yield* Effect.promise(() => ended.entry.controller.fireAlarm(clockMs))
+					yield* waitUntil(
+						() => readRun(ended.entry).status === "completed",
+						"the first run to end",
+					)
+					const result = readRun(ended.entry)
+					expect(result.outcome).toMatchObject({ public_status: "succeeded", result: "held" })
+
+					const parked = yield* start
+					replaceGraph(ended.entry)
+					replaceGraph(parked.entry)
+					clockMs += 60_000
+					yield* Effect.promise(() => parked.entry.controller.fireAlarm(clockMs))
+					yield* waitUntil(
+						() => readRun(parked.entry).status === "failed",
+						"the parked run to fail",
+					)
+					expect(readRun(parked.entry).outcome).toMatchObject({
+						public_status: "failed",
+						error: unreadable,
+					})
+
+					yield* executor.resumeInterruptedRun({ runId: ended.run_id })
+					yield* executor.resumeAfterWait({
+						runId: ended.run_id,
+						waitId: "hold",
+						resolution: "elapsed",
+						timedOut: true,
+					})
+					expect(readRun(ended.entry)).toEqual(result)
+					expect(sent.count).toBe(0)
+				}),
+			{ http },
+		)
+	})
+})
+
 /** Lists a run's issues in one agent step and posts them in another, as a bot's automation does. */
 const registerListAndPost = (store: AutomationStore, automationId: AutomationId) => {
 	const agent = { type: "agent" as const, id: "agnt_pieces", version: 1 }
