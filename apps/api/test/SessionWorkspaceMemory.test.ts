@@ -296,6 +296,19 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect([...session.store.keys()]).toEqual(["/a.md", "/b.md"])
 	})
 
+	it("say once that changes went with a machine that was replaced", async () => {
+		using session = await sessionWithMemory("sess_memory_replaced_told")
+		await session.bash("true")
+		session.machine.incarnation = 2
+		session.folder.clear()
+		await session.restart()
+		const said: Array<string> = []
+		for (let command = 0; command < 3; command += 1) {
+			said.push(JSON.stringify((await session.bash("true")).content))
+		}
+		expect(said.filter((text) => text.includes("went with it"))).toHaveLength(1)
+	})
+
 	it("are refreshed by the second command when they can never be read", async () => {
 		using session = await sessionWithMemory("sess_memory_unreadable")
 		await session.bash("true")
@@ -309,14 +322,17 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 	})
 
 	it.each([
-		{ failsScans: 1, changes: 0, saved: "written later" },
-		{ failsScans: 0, changes: 1, saved: "written later" },
-		{ failsScans: 3, changes: 0, saved: "a" },
+		{ failsScans: 1, changes: 0, restarts: false, saved: "written later" },
+		{ failsScans: 0, changes: 1, restarts: false, saved: "written later" },
+		{ failsScans: 3, changes: 0, restarts: false, saved: "a" },
+		{ failsScans: 3, changes: 0, restarts: true, saved: "a" },
 	])(
-		"keep the machine up for up to two retries of a save that fails before sleep ($failsScans, $changes)",
-		async ({ failsScans, changes, saved }) => {
+		"keep the machine up for up to two retries of a save that fails before sleep ($failsScans, $changes, restarts $restarts)",
+		async ({ failsScans, changes, restarts, saved }) => {
 			vi.useFakeTimers({ toFake: ["Date"] })
-			using session = await sessionWithMemory(`sess_memory_sleep_${failsScans}_${changes}`)
+			using session = await sessionWithMemory(
+				`sess_memory_sleep_${failsScans}_${changes}_${restarts}`,
+			)
 			await session.bash("true")
 			session.folder.set(`${FOLDER}a.md`, "written later")
 			session.machine.failsScans = failsScans
@@ -324,6 +340,9 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 			await session.nextCheck()
 			expect(session.machine.up).toBe(true)
 			for (let check = 1; check < 4 && session.machine.up; check += 1) {
+				if (restarts) {
+					await session.restart()
+				}
 				await session.nextCheck()
 			}
 			expect(session.machine.up).toBe(false)
@@ -348,6 +367,8 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 			}
 			expect(session.machine.up).toBe(false)
 			await session.restart()
+			session.machine.commands.set("breaks", () => Promise.reject(new Error("no answer")))
+			expect(await session.bash("breaks")).toMatchObject({ isError: true })
 			expect(JSON.stringify((await session.bash("true")).content)).toContain(named)
 			expect(JSON.stringify((await session.bash("true")).content)).not.toContain(named)
 		},

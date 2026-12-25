@@ -1022,6 +1022,16 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			: deleteFile(file.id, nowMs)
 	}
 
+	/** Gives a job to each overdue file that has none, as v0.0.9 leaves one stored after a rollback to it. */
+	const queueOverdueFiles = (nowMs: number): void => {
+		sql.exec(
+			`INSERT INTO alarm_jobs (rowid, job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error)
+			SELECT random(), '${FILE_EXPIRY_JOB_KIND}:' || id, '${FILE_EXPIRY_JOB_KIND}', expires_at, 'null', 0, 0, 5000, NULL FROM files_v2
+			WHERE status = 'ready' AND expires_at IS NOT NULL AND expires_at <= ? ON CONFLICT(job_id) DO NOTHING`,
+			nowMs,
+		)
+	}
+
 	// ─── Environments ────────────────────────────────────────────────────────
 
 	const getEnvironmentV2 = (id: string): TenantEnvironmentRecord | null => {
@@ -2732,6 +2742,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		eraseWorkspaceBytePage,
 		listFiles,
 		expireFile,
+		queueOverdueFiles,
 		// Environments
 		getEnvironmentV2,
 		createEnvironmentV2,

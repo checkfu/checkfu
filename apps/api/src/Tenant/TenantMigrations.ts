@@ -1,6 +1,16 @@
 import { ALARM_JOBS_STATEMENTS } from "../Sqlite/AlarmJobs.ts"
 import type { DoMigration } from "../Sqlite/Migrations.ts"
 
+const timeRollup = (meter: "machine" | "agent") => {
+	const totals = (from: string, durations: string) =>
+		`INSERT INTO usage_day_totals (workspace_id, day_start_ms, agent_id, session_id, automation_id, model, requests, input_tokens, output_tokens, total_tokens, cost_micro_usd, ${meter}_ms) SELECT ${from}workspace_id, (${from}occurred_at_ms / 86400000) * 86400000, ${from}agent_id, ${from}session_id, ${from}automation_id, '', 0, 0, 0, 0, 0, ${durations}`
+	const add = `ON CONFLICT (workspace_id, day_start_ms, agent_id, session_id, automation_id, model) DO UPDATE SET ${meter}_ms = ${meter}_ms + excluded.${meter}_ms`
+	return [
+		`${totals("", "SUM(duration_ms)")} FROM ${meter}_usage WHERE true GROUP BY 1, 2, 3, 4, 5 ${add}`,
+		`CREATE TRIGGER ${meter}_usage_by_day AFTER INSERT ON ${meter}_usage BEGIN ${totals("NEW.", "NEW.duration_ms")} WHERE true ${add}; END`,
+	]
+}
+
 /** Append-only SQLite schema migrations applied inside each `TenantDO`. */
 export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 	{
@@ -664,6 +674,17 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "file_expiry_jobs",
 		statements: [
 			"INSERT INTO alarm_jobs (rowid, job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error) SELECT random(), 'file_expiry:' || id, 'file_expiry', expires_at, 'null', 0, 0, 5000, NULL FROM files_v2 WHERE status = 'ready' AND expires_at IS NOT NULL",
+		],
+	},
+	{
+		// Each day's machine and agent time, in rows whose model is empty. Triggers keep them, so rows an older release writes count too.
+		version: 70,
+		name: "time_usage_by_day",
+		statements: [
+			"ALTER TABLE usage_day_totals ADD COLUMN machine_ms INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE usage_day_totals ADD COLUMN agent_ms INTEGER NOT NULL DEFAULT 0",
+			...timeRollup("machine"),
+			...timeRollup("agent"),
 		],
 	},
 ]

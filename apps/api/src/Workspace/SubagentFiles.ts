@@ -76,7 +76,7 @@ export const mergeSubagent = async (
 					text:
 						merged === "busy"
 							? "A command is still running in the session's machine. Wait for it to finish, then merge again."
-							: "This workspace's files could not be saved, so nothing was merged.",
+							: "Your workspace could not be saved as a commit, so nothing was merged. A file over 512 MiB is the usual cause: move it out of the workspace, then merge again.",
 				},
 			],
 			isError: true,
@@ -94,6 +94,10 @@ export const mergeSubagent = async (
 		...(conflicts.length === 0
 			? []
 			: [`${count(conflicts.length, "conflict")} to settle:`, ...conflicts.map(conflictLine)]),
+		commit !== null &&
+		conflicts.some(({ reason }) => reason === "not_text" || reason === "in_the_way")
+			? "A later merge does not offer a version that was not written again. Ask the subagent to save it under another name, then merge."
+			: "",
 		commit === null || commit.parentId === null
 			? ""
 			: `To undo the merge, call workspace_restore with commit_id ${commit.parentId}.`,

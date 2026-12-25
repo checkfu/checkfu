@@ -103,13 +103,13 @@ const activityListCommand = CommandMake(
 	{
 		from: FlagString("from").pipe(
 			FlagWithDescription(
-				"Calls of runs that finished at or after this RFC 3339 UTC time; 31 days before to when left out.",
+				"Calls of runs that finished at or after this RFC 3339 UTC time or date (its start in UTC); 31 days before to when left out.",
 			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
 			FlagWithDescription(
-				"Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from; now when left out.",
+				"Calls of runs that finished before this RFC 3339 UTC time or date (its start in UTC), at most 31 days after from; now when left out.",
 			),
 			FlagOptional,
 		),
@@ -2895,11 +2895,13 @@ const auditExportCommand = CommandMake(
 			FlagOptional,
 		),
 		from: FlagString("from").pipe(
-			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagWithDescription(
+				"Only records from this RFC 3339 UTC time or date (its start in UTC) on.",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagWithDescription("Only records before this RFC 3339 UTC time or date (its start in UTC)."),
 			FlagOptional,
 		),
 	},
@@ -2992,11 +2994,13 @@ const auditListCommand = CommandMake(
 			FlagOptional,
 		),
 		from: FlagString("from").pipe(
-			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagWithDescription(
+				"Only records from this RFC 3339 UTC time or date (its start in UTC) on.",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagWithDescription("Only records before this RFC 3339 UTC time or date (its start in UTC)."),
 			FlagOptional,
 		),
 		limit: FlagString("limit").pipe(
@@ -3452,19 +3456,27 @@ const automationRunsListCommand = CommandMake(
 			FlagOptional,
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
-			FlagWithDescription("Only runs created after this time."),
+			FlagWithDescription(
+				"Only runs created after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtGte: FlagString("created-at-gte").pipe(
-			FlagWithDescription("Only runs created at or after this time."),
+			FlagWithDescription(
+				"Only runs created at or after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtLt: FlagString("created-at-lt").pipe(
-			FlagWithDescription("Only runs created before this time."),
+			FlagWithDescription(
+				"Only runs created before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtLte: FlagString("created-at-lte").pipe(
-			FlagWithDescription("Only runs created at or before this time."),
+			FlagWithDescription(
+				"Only runs created at or before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		hasError: FlagLiterals("has-error", ["true", "false"]).pipe(
@@ -10267,6 +10279,68 @@ const inboundChannelsIdentitiesRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a channel identity"))
 
+const inboundChannelsPairingCodesCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels:pairing-codes create",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "create_pairing_code",
+	hasBody: true,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "vaultIds",
+			flagName: "vault-ids",
+			wireName: "vault_ids",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "expiresInSeconds",
+			flagName: "expires-in-seconds",
+			wireName: "expires_in_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const inboundChannelsPairingCodesCreateCommand = CommandMake(
+	"create",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Channel ID"),
+		),
+		vaultIds: FlagString("vault-ids").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Required. The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How long the code can be typed: 60 to 3,600 seconds. 600 when left out.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsPairingCodesCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const issuesListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "issues list",
 	apiGroup: "sessions",
@@ -12454,6 +12528,14 @@ const runsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -12506,11 +12588,16 @@ const runsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(runsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
+		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -12633,11 +12720,15 @@ const runsListCommand = CommandMake(
 	"list",
 	{
 		from: FlagString("from").pipe(
-			FlagWithDescription("Runs that finished at or after this RFC 3339 UTC time."),
+			FlagWithDescription(
+				"Runs that finished at or after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Runs that finished before this RFC 3339 UTC time."),
+			FlagWithDescription(
+				"Runs that finished before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		sessionId: FlagString("session-id").pipe(
@@ -13177,7 +13268,9 @@ const sessionsForkCommand = CommandMake(
 		),
 		atSeq: FlagInt("at-seq").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Optional event sequence number at which to branch the forked session."),
+			FlagWithDescription(
+				"Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork.",
+			),
 			FlagOptional,
 		),
 		title: FlagString("title").pipe(
@@ -13207,7 +13300,7 @@ const sessionsForkCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsForkCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14040,25 +14133,25 @@ const sessionsEventsListCommand = CommandMake(
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtGte: FlagString("created-at-gte").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtLt: FlagString("created-at-lt").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtLte: FlagString("created-at-lte").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
@@ -18571,6 +18664,7 @@ export const buildGeneratedResourceCommands = <
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsIdentitiesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const InboundChannelsPairingCodesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const IssuesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -18632,6 +18726,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "inbound-channels"?: InboundChannelsExtras
 	readonly "inbound-channels:identities"?: InboundChannelsIdentitiesExtras
+	readonly "inbound-channels:pairing-codes"?: InboundChannelsPairingCodesExtras
 	readonly issues?: IssuesExtras
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
@@ -18979,6 +19074,13 @@ export const buildGeneratedResourceCommands = <
 				inboundChannelsIdentitiesListCommand,
 				inboundChannelsIdentitiesRetrieveCommand,
 				...(extras?.["inbound-channels:identities"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("inbound-channels:pairing-codes").pipe(
+			CommandWithDescription("Make codes people type to link themselves to vaults"),
+			CommandWithSubcommands([
+				inboundChannelsPairingCodesCreateCommand,
+				...(extras?.["inbound-channels:pairing-codes"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("issues").pipe(

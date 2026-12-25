@@ -104,6 +104,7 @@ describe("times a list is filtered by", () => {
 		["/v1/audit/export", "from"],
 		["/v1/runs", "from"],
 		["/v1/runs", "to"],
+		["/v1/activity", "to"],
 		["/v1/automation_runs", "created_at[gte]"],
 		["/v1/sessions", "created_at[lt]"],
 		["/v1/sessions/sess_missing/events", "created_at[gt]"],
@@ -115,8 +116,8 @@ describe("times a list is filtered by", () => {
 		withApi((call) =>
 			Effect.gen(function* () {
 				for (const [path, name] of filters) {
-					const usage = path.startsWith("/v1/usage")
-					const expected = usage ? `${time}, or a date, such as 2026-12-18` : time
+					const takesDates = path !== "/v1/sessions"
+					const expected = takesDates ? `${time}, or a date, such as 2026-12-18` : time
 					const ask = (value: string) => call("GET", `${path}?${name}=${encodeURIComponent(value)}`)
 					for (const value of ["1.5", "0", "-1", "1766016000000", "2026", "2026-12-18T00:00:00"]) {
 						const [status, message] = yield* ask(value)
@@ -141,7 +142,7 @@ describe("times a list is filtered by", () => {
 					]) {
 						expect([path, value, (yield* ask(value))[0]]).toEqual([path, value, found])
 					}
-					expect([path, (yield* ask("2026-12-18"))[0]]).toEqual([path, usage ? 200 : 400])
+					expect([path, (yield* ask("2026-12-18"))[0]]).toEqual([path, takesDates ? found : 400])
 				}
 			}),
 		))

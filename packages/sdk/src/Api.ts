@@ -2101,7 +2101,10 @@ export const SessionRunResource = Schema.Struct({
 			type: Schema.String,
 			message: Schema.String,
 		}),
-	).annotate({ description: "The error that ended a failed run, as on its session.error event." }),
+	).annotate({
+		description:
+			"The error that ended a failed run, as on its session.error event. A POST /v1/runs run that was stopped at its timeout_ms has type timeout.",
+	}),
 	first_event_seq: Schema.NullOr(PositiveInt).annotate({
 		description: "The sequence number of the run's first event.",
 	}),
@@ -3088,7 +3091,8 @@ export type RestoreSessionWorkspaceBody = typeof RestoreSessionWorkspaceBody.Typ
 export const ForkSessionBody = Schema.Struct({
 	at_seq: Schema.optionalKey(
 		Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-			description: "Optional event sequence number at which to branch the forked session.",
+			description:
+				"Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork.",
 		}),
 	),
 	title: Schema.optionalKey(
@@ -5438,24 +5442,23 @@ const timeInput = (written: Schema.String, pattern: string, expected: string) =>
 			.pipe(Schema.decodeTo(Schema.DateTimeUtcFromString)),
 	)
 
-/** A time a list is filtered by, with at most nine fraction digits unless the list says fewer. */
-const timeBound = (description: string, fractionDigits = 9) =>
-	timeInput(
-		Schema.String.annotate({ description, format: "date-time" }),
-		`${CALENDAR_DATE}${timeWithZone(fractionDigits)}`,
-		"an RFC 3339 time with a time zone, such as 2026-12-18T00:00:00Z",
-	)
-
-/** A time or a day a report starts or ends at. */
-const timeOrDateBound = (description: string) =>
+/** A time or a day a list or a report is bounded by. A day is its first instant in UTC. */
+const timeBound = (description: string) =>
 	timeInput(
 		Schema.String.annotate({ description }),
 		`${CALENDAR_DATE}(?:${timeWithZone(9)})?`,
 		"an RFC 3339 time with a time zone, such as 2026-12-18T00:00:00Z, or a date, such as 2026-12-18",
 	)
 
+const sessionCreationBound = (description: string) =>
+	timeInput(
+		Schema.String.annotate({ description, format: "date-time" }),
+		`${CALENDAR_DATE}${timeWithZone(3)}`,
+		"an RFC 3339 time with a time zone, such as 2026-12-18T00:00:00Z",
+	)
+
 const EventTimestampBound = timeBound(
-	"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+	"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 )
 
 /** Schema for an array of session event type literals used to filter event queries. */
@@ -6883,6 +6886,12 @@ export const ChannelEvent = Schema.Struct({
 	id: ChannelEventId,
 	channel_id: InboundChannelId,
 	outcome: Schema.Literals(["received", "deduplicated", "ignored", "replied", "failed"]),
+	paired: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"True when the message was a pairing code that linked its sender to vaults. The agent does not see it.",
+		}),
+	),
 	reason: Schema.optionalKey(
 		Schema.Literals([
 			"sender_not_admitted",
@@ -6980,6 +6989,29 @@ export const CreateChannelIdentity = Schema.Struct({
 })
 /** Decoded request body type for linking a channel sender to vaults. */
 export type CreateChannelIdentity = typeof CreateChannelIdentity.Type
+/** Request body schema for making a code that links whoever types it to vaults. */
+export const CreateChannelPairingCode = Schema.Struct({
+	vault_ids: CreateChannelIdentity.fields.vault_ids,
+	expires_in_seconds: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 60, maximum: 3600 })).annotate({
+			description: "How long the code can be typed: 60 to 3,600 seconds. 600 when left out.",
+		}),
+	),
+})
+/** Decoded request body type for making a channel pairing code. */
+export type CreateChannelPairingCode = typeof CreateChannelPairingCode.Type
+/** A code that links the channel sender who types it, answered once. */
+export const ChannelPairingCode = Schema.Struct({
+	type: Schema.Literal("channel_pairing_code"),
+	channel_id: InboundChannelId,
+	code: Schema.String.annotate({
+		description:
+			"What the person types to the bot in a direct message. It is in this answer only and works once.",
+	}),
+	expires_at: Schema.DateTimeUtc,
+})
+/** Decoded type of a channel pairing code. */
+export type ChannelPairingCode = typeof ChannelPairingCode.Type
 /** A channel sender linked to the vaults their direct conversations use. */
 export const ChannelIdentity = Schema.Struct({
 	type: Schema.Literal("channel_identity"),
@@ -7286,6 +7318,28 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-method-name": "delete",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "delete_identity" },
 				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("create_pairing_code", "/v1/inbound_channels/:channel_id/pairing_codes", {
+			params: InboundChannelParams,
+			payload: CreateChannelPairingCode,
+			success: ChannelPairingCode.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Make a pairing code for a channel")
+			.annotate(
+				OpenApi.Description,
+				"Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels.pairingCodes",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "create_pairing_code" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Make codes people type to link themselves to vaults",
+				},
 			}),
 	)
 	.middleware(WorkspaceScope)
@@ -9036,10 +9090,10 @@ const Sessions = HttpApiGroup.make("sessions")
 								"Only sessions whose metadata holds this pair, written key=value and split at the first =. Repeat to require more than one pair.",
 						}),
 				),
-				"created_at[gt]": timeBound("Only sessions created after this time.", 3),
-				"created_at[gte]": timeBound("Only sessions created at or after this time.", 3),
-				"created_at[lt]": timeBound("Only sessions created before this time.", 3),
-				"created_at[lte]": timeBound("Only sessions created at or before this time.", 3),
+				"created_at[gt]": sessionCreationBound("Only sessions created after this time."),
+				"created_at[gte]": sessionCreationBound("Only sessions created at or after this time."),
+				"created_at[lt]": sessionCreationBound("Only sessions created before this time."),
+				"created_at[lte]": sessionCreationBound("Only sessions created at or before this time."),
 			},
 			success: ListSessionsResponse,
 			error: HandlerErrors,
@@ -9209,6 +9263,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	)
 	.add(
 		HttpApiEndpoint.post("createStatelessRun", "/v1/runs", {
+			headers: IdempotencyHeaders,
 			payload: CreateStatelessRunBody,
 			success: SessionRunResource,
 			error: BodyErrors,
@@ -9216,7 +9271,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run a prompt without keeping a session")
 			.annotate(
 				OpenApi.Description,
-				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
+				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "runs",
@@ -9584,8 +9639,12 @@ const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.get("listRunIndex", "/v1/runs", {
 			query: {
-				from: timeBound("Runs that finished at or after this RFC 3339 UTC time."),
-				to: timeBound("Runs that finished before this RFC 3339 UTC time."),
+				from: timeBound(
+					"Runs that finished at or after this RFC 3339 UTC time or date (its start in UTC).",
+				),
+				to: timeBound(
+					"Runs that finished before this RFC 3339 UTC time or date (its start in UTC).",
+				),
 				session_id: Schema.optionalKey(
 					SessionId.annotate({ description: "Only the runs of this session." }),
 				),
@@ -10123,7 +10182,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Fork a session")
 			.annotate(
 				OpenApi.Description,
-				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence.",
+				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -11526,10 +11585,18 @@ const Automations = HttpApiGroup.make("automations")
 						Schema.isLessThanOrEqualTo(1000),
 					),
 				),
-				"created_at[gt]": timeBound("Only runs created after this time."),
-				"created_at[gte]": timeBound("Only runs created at or after this time."),
-				"created_at[lt]": timeBound("Only runs created before this time."),
-				"created_at[lte]": timeBound("Only runs created at or before this time."),
+				"created_at[gt]": timeBound(
+					"Only runs created after this RFC 3339 UTC time or date (its start in UTC).",
+				),
+				"created_at[gte]": timeBound(
+					"Only runs created at or after this RFC 3339 UTC time or date (its start in UTC).",
+				),
+				"created_at[lt]": timeBound(
+					"Only runs created before this RFC 3339 UTC time or date (its start in UTC).",
+				),
+				"created_at[lte]": timeBound(
+					"Only runs created at or before this RFC 3339 UTC time or date (its start in UTC).",
+				),
 				has_error: Schema.optionalKey(
 					booleanQuery("Only failed runs when true, or runs without errors when false."),
 				),
@@ -14223,10 +14290,10 @@ const Budgets = HttpApiGroup.make("budgets")
 	.middleware(Authentication)
 
 const usageRangeQuery = {
-	from: timeOrDateBound(
+	from: timeBound(
 		"Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
 	),
-	to: timeOrDateBound(
+	to: timeBound(
 		"Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
 	),
 	agent_id: Schema.optionalKey(AgentId.annotate({ description: "Filter to one agent ID." })),
@@ -14366,8 +14433,8 @@ export const AuditFilterQuery = Schema.Struct({
 	resource_id: Schema.optionalKey(
 		Schema.String.annotate({ description: "Only changes to this resource." }),
 	),
-	from: timeBound("Only records from this RFC 3339 UTC time on."),
-	to: timeBound("Only records before this RFC 3339 UTC time."),
+	from: timeBound("Only records from this RFC 3339 UTC time or date (its start in UTC) on."),
+	to: timeBound("Only records before this RFC 3339 UTC time or date (its start in UTC)."),
 })
 
 const Audit = HttpApiGroup.make("audit")
@@ -14492,19 +14559,11 @@ const Activity = HttpApiGroup.make("activity")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/activity", {
 			query: {
-				from: Schema.optionalKey(
-					Schema.DateTimeUtcFromString.pipe(
-						Schema.annotateEncoded({
-							description: `Calls of runs that finished at or after this RFC 3339 UTC time; ${MAX_ACTIVITY_DAYS} days before to when left out.`,
-						}),
-					),
+				from: timeBound(
+					`Calls of runs that finished at or after this RFC 3339 UTC time or date (its start in UTC); ${MAX_ACTIVITY_DAYS} days before to when left out.`,
 				),
-				to: Schema.optionalKey(
-					Schema.DateTimeUtcFromString.pipe(
-						Schema.annotateEncoded({
-							description: `Calls of runs that finished before this RFC 3339 UTC time, at most ${MAX_ACTIVITY_DAYS} days after from; now when left out.`,
-						}),
-					),
+				to: timeBound(
+					`Calls of runs that finished before this RFC 3339 UTC time or date (its start in UTC), at most ${MAX_ACTIVITY_DAYS} days after from; now when left out.`,
 				),
 				agent_id: Schema.optionalKey(
 					AgentId.annotate({ description: "Only the calls of this agent." }),

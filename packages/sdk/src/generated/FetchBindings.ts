@@ -3049,13 +3049,44 @@ export class InboundChannelsIdentitiesResource {
 	}
 }
 
+export class InboundChannelsPairingCodesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code. */
+	create(
+		channelId: PromiseOperationTypes["inboundChannels.pairingCodes.create"]["path"]["channel_id"],
+		params: PromiseOperationTypes["inboundChannels.pairingCodes.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<
+		WithRequestId<PromiseOperationTypes["inboundChannels.pairingCodes.create"]["result"]>
+	> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "inboundChannels.pairingCodes.create",
+				method: "POST",
+				path: "/v1/inbound_channels/{channel_id}/pairing_codes",
+				safety: "pre-commit-only",
+			},
+			{ path: { channel_id: channelId }, body: params },
+			options,
+		)
+	}
+}
+
 export class InboundChannelsResource {
 	readonly #runtime: PromiseSdkRuntime
 	readonly identities: InboundChannelsIdentitiesResource
+	readonly pairingCodes: InboundChannelsPairingCodesResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
 		this.identities = new InboundChannelsIdentitiesResource(runtime)
+		this.pairingCodes = new InboundChannelsPairingCodesResource(runtime)
 	}
 
 	/** Bind an agent to an incoming channel */
@@ -4027,14 +4058,20 @@ export class RunsResource {
 		)
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: PromiseOperationTypes["runs.create"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["runs.create"]["result"]>> {
 		return callOperation(
 			this.#runtime,
-			{ id: "runs.create", method: "POST", path: "/v1/runs", safety: "pre-commit-only" },
+			{
+				id: "runs.create",
+				method: "POST",
+				path: "/v1/runs",
+				safety: "idempotency-key-gated",
+				key: "optional",
+			},
 			{ body: params },
 			options,
 		)
@@ -4948,7 +4985,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. */
+	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. */
 	fork(
 		sessionId: PromiseOperationTypes["sessions.fork"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.fork"]["body"],
@@ -9509,6 +9546,10 @@ export type JsonSessionRunToolCall = {
 export type JsonCreateChannelIdentityInput = {
 	readonly sender: string
 	readonly vault_ids: ReadonlyArray<string>
+}
+export type JsonCreateChannelPairingCodeInput = {
+	readonly vault_ids: ReadonlyArray<string>
+	readonly expires_in_seconds?: number | undefined
 }
 export type JsonIssueStatus = "open" | "resolved" | "ignored"
 export type JsonIssueStatusInput = "open" | "resolved" | "ignored"
@@ -14467,6 +14508,7 @@ export interface PromiseOperationTypes {
 				readonly id: string
 				readonly channel_id: string
 				readonly outcome: "received" | "deduplicated" | "ignored" | "replied" | "failed"
+				readonly paired?: boolean
 				readonly reason?:
 					| "sender_not_admitted"
 					| "not_covered"
@@ -14615,6 +14657,17 @@ export interface PromiseOperationTypes {
 			readonly sender: string
 			readonly vault_ids: ReadonlyArray<string>
 			readonly created_at: string
+		}
+	}
+	"inboundChannels.pairingCodes.create": {
+		readonly path: { readonly channel_id: string }
+		readonly query: never
+		readonly body: JsonCreateChannelPairingCodeInput
+		readonly result: {
+			readonly type: "channel_pairing_code"
+			readonly channel_id: string
+			readonly code: string
+			readonly expires_at: string
 		}
 	}
 	"issues.list": {

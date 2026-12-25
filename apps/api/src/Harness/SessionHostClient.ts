@@ -58,25 +58,14 @@ export const SessionWorkspacesLive = Layer.effect(
 			machineStatus: (id) => harnessCall(Effect.suspend(() => harness.machineStatus(id))),
 			environmentBuild: (id, config, action) =>
 				harnessCall(Effect.suspend(() => harness.environmentBuild(id, config, action))),
-			prepareWorkspace: (sessionId, token, repositories, config, environmentId, gitIdentity) =>
+			prepareWorkspace: (...args) =>
 				harnessCall(
 					traceRpcEffect(
 						telemetry,
 						"ApiWorker",
 						"SessionHostWorker",
 						"prepareWorkspace",
-						Effect.suspend(() =>
-							gitIdentity === undefined
-								? harness.prepareWorkspace(sessionId, token, repositories, config, environmentId)
-								: harness.prepareWorkspace(
-										sessionId,
-										token,
-										repositories,
-										config,
-										environmentId,
-										gitIdentity,
-									),
-						),
+						Effect.suspend(() => harness.prepareWorkspace(...args)),
 					),
 				).pipe(Effect.withSpan("SessionWorkspaces.prepareWorkspace")),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>

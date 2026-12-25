@@ -1,9 +1,8 @@
-import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
-import { createRequire } from "node:module"
-import { dirname, relative, resolve } from "node:path"
+import { resolve } from "node:path"
 import { parseSync, Visitor } from "oxc-parser"
 import { REPO_ROOT } from "./CheckDirectives.ts"
+import { git, pathsFrom, trackedFiles } from "./NamedFiles.ts"
 
 /** The workerd tests that a pull request runs, one CI job each. */
 const LANES = [
@@ -32,28 +31,6 @@ const PARTS: ReadonlyArray<ReadonlyArray<string>> = [
 ]
 
 const FULL_STACK = "alchemy.run.ts"
-const git = (...args: ReadonlyArray<string>): ReadonlyArray<string> =>
-	execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" })
-		.split("\0")
-		.filter((file) => file !== "")
-const tracked = new Set(git("ls-files", "-z"))
-
-const packageFile = (from: string, value: string): string => {
-	try {
-		return createRequire(resolve(REPO_ROOT, from)).resolve(value)
-	} catch {
-		// Service tags also begin with the package scope.
-		return ""
-	}
-}
-
-const named = (from: string, value: string): ReadonlyArray<string> => {
-	const path = value.startsWith("@checkfu/")
-		? packageFile(from, value)
-		: resolve(REPO_ROOT, value.startsWith(".") ? dirname(from) : "", value)
-	const file = relative(REPO_ROOT, path)
-	return tracked.has(file) ? [file] : []
-}
 
 interface Scan {
 	readonly names: ReadonlyArray<string>
@@ -90,7 +67,7 @@ const scan = (file: string): Scan => {
 		}).visit(parseSync(file, readFileSync(resolve(REPO_ROOT, file), "utf8")).program)
 	}
 	const result = {
-		names: [...strings].flatMap((value) => named(file, value)),
+		names: pathsFrom(file, strings, (path) => trackedFiles.has(path)),
 		startsFixturesOnly:
 			starts.length > 0 &&
 			starts.every(({ start, end }) => fixtures.some((at) => at > start && at < end)),
