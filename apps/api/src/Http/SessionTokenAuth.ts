@@ -140,7 +140,9 @@ export const authorizeSessionTokenEvents = (
 				grant,
 				event.type === "user.tool_confirmation" || event.type === "user.custom_tool_result"
 					? ["actions:respond"]
-					: ["events:write"],
+					: event.type === "user.answer"
+						? ["events:write", "actions:respond"]
+						: ["events:write"],
 			)
 			yield* requireTokenActor(grant, event.actor, `events[${index}]`)
 		}
