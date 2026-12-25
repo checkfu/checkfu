@@ -4147,9 +4147,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
-					yield* existing(id)
+					const { status } = yield* existing(id)
 					// Deletion erases the list of subagent sessions, which a request sent again still needs.
-					if ((yield* sessions.forSession(id).listSubagentSessions()).length > 0) {
+					// A running turn can add to the list until the session is archived.
+					if (
+						status === "running" ||
+						(yield* sessions.forSession(id).listSubagentSessions()).length > 0
+					) {
 						yield* archiveWithSubagents(id, workspaceId)
 					}
 					if (!(yield* runner.deleteSession(id, workspaceId))) {

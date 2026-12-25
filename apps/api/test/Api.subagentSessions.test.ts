@@ -174,3 +174,79 @@ it(
 		}
 	},
 )
+
+it(
+	"archives a subagent session that a running turn starts while its session is being deleted",
+	{ timeout: 30_000 },
+	async () => {
+		let startBeforeArchiveOf: string | undefined
+		let startSubagent = () => {}
+		const turnHeld = Promise.withResolvers<void>()
+		const world = makePiDurableTestLayer(
+			async (model) => {
+				await turnHeld.promise
+				return makeAssistantReply(model, null, "Ready", 1, 1)
+			},
+			{
+				wrapSessionClient: (client) => ({
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							archive: () => {
+								if (startBeforeArchiveOf === id) {
+									startBeforeArchiveOf = undefined
+									startSubagent()
+								}
+								return stub.archive()
+							},
+						}
+					},
+				}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const call = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+					const read = (id: string) =>
+						Effect.flatMap(call("GET", `/v1/sessions/${id}`), (response) =>
+							Effect.promise(() => response.json() as Promise<Session>),
+						)
+					const parent = yield* createIdleSession(fetch)
+					const child = yield* createIdleSession(fetch)
+					for (const { id } of [parent, child]) {
+						yield* call("POST", `/v1/sessions/${id}/events`, {
+							events: [{ type: "user.message", content: [{ type: "text", text: "Work on it" }] }],
+						})
+						expect((yield* read(id)).status).toBe("running")
+					}
+
+					startBeforeArchiveOf = parent.id
+					startSubagent = () =>
+						world.sessionClient.storeFor(parent.id).recordSubagentSession(child.id, 1)
+					expect((yield* call("DELETE", `/v1/sessions/${parent.id}`)).status).toBe(200)
+					expect(startBeforeArchiveOf).toBeUndefined()
+					expect(yield* read(child.id)).toMatchObject({
+						status: "terminated",
+						archived_at: expect.any(String),
+					})
+					expect((yield* call("GET", `/v1/sessions/${parent.id}`)).status).toBe(404)
+				}).pipe(
+					Effect.ensuring(Effect.sync(() => turnHeld.resolve())),
+					Effect.scoped,
+					Effect.provide(world.layer),
+				),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
