@@ -1387,6 +1387,7 @@ it("lets a running experiment choose the version unless the person picked one", 
 	)
 	const mounted = await open()
 	expect(mounted.container.textContent).toContain("this session gets v2 or v1.")
+	await vi.waitFor(() => expect(button(mounted.container, START).disabled).toBe(false))
 	await submit(mounted.container.querySelector("form"))
 	expect(api.started()[0]?.body).toMatchObject({ agent: { type: "agent", id: "agent_1" } })
 	expect(api.started()[0]?.body).not.toHaveProperty("agent.version")
@@ -1394,9 +1395,27 @@ it("lets a running experiment choose the version unless the person picked one", 
 
 	const picked = await open(undefined, api.state.agent)
 	expect(picked.container.textContent).not.toContain("Experiment running")
+	await vi.waitFor(() => expect(button(picked.container, START).disabled).toBe(false))
 	await submit(picked.container.querySelector("form"))
 	expect(api.started()[1]?.body).toMatchObject({ agent: { id: "agent_1", version: 2 } })
 	await picked.unmount()
+})
+
+it("sends no version when it could not learn whether an experiment runs", async () => {
+	const api = server()
+	api.state.agent = { ...agent, version: 2, mcp_servers: [] }
+	const answer = globalThis.fetch
+	vi.stubGlobal("fetch", async (path: string, init?: RequestInit) =>
+		path === "/v1/agents/agent_1/experiment"
+			? Response.json({ error: { type: "api_error", message: "Failed." } }, { status: 500 })
+			: answer(path, init),
+	)
+	const mounted = await open()
+	await vi.waitFor(() => expect(button(mounted.container, START).disabled).toBe(false))
+	await submit(mounted.container.querySelector("form"))
+	expect(api.started()[0]?.body).toMatchObject({ agent: { type: "agent", id: "agent_1" } })
+	expect(api.started()[0]?.body).not.toHaveProperty("agent.version")
+	await mounted.unmount()
 })
 
 describe("starting a session when the vaults cannot be listed", () => {

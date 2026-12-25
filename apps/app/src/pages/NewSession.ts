@@ -645,8 +645,10 @@ const sessionState = (
 					agent: {
 						type: "agent",
 						id: agent.id,
-						// Without a version, the experiment decides which one the session gets.
-						...(experiment === null ? { version: agentVersion } : {}),
+						// Without a version, an experiment decides which one the session gets, also one this form could not read.
+						...(experiment === null && (pinned || errorOf(queries.experiment) === undefined)
+							? { version: agentVersion }
+							: {}),
 						...(overrides === undefined ? {} : { overrides }),
 					},
 					environment_id: environmentId,
