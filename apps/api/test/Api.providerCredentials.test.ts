@@ -187,7 +187,7 @@ describe("Provider credentials", () => {
 						},
 					})
 					expect((updated.body as CredentialBody).updated_at > first.updated_at).toBe(true)
-					for (const body of [{ display_name: "Renamed", metadata: { stage: "prod" } }, {}]) {
+					for (const body of [{ display_name: "Renamed", key: ROTATED }, {}]) {
 						expect((yield* call("POST", `${path}/${first.id}`, body)).status).toBe(200)
 					}
 
@@ -293,11 +293,32 @@ describe("Provider credentials", () => {
 					const updates = Array.from({ length: 5 }, () => "updated")
 					expect(yield* recorded).toEqual(["created", ...updates])
 
+					const keyReplacements = Effect.map(
+						call("GET", "/v1/audit?action=provider_credential.updated&limit=100"),
+						({ body }) =>
+							(
+								body as {
+									readonly data: ReadonlyArray<{
+										readonly detail: { readonly key_replaced: boolean }
+									}>
+								}
+							).data.filter(({ detail }) => detail.key_replaced).length,
+					)
+					expect(yield* keyReplacements).toBe(1)
+					cutNext()
+					expect((yield* call("POST", `${path}/${id}`, { key: KEY })).status).toBe(500)
+					for (const body of [{ display_name: "B" }, { key: KEY }, { key: KEY }]) {
+						expect((yield* call("POST", `${path}/${id}`, body)).status).toBe(200)
+					}
+					expect(yield* keyReplacements).toBe(2)
+					updates.push("updated", "updated")
+					expect(yield* recorded).toEqual(["created", ...updates])
+
 					expect((yield* cutThenRepeated("DELETE", `${path}/${id}`)).status).toBe(200)
 					expect(yield* recorded).toEqual(["created", ...updates, "deleted"])
 					expect(yield* call("GET", "/v1/audit/verify")).toMatchObject({
 						status: 200,
-						body: { valid: true, checked_records: 7 },
+						body: { valid: true, checked_records: 9 },
 					})
 				}),
 			)
