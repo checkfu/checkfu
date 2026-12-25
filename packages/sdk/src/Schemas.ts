@@ -2024,6 +2024,12 @@ export const SessionEventFields = {
 		}),
 		turn: PositiveInt.annotate({ description: "The running turn the message joined." }),
 	},
+	"user.message_requeued": {
+		requeued_event_id: ResourceId.annotate({
+			description: "The id of the user.message that the ending turn did not answer.",
+		}),
+		turn: PositiveInt.annotate({ description: "The later turn the message waits for." }),
+	},
 	"user.tool_confirmation": {
 		actor: Schema.optionalKey(Actor),
 		tool_use_id: ResourceId,

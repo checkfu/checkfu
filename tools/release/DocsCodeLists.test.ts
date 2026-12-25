@@ -117,15 +117,11 @@ it("lists every comparison a workflow condition takes in the workflow reference,
 	)
 })
 
-it("lists the platform events that start an Automation as the API takes them", () => {
-	// The API takes these two names and nothing sends them, so the page leaves them out.
-	const neverSent = new Set<string>(["artifact.published", "artifact.unpublished"])
+it("lists the platform events that start an Automation", () => {
 	const listed = rowsUnder("apps/docs/concepts/automations.mdx", "### Platform events").flatMap(
 		(row) => captures(row, /`([a-z_]+\.[a-z_]+)`/gu),
 	)
-	expect(listed.sort(alphabetical)).toEqual(
-		AUTOMATION_PLATFORM_EVENTS.filter((event) => !neverSent.has(event)).sort(alphabetical),
-	)
+	expect(listed.sort(alphabetical)).toEqual([...AUTOMATION_PLATFORM_EVENTS].sort(alphabetical))
 })
 
 it("gives every reason a channel event can carry a row on the Channels page", () => {

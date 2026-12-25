@@ -143,7 +143,7 @@ const DefaultModelForm = Html.component({
 						{
 							id: `${alias}-model`,
 							label: labels[alias],
-							description: `Agents whose model is ${alias} run on it. Leave it empty to set none.`,
+							description: `New sessions of every agent whose model is ${alias} run on it. Leave it empty to set none.`,
 						},
 						(attrs) => [
 							Input(h, { style: ui.code })
@@ -214,7 +214,7 @@ export const WorkspaceDefaultModels = Html.component({
 					h.p
 						.attrs(sx(ui.hint))
 						.children(
-							"Change the model of many agents at once. Open sessions keep theirs. Only the deployment’s root API key can change these.",
+							"Open sessions keep the model they started with, and agents that name a model of their own do not follow these. Only the deployment’s root API key can change them.",
 						),
 					models === undefined
 						? errorOf(h.queries.models) === undefined

@@ -206,6 +206,16 @@ export const extractStringLiterals = (ty: Type): ReadonlyArray<string> | undefin
 	return undefined
 }
 
+/** The type of a list's entries; any other type is returned as it is. */
+export const entryOf = (ty: Type): Type => {
+	const unwrapped = unwrapNullableType(ty)
+	return unwrapped.kind === "array"
+		? unwrapped.elem
+		: unwrapped.kind === "model"
+			? entryOf(unwrapped.model.type)
+			: ty
+}
+
 export const extractArrayMaxItems = (ty: Type): number | undefined => {
 	const unwrapped = unwrapNullableType(ty)
 	if (unwrapped.kind === "array") {

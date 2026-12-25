@@ -1545,9 +1545,10 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Resume scheduled runs, HTTP polling, and platform-event triggers from now. */
+	/** Resume scheduled runs, HTTP polling, and platform-event triggers from now. A one-time schedule whose time passed without a run is refused with 400: send a later one, or schedule: null, in this request. */
 	unpause(
 		automationId: PromiseOperationTypes["automations.unpause"]["path"]["automation_id"],
+		params?: PromiseOperationTypes["automations.unpause"]["body"],
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<WithRequestId<PromiseOperationTypes["automations.unpause"]["result"]>> {
 		return callOperation(
@@ -1558,7 +1559,7 @@ export class AutomationsResource {
 				path: "/v1/automations/{automation_id}/unpause",
 				safety: "pre-commit-only",
 			},
-			{ path: { automation_id: automationId } },
+			{ path: { automation_id: automationId }, body: params },
 			options,
 		)
 	}
@@ -8860,6 +8861,17 @@ export type JsonAutomationToolReadiness = {
 	readonly checked: number
 	readonly problems: ReadonlyArray<{ readonly node: string; readonly problem: string }>
 }
+export type JsonUnpauseAutomationBodyInput = {
+	readonly schedule?:
+		| {
+				readonly type?: "cron" | undefined
+				readonly expression?: string | undefined
+				readonly timezone?: string | undefined
+		  }
+		| JsonAutomationOnceScheduleInput
+		| null
+		| undefined
+}
 export type JsonUpdateAutomationBodyInput = {
 	readonly revision?: number | undefined
 	readonly name?: string | undefined
@@ -10362,6 +10374,15 @@ export type JsonUserMessageSteeredSessionEvent = {
 	readonly steered_event_id: string
 	readonly turn: number
 }
+export type JsonUserMessageRequeuedSessionEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "user.message_requeued"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly requeued_event_id: string
+	readonly turn: number
+}
 export type JsonUserToolConfirmationSessionEvent = {
 	readonly id: string
 	readonly seq: number
@@ -10634,6 +10655,7 @@ export type JsonSessionEvent =
 	| JsonUserInterruptSessionEvent
 	| JsonUserMessageCancelledSessionEvent
 	| JsonUserMessageSteeredSessionEvent
+	| JsonUserMessageRequeuedSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -10675,6 +10697,7 @@ export type JsonSessionStreamEvent =
 	| JsonUserInterruptSessionEvent
 	| JsonUserMessageCancelledSessionEvent
 	| JsonUserMessageSteeredSessionEvent
+	| JsonUserMessageRequeuedSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -12678,7 +12701,7 @@ export interface PromiseOperationTypes {
 	"automations.unpause": {
 		readonly path: { readonly automation_id: string }
 		readonly query: never
-		readonly body: never
+		readonly body: JsonUnpauseAutomationBodyInput
 		readonly result: {
 			readonly id: string
 			readonly type: "automation"
@@ -16771,6 +16794,7 @@ export interface PromiseOperationTypes {
 						| "user.interrupt"
 						| "user.message_cancelled"
 						| "user.message_steered"
+						| "user.message_requeued"
 						| "user.tool_confirmation"
 						| "user.custom_tool_result"
 						| "session.status_running"
@@ -16846,6 +16870,15 @@ export interface PromiseOperationTypes {
 						readonly created_at: string
 						readonly processed_at: string | null
 						readonly steered_event_id: string
+						readonly turn: number
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "user.message_requeued"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly requeued_event_id: string
 						readonly turn: number
 				  }
 				| {

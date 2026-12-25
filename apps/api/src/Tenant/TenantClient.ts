@@ -11,7 +11,7 @@ import type { TenantRpcRole } from "../Sqlite/TurnTelemetry.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
 import type { TenantWorkspaceRecord } from "./TenantControlPlaneStore.ts"
-import { tenantCalls } from "./TenantCalls.ts"
+import { tenantCallsWithoutAlarms } from "./TenantCalls.ts"
 import type {
 	TenantAgentRecord,
 	TenantArtifactRecord,
@@ -50,7 +50,7 @@ const untilFilesExpire = (tenant: TenantStub): TenantStub => ({
 })
 
 /** Names every call for the remote client, which sends each to its object by that name. It has no store. */
-const CALLS = tenantCalls(() => {
+const CALLS = tenantCallsWithoutAlarms(() => {
 	throw new Error("A remote tenant's calls run in its object.")
 })
 
@@ -322,4 +322,6 @@ export const TenantClientLocalLive = makeTenantClientLayer(TenantDO)
 export const makeTenantClientFromStores = (
 	getStore: (tenantId: string) => TenantStore,
 ): TenantClientService =>
-	makeClientService((tenantId) => untilFilesExpire(tenantCalls(() => getStore(tenantId))))
+	makeClientService((tenantId) =>
+		untilFilesExpire(tenantCallsWithoutAlarms(() => getStore(tenantId))),
+	)

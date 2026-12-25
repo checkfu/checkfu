@@ -472,21 +472,21 @@ const agentsCreateCommand = CommandMake(
 		mcpServers: FlagString("mcp-servers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. (JSON, YAML, or @file)",
+				'MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
 			),
 			FlagOptional,
 		),
 		tools: FlagString("tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom). (JSON, YAML, or @file)",
+				'Permission policies for MCP servers\' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller\'s application runs (custom). (JSON, YAML, or @file). Shape, with the required fields: [{"type":"mcp_toolset","mcp_server_name":"<mcp_server_name>"}] or [{"type":"custom","name":"<name>","description":"<description>","input_schema":{}}] or [{"type":"openapi_toolset","operations":[{"name":"<name>","description":"<description>","method":"get","path":"<path>","parameters":[{"name":"<name>","in":"path","required":true,"style":"simple","explode":true}]}],"name":"<name>","base_url":"<base_url>"}] or [{"type":"openapi_toolset","document":{},"name":"<name>"}] or [{"type":"openapi_toolset","document_url":"<document_url>","name":"<name>"}] or [{"type":"agent_toolset"}] or [{"type":"browser_toolset"}]',
 			),
 			FlagOptional,
 		),
 		skills: FlagString("skills").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Skills mounted into every session of this agent, up to 16. A session's own skill resource for the same artifact replaces the agent's. (JSON, YAML, or @file)",
+				'Skills mounted into every session of this agent, up to 16. A session\'s own skill resource for the same artifact replaces the agent\'s. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"skill","artifact_id":"<artifact_id>"}]',
 			),
 			FlagOptional,
 		),
@@ -521,7 +521,7 @@ const agentsCreateCommand = CommandMake(
 		memoryStores: FlagString("memory-stores").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Memory stores mounted into every session of this agent, up to 8. {"type":"default"} is the agent\'s own store, made the first time a session needs it. A session\'s own mount of the same store replaces the agent\'s. (JSON, YAML, or @file)',
+				'Memory stores mounted into every session of this agent, up to 8. {"type":"default"} is the agent\'s own store, made the first time a session needs it. A session\'s own mount of the same store replaces the agent\'s. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"memory_store","memory_store_id":"<memory_store_id>"}] or [{"type":"default"}]',
 			),
 			FlagOptional,
 		),
@@ -1336,21 +1336,21 @@ const agentsPutByKeyCommand = CommandMake(
 		mcpServers: FlagString("mcp-servers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. (JSON, YAML, or @file)",
+				'MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
 			),
 			FlagOptional,
 		),
 		tools: FlagString("tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom). (JSON, YAML, or @file)",
+				'Permission policies for MCP servers\' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller\'s application runs (custom). (JSON, YAML, or @file). Shape, with the required fields: [{"type":"mcp_toolset","mcp_server_name":"<mcp_server_name>"}] or [{"type":"custom","name":"<name>","description":"<description>","input_schema":{}}] or [{"type":"openapi_toolset","operations":[{"name":"<name>","description":"<description>","method":"get","path":"<path>","parameters":[{"name":"<name>","in":"path","required":true,"style":"simple","explode":true}]}],"name":"<name>","base_url":"<base_url>"}] or [{"type":"openapi_toolset","document":{},"name":"<name>"}] or [{"type":"openapi_toolset","document_url":"<document_url>","name":"<name>"}] or [{"type":"agent_toolset"}] or [{"type":"browser_toolset"}]',
 			),
 			FlagOptional,
 		),
 		skills: FlagString("skills").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Skills mounted into every session of this agent, up to 16. A session's own skill resource for the same artifact replaces the agent's. (JSON, YAML, or @file)",
+				'Skills mounted into every session of this agent, up to 16. A session\'s own skill resource for the same artifact replaces the agent\'s. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"skill","artifact_id":"<artifact_id>"}]',
 			),
 			FlagOptional,
 		),
@@ -1385,7 +1385,7 @@ const agentsPutByKeyCommand = CommandMake(
 		memoryStores: FlagString("memory-stores").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Memory stores mounted into every session of this agent, up to 8. {"type":"default"} is the agent\'s own store, made the first time a session needs it. A session\'s own mount of the same store replaces the agent\'s. (JSON, YAML, or @file)',
+				'Memory stores mounted into every session of this agent, up to 8. {"type":"default"} is the agent\'s own store, made the first time a session needs it. A session\'s own mount of the same store replaces the agent\'s. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"memory_store","memory_store_id":"<memory_store_id>"}] or [{"type":"default"}]',
 			),
 			FlagOptional,
 		),
@@ -1905,19 +1905,23 @@ const agentsUpdateCommand = CommandMake(
 		),
 		mcpServers: FlagString("mcp-servers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Replacement list of the agent's MCP servers (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				'Replacement list of the agent\'s MCP servers (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
+			),
 			FlagOptional,
 		),
 		tools: FlagString("tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Replacement list of the agent's tool declarations (JSON, YAML, or @file)",
+				'Replacement list of the agent\'s tool declarations (JSON, YAML, or @file). Shape, with the required fields: [{"type":"mcp_toolset","mcp_server_name":"<mcp_server_name>"}] or [{"type":"custom","name":"<name>","description":"<description>","input_schema":{}}] or [{"type":"openapi_toolset","operations":[{"name":"<name>","description":"<description>","method":"get","path":"<path>","parameters":[{"name":"<name>","in":"path","required":true,"style":"simple","explode":true}]}],"name":"<name>","base_url":"<base_url>"}] or [{"type":"openapi_toolset","document":{},"name":"<name>"}] or [{"type":"openapi_toolset","document_url":"<document_url>","name":"<name>"}] or [{"type":"agent_toolset"}] or [{"type":"browser_toolset"}]',
 			),
 			FlagOptional,
 		),
 		skills: FlagString("skills").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Replacement list of the agent's skills (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				'Replacement list of the agent\'s skills (JSON, YAML, or @file). Shape, with the required fields: [{"type":"skill","artifact_id":"<artifact_id>"}]',
+			),
 			FlagOptional,
 		),
 		subagents: FlagString("subagents").pipe(
@@ -1951,7 +1955,7 @@ const agentsUpdateCommand = CommandMake(
 		memoryStores: FlagString("memory-stores").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Replacement list of the agent's memory stores. [] removes them. (JSON, YAML, or @file)",
+				'Replacement list of the agent\'s memory stores. [] removes them. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"memory_store","memory_store_id":"<memory_store_id>"}] or [{"type":"default"}]',
 			),
 			FlagOptional,
 		),
@@ -4273,7 +4277,7 @@ const automationsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run. (accepts value, JSON/YAML object, or @file)',
+				'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run. (accepts value, JSON/YAML object, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
 			),
 			FlagOptional,
 		),
@@ -4285,21 +4289,21 @@ const automationsCreateCommand = CommandMake(
 		initialEvents: FlagString("initial-event").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"The initial user.message event sent to each session, as JSON, YAML, or @file",
+				'The initial user.message event sent to each session, as JSON, YAML, or @file. Shape, with the required fields: {"type":"user.message","content":[{"type":"text","text":"<text>"}]}',
 			),
 			FlagBetween(0, 1),
 		),
 		schedule: FlagString("schedule").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled. (JSON, YAML, or @file)",
+				'Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled. (JSON, YAML, or @file). Shape, with the required fields: {"type":"cron","expression":"<expression>","timezone":"<timezone>"} or {"type":"once","at":"<at>"}',
 			),
 			FlagOptional,
 		),
 		resources: FlagString("resources").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token: to mount a private repository, bind a prefix credential for its URL in machine_credentials. An artifact or skill without a version mounts the version that is current when the run starts. (JSON, YAML, or @file)",
+				'Repositories, memory stores, artifacts, skills and files to mount in each run\'s session. An automation stores no secrets, so a repository here cannot carry authorization_token: to mount a private repository, bind a prefix credential for its URL in machine_credentials. An artifact or skill without a version mounts the version that is current when the run starts. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"github_repository","url":"<url>"}] or [{"type":"memory_store","memory_store_id":"<memory_store_id>"}] or [{"type":"artifact","artifact_id":"<artifact_id>"}] or [{"type":"skill","artifact_id":"<artifact_id>"}] or [{"type":"file","file_id":"<file_id>"}]',
 			),
 			FlagOptional,
 		),
@@ -4348,7 +4352,7 @@ const automationsCreateCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
 			),
 			FlagOptional,
 		),
@@ -4374,7 +4378,7 @@ const automationsCreateCommand = CommandMake(
 		polling: FlagString("polling").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling. (JSON, YAML, or @file)",
+				'Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling. (JSON, YAML, or @file). Shape, with the required fields: {"kind":"catalog","source":"<source>","poll":"<poll>","every_seconds":1,"credential":{"vault_id":"<vault_id>","credential_id":"<credential_id>"}} or {"url":"<url>","every_seconds":1}',
 			),
 			FlagOptional,
 		),
@@ -5163,7 +5167,7 @@ const automationsTestCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+				"Required. Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
 			),
 			FlagOptional,
 		),
@@ -5267,7 +5271,7 @@ const automationsTestToolsCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+				"Required. Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
 			),
 			FlagOptional,
 		),
@@ -5283,7 +5287,7 @@ const automationsUnpauseCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations unpause",
 	apiGroup: "automations",
 	apiEndpoint: "unpause",
-	hasBody: false,
+	hasBody: true,
 	flags: [
 		{
 			propName: "automationId",
@@ -5292,6 +5296,14 @@ const automationsUnpauseCommandSpec: GeneratedOperationDescriptor = {
 			location: "path",
 			kind: "string",
 			required: true,
+		},
+		{
+			propName: "schedule",
+			flagName: "schedule",
+			wireName: "schedule",
+			location: "body",
+			kind: "structured",
+			required: false,
 		},
 	],
 }
@@ -5303,11 +5315,18 @@ const automationsUnpauseCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Automation ID"),
 		),
+		schedule: FlagString("schedule").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'New schedule to unpause with, or null to unpause without one. An omitted schedule stays as it is. (JSON, YAML, or @file). Shape, with the required fields: {"type":"cron"} or {"type":"once","at":"<at>"}',
+			),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(automationsUnpauseCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Resume scheduled runs, HTTP polling, and platform-event triggers from now.",
+		"Resume scheduled runs, HTTP polling, and platform-event triggers from now. A one-time schedule whose time passed without a run is refused with 400: send a later one, or schedule: null, in this request. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -5514,7 +5533,7 @@ const automationsUpdateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type "agent", id, and version. Send null to clear it. (accepts value, JSON/YAML object, or @file)',
+				'New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type "agent", id, and version. Send null to clear it. (accepts value, JSON/YAML object, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
 			),
 			FlagOptional,
 		),
@@ -5525,20 +5544,22 @@ const automationsUpdateCommand = CommandMake(
 		),
 		initialEvents: FlagString("initial-event").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("The user message later runs start with, as JSON, YAML, or @file"),
+			FlagWithDescription(
+				'The user message later runs start with, as JSON, YAML, or @file. Shape, with the required fields: {"type":"user.message","content":[{"type":"text","text":"<text>"}]}',
+			),
 			FlagBetween(0, 1),
 		),
 		schedule: FlagString("schedule").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"New schedule or null to remove it. When editing a cron schedule, omitted fields keep their values. Supply both expression and timezone when adding a cron schedule. An active automation uses the new schedule for its next firing. (JSON, YAML, or @file)",
+				'New schedule or null to remove it. When editing a cron schedule, omitted fields keep their values. Supply both expression and timezone when adding a cron schedule. An active automation uses the new schedule for its next firing. (JSON, YAML, or @file). Shape, with the required fields: {"type":"cron"} or {"type":"once","at":"<at>"}',
 			),
 			FlagOptional,
 		),
 		resources: FlagString("resources").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Resources for later runs' sessions, replacing the whole list. A run already started keeps its own. (JSON, YAML, or @file)",
+				'Resources for later runs\' sessions, replacing the whole list. A run already started keeps its own. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"github_repository","url":"<url>"}] or [{"type":"memory_store","memory_store_id":"<memory_store_id>"}] or [{"type":"artifact","artifact_id":"<artifact_id>"}] or [{"type":"skill","artifact_id":"<artifact_id>"}] or [{"type":"file","file_id":"<file_id>"}]',
 			),
 			FlagOptional,
 		),
@@ -5589,7 +5610,7 @@ const automationsUpdateCommand = CommandMake(
 		nodes: FlagString("nodes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
+				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file). Types: model, consolidate, agent, http, tool, code, each, batch, transform, memory, file, artifact, sessions, message, run, parallel, end, wait, approve, if, decide",
 			),
 			FlagOptional,
 		),
@@ -5617,7 +5638,7 @@ const automationsUpdateCommand = CommandMake(
 		polling: FlagString("polling").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling. (JSON, YAML, or @file)",
+				'Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling. (JSON, YAML, or @file). Shape, with the required fields: {"kind":"catalog","source":"<source>","poll":"<poll>","every_seconds":1,"credential":{"vault_id":"<vault_id>","credential_id":"<credential_id>"}} or {"url":"<url>","every_seconds":1}',
 			),
 			FlagOptional,
 		),
@@ -6587,7 +6608,7 @@ const codingTasksDelegateTaskCommand = CommandMake(
 		checkout: FlagString("checkout").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Branch, commit or pull request to check out. Defaults to the default branch. (JSON, YAML, or @file)",
+				'Branch, commit or pull request to check out. Defaults to the default branch. (JSON, YAML, or @file). Shape, with the required fields: {"type":"branch","name":"<name>"} or {"type":"commit","sha":"<sha>"} or {"type":"pull_request","number":1}',
 			),
 			FlagOptional,
 		),
@@ -7581,7 +7602,7 @@ const evalSetsCreateCommand = CommandMake(
 		graders: FlagString("graders").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. How each reply is graded, 1 to 5 graders; a case passes when all do. (JSON, YAML, or @file)",
+				'Required. How each reply is graded, 1 to 5 graders; a case passes when all do. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"exact_match"}] or [{"type":"contains"}] or [{"type":"json_schema","schema":{}}] or [{"type":"rubric","rubric":"<rubric>"}] or [{"type":"code","script":"<script>"}]',
 			),
 			FlagOptional,
 		),
@@ -7776,7 +7797,7 @@ const evalSetsUpdateCommand = CommandMake(
 		graders: FlagString("graders").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"How each reply is graded, 1 to 5 graders; a case passes when all do. (JSON, YAML, or @file)",
+				'How each reply is graded, 1 to 5 graders; a case passes when all do. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"exact_match"}] or [{"type":"contains"}] or [{"type":"json_schema","schema":{}}] or [{"type":"rubric","rubric":"<rubric>"}] or [{"type":"code","script":"<script>"}]',
 			),
 			FlagOptional,
 		),
@@ -8230,7 +8251,7 @@ const goalsCreateCommand = CommandMake(
 		matcher: FlagString("matcher").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. Match an event by event_type or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root. (JSON, YAML, or @file)",
+				'Required. Match an event by event_type, such as user.message, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root. (JSON, YAML, or @file). Shape, with the required fields: {"type":"event","event_type":"<event_type>"} or {"type":"output","path":["<path>"],"value":"<value>"}',
 			),
 			FlagOptional,
 		),
@@ -8563,7 +8584,7 @@ const historyStoresSetCommand = CommandMake(
 		members: FlagString("members").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Required. One to 50 sources, each with a type (agent or session) and id. (JSON, YAML, or @file)",
+				'Required. One to 50 sources, each with a type (agent or session) and id. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"session","id":"<id>"}] or [{"type":"agent","id":"<id>"}]',
 			),
 			FlagOptional,
 		),
@@ -9518,21 +9539,21 @@ const inboundChannelsCreateCommand = CommandMake(
 		senders: FlagString("senders").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest. (JSON, YAML, or @file)",
+				'Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace\'s budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest. (JSON, YAML, or @file). Shape, with the required fields: {"type":"any"} or {"type":"listed","ids":["<ids>"]} or {"type":"linked"}',
 			),
 			FlagOptional,
 		),
 		senderVaults: FlagString("sender-vaults").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Gives each sender a vault of their own. create makes a vault and an identity linking the sender to it the first time an admitted sender without an identity writes in a direct conversation. The vault's metadata names the channel and the sender as channel_id and channel_sender. One channel creates at most 10000 vaults; senders past that run with the channel's vault_ids. Not accepted with senders.linked. (JSON, YAML, or @file)",
+				'Gives each sender a vault of their own. create makes a vault and an identity linking the sender to it the first time an admitted sender without an identity writes in a direct conversation. The vault\'s metadata names the channel and the sender as channel_id and channel_sender. One channel creates at most 10000 vaults; senders past that run with the channel\'s vault_ids. Not accepted with senders.linked. (JSON, YAML, or @file). Shape, with the required fields: {"type":"create"}',
 			),
 			FlagOptional,
 		),
 		connectionRequests: FlagString("connection-requests").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Lets the agent hand a sender a link to connect an account. reply gives sessions of direct conversations whose sender is linked to exactly one vault the request_connection tool: it returns a connect link for that vault and one catalog service, valid for 15 minutes, for the agent to put in its reply. A credential the sender saves there is used from their next message. Shared conversations never get the tool. (JSON, YAML, or @file)",
+				'Lets the agent hand a sender a link to connect an account. reply gives sessions of direct conversations whose sender is linked to exactly one vault the request_connection tool: it returns a connect link for that vault and one catalog service, valid for 15 minutes, for the agent to put in its reply. A credential the sender saves there is used from their next message. Shared conversations never get the tool. (JSON, YAML, or @file). Shape, with the required fields: {"type":"reply"}',
 			),
 			FlagOptional,
 		),
@@ -9579,7 +9600,7 @@ const inboundChannelsCreateCommand = CommandMake(
 		resources: FlagString("resources").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Memory stores, repositories, artifacts, skills and files to mount in each conversation's session, as an automation mounts them in each run's session. (JSON, YAML, or @file)",
+				'Memory stores, repositories, artifacts, skills and files to mount in each conversation\'s session, as an automation mounts them in each run\'s session. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"github_repository","url":"<url>"}] or [{"type":"memory_store","memory_store_id":"<memory_store_id>"}] or [{"type":"artifact","artifact_id":"<artifact_id>"}] or [{"type":"skill","artifact_id":"<artifact_id>"}] or [{"type":"file","file_id":"<file_id>"}]',
 			),
 			FlagOptional,
 		),
@@ -10087,21 +10108,21 @@ const inboundChannelsUpdateCommand = CommandMake(
 		senders: FlagString("senders").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest. (JSON, YAML, or @file)",
+				'Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace\'s budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest. (JSON, YAML, or @file). Shape, with the required fields: {"type":"any"} or {"type":"listed","ids":["<ids>"]} or {"type":"linked"}',
 			),
 			FlagOptional,
 		),
 		senderVaults: FlagString("sender-vaults").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it. (JSON, YAML, or @file)",
+				'Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it. (JSON, YAML, or @file). Shape, with the required fields: {"type":"create"}',
 			),
 			FlagOptional,
 		),
 		connectionRequests: FlagString("connection-requests").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it. (JSON, YAML, or @file)",
+				'Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it. (JSON, YAML, or @file). Shape, with the required fields: {"type":"reply"}',
 			),
 			FlagOptional,
 		),
@@ -10880,7 +10901,7 @@ const memoryStoresUpdateCommand = CommandMake(
 		precondition: FlagString("precondition").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Apply only if the current configuration has this SHA-256. (JSON, YAML, or @file)",
+				'Apply only if the current configuration has this SHA-256. (JSON, YAML, or @file). Shape, with the required fields: {"type":"configuration_sha256","configuration_sha256":"<configuration_sha256>"}',
 			),
 			FlagOptional,
 		),
@@ -11270,7 +11291,7 @@ const memoryStoresMemoriesUpdateCommand = CommandMake(
 		precondition: FlagString("precondition").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Apply only if the stored content still has this SHA-256 (JSON, YAML, or @file)",
+				'Apply only if the stored content still has this SHA-256 (JSON, YAML, or @file). Shape, with the required fields: {"type":"content_sha256","content_sha256":"<content_sha256>"}',
 			),
 			FlagOptional,
 		),
@@ -12455,7 +12476,7 @@ const runsBatchCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Required. The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile. (JSON, YAML, or @file)',
+				'Required. The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile. (JSON, YAML, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
 			),
 			FlagOptional,
 		),
@@ -12600,7 +12621,7 @@ const runsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Required. Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (JSON, YAML, or @file)',
+				'Required. Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (JSON, YAML, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
 			),
 			FlagOptional,
 		),
@@ -13056,7 +13077,7 @@ const sessionsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'Required. Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (accepts value, JSON/YAML object, or @file)',
+				'Required. Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type "agent", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (accepts value, JSON/YAML object, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
 			),
 			FlagOptional,
 		),
@@ -13082,7 +13103,7 @@ const sessionsCreateCommand = CommandMake(
 		initialEvents: FlagString("initial-event").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Initial user message as JSON, YAML, or @file (up to 50 messages and 1048576 encoded bytes total)",
+				'Initial user message as JSON, YAML, or @file (up to 50 messages and 1048576 encoded bytes total). Shape, with the required fields: {"type":"user.message","content":[{"type":"text","text":"<text>"}]}',
 			),
 			FlagBetween(0, 50),
 		),
@@ -14012,14 +14033,14 @@ const sessionsUpdateCommand = CommandMake(
 		mcpServers: FlagString("mcp-servers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"MCP servers to use instead of the Agent version's from the next turn, as a whole list, or null to use the Agent version's again. (JSON, YAML, or @file)",
+				'MCP servers to use instead of the Agent version\'s from the next turn, as a whole list, or null to use the Agent version\'s again. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
 			),
 			FlagOptional,
 		),
 		tools: FlagString("tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Tool declarations to use instead of the Agent version's from the next turn, as a whole list, or null to use the Agent version's again. (JSON, YAML, or @file)",
+				'Tool declarations to use instead of the Agent version\'s from the next turn, as a whole list, or null to use the Agent version\'s again. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"mcp_toolset","mcp_server_name":"<mcp_server_name>"}] or [{"type":"custom","name":"<name>","description":"<description>","input_schema":{}}] or [{"type":"openapi_toolset","operations":[{"name":"<name>","description":"<description>","method":"get","path":"<path>","parameters":[{"name":"<name>","in":"path","required":true,"style":"simple","explode":true}]}],"name":"<name>","base_url":"<base_url>"}] or [{"type":"openapi_toolset","document":{},"name":"<name>"}] or [{"type":"openapi_toolset","document_url":"<document_url>","name":"<name>"}] or [{"type":"agent_toolset"}] or [{"type":"browser_toolset"}]',
 			),
 			FlagOptional,
 		),
@@ -14281,7 +14302,9 @@ const sessionsEventsSendCommand = CommandMake(
 		),
 		events: FlagString("event").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Required. Event payload as JSON, YAML, or @file (repeatable, up to 8)"),
+			FlagWithDescription(
+				'Required. Event payload as JSON, YAML, or @file (repeatable, up to 8). Shape, with the required fields: {"type":"user.message","content":[{"type":"text","text":"<text>"}]} or {"type":"user.interrupt"} or {"type":"system.message","content":[{"type":"text","text":"<text>"}]} or {"type":"user.tool_confirmation","tool_use_id":"<tool_use_id>","result":"allow"} or {"type":"user.custom_tool_result","custom_tool_use_id":"<custom_tool_use_id>","content":[{"type":"text","text":"<text>"}]} or {"type":"user.answer","question_id":"<question_id>","selection":["<selection>"]}',
+			),
 			FlagBetween(0, 8),
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -16669,7 +16692,7 @@ const vaultsUpdateCommand = CommandMake(
 		precondition: FlagString("precondition").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Apply only if the current configuration has this SHA-256. (JSON, YAML, or @file)",
+				'Apply only if the current configuration has this SHA-256. (JSON, YAML, or @file). Shape, with the required fields: {"type":"configuration_sha256","configuration_sha256":"<configuration_sha256>"}',
 			),
 			FlagOptional,
 		),
