@@ -238,6 +238,8 @@ Some HTTP routes are excluded from the MCP catalog (or unsuitable for JSON-RPC t
 | Raw inbound binding/channel creation and signal tokens                                        | Use the [Dashboard](/dashboard) or [HTTP API](/reference/http-api). Custody-backed MCP event subscriptions and read-only binding inspection remain available via `search`. |
 | Budget changes and audit export                                                               | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api). Budgets, usage, the audit log and inbound channels can still be read with `execute_read`.                |
 
+When one of these operations fits a search better than every endpoint MCP offers, `search` names it in `note` and lists no endpoint that deletes, archives or revokes.
+
 Every operation MCP refuses, generated from the API:
 
 <McpExcludedOperations />

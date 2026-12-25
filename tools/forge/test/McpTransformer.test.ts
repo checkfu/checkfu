@@ -571,8 +571,8 @@ describe("MCP tool projection", () => {
 		const openApiJson = exportDeterministicOpenApiJson()
 		const forge = parse(openApiJson)
 		const files = generateMcpFiles(forge, openApiJson)
-		expect(files.map((file) => file.path)).toEqual(["Tools.ts"])
-		const content = files[0]?.content ?? ""
+		expect(files.map((file) => file.path)).toEqual(["Excluded.ts", "Tools.ts"])
+		const content = files[1]?.content ?? ""
 		expect(content).toContain(`GENERATED_API_VERSION = "${forge.version}"`)
 		expect(content).toContain('"name": "sessions_sendSessionEvents"')
 		expect(content).not.toContain('"inputSchema"')

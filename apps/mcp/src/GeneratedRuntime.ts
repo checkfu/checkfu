@@ -26,6 +26,12 @@ export interface GeneratedToolDescriptor {
 	readonly destructive: boolean
 }
 
+/** An operation of the API that MCP does not offer. */
+export type ExcludedOperation = Pick<
+	GeneratedToolDescriptor,
+	"name" | "method" | "path" | "title" | "description"
+>
+
 export class CheckfuApiClient extends Context.Service<CheckfuApiClient, HttpClient.HttpClient>()(
 	"@checkfu/mcp/CheckfuApiClient",
 ) {}
