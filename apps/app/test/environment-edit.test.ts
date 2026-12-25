@@ -835,3 +835,39 @@ it("shows what this deployment cannot give the environment's sessions", async ()
 		await page.unmount()
 	}
 })
+
+it("shows whether a self-hosted environment's runner is connected, and follows it", async () => {
+	const selfHosted: JsonEnvironment = {
+		...environment,
+		config: { type: "self_hosted", networking: { type: "unrestricted" } },
+	}
+	let current: JsonEnvironment = { ...selfHosted, runner: null }
+	stubApi(({ path }) => ({ body: path === endpoint ? current : { data: [], next_page: null } }))
+	const page = await showEnvironment()
+	const runner = () =>
+		[...page.container.querySelectorAll("dt")].find(({ textContent }) => textContent === "Runner")
+			?.nextElementSibling?.textContent
+	try {
+		expect(runner()).toBe("Not connected")
+		current = { ...selfHosted, runner: { mounts: [], seen_at: new Date().toISOString() } }
+		await refreshFromVisibility()
+		await waitFor(() => expect(runner()).toMatch(/^Connectedlast call /u))
+		current = selfHosted
+		await refreshFromVisibility()
+		await waitFor(() => expect(runner()).toBe("Could not check"))
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("shows no runner on an environment whose machines are managed", async () => {
+	stubApi(({ path }) => ({ body: path === endpoint ? environment : { data: [], next_page: null } }))
+	const page = await showEnvironment()
+	try {
+		expect(
+			[...page.container.querySelectorAll("dt")].map((term) => term.textContent),
+		).not.toContain("Runner")
+	} finally {
+		await page.unmount()
+	}
+})

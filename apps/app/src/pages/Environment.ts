@@ -176,6 +176,20 @@ const Environment = Schema.Struct({
 	description: Schema.NullOr(Schema.String),
 	config: EnvironmentConfig,
 	runner_key: Schema.NullOr(Schema.Struct({ created_at: Schema.String })),
+	/** Null when no runner calls now; absent when the API could not ask. */
+	runner: Schema.optionalKey(
+		Schema.NullOr(
+			Schema.Struct({
+				mounts: Schema.Array(
+					Schema.Struct({
+						name: Schema.String,
+						access: Schema.Literals(["read_only", "read_write"]),
+					}),
+				),
+				seen_at: Schema.String,
+			}),
+		),
+	),
 	version: Schema.Finite,
 	metadata: Schema.Record(Schema.String, Schema.String),
 	created_at: Schema.String,
@@ -239,6 +253,12 @@ class GetEnvironment extends Query.Service<GetEnvironment>()("dashboard/GetEnvir
 	success: Environment,
 	error: CollectionError,
 	staleTime: 0,
+	refetchInterval: (result) => {
+		const environment = valueOf(result)
+		return environment?.config.type === "self_hosted" && environment.archived_at === null
+			? "15 seconds"
+			: undefined
+	},
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
@@ -804,6 +824,7 @@ export const EnvironmentPage = Html.component({
 								...Description(h, "Machines", [
 									current.config.type === "self_hosted" ? "Self-hosted runner" : "Managed",
 								]),
+								...runnerFacts(h, current),
 								...networkFacts(h, current),
 								...setupFacts(h, current),
 								...buildFacts(h, current, blocked || archiveOpen, h.isRunning(RebuildEnvironment)),
@@ -830,6 +851,30 @@ export const EnvironmentPage = Html.component({
 			RetryDiscardedNavigation.layer,
 		]),
 	)
+
+function runnerFacts(h: Html.H<Message>, { config, runner }: Environment) {
+	if (config.type !== "self_hosted") {
+		return []
+	}
+	return Description(h, "Runner", [
+		h.div
+			.attrs(sx(styles.actions))
+			.children(
+				h.span
+					.attr("role", "status")
+					.children(
+						runner === undefined
+							? Chip(h, "Could not check", "gray")
+							: runner === null
+								? Chip(h, "Not connected", "gray")
+								: Chip(h, "Connected", "green"),
+					),
+				runner === undefined || runner === null
+					? null
+					: h.span.attrs(sx(ui.hint)).children(`last call ${timeAgo(runner.seen_at)}`),
+			),
+	])
+}
 
 function networkFacts(h: Html.H<Message>, current: Environment) {
 	if (current.config.type === "self_hosted") {
