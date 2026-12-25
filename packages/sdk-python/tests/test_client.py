@@ -313,6 +313,8 @@ class Errors(unittest.IsolatedAsyncioTestCase):
             ({}, "Expected a value between 1 and 524288000\n  at size"),
             ({}, 'Expected "active" | "archived"\n  at status'),
             ({}, "Unknown query parameter limt; did you mean limit?"),
+            ({}, "Expected an RFC 3339 time such as 2026-12-20T09:00:00Z\n  at events[0].scheduled_for"),
+            ({}, "Expected an RFC 3339 time with a time zone, such as 2026-12-18T00:00:00Z, or a date, such as 2026-12-18\n  at from"),
         ):
             envelope = {
                 "type": "error",

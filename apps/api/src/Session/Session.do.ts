@@ -2677,6 +2677,11 @@ export const makeSessionObjectController = (
 				localSessionId = input.session_id
 				return runner.sendSystemMessage(input)
 			}),
+		runnerChangeContext: (input) =>
+			withInDoRunner((runner) => {
+				localSessionId = input.session_id
+				return runner.changeContext(input)
+			}),
 		runnerSendUserInterrupt: (input) =>
 			withInDoRunner((runner) => {
 				localSessionId = input.session_id
@@ -3072,6 +3077,7 @@ export const SessionDOLive = SessionDO.make(
 					runnerSendUserMessage: controller.runnerSendUserMessage,
 					runnerSteerQueuedMessage: controller.runnerSteerQueuedMessage,
 					runnerSendSystemMessage: controller.runnerSendSystemMessage,
+					runnerChangeContext: controller.runnerChangeContext,
 					runnerSendUserInterrupt: controller.runnerSendUserInterrupt,
 					runnerAnswerToolConfirmation: controller.runnerAnswerToolConfirmation,
 					runnerReturnCustomToolResult: controller.runnerReturnCustomToolResult,

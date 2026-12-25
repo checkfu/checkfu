@@ -173,7 +173,7 @@ export const ContextChange = Schema.Union([
 export type ContextChange = typeof ContextChange.Type
 
 /**
- * `unchanged`: a compaction found nothing old enough to summarize; `no_context`: the conversation never ran a turn;
+ * `unchanged`: a compaction found nothing old enough to summarize, or a reset dropped its summary; `no_context`: the conversation never ran a turn;
  * `budget_reached` and `budget_unavailable`: spend refused the summary.
  */
 export const ContextChangeResult = Schema.Literals([

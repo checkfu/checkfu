@@ -172,6 +172,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("runnerSteerQueuedMessage", (s) => s.runnerSteerQueuedMessage(input)),
 			runnerSendSystemMessage: (input) =>
 				call("runnerSendSystemMessage", (s) => s.runnerSendSystemMessage(input)),
+			runnerChangeContext: (input) =>
+				call("runnerChangeContext", (s) => s.runnerChangeContext(input)),
 			runnerSendUserInterrupt: (input) =>
 				call("runnerSendUserInterrupt", (s) => s.runnerSendUserInterrupt(input)),
 			runnerAnswerToolConfirmation: (input) =>
@@ -367,6 +369,7 @@ export const makeSessionClientFromStores = (
 			runnerSendUserMessage: noRunner,
 			runnerSteerQueuedMessage: noRunner,
 			runnerSendSystemMessage: noRunner,
+			runnerChangeContext: noRunner,
 			runnerSendUserInterrupt: noRunner,
 			runnerAnswerToolConfirmation: noRunner,
 			runnerReturnCustomToolResult: noRunner,

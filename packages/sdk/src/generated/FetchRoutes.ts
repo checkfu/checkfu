@@ -385,7 +385,7 @@ export const runsList =
 export const sessionsArchive =
 	"sessions.archive POST /v1/sessions/{session_id}/archive 0" as SdkFetchRoute<"sessions.archive">
 export const sessionsCompact =
-	"sessions.compact POST /v1/sessions/{session_id}/compact 8" as SdkFetchRoute<"sessions.compact">
+	"sessions.compact POST /v1/sessions/{session_id}/compact 10" as SdkFetchRoute<"sessions.compact">
 export const sessionsCreate =
 	"sessions.create POST /v1/sessions 26" as SdkFetchRoute<"sessions.create">
 export const sessionsCreateToken =

@@ -222,6 +222,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				runnerSendUserMessage: w1("runnerSendUserMessage", c.runnerSendUserMessage),
 				runnerSteerQueuedMessage: w1("runnerSteerQueuedMessage", c.runnerSteerQueuedMessage),
 				runnerSendSystemMessage: w1("runnerSendSystemMessage", c.runnerSendSystemMessage),
+				runnerChangeContext: w1("runnerChangeContext", c.runnerChangeContext),
 				runnerSendUserInterrupt: w1("runnerSendUserInterrupt", c.runnerSendUserInterrupt),
 				runnerAnswerToolConfirmation: w1(
 					"runnerAnswerToolConfirmation",

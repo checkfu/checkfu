@@ -2632,7 +2632,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return startPage.data.find((candidate) => startIdOf(candidate) === startId)?.eventId
 			})
 
-		const changeContext = (sessionId: SessionId, change: ContextChange) =>
+		const changeContext = (
+			sessionId: SessionId,
+			change: ContextChange,
+			idempotency?: { readonly key_hash: string; readonly fingerprint: string },
+		) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
 				if (change._tag === "Compact" && (yield* tenants.workspacePaused(workspaceId))) {
@@ -2642,6 +2646,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					session_id: sessionId,
 					workspace_id: workspaceId,
 					change,
+					...(idempotency === undefined ? {} : { idempotency }),
 				})
 				switch (result.status) {
 					case "changed":
@@ -2668,6 +2673,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					case "unavailable":
 						return yield* reject(503, "The session's context could not be reached. Try again.")
+					case "conflict":
+						return yield* reusedKey
 					case "spend_refused":
 						return yield* rejectSummarySpend(sessionId, result.by)
 				}
@@ -4176,10 +4183,22 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* sessionView(yield* existing(sessionId), agent)
 				}).pipe(handled),
 			)
-			.handle("compact", ({ params, payload }) =>
-				changeContext(params.session_id, {
-					_tag: "Compact",
-					...(payload.instructions === undefined ? {} : { instructions: payload.instructions }),
+			.handle("compact", ({ params, payload, headers }) =>
+				Effect.gen(function* () {
+					const key = headers["idempotency-key"]
+					return yield* changeContext(
+						params.session_id,
+						{
+							_tag: "Compact",
+							...(payload.instructions === undefined ? {} : { instructions: payload.instructions }),
+						},
+						key === undefined
+							? undefined
+							: {
+									key_hash: yield* sha256Json(digest, ["compact-key", params.session_id, key]),
+									fingerprint: yield* canonicalJsonDigest(digest, payload),
+								},
+					)
 				}).pipe(handled),
 			)
 			.handle("resetContext", ({ params, payload }) =>

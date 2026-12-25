@@ -1341,7 +1341,13 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			const before = await get<Usage>(`${path}/usage`)
 			await expect.poll(spent, { timeout: 15_000 }).toBeGreaterThan(20_000)
 			const spentBefore = await spent()
-			const compact = () => post<{ readonly error?: { message: string } }>(`${path}/compact`, {})
+			// One key throughout: a refusal keeps no result, so the same key works once there is room.
+			const compact = () =>
+				apiJson<{ readonly error?: { message: string } }>(`${path}/compact`, {
+					method: "POST",
+					headers: { ...headers, "idempotency-key": "compact-once" },
+					body: {},
+				})
 
 			// A budget refuses the summary by name, before the provider is asked.
 			expect((await post(budgetPath, { hard_limit: 2 })).status).toBe(200)
@@ -1367,6 +1373,14 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			expect(after.requests_settled).toBe(after.requests_started)
 			expect(after.known_cost_micro_usd).toBeGreaterThan(before.known_cost_micro_usd)
 			await expect.poll(spent, { timeout: 15_000 }).toBeGreaterThan(spentBefore)
+
+			// The repeat of a lost answer gets the first result and pays for nothing.
+			expect(await compact()).toMatchObject({
+				status: 200,
+				body: { change: "compact", changed: true },
+			})
+			expect(fakeOpenAI.requests.length).toBe(sent + 1)
+			expect(await get<Usage>(`${path}/usage`)).toEqual(after)
 
 			// The summary is the session's, not the last run's, and the session goes on.
 			expect((await get<Run>(`${path}/runs/${last.id}`)).cost).toEqual(last.cost)
