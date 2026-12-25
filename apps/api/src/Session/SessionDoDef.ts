@@ -12,6 +12,7 @@ import type {
 	TextBlock,
 	ToolResultContent,
 } from "@checkfu/domain/Session"
+import type { SummaryRefusal } from "./SessionRunner.ts"
 import type {
 	ContextChange,
 	ContextChangeResult,
@@ -195,15 +196,17 @@ interface RunnerChangeContextInput {
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerChangeContext`. */
-interface RunnerChangeContextResult {
-	readonly status:
-		| ContextChangeResult
-		| "not_found"
-		| "terminated"
-		| "running"
-		| "unavailable"
-		| "conflict"
-}
+type RunnerChangeContextResult =
+	| {
+			readonly status:
+				| Exclude<ContextChangeResult, "budget_reached" | "budget_unavailable">
+				| "not_found"
+				| "terminated"
+				| "running"
+				| "unavailable"
+				| "conflict"
+	  }
+	| { readonly status: "spend_refused"; readonly by: SummaryRefusal }
 
 /** Wire-safe input payload for `SessionDO.runnerSendUserInterrupt`. */
 interface RunnerSendUserInterruptInput {
