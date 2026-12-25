@@ -386,7 +386,7 @@ const Sessions = Html.component({
 		}
 		const empty =
 			props.title !== undefined
-				? "No sessions match this title."
+				? `No sessions match this title.${props.include_archived === undefined ? " Archived sessions are not searched." : ""}`
 				: props.status === "waiting"
 					? "No sessions are waiting on you."
 					: props.status === undefined

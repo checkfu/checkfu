@@ -398,6 +398,9 @@ const isMachineReplaced = (error: unknown): error is MachineReplaced =>
 const SAVE_FAILED_NOTICE =
 	"Note: the last automatic save of this workspace failed, so recent changes in /workspace and /mnt/session/outputs exist only on the running machine until a save succeeds. Check the files if the machine restarts."
 
+const DISK_FULL_NOTICE =
+	"Note: the machine's disk has no room left, so the workspace cannot be saved. Delete files that are not needed, such as build output, caches or downloads. The workspace is saved again once there is room."
+
 const HISTORY_FAILING_NOTICE = (count: number): string =>
 	`Note: the last ${count} saves of this workspace could not be committed to its history, so its files, restores and forks show an older save. Tell the user if their changes need to be kept.`
 
@@ -1426,7 +1429,7 @@ export const makeWorkspaceMachine = (options: {
 			) {
 				await commitCommand(ranIn)
 			}
-			const { timedOut, cut } = commandReport(exitCode, stderr)
+			const { timedOut, cut, killed, diskFull } = commandReport(exitCode, stderr)
 			const text = [
 				...(stdout.trimEnd() === "" ? [] : [stdout.trimEnd()]),
 				...(interrupted()
@@ -1435,12 +1438,19 @@ export const makeWorkspaceMachine = (options: {
 						? [`[Stopped after ${settings.seconds} seconds.]`]
 						: exitCode === 0
 							? []
-							: [`[Exit code ${exitCode}.]`]),
+							: killed
+								? ["[Exit code 137: killed, usually because the machine ran out of memory.]"]
+								: [`[Exit code ${exitCode}.]`]),
 			].join("\n")
 			const notice =
 				settings.internal === true || interrupted()
 					? []
-					: [...takeSaveFailedNotice(), ...takeHistoryFailingNotice(), ...takeSetupNotice()]
+					: [
+							...(diskFull ? [DISK_FULL_NOTICE] : []),
+							...takeSaveFailedNotice(),
+							...takeHistoryFailingNotice(),
+							...takeSetupNotice(),
+						]
 			return {
 				content: [{ type: "text", text: [...notice, text || "(no output)"].join("\n") }],
 				isError: exitCode !== 0 || interrupted(),

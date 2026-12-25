@@ -106,6 +106,8 @@ A field the key may not read is left out.
 
 `cost_micro_usd` is the known cost. A request whose model has no price, such as one on a custom provider, adds nothing to it: it is counted in `unpriced_requests` (in `totals`, each group and each series bucket) and its entry has `unpriced: true`, as a session's own usage counts it.
 
+Questions to the decision model have no known price either. They are recorded with a cost of `0` and are not counted in `unpriced_requests`, because they would otherwise make a blocking budget refuse later requests. With `group_by=model`, the decision model's group shows how many there were and how many tokens they read.
+
 <CodeGroup>
 
 ```ts TypeScript

@@ -15,14 +15,9 @@ import * as Stream from "effect/Stream"
 import * as YAML from "yaml"
 import { makeSigintController } from "../src/Signals.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
-import { cliProcessEnv } from "./helpers/ProcessEnv.ts"
+import { cliProcessEnv, PINNED_BUN_FLAGS } from "./helpers/ProcessEnv.ts"
 
 type TestCli = Effect.Success<ReturnType<typeof makeTestServer>>
-
-const PINNED_BUN_FLAGS = [
-	"--no-env-file",
-	`--config=${fileURLToPath(new URL("../bunfig.toml", import.meta.url))}`,
-] as const
 
 const NO_TURN_TO_INTERRUPT =
 	"Interrupt requested. No turn is running: nothing was stopped, and a command left running in the background will not start one."

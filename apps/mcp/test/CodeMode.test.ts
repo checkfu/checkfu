@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { CODE_MODE_TOOLS, findMatchingOperation, normalizeApiPath } from "../src/CodeMode.ts"
 import { GENERATED_TOOLS } from "../src/generated/Tools.ts"
+import { SEARCH_REQUESTS } from "./helpers/SearchRequests.ts"
 import { callServedTool } from "./helpers/ServedTools.ts"
 
 const errorText = (result: Awaited<ReturnType<typeof callServedTool>>["result"]) =>
@@ -339,6 +340,24 @@ describe("Code Mode MCP", () => {
 			endpoints: expect.arrayContaining([expect.objectContaining({ name })]),
 		})
 	})
+
+	it.each(SEARCH_REQUESTS)(
+		"lists the endpoint among the first five for $found requests of the $set set",
+		async ({ found, requests }) => {
+			const missed: Array<string> = []
+			for (const [query, names] of requests) {
+				const { result } = await callServedTool("search", { query, limit: 5 })
+				const { endpoints } = result.structuredContent as {
+					readonly endpoints: ReadonlyArray<{ readonly name: string }>
+				}
+				if (!endpoints.some(({ name }) => names.includes(name))) {
+					missed.push(query)
+				}
+			}
+			expect(requests.length - missed.length, missed.join("; ")).toBeGreaterThanOrEqual(found)
+		},
+		30_000,
+	)
 
 	it.each([
 		["vaults_createCredential", {}, "vaults_createConnectSession"],

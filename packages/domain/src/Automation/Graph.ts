@@ -111,7 +111,12 @@ export interface AutomationTriggerContext {
 
 type TemplatePart =
 	| { readonly kind: "text"; readonly text: string }
-	| { readonly kind: "reference"; readonly path: ReadonlyArray<string>; readonly pointer: boolean }
+	| {
+			readonly kind: "reference"
+			readonly written: string
+			readonly path: ReadonlyArray<string>
+			readonly pointer: boolean
+	  }
 
 export function workflowFieldPath(
 	root: typeof TRIGGER_ROOT | typeof NODES_ROOT,
@@ -183,7 +188,7 @@ const parseTemplate = (
 		) {
 			return null
 		}
-		parts.push({ kind: "reference", path, pointer: prefix !== undefined })
+		parts.push({ kind: "reference", written: reference, path, pointer: prefix !== undefined })
 		rest = rest.slice(close + CLOSE.length)
 	}
 	return parts
@@ -194,13 +199,14 @@ const isList = (value: Json): value is ReadonlyArray<Json> => Array.isArray(valu
 const isRecord = (value: Json): value is { readonly [key: string]: Json } =>
 	typeof value === "object" && value !== null && !isList(value)
 
-const lookup = (
+/** The value a reference names, null included, or undefined when there is no such field. */
+const find = (
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	{ path, pointer }: Extract<TemplatePart, { kind: "reference" }>,
-): Json => {
+): Json | undefined => {
 	if (path[0] !== NODES_ROOT) {
-		return lookupPath(
+		return findPath(
 			{
 				type: context.type,
 				scheduled_at: context.scheduled_at,
@@ -216,24 +222,29 @@ const lookup = (
 	}
 	const step = steps.findLast(({ node }) => node === path[1])
 	if (path[2] === "output") {
-		return lookupPath(step?.output ?? null, path.slice(3), pointer)
+		return step?.output === undefined ? undefined : findPath(step.output, path.slice(3), pointer)
 	}
-	return (path[2] === "answer" ? step?.exit : step?.probability) ?? null
+	return path[2] === "answer" ? (step?.exit ?? undefined) : step?.probability
 }
 
-function lookupPath(value: Json, path: ReadonlyArray<string>, pointer: boolean): Json {
-	let current = value
+const lookup = (...reference: Parameters<typeof find>): Json => find(...reference) ?? null
+
+function findPath(value: Json, path: ReadonlyArray<string>, pointer: boolean): Json | undefined {
+	let current: Json | undefined = value
 	for (const part of path) {
+		if (current === undefined) {
+			return undefined
+		}
 		if (isList(current)) {
 			if (pointer && !/^(?:0|[1-9][0-9]*)$/u.test(part)) {
-				return null
+				return undefined
 			}
 			const index = Number(part)
-			current = Number.isInteger(index) && index >= 0 ? (current[index] ?? null) : null
+			current = Number.isInteger(index) && index >= 0 ? current[index] : undefined
 		} else if (isRecord(current) && Object.hasOwn(current, part)) {
-			current = current[part] ?? null
+			current = current[part]
 		} else {
-			return null
+			return undefined
 		}
 	}
 	return current
@@ -540,6 +551,13 @@ type ResourceNode = AutomationResourceNode | AutomationResourceAction
 const conditionComparisons = (condition: AutomationCondition) =>
 	"all" in condition ? condition.all : condition.any
 
+const conditionsOf = (node: AutomationNode): ReadonlyArray<AutomationCondition> =>
+	node.type === "if"
+		? node.cases.map(({ when }) => when)
+		: node.type === "transform" && node.operation.type === "filter"
+			? [node.operation.where]
+			: []
+
 const repeatableRequest = (
 	node: Extract<ActionNode | AutomationNode, { readonly type: "http" | "tool" }>,
 ) =>
@@ -696,14 +714,61 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 			)
 }
 
+/**
+ * The references a visited step reads that name no field of the trigger, the item or an earlier
+ * output. One that finds null or empty text is not listed, nor is a value an exists condition asks
+ * about. A field of the item is listed when none of the step's items has it.
+ */
+export const absentReferences = (
+	graph: AutomationGraph,
+	context: AutomationTriggerContext,
+	visits: ReadonlyArray<{
+		readonly node: string
+		readonly steps: ReadonlyArray<AutomationRunStep>
+	}>,
+	{ startingMessage, item }: { readonly startingMessage?: string; readonly item?: number } = {},
+): ReadonlyArray<{ readonly node: string; readonly path: string }> => {
+	const absent = new Map<string, { readonly node: string; readonly path: string }>()
+	for (const { node: id, steps } of visits) {
+		const node = graph.nodes[id]
+		if (node === undefined) {
+			continue
+		}
+		const asked = new Set(
+			conditionsOf(node)
+				.flatMap(conditionComparisons)
+				.flatMap(({ op, value }) => (op === "exists" ? [value] : [])),
+		)
+		const inherited =
+			(node.type === "agent" || node.type === "batch") && node.prompt === undefined
+				? startingMessage
+				: undefined
+		const list = "items" in node ? resolveTemplate(node.items, context, steps) : null
+		const items = isList(list) ? (item === undefined ? list : list.slice(item - 1, item)) : []
+		for (const template of [
+			...templatesOf(node).filter((value) => !asked.has(value)),
+			...(inherited === undefined ? [] : [inherited]),
+		]) {
+			for (const part of parseTemplate(template, true) ?? []) {
+				if (part.kind !== "reference") {
+					continue
+				}
+				const readsItem = part.path[0] === TRIGGER_ROOT && part.path[1] === "item"
+				const contexts = readsItem ? items.map((value) => ({ ...context, item: value })) : [context]
+				if (
+					contexts.length > 0 &&
+					contexts.every((candidate) => find(candidate, steps, part) === undefined)
+				) {
+					absent.set(JSON.stringify([id, part.written]), { node: id, path: part.written })
+				}
+			}
+		}
+	}
+	return [...absent.values()]
+}
+
 const comparisonProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
-	const conditions =
-		node.type === "if"
-			? node.cases.map(({ when }) => when)
-			: node.type === "transform" && node.operation.type === "filter"
-				? [node.operation.where]
-				: []
-	return conditions.flatMap((condition) =>
+	return conditionsOf(node).flatMap((condition) =>
 		conditionComparisons(condition).flatMap((comparison) => {
 			if (comparison.op === "exists") {
 				return comparison.to === undefined ? [] : [`${id}: exists takes no "to" value.`]
