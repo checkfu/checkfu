@@ -4,6 +4,7 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { InboundChannels } from "../src/Incoming/InboundChannels.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { tokenSigningFor } from "../src/Session/TokenSigning.ts"
 import {
@@ -51,6 +52,7 @@ const world = async (
 		readonly drop: (session: string) => Effect.Effect<void>
 	}) => Effect.Effect<void>,
 	wrapSessionClient?: (client: SessionClientService) => SessionClientService,
+	channels?: typeof InboundChannels.Service,
 ) => {
 	const harness = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "seen", 1, 1),
@@ -61,6 +63,10 @@ const world = async (
 			Effect.gen(function* () {
 				const { fetch } = yield* makeApiHandler.pipe(
 					Effect.provide(tokenSigningFor("test-session-images")),
+					(handler) =>
+						channels === undefined
+							? handler
+							: Effect.provideService(handler, InboundChannels, channels),
 				)
 				let keys = 0
 				const call = (method: string, path: string, payload?: unknown) =>
@@ -251,6 +257,60 @@ it.each([
 			expect(yield* statusOf(image)).toBe(200)
 		}),
 	),
+)
+
+it.each(["with its credential", "before it has one"])(
+	"keeps an image that a channel made %s mounts, and refuses one that is gone",
+	(when) => {
+		const made: Array<string> = []
+		const make = (_: string, input: { readonly agent_id: string }) =>
+			Effect.sync(() => {
+				made.push(input.agent_id)
+				return {
+					id: `inc_${"0".repeat(24)}`,
+					type: "slack",
+					agent_id: input.agent_id,
+					environment_id: `env_${"0".repeat(24)}`,
+					credential: null,
+					path: "/v1/inbound/0",
+					receiver_url: "https://api.example.com/v1/inbound/0",
+					registration: { status: "pending" },
+				}
+			})
+		return world(
+			({ call, drop, newSession, statusOf, withImage }) =>
+				Effect.gen(function* () {
+					const { session, image } = yield* withImage
+					const reader = (yield* newSession()).body
+					const create = (file_id: string) =>
+						call("POST", "/inbound_channels", {
+							type: "slack",
+							agent_id: reader.agent.id,
+							environment_id: reader.environment_id,
+							resources: [{ type: "file", file_id }],
+							...(when === "with its credential"
+								? {
+										signing_secret: "fixture-signing-secret",
+										credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+									}
+								: {}),
+						})
+					const created = yield* create(image)
+					expect(created.status, JSON.stringify(created.body)).toBe(201)
+					yield* drop(session)
+					expect(yield* statusOf(image)).toBe(200)
+
+					const other = yield* withImage
+					yield* drop(other.session)
+					const refused = yield* create(other.image)
+					expect(refused.status).toBe(404)
+					expect(refused.body.error.message).toBe(`File ${other.image} not found.`)
+					expect(made).toHaveLength(1)
+				}),
+			undefined,
+			{ create: make, createPending: make } as never,
+		)
+	},
 )
 
 it("refuses a request that names an image the session's cleanup has deleted", () =>

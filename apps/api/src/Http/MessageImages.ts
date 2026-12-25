@@ -11,14 +11,13 @@ import { DEFAULT_WORKSPACE_ID, IMAGE_MEDIA_TYPES, MAX_MESSAGE_IMAGES } from "@ch
 import type { ImageMediaType, InputBlock, TextBlock, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type { FileStoreService } from "../Files/FileStore.ts"
-import * as Clock from "effect/Clock"
 import type * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import type { makeStoreFile } from "../Files/StoreFile.ts"
-import { keepFile } from "../Tenant/TenantClient.ts"
+import { keepUsableFile } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import { idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
 import { IMAGE_FORMAT_NAMES, imageMediaTypeOf } from "./ImageSignature.ts"
@@ -65,7 +64,6 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 ) {
 	const text: Array<TextBlock> = []
 	const pending: Array<PendingImage> = []
-	const nowMs = yield* Clock.currentTimeMillis
 	for (const block of blocks) {
 		if (block.type === "text") {
 			text.push(block)
@@ -99,14 +97,8 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 		if (!(yield* access.canRead(fileId))) {
 			return yield* reject(404, `File ${fileId} not found.`, { resource_id: fileId })
 		}
-		const state = yield* keepFile(intake.tenants.forTenant(workspaceId), fileId)
-		if (
-			state === null ||
-			state.status !== "ready" ||
-			state.internal ||
-			state.workspace_id !== workspaceId ||
-			(state.expires_at !== null && state.expires_at <= nowMs)
-		) {
+		const state = yield* keepUsableFile(intake.tenants.forTenant(workspaceId), workspaceId, fileId)
+		if (state === null) {
 			return yield* reject(404, `File ${source.file_id} not found.`, {
 				resource_id: source.file_id,
 			})

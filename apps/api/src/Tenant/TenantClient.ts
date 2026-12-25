@@ -85,6 +85,22 @@ export const keepFile = (tenant: TenantStub, id: string): Effect.Effect<TenantFi
 		),
 	)
 
+/** The workspace's file that a request names, kept; null when it is missing, internal or expired. */
+export const keepUsableFile = (
+	tenant: TenantStub,
+	workspaceId: string,
+	id: string,
+): Effect.Effect<TenantFileRecord | null> =>
+	Effect.map(Effect.all([keepFile(tenant, id), Clock.currentTimeMillis]), ([file, nowMs]) =>
+		file === null ||
+		file.status !== "ready" ||
+		file.internal ||
+		file.workspace_id !== workspaceId ||
+		(file.expires_at !== null && file.expires_at <= nowMs)
+			? null
+			: file,
+	)
+
 /** Service interface for resolving per-tenant `TenantDO` stubs and cross-workspace directory lookups. */
 export interface TenantClientService {
 	readonly forTenant: (tenantId: string) => TenantStub
