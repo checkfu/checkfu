@@ -12,7 +12,7 @@ import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { shortId } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { color, radius, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
@@ -44,12 +44,24 @@ const styles = stylex.create({
 		borderColor: color.border,
 	},
 	actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
+	rowActions: {
+		display: "flex",
+		flexWrap: { default: "nowrap", [screen.compact]: "wrap" },
+		gap: space.xs,
+	},
+	name: {
+		display: "inline-block",
+		maxWidth: { default: "24rem", [screen.compact]: "none" },
+		whiteSpace: "normal",
+		overflowWrap: "anywhere",
+	},
 	stacked: { display: "flex", flexDirection: "column", gap: space.xs },
 	loadMore: { alignSelf: "flex-start" },
 })
 
 const CreateTrigger = Html.ref("Budgets.createTrigger", "button")
 const EditTrigger = Html.ref("Budgets.editTrigger", "button")
+const PauseTrigger = Html.ref("Budgets.pauseTrigger", "button")
 const ArchiveTrigger = Html.ref("Budgets.archiveTrigger", "button")
 const NameInput = Html.ref("Budgets.name", "input")
 const ignoreFocusResult = () => Component.noop
@@ -334,8 +346,8 @@ const Message = UiSchema.TaggedEnum({
 	Submitted: {},
 	ConfirmedArchive: {},
 	Previewed: { write: Write, stops: Schema.NullOr(Stops) },
-	Saved: {},
-	FailedSave: { message: Schema.String },
+	Saved: { write: Write },
+	FailedSave: { write: Write, message: Schema.String },
 })
 type Message = typeof Message.Type
 
@@ -362,7 +374,7 @@ class PreviewBudget extends Command.Service<PreviewBudget>()("dashboard/PreviewB
 							: null,
 				})
 			} catch (error) {
-				return Message.FailedSave({ message: errorMessage(error) })
+				return Message.FailedSave({ write, message: errorMessage(error) })
 			}
 		}),
 	)
@@ -408,9 +420,9 @@ class SaveBudget extends Command.Service<SaveBudget>()("dashboard/SaveBudget", {
 						await apiRequest(budgetsArchive, { path: { budget_id: write.id }, signal })
 						break
 				}
-				return Message.Saved()
+				return Message.Saved({ write })
 			} catch (error) {
-				return Message.FailedSave({ message: errorMessage(error) })
+				return Message.FailedSave({ write, message: errorMessage(error) })
 			}
 		}),
 	)
@@ -430,6 +442,20 @@ const focusTrigger = (task: typeof Task.Type) =>
 		: task._tag === "Form" && task.budget !== null
 			? HtmlCommand.focus(EditTrigger.at(task.budget.id), ignoreFocusResult)
 			: HtmlCommand.focus(CreateTrigger, ignoreFocusResult)
+
+/** Returns the focus after a write, since its button could not hold it while it was disabled. */
+const focusAfter = (write: typeof Write.Type) => {
+	switch (write._tag) {
+		case "Update":
+			return HtmlCommand.focus(EditTrigger.at(write.id), ignoreFocusResult)
+		case "Pause":
+		case "Resume":
+			return HtmlCommand.focus(PauseTrigger.at(write.id), ignoreFocusResult)
+		case "Create":
+		case "Archive":
+			return HtmlCommand.focus(CreateTrigger, ignoreFocusResult)
+	}
+}
 
 export const Budgets = Html.component({
 	name: "Budgets",
@@ -562,12 +588,14 @@ export const Budgets = Html.component({
 							SaveBudget.make({ write: Write.Archive({ id: task.id }) }),
 						)
 			},
-			Saved: ($) => {
-				const { task } = $.model
-				const saved = $.evolve({ task: Task.Idle(), saving: false })
-				return task._tag === "Form" ? saved.run(focusTrigger(task)) : saved
+			Saved: ($, { write }) =>
+				$.evolve({ task: Task.Idle(), saving: false }).run(focusAfter(write)),
+			FailedSave: ($, { write, message }) => {
+				const failed = $.evolve({ saving: false, error: message })
+				return write._tag === "Pause" || write._tag === "Resume"
+					? failed.run(focusAfter(write))
+					: failed
 			},
-			FailedSave: ($, { message }) => $.evolve({ saving: false, error: message }),
 		},
 		view: (h, { task, saving, error }) => {
 			const result = h.queries.budgets
@@ -814,7 +842,11 @@ export const Budgets = Html.component({
 										}
 									: undefined,
 							columns: [
-								{ key: "name", heading: "Name", cell: ({ name }) => name },
+								{
+									key: "name",
+									heading: "Name",
+									cell: ({ name }) => h.span.attrs(sx(styles.name)).children(name),
+								},
 								{
 									key: "scope",
 									heading: "Applies to",
@@ -825,6 +857,7 @@ export const Budgets = Html.component({
 													.attrs({
 														href: `/${scope === "agent" ? "agents" : "sessions"}/${encodeURIComponent(target)}`,
 														title: target,
+														...sx(styles.name),
 													})
 													.children(
 														scope === "agent"
@@ -884,33 +917,32 @@ export const Budgets = Html.component({
 									cell: (budget) => {
 										const { id, name, state } = budget
 										const busy = saving || task._tag !== "Idle"
-										return h.div
-											.attrs(sx(styles.actions))
-											.children(
-												Button(h, { variant: "ghost", size: "sm" })
-													.ref(EditTrigger.at(id))
-													.attr("aria-label", `Edit ${name}`)
-													.disabled(busy)
-													.on("click", Message.ClickedEdit({ budget }))
-													.children("Edit"),
-												state === "paused"
-													? Button(h, { variant: "ghost", size: "sm" })
-															.attr("aria-label", `Resume ${name}`)
-															.disabled(busy)
-															.on("click", Message.ClickedResume({ id }))
-															.children("Resume")
-													: Button(h, { variant: "ghost", size: "sm" })
-															.attr("aria-label", `Pause ${name}`)
-															.disabled(busy)
-															.on("click", Message.ClickedPause({ id }))
-															.children("Pause"),
-												Button(h, { variant: "ghost", size: "sm" })
-													.ref(ArchiveTrigger.at(id))
-													.attr("aria-label", `Archive ${name}`)
-													.disabled(busy)
-													.on("click", Message.ClickedArchive({ id }))
-													.children("Archive"),
-											)
+										const pause = state === "paused" ? "Resume" : "Pause"
+										return h.div.attrs(sx(styles.rowActions)).children(
+											Button(h, { variant: "ghost", size: "sm" })
+												.ref(EditTrigger.at(id))
+												.attr("aria-label", `Edit ${name}`)
+												.disabled(busy)
+												.on("click", Message.ClickedEdit({ budget }))
+												.children("Edit"),
+											Button(h, { variant: "ghost", size: "sm" })
+												.ref(PauseTrigger.at(id))
+												.attr("aria-label", `${pause} ${name}`)
+												.disabled(busy)
+												.on(
+													"click",
+													state === "paused"
+														? Message.ClickedResume({ id })
+														: Message.ClickedPause({ id }),
+												)
+												.children(pause),
+											Button(h, { variant: "ghost", size: "sm" })
+												.ref(ArchiveTrigger.at(id))
+												.attr("aria-label", `Archive ${name}`)
+												.disabled(busy)
+												.on("click", Message.ClickedArchive({ id }))
+												.children("Archive"),
+										)
 									},
 								},
 							],

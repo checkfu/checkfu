@@ -91,7 +91,7 @@ it("shows how much of each limit is used and what happens when it is reached", a
 	)
 	const page = await open()
 	const row = async (name: string) =>
-		(await page.findByText(name, { selector: "td" })).closest("tr")?.textContent
+		(await page.findByText(name, { selector: "td span" })).closest("tr")?.textContent
 	const all = await row("Everything")
 	for (const text of [
 		"Whole workspace",
@@ -244,12 +244,20 @@ it("says what a stricter limit stops, and saves it only when asked again", async
 	expect(writes(sent)).toEqual([preview, preview, update])
 })
 
-it("pauses a budget at once and archives it only after a confirmation", async () => {
-	const sent = serve([budget("bdg_all", "Everything")], () => ({
-		body: budget("bdg_all", "Everything"),
-	}))
+it("pauses a budget at once, archives it only after a confirmation, and returns the focus", async () => {
+	const budgets = [budget("bdg_all", "Everything")]
+	const sent = serve(budgets, (path) => {
+		budgets.splice(
+			0,
+			1,
+			...(path.endsWith("/pause") ? [budget("bdg_all", "Everything", { status: "paused" })] : []),
+		)
+		return { body: budget("bdg_all", "Everything") }
+	})
 	const page = await open()
 	await click(await page.findByRole("button", { name: "Pause Everything" }))
+	const resume = await page.findByRole("button", { name: "Resume Everything" })
+	await waitFor(() => expect(document.activeElement).toBe(resume))
 	await click(page.getByRole("button", { name: "Archive Everything" }))
 	expect(page.getByText(/Archiving is permanent/u)).toBeTruthy()
 	expect(writes(sent).map(({ path }) => path)).toEqual(["/v1/budgets/bdg_all/pause"])
@@ -259,6 +267,9 @@ it("pauses a budget at once and archives it only after a confirmation", async ()
 		"/v1/budgets/bdg_all/pause",
 		"/v1/budgets/bdg_all/archive",
 	])
+	await waitFor(() =>
+		expect(document.activeElement).toBe(page.getByRole("button", { name: "Create budget" })),
+	)
 })
 
 it("reads a limit in the unit a person types and writes it back the same", () => {
