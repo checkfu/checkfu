@@ -634,17 +634,26 @@ it("sends a turn's outputs webhook from the outbox when its first send fails", a
 	using db = new DatabaseSync(":memory:")
 	const tenant = makeTenantClientMemory(() => 1000)
 	let reachable = false
+	const unanswered = Promise.withResolvers<void>()
 	const published: Array<string> = []
+	const sends: Array<Promise<unknown>> = []
 	const controller = makeSessionObjectController({
 		sql: makeNodeDoSql(db),
 		now: () => 1000,
 		alarmPlatform: { setAlarm: () => {}, deleteAlarm: () => {} },
 		tenants: tenant.service,
+		waitUntil: (sending) => {
+			sends.push(sending)
+		},
 		webhookEvents: {
 			publish: (event) =>
 				Effect.suspend(() => {
 					if (!reachable) {
-						return Effect.die(new Error("The webhook store is unavailable"))
+						// No answer while the test runs, then a failure.
+						return Effect.andThen(
+							Effect.promise(() => unanswered.promise),
+							Effect.die(new Error("The webhook store is unavailable")),
+						)
 					}
 					published.push(`${event.event_type} ${event.event_id}`)
 					return Effect.void
@@ -664,6 +673,7 @@ it("sends a turn's outputs webhook from the outbox when its first send fails", a
 			model: "model",
 		})
 		const outputs = { turn: 1, saved_json: "[]", skipped_json: "[]" }
+		// The record is answered while the send has no answer yet.
 		expect(await Effect.runPromise(controller.putSessionOutputs(outputs))).toMatchObject(outputs)
 		expect(published).toEqual([])
 		expect(queued()).toMatchObject({ n: 1 })
@@ -675,9 +685,12 @@ it("sends a turn's outputs webhook from the outbox when its first send fails", a
 		expect(published).toHaveLength(1)
 		// A send that succeeds at once leaves nothing for the alarm.
 		await Effect.runPromise(controller.putSessionOutputs({ ...outputs, turn: 2 }))
+		await sends.at(-1)
 		expect(published.at(-1)).toBe("session.outputs_recorded evt_session_outputs_sess_1_2")
 		expect(queued()).toMatchObject({ n: 0 })
 	} finally {
+		unanswered.resolve()
+		await Promise.all(sends)
 		tenant.close()
 	}
 })
