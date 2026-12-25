@@ -6933,8 +6933,7 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1,
-															"description": "Model ID, as an agent names one."
+															"minLength": 1
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -6964,8 +6963,7 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1,
-															"description": "Model ID, as an agent names one."
+															"minLength": 1
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -7808,8 +7806,7 @@
 																"properties": {
 																	"id": {
 																		"type": "string",
-																		"minLength": 1,
-																		"description": "Model ID, as an agent names one."
+																		"minLength": 1
 																	},
 																	"provider_credential_id": {
 																		"anyOf": [
@@ -7839,8 +7836,7 @@
 																"properties": {
 																	"id": {
 																		"type": "string",
-																		"minLength": 1,
-																		"description": "Model ID, as an agent names one."
+																		"minLength": 1
 																	},
 																	"provider_credential_id": {
 																		"anyOf": [
@@ -8520,8 +8516,7 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1,
-															"description": "Model ID, as an agent names one."
+															"minLength": 1
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -8551,8 +8546,7 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1,
-															"description": "Model ID, as an agent names one."
+															"minLength": 1
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -9206,8 +9200,7 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1,
-															"description": "Model ID, as an agent names one."
+															"minLength": 1
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -9237,8 +9230,7 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1,
-															"description": "Model ID, as an agent names one."
+															"minLength": 1
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -9948,7 +9940,7 @@
 												"type": "null"
 											}
 										],
-										"description": "The model of agents whose model is \"workspace-default\". Root API key only. Sessions that are open keep theirs. Null clears it, and such an agent then starts no session."
+										"description": "The model of agents whose model is \"workspace-default\". Root API key only. Sessions that are open keep theirs. Null clears it, and is refused with 409 while an active agent runs on it."
 									},
 									"default_fast_model": {
 										"anyOf": [
@@ -10635,8 +10627,7 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1,
-															"description": "Model ID, as an agent names one."
+															"minLength": 1
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -10666,8 +10657,7 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1,
-															"description": "Model ID, as an agent names one."
+															"minLength": 1
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -11323,8 +11313,7 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1,
-															"description": "Model ID, as an agent names one."
+															"minLength": 1
 														},
 														"provider_credential_id": {
 															"anyOf": [
@@ -11354,8 +11343,7 @@
 													"properties": {
 														"id": {
 															"type": "string",
-															"minLength": 1,
-															"description": "Model ID, as an agent names one."
+															"minLength": 1
 														},
 														"provider_credential_id": {
 															"anyOf": [

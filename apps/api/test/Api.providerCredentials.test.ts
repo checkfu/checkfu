@@ -401,6 +401,7 @@ describe("Provider credentials", () => {
 									"provider",
 								] as const,
 						),
+						[{ provider: "workspace-default", definition }, "already defined"] as const,
 						[
 							{ provider: "acme-two", definition: { ...definition, format: "gemini" } },
 							"",

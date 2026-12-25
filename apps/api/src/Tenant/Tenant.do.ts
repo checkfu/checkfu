@@ -1019,6 +1019,7 @@ export type TenantObjectShape = {
 	readonly listAgentsV2: (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
+		readonly model_id?: string
 		readonly name_contains?: string
 		readonly created_from?: number
 		readonly created_through?: number

@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import { WORKSPACE_DEFAULT_MODEL, WORKSPACE_FAST_MODEL } from "@checkfu/sdk/Schemas"
-import { resolveModelSpecifier } from "@checkfu/pi/providers"
+import { parseCustomProvidersManifest, resolveModelSpecifier } from "@checkfu/pi/providers"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
@@ -37,9 +37,26 @@ const makeCall = Effect.map(makeApiHandler, ({ fetch }) => ({
 		}),
 }))
 
-it("names no model of the catalog", () => {
-	expect(resolveModelSpecifier(WORKSPACE_DEFAULT_MODEL)).toBeNull()
-	expect(resolveModelSpecifier(WORKSPACE_FAST_MODEL)).toBeNull()
+it("names no model of the catalog, and no custom provider or model of one may take the name", () => {
+	const provider = (id: string, models: Readonly<Record<string, { max_tokens: number }>>) =>
+		parseCustomProvidersManifest(
+			JSON.stringify({
+				[id]: {
+					format: "openai-completions",
+					base_url: "https://lab.example/v1",
+					api_key_env: "CHECKFU_PROVIDER_SECRET_LAB_API_KEY",
+					models,
+				},
+			}),
+		)
+	const lab = provider("lab", { "lab-1": { max_tokens: 1000 } })
+	expect(resolveModelSpecifier("lab/lab-2", { customProviders: lab })?.provider).toBe("lab")
+	for (const name of [WORKSPACE_DEFAULT_MODEL, WORKSPACE_FAST_MODEL]) {
+		expect(resolveModelSpecifier(name)).toBeNull()
+		expect(resolveModelSpecifier(`lab/${name}`, { customProviders: lab })).toBeNull()
+		expect(() => provider(name, {})).toThrow(/workspace's model/u)
+		expect(() => provider("lab", { [name]: { max_tokens: 1000 } })).toThrow(/workspace's model/u)
+	}
 })
 
 it(
@@ -122,8 +139,32 @@ it(
 					yield* sendAndSettle(fetch, idOf(after.body), ["Hi"], 1)
 					expect(asked).toEqual(["gpt-6-luna", "gpt-6-luna", "gpt-6-luna", "gpt-6-sol"])
 
+					for (const path of [
+						`/v1/sessions/${idOf(before.body)}/events?limit=100`,
+						`/v1/sessions/${idOf(after.body)}`,
+						"/v1/runs",
+						"/v1/usage",
+					]) {
+						const { status, body } = yield* call("GET", path)
+						expect([path, status]).toEqual([path, 200])
+						expect(JSON.stringify(body), path).not.toContain(WORKSPACE_DEFAULT_MODEL)
+					}
+
+					expect(yield* call("POST", WORKSPACE, { default_model: null })).toMatchObject({
+						status: 409,
+						body: { error: { message: expect.stringContaining(idOf(agent.body)) } },
+					})
+					expect(
+						(yield* call("POST", `/v1/agents/${idOf(agent.body)}`, { model: "gpt-6-luna" })).status,
+					).toBe(200)
 					expect((yield* call("POST", WORKSPACE, { default_model: null })).status).toBe(200)
-					expect(yield* open).toMatchObject({
+					expect(
+						yield* call("POST", "/v1/sessions", {
+							agent: idOf(agent.body),
+							agent_version: 1,
+							environment_id: environment,
+						}),
+					).toMatchObject({
 						status: 400,
 						body: { error: { message: expect.stringContaining("no default_model") } },
 					})

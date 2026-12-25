@@ -5,8 +5,18 @@ import {
 	resourceMetadataFields,
 } from "@checkfu/domain/ResourceMetadata"
 import type { UpdateWorkspaceBody } from "@checkfu/sdk/Api"
-import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { Workspace as WorkspaceResource, WorkspaceModel } from "@checkfu/sdk/Schemas"
+import {
+	ConcreteModelId,
+	DEFAULT_WORKSPACE_ID,
+	WORKSPACE_DEFAULT_MODEL,
+	WORKSPACE_FAST_MODEL,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
+import type {
+	Workspace as WorkspaceResource,
+	WorkspaceModel,
+	WorkspaceModelAlias,
+} from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
@@ -146,17 +156,45 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 
 		const { validateExecution } = yield* makeModelCheck
 
-		/** What an update stores for a workspace model: undefined when it names none, null when it clears it. */
-		const checkedModel = (asked: UpdateWorkspaceBody["default_model"], id: WorkspaceId) =>
-			asked === undefined || asked === null
-				? Effect.succeed(asked)
-				: Effect.map(
-						validateExecution(asked, id, { autoResolveCredential: true }),
-						(model): WorkspaceModel => ({
-							id: model.id,
-							provider_credential_id: model.provider_credential_id ?? null,
-						}),
+		/** A workspace model is cleared only while no active agent's current version runs on it. */
+		const refuseModelInUse = (alias: WorkspaceModelAlias, id: WorkspaceId) =>
+			Effect.gen(function* () {
+				const { data } = yield* tenants
+					.forTenant(id)
+					.listAgentsV2({ workspace_id: id, model_id: alias, limit: 1 })
+				const agent = data[0]
+				if (agent !== undefined) {
+					return yield* reject(
+						409,
+						`Agent ${agent.id} runs on "${alias}". Choose another model for the workspace, or give each such agent a model of its own first.`,
+						{ resource_id: agent.id },
 					)
+				}
+			})
+
+		/** What an update stores for a workspace model: undefined when it names none, null when it clears it. */
+		const checkedModel = (
+			alias: WorkspaceModelAlias,
+			asked: UpdateWorkspaceBody["default_model"],
+			current: WorkspaceModel | null,
+			id: WorkspaceId,
+		) =>
+			Effect.gen(function* () {
+				if (asked === undefined) {
+					return undefined
+				}
+				if (asked === null) {
+					if (current !== null) {
+						yield* refuseModelInUse(alias, id)
+					}
+					return null
+				}
+				const model = yield* validateExecution(asked, id, { autoResolveCredential: true })
+				return {
+					id: ConcreteModelId.make(model.id),
+					provider_credential_id: model.provider_credential_id ?? null,
+				}
+			})
 
 		const requireLive = (id: WorkspaceId) =>
 			Effect.gen(function* () {
@@ -358,9 +396,16 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 									? null
 									: yield* applyMetadataPatch(state.metadata_json, payload.metadata)
 
-							const defaultModel = yield* checkedModel(payload.default_model, params.workspace_id)
+							const defaultModel = yield* checkedModel(
+								WORKSPACE_DEFAULT_MODEL,
+								payload.default_model,
+								state.default_model,
+								params.workspace_id,
+							)
 							const defaultFastModel = yield* checkedModel(
+								WORKSPACE_FAST_MODEL,
 								payload.default_fast_model,
+								state.default_fast_model,
 								params.workspace_id,
 							)
 							const updated = yield* directory.updateWorkspace({

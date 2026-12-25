@@ -13264,7 +13264,7 @@ export const UpdateWorkspaceBody = Schema.Struct({
 	event_archive_after_turns: Schema.optionalKey(WorkspaceEventArchiveAfterTurns),
 	default_model: Schema.optionalKey(
 		Schema.NullOr(WorkspaceModelInput).annotate({
-			description: `The model of agents whose model is "${WORKSPACE_DEFAULT_MODEL}". Root API key only. Sessions that are open keep theirs. Null clears it, and such an agent then starts no session.`,
+			description: `The model of agents whose model is "${WORKSPACE_DEFAULT_MODEL}". Root API key only. Sessions that are open keep theirs. Null clears it, and is refused with 409 while an active agent runs on it.`,
 		}),
 	),
 	default_fast_model: Schema.optionalKey(

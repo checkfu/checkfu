@@ -17678,7 +17678,7 @@ const workspacesUpdateCommand = CommandMake(
 		defaultModel: FlagString("default-model").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'The model of agents whose model is "workspace-default". Root API key only. Sessions that are open keep theirs. Null clears it, and such an agent then starts no session. (JSON, YAML, or @file)',
+				'The model of agents whose model is "workspace-default". Root API key only. Sessions that are open keep theirs. Null clears it, and is refused with 409 while an active agent runs on it. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
