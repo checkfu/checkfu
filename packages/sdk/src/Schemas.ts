@@ -2642,6 +2642,15 @@ export const RunModelSpendLimit = MicroUsd.annotate({
 export const SessionMachine = Schema.Union([
 	Schema.Struct({ state: Schema.Literal("asleep") }),
 	Schema.Struct({
+		state: Schema.Literal("unknown").annotate({
+			description:
+				"The machine was up, and its self-hosted runner has not called for more than 45 seconds. Whether something still runs in it is not known, and settled does not count it. Start the runner again to reach the machine.",
+		}),
+		runner_seen_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
+			description: "When a runner of the environment last called; null when no call is on record.",
+		}),
+	}),
+	Schema.Struct({
 		state: Schema.Literal("awake"),
 		reason: Schema.Literals(["command", "background_process", "idle_timer"]).annotate({
 			description:
@@ -2664,7 +2673,7 @@ export const SessionSnapshot = Schema.Struct({
 	}),
 	settled: Schema.optionalKey(Schema.Boolean).annotate({
 		description:
-			"Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out.",
+			"Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose state is unknown is not counted. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out.",
 	}),
 	id: SessionId,
 	type: Schema.Literal("session"),
