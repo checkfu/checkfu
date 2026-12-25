@@ -392,7 +392,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                         result = await result
                     elif hasattr(result, "__next__"):
                         result = list(result)
-                except (APIError, TypeError, httpx.TransportError) as error:
+                except (APIError, TypeError, RuntimeError, httpx.TransportError) as error:
                     result = error
                 runs.append((result, sent, waits))
         return runs
@@ -562,6 +562,139 @@ def events(*items):
 
 def numbered(*seqs):
     return events(*({"seq": seq, "type": "agent.message"} for seq in seqs))
+
+
+def custom_call(call, name="add", **extra):
+    return {"type": "agent.custom_tool_use", "tool_use_id": call, "name": name, "input": {"a": 1, "b": 2}, **extra}
+
+
+def running(turn):
+    return {"type": "session.status_running", "turn": turn}
+
+
+def idle(turn, reason="end_turn", *calls):
+    stop = {"type": reason, **({"event_ids": calls} if calls else {})}
+    return {"type": "session.status_idle", "turn": turn, "stop_reason": stop}
+
+
+def says(text):
+    return {"type": "agent.message", "content": [{"type": "text", "text": text}]}
+
+
+class LocalTools(BothClients):
+    """The session has one event, and the prompt gets turn 2."""
+
+    async def follow(self, history, tools, answers=0, answer=dict(status_code=200, json={"data": []})):
+        stream = events(*({"seq": seq, **event} for seq, event in enumerate(history, 6)))
+        sent = dict(status_code=200, json={"data": [{"type": "user.message", "id": "msg_2", "turn": 2}]})
+        responses = [dict(status_code=200, json={"data": [{"seq": 5}]}), sent, stream]
+        responses += [answer] * answers
+        runs = await self.both(responses, lambda api: api.run_with_local_tools("ses_1", "Add.", tools))
+        results = []
+        for result, requests, _ in runs:
+            self.assertEqual(len(requests), len(responses))
+            prompt, stream = requests[1:3]
+            self.assertEqual(json.loads(prompt.content)["events"][0]["content"][0]["text"], "Add.")
+            self.assertEqual(stream.url.params["after"], "5")
+            results.append((result, [json.loads(r.content)["events"][0] for r in requests[3:]]))
+        return results
+
+    async def test_answers_the_calls_of_its_own_turn(self):
+        history = [
+            custom_call("other"), idle(1, "requires_action", "other"), says("Before."), idle(1),
+            running(2), custom_call("closed"), custom_call("mine"), idle(2, "requires_action", "mine"),
+            idle(2, "requires_action", "mine"), running(2), says("It is 3."), idle(2),
+        ]
+        for result, sent in await self.follow(history, {"add": lambda value: value["a"] + value["b"]}, 1):
+            self.assertEqual((result.text, result.stop_reason, result.pending_ids), ("It is 3.", "end_turn", ()))
+            self.assertEqual([(run.call_id, run.output) for run in result.tool_runs], [("mine", "3")])
+            self.assertEqual(sent, [{
+                "type": "user.custom_tool_result", "custom_tool_use_id": "mine", "is_error": False,
+                "content": [{"type": "text", "text": "3"}],
+            }])
+
+    async def test_sends_an_error_and_cuts_a_long_result(self):
+        def fail(_):
+            raise ValueError("No such order")
+
+        history = [
+            running(2), custom_call("bad", "fail"), custom_call("long", "talk"),
+            idle(2, "requires_action", "bad", "long"), running(2), idle(2),
+        ]
+        long = "\N{GRINNING FACE}" * 9000
+        for result, sent in await self.follow(history, {"fail": fail, "talk": lambda _: long}, 2):
+            self.assertEqual([run.is_error for run in result.tool_runs], [True, False])
+            self.assertEqual((sent[0]["is_error"], sent[0]["content"][0]["text"]), (True, "No such order"))
+            cut = sent[1]["content"][0]["text"]
+            self.assertLessEqual(len(cut.encode("utf-16-le")) // 2, 16_384)
+            self.assertTrue(cut.endswith("[Cut: the tool returned 9000 characters]"))
+            self.assertEqual(result.tool_runs[1].output, long)
+
+    async def test_leaves_what_a_person_must_answer(self):
+        history = [
+            running(2), custom_call("mine"), custom_call("form", mcp_server_name="docs"), custom_call("lost", "none"),
+            idle(2, "requires_action", "mine", "approval", "form", "lost"),
+        ]
+        for result, sent in await self.follow(history, {"add": lambda _: "ok"}, 1):
+            self.assertEqual([event["custom_tool_use_id"] for event in sent], ["mine"])
+            self.assertEqual((result.stop_reason, result.pending_ids), ("requires_action", ("approval", "form", "lost")))
+
+    async def test_skips_a_call_another_client_answered(self):
+        answered = {"type": "user.custom_tool_result", "custom_tool_use_id": "mine", "content": []}
+        history = [running(2), custom_call("mine"), answered, idle(2, "requires_action", "mine"), running(2), idle(2)]
+        for result, sent in await self.follow(history, {"add": lambda _: "ok"}):
+            self.assertEqual((result.stop_reason, result.tool_runs, sent), ("end_turn", (), []))
+
+    async def test_goes_on_when_another_client_answered_first(self):
+        history = [
+            running(2), custom_call("mine"), idle(2, "requires_action", "mine"),
+            {"type": "session.added_later"}, running(2), says("Theirs."), idle(2),
+        ]
+        for result, sent in await self.follow(history, {"add": lambda _: "ok"}, 1, dict(status_code=409, json={})):
+            self.assertEqual((result.text, result.stop_reason, len(sent)), ("Theirs.", "end_turn", 1))
+
+    async def test_sends_a_result_again_under_its_own_key(self):
+        history = [running(2), custom_call("mine"), idle(2, "requires_action", "mine"), running(2), idle(2)]
+        done = dict(status_code=200, json={"data": []})
+        sent = dict(status_code=200, json={"data": [{"type": "user.message", "id": "msg_2", "turn": 2}]})
+        stream = events(*({"seq": seq, **event} for seq, event in enumerate(history, 1)))
+        follow = lambda api: api.run_with_local_tools("ses_1", "Add.", {"add": lambda _: "ok"})
+        for result, requests, _ in await self.both([done, sent, stream, httpx.ReadError("reset"), done], follow):
+            self.assertEqual((result.stop_reason, len(result.tool_runs)), ("end_turn", 1))
+            prompt, first, second = (requests[at].headers["Idempotency-Key"] for at in (1, 3, 4))
+            self.assertEqual(first, second)
+            self.assertNotEqual(prompt, first)
+
+    async def test_says_why_the_message_got_no_turn(self):
+        taken_back = {"type": "user.message_cancelled", "cancelled_event_id": "msg_2"}
+        for result, _ in await self.follow([taken_back], {}):
+            self.assertIn("taken back", str(result))
+        for result, _ in await self.follow([running(1), says("Busy."), {"type": "session.archived"}], {}):
+            self.assertEqual((result.text, result.stop_reason), ("", "archived"))
+
+    async def test_follows_a_message_handed_to_the_running_turn(self):
+        steered = {"type": "user.message_steered", "steered_event_id": "msg_2", "turn": 1}
+        for result, _ in await self.follow([running(1), steered, says("Both done."), idle(1)], {}):
+            self.assertEqual((result.text, result.stop_reason), ("Both done.", "end_turn"))
+
+    async def test_waits_for_an_async_function(self):
+        async def add(value):
+            return {"sum": value["a"] + value["b"]}
+
+        answers = [
+            dict(status_code=200, json={"data": []}),
+            dict(status_code=200, json={"data": [{"type": "user.message", "id": "msg_2", "turn": 1}]}),
+            events(
+                {"seq": 1, **running(1)}, {"seq": 2, **custom_call("mine")},
+                {"seq": 3, **idle(1, "requires_action", "mine")}, {"seq": 4, **idle(1)},
+            ),
+            dict(status_code=200, json={"data": []}),
+        ]
+        transport = partial(httpx.AsyncClient, transport=httpx.MockTransport(lambda _: httpx.Response(**answers.pop(0))))
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(transport)):
+            async with AsyncCheckfu(base_url="https://example.test", api_key="test") as api:
+                result = await api.run_with_local_tools("ses_1", "Add.", {"add": add})
+        self.assertEqual([run.output for run in result.tool_runs], ['{"sum": 3}'])
 
 
 class Reconnects(BothClients):
