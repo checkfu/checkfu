@@ -668,7 +668,11 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 	if (node.type === "artifact") {
 		return node.action === "read"
 			? [node.artifact_id, node.path]
-			: [node.artifact_id, ...node.files.flatMap(({ path, content }) => [path, content])]
+			: [
+					node.artifact_id,
+					...(typeof node.expected_version === "string" ? [node.expected_version] : []),
+					...node.files.flatMap(({ path, content }) => [path, content]),
+				]
 	}
 	if (node.type === "sessions") {
 		return [node.agent_id]
@@ -1165,6 +1169,14 @@ const agentDefaultProblems = (
 					: []),
 			]
 
+/** The version an Artifact save expects, once its template is resolved. Undefined when that is not a whole number from 1. */
+export const expectedArtifactVersion = (value: number | string): number | undefined => {
+	const version = Number(value)
+	return Number.isSafeInteger(version) && version > 0 && String(version) === String(value)
+		? version
+		: undefined
+}
+
 const resourceProblems = (id: string, node: AutomationNode | ActionNode): ReadonlyArray<string> => {
 	const problems: Array<string> = []
 	const validate = (value: string, valid: (value: string) => boolean, message: string) => {
@@ -1187,6 +1199,13 @@ const resourceProblems = (id: string, node: AutomationNode | ActionNode): Readon
 	if (node.type === "artifact") {
 		for (const path of node.action === "read" ? [node.path] : node.files.map(({ path }) => path)) {
 			validate(path, Schema.is(ArtifactPath), "use a path relative to the Artifact root.")
+		}
+		if (node.action === "save") {
+			validate(
+				String(node.expected_version),
+				(version) => expectedArtifactVersion(version) !== undefined,
+				"use a whole number as the expected version, or a template that resolves to one.",
+			)
 		}
 	}
 	return problems
@@ -1472,6 +1491,10 @@ const renderResource = (node: ResourceNode, render: (value: string) => string) =
 				: {
 						...node,
 						artifact_id,
+						expected_version:
+							typeof node.expected_version === "string"
+								? render(node.expected_version)
+								: node.expected_version,
 						files: node.files.map(({ path, content }) => ({
 							path: render(path),
 							content: render(content),

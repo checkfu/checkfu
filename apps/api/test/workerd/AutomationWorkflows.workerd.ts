@@ -28,6 +28,9 @@ import { TEST_MODEL } from "./TestModel.ts"
 const mcpAddress = (logs: ReadonlyArray<string>) =>
 	stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
 
+const soon = () => new Date(Date.now() + 5000).toISOString()
+const once = (at: string) => ({ schedule: { type: "once", at } as const })
+
 describe("automation workflows through native Workers", () => {
 	const { apiJson, createWorkflow, resources, setup, stop, worker, workflow } =
 		automationWorkflowTestFixture("AutomationWorkflowFixture")
@@ -1124,6 +1127,123 @@ describe("automation workflows through native Workers", () => {
 				status: 200,
 				body: { content_sha256: seeded.body.content_sha256 },
 			})
+		},
+	)
+
+	it(
+		"saves the next Artifact version on every scheduled run with the version an earlier step read",
+		{ timeout: 120_000, tags: ["acceptance"] },
+		async ({ signal }) => {
+			const created = await apiJson<{ readonly id: string }>("/v1/artifacts", {
+				method: "POST",
+				body: { name: "Daily report", files: [{ path: "report.md", content: "Start" }] },
+				signal,
+			})
+			expect(created.status).toBe(201)
+			const artifact = `/v1/artifacts/${created.body.id}`
+			const report = (expected_version: string) =>
+				({
+					start: "read",
+					nodes: {
+						read: {
+							type: "artifact",
+							action: "read",
+							artifact_id: created.body.id,
+							path: "report.md",
+							then: { out: "change", missing: null, error: null },
+						},
+						change: {
+							type: "code",
+							script: String.raw`return nodes.read.output.content + "\n- Checked at " + trigger.scheduled_at`,
+							then: { out: "save", error: null },
+						},
+						save: {
+							type: "artifact",
+							action: "save",
+							artifact_id: created.body.id,
+							expected_version,
+							files: [{ path: "report.md", content: "{{nodes.change.output}}" }],
+							then: { out: "done", conflict: null, error: null },
+						},
+						done: { type: "end", result: "{{nodes.save.output.version}}" },
+					},
+				}) satisfies WorkflowGraph
+			const firstAt = soon()
+			const id = await createWorkflow(
+				{
+					...workflow("Save the daily report", report("{{nodes.read.output.version}}")),
+					...once(firstAt),
+				},
+				signal,
+			)
+			const automation = `/v1/automations/${id}`
+			const finished = (run: number, at: string, version: number) =>
+				expect
+					.poll(() => apiJson(`${automation}/runs/${run}`, { signal }), { timeout: 40_000 })
+					.toMatchObject({
+						status: 200,
+						body: {
+							status: "succeeded",
+							trigger: { type: "schedule", scheduled_at: at },
+							result: String(version),
+							steps: [
+								{ node: "read", exit: "out", output: { version: version - 1 } },
+								{ node: "change", exit: "out" },
+								{ node: "save", exit: "out", output: { version } },
+								{ node: "done" },
+							],
+						},
+					})
+			await finished(1, firstAt, 2)
+			await expect
+				.poll(() => apiJson(automation, { signal }), { timeout: 20_000 })
+				.toMatchObject({ body: { status: "paused", pause_reason: "schedule_exhausted" } })
+			const secondAt = soon()
+			expect(
+				await apiJson(`${automation}/unpause`, { method: "POST", body: once(secondAt), signal }),
+			).toMatchObject({ status: 200, body: { status: "active" } })
+			await finished(2, secondAt, 3)
+
+			const error = { type: "workflow_artifact_version_invalid" }
+			const unread = report("{{nodes.read.output.content}}")
+			expect(
+				await apiJson("/v1/automations/test", {
+					method: "POST",
+					body: {
+						...unread,
+						trigger: { body: {} },
+						step: { node: "save", samples: { read: { output: { content: "Start" } } } },
+					},
+					signal,
+				}),
+			).toMatchObject({ status: 200, body: { verdict: "failed", error } })
+			const wrong = await createWorkflow(workflow("Save with a wrong version", unread), signal)
+			const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${wrong}/run`, {
+				method: "POST",
+				signal,
+			})
+			expect(queued.status).toBe(201)
+			await expect
+				.poll(() => apiJson(`/v1/automation_runs/${queued.body.id}`, { signal }), {
+					timeout: 20_000,
+				})
+				.toMatchObject({
+					status: 200,
+					body: {
+						status: "failed",
+						steps: [{ node: "read" }, { node: "change" }, { node: "save", exit: "error", error }],
+					},
+				})
+			expect(await apiJson(artifact, { signal })).toMatchObject({
+				status: 200,
+				body: { version: 3 },
+			})
+			expect(await apiJson(`${artifact}/versions/3/file?file=report.md`, { signal })).toMatchObject(
+				{
+					status: 200,
+					body: { content: `Start\n- Checked at ${firstAt}\n- Checked at ${secondAt}` },
+				},
+			)
 		},
 	)
 
