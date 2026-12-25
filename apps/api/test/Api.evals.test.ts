@@ -1,7 +1,7 @@
 import * as Deferred from "effect/Deferred"
 import * as Fiber from "effect/Fiber"
 import { MAX_EVAL_SET_BYTES } from "@checkfu/sdk/Limits"
-import { describe, expect, it } from "@effect/vitest"
+import { describe, expect, it, vi } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
@@ -858,6 +858,256 @@ describe("Evals", () => {
 			await closeAll()
 		}
 	})
+})
+
+describe("Eval runs that settle with nobody reading them", () => {
+	const HOUR = 60 * 60 * 1000
+	const cases = ["first", "second", "third"]
+	const refusals = (status: number) => () => new Response(null, { status })
+	const yes = () =>
+		Response.json({
+			answers: { answer: { type: "noul", noul: 0.9 } },
+			usage: { input_tokens: 9 },
+		})
+	const settling =
+		(
+			answer: (reply: string, asked: number) => Response,
+			body: (world: {
+				readonly apiFetch: ApiFetch
+				readonly run: EvalRun
+				/** Every request to the decision model, by the reply it is about. */
+				readonly asked: ReadonlyArray<string>
+				/** Lets the cases answer, then delivers what is due until the run completes or `until` holds. */
+				readonly settle: (until?: () => boolean) => Effect.Effect<void>
+				/** Delivers what is due after this much more time, a few times over. */
+				readonly later: (ms: number) => Effect.Effect<void>
+				/** Deliveries still to be made, one that failed included. */
+				readonly pending: Effect.Effect<number>
+				readonly announced: Effect.Effect<ReadonlyArray<string>>
+			}) => Effect.Effect<void>,
+			/** Called when grading reads another case's session; it may throw. */
+			beforeCaseRead: () => void = () => undefined,
+		) =>
+		async () => {
+			const gate = Promise.withResolvers<void>()
+			const asked: Array<string> = []
+			const network: typeof fetch = async (input, init) => {
+				const { state } = Schema.decodeUnknownSync(Schema.Struct({ state: Schema.String }))(
+					await new Request(input, init).json(),
+				)
+				const { reply } = Schema.decodeSync(
+					Schema.fromJsonString(Schema.Struct({ reply: Schema.String })),
+				)(state)
+				asked.push(reply)
+				return answer(reply, asked.length)
+			}
+			const { layer, closeAll, sessionClient } = makePiDurableTestLayer(
+				async (model, context) => {
+					await gate.promise
+					return makeAssistantReply(model, null, extractLastUserText(context), 5, 2)
+				},
+				{
+					systemOneNetwork: network,
+					wrapSessionClient: (client) => ({
+						forSession: (id) => {
+							const session = client.forSession(id)
+							return {
+								...session,
+								getRunForEvent: (eventId) =>
+									Effect.andThen(Effect.sync(beforeCaseRead), session.getRunForEvent(eventId)),
+							}
+						},
+					}),
+					env: {
+						CHECKFU_API_KEY: TEST_API_KEY,
+						OPENAI_API_KEY: "sk-openai-test",
+						TYPESAFE_API_KEY: "eval-fixture",
+					},
+				},
+			)
+			const real = Date.now.bind(Date)
+			let ahead = 0
+			const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + ahead)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const { fetch: apiFetch } = yield* makeApiHandler
+						const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+						const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+							name: "Diner",
+							model: "gpt-4o-mini",
+							replies_only: true,
+						})
+						const set = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/eval_sets", {
+							name: "Manners",
+							cases: cases.map((id) => ({ id, input: id })),
+							graders: [{ type: "rubric", rubric: "Does the reply ask politely?" }],
+						})
+						const hook = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/webhooks", {
+							url: "https://hooks.example.com/evals",
+							event_types: ["eval_run.completed"],
+						})
+						const run = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+							eval_set_id: set.body.id,
+							agent_id: agent.body.id,
+						})
+						expect(run.body.status).toBe("running")
+						const sessions = run.body.results.flatMap(({ session_id }) => session_id ?? [])
+						expect(sessions).toHaveLength(cases.length)
+						const flush = Effect.forEach(
+							sessions,
+							(id) => sessionClient.controllerFor(id).flushTenantOutbox(),
+							{ discard: true },
+						)
+						const completed = Effect.map(
+							tenant.getEvalRun(DEFAULT_WORKSPACE_ID, run.body.id),
+							(row) => row !== null && row.completed_at !== null,
+						)
+						yield* body({
+							apiFetch,
+							run: run.body,
+							asked,
+							settle: (until = () => false) =>
+								Effect.gen(function* () {
+									gate.resolve()
+									for (let i = 0; i < 250 && !until() && !(yield* completed); i++) {
+										yield* Effect.sleep("20 millis")
+										yield* flush
+									}
+								}),
+							later: (ms) =>
+								Effect.gen(function* () {
+									yield* Effect.sleep("100 millis")
+									ahead += ms
+									for (let i = 0; i < 10; i++) {
+										yield* flush
+										yield* Effect.sleep("20 millis")
+									}
+								}),
+							pending: Effect.map(
+								Effect.forEach(sessions, (id) =>
+									sessionClient.controllerFor(id).pendingOutboxCount(),
+								),
+								(counts) => counts.reduce((sum, count) => sum + count, 0),
+							),
+							announced: Effect.map(
+								call<{ readonly data: ReadonlyArray<{ readonly event_id: string }> }>(
+									apiFetch,
+									"GET",
+									`/v1/webhooks/${hook.body.id}/deliveries`,
+								),
+								(sent) => sent.body.data.map(({ event_id }) => event_id),
+							),
+						})
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				clock.mockRestore()
+				gate.resolve()
+				await closeAll()
+			}
+		}
+
+	it(
+		"asks once per case and delivers nothing again when the decision model answers",
+		settling(yes, ({ run, asked, settle, later, pending, announced }) =>
+			Effect.gen(function* () {
+				yield* settle()
+				yield* later(0)
+				expect(asked.toSorted()).toEqual(cases)
+				expect(yield* pending).toBe(0)
+				expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+			}),
+		),
+		15_000,
+	)
+
+	it(
+		"asks only for the case a busy model did not grade, then completes and is announced once",
+		settling(
+			// Each ask tries three times, so the first ask about the third case gets no answer.
+			(() => {
+				let busy = 3
+				return (reply: string) => (reply === "third" && busy-- > 0 ? refusals(503)() : yes())
+			})(),
+			({ apiFetch, run, asked, settle, announced }) =>
+				Effect.gen(function* () {
+					yield* settle()
+					expect(asked.filter((reply) => reply !== "third").toSorted()).toEqual(["first", "second"])
+					expect(asked.filter((reply) => reply === "third")).toHaveLength(4)
+					expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+					expect((yield* settledRun(apiFetch, run.id)).summary.passed).toBe(3)
+				}),
+		),
+		15_000,
+	)
+
+	it(
+		"stops asking by itself after an hour, and asks again when the run is read",
+		settling(refusals(503), ({ apiFetch, run, asked, settle, later, pending, announced }) =>
+			Effect.gen(function* () {
+				yield* settle(() => asked.length === 9)
+				yield* later(HOUR - 2000)
+				expect(yield* pending).toBe(0)
+				const requests = asked.length
+				yield* later(HOUR)
+				expect(asked).toHaveLength(requests)
+				expect(yield* announced).toEqual([])
+				const read = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
+				expect(read.body.status).toBe("running")
+				expect(asked).toHaveLength(requests + 9)
+			}),
+		),
+		15_000,
+	)
+
+	it("stops after an hour when a case's session cannot be read, and completes on a later read", () => {
+		let broken = false
+		let failed = 0
+		return settling(
+			yes,
+			({ apiFetch, run, settle, later, pending, announced }) =>
+				Effect.gen(function* () {
+					broken = true
+					yield* settle(() => failed > 0)
+					yield* later(HOUR - 2000)
+					expect(yield* pending).toBe(0)
+					const reads = failed
+					yield* later(HOUR)
+					expect(failed).toBe(reads)
+					expect(yield* announced).toEqual([])
+					broken = false
+					expect((yield* settledRun(apiFetch, run.id)).summary.passed).toBe(3)
+				}),
+			() => {
+				if (broken) {
+					failed++
+					throw new Error("The case's session cannot be read.")
+				}
+			},
+		)()
+	}, 15_000)
+
+	it(
+		"fails a grader whose question the decision model refuses, so the run completes",
+		settling(refusals(400), ({ apiFetch, run, asked, settle }) =>
+			Effect.gen(function* () {
+				yield* settle()
+				const read = yield* settledRun(apiFetch, run.id)
+				expect(read.results.map(({ grades }) => grades)).toEqual(
+					cases.map(() => [
+						{
+							type: "rubric",
+							passed: false,
+							reason: "The decision model refused the question (HTTP 400).",
+						},
+					]),
+				)
+				expect(asked).toHaveLength(3)
+			}),
+		),
+		15_000,
+	)
 })
 
 describe("Eval mistakes", () => {

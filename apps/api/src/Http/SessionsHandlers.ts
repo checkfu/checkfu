@@ -3319,7 +3319,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			})
 
 		// Grades each case whose run has stopped; once every one has, the results are kept and not read again.
-		const readEvalRun = (workspaceId: WorkspaceId, id: string, local?: SettledCase) =>
+		const gradeEvalRun = (workspaceId: WorkspaceId, id: string, local?: SettledCase) =>
 			Effect.gen(function* () {
 				const tenant = tenants.forTenant(workspaceId)
 				const row: EvalRunRow | null = yield* tenant.getEvalRun(workspaceId, id, local?.sessionId)
@@ -3373,6 +3373,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const read: ReadonlyArray<{
 					readonly launch: EvalCaseLaunch
 					readonly settledAt: number | null
+					readonly unanswered: boolean
 					readonly result: EvalCaseResult
 				}> = yield* Effect.forEach(
 					launches,
@@ -3387,6 +3388,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							const refused = (refusal: Extract<EvalCaseLaunch, { _tag: "Refused" }>) => ({
 								launch: refusal,
 								settledAt: null,
+								unanswered: false,
 								result: caseResult({
 									evalCase,
 									sessionId,
@@ -3435,6 +3437,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							const grades = launch.grades ?? (judged?._tag === "Graded" ? judged.grades : null)
 							return {
 								settledAt: run.completed_at?.epochMilliseconds ?? null,
+								unanswered: judged?._tag === "Later",
 								launch: judged?._tag === "Graded" ? { ...launch, grades: judged.grades } : launch,
 								result: caseResult({
 									evalCase,
@@ -3500,7 +3503,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					...spendOf(result.session_id),
 				}))
 
-				return {
+				const run = {
 					type: "eval_run",
 					id: row.id,
 					eval_set_id: row.eval_set_id,
@@ -3514,13 +3517,25 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					created_at: DateTime.makeUnsafe(row.created_at),
 					completed_at: completedAt === null ? null : DateTime.makeUnsafe(completedAt),
 				} satisfies EvalRunResource
+				return { run, unanswered: read.some((one) => one.unanswered) }
 			}).pipe(Effect.provide(SystemOneJudgmentLive))
+		const readEvalRun = (workspaceId: WorkspaceId, id: string) =>
+			Effect.map(gradeEvalRun(workspaceId, id), ({ run }) => run)
 
 		const settlement = yield* Effect.serviceOption(EvalSettlement)
 		if (Option.isSome(settlement)) {
-			const context = yield* Effect.context<Effect.Services<ReturnType<typeof readEvalRun>>>()
+			const context = yield* Effect.context<Effect.Services<ReturnType<typeof gradeEvalRun>>>()
 			settlement.value.bind((local) =>
-				readEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
+				gradeEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
+					// The outbox delivers a settlement that dies again, waiting longer each time.
+					Effect.flatMap(({ unanswered }) =>
+						unanswered ? Effect.die(new Error("A grader could not answer yet.")) : Effect.void,
+					),
+					Effect.catchDefect((defect) =>
+						local.lastTry
+							? Effect.logWarning("Eval run left for a read to finish", defect)
+							: Effect.die(defect),
+					),
 					Effect.provideContext(context),
 					Effect.ignore,
 				),
