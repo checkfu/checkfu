@@ -293,7 +293,7 @@ export const makeSessionClientFromStores = (
 			resolveToolConfirmation: (input) => Effect.sync(() => s().resolveToolConfirmation(input)),
 			listPendingToolConfirmations: (turn) =>
 				Effect.sync(() => s().listPendingToolConfirmations(turn)),
-			putSessionOutputs: (input) => Effect.sync(() => s().putSessionOutputs(input)),
+			putSessionOutputs: (input) => Effect.sync(() => s().putSessionOutputs(input).record),
 			getSessionOutputs: (turn) => Effect.sync(() => s().getSessionOutputs(turn)),
 			listSessionOutputs: (options) => Effect.sync(() => s().listSessionOutputs(options)),
 			admitModelRequest: (input) => Effect.sync(() => s().admitModelRequest(input)),

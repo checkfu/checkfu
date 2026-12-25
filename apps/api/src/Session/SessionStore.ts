@@ -281,6 +281,18 @@ export type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
 	readonly outboxSeq: number
 }
 
+/** Coordinates of a stored outputs record awaiting workspace webhook delivery. */
+export const decodeOutputsWebhook = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			workspaceId: Schema.String,
+			sessionId: Schema.String,
+			turn: Schema.Int,
+			occurred_at: Schema.Int,
+		}),
+	),
+)
+
 /** A delayed failure may only close the segment and request it observed. */
 export interface TurnFailureFence {
 	readonly turn: number
@@ -346,6 +358,7 @@ export type EndTurnSegmentResult =
 const TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE = 12
 const OUTBOX_KINDS = [
 	"idle_webhook",
+	"outputs_webhook",
 	"status_sync",
 	"usage_settlement",
 	"time_usage",
@@ -731,6 +744,7 @@ export interface SessionOutboxItem {
 	/** newer_release: a kind this release does not know, written by a newer one; it is kept for that release. */
 	readonly kind:
 		| "idle_webhook"
+		| "outputs_webhook"
 		| "status_sync"
 		| "usage_settlement"
 		| "time_usage"
@@ -4241,8 +4255,29 @@ FROM session_meta WHERE id=1`,
 		return snapshot === null ? "free" : snapshot.details.archived ? "archived" : "live"
 	}
 
+	/** Stores a turn's outputs record and, in the same write, the webhook that announces it. */
+	const putSessionOutputs = (input: Parameters<typeof runtimeStore.putSessionOutputs>[0]) =>
+		sql.transaction(() => {
+			const record = runtimeStore.putSessionOutputs(input)
+			const meta = getMeta()
+			const webhook = {
+				sessionId: meta.sessionId,
+				workspaceId: meta.tenantId,
+				turn: record.turn,
+				occurred_at: record.saved_at,
+			}
+			return {
+				record,
+				webhook: {
+					...webhook,
+					outboxSeq: enqueueOutbox("outputs_webhook", webhook, record.saved_at),
+				},
+			}
+		})
+
 	return {
 		...runtimeStore,
+		putSessionOutputs,
 		commitToolAnswer,
 		deleteOutboxRow,
 		endTurnSegment,

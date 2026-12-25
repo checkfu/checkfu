@@ -87,6 +87,7 @@ import {
 	decodeSessionStatusSyncOutboxPayload,
 	decodeSessionTimeUsageOutboxPayload,
 	decodeIdleWebhook,
+	decodeOutputsWebhook,
 	decodeEvalSettlementOutboxPayload,
 	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
@@ -1211,9 +1212,6 @@ export const makeSessionObjectController = (
 				Layer.succeed(TenantClient, tenants),
 				Layer.succeed(FileStore, options.fileStore),
 				digestLayer,
-				...(options.webhookEvents === undefined
-					? []
-					: [Layer.succeed(WebhookEvents, options.webhookEvents)]),
 			]),
 		)
 		return Layer.buildWithScope(saverLayer, instanceScope).pipe(
@@ -1380,6 +1378,23 @@ export const makeSessionObjectController = (
 		}
 	}
 
+	const publishOutputsWebhook = async (event: ReturnType<typeof decodeOutputsWebhook>) => {
+		if (options.webhookEvents !== undefined) {
+			await runEffect(
+				options.webhookEvents
+					.publish({
+						event_id: `evt_session_outputs_${event.sessionId}_${event.turn}`,
+						event_type: "session.outputs_recorded",
+						resource_type: "session",
+						resource_id: event.sessionId,
+						occurred_at: event.occurred_at,
+						workspace_id: WorkspaceId.make(event.workspaceId),
+					})
+					.pipe(Effect.timeout(IDLE_WEBHOOK_TIMEOUT), Effect.orDie),
+			)
+		}
+	}
+
 	/** Sends a stored webhook without holding the turn. If this fails, the outbox alarm sends the same event id. */
 	const sendIdleWebhook = (webhook: StoredIdleWebhook) => {
 		const sending = publishIdleWebhook(webhook)
@@ -1400,6 +1415,10 @@ export const makeSessionObjectController = (
 		}
 		if (item.kind === "idle_webhook") {
 			await publishIdleWebhook(decodeIdleWebhook(item.payloadJson))
+			return
+		}
+		if (item.kind === "outputs_webhook") {
+			await publishOutputsWebhook(decodeOutputsWebhook(item.payloadJson))
 			return
 		}
 		if (item.kind === "trace_export") {
@@ -2259,7 +2278,20 @@ export const makeSessionObjectController = (
 		answerToolCallback,
 		listPendingToolConfirmations: (turn) =>
 			Effect.sync(() => store().listPendingToolConfirmations(turn)),
-		putSessionOutputs: (input) => Effect.sync(() => store().putSessionOutputs(input)),
+		putSessionOutputs: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const { record, webhook } = currentStore.putSessionOutputs(input)
+					// Nothing may be awaited between the commit and this alarm: together they are one write.
+					await scheduleOutboxFlush(nowMs)
+					// The save that asked is already off the turn, so it waits for this send. The alarm sends what fails.
+					await publishOutputsWebhook(webhook)
+						.then(() => currentStore.deleteOutboxRow(webhook.outboxSeq))
+						.catch(() => undefined)
+					return record
+				}),
+			),
 		getSessionOutputs: (turn) => Effect.sync(() => store().getSessionOutputs(turn)),
 		listSessionOutputs: (opts) => Effect.sync(() => store().listSessionOutputs(opts)),
 		admitModelRequest: (input) =>
