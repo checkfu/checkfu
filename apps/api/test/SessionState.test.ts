@@ -1,8 +1,10 @@
+import { CONTEXT_CHANGE_REQUEST_PREFIX } from "@checkfu/pi/session-protocol"
 import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import {
 	MAX_RECOVERY_STRIKES,
 	RECOVERY_STRIKE_WINDOW_MS,
+	acceptsModelRequest,
 	buildContainerRebuildSeed,
 	checkSpendAdmission,
 	initialSessionCoreState,
@@ -153,6 +155,19 @@ describe("SessionState functional core (fast-check property suite)", () => {
 			ok: false,
 			stopReason: "budget_unavailable",
 		})
+	})
+
+	it("accepts a request between turns only for a context change", () => {
+		const idle = initialSessionCoreState()
+		const running = reduceSession(idle, { type: "start_turn", runId: "run_1" }).state
+		const ended = reduceSession(running, { type: "complete_turn", stopReason: "end_turn" }).state
+		const archived = reduceSession(ended, { type: "archive" }).state
+		const accepted = (request_id: string) =>
+			[running, ended, archived].map((state) => acceptsModelRequest(state, { request_id, turn: 1 }))
+		expect(accepted("req_late")).toEqual([true, false, false])
+		// A summary that the turn itself needed is one of the turn's requests.
+		expect(accepted("compact_late")).toEqual([true, false, false])
+		expect(accepted(`${CONTEXT_CHANGE_REQUEST_PREFIX}1`)).toEqual([true, true, false])
 	})
 
 	it("runs 500+ steps without arbitrary turn ceiling and enforces 3 recovery strikes in 15 minutes", () => {
