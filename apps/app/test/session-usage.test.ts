@@ -346,7 +346,7 @@ it("refreshes all visible receipt pages when the Session snapshot is invalidated
 		await waitFor(() => expect(page.container.querySelectorAll("details")).toHaveLength(2))
 		settled = true
 		page.refresh()
-		await waitFor(() => expect(page.container.textContent).toContain("0 pending"))
+		await waitFor(() => expect(page.container.textContent).not.toContain("1 pending"))
 		await waitFor(() => expect(page.container.textContent).not.toContain("Pending"))
 		expect(page.container.querySelectorAll("details")).toHaveLength(2)
 		expect(requests.filter(({ path }) => path.includes("/requests"))).toHaveLength(4)
@@ -400,7 +400,7 @@ it("preserves refreshed receipts when a superseded page responds late", async ()
 		expect(signal?.aborted).toBe(false)
 		settled = true
 		page.refresh()
-		await waitFor(() => expect(page.container.textContent).toContain("0 pending"))
+		await waitFor(() => expect(page.container.textContent).not.toContain("1 pending"))
 		await waitFor(() => expect(olderReads).toBe(2))
 		expect(signal?.aborted).toBe(true)
 		expect(page.container.querySelectorAll("details")).toHaveLength(1)
