@@ -304,6 +304,8 @@ const PinnedCredential = Html.component({
 const RetirementNote = Component.lazy("RetirementNote", () =>
 	import("./RetirementNote.ts").then((module) => module.RetirementNote),
 )
+const retirementNote = <M>(h: Html.H<M>, id: string) =>
+	RetirementNote(h, { props: { id }, fallback: () => h.span.attr("hidden", "") })
 
 const isWorkspaceModelAlias = Schema.is(WorkspaceModelAlias)
 
@@ -335,7 +337,7 @@ const WorkspaceModel = Html.component({
 				routeLink(h, defaultModels, WorkspaceModelMessage.Change())
 					.attrs(sx(ui.underlined))
 					.children("Change default models"),
-				now === "" ? null : RetirementNote(h, { props: { id: now }, fallback: () => null }),
+				now === "" ? null : retirementNote(h, now),
 			)
 		},
 	})
@@ -1007,9 +1009,7 @@ function configuration(
 						DescriptionList(h, [
 							...Description(h, "Model", [
 								h.span.attrs(sx(ui.code)).children(agent.model.id),
-								isWorkspaceModelAlias(agent.model.id)
-									? null
-									: RetirementNote(h, { props: { id: agent.model.id }, fallback: () => null }),
+								isWorkspaceModelAlias(agent.model.id) ? null : retirementNote(h, agent.model.id),
 							]),
 							...(isWorkspaceModelAlias(agent.model.id)
 								? Description(h, "New sessions run on", [
