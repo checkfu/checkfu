@@ -13,7 +13,7 @@ import re
 import time
 import uuid
 from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping, Sequence
-from contextlib import aclosing, closing
+from contextlib import aclosing, closing, suppress
 from dataclasses import dataclass
 from functools import partial
 from importlib.resources import files
@@ -588,7 +588,9 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
                         outcome = tool(value)
                     except Exception as error:
                         outcome = error
-                    events.send(session_id, body=turn.answer(call, outcome))
+                    # The call no longer waits: another client answered it or the turn ended. The events say which.
+                    with suppress(ConflictError):
+                        events.send(session_id, body=turn.answer(call, outcome))
                 if (result := turn.result()) is not None:
                     return result
         raise RuntimeError("The session's events ended before the turn did")
@@ -687,7 +689,9 @@ class AsyncCheckfu(
                             outcome = await outcome
                     except Exception as error:
                         outcome = error
-                    await events.send(session_id, body=turn.answer(call, outcome))
+                    # The call no longer waits: another client answered it or the turn ended. The events say which.
+                    with suppress(ConflictError):
+                        await events.send(session_id, body=turn.answer(call, outcome))
                 if (result := turn.result()) is not None:
                     return result
         raise RuntimeError("The session's events ended before the turn did")

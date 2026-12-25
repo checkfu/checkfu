@@ -584,11 +584,11 @@ def says(text):
 class LocalTools(BothClients):
     """The session has one event, and the prompt gets turn 2."""
 
-    async def follow(self, history, tools, answers=0):
+    async def follow(self, history, tools, answers=0, answer=dict(status_code=200, json={"data": []})):
         stream = events(*({"seq": seq, **event} for seq, event in enumerate(history, 6)))
         sent = dict(status_code=200, json={"data": [{"type": "user.message", "id": "msg_2", "turn": 2}]})
         responses = [dict(status_code=200, json={"data": [{"seq": 5}]}), sent, stream]
-        responses += [dict(status_code=200, json={"data": []})] * answers
+        responses += [answer] * answers
         runs = await self.both(responses, lambda api: api.run_with_local_tools("ses_1", "Add.", tools))
         results = []
         for result, requests, _ in runs:
@@ -644,6 +644,26 @@ class LocalTools(BothClients):
         history = [running(2), custom_call("mine"), answered, idle(2, "requires_action", "mine"), running(2), idle(2)]
         for result, sent in await self.follow(history, {"add": lambda _: "ok"}):
             self.assertEqual((result.stop_reason, result.tool_runs, sent), ("end_turn", (), []))
+
+    async def test_goes_on_when_another_client_answered_first(self):
+        history = [
+            running(2), custom_call("mine"), idle(2, "requires_action", "mine"),
+            {"type": "session.added_later"}, running(2), says("Theirs."), idle(2),
+        ]
+        for result, sent in await self.follow(history, {"add": lambda _: "ok"}, 1, dict(status_code=409, json={})):
+            self.assertEqual((result.text, result.stop_reason, len(sent)), ("Theirs.", "end_turn", 1))
+
+    async def test_sends_a_result_again_under_its_own_key(self):
+        history = [running(2), custom_call("mine"), idle(2, "requires_action", "mine"), running(2), idle(2)]
+        done = dict(status_code=200, json={"data": []})
+        sent = dict(status_code=200, json={"data": [{"type": "user.message", "id": "msg_2", "turn": 2}]})
+        stream = events(*({"seq": seq, **event} for seq, event in enumerate(history, 1)))
+        follow = lambda api: api.run_with_local_tools("ses_1", "Add.", {"add": lambda _: "ok"})
+        for result, requests, _ in await self.both([done, sent, stream, httpx.ReadError("reset"), done], follow):
+            self.assertEqual((result.stop_reason, len(result.tool_runs)), ("end_turn", 1))
+            prompt, first, second = (requests[at].headers["Idempotency-Key"] for at in (1, 3, 4))
+            self.assertEqual(first, second)
+            self.assertNotEqual(prompt, first)
 
     async def test_says_why_the_message_got_no_turn(self):
         taken_back = {"type": "user.message_cancelled", "cancelled_event_id": "msg_2"}
