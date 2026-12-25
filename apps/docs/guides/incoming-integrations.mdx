@@ -69,6 +69,17 @@ The answer comes back as soon as the run is queued, before the workflow decides 
 
 Retrying with the same `webhook-id` (and a fresh timestamp over the same raw bytes) returns the original `run_id` without starting a duplicate run. Reference fields in workflows via `{{trigger.body}}` (for example `{{trigger.body.issue.title}}`).
 
+Checkfu can also give these answers:
+
+| Answer                               | Meaning                                                                                      | What the sender does                               |
+| :----------------------------------- | :------------------------------------------------------------------------------------------- | :------------------------------------------------- |
+| `200` with `{ "status": "ignored" }` | The signature is valid, but the endpoint does not take this event.                           | Nothing.                                           |
+| `401`                                | The signature is wrong, or its timestamp is more than five minutes away.                     | Check the secret and the clock, then sign again.   |
+| `404`                                | The endpoint is revoked, or its Automation is archived.                                      | Stop sending.                                      |
+| `409`                                | The Automation or its Workspace is paused.                                                   | Send again after it is resumed.                    |
+| `413`                                | The body is over 64 KiB.                                                                     | Send less, such as an ID the workflow can look up. |
+| `429`                                | The Automation has 50 unfinished runs, or a copy of this delivery is still starting its run. | Send again later with the same ID.                 |
+
 ### Private HMAC and shared-token webhooks
 
 When a sender cannot use Standard Webhooks:

@@ -204,6 +204,22 @@ export const rejectStaleVersion = (resource: "Agent" | "Environment", current?: 
 	)
 }
 
+/**
+ * Refuses a change to a configuration that is not the expected one: `sent` when the caller's hash does
+ * not match, `raced` when another change landed while the request ran.
+ */
+export const rejectStaleConfiguration = (
+	resource: "Vault" | "Memory store",
+	id: string,
+	cause: "sent" | "raced",
+) =>
+	reject(
+		409,
+		cause === "sent"
+			? `${resource} ${id}: the configuration changed, so it does not have the configuration_sha256 you sent. Read it and send the hash of what it holds now.`
+			: `${resource} ${id}: the configuration changed during this request. Read it and try again.`,
+	)
+
 /** Refuses work on a session that takes none any more: an archived one, or one a terminal error ended. */
 export const rejectEnded = (
 	sessionId: string,

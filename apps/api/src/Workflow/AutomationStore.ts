@@ -13,6 +13,8 @@ import {
 	automationRunId,
 	automationRunPosition,
 	decodeAutomationPolling,
+	PAUSED_MANUALLY,
+	SCHEDULE_EXHAUSTED,
 } from "@checkfu/domain/Automation"
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
@@ -381,9 +383,13 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 				graphJson: graph_json,
 				scheduleCron: input.scheduleCron,
 			})
+			const before = runtimeStore.getDetails()
+			const rescheduled =
+				before.pause_reason === SCHEDULE_EXHAUSTED && fields.schedule_json !== before.schedule_json
 			const details = runtimeStore.patchDetailsInTransaction({
 				...fields,
 				revision,
+				...(rescheduled ? { pause_reason: PAUSED_MANUALLY } : {}),
 				...(input.metadata === undefined ? {} : { metadata_json: input.metadata }),
 			})
 			runtimeStore.recordVersion({ ...input.definition, version: revision })

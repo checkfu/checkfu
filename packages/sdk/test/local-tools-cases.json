@@ -294,6 +294,7 @@
 					}
 				]
 			},
+			{ "type": "user.message_requeued", "requeued_event_id": "msg_9", "turn": 2 },
 			{
 				"type": "session.status_idle",
 				"turn": 1,
@@ -362,5 +363,121 @@
 			}
 		],
 		"error": "waited too long for a running slot"
+	},
+	{
+		"name": "follows a handed-over message to the turn it waits for",
+		"events": [
+			{ "type": "user.message_steered", "steered_event_id": "msg_2", "turn": 1 },
+			{ "type": "agent.message", "content": [{ "type": "text", "text": "Before." }] },
+			{ "type": "user.message_requeued", "requeued_event_id": "msg_2", "turn": 2 },
+			{ "type": "session.status_idle", "turn": 1, "stop_reason": { "type": "end_turn" } },
+			{ "type": "session.status_running", "turn": 2 },
+			{ "type": "agent.message", "content": [{ "type": "text", "text": "Mine." }] },
+			{ "type": "session.status_idle", "turn": 2, "stop_reason": { "type": "end_turn" } }
+		],
+		"result": { "text": "Mine.", "stop_reason": "end_turn", "pending_ids": [], "tool_runs": [] }
+	},
+	{
+		"name": "leaves out the text of a failed turn that did not answer the message",
+		"events": [
+			{ "type": "user.message_steered", "steered_event_id": "msg_2", "turn": 1 },
+			{ "type": "agent.message", "content": [{ "type": "text", "text": "Before." }] },
+			{ "type": "user.message_requeued", "requeued_event_id": "msg_2", "turn": 2 },
+			{ "type": "session.status_idle", "turn": 1, "stop_reason": { "type": "retries_exhausted" } },
+			{ "type": "session.status_running", "turn": 2 },
+			{ "type": "session.status_idle", "turn": 2, "stop_reason": { "type": "refusal" } }
+		],
+		"result": { "text": "", "stop_reason": "refusal", "pending_ids": [], "tool_runs": [] }
+	},
+	{
+		"name": "ends with the turn that holds the message back",
+		"events": [
+			{ "type": "user.message_steered", "steered_event_id": "msg_2", "turn": 1 },
+			{ "type": "agent.message", "content": [{ "type": "text", "text": "I cannot." }] },
+			{ "type": "user.message_requeued", "requeued_event_id": "msg_2", "turn": 2 },
+			{ "type": "session.status_idle", "turn": 1, "stop_reason": { "type": "refusal" } }
+		],
+		"result": { "text": "I cannot.", "stop_reason": "refusal", "pending_ids": [], "tool_runs": [] }
+	},
+	{
+		"name": "leaves a call of a tool it does not have to another client",
+		"events": [
+			{ "type": "session.status_running", "turn": 2 },
+			{
+				"type": "agent.custom_tool_use",
+				"id": "mine",
+				"tool_use_id": "mine",
+				"name": "add",
+				"input": { "a": 1, "b": 2 }
+			},
+			{
+				"type": "agent.custom_tool_use",
+				"id": "theirs",
+				"tool_use_id": "theirs",
+				"name": "ship",
+				"input": {}
+			},
+			{
+				"type": "session.status_idle",
+				"turn": 2,
+				"stop_reason": { "type": "requires_action", "event_ids": ["mine", "theirs"] }
+			}
+		],
+		"result": {
+			"text": "",
+			"stop_reason": "requires_action",
+			"pending_ids": ["theirs"],
+			"tool_runs": [{ "call_id": "mine", "is_error": false, "output": "3" }]
+		}
+	},
+	{
+		"name": "ends when an earlier turn is refused and holds the message back",
+		"events": [
+			{ "type": "session.status_running", "turn": 1 },
+			{ "type": "user.message", "id": "msg_2", "turn": 2 },
+			{
+				"type": "session.status_idle",
+				"turn": 1,
+				"stop_reason": { "type": "requires_action", "event_ids": ["approval"] }
+			},
+			{ "type": "session.status_running", "turn": 1 },
+			{ "type": "agent.message", "content": [{ "type": "text", "text": "Theirs." }] },
+			{ "type": "session.status_idle", "turn": 1, "stop_reason": { "type": "refusal" } }
+		],
+		"result": { "text": "", "stop_reason": "refusal", "pending_ids": [], "tool_runs": [] }
+	},
+	{
+		"name": "ends when an earlier turn stops at a spend limit and holds the message back",
+		"events": [
+			{ "type": "session.status_running", "turn": 1 },
+			{ "type": "user.message", "id": "msg_2", "turn": 2 },
+			{ "type": "session.status_idle", "turn": 1, "stop_reason": { "type": "budget_reached" } }
+		],
+		"result": { "text": "", "stop_reason": "budget_reached", "pending_ids": [], "tool_runs": [] }
+	},
+	{
+		"name": "ends when a turn ahead of a handed-over message is refused",
+		"events": [
+			{ "type": "session.status_running", "turn": 1 },
+			{ "type": "user.message", "id": "msg_2", "turn": 2 },
+			{ "type": "user.message_steered", "steered_event_id": "msg_2", "turn": 1 },
+			{ "type": "user.message_requeued", "requeued_event_id": "msg_2", "turn": 3 },
+			{ "type": "session.status_idle", "turn": 1, "stop_reason": { "type": "end_turn" } },
+			{ "type": "session.status_running", "turn": 2 },
+			{ "type": "agent.message", "content": [{ "type": "text", "text": "Theirs." }] },
+			{ "type": "session.status_idle", "turn": 2, "stop_reason": { "type": "refusal" } }
+		],
+		"result": { "text": "", "stop_reason": "refusal", "pending_ids": [], "tool_runs": [] }
+	},
+	{
+		"name": "follows a message sent just after an earlier turn was refused",
+		"events": [
+			{ "type": "session.status_idle", "turn": 1, "stop_reason": { "type": "refusal" } },
+			{ "type": "user.message", "id": "msg_2", "turn": 2 },
+			{ "type": "session.status_running", "turn": 2 },
+			{ "type": "agent.message", "content": [{ "type": "text", "text": "Mine." }] },
+			{ "type": "session.status_idle", "turn": 2, "stop_reason": { "type": "end_turn" } }
+		],
+		"result": { "text": "Mine.", "stop_reason": "end_turn", "pending_ids": [], "tool_runs": [] }
 	}
 ]

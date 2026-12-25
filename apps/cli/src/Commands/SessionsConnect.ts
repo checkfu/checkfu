@@ -501,6 +501,14 @@ const renderConnectEvent = (
 				}
 				break
 			}
+			case "user.message_requeued": {
+				if (!rawStructuredMode) {
+					yield* writeStderrLine(
+						`[user message waits for turn ${event.turn}] ${event.requeued_event_id}`,
+					)
+				}
+				break
+			}
 			case "session.agent_updated": {
 				if (!rawStructuredMode) {
 					yield* writeStderrLine(`[agent version: ${event.from_version} to ${event.to_version}]`)

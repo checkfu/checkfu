@@ -131,3 +131,20 @@ it("writes a field's path the way code reaches it", () => {
 	expect(fieldPath([0, "id"])).toBe("[0].id")
 	expect(fieldPath(["env", "MY-KEY", "a\nb"])).toBe(String.raw`env["MY-KEY"]["a\nb"]`)
 })
+
+it("names the allowed text a sent one misspells, only when it is given what was sent", () => {
+	const Body = Schema.Struct({
+		types: Schema.Array(Schema.Literals(["agent.created", "agent.archived"])),
+	})
+	const message = (type: string, sent?: unknown) =>
+		requestSchemaMessage(
+			Effect.runSync(Effect.flip(Schema.decodeUnknownEffect(Body)({ types: [type] }))),
+			sent,
+		)
+	const plain = 'Expected "agent.created" | "agent.archived"\n  at types[0]'
+	expect(message("agent.craeted")).toBe(plain)
+	expect(message("agent.craeted", { types: ["agent.craeted"] })).toBe(
+		`Did you mean "agent.created"? ${plain}`,
+	)
+	expect(message("session", { types: ["session"] })).toBe(plain)
+})

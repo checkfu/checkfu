@@ -307,6 +307,10 @@ function entry<M>(
 			return h.p
 				.attrs(sx(ui.controlHint))
 				.children(`A waiting message was handed to turn ${event.turn}.`)
+		case "user.message_requeued":
+			return h.p
+				.attrs(sx(ui.controlHint))
+				.children(`A message handed to this turn now waits for turn ${event.turn}.`)
 		case "session.agent_updated": {
 			const left = event.removed_resources.map(({ name }) => name)
 			return h.p

@@ -3,6 +3,7 @@ import { isAPIStatusError } from "./ErrorClasses.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
 import { generateIdempotencyKey } from "./PromiseTransport.ts"
+import { startsQueuedTurn } from "./SessionFold.ts"
 
 export type LocalToolJsonPrimitive = string | number | boolean | null
 export type LocalToolJsonValue =
@@ -100,6 +101,7 @@ export interface LocalToolEvent {
 	readonly turn?: number
 	readonly cancelled_event_id?: string
 	readonly steered_event_id?: string
+	readonly requeued_event_id?: string
 	readonly type: string
 	readonly name?: string
 	readonly input?: LocalToolJsonValue
@@ -133,6 +135,7 @@ export interface StreamedSessionEvent {
 	readonly turn?: unknown
 	readonly cancelled_event_id?: unknown
 	readonly steered_event_id?: unknown
+	readonly requeued_event_id?: unknown
 	readonly name?: unknown
 	readonly input?: unknown
 	readonly tool_use_id?: unknown
@@ -316,6 +319,9 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 		...(typeof event.steered_event_id === "string"
 			? { steered_event_id: event.steered_event_id }
 			: {}),
+		...(typeof event.requeued_event_id === "string"
+			? { requeued_event_id: event.requeued_event_id }
+			: {}),
 		...(name === undefined ? {} : { name }),
 		...(isJsonValue(event.input) ? { input: event.input } : {}),
 		...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
@@ -338,9 +344,13 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
  * Sends a prompt to a session and answers its custom tool calls with in-process tools, following
  * the session's event stream until the turn ends. Pass a `Checkfu` client.
  *
- * A turn can also wait for something no local tool answers, such as an approval. It then returns
+ * A turn can also wait for something no local tool answers, such as an approval or a custom tool that
+ * is not in `tools` and may belong to another client. It then returns
  * with `stopReason: "requires_action"`, unless `onRequiresAction` is given: that is told the waiting
  * calls once each, and the turn is followed until someone answers them.
+ *
+ * When an earlier turn ends with a refusal or at a spend limit, the message keeps waiting for the
+ * session's next message. It then returns with that turn's `stopReason` and no `text`.
  */
 export const runWithLocalTools = async (
 	client: LocalToolSessionClient,
@@ -364,7 +374,7 @@ export const runWithLocalTools = async (
 	const pendingCalls: Array<{
 		readonly callId: string
 		readonly eventId: string | undefined
-		readonly name: string
+		readonly tool: ErasedLocalToolDefinition
 		readonly input: LocalToolJsonValue
 	}> = []
 	let channel: SessionToolChannel | undefined
@@ -387,6 +397,8 @@ export const runWithLocalTools = async (
 	)
 	let answeringTurn = receipt?.turn
 	let activeTurn: number | undefined
+	let requeuedTurn: number | undefined
+	let messageLogged = false
 
 	const answer = async (outstanding: ReadonlyArray<string> | undefined) => {
 		if (receipt !== undefined && outstanding === undefined) {
@@ -411,29 +423,23 @@ export const runWithLocalTools = async (
 			if (call.eventId !== undefined) {
 				answeredCallIds.add(call.eventId)
 			}
-			const tool = toolMap.get(call.name)
 			let output: string
 			let isError = false
-			if (tool === undefined) {
+			try {
+				output = stringifyToolResult(
+					await call.tool.execute(call.input, {
+						sessionId: options.sessionId,
+						callId: call.callId,
+						signal: options.signal,
+					}),
+				)
+			} catch (error) {
+				options.signal?.throwIfAborted()
 				isError = true
-				output = `Unknown local tool "${call.name}".`
-			} else {
-				try {
-					output = stringifyToolResult(
-						await tool.execute(call.input, {
-							sessionId: options.sessionId,
-							callId: call.callId,
-							signal: options.signal,
-						}),
-					)
-				} catch (error) {
-					options.signal?.throwIfAborted()
-					isError = true
-					output = error instanceof Error ? error.message : String(error)
-				}
+				output = error instanceof Error ? error.message : String(error)
 			}
 			options.signal?.throwIfAborted()
-			toolRuns.push({ callId: call.callId, toolName: call.name, isError, output })
+			toolRuns.push({ callId: call.callId, toolName: call.tool.name, isError, output })
 			const result = {
 				type: "user.custom_tool_result",
 				custom_tool_use_id: call.callId,
@@ -514,6 +520,16 @@ export const runWithLocalTools = async (
 					// The turn was already running, so no running status follows.
 					activeTurn = event.turn
 				}
+				if (
+					event.type === "user.message_requeued" &&
+					receipt.id !== undefined &&
+					event.requeued_event_id === receipt.id
+				) {
+					requeuedTurn = event.turn
+				}
+				if (event.type === "user.message" && receipt.id !== undefined && event.id === receipt.id) {
+					messageLogged = true
+				}
 				// Text and tool events inherit the turn from the running status on the wire.
 				if (event.type === "session.status_running" || event.type === "session.status_idle") {
 					activeTurn = event.turn
@@ -521,7 +537,15 @@ export const runWithLocalTools = async (
 						throw new Error("The session advanced past the submitted turn.")
 					}
 				}
+				const stopReason = event.stop_reason?.type ?? "end_turn"
+				// An earlier turn that ended before the message was sent does not hold it back.
+				const holdsMessage =
+					messageLogged &&
+					event.type === "session.status_idle" &&
+					stopReason !== "requires_action" &&
+					!startsQueuedTurn(stopReason)
 				if (
+					!holdsMessage &&
 					event.type !== "session.status_terminated" &&
 					event.type !== "session.archived" &&
 					(event.turn ?? activeTurn) !== answeringTurn
@@ -562,22 +586,25 @@ export const runWithLocalTools = async (
 				}
 			} else if (event.type === "agent.custom_tool_use") {
 				const callId = customToolCallId(event)
-				if (
-					callId !== undefined &&
-					event.name !== undefined &&
-					event.mcp_server_name === undefined
-				) {
+				const tool = event.name === undefined ? undefined : toolMap.get(event.name)
+				if (callId !== undefined && tool !== undefined && event.mcp_server_name === undefined) {
 					pendingCalls.push({
 						callId,
 						eventId: event.id,
-						name: event.name,
+						tool,
 						input: event.input ?? null,
 					})
 				}
 			} else if (event.type === "session.status_idle") {
 				const stopReason = event.stop_reason?.type ?? "end_turn"
 				if (stopReason !== "requires_action") {
-					return settled(stopReason)
+					if (requeuedTurn === undefined || !startsQueuedTurn(stopReason)) {
+						return settled(stopReason)
+					}
+					answeringTurn = requeuedTurn
+					requeuedTurn = undefined
+					assistantText = ""
+					continue
 				}
 				const outstanding = event.stop_reason?.event_ids
 				await answer(outstanding)

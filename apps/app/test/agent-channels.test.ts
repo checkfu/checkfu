@@ -985,6 +985,25 @@ describe("a channel set up by hand", () => {
 		expect(sent.filter((request) => pathOf(request).startsWith("/v1/catalog_entries"))).toEqual([])
 	})
 
+	it("names the limit that the last message was over", async () => {
+		stubCustom([event(2, "failed", "message_too_long"), event(1, "received")], [conversation])
+		const view = await mountView(
+			`/agents/${agent}?view=channels&channel=${channelId}`,
+			(container) =>
+				BrowserHost.mountEffect(
+					ChannelDetail,
+					Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+					container,
+				),
+		)
+		const failure = await view.findByText(
+			/The last delivery failed: the message was over 16,384 characters\./u,
+			undefined,
+			wait,
+		)
+		expect(failure).toBeDefined()
+	})
+
 	it("says what open conversations run, changes it, and names one that could not move", async () => {
 		let saved: "follow" | "keep" = "keep"
 		let failing = false

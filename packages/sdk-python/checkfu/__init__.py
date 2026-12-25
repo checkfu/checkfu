@@ -403,6 +403,10 @@ def _needs_async(name):
     return TypeError(f"The function for {name} is async: use AsyncCheckfu, or give a function that is not")
 
 
+# A turn that ends otherwise, such as with a refusal, holds the messages that wait behind it.
+_STARTS_WAITING_MESSAGE = ("end_turn", "interrupted", "retries_exhausted", "tool_limit")
+
+
 class _LocalTurn:
     """Follows the turn that answers one sent message, and says which calls to answer."""
 
@@ -410,7 +414,8 @@ class _LocalTurn:
         message = next(item for item in receipt["data"] if item["type"] == "user.message")
         self._message, self._turn = message["id"], message["turn"]
         self._tools = tools
-        self._running = None
+        self._running = self._requeued = None
+        self._logged = False
         self._calls = {}
         self._answered = set()
         self._text = ""
@@ -424,6 +429,10 @@ class _LocalTurn:
             raise RuntimeError("The message was taken back before its turn started")
         if kind == "user.message_steered" and event["steered_event_id"] == self._message:
             self._turn = self._running = event["turn"]
+        if kind == "user.message_requeued" and event["requeued_event_id"] == self._message:
+            self._requeued = event["turn"]
+        if kind == "user.message" and event["id"] == self._message:
+            self._logged = True
         if kind in ("session.status_running", "session.status_idle"):
             self._running = event["turn"]
             if self._running > self._turn:
@@ -434,6 +443,11 @@ class _LocalTurn:
             # The queue drops every waiting message of the session at once, and no turn follows.
             if kind == "session.error" and event["error"]["type"] == "admission_timeout":
                 raise RuntimeError("The message waited too long for a running slot and was dropped")
+            # An earlier turn that ended before the message was sent does not hold it back.
+            if kind == "session.status_idle" and self._logged:
+                reason = event["stop_reason"]["type"]
+                if reason not in ("requires_action", *_STARTS_WAITING_MESSAGE):
+                    self._stopped = reason, ()
         elif kind == "agent.message":
             text = "".join(block["text"] for block in event["content"] if block["type"] == "text")
             self._text = text or self._text
@@ -448,6 +462,9 @@ class _LocalTurn:
         return {}
 
     def _idle(self, reason):
+        if self._requeued is not None and reason["type"] in _STARTS_WAITING_MESSAGE:
+            self._turn, self._requeued, self._text = self._requeued, None, ""
+            return {}
         waiting = [call for call in reason.get("event_ids", ()) if call not in self._answered]
         mine = {call: self._calls[call] for call in waiting if call in self._calls}
         self._answered.update(mine)
@@ -584,6 +601,9 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         `tools` maps the name of a custom tool of the agent to a function that takes the call's input. An
         exception it raises is sent to the agent as the call's error. A call without a function here, such as
         one that waits for an approval, ends the wait with the stop reason `requires_action`.
+
+        When an earlier turn ends with a refusal or at a spend limit, the message keeps waiting for the
+        session's next message. The result then has that turn's stop reason and an empty `text`.
         """
         for name, tool in tools.items():
             if inspect.iscoroutinefunction(tool):

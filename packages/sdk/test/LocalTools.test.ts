@@ -391,7 +391,7 @@ describe("runWithLocalTools", () => {
 					}
 					const frames = [
 						running(1),
-						{ ...call("evt_2"), tool_use_id: "tool_2", name: "unknown" },
+						{ ...call("evt_2"), tool_use_id: "tool_2" },
 						{ ...paused(1, "evt_2"), stop_details: null },
 						{ ...idle("end_turn"), turn: 1, stop_details: null },
 					].map((event, index) => {
@@ -414,7 +414,7 @@ describe("runWithLocalTools", () => {
 				const run = runWithLocalTools(client, {
 					sessionId: "sess_1",
 					prompt: "Go",
-					tools: [],
+					tools: [addTool],
 					signal: controller.signal,
 				})
 				if (hold === 0) {
@@ -422,7 +422,7 @@ describe("runWithLocalTools", () => {
 					expect(sent).toEqual(["GET", "POST", "GET", "POST"])
 					expect(posts[1]).toMatchObject({
 						events: [
-							{ type: "user.custom_tool_result", custom_tool_use_id: "tool_2", is_error: true },
+							{ type: "user.custom_tool_result", custom_tool_use_id: "tool_2", is_error: false },
 						],
 					})
 					return
@@ -561,42 +561,6 @@ describe("runWithLocalTools", () => {
 		const text = sent?.content[0]?.type === "text" ? sent.content[0].text : ""
 		expect(text).toHaveLength(16_384)
 		expect(text).toMatch(/x\n\[Cut: the tool returned 20000 characters\]$/)
-	})
-
-	it("returns is_error results when a local tool throws or is unknown", async () => {
-		const session = fakeSession((event, push) => {
-			if (event.type === "user.message") {
-				push(
-					{ id: "call_fail", type: "agent.custom_tool_use", name: "fail", input: {} },
-					{ id: "call_missing", type: "agent.custom_tool_use", name: "missing", input: {} },
-					idle("requires_action"),
-				)
-			} else if (event.custom_tool_use_id === "call_missing") {
-				push(idle("end_turn"))
-			}
-		})
-		const failing = defineTool({
-			name: "fail",
-			description: "Fails",
-			inputSchema: { type: "object" },
-			execute: () => {
-				throw new Error("The local tool failed.")
-			},
-		})
-		const result = await runWithLocalTools(session.client, {
-			sessionId: "ses_1",
-			prompt: "Go",
-			tools: [failing],
-		})
-		expect(result.toolRuns).toEqual([
-			{ callId: "call_fail", toolName: "fail", isError: true, output: "The local tool failed." },
-			{
-				callId: "call_missing",
-				toolName: "missing",
-				isError: true,
-				output: 'Unknown local tool "missing".',
-			},
-		])
 	})
 
 	it("starts after the session's existing events, so an earlier turn is never answered again", async () => {

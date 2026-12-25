@@ -17,6 +17,7 @@ import {
 	WorkspaceModels,
 	workspaceModelChoices,
 } from "../effect-ui/AgentData.ts"
+import { FocusFragmentTarget, FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { credentialLabels, isProviderCredentialId } from "../model-provider-credentials.ts"
 import { getActiveWorkspaceId } from "../workspace-selection.ts"
@@ -36,6 +37,9 @@ const styles = stylex.create({
 	},
 	actions: { display: "flex", alignItems: "center", gap: space.md },
 })
+
+// The button that was pressed is off while saving, so what came of it takes the focus nobody else has taken.
+const focusOutcome = FocusOnMount({ enabled: true, onlyWhenUnfocused: true })
 
 const labels: Record<typeof WorkspaceModelAlias.Type, string> = {
 	"workspace-default": "Default model",
@@ -178,13 +182,21 @@ const DefaultModelForm = Html.component({
 										),
 									),
 							]),
-					error === null ? null : Callout(h, "error", [error]),
+					error === null
+						? null
+						: h.div
+								.attr("tabindex", "-1")
+								.onMount(focusOutcome)
+								.children(Callout(h, "error", [error])),
 					h.div.attrs(sx(styles.actions)).children(
 						Button(h, { type: "submit", size: "sm" })
 							.disabled(saving || unchanged)
 							.children(saving ? "Saving…" : "Save"),
 						saved && unchanged
-							? h.span.attrs({ role: "status", ...sx(ui.hint) }).children("Saved.")
+							? h.span
+									.attrs({ role: "status", tabindex: "-1", ...sx(ui.hint) })
+									.onMount(focusOutcome)
+									.children("Saved.")
 							: null,
 					),
 				)
@@ -209,7 +221,12 @@ export const WorkspaceDefaultModels = Html.component({
 				.attrs({ "aria-labelledby": "workspace-default-models", ...sx(styles.panel) })
 				.children(
 					h.h2
-						.attrs({ id: "workspace-default-models", ...sx(ui.label, styles.title) })
+						.attrs({
+							id: "workspace-default-models",
+							tabindex: "-1",
+							...sx(ui.label, styles.title),
+						})
+						.onMount(FocusFragmentTarget({ anchor: "workspace-default-models" }))
 						.children("Default models"),
 					h.p
 						.attrs(sx(ui.hint))
