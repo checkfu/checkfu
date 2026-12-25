@@ -458,7 +458,9 @@ For keys that contain dots or other punctuation, the field picker uses JSON Poin
 
 Expand an inline path under the parallel step to see its trace. In the workflow editor, **Load earlier step output** shows the branch path and fork visit so you can select the output from a specific pass through a repeat. In the API, read the branch ID by name from the parallel step's `branch_runs` and pass it as `branch_id` when retrieving the parent run or a full step output. The SDK accepts the same query in `client.automationRuns.retrieve(runId, { branch_id })`, and the CLI takes `--branch-id`. Step positions within an inline path start at 1 for that path.
 
-Deleting a finished run's delivery also erases its stored outputs. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
+When a run goes on and a stored output cannot be read, the run tries again after about 30 seconds. If the output stays unreadable, the run fails with `workflow_output_unavailable` and names the step.
+
+Deleting a finished run's delivery also erases its stored outputs, however the run ended, and the run can no longer be resumed. A later run that was resumed from it fails with `workflow_output_erased` at a step that reads an erased output. A `code` step reads the outputs of all earlier steps. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
 
 ### Workspace resource steps
 
@@ -574,7 +576,7 @@ When the workflow has no `agent` nodes, `checkfu automation-runs rerun --automat
 
 For a failed run whose final step was an unguarded GET, HEAD, or an idempotent tool, open the run and choose **Resume from** the failed step. Recovery uses the original published revision, delivery, and prior outputs. The new trace starts at the failed step and links to the source run in `recovered_from`. Each source run can queue one recovery. Recovery requires the original inputs to remain available and rejects any path that could revisit a completed step. You can also use `checkfu automation-runs recover --automation-run-id "$AUTOMATION_RUN_ID"`, `client.automationRuns.recover(runId)`, or the `automationRuns_recover` MCP tool.
 
-If that step failed inside an inline branch, recovery is available when it was the sole failing branch at each enclosing join and the completed sibling results are still available. The new run resumes the failed step and shows **reused** beside each sibling whose result it carried forward. A fork that could revisit a completed branch cannot be resumed this way.
+If that step failed inside an inline branch, recovery is available when it was the sole failing branch at each enclosing join, every other branch finished, and their results are kept. It is not offered when the run's deadline stopped a branch or the results were too large to keep. The new run resumes the failed step and shows **reused** beside each sibling whose result it carried forward. A fork that could revisit a completed branch cannot be resumed this way.
 
 When a recovery is queued or running, wait for it to settle before erasing its source delivery.
 
