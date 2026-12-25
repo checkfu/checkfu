@@ -33,6 +33,7 @@ import type {
 	JournalStepSummary,
 	ModelAdmission,
 	OpenSessionInput,
+	SessionEnds,
 	SessionAction,
 	SessionCoreState,
 	SessionTransitionResult,
@@ -286,6 +287,8 @@ export type SessionObjectShape = {
 			readonly pendingFork?: boolean
 			/** Writes, with a new session, a job that erases it unless `beginPublish` follows. */
 			readonly opening?: boolean
+			/** Writes, with a new session, the jobs that archive it and delete it. */
+			readonly ends?: SessionEnds
 		},
 	) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
 	readonly getMeta: () => Effect.Effect<SessionMeta>

@@ -50,7 +50,13 @@ it("shows only commands and flags the CLI has", async () => {
 	const problems: Array<string> = []
 	let checked = 0
 	for await (const file of glob(
-		["apps/docs/**/*.mdx", "apps/cli/README.md", "README.md", "examples/**/README.md"],
+		[
+			"apps/docs/**/*.mdx",
+			"apps/cli/README.md",
+			"README.md",
+			"examples/**/README.md",
+			"apps/api/public/SKILL.md",
+		],
 		{
 			cwd: root,
 			exclude: (name) => name.includes("node_modules"),

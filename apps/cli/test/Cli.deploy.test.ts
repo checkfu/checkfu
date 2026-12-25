@@ -403,7 +403,10 @@ describe("checkfu deploy", () => {
 			expect(result.stderr).toContain(
 				`${COMMAND} agents create --name Assistant --model claude-sonnet-5-5`,
 			)
+			expect(result.stderr).toContain(`${COMMAND} sessions create --agent <agent-id>\n`)
 			expect(result.stderr).toContain(`${COMMAND} sessions connect <session-id>`)
+			expect(result.stderr).not.toContain("environments create")
+			expect(result.stderr).not.toContain("--environment-id")
 			expect(result.stderr).not.toContain("--base-url")
 			expect(result.stderr).not.toContain(TEST_API_KEY)
 			expect(result.stderr).not.toContain("MCP")

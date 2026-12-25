@@ -76,7 +76,7 @@ export const WorkspaceRestore = Schema.Union([
 		status: Schema.Literal("restored"),
 		commit: Schema.Struct({ id: Schema.String, message: Schema.String, created_at: Schema.Finite }),
 	}),
-	Schema.Struct({ status: Schema.Literals(["busy", "unknown_commit"]) }),
+	Schema.Struct({ status: Schema.Literals(["busy", "unknown_commit", "not_committed"]) }),
 ])
 export type WorkspaceRestore = typeof WorkspaceRestore.Type
 

@@ -20,6 +20,7 @@ import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { applyMigrations } from "../src/Sqlite/Migrations.ts"
 import { TENANT_MIGRATIONS } from "../src/Tenant/TenantMigrations.ts"
 import { TenantAuditStore, TenantUsageStore } from "../src/Tenant/TenantDataStores.ts"
+import { MAX_KEPT_RUN_ANSWER_BYTES } from "../src/Tenant/TenantRunIndex.ts"
 import {
 	AUDIT_RECORD_RETENTION_MS,
 	BUDGET_SPEND_DEDUP_RETENTION_MS,
@@ -828,6 +829,40 @@ describe("TenantDO SQLite store", () => {
 			}
 			expect(announced).toEqual(["file_expiring 60", "file_expiring 60"])
 			expect(alarms.list().filter(({ kind }) => kind === "file_expiry")).toEqual([])
+		} finally {
+			close()
+		}
+	})
+
+	it("deletes within a day of its end a file that the previous release stored after the update", async () => {
+		const { sql, close } = makeTestDoSql()
+		const start = Date.UTC(2026, 11, 21)
+		try {
+			applyMigrations(sql, TENANT_MIGRATIONS)
+			sql.exec(
+				"INSERT INTO files_v2 (id, workspace_id, status, filename, filename_search, content_type, size, sha256, created_at, updated_at, expires_in_seconds, expires_at) VALUES ('file_late', 'ws_1', 'ready', 'a', 'a', 'text/plain', 1, '', ?, ?, 3600, ?)",
+				start,
+				start,
+				start + 3_600_000,
+			)
+			const alarms = makeAlarmJobs(sql, { setAlarm: () => undefined })
+			await armTenantStorageCount(sql, alarms, start)
+			const announced: Array<string> = []
+			for (const at of [start + 86_400_000, start + 86_460_000]) {
+				await runTenantAlarmJobs(
+					makeTenantStore(sql, () => at),
+					alarms,
+					at,
+					{
+						purge: async () => undefined,
+						announceExpired: async ({ id }) => {
+							announced.push(id)
+						},
+					},
+				)
+			}
+			expect(announced).toEqual(["file_late"])
+			expect(makeTenantStore(sql, () => start).getFile("file_late")?.status).toBe("deleted")
 		} finally {
 			close()
 		}
@@ -2052,6 +2087,65 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("keeps a run's answer for its key for a day, then deletes it, and deletes it with the workspace", async () => {
+		const { sql, close } = makeTestDoSql()
+		const t0 = Date.UTC(2026, 11, 1, 9, 0, 0)
+		const hourMs = 60 * 60 * 1000
+		const kept = () =>
+			Array.from(
+				sql.exec("SELECT key_hash, result_json FROM idempotency_keys ORDER BY key_hash"),
+			).map((row) => [row["key_hash"], row["result_json"]])
+		try {
+			const store = makeTenantStore(sql, () => t0)
+			const alarms = makeAlarmJobs(sql, { setAlarm: () => {}, deleteAlarm: () => {} })
+			const claim = (key_hash: string, attempt_id: string, fingerprint: string, at: number) =>
+				store.claimRun({ key_hash, attempt_id, fingerprint }, at)
+			const answer = '{"text":"private reply"}'
+
+			// Another key of the workspace armed the clean-up six hours before the run.
+			await armTenantRetentionAlarm(sql, alarms, t0 - 6 * hourMs)
+			expect(claim("k1", "first", "body", t0)).toEqual({ attempt_id: "first", answer: null })
+			expect(claim("k1", "second", "body", t0 + 1)).toEqual({ attempt_id: "first", answer: null })
+			expect(claim("k1", "second", "other body", t0 + 1)).toEqual({ error: "idempotency_reused" })
+			const first = { key_hash: "k1", attempt_id: "first" }
+			const held = { attempt_id: "first", answer: { json: answer } }
+			expect(store.keepRunAnswer({ ...first, answer_json: answer })).toEqual(held)
+			expect(store.keepRunAnswer({ ...first, answer_json: '{"text":"later"}' })).toEqual(held)
+			store.releaseRun(first)
+			expect(claim("k1", "second", "body", t0 + 2)).toEqual(held)
+
+			for (const at of [18, 24]) {
+				await runTenantAlarmJobs(store, alarms, t0 + at * hourMs)
+				expect(kept()).toEqual([["k1", answer]])
+			}
+			await runTenantAlarmJobs(store, alarms, t0 + 25 * hourMs)
+			expect(kept()).toEqual([])
+
+			// A key is free after its day even when the clean-up is late.
+			claim("k2", "old", "body", t0)
+			expect(claim("k2", "new", "other body", t0 + 25 * hourMs)).toEqual({
+				attempt_id: "new",
+				answer: null,
+			})
+			expect(
+				store.keepRunAnswer({ key_hash: "k2", attempt_id: "old", answer_json: answer }),
+			).toBeNull()
+			expect(
+				store.keepRunAnswer({
+					key_hash: "k2",
+					attempt_id: "new",
+					answer_json: JSON.stringify("€".repeat(MAX_KEPT_RUN_ANSWER_BYTES / 2)),
+				}),
+			).toEqual({ attempt_id: "new", answer: "too_large" })
+			expect(kept()).toEqual([["k2", '"too_large"']])
+
+			store.eraseWorkspaceRecords("ws_1")
+			expect(kept()).toEqual([])
+		} finally {
+			close()
+		}
+	})
+
 	it("prunes expired idempotency_keys, budget_spend_dedup, listing tombstones, session_listing_memory, and webhook_subscription_history in bounded batches via alarm_jobs", async () => {
 		const { sql, close } = makeTestDoSql()
 		const dayMs = 24 * 60 * 60 * 1000
@@ -2232,7 +2326,8 @@ describe("TenantDO SQLite store", () => {
 			})
 			const afterPass2 = alarms.list()
 			expect(afterPass2).toHaveLength(1)
-			expect(afterPass2[0]?.dueAt).toBe(pass2At + TENANT_RETENTION_INTERVAL_MS)
+			// The next pass comes when the older of the two keys left has had its 24 hours.
+			expect(afterPass2[0]?.dueAt).toBe(runAt - 60_000 + IDEMPOTENCY_KEY_RETENTION_MS + 1)
 		} finally {
 			close()
 		}

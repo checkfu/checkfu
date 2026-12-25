@@ -20,16 +20,16 @@ Every data point shares the same columns. Tags use bounded enumerations—no IDs
 | `double1` | Milliseconds for the turn metrics, or `1` for counters.   |
 | `double2` | Milliseconds since queued, on `delivery_observed`.        |
 
-| Metric                  | `blob2`     | `blob3`     | `double1`     |
-| :---------------------- | :---------- | :---------- | :------------ |
-| `turn_finished`         | `harness`   | `outcome`   | Duration (ms) |
-| `turn_first_token`      | `harness`   | `outcome`   | Time (ms)     |
-| `turn_first_tool`       | `harness`   | `outcome`   | Time (ms)     |
-| `tool_call_failed`      | `tool`      | `reason`    | `1`           |
-| `command_rejected`      | `aggregate` | `rejection` | `1`           |
-| `delivery_observed`     | `kind`      | `state`     | Overdue (ms)  |
-| `outbox_delivery_stuck` | `object`    | `item`      | `1`           |
-| `alarm_job_failed`      | `object`    | `job`       | Attempt       |
+| Metric                  | `blob2`   | `blob3`   | `double1`     |
+| :---------------------- | :-------- | :-------- | :------------ |
+| `turn_finished`         | `harness` | `outcome` | Duration (ms) |
+| `turn_first_token`      | `harness` | `outcome` | Time (ms)     |
+| `turn_first_tool`       | `harness` | `outcome` | Time (ms)     |
+| `tool_call_failed`      | `tool`    | `reason`  | `1`           |
+| `command_rejected`      | `type`    | `code`    | `1`           |
+| `delivery_observed`     | `kind`    | `state`   | Overdue (ms)  |
+| `outbox_delivery_stuck` | `object`  | `item`    | `1`           |
+| `alarm_job_failed`      | `object`  | `job`     | Attempt       |
 
 ### `turn_finished`
 
@@ -53,10 +53,18 @@ Emitted for every tool call whose result carried `is_error: true`.
 
 ### `command_rejected`
 
-Emitted when an API request fails with a tagged error. Most `4xx` answers carry no tag and are not counted.
+Emitted once for each `4xx` answer of the API that carries an [API error](/reference/errors). Replies to incoming webhooks and HTML pages carry none and are not counted.
 
-- `aggregate`: `"domain"`.
-- `rejection`: the error's tag, such as `CommandIdReused` (an `Idempotency-Key` sent again with a different request) or `ResourceInputError` (a resource the request names is invalid, missing, archived or unavailable).
+- `type`: the error's `type`, such as `conflict_error`, `not_found_error`, `invalid_request_error`, `payload_too_large` or `authentication_error`.
+- `code`: the error's `code`, or `none` when it has no code.
+
+| Request                           | `type`                 | `code`               |
+| :-------------------------------- | :--------------------- | :------------------- |
+| A message to a terminated Session | `conflict_error`       | `none`               |
+| A Session that does not exist     | `not_found_error`      | `resource_not_found` |
+| A route that does not exist       | `not_found_error`      | `route_not_found`    |
+| A body over the route's limit     | `payload_too_large`    | `none`               |
+| A wrong API key                   | `authentication_error` | `none`               |
 
 ### `delivery_observed`
 
@@ -124,17 +132,17 @@ WHERE index1 IN ('turn_first_token', 'turn_first_tool')
 GROUP BY metric, harness
 ```
 
-Top domain rejections over the last 7 days:
+Most frequent refusals over the last 7 days:
 
 ```sql
 SELECT
-    blob2 AS aggregate,
-    blob3 AS rejection,
+    blob2 AS type,
+    blob3 AS code,
     SUM(_sample_interval) AS rejections
 FROM checkfu_production_metrics
 WHERE index1 = 'command_rejected'
   AND timestamp > NOW() - INTERVAL '7' DAY
-GROUP BY aggregate, rejection
+GROUP BY type, code
 ORDER BY rejections DESC
 ```
 
