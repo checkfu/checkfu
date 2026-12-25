@@ -3,6 +3,7 @@ import * as Predicate from "effect/Predicate"
 import { sha256Hex } from "../Sha256Hex.ts"
 import type { OAuthProfile, OAuthTokenPair, StoredOAuthGrant } from "./OAuthGrantStore.ts"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
+import { tokenAnswer } from "./TokenResponse.ts"
 
 const MAX_RESPONSE_BYTES = 128 * 1024
 export const REFRESH_MARGIN_MS = 60_000
@@ -111,6 +112,22 @@ const bounded = async (response: Response): Promise<Response> => {
 	return new Response(bytes, { status: response.status, headers: response.headers })
 }
 
+/**
+ * Hands the client library a token answer as `tokenAnswer` reads it, so a null field or a missing type does
+ * not fail its parse. A body `tokenAnswer` reads no token from becomes an empty answer, which the library refuses.
+ */
+export const readableTokens = async (response: Response): Promise<Response> => {
+	const answer = tokenAnswer(
+		await response
+			.clone()
+			.json()
+			.catch(() => null),
+	)
+	return new Response(JSON.stringify(answer ?? {}), {
+		headers: { "content-type": "application/json" },
+	})
+}
+
 export const oauthFetch =
 	(fetchFn: typeof fetch, signal?: AbortSignal): typeof fetch =>
 	async (input, init) => {
@@ -215,7 +232,7 @@ export const refreshOAuthTokens = async (
 			if (refused !== null) {
 				throw refused
 			}
-			return response
+			return readableTokens(response)
 		},
 	})
 	const granted = grantedScopes(tokens.scope ?? grant.scope, profile)

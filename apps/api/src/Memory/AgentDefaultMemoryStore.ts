@@ -39,6 +39,8 @@ export const makeAgentDefaultMemoryStore = Effect.gen(function* () {
 			if (existing !== null) {
 				return existing.status === "active" ? id : null
 			}
+			// A cut after the create leaves a store that the next session finds, so its row comes first.
+			yield* tenants.directory.registerMemoryStoreDirectory(id, workspaceId)
 			const created = yield* tenant.createMemoryStoreV2({
 				id,
 				workspace_id: workspaceId,
@@ -50,7 +52,6 @@ export const makeAgentDefaultMemoryStore = Effect.gen(function* () {
 				const raced = yield* tenant.getMemoryStoreV2(id)
 				return raced?.status === "active" ? id : null
 			}
-			yield* tenants.directory.registerMemoryStoreDirectory(id, workspaceId)
 			yield* tenant.recordListingRows([memoryStoreListingRow(created.store, LISTED)], [])
 			yield* publishMemoryStoreEvent({
 				event_id: `evt_memory_store_${id}_created`,

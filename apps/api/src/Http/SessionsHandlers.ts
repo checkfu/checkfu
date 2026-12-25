@@ -252,7 +252,6 @@ import {
 	settled,
 	sha256Json,
 	toApiError,
-	recordCommandRejection,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
@@ -1586,7 +1585,7 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
 		event_id: eventId,
 		...(input.whileRunning === undefined ? {} : { while_running: input.whileRunning }),
-		...(input.admission === undefined ? {} : { admission: input.admission }),
+		admission: input.admission ?? "workspace_default",
 		...(input.output === undefined ? {} : { output: input.output }),
 		...(input.verify === undefined ? {} : { verify: input.verify }),
 		...(input.runSpendLimitMicroUsd === undefined
@@ -3902,6 +3901,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (current.status === "running") {
 						return yield* reject(409, `Session ${sessionId} cannot change runtime while running.`)
 					}
+					if (current.requires_action) {
+						return yield* reject(
+							409,
+							`Session ${sessionId} cannot change runtime while a tool action is unanswered.`,
+						)
+					}
 					const agent = yield* resolvePinnedAgent(
 						current.agent_id,
 						current.agent_version,
@@ -4611,7 +4616,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								...(item.traceparent === undefined ? {} : { traceparent: item.traceparent }),
 								event_id: eventId,
 								...(item.while_running === undefined ? {} : { while_running: item.while_running }),
-								...(item.admission === undefined ? {} : { admission: item.admission }),
+								admission: item.admission ?? "workspace_default",
 							})
 							if (res.status === "not_found") {
 								return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
@@ -4647,7 +4652,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						const outcome = yield* settled(dispatchEvent())
 						if (outcome._tag === "Failure") {
 							const { confirmed, error } = outcome.failure
-							yield* recordCommandRejection(error)
 							const mapped = toApiError(error, yield* currentRequestId)
 							const isUnconfirmed = !confirmed || statusOf(mapped) >= 500
 							if (isUnconfirmed) {
@@ -4957,6 +4961,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						prompt: payload.prompt,
 						blocks,
 						eventId,
+						admission: "reject",
 						...(payload.output_schema === undefined
 							? {}
 							: {
