@@ -32,7 +32,7 @@ export class CliFailure extends Data.TaggedError("CliFailure")<{
 	readonly message: string
 	readonly exitCode: number
 	/** Set when the server the command used is the likely cause, so its address and key are worth naming. */
-	readonly server?: "unreachable" | "refused_key"
+	readonly server?: "address" | "refused_key"
 }> {
 	override readonly [Runtime.errorReported] = false
 	override get [Runtime.errorExitCode](): number {
@@ -46,6 +46,12 @@ export const isCliFailure = (value: unknown): value is CliFailure =>
 	typeof value.message === "string" &&
 	"exitCode" in value &&
 	typeof value.exitCode === "number"
+
+/** The same failure, with the reason to name the server under it. */
+export const aboutServer = (
+	{ message, exitCode }: CliFailure,
+	server: NonNullable<CliFailure["server"]>,
+): CliFailure => new CliFailure({ message, exitCode, server })
 
 export const failure = (message: string): CliFailure =>
 	new CliFailure({ message, exitCode: FAILURE_EXIT_CODE })
@@ -111,16 +117,12 @@ export const formatApiErrorEnvelope = (
 		error.request_id !== undefined && PRINTABLE_REQUEST_ID.test(error.request_id)
 			? ` [request_id: ${error.request_id}]`
 			: ""
-	const { message, exitCode } = apiFailure(
+	const refusal = apiFailure(
 		status,
 		error.error.type,
 		`${error.error.message}${detail}${requestId}`,
 	)
-	return new CliFailure({
-		message,
-		exitCode,
-		...(error.error.type === "authentication_error" ? { server: "refused_key" } : {}),
-	})
+	return error.error.type === "authentication_error" ? aboutServer(refusal, "refused_key") : refusal
 }
 
 const GATEWAY_STATUS_TEXT = new Map([
@@ -159,13 +161,19 @@ export const formatClientError = (
 	if (HttpClientError.isHttpClientError(error)) {
 		const reason = error.reason
 		if (reason._tag === "StatusCodeError") {
-			return httpFailure(reason.response.status, `HTTP ${reason.response.status}: ${error.message}`)
+			const { status } = reason.response
+			return status < 500
+				? aboutServer(
+						httpFailure(status, `The server did not answer like a Checkfu API (HTTP ${status}).`),
+						"address",
+					)
+				: httpFailure(status, `HTTP ${status}: ${error.message}`)
 		}
 		if (reason._tag === "TransportError") {
 			return new CliFailure({
 				message: connectionFailureMessage(reason.cause, reason.methodAndUrl),
 				exitCode: RETRY_EXIT_CODE,
-				server: "unreachable",
+				server: "address",
 			})
 		}
 		if (

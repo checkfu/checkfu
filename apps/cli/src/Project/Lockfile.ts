@@ -11,6 +11,7 @@ import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import { configError, usageError } from "../Errors.ts"
 import { decodeUtf8Strict } from "../Input.ts"
+import { COMMAND } from "../Invocation.ts"
 import { writePrivate } from "../PrivateFile.ts"
 import { fileType } from "./Source.ts"
 
@@ -92,7 +93,7 @@ export const readLockfile = (file: string) =>
 		}).pipe(
 			Effect.mapError((error) =>
 				usageError(
-					`${file}: invalid lockfile for this version of Checkfu. ${requestSchemaMessage(error)}`,
+					`${file}: invalid lockfile for this version of Checkfu. ${requestSchemaMessage(error)}\nIf a newer CLI wrote it, update this one. If not, restore it from version control; without a copy, \`${COMMAND} export <new folder>\` writes the workspace's files with a new lockfile.`,
 				),
 			),
 		)

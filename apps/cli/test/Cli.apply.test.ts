@@ -2547,7 +2547,9 @@ describe("YAML projects", () => {
 								options,
 							)
 							expect(foreign.exitCode).toBe(USAGE_EXIT_CODE)
-							expect(foreign.stderr).toContain(`belongs to ${baseUrl}`)
+							expect(foreign.stderr).toContain(
+								`belongs to ${baseUrl}, and this command uses https://alternate.example.test. To apply there, add --base-url ${baseUrl}.`,
+							)
 							expect(requests).toEqual([])
 
 							const remote = JSON.parse(changed.stdout) as JsonEnvironment
