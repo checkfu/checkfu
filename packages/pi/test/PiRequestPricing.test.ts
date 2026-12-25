@@ -339,7 +339,8 @@ describe("refreshed prices", () => {
 		const catalog = await open(null)
 		const models = catalog.createModels({ currentOperationId: () => null })
 		const model = models.getModel("openrouter", tiered)
-		if (model === undefined || (model.cost.tiers ?? []).length === 0) {
+		const tier = model?.cost.tiers?.[0]
+		if (model === undefined || tier === undefined) {
 			throw new Error("Expected a catalog model with price tiers.")
 		}
 		const priced = snapshotRequestPricing(model, catalog.pricingFor(model))
@@ -350,7 +351,14 @@ describe("refreshed prices", () => {
 			refreshed_at: "2026-12-19T00:00:00.000Z",
 			prices: { openrouter: { [tiered]: { input: 1, output: 2, cache_read: 0, cache_write: 0 } } },
 		})
-		expect(snapshotRequestPricing(model, refreshed.pricingFor(model))).toEqual(priced)
+		const after = snapshotRequestPricing(model, refreshed.pricingFor(model))
+		expect(after).toEqual(priced)
+		// A request above the tier's input size costs the tier's rates, not the table's.
+		const input = tier.inputTokensAbove + 1_000_000
+		expect(requestCost(after, makeUsage({ input, output: 1_000_000 }))).toEqual({
+			type: "catalog_estimate",
+			micro_usd: Math.round(input * tier.input + 1_000_000 * tier.output),
+		})
 	})
 })
 
