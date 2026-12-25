@@ -472,7 +472,7 @@ const agentsCreateCommand = CommandMake(
 		mcpServers: FlagString("mcp-servers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
+				'MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
 			),
 			FlagOptional,
 		),
@@ -1336,7 +1336,7 @@ const agentsPutByKeyCommand = CommandMake(
 		mcpServers: FlagString("mcp-servers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
+				'MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only. (JSON, YAML, or @file). Shape, with the required fields: [{"type":"url","name":"<name>","url":"<url>"}]',
 			),
 			FlagOptional,
 		),

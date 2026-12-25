@@ -1107,7 +1107,7 @@ export const CreateAgentBody = Schema.Struct({
 	mcp_servers: Schema.optionalKey(
 		McpServersInput.annotate({
 			description:
-				"MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>.",
+				"MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only.",
 		}),
 	),
 	tools: Schema.optionalKey(
