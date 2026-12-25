@@ -71,6 +71,7 @@ import {
 	MAX_SESSION_SKILLS,
 	ModelUsage,
 	ProviderCredentialId,
+	SessionRemovedResources,
 	TextBlock as TextBlockSchema,
 	ToolRejection,
 	WorkspaceId,
@@ -779,6 +780,9 @@ export type DomainSessionEvent = {
 	readonly from?: unknown
 	readonly to?: unknown
 	readonly error_type?: unknown
+	readonly from_version?: unknown
+	readonly to_version?: unknown
+	readonly removed_resources?: unknown
 	readonly mcp_server_name?: unknown
 	readonly cancelled_event_id?: unknown
 	readonly name?: unknown
@@ -793,6 +797,7 @@ export type DomainSessionEvent = {
 }
 
 const decodeMachineTime = Schema.decodeUnknownOption(MachineTime)
+const decodeRemovedResources = Schema.decodeUnknownOption(SessionRemovedResources)
 const isMachineUseReason = Schema.is(MachineUseReason)
 const machineTime = (stored: unknown) =>
 	Option.match(decodeMachineTime(stored), {
@@ -1280,6 +1285,10 @@ const storedEventOf = (
 				type,
 				from_version: typeof parsed.from_version === "number" ? parsed.from_version : 1,
 				to_version: typeof parsed.to_version === "number" ? parsed.to_version : 1,
+				removed_resources: Option.getOrElse(
+					decodeRemovedResources(parsed.removed_resources),
+					() => [],
+				),
 			}
 		case "session.model_fallback":
 			return {
@@ -2362,7 +2371,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					decodeSessionOverrides(configuration.overrides ?? undefined)?.model?.id ??
 					to.model.id
 				yield* checkRuntime(DEFAULT_AGENT_HARNESS, model, to, session.workspace_id)
-				const resources = yield* resourcesAfterMove(
+				const { resources, removed } = yield* resourcesAfterMove(
 					{ ...session, agent_id: AgentId.make(session.agent_id) },
 					version,
 					session.workspace_id,
@@ -2382,6 +2391,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				)
 				return {
 					agent: { version, harness: to.harness, model: to.model.id, resources },
+					removed,
 					configuration,
 				}
 			})
@@ -3953,6 +3963,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							to: moved.agent.version,
 							harness: moved.agent.harness,
 							model: moved.agent.model,
+							from_resources: current.resources.map(({ id }) => id),
+							removed_resources: moved.removed,
 							patch,
 						})
 						switch (result.type) {
@@ -3966,7 +3978,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							case "superseded":
 								return yield* reject(
 									409,
-									`Another request changed session ${sessionId}'s Agent version. Read the session and try again.`,
+									`Another request changed session ${sessionId}'s Agent version or resources. Read the session and try again.`,
 								)
 							case "moved":
 								yield* eventBus.publish(sessionId, result.event)
@@ -4008,7 +4020,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										LISTED,
 										{
 											agent_id: current.agent_id,
-											session_agent_version: current.agent_version,
+											session_agent_version: moved?.agent.version ?? current.agent_version,
 											session_title_search: listingSearchKey(payload.title ?? ""),
 											session_status: current.status,
 											session_status_seq: nowMs,
@@ -4026,7 +4038,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						updated.agent_version,
 						updated.workspace_id,
 					)
-					return yield* sessionView(updated, agent)
+					const view = yield* sessionView(updated, agent)
+					return moved === undefined ? view : { ...view, removed_resources: moved.removed }
 				}).pipe(handled),
 			)
 			.handle("selectRuntime", ({ params, payload }) =>

@@ -24,7 +24,11 @@ import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import type { ResourceInputError } from "../ResourceInputError.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { AgentMemoryStores, AutomationSessionInputs } from "@checkfu/sdk/Schemas"
+import type {
+	AgentMemoryStores,
+	AutomationSessionInputs,
+	SessionRemovedResource,
+} from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { AgentId, decodeAgentMemoryStores, decodeAgentSkills } from "@checkfu/domain/Agent"
 import type { AgentSkills, AgentVersionSnapshot } from "@checkfu/domain/Agent"
@@ -173,6 +177,22 @@ const isAgentMount = (resource: SessionResource, { skills, memory }: AgentMounts
 					store.memory_store_id === resource.memory_store_id &&
 					(store.access ?? "read_write") === resource.access,
 			)
+
+/** What the caller reads about a mount that left; the other resources are the session's own and never leave. */
+const removedMount = (resource: SessionResource): ReadonlyArray<SessionRemovedResource> => {
+	switch (resource.type) {
+		case "skill": {
+			const { type, id, artifact_id, version, name } = resource
+			return [{ type, id, artifact_id, version, name }]
+		}
+		case "memory_store": {
+			const { type, id, memory_store_id, access, name } = resource
+			return [{ type, id, memory_store_id, access, name }]
+		}
+		default:
+			return []
+	}
+}
 
 /** Resolves resources and credentials in the session workspace. */
 export const makeSessionInputs = Effect.gen(function* () {
@@ -700,7 +720,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		})
 
-	/** The session's resources with the mounts of one version of its agent swapped for another's. */
+	/** The session's resources with the mounts of one version of its agent swapped for another's, and the ones that left. */
 	const resourcesAfterMove = (
 		session: {
 			readonly id: SessionId
@@ -730,11 +750,18 @@ export const makeSessionInputs = Effect.gen(function* () {
 					}
 				}),
 			)
-			return yield* decodeResources([...own, ...mounted]).pipe(
+			const resources = yield* decodeResources([...own, ...mounted]).pipe(
 				Effect.catchTag("SchemaError", (error) =>
 					refuseInput("invalid", requestSchemaMessage(error)),
 				),
 			)
+			const kept = new Set(resources.map(({ id }) => id))
+			return {
+				resources,
+				removed: session.resources.flatMap((resource) =>
+					kept.has(resource.id) ? [] : removedMount(resource),
+				),
+			}
 		})
 
 	return {

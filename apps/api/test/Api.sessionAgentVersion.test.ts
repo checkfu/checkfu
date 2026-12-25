@@ -20,12 +20,14 @@ interface Session extends Named {
 		readonly memory_store_id?: string
 		readonly access?: string
 	}>
+	readonly removed_resources?: ReadonlyArray<unknown>
 }
 interface SessionEvent extends Named {
 	readonly seq: number
 	readonly type: string
 	readonly from_version?: number
 	readonly to_version?: number
+	readonly removed_resources?: ReadonlyArray<unknown>
 }
 interface Page<A> {
 	readonly data: ReadonlyArray<A>
@@ -112,10 +114,15 @@ describe("Moving a session to another agent version", () => {
 				const moved = yield* call<Session>("POST", path, { agent_version: 2, title: "Moved" })
 				expect(moved).toMatchObject({
 					status: 200,
-					body: { title: "Moved", agent: { id: agent.body.id, version: 2 } },
+					body: {
+						title: "Moved",
+						agent: { id: agent.body.id, version: 2 },
+						removed_resources: [],
+					},
 				})
 				const again = yield* call<Session>("POST", path, { agent_version: 2 })
 				expect(again).toMatchObject({ status: 200, body: { agent: { version: 2 } } })
+				expect(again.body).not.toHaveProperty("removed_resources")
 				yield* sendAndSettle(fetch, opened.body.id, ["Second"], 2)
 				expect(systems.at(-1)).toContain("Answer in German.")
 				expect(systems.at(-1)).not.toContain("Answer in French.")
@@ -197,6 +204,20 @@ describe("Moving a session to another agent version", () => {
 				})
 				const moved = yield* call<Session>("POST", path, { agent_version: 2 })
 				expect(moved.status).toBe(200)
+				const removed = [
+					{
+						type: "memory_store",
+						id: first.get(before),
+						memory_store_id: before,
+						access: "read_write",
+						name: "Before",
+					},
+				]
+				expect(moved.body.removed_resources).toEqual(removed)
+				const log = yield* call<Page<SessionEvent>>("GET", `${path}/events?limit=100`)
+				expect(
+					log.body.data.find(({ type }) => type === "session.agent_updated")?.removed_resources,
+				).toEqual(removed)
 				const second = mounted(moved.body)
 				expect(new Set(second.keys())).toEqual(new Set([shared, after, own]))
 				expect(second.get(own)).toBe(first.get(own))
@@ -209,6 +230,58 @@ describe("Moving a session to another agent version", () => {
 				const refused = yield* call("POST", path, { agent_version: 1 })
 				expect(refused.status).toBe(409)
 				expect(mounted((yield* call<Session>("GET", path)).body)).toEqual(second)
+			}),
+		)
+	}, 30_000)
+
+	it("names the session's own memory store when it leaves because the old Agent version lists the same one", async () => {
+		await withApi(({ call }) =>
+			Effect.gen(function* () {
+				const store = yield* call<Named>("POST", "/v1/memory_stores", { name: "Both" })
+				const both = { type: "memory_store", memory_store_id: store.body.id, access: "read_only" }
+				const agent = yield* call<Named>("POST", "/v1/agents", {
+					name: "Helper",
+					model: "gpt-4o-mini",
+					memory_stores: [both],
+				})
+				const environment = yield* call<Named>("POST", "/v1/environments", { name: "Env" })
+				yield* call("POST", `/v1/agents/${agent.body.id}`, { memory_stores: [] })
+				const open = (access: string) =>
+					call<Session>("POST", "/v1/sessions", {
+						agent: { type: "agent", id: agent.body.id, version: 1 },
+						environment_id: environment.body.id,
+						resources: [{ ...both, access }],
+					})
+				const same = yield* open("read_only")
+				const other = yield* open("read_write")
+
+				const moved = yield* call<Session>("POST", `/v1/sessions/${same.body.id}`, {
+					agent_version: 2,
+				})
+				expect(moved).toMatchObject({
+					status: 200,
+					body: {
+						resources: [],
+						removed_resources: [{ memory_store_id: store.body.id, access: "read_only" }],
+					},
+				})
+				const back = yield* call<Session>("POST", `/v1/sessions/${same.body.id}`, {
+					agent_version: 1,
+				})
+				expect(back.body.resources).toMatchObject([
+					{ memory_store_id: store.body.id, access: "read_only" },
+				])
+
+				const kept = yield* call<Session>("POST", `/v1/sessions/${other.body.id}`, {
+					agent_version: 2,
+				})
+				expect(kept).toMatchObject({
+					status: 200,
+					body: {
+						resources: [{ memory_store_id: store.body.id, access: "read_write" }],
+						removed_resources: [],
+					},
+				})
 			}),
 		)
 	}, 30_000)

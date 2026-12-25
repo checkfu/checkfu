@@ -17960,6 +17960,7 @@
 							"metadata",
 							"model_spend_limit_micro_usd",
 							"overrides",
+							"removed_resources",
 							"requires_action",
 							"resources",
 							"runtime",
@@ -17990,7 +17991,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "9f6cdf2795646a645b1fe05c8c670860690908163e7a2e54cbe5e7a2adac6627"
+						"schemaHash": "44d18d3f4780a2486e1e16ceed5850d0cd9fc9e416c733bc61af8de35923a6f2"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -22874,6 +22875,7 @@
 					"processed_at",
 					"reason",
 					"rejected",
+					"removed_resources",
 					"result",
 					"seq",
 					"start_event_id",
@@ -22916,6 +22918,7 @@
 					"name",
 					"processed_at",
 					"reason",
+					"removed_resources",
 					"result",
 					"seq",
 					"stop_reason",
@@ -22929,7 +22932,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "310f5fe7302b166e1a2cda8d2cf9a74db598ff0355fa7ab5a55fd3da4113f437"
+				"schemaHash": "1efd27735e35903d0cf0f92d087b9cd572a1ddeecd0c74cafc5ac6809757f3c0"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23267,17 +23270,27 @@
 				"schemaHash": "6d5c6af21ed9167788d191e6c3834e515db66d8bcd729ae93fa7b5783768d4a9"
 			},
 			"session.agent_updated": {
-				"fields": ["created_at", "from_version", "id", "processed_at", "seq", "to_version", "type"],
+				"fields": [
+					"created_at",
+					"from_version",
+					"id",
+					"processed_at",
+					"removed_resources",
+					"seq",
+					"to_version",
+					"type"
+				],
 				"required": [
 					"created_at",
 					"from_version",
 					"id",
 					"processed_at",
+					"removed_resources",
 					"seq",
 					"to_version",
 					"type"
 				],
-				"schemaHash": "dea14121c70672a445f726147121413308b3ffb7291c6279c1ec11ddd2f0540f"
+				"schemaHash": "88dab8376fc9f9784fe5319bfcc38420b1bdc8a819fae1edaf860f5a11c91cf1"
 			},
 			"session.archived": {
 				"fields": ["created_at", "id", "processed_at", "seq", "type"],
@@ -24241,6 +24254,7 @@
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
 					"UpdateCredentialBody",
+					"UpdatedSessionResource",
 					"UpdateEnvironmentBody",
 					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
@@ -24791,6 +24805,7 @@
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
 					"UpdateCredentialBody",
+					"UpdatedSessionResource",
 					"UpdateEnvironmentBody",
 					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
@@ -25683,6 +25698,8 @@
 					"SessionModelSpendLimit",
 					"SessionMount",
 					"SessionMounts",
+					"SessionRemovedResource",
+					"SessionRemovedResources",
 					"SessionResource",
 					"SessionResourceId",
 					"SessionRuntime",
@@ -26141,6 +26158,7 @@
 					"SessionOutputsHistoryParams",
 					"SessionProcessesOutputParams",
 					"SessionProcessesStartParams",
+					"SessionRemovedResource",
 					"SessionReplayTurnParams",
 					"SessionResetContextParams",
 					"SessionResourceId",
@@ -27292,6 +27310,8 @@
 					"SessionModelSpendLimit",
 					"SessionMount",
 					"SessionMounts",
+					"SessionRemovedResource",
+					"SessionRemovedResources",
 					"SessionResourceId",
 					"SessionRuntime",
 					"SessionSnapshot",
@@ -27537,6 +27557,7 @@
 					"SessionMachine",
 					"SessionMount",
 					"SessionMounts",
+					"SessionRemovedResource",
 					"SessionResourceId",
 					"SessionRuntime",
 					"SessionSnapshot",

@@ -4,7 +4,12 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming } from "@checkfu/domain/Session"
-import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
+import type {
+	BudgetStop,
+	ModelUsage,
+	SessionRemovedResource,
+	StopReason,
+} from "@checkfu/sdk/Schemas"
 import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
 import {
 	sessionEventId,
@@ -36,6 +41,7 @@ import {
 	contextAfterReply,
 	EMPTY_MODEL_USAGE,
 	EMPTY_PREVIEW_STATE,
+	decodeSessionResourcesJson,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
@@ -416,10 +422,13 @@ export interface AgentVersionMove {
 	readonly to: number
 	readonly harness: string
 	readonly model: string
+	/** The ids of the resources the move was worked out from. */
+	readonly from_resources: ReadonlyArray<string>
+	readonly removed_resources: ReadonlyArray<SessionRemovedResource>
 	readonly patch: Partial<SessionDetailsRecord>
 }
 
-/** `busy` while a turn runs or waits for an answer, `superseded` when another move came first. */
+/** `busy` while a turn runs or waits for an answer, `superseded` when another move or a change of the resources came first. */
 export type AgentVersionMoveResult =
 	| { readonly type: "moved"; readonly event: SessionEventRow }
 	| { readonly type: "busy" }
@@ -1835,7 +1844,12 @@ export const makeSessionStore = (
 			if (state.status !== "idle") {
 				return { type: "busy" }
 			}
-			if (meta.agentVersion !== move.from) {
+			const resources = decodeSessionResourcesJson(details.resources_json).map(({ id }) => id)
+			if (
+				meta.agentVersion !== move.from ||
+				resources.length !== move.from_resources.length ||
+				resources.some((id, index) => id !== move.from_resources[index])
+			) {
 				return { type: "superseded" }
 			}
 			sql.exec(
@@ -1850,6 +1864,7 @@ export const makeSessionStore = (
 				type: "session.agent_updated",
 				from_version: move.from,
 				to_version: move.to,
+				removed_resources: move.removed_resources,
 			}
 			const payloadJson = JSON.stringify(payload)
 			return {

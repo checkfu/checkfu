@@ -9737,6 +9737,21 @@ export type JsonUpdateSessionBodyInput = {
 	readonly model_spend_limit_micro_usd?: number | null | undefined
 	readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | null | undefined
 }
+export type JsonSessionRemovedResource =
+	| {
+			readonly type: "skill"
+			readonly id: string
+			readonly artifact_id: string
+			readonly version: number
+			readonly name: string
+	  }
+	| {
+			readonly type: "memory_store"
+			readonly id: string
+			readonly memory_store_id: string
+			readonly access: JsonMemoryAccess
+			readonly name: string
+	  }
 export type JsonSessionBrowserLiveViewResource = {
 	readonly type: "session_browser_live_view"
 	readonly url: string
@@ -10417,6 +10432,7 @@ export type JsonSessionAgentUpdatedEvent = {
 	readonly processed_at: string | null
 	readonly from_version: number
 	readonly to_version: number
+	readonly removed_resources: ReadonlyArray<JsonSessionRemovedResource>
 }
 export type JsonSessionStatusTerminatedEvent = {
 	readonly id: string
@@ -16276,6 +16292,7 @@ export interface PromiseOperationTypes {
 						readonly updated_at: string
 				  }
 			>
+			readonly removed_resources?: ReadonlyArray<JsonSessionRemovedResource>
 		}
 	}
 	"sessions.browser.createLiveView": {
@@ -16585,6 +16602,7 @@ export interface PromiseOperationTypes {
 						readonly processed_at: string | null
 						readonly from_version: number
 						readonly to_version: number
+						readonly removed_resources: ReadonlyArray<JsonSessionRemovedResource>
 				  }
 				| {
 						readonly id: string

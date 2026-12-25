@@ -252,6 +252,7 @@ import {
 	Timezone,
 	ResourceListCursor,
 	SessionEventFields,
+	SessionRemovedResources,
 	TurnContext,
 	TurnCost,
 	SessionId,
@@ -4126,6 +4127,12 @@ export const SessionResource = Schema.Struct({
 })
 /** Decoded API resource type for a session. */
 export type Session = typeof SessionResource.Type
+
+/** Response schema for a session update: the session, and what a move to another Agent version took from it. */
+export const UpdatedSessionResource = Schema.Struct({
+	...SessionResource.fields,
+	removed_resources: Schema.optionalKey(SessionRemovedResources),
+})
 
 /** Response schema for an automation resource returned by the API. */
 export const AutomationResource = Schema.Struct({
@@ -8958,7 +8965,7 @@ const Sessions = HttpApiGroup.make("sessions")
 		HttpApiEndpoint.post("update", "/v1/sessions/:session_id", {
 			params: sessionParams,
 			payload: UpdateSessionBody,
-			success: SessionResource,
+			success: UpdatedSessionResource,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update a session")
