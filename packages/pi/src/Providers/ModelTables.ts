@@ -4,9 +4,14 @@ import type { ProviderSpec } from "./Types.ts"
 
 type ModelTable = Readonly<Record<string, Model<Api>>>
 
+// The declarations of a published package cannot name the inferred type of each table.
+const tablesOf = <Provider extends string>(
+	tables: Readonly<Record<Provider, () => Promise<ModelTable>>>,
+) => tables
+
 // Keyed by the provider's ID in the integrations catalog. A table is listed only when its
 // models are served from the host the catalog names for that ID.
-const TABLES = {
+const TABLES = tablesOf({
 	baseten: async () =>
 		(await import("@earendil-works/pi-ai/providers/baseten.models")).BASETEN_MODELS,
 	deepseek: async () =>
@@ -32,7 +37,7 @@ const TABLES = {
 		(await import("@earendil-works/pi-ai/providers/together.models")).TOGETHER_MODELS,
 	xai: async () => (await import("@earendil-works/pi-ai/providers/xai.models")).XAI_MODELS,
 	xiaomi: async () => (await import("@earendil-works/pi-ai/providers/xiaomi.models")).XIAOMI_MODELS,
-} satisfies Readonly<Record<string, () => Promise<ModelTable>>>
+})
 
 export type TableProvider = keyof typeof TABLES
 
