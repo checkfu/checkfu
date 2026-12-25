@@ -47,7 +47,7 @@ import {
 	writeStderrLine,
 	writeStdoutLine,
 } from "../TerminalOutput.ts"
-import { callLabel, questionOf, readTypedAnswer } from "./SessionsConnectAnswer.ts"
+import { callLabel, inputResultsOf, questionOf, readTypedAnswer } from "./SessionsConnectAnswer.ts"
 import type { ShownCall, WaitingCall } from "./SessionsConnectAnswer.ts"
 import {
 	applyMessageReceipt,
@@ -631,6 +631,15 @@ export const describeWaitingCall = (
 			`  answer: ${questionHint(sessionId, toolUseId, options[0]?.value)}`,
 		]
 	}
+	const results = inputResultsOf(call)
+	if (results !== undefined) {
+		return [
+			`[waits] ${callLabel(call)} (${toolUseId})`,
+			`  asked: ${cutArguments(call.input).text}`,
+			`  the answer is a JSON result: ${shownText(results.accept)} with your values in content, or ${shownText(results.decline)}`,
+			`  answer: ${answerHint(sessionId, toolUseId, "result", "<JSON result>")}`,
+		]
+	}
 	return [
 		`[waits] ${callLabel(call)} (${toolUseId})`,
 		`  arguments: ${cutArguments(call.input).text}`,
@@ -653,6 +662,7 @@ export const answerHint = (
 	sessionId: string,
 	toolUseId: string,
 	awaits: "confirmation" | "result" | undefined,
+	result = "<result>",
 ): string => {
 	const event =
 		awaits === "confirmation"
@@ -661,7 +671,7 @@ export const answerHint = (
 				? {
 						type: "user.custom_tool_result",
 						custom_tool_use_id: toolUseId,
-						content: [{ type: "text", text: "<result>" }],
+						content: [{ type: "text", text: result }],
 					}
 				: undefined
 	return event === undefined
@@ -683,7 +693,7 @@ const showWaitingCalls = (sessionId: string, calls: SessionFold, inputIsPiped: b
 					? []
 					: [
 							call.awaits === "result"
-								? `  or type: /answer${id} TEXT`
+								? `  or type: /answer${id} ${inputResultsOf(call) === undefined ? "TEXT" : "JSON"}`
 								: call.inputTruncated
 									? `  or type: /show${id} to read the part the log keeps, /deny${id} [REASON]`
 									: whole

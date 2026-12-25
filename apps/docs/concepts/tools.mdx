@@ -229,6 +229,7 @@ await client.sessions.events.send(sessionId, {
 - **One request**: send one result, such as `{"action":"accept","content":{...}}`, or `{"action":"decline"}`.
 - **Several requests**: send an object keyed as `input_requests` is, with one result for each key.
 - **Anything else**: text that is not JSON, or a key with no result, declines that request. The server gets the answers and the call goes on.
+- **In the terminal**: `checkfu sessions connect` shows what the server asked. Type `/answer` and the JSON result; it refuses text that is not a JSON object, so a typing mistake does not decline the request.
 - **Unattended runs**: in an Automation run, where nobody answers, a request for input is declined at once.
 
 ### Tell a tool server who is calling

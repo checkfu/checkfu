@@ -29,12 +29,38 @@ export const questionOf = (call: WaitingCall): AskUserInput | undefined =>
 		? Option.getOrUndefined(decodeQuestion(call.input))
 		: undefined
 
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+const decodeInputRequests = Schema.decodeUnknownOption(
+	Schema.Struct({ input_requests: Schema.JsonObject }),
+)
+
+/** The JSON results that answer an MCP server's request for input: to accept it, and to decline it. */
+export const inputResultsOf = (
+	call: WaitingCall,
+): { readonly accept: string; readonly decline: string } | undefined => {
+	if (call.awaits !== "result" || call.server === undefined) {
+		return undefined
+	}
+	const keys = Option.match(decodeInputRequests(call.input), {
+		onNone: () => [],
+		onSome: ({ input_requests }) => Object.keys(input_requests),
+	})
+	const resultOf = (result: Schema.JsonObject) =>
+		JSON.stringify(keys.length > 1 ? Object.fromEntries(keys.map((key) => [key, result])) : result)
+	return {
+		accept: resultOf({ action: "accept", content: {} }),
+		decline: resultOf({ action: "decline" }),
+	}
+}
+
 export const callLabel = (call: WaitingCall): string =>
 	call.awaits === "confirmation"
 		? `${call.server ?? "MCP server"}: ${call.name}`
-		: questionOf(call) === undefined
-			? `custom tool ${call.name}`
-			: "question"
+		: questionOf(call) !== undefined
+			? "question"
+			: call.server === undefined
+				? `custom tool ${call.name}`
+				: `${call.server} asks for input for ${call.name}`
 
 const refuse = (reason: string): TypedAnswer => ({ _tag: "refuse", reason })
 
@@ -125,6 +151,12 @@ export const readTypedAnswer = (
 	}
 	const question = questionOf(call)
 	if (question === undefined) {
+		const results = inputResultsOf(call)
+		if (results !== undefined && Option.isNone(decodeJsonObject(text))) {
+			return refuse(
+				`${call.server} asked for input, and any answer that is not a JSON object would decline it. Type /answer ${toolUseId} ${results.accept} with your values in content, or /answer ${toolUseId} ${results.decline}`,
+			)
+		}
 		return text === ""
 			? refuse("The answer needs text.")
 			: send({
