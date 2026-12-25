@@ -130,6 +130,15 @@ it("assigns only unpinned sessions, compares their runs and guards experiment tr
 				)
 				expect(automation.status, JSON.stringify(automation.body)).toBe(201)
 				expect(automation.body.agent.version).toBe(1)
+				const parent = yield* call<{
+					readonly subagents: { readonly agents: ReadonlyArray<unknown> }
+				}>("POST", "/v1/agents", {
+					name: "Lead",
+					model: "gpt-4o-mini",
+					subagents: { max_concurrent: 1, agents: [{ agent_id: agent.body.id }] },
+				})
+				expect(parent.status, JSON.stringify(parent.body)).toBe(201)
+				expect(parent.body.subagents.agents).toEqual([{ agent_id: agent.body.id, version: 1 }])
 				const goal = yield* call<{ id: string }>("POST", "/v1/goals", {
 					agent_id: agent.body.id,
 					name: "Asked",

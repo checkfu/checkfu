@@ -26777,7 +26777,7 @@
 												"additionalProperties": false
 											}
 										],
-										"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
+										"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
 									},
 									"environment_id": {
 										"type": "string",
@@ -29206,7 +29206,7 @@
 												"type": "null"
 											}
 										],
-										"description": "New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type \"agent\", id, and version. Send null to clear it."
+										"description": "New default Agent for agent nodes that do not select one: an ID to pin the latest version (the baseline while an experiment runs), or an object with type \"agent\", id, and version. Send null to clear it."
 									},
 									"environment_id": {
 										"anyOf": [
@@ -50054,7 +50054,7 @@
 								"additionalProperties": false
 							}
 						],
-						"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
+						"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
 					},
 					"environment_id": {
 						"type": "string",
@@ -59833,7 +59833,7 @@
 								"additionalProperties": false
 							}
 						],
-						"description": "The Agent that answers each item. Pass an ID for its latest version, or an object with type \"agent\", id, and a version or profile."
+						"description": "The Agent that answers each item. Pass an ID for its latest version (the baseline while an experiment runs), or an object with type \"agent\", id, and a version or profile."
 					},
 					"environment_id": {
 						"type": "string",

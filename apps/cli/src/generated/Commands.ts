@@ -4283,7 +4283,7 @@ const automationsCreateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run. (accepts value, JSON/YAML object, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
+				'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run. (accepts value, JSON/YAML object, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
 			),
 			FlagOptional,
 		),
@@ -5539,7 +5539,7 @@ const automationsUpdateCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				'New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type "agent", id, and version. Send null to clear it. (accepts value, JSON/YAML object, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
+				'New default Agent for agent nodes that do not select one: an ID to pin the latest version (the baseline while an experiment runs), or an object with type "agent", id, and version. Send null to clear it. (accepts value, JSON/YAML object, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
 			),
 			FlagOptional,
 		),
@@ -12552,7 +12552,7 @@ const runsBatchCommand = CommandMake(
 		agent: FlagString("agent").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Required. The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile. (JSON, YAML, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
+				'Required. The Agent that answers each item. Pass an ID for its latest version (the baseline while an experiment runs), or an object with type "agent", id, and a version or profile. (JSON, YAML, or @file). Shape, with the required fields: {"type":"agent","id":"<id>"}',
 			),
 			FlagOptional,
 		),
