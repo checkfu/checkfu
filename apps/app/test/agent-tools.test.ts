@@ -359,7 +359,10 @@ describe("the default MCP permission", () => {
 })
 
 type WorkspaceModels = Readonly<
-	Record<"default_model" | "default_fast_model", { readonly id: string } | null>
+	Record<
+		"default_model" | "default_fast_model",
+		{ readonly id: string; readonly provider_credential_id?: string } | null
+	>
 >
 
 describe("agent revision navigation", () => {
@@ -531,6 +534,7 @@ describe("agent revision navigation", () => {
 			...view,
 			followLink: click,
 			current: () => current,
+			requests: () => sent,
 			advanceAgent: (changes: Partial<JsonAgent>) => {
 				current = { ...current, ...changes, version: current.version + 1 }
 			},
@@ -683,6 +687,35 @@ describe("agent revision navigation", () => {
 		const own = await openRoute(agentPath)
 		await own.findByLabelText("Runtime", undefined, routeRenderWait)
 		expect(own.container.textContent).not.toContain("New sessions run on")
+	})
+
+	it("says when the default model an agent follows has a revoked key", async () => {
+		const follows = { ...agent, model: { id: "workspace-default" } }
+		const models = {
+			default_model: { id: "gpt-5.4", provider_credential_id: `pcrd_${"b".repeat(32)}` },
+			default_fast_model: null,
+		}
+		const view = await openRoute(agentPath, follows, [], undefined, [], models)
+		await view.findByText(
+			"The credential saved for this model was revoked. Choose another one.",
+			undefined,
+			routeRenderWait,
+		)
+	})
+
+	it("gives no warning for a default model that the model list does not have", async () => {
+		const follows = { ...agent, model: { id: "workspace-default" } }
+		const id = "openrouter/qwen/qwen3-coder"
+		const view = await openRoute(agentPath, follows, [], undefined, [], {
+			default_model: { id },
+			default_fast_model: null,
+		})
+		await view.findByText(id, undefined, routeRenderWait)
+		await waitFor(() =>
+			expect(view.requests().some(({ path }) => path.startsWith("/v1/models/"))).toBe(true),
+		)
+		await settle()
+		expect(view.queryByRole("alert")).toBeNull()
 	})
 
 	it("says when an agent's model retires and what to use instead, and nothing for a model without a day", async () => {
