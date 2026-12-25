@@ -256,6 +256,9 @@ export type TenantObjectShape = {
 	readonly listExporters: (
 		...args: Parameters<TenantStore["listExporters"]>
 	) => Effect.Effect<ReturnType<TenantStore["listExporters"]>>
+	readonly resealExporter: (
+		...args: Parameters<TenantStore["resealExporter"]>
+	) => Effect.Effect<ReturnType<TenantStore["resealExporter"]>>
 	readonly deleteExporter: (
 		...args: Parameters<TenantStore["deleteExporter"]>
 	) => Effect.Effect<ReturnType<TenantStore["deleteExporter"]>>
@@ -1365,6 +1368,7 @@ export const TenantDOLive = TenantDO.make(
 					),
 				createExporter: (...args) => Effect.sync(() => store().createExporter(...args)),
 				listExporters: (...args) => Effect.sync(() => store().listExporters(...args)),
+				resealExporter: (...args) => Effect.sync(() => store().resealExporter(...args)),
 				deleteExporter: (...args) => Effect.sync(() => store().deleteExporter(...args)),
 				recordExport: (...args) => Effect.sync(() => store().recordExport(...args)),
 				membership: (...args) => Effect.sync(() => store().membership(...args)),

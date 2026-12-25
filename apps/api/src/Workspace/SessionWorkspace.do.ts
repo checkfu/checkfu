@@ -28,9 +28,15 @@ import * as Predicate from "effect/Predicate"
 import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
 import { Connection } from "../Connection/Connection.do.ts"
-import { CustodyCipher, canSealCustody, rewrapCustodyValue } from "../Connection/CustodyCipher.ts"
+import {
+	CustodyCipher,
+	canSealCustody,
+	holderSweep,
+	rewrapCustodyValue,
+} from "../Connection/CustodyCipher.ts"
 import type {
 	CustodyCipherService,
+	CustodyHolderSweep,
 	CustodyRewrapDirection,
 	CustodyRewrapResult,
 } from "../Connection/CustodyCipher.ts"
@@ -491,7 +497,7 @@ export interface SessionWorkspaceShape {
 	readonly configureStorage: (scope: WorkspaceStorageConfig) => Effect.Effect<void>
 	readonly rewrapRepositoryTokens: (
 		direction: CustodyRewrapDirection,
-	) => Effect.Effect<CustodyRewrapResult>
+	) => Effect.Effect<CustodyHolderSweep>
 	readonly discard: (sessionId: string) => Effect.Effect<void>
 }
 
@@ -2435,7 +2441,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}),
 					rewrapRepositoryTokens: (
 						direction: CustodyRewrapDirection,
-					): Effect.Effect<CustodyRewrapResult> =>
+					): Effect.Effect<CustodyHolderSweep> =>
 						Effect.sync(() =>
 							storage.transactionSync(() => {
 								const result = rewrapWorkspaceRepositoryTokens(
@@ -2447,7 +2453,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								if (direction !== "open") {
 									tokensRewrapped = true
 								}
-								return result
+								return holderSweep(cipher, result)
 							}),
 						),
 					discard: (discarded: string) =>
