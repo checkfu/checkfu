@@ -4407,6 +4407,65 @@ it(
 )
 
 it(
+	"tells the workspace's webhooks once about each sender who gets an identity, however it is made",
+	{ timeout: 90_000 },
+	installationFixture(({ create, post, api, until, events }) =>
+		Effect.gen(function* () {
+			const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>)
+			const made = () =>
+				events.filter(({ event_type }) => event_type === "inbound_channel.identity_created")
+			const created = (channel: string, identity: string) => ({
+				event_id: expect.stringMatching(/^evt_inbound_channel_[0-9a-f]{32}$/u),
+				event_type: "inbound_channel.identity_created",
+				resource_type: "inbound_channel",
+				resource_id: channel,
+				workspace_id: expect.any(String),
+				occurred_at: expect.any(Number),
+				data: { identity_id: identity },
+			})
+			const identities = (channel: string) =>
+				Effect.gen(function* () {
+					const page = yield* json<{ data: ReadonlyArray<{ id: string; sender: string }> }>(
+						yield* api("GET", `/v1/inbound_channels/${channel}/identities`),
+					)
+					return page.data
+				})
+			const binding = (yield* create(signedNumberInput)) as { id: string; path: string }
+			const at = `/v1/inbound_channels/${binding.id}`
+			const vault = yield* json<{ id: string }>(
+				yield* api("POST", "/v1/vaults", { display_name: "One person" }),
+			)
+			const { code } = yield* json<{ code: string }>(
+				yield* api("POST", `${at}/pairing_codes`, { vault_ids: [vault.id] }),
+			)
+			const typed = yield* signedNumberText("wamid.Y29kZQ==", code)
+			yield* post(binding.path, typed)
+			yield* post(binding.path, typed)
+			yield* until(() => made().length > 0)
+			const [paired] = yield* identities(binding.id)
+			expect(made()).toEqual([created(binding.id, paired?.id ?? "")])
+
+			// The same person linked again is a new event.
+			expect((yield* api("DELETE", `${at}/identities/${paired?.id}`)).status).toBe(200)
+			const link = { sender: paired?.sender, vault_ids: [vault.id] }
+			expect((yield* api("POST", `${at}/identities`, link)).status).toBe(201)
+			expect((yield* api("POST", `${at}/identities`, link)).status).toBe(409)
+			expect(made()).toHaveLength(2)
+			expect(made()[1]).toEqual(created(binding.id, paired?.id ?? ""))
+
+			// A channel that gives each sender a vault makes the identity on the first message.
+			expect((yield* api("DELETE", `${at}/identities/${paired?.id}`)).status).toBe(200)
+			expect((yield* api("POST", at, { sender_vaults: { type: "create" } })).status).toBe(200)
+			yield* post(binding.path, yield* signedNumberText("wamid.Zmlyc3Q=", "Hello"))
+			yield* until(() => made().length > 2)
+			expect(yield* identities(binding.id)).toHaveLength(1)
+			expect(made().slice(2)).toEqual([created(binding.id, paired?.id ?? "")])
+			expect(new Set(made().map(({ event_id }) => event_id)).size).toBe(3)
+		}),
+	),
+)
+
+it(
 	"tells the workspace's webhooks why a reply was not sent or a message was dropped, without their text",
 	{ timeout: 90_000 },
 	installationFixture(({ create, post, api, until, replies, outcomes, attempts, events }) =>

@@ -179,8 +179,12 @@ const then = (
 		Effect.map(idOf),
 	)
 
-/** The event whose sender needs the channel fixture: "tells the workspace's webhooks why a reply was not sent" in Api.inboundWorkflow.test.ts runs it. */
-type SentByChannels = "inbound_channel.delivery_failed"
+/** The events whose sender needs the channel fixture: the two tests that start with "tells the workspace's webhooks" in Api.inboundWorkflow.test.ts run them. */
+const SENT_BY_CHANNELS = [
+	"inbound_channel.delivery_failed",
+	"inbound_channel.identity_created",
+] as const satisfies ReadonlyArray<Event>
+type SentByChannels = (typeof SENT_BY_CHANNELS)[number]
 
 /** What makes the product send each event. Answers the resource the event is about. */
 const causes: Record<
@@ -450,9 +454,8 @@ const inWorld = async (
 	}
 }
 
-const SENT_BY_CHANNELS: SentByChannels = "inbound_channel.delivery_failed"
 const isCaused = (event: Event): event is Exclude<Event, SentByChannels> =>
-	event !== SENT_BY_CHANNELS
+	!SENT_BY_CHANNELS.some((sent) => sent === event)
 
 it.for(WEBHOOK_EVENT_TYPES.filter(isCaused))(
 	"sends %s once to a webhook that subscribes to it",
