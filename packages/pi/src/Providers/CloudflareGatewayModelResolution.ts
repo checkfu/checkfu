@@ -1,4 +1,5 @@
 import { getCloudflareAiGatewayCatalogEntry, isKnownNonChatModel } from "./CatalogIndex.ts"
+import { findDelistedGatewayModel } from "./DelistedGatewayModels.ts"
 import {
 	anthropicBaseModelCandidates,
 	isKnownNonChatOpenAIModel,
@@ -30,6 +31,9 @@ const isProviderQualifiedGatewayCompatTarget = (modelId: string): boolean => {
 	const slashIndex = modelId.indexOf("/")
 	return slashIndex > 0 && slashIndex < modelId.length - 1 && modelId[slashIndex + 1] !== "/"
 }
+
+const findUpstreamModel = (upstream: "openai" | "anthropic", modelId: string) =>
+	findPrimaryModel(upstream, modelId) ?? findDelistedGatewayModel(upstream, modelId)
 
 type GatewayDerivedBaseLookup =
 	| { readonly matched: false }
@@ -74,7 +78,7 @@ const resolveGatewayDerivedBase = (
 						: undefined,
 			}
 		}
-		const primaryBase = findPrimaryModel(upstream, baseCandidate)
+		const primaryBase = findUpstreamModel(upstream, baseCandidate)
 		if (primaryBase !== undefined) {
 			if (spec.allowUnlistedModels === false && ownProperty(spec.models, modelId) === undefined) {
 				return { matched: true, plan: undefined }
@@ -129,7 +133,7 @@ export const resolveCloudflareGatewayModelPlan = (
 					}
 				: undefined
 		}
-		const primary = findPrimaryModel("anthropic", wireId)
+		const primary = findUpstreamModel("anthropic", wireId)
 		if (primary !== undefined) {
 			return primary.contextWindow >= minContextWindow
 				? {
@@ -184,7 +188,7 @@ export const resolveCloudflareGatewayModelPlan = (
 					}
 				: undefined
 		}
-		const primary = findPrimaryModel("openai", wireId)
+		const primary = findUpstreamModel("openai", wireId)
 		if (primary !== undefined) {
 			return primary.contextWindow >= minContextWindow
 				? {
@@ -255,7 +259,7 @@ export const resolveCloudflareGatewayModelPlan = (
 		) {
 			return undefined
 		}
-		const anthropicPrimary = findPrimaryModel("anthropic", modelId)
+		const anthropicPrimary = findUpstreamModel("anthropic", modelId)
 		if (anthropicPrimary !== undefined) {
 			return anthropicPrimary.contextWindow >= minContextWindow
 				? {
@@ -288,7 +292,7 @@ export const resolveCloudflareGatewayModelPlan = (
 			)
 		}
 
-		const openAIPrimary = findPrimaryModel("openai", modelId)
+		const openAIPrimary = findUpstreamModel("openai", modelId)
 		if (openAIPrimary !== undefined) {
 			return openAIPrimary.contextWindow >= minContextWindow
 				? {

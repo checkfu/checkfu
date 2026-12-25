@@ -13,4 +13,6 @@ A session can name its own with `agent.overrides.model.fallbacks`; an empty list
 its own provider credential can only name models of that provider. Without one, backups run on the deployment's keys, so a
 backup whose provider has none is refused when the agent or session is saved. `GET /v1/capabilities` lists `model_fallbacks`.
 
-Config changes: none. Agents without `fallbacks` behave as before.
+Agents without `fallbacks` behave as before.
+
+Config changes: none

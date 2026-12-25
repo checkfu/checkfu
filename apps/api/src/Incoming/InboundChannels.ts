@@ -733,6 +733,8 @@ const EVENT_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const MAX_EVENTS = 1000
 const EVENT_SWEEP = 8
 // A workspace's channels are listed from one object of this class that holds only their IDs.
+/** What refused a version can be repaired outside the agent, so the same version is tried again after this time. */
+const REFUSED_MOVE_RETRY_MS = 60 * 60 * 1000
 const ENROLLED = "enrolled:"
 const enrolledKey = (id: string) => `${ENROLLED}${id}`
 /** A revoked channel, kept in the directory so that its object is erased with the workspace. */
@@ -2693,40 +2695,13 @@ const channelObject = Effect.gen(function* () {
 				)
 			})
 
-			/**
-			 * Moves the conversation's idle session to its agent's current version where the channel follows it. The
-			 * message goes on whatever happens here: a session that cannot move answers on the version it has.
-			 */
-			const followAgent = Effect.fnUntraced(function* (owned: Binding, sessionId: SessionId) {
-				if (owned.channel.agent_updates !== "follow") {
-					return
-				}
-				const session = yield* sessionRunner.getSession(sessionId, owned.workspaceId)
-				if (session === null || session.status !== "idle" || session.requires_action) {
-					return
-				}
-				const agent = yield* tenants.forTenant(owned.workspaceId).getAgentV2(owned.channel.agent_id)
-				if (
-					agent === null ||
-					agent.status !== "active" ||
-					agent.version <= Math.max(session.agent_version, session.refused_agent_version ?? 0)
-				) {
-					return
-				}
-				const outcome = yield* mover.move(session, agent.version)
-				if (outcome.type !== "refused" && outcome.type !== "moved") {
-					return
-				}
-				const refused =
-					outcome.type === "refused"
-						? {
-								session_id: sessionId,
-								agent_version: agent.version,
-								message: outcome.message,
-								refused_at: yield* Clock.currentTimeMillis,
-							}
-						: undefined
-				yield* storage.transaction(
+			/** Shows on the channel why a session could not move, or takes away what it shows about that session. */
+			const showRefusedUpdate = (
+				owned: Binding,
+				sessionId: SessionId,
+				refused: Binding["channel"]["refused_agent_update"],
+			) =>
+				storage.transaction(
 					Effect.gen(function* () {
 						const current = yield* binding
 						if (
@@ -2745,10 +2720,50 @@ const channelObject = Effect.gen(function* () {
 						} satisfies Binding)
 					}),
 				)
-				if (refused !== undefined) {
+
+			/**
+			 * Moves the conversation's idle session to its agent's current version where the channel follows it. The
+			 * message goes on whatever happens here: a session that cannot move answers on the version it has.
+			 */
+			const followAgent = Effect.fnUntraced(function* (owned: Binding, sessionId: SessionId) {
+				if (owned.channel.agent_updates !== "follow") {
+					return
+				}
+				const session = yield* sessionRunner.getSession(sessionId, owned.workspaceId)
+				if (session === null || session.status !== "idle" || session.requires_action) {
+					return
+				}
+				const shown = owned.channel.refused_agent_update
+				if (shown?.session_id === sessionId && shown.agent_version <= session.agent_version) {
+					yield* showRefusedUpdate(owned, sessionId, undefined)
+				}
+				const agent = yield* tenants.forTenant(owned.workspaceId).getAgentV2(owned.channel.agent_id)
+				if (agent === null || agent.status !== "active" || agent.version <= session.agent_version) {
+					return
+				}
+				const now = yield* Clock.currentTimeMillis
+				const last = session.refused_agent_update
+				if (
+					last !== undefined &&
+					agent.version <= last.agent_version &&
+					now < last.refused_at + REFUSED_MOVE_RETRY_MS
+				) {
+					return
+				}
+				const outcome = yield* mover.move(session, agent.version)
+				if (outcome.type === "moved") {
+					yield* showRefusedUpdate(owned, sessionId, undefined)
+				}
+				if (outcome.type === "refused") {
+					const refused = { agent_version: agent.version, refused_at: now }
+					yield* showRefusedUpdate(owned, sessionId, {
+						...refused,
+						session_id: sessionId,
+						message: outcome.message,
+					})
 					yield* sessionClient
 						.forSession(sessionId)
-						.patchSettings({}, { refused_agent_version: refused.agent_version })
+						.patchSettings({}, { refused_agent_update: refused })
 				}
 			})
 

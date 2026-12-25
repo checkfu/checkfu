@@ -911,6 +911,55 @@ describe("Session runs", () => {
 			await closeAll()
 		}
 	})
+	it("measures goals on a run made with one request, whose session is deleted when it ends", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer((model) =>
+			Promise.resolve(makeAssistantReply(model, null, '{"ok":true}', 3, 2)),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: api } = yield* makeApiHandler
+					const session = yield* createIdleSession(api)
+					const agent_id = (yield* (yield* SessionClient).forSession(session.id).getSnapshot())
+						?.meta.agentId
+					const goals = yield* Effect.forEach(
+						[
+							{ type: "output", path: ["ok"], value: true },
+							{ type: "event", event_type: "agent.message" },
+						],
+						(matcher) =>
+							Effect.gen(function* () {
+								const response = yield* sendRequest(api, {
+									method: "POST",
+									path: "/v1/goals",
+									headers: AUTH_HEADERS,
+									body: { agent_id, name: matcher.type, matcher },
+								})
+								expect(response.status).toBe(201)
+								return (yield* Effect.promise(() => response.json())) as { id: string }
+							}),
+					)
+					const run = yield* sendRequest(api, {
+						method: "POST",
+						path: "/v1/runs",
+						headers: AUTH_HEADERS,
+						body: { agent: agent_id, prompt: "Check", output_schema: { type: "object" } },
+					})
+					expect(yield* Effect.promise(() => run.json())).toMatchObject({
+						status: "completed",
+						output: { ok: true },
+					})
+					for (const { id } of goals) {
+						expect((yield* getJson(api, `/v1/goals/${id}/rate`)).body).toMatchObject({
+							data: [{ runs: 1, hits: 1, rate: 1 }],
+						})
+					}
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
 	it("checks a run's reply against its output schema, corrects it once, and returns the parsed value", async () => {
 		const schema = {
 			type: "object",

@@ -27,6 +27,7 @@ import {
 	workflowRetrySettings,
 	workflowToolRetryFields,
 } from "./WorkflowRetryFields.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const CatalogActionPicker = Component.lazy("CatalogActionPicker", () =>
 	import("./CatalogActionPicker.ts").then(({ CatalogActionPicker }) => CatalogActionPicker),
@@ -253,7 +254,7 @@ const WorkflowOpenApiPicker = Html.component({
 								},
 								Linked: ({ fields }) => Message.Linked({ fields }),
 							},
-							fallback: () => h.p.attr("role", "status").children("Loading apps…"),
+							fallback: (result) => loadingPart(h, result, "apps"),
 						})
 					: null,
 				h.details.attrs(sx(ui.body)).children(

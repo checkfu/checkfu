@@ -607,6 +607,32 @@ it.each([
 	30_000,
 )
 
+it("runs a turn only for a session that exists", async () => {
+	await world((call, harness) =>
+		Effect.gen(function* () {
+			const id = yield* session(call)
+			const { agent, environment_id } = (yield* call("GET", `/v1/sessions/${id}`)).body
+			expect((yield* call("DELETE", `/v1/sessions/${id}`)).status).toBeLessThan(300)
+			const provider = yield* Harness
+			const exit = yield* Effect.exit(
+				provider.runTurn({
+					segment: 1,
+					session_id: SessionId.make(id),
+					agent_id: agent.id,
+					agent_version: 1,
+					environment_id,
+					resources: [],
+					turn: 1,
+					input: ["hello"],
+					last_reply_turn: 0,
+				}),
+			)
+			expect(harness.requests).toEqual([])
+			expect(exit).toEqual(Exit.fail({ _tag: "TurnInterrupted" }))
+		}),
+	)
+}, 30_000)
+
 it("preserves user message blocks on send, history, and retries", async () => {
 	await world((call, _harness, apiFetch) =>
 		Effect.gen(function* () {

@@ -349,6 +349,14 @@ describe("CLI help, errors, and resource commands", () => {
 						expect(ver.stderr).toBe("")
 						expect(ver.stdout.trim()).toBe(rootVer.stdout.trim())
 					}
+					for (const version of [["--version", "3"], ["--version=3"]]) {
+						const refused = yield* cli.run(["agents", "update", ...version, "--name", "Desk"], {
+							env: {},
+						})
+						expect(refused.exitCode).toBe(2)
+						expect(refused.stdout).toBe("")
+						expect(refused.stderr).toContain("such as --current-version")
+					}
 					const agentUpdateHelp = yield* cli.run(["agents", "update", "--help"], { env: {} })
 					expect(agentUpdateHelp.exitCode).toBe(0)
 					expect(agentUpdateHelp.stdout).toContain("--current-version")

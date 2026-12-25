@@ -11,6 +11,7 @@ import { Schema } from "effect"
 import { AUTOMATION_SCOPE_CHANGED } from "../../session-scope.ts"
 import { actionLink, CollectionError, routeLink } from "../effect-ui/Collection.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const styles = stylex.create({
 	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
@@ -149,7 +150,7 @@ export const AutomationRunRecovery = Html.component({
 								: "Sign in again to submit your run input.",
 						},
 						onEmit: { Authenticated: () => Recovery.Authenticated() },
-						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+						fallback: (result) => loadingPart(h, result, "sign-in"),
 					})
 				: recovery === "changed-scope"
 					? Callout(h, "error", [AUTOMATION_SCOPE_CHANGED])

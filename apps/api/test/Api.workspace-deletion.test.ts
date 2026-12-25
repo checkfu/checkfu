@@ -284,6 +284,38 @@ it(
 					(yield* call("GET", `/v1/artifacts/${keep.artifact}`, undefined, kept.headers)).status,
 				).toBe(200)
 				expect(yield* remaining(gone.workspace)).toEqual(PURGED)
+				for (const { workspace, agent, session } of [gone, kept]) {
+					yield* (yield* TenantClient).forTenant(workspace).recordRunIndex({
+						id: `srun_${session}_9`,
+						workspace_id: workspace,
+						session_id: session,
+						agent_id: agent,
+						agent_version: 1,
+						turn: 9,
+						status: "completed",
+						stop_reason: "end_turn",
+						error_type: null,
+						actor: null,
+						cost_micro_usd: 0,
+						input_tokens: 1,
+						output_tokens: 1,
+						tool_calls: 0,
+						started_at: null,
+						finished_at: yield* Clock.currentTimeMillis,
+						first_token_ms: null,
+						first_tool_ms: null,
+						handoff_candidate: null,
+					})
+				}
+				const indexed = (workspace: WorkspaceId) =>
+					Effect.flatMap(TenantClient, (tenants) =>
+						tenants
+							.forTenant(workspace)
+							.listRunIndex({ workspace_id: workspace }, null, 10)
+							.pipe(Effect.map((page) => page.data.map(({ id }) => id))),
+					)
+				expect(yield* indexed(gone.workspace)).toEqual([])
+				expect(yield* indexed(kept.workspace)).toContain(`srun_${kept.session}_9`)
 				const kept_records = yield* records(kept)
 				expect(kept_records).toMatchObject({ agent: "A", refs: 1, run: "waiting" })
 				expect(yield* records(gone)).toEqual({

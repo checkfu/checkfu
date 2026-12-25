@@ -42,6 +42,7 @@ import { DashboardRoute } from "../effect-ui/routes.ts"
 import { requireArchiveVersion } from "../resource-archive-version.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionPath as sessionHrefFor } from "../session-navigation.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const styles = stylex.create({
 	main: { display: "flex", flexDirection: "column", gap: space.xxl, marginTop: space.xl },
@@ -1112,7 +1113,7 @@ export const Automation = Html.component({
 									Submitted: ({ input }) => Message.Run({ input }),
 									Cancelled: () => Message.RunInputCancelled(),
 								},
-								fallback: () => h.p.attr("role", "status").children("Loading run input…"),
+								fallback: (result) => loadingPart(h, result, "run input"),
 							}),
 					showRequestedRun
 						? RequestedAutomationRun(h, {
@@ -1141,7 +1142,7 @@ export const Automation = Html.component({
 									),
 								},
 								onEmit: { Closed: () => Message.Closed(), Saved: () => Message.Saved() },
-								fallback: () => h.p.attr("role", "status").children("Loading automation editor…"),
+								fallback: (result) => loadingPart(h, result, "automation editor"),
 							})
 						: [
 								automation.status === "paused" && automation.pause_reason !== "manual"
@@ -1251,8 +1252,7 @@ export const Automation = Html.component({
 															Confirm: () => Message.ConfirmArchive(),
 															Cancel: () => Message.CancelArchive(),
 														},
-														fallback: () =>
-															h.p.attr("role", "status").children("Loading archive confirmation…"),
+														fallback: (result) => loadingPart(h, result, "archive confirmation"),
 													}),
 											archived || model.exportState !== "ready" ? null : ExportReady(h, {}),
 										),
@@ -1279,8 +1279,7 @@ export const Automation = Html.component({
 													? {}
 													: { pollSource: h.props.poll_source }),
 											},
-											fallback: () =>
-												h.p.attr("role", "status").children("Loading workflow triggers…"),
+											fallback: (result) => loadingPart(h, result, "workflow triggers"),
 										})
 									: h.section
 											.attr("aria-label", "Workflow triggers")
@@ -1322,7 +1321,7 @@ export const Automation = Html.component({
 												Editing: Message.WorkflowEditing,
 												Saved: () => Message.WorkflowSaved(),
 											},
-											fallback: () => h.p.attr("role", "status").children("Loading workflow…"),
+											fallback: (result) => loadingPart(h, result, "workflow"),
 										})
 									: h.section.attr("aria-labelledby", "automation-workflow-heading").children(
 											h.div.attrs(sx(styles.row)).children(
