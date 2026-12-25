@@ -3,7 +3,7 @@ title: "Automations"
 description: "Build workflows that run on demand, on a schedule, or in response to incoming events."
 ---
 
-An Automation is a workflow that runs on demand, on a schedule, or when an event arrives. Each step can use the delivery and outputs from earlier steps. A workflow can check a condition, call a service, and return a result without a model call. Add an `agent` node when a step needs to open a [Session](/concepts/sessions).
+An Automation is a workflow that runs on demand, on a schedule, or when an event arrives. Each step can use the delivery, which is the event or input that started the run, and outputs from earlier steps. The API calls a step a node, and all steps with their exits the graph. A workflow can check a condition, call a service, and return a result without a model call. Add an `agent` node when a step needs to open a [Session](/concepts/sessions).
 
 Use the CLI and SDK that match your deployed server revision. See [Update Checkfu](/self-hosting/deploy#update-and-roll-back).
 
@@ -78,6 +78,13 @@ In a time zone that changes its clocks, a firing time that the change skips runs
 ## Run an Agent on a schedule
 
 To open a Session on each firing, create an Automation with the Agent, Environment, and starting message. This example runs at 09:00 on weekdays in New York.
+
+It needs the ID of an Agent, the ID of an Environment, and a create key of its own. The [Quickstart](/quickstart#choose-your-own-agent-and-session) sets `AGENT_ID`. For the Environment, take an ID from `checkfu environments list`, or create one:
+
+```sh
+export ENVIRONMENT_ID=$(checkfu environments create --name reports --transform id -r)
+uuidgen > .report-create-key
+```
 
 <CodeGroup>
 
@@ -611,3 +618,10 @@ For a typed decision, label the expected answer with `POST /v1/automation_runs/{
 - **Archive** stops the Automation permanently and frees a live slot. A run that already started goes on, and one that waits can still be answered or cancelled. If another workflow starts this Automation, that step fails with `workflow_child_unavailable` from then on. New deliveries return 404. Incoming endpoints stay listed with `automation_status: "archived"` so you can review and revoke them in Integrations. [Automation limits](/reference/limits#vaults-automations-channels-and-webhooks)
 
 An unrecoverable scheduled run error can pause an Automation. Read `pause_reason`, fix the underlying issue, and unpause. An Automation whose schedule has no run left, and that nothing else starts, pauses with `schedule_exhausted`. Give it a new schedule, which changes the reason to `manual`, and unpause it to start that schedule.
+
+## Next steps
+
+- [Automation workflow recipes](/guides/automation-workflow-recipes): copy a workflow and change it.
+- [Workflow reference](/reference/automation-workflows): every step type with its fields and limits.
+- [Wake an agent when CI breaks](/guides/wake-agent-on-ci-change): a schedule that starts an Agent only when it is needed.
+- [Add a chat channel](/guides/add-a-channel#post-a-daily-report-people-can-answer): post a daily report that people can answer.
