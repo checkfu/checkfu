@@ -769,7 +769,7 @@ export const makePiSession = (
 			...modelUsage,
 			begin: async (input, signal) => {
 				try {
-					await modelUsage.begin(input, signal)
+					return await modelUsage.begin(input, signal)
 				} catch (error) {
 					if (isContextChangeRequest(input.request_id) && isModelSpendRefused(error)) {
 						summaryRefused = error.reason

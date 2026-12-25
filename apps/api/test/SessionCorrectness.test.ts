@@ -278,15 +278,15 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 			})
 			store.applyAction({ type: "set_spend_limit", limitMicroUsd: 100 })
 			store.applyAction({ type: "start_turn", runId: "run_1" })
-			expect(begin("req_turn")).toEqual({ allowed: true })
+			expect(begin("req_turn")).toEqual({ allowed: true, capped: true })
 			settle("req_turn", 40)
 			// What stopped a turn that is over does not stop a summary once there is room.
 			store.applyAction({ type: "tenant_budget_stop" })
 			store.applyAction({ type: "complete_turn", stopReason: "budget_reached" })
 
 			expect(begin("req_late")).toEqual({ allowed: false, reason: "turn_ended" })
-			expect(begin(summary(1))).toEqual({ allowed: true })
-			expect(begin(summary(1))).toEqual({ allowed: true })
+			expect(begin(summary(1))).toEqual({ allowed: true, capped: true })
+			expect(begin(summary(1))).toEqual({ allowed: true, capped: true })
 			settle(summary(1), 60)
 			expect(settle(summary(1), 60)).toBeNull()
 			expect(store.getState()).toMatchObject({
