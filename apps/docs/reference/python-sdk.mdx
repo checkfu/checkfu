@@ -48,11 +48,11 @@ asyncio.run(main())
 
 Use `async for` with `client.sessions.events.stream(session_id)` and `contextlib.aclosing` to close early.
 
-The stream follows the session until it is archived. The server closes each connection after a few minutes; the client opens the next one after the last event you received, so nothing is repeated or lost. An idle session keeps the loop waiting: leave it on the event you need, as the first example does. Set `params={"after": seq}` to start after a saved sequence number; without it the stream starts at the Session's first event. To follow a later message once the turn before it has ended, read the newest event's `seq` with `client.sessions.events.list(session_id, params={"limit": 1, "order": "desc"})`, send the message, then stream with that `after`. Otherwise a loop that stops at `session.status_idle` stops at the first turn's. The default timeout is 10 minutes. Set `timeout=` on the client to change it.
+The stream follows the session until it is archived. The server closes each connection after a few minutes; the client opens the next one after the last event you received, so nothing is repeated or lost. An idle session keeps the loop waiting: leave it on the event you need, as the first example does. Set `params={"after": seq}` to start after a saved sequence number. The default timeout is 10 minutes. Set `timeout=` on the client to change it.
 
 ## Local tools
 
-`client.run_with_local_tools(session_id, prompt, tools)` sends a prompt, follows its turn to the end and answers the agent's [custom tool](/concepts/tools) calls with functions of your program. The agent must declare each tool: the model does not see one that only `tools` holds. `tools` maps its name to a function that takes the call's input.
+`client.run_with_local_tools(session_id, prompt, tools)` sends a prompt, follows its turn to the end and answers the agent's [custom tool](/concepts/tools) calls with functions of your program. The agent declares each tool; `tools` maps its name to a function that takes the call's input.
 
 ```python
 from checkfu import Checkfu

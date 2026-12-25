@@ -1,7 +1,11 @@
 import type { SessionToolChannel, SessionTransportOptions } from "./SessionSocket.ts"
 import { isAPIStatusError } from "./ErrorClasses.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
-import type { JsonValue } from "./generated/FetchBindings.ts"
+import type {
+	JsonRequiresActionStopReason,
+	JsonStopReason,
+	JsonValue,
+} from "./generated/FetchBindings.ts"
 import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
 import { generateIdempotencyKey } from "./PromiseTransport.ts"
 import { startsQueuedTurn } from "./SessionFold.ts"
@@ -182,7 +186,13 @@ export interface LocalToolRunRecord {
 
 export interface RunWithLocalToolsResult {
 	readonly text: string
-	readonly stopReason: string
+	/** Why the run ended. A newer server may send a reason this version does not name. */
+	readonly stopReason:
+		| JsonStopReason["type"]
+		| JsonRequiresActionStopReason["type"]
+		| "terminated"
+		| "archived"
+		| (string & {})
 	readonly toolRuns: ReadonlyArray<LocalToolRunRecord>
 	/** The calls the turn still waits for when `stopReason` is `requires_action`. */
 	readonly pendingIds: ReadonlyArray<string>

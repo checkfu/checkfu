@@ -75,6 +75,24 @@ describe("plain Promise types", () => {
 		>().toEqualTypeOf<Root.ErasedLocalToolDefinition>()
 	})
 
+	it("name the stop reasons of a local tool run and accept one from a newer server", () => {
+		type StopReason = Root.RunWithLocalToolsResult["stopReason"]
+		type Named<T extends string> = T extends string
+			? Record<never, never> extends Record<T, true>
+				? never
+				: T
+			: never
+		expectTypeOf<Named<StopReason>>().toEqualTypeOf<
+			| Extract<
+					Client.JsonSessionEvent,
+					{ readonly type: "session.status_idle" }
+			  >["stop_reason"]["type"]
+			| "terminated"
+			| "archived"
+		>()
+		expectTypeOf<string>().toExtend<StopReason>()
+	})
+
 	it("match the schema-derived event and resource types", () => {
 		expectTypeOf<
 			Same<Client.JsonSessionEvent, IsoDateTimes<Api.SessionEvent>>

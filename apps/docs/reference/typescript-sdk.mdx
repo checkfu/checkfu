@@ -66,16 +66,6 @@ await Effect.runPromise(program.pipe(Effect.provide(CheckfuClient.layerFetchFrom
 
 </CodeGroup>
 
-Without `after` the stream starts at the Session's first event. To follow a later message once the turn before it has ended, read the newest event's `seq` before you send and pass it as `after`. Otherwise a loop that stops at `session.status_idle` stops at the first turn's and shows its answer.
-
-```ts
-const newest = (await client.sessions.events.list(session.id, { limit: 1, order: "desc" })).data[0]
-await client.sessions.events.send(session.id, {
-	events: [{ type: "user.message", content: [{ type: "text", text: "Make it shorter." }] }],
-})
-const answer = client.sessions.events.stream(session.id, { after: newest?.seq })
-```
-
 Promise results are plain JSON objects with ISO 8601 timestamp strings; Effect results decode through Effect `Schema` types (so timestamps are `DateTime.Utc`). Keep `@checkfu/sdk` aligned with your deployed server revision; `VERSION` exports the installed SDK version.
 
 ## Client options
@@ -210,7 +200,7 @@ For operations that support keys, `autoIdempotencyKey: true` reuses a generated 
 
 ## Local tools and crash-safe recovery
 
-- **`defineTool` + `runWithLocalTools`:** Quick in-process execution for scripts and prototypes. The agent must declare each tool too, as the example does: the model does not see a tool that only `tools` holds. `execute(input, ctx)` receives parsed input and a `LocalToolContext`. Pass `parse` to validate inputs before execution. When the turn waits for something no local tool answers, such as an approval or a custom tool that is not in `tools`, it returns with `stopReason: "requires_action"` and the calls in `pendingIds`. Pass `onRequiresAction(pendingIds)` to be told instead and keep following the turn until someone answers. When an earlier turn ends with a refusal or at a spend limit, your message keeps waiting for the Session's next message: the call returns with that turn's `stopReason` and an empty `text`. Do not send the prompt again: the Session still has it, and the next message starts it too.
+- **`defineTool` + `runWithLocalTools`:** Quick in-process execution for scripts and prototypes. `execute(input, ctx)` receives parsed input and a `LocalToolContext`. Pass `parse` to validate inputs before execution. When the turn waits for something no local tool answers, such as an approval or a custom tool that is not in `tools`, it returns with `stopReason: "requires_action"` and the calls in `pendingIds`. Pass `onRequiresAction(pendingIds)` to be told instead and keep following the turn until someone answers. When an earlier turn ends with a refusal or at a spend limit, your message keeps waiting for the Session's next message: the call returns with that turn's `stopReason` and an empty `text`. Do not send the prompt again: the Session still has it, and the next message starts it too.
 - **`resumeToolCalls`:** Production-grade, crash-safe tool execution backed by an `ApplicationToolStore` with atomic claims and pause re-validation. See [Add an agent to your app](/guides/add-an-agent-to-your-app).
 
 ```ts
@@ -224,20 +214,6 @@ const lookupOrder = defineTool({
 	inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
 	execute: async (input, _ctx) => ({ order: input, status: "shipped" }),
 })
-
-const agent = await client.agents.create({
-	name: "Support",
-	model: process.env.CHECKFU_MODEL_ID!,
-	tools: [
-		{
-			type: "custom",
-			name: lookupOrder.name,
-			description: lookupOrder.description,
-			input_schema: lookupOrder.inputSchema,
-		},
-	],
-})
-const session = await client.sessions.create({ agent: agent.id })
 
 const result = await runWithLocalTools(client, {
 	sessionId: session.id,
