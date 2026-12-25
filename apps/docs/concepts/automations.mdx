@@ -434,6 +434,8 @@ Set `platform_triggers` in the automation definition to run when a session idles
 | Memory Store   | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                   |
 | File           | `file.created`, `file.deleted`                                                                            |
 
+`artifact.published` and `artifact.unpublished` are accepted for older files and never start a run.
+
 ```yaml
 platform_triggers:
   - event: memory_store.created
@@ -589,7 +591,7 @@ For a typed decision, label the expected answer with `POST /v1/automation_runs/{
 ## Pause and archive
 
 - **Pause** suspends schedules, platform events, and polling and keeps manual runs available. A new, valid signed delivery to a paused Automation returns 409 with `This automation is paused.` Retry it after unpausing. A delivery that already started a run gets that run again, paused or not.
-- **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped.
+- **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped. If a one-time run was missed, unpausing returns 400 and names its time. Send the new time in the same request, or `schedule: null` to unpause for the other triggers only: `checkfu automations unpause --automation-id "$AUTOMATION_ID" --schedule null`.
 - **Archive** stops the Automation permanently and frees a live slot. New deliveries return 404. Incoming endpoints stay listed with `automation_status: "archived"` so you can review and revoke them in Integrations. [Automation limits](/reference/limits#vaults-automations-channels-and-webhooks)
 
 An unrecoverable scheduled run error can pause an Automation. Read `pause_reason`, fix the underlying issue, and unpause.

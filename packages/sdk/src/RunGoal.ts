@@ -28,7 +28,7 @@ export const RunGoalConfig = Schema.Struct({
 		}),
 	]).annotate({
 		description:
-			"Match an event by event_type or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root.",
+			"Match an event by event_type, such as user.message, or a valid structured output by path and exact scalar value. Path is an array of keys or decimal array indices. An empty path selects the root.",
 	}),
 })
 /** Decoded goal configuration. */

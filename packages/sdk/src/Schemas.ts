@@ -2024,6 +2024,12 @@ export const SessionEventFields = {
 		}),
 		turn: PositiveInt.annotate({ description: "The running turn the message joined." }),
 	},
+	"user.message_requeued": {
+		requeued_event_id: ResourceId.annotate({
+			description: "The id of the user.message that the ending turn did not answer.",
+		}),
+		turn: PositiveInt.annotate({ description: "The later turn the message waits for." }),
+	},
 	"user.tool_confirmation": {
 		actor: Schema.optionalKey(Actor),
 		tool_use_id: ResourceId,
@@ -2733,6 +2739,18 @@ export const AutomationCronSchedule = Schema.Struct({
 	expression: CronExpression,
 	timezone: Timezone,
 })
+/** When a repeating message of a session is sent. */
+export const MessageRepeat = Schema.Struct({
+	expression: CronExpression.annotate({
+		description:
+			"A cron expression with 5 fields (minute hour day month weekday) and one minute, so that the message is sent at most once per clock hour.",
+	}),
+	timezone: Timezone.annotate({
+		description: "The IANA time zone the expression is read in, such as America/New_York.",
+	}),
+})
+/** Decoded times of a repeating message. */
+export type MessageRepeat = typeof MessageRepeat.Type
 export const AutomationOnceSchedule = Schema.Struct({
 	type: Schema.Literal("once"),
 	at: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(35)).annotate({

@@ -64,6 +64,16 @@ it("shows failures by error type and lists the runs one of them names", async ()
 							p90_duration_ms: 4200,
 							p90_first_token_ms: null,
 						},
+						{
+							key: null,
+							runs: 2,
+							completed: 0,
+							failed: 2,
+							cost_micro_usd: 0,
+							p50_duration_ms: null,
+							p90_duration_ms: null,
+							p90_first_token_ms: null,
+						},
 					],
 				},
 			}
@@ -91,6 +101,7 @@ it("shows failures by error type and lists the runs one of them names", async ()
 	await within(failures).findByText("model_overloaded_error")
 	expect(within(failures).getByText("3")).toBeDefined()
 	expect(within(failures).getByText("4.2 s")).toBeDefined()
+	expect(within(failures).getByText("No error recorded").closest("a")).toBeNull()
 	const runs = await page.findByRole("table", { name: "Runs" })
 	await within(runs).findByText("Completed")
 	expect(within(runs).getByText("0.4 s")).toBeDefined()

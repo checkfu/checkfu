@@ -629,7 +629,7 @@
 		false
 	],
 	"automations.pause": ["POST", "/v1/automations/{automation_id}/pause", "query", false, false],
-	"automations.unpause": ["POST", "/v1/automations/{automation_id}/unpause", "query", false, false],
+	"automations.unpause": ["POST", "/v1/automations/{automation_id}/unpause", "body", false, false],
 	"automations.archive": ["POST", "/v1/automations/{automation_id}/archive", "query", false, true],
 	"automations.run": ["POST", "/v1/automations/{automation_id}/run", "query", true, false],
 	"automations.run_with_input": [

@@ -154,6 +154,7 @@ import type {
 	DomainTriggerType,
 	StoredRunRecoverySource,
 	StoredRunTrigger,
+	StoredDecision,
 	StoredRunOutcome,
 	StoredActiveWait,
 	StoredPendingJoin,
@@ -496,6 +497,10 @@ const agentTurnRingMs = (runningMs: number) => Math.min(15_000, 2000 + Math.floo
 
 const runEventType = (status: AutomationRunSettlement["public_status"]) =>
 	status === "started" ? "automation_run.succeeded" : (`automation_run.${status}` as const)
+
+/** Whether its fork has given a branch its inputs: they are stored together with its deadline. */
+const isBranchSetUp = (position: StoredRunPosition): boolean =>
+	position.execution_deadline !== undefined
 
 const DELETING: ReadonlySet<string> = new Set(["erasing", "erased"])
 
@@ -1807,17 +1812,27 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const judgmentService = Option.getOrUndefined(judgmentOpt)
 			// A decision service reports the tokens it read and no price. Its calls are counted in
 			// tokens and are held to the budgets, and are not what makes a later call's price unknown.
-			const judged = <A extends { readonly input_tokens?: number }>(
+			// An answer is kept under its key before anything rests on it, so a step taken up again
+			// finds it, asks nothing and counts the same request.
+			const judged = (
+				key: string,
 				model: string,
-				ask: Effect.Effect<A, JudgmentRefused>,
-			): Effect.Effect<A, JudgmentRefused> =>
+				ask: Effect.Effect<Omit<StoredDecision, "key">, JudgmentRefused>,
+			) =>
 				Effect.gen(function* () {
-					const admission = yield* Effect.mapError(admitModelCall, (refused) =>
-						JudgmentRefused.make({ ...refused, unrecoverable: false }),
-					)
-					const answer = yield* ask
+					const kept = existingPos.decision?.key === key ? existingPos.decision : undefined
+					const admission =
+						kept === undefined
+							? yield* Effect.mapError(admitModelCall, (refused) =>
+									JudgmentRefused.make({ ...refused, unrecoverable: false }),
+								)
+							: "guarded"
+					const answer = kept ?? (yield* ask)
+					if (kept === undefined) {
+						yield* patchPosition((cur) => ({ ...cur, decision: { ...answer, key } }))
+					}
 					yield* recordModelRequest(
-						`${params.runId}/${yield* nextUuid()}`,
+						`${params.runId}/${key}`,
 						model,
 						answer.input_tokens === undefined ? {} : { input_tokens: answer.input_tokens },
 						true,
@@ -1825,12 +1840,26 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					)
 					return answer
 				})
-			const judgment: Judgment["Service"] | undefined =
+			const judgment =
 				judgmentService === undefined
 					? undefined
 					: {
-							ask: (args) => judged(args.model, judgmentService.ask(args)),
-							askMany: (args) => judged(args.model, judgmentService.askMany(args)),
+							ask: (key: string, args: Parameters<typeof judgmentService.ask>[0]) =>
+								judged(
+									key,
+									args.model,
+									Effect.map(judgmentService.ask(args), ({ probabilities, ...answer }) => ({
+										...answer,
+										probabilities: { [args.node]: probabilities },
+									})),
+								).pipe(
+									Effect.map(({ probabilities, input_tokens }) => ({
+										probabilities: probabilities[args.node] ?? [],
+										...(input_tokens === undefined ? {} : { input_tokens }),
+									})),
+								),
+							askMany: (key: string, args: Parameters<typeof judgmentService.askMany>[0]) =>
+								judged(key, args.model, judgmentService.askMany(args)),
 						}
 
 			if (Option.isNone(decodedGraph)) {
@@ -1879,6 +1908,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					readonly provider_credential_id?: string
 				},
 				state: string,
+				visit: number,
 			) => {
 				if (judgment === undefined) {
 					return Effect.fail({
@@ -1888,7 +1918,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					})
 				}
 				return withRuntime(
-					judgment.ask({
+					judgment.ask(`${nodeVisitKey(node, visit)}/decision`, {
 						automation_id: params.automationId,
 						run: params.trigger.run,
 						node,
@@ -2523,9 +2553,16 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										version: readRes.success.output.version,
 									}
 								}
+								// another version of the Artifact is another question
+								const criteriaKey = [
+									nodeVisitKey(id, visit),
+									"criteria",
+									attempt,
+									...(artifactMeta === undefined ? [] : [artifactMeta.version]),
+								].join("/")
 								const answer = yield* Effect.result(
 									withRuntime(
-										judgment.askMany({
+										judgment.askMany(criteriaKey, {
 											automation_id: params.automationId,
 											run: params.trigger.run,
 											node: id,
@@ -3221,6 +3258,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							const forkWaitId = nodeVisitKey(forkInput.node, forkInput.visit)
 							const storedBranches: Array<StoredPendingParallelBranch> = []
 							const inlineBranchIds: Array<string> = []
+							// A cut drive may have forked before: its branches have alarms of their own.
+							const forkedBefore = new Set(
+								(yield* runStub.listForkBranches(forkWaitId)).map((row) => row.branchId),
+							)
 							const deferredForks: Array<() => Effect.Effect<void>> = []
 							const immediateResults: Array<{
 								readonly name: string
@@ -3331,13 +3372,28 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										start_node: branchStart,
 									}
 									const branchInputs = [...(persistedInheritedSteps ?? []), ...recordedSteps]
-									yield* branchStub.initRun({
+									const branchMeta = yield* branchStub.initRun({
 										runId: branchRunId,
 										automationId: params.automationId,
 										tenantId: params.workspaceId,
 										triggerJson: JSON.stringify(branchTrigger),
 										graphJson: params.graphJson,
 									})
+									storedBranches.push({
+										name: branch.name,
+										kind: "inline",
+										run_id: branchRunId,
+										deadline_at: executionDeadline,
+									})
+									if (
+										branchMeta.status !== "running" ||
+										(forkedBefore.has(branchRunId) &&
+											isBranchSetUp(
+												parseRunPosition((yield* branchStub.getDetails()).position_json),
+											))
+									) {
+										continue
+									}
 									yield* branchStub.patchDetails({
 										automation_version: params.details.revision,
 										trigger_type: params.trigger.trigger_type,
@@ -3351,6 +3407,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										} satisfies StoredRunPosition),
 										progress_json: JSON.stringify({
 											steps: branchPriorSteps ?? [],
+											...(branchPriorSteps === undefined ? {} : { next: branchStart }),
 											...(branchInputs.length === 0 ? {} : { inherited_steps: branchInputs }),
 										} satisfies StoredRunProgress),
 									})
@@ -3391,12 +3448,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 											Effect.asVoid,
 										),
 									)
-									storedBranches.push({
-										name: branch.name,
-										kind: "inline",
-										run_id: branchRunId,
-										deadline_at: executionDeadline,
-									})
 									continue
 								}
 								if (branch.childError !== undefined) {
@@ -3496,7 +3547,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								})
 							}
 
-							if (deferredForks.length === 0) {
+							if (deferredForks.length === 0 && inlineBranchIds.length === 0) {
 								return immediateResults
 							}
 
@@ -3531,6 +3582,23 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								kind: "parallel",
 								deadlineAt: earliestDeadline,
 							})
+							// Branches that all ended before the wait was open found nothing to answer.
+							const joined =
+								forkedBefore.size > 0 &&
+								(yield* runStub.listForkBranches(forkWaitId)).every(
+									(row) => row.status !== "running",
+								)
+							if (
+								joined &&
+								(yield* runStub.resolveWait(forkWaitId, JSON.stringify({ resolution: "settled" })))
+							) {
+								yield* resumeAfterWaitInternal({
+									runId: params.runId,
+									waitId: forkWaitId,
+									resolution: "settled",
+									timedOut: false,
+								})
+							}
 							for (const startBranch of deferredForks) {
 								yield* startBranch()
 							}
@@ -3903,6 +3971,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				session_cursors: _settled,
 				session_cursor_starts: _starts,
 				script_result: _applied,
+				decision: _decided,
 				...settledPos
 			} = pos
 			const ended = yield* runStub.endRun({
@@ -4945,6 +5014,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const position = parseRunPosition(details.position_json)
 			const sent = position.active_session
 			const progress = parseRunProgress(details.progress_json)
+			const isInlineBranch = trigger.is_inline_branch === true || runId.startsWith("wfbranch_")
+			// its fork was cut before it gave the branch its inputs, and does so when it is taken up
+			if (isInlineBranch && !isBranchSetUp(position)) {
+				return undefined
+			}
 			const marked = position.in_flight
 			const recorded = progress.steps.some(
 				(step) => step.node === marked?.node && (step.visit ?? 1) === marked.visit,
@@ -4982,7 +5056,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(node === null ? { ended: true } : {}),
 				graphJson: meta.graphJson,
 				createdAt: meta.createdAt,
-				isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
+				isInlineBranch,
 				...(progress.inherited_steps === undefined
 					? {}
 					: { inheritedInputs: progress.inherited_steps }),

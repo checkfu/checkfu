@@ -329,13 +329,16 @@ const RetirementNote = Html.component({
 				return h.span.attr("hidden", "").children()
 			}
 			const instead = found.replaced_by === undefined ? "" : ` Use ${found.replaced_by} instead.`
-			return h.p
-				.attrs(sx(ui.controlHint))
-				.children(
-					found.unusable_reason === "model_retired"
-						? `Retired on ${dayLabel(found.retires_on)}. No session can run on it.${instead}`
-						: `Retires on ${dayLabel(found.retires_on)}.${instead}`,
-				)
+			return h.p.attrs(sx(ui.controlHint)).children(
+				found.unusable_reason === "model_retired"
+					? `Retired on ${dayLabel(found.retires_on)}. ${
+							// A gateway names no day of its own, so sessions already on its model go on.
+							h.props.id.startsWith("cloudflare-ai-gateway/")
+								? "New agents cannot use it."
+								: "No session can run on it."
+						}${instead}`
+					: `Retires on ${dayLabel(found.retires_on)}.${instead}`,
+			)
 		},
 	})
 	.pipe(Component.provide(ModelRetirement.layer))

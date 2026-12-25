@@ -8346,7 +8346,7 @@
 						"in": "query",
 						"name": "types",
 						"required": false,
-						"schemaHash": "682a60e0f3637a5b7e23cade74ce02fffdc994277ffda92e03eb9c70aa6188c2"
+						"schemaHash": "ebd7927158f70c2c1fd80896833cb4fcdfd4a2994056c951c32347fa1577ccdf"
 					}
 				],
 				"responses": {
@@ -8480,7 +8480,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "2d452357d4f9c5a5123fd26560c1d06137d3704047bd1172bd9725e5ae830405"
+						"schemaHash": "650fc138a1f8593d46eb06dd840ea2e0d97754908c1fb9c19bdf527e09951d46"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13385,6 +13385,13 @@
 						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
 					}
 				],
+				"requestBody": {
+					"required": false,
+					"contentTypes": ["application/json"],
+					"fields": ["schedule"],
+					"requiredFields": [],
+					"schemaHash": "206b7fe8ea90127ed3a405308259826b34e14a804dfb1f9288d24368f65cceac"
+				},
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
@@ -13473,6 +13480,14 @@
 					"409": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
@@ -18592,7 +18607,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["events"],
 					"requiredFields": ["events"],
-					"schemaHash": "49e5398d61f69430f6e3429cde3cb47cb8efc014d8d28c0e3b76550790396cff"
+					"schemaHash": "a1dcfb79aba4d4137fbb5215c0011426f4081462427af473744eed852aaca31e"
 				},
 				"responses": {
 					"200": {
@@ -23280,6 +23295,7 @@
 					"queue_position",
 					"queue_reason",
 					"queued",
+					"repeat",
 					"result",
 					"scheduled_for",
 					"tool_use_id",
@@ -23297,7 +23313,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "0cfc4f88d0b5936e135e57dde3f3f8267460f00133e691719885d1e4d6f6871f"
+				"schemaHash": "f4fba0f3d186730d131650a7483b4f6f41a3922dc926eaf25eabd387e2a1de99"
 			},
 			"SessionEvent": {
 				"fields": [
@@ -23334,6 +23350,7 @@
 					"reason",
 					"rejected",
 					"removed_resources",
+					"requeued_event_id",
 					"result",
 					"seq",
 					"start_event_id",
@@ -23379,6 +23396,7 @@
 					"processed_at",
 					"reason",
 					"removed_resources",
+					"requeued_event_id",
 					"result",
 					"seq",
 					"steered_event_id",
@@ -23393,7 +23411,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "64cf3d5e00e875b8a7916e7ebabfb36d3ad3ebc4c83b55283d475325ed6972f7"
+				"schemaHash": "06266198e406abd997e9ba126a0cae881aa61cfcda866796c4ffdc525299f18e"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23922,6 +23940,19 @@
 				"required": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
 				"schemaHash": "f38d2ce549a6dd1ecdd0bfa279a7870b9e566c6d05337a27bb4c244bbc766852"
 			},
+			"user.message_requeued": {
+				"fields": ["created_at", "id", "processed_at", "requeued_event_id", "seq", "turn", "type"],
+				"required": [
+					"created_at",
+					"id",
+					"processed_at",
+					"requeued_event_id",
+					"seq",
+					"turn",
+					"type"
+				],
+				"schemaHash": "6847fb9b080e26c5dc6b099f60e70e452a75beb6ba69075e515806290db630e7"
+			},
 			"user.message_steered": {
 				"fields": ["created_at", "id", "processed_at", "seq", "steered_event_id", "turn", "type"],
 				"required": ["created_at", "id", "processed_at", "seq", "steered_event_id", "turn", "type"],
@@ -23982,13 +24013,14 @@
 					"admission",
 					"content",
 					"id",
+					"repeat",
 					"scheduled_for",
 					"traceparent",
 					"type",
 					"while_running"
 				],
 				"required": ["content", "type"],
-				"schemaHash": "945896e62c1390eb3e45030e6f2b224ff03b4726599273d2d95380fa6310604c"
+				"schemaHash": "458d78ab303d1299a9f7a1300d44b00d74a5f94f7c9583d552dac265ee66b8fe"
 			},
 			"user.tool_confirmation": {
 				"fields": ["actor", "deny_message", "id", "result", "tool_use_id", "type"],
@@ -24213,6 +24245,7 @@
 					"AutomationSaveDraftParams",
 					"AutomationTestParams",
 					"AutomationTestToolsParams",
+					"AutomationUnpauseParams",
 					"AutomationUpdateParams",
 					"AutomationUpdateSampleParams",
 					"BudgetCreateParams",
@@ -24744,6 +24777,7 @@
 					"TestInboundChannel",
 					"TestInstructionSuggestionsBody",
 					"UnknownSessionEvent",
+					"UnpauseAutomationBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -24769,6 +24803,7 @@
 					"UserInterruptSessionEvent",
 					"UserMessageCancelledSessionEvent",
 					"UserMessageEventReceipt",
+					"UserMessageRequeuedSessionEvent",
 					"UserMessageSessionEvent",
 					"UserMessageSteeredSessionEvent",
 					"UserToolConfirmationEventReceipt",
@@ -24985,6 +25020,7 @@
 					"TestAutomationBody",
 					"TestInboundChannel",
 					"UnknownSessionEvent",
+					"UnpauseAutomationBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -25313,6 +25349,7 @@
 					"TestInboundChannel",
 					"TestInstructionSuggestionsBody",
 					"UnknownSessionEvent",
+					"UnpauseAutomationBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -25338,6 +25375,7 @@
 					"UserInterruptSessionEvent",
 					"UserMessageCancelledSessionEvent",
 					"UserMessageEventReceipt",
+					"UserMessageRequeuedSessionEvent",
 					"UserMessageSessionEvent",
 					"UserMessageSteeredSessionEvent",
 					"UserToolConfirmationEventReceipt",
@@ -25554,6 +25592,7 @@
 					"TestAutomationBody",
 					"TestInboundChannel",
 					"UnknownSessionEvent",
+					"UnpauseAutomationBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -26122,6 +26161,7 @@
 					"MemoryStoreResource",
 					"MemoryStoreSnapshot",
 					"memoryStoresOf",
+					"MessageRepeat",
 					"MessageText",
 					"MicroUsd",
 					"MIN_AGENT_IDENTICAL_TOOL_CALLS",
@@ -26450,6 +26490,7 @@
 					"AutomationToolNode",
 					"AutomationToolPreview",
 					"AutomationTrigger",
+					"AutomationUnpauseParams",
 					"AutomationUpdateParams",
 					"AutomationUpdateSampleParams",
 					"AutomationWorkflowUsage",
@@ -26620,6 +26661,7 @@
 					"MemoryStoreResource",
 					"MemoryStoreSnapshot",
 					"MemoryStoreUpdateParams",
+					"MessageRepeat",
 					"ModelListParams",
 					"ModelRequestCost",
 					"ModelUsage",
@@ -27783,6 +27825,7 @@
 					"MemoryStoreResource",
 					"MemoryStoreSnapshot",
 					"memoryStoresOf",
+					"MessageRepeat",
 					"MessageText",
 					"MicroUsd",
 					"MIN_AGENT_IDENTICAL_TOOL_CALLS",
@@ -28087,6 +28130,7 @@
 					"MemoryStoreId",
 					"MemoryStoreResource",
 					"MemoryStoreSnapshot",
+					"MessageRepeat",
 					"ModelRequestCost",
 					"ModelUsage",
 					"OAuthClient",
@@ -32027,6 +32071,12 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
+				},
+				{
+					"name": "schedule",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				}
 			]
 		},

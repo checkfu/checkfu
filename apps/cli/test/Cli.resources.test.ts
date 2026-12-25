@@ -57,6 +57,63 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("reads the experiment itself when the answer to a saved change has none", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const created = yield* cli.run(["agents", "create"], {
+					stdin: "name: Writer\nmodel: gpt-6.2-sol\n",
+				})
+				const agent = ["--agent-id", (JSON.parse(created.stdout) as { id: string }).id]
+				yield* cli.run(["agents", "update", ...agent, "--target", "draft", "--name", "Candidate"])
+				const change = ["agents", "change-experiment", ...agent]
+				const idOnly =
+					(readStatus: number) =>
+					async (next: (request: Request) => Promise<Response>, request: Request) => {
+						if (!new URL(request.url).pathname.endsWith("/experiment")) {
+							return next(request)
+						}
+						if (request.method === "GET") {
+							return readStatus === 200
+								? next(request)
+								: Response.json({ error: { message: "No scope" } }, { status: readStatus })
+						}
+						const { id } = (await (await next(request)).json()) as { id: string }
+						return Response.json({ id })
+					}
+
+				const planned = yield* cli.run([...change, "--type", "plan", "--share", "10"], {
+					interceptFetch: idOnly(200),
+				})
+				expect(planned.exitCode, planned.stderr).toBe(0)
+				expect(planned.stderr).toContain("read afterwards")
+				const { id, experiment } = JSON.parse(planned.stdout) as {
+					id: string
+					experiment: { confirmation: string }
+				}
+				expect(experiment).toMatchObject({ id, state: "draft" })
+
+				const apply = [...change, "--type", "apply", "--confirmation", experiment.confirmation]
+				const applied = yield* cli.run(apply, { interceptFetch: idOnly(403) })
+				expect(applied.exitCode, applied.stderr).toBe(0)
+				expect(applied.stderr).toContain("The change is saved, but")
+				expect(JSON.parse(applied.stdout)).toEqual({ id })
+
+				const read = yield* cli.run(["agents", "experiment", ...agent])
+				const running = JSON.parse(read.stdout) as { state: string; confirmation: string }
+				expect(running.state).toBe("running")
+				const promoted = yield* cli.run([
+					...change,
+					"--type",
+					"promote",
+					"--confirmation",
+					running.confirmation,
+				])
+				expect(promoted.stderr).toBe("")
+				expect(JSON.parse(promoted.stdout)).toMatchObject({ id, experiment: { state: "promoted" } })
+			}),
+		),
+	)
 	it.live("says in help which flags a command needs, whether they fill the path or the body", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
