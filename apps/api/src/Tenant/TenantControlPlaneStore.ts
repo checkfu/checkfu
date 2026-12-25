@@ -1,4 +1,3 @@
-import { listingSearchKey } from "@checkfu/domain/Listing"
 import {
 	DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
 	DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
@@ -387,6 +386,10 @@ export type TenantWebhookRotateResult =
 			readonly previous_secret_expires_at?: number
 	  }
 
+// The rule of listingSearchKey, whose module would bring every SDK schema into the Tenant Worker.
+const normalizeSearchKey = (text: string): string =>
+	text.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toUpperCase()
+
 /** Computes the UTC period key (`YYYY-MM-DD`, `YYYY-MM`, or `lifetime`) for a budget window. */
 export const computeBudgetPeriodKey = (
 	windowKind: TenantWorkspaceBudgetWindowKind,
@@ -636,7 +639,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			 ON CONFLICT(id) DO NOTHING`,
 			DEFAULT_WORKSPACE_ID_VALUE,
 			DEFAULT_WORKSPACE_NAME_VALUE,
-			listingSearchKey(DEFAULT_WORKSPACE_NAME_VALUE),
+			normalizeSearchKey(DEFAULT_WORKSPACE_NAME_VALUE),
 			ts,
 			ts,
 		)
@@ -685,7 +688,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				 VALUES (?, 'active', ?, ?, ?, ?, ?, 1, ?, ?, 0)`,
 				input.id,
 				input.name,
-				listingSearchKey(input.name),
+				normalizeSearchKey(input.name),
 				input.description,
 				input.metadata_json,
 				isDefault,
@@ -812,7 +815,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			sql.exec(
 				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, stop_requested_at = ?, stop_completed_at = ?, requests_per_minute = ?, max_running_sessions = ?, queue_when_full = ?, event_archive_after_turns = ?, default_model = ?, default_fast_model = ?, revision = ?, updated_at = ? WHERE id = ?",
 				nextName,
-				listingSearchKey(nextName),
+				normalizeSearchKey(nextName),
 				nextDescription,
 				nextMetadata,
 				paused ? "paused" : "",
@@ -1055,7 +1058,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		const bindings: Array<SqlBinding> = []
 		if (options?.name_contains !== undefined && options.name_contains.length > 0) {
 			clauses.push(containsText("name_search"))
-			bindings.push(listingSearchKey(options.name_contains))
+			bindings.push(normalizeSearchKey(options.name_contains))
 		}
 		addAfterPosition(clauses, bindings, order, parsePositionCursor(options?.cursor))
 		const sqlOrder = order === "asc" ? "ASC" : "DESC"
