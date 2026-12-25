@@ -219,7 +219,6 @@ const initializeWorkspace = async (fs: Workspace["fs"]): Promise<void> => {
 const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT.directory}/`) && !path.split("/").includes("..")
 const LAST_COMMAND_TURN = "last-command-turn"
-/** The outputs a machine held when it went to sleep, so listing them again does not start it. */
 /** The outputs a machine held when it was put to sleep, kept until one starts. */
 const SLEEPING_OUTPUTS = "sleeping-outputs"
 const ENVIRONMENT_CONFIG = "environment-config"
