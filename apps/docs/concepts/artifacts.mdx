@@ -90,9 +90,13 @@ Every other file is kept. The mount then shows the version the agent saved, and 
 
 If another Session saved a version in between, files that only one side changed are all kept. If both changed the same file, the call names it and saves nothing. The agent can leave that file out and save again, which mounts the newest files, and then add its own change to them. A directory that still holds an older copy of a file another Session replaced or removed doesn't bring that copy back: the call keeps the newer state and names the file.
 
-Every Session that mounts the Artifact with `read_write` can replace its files, because the call refuses only changes made at the same time. If your product serves named users, mount one Artifact per user. Every earlier version stays, so you can read or mount it again.
+Every Session that mounts the Artifact with `read_write` can replace its files, because the call refuses only changes made at the same time. If your product speaks for many people through one API key, give each person their own Artifact and mount only that person's: a message you send for someone can lead the Agent to save, and an `actor` is a label that grants and refuses nothing. Every earlier version stays, so you can read or mount it again.
+
+To see who saved a version, find the [File](/concepts/files) with the `sha256` of a file the version changed. Its `origin` names the Session and the turn, and that Session's events hold the `save_artifact` call and the message that started the turn, with its `actor`.
 
 Opening an Artifact this way needs the `artifacts:write` scope, when you create, fork or replay a Session and when you set an Automation's resources. An inbound channel refuses it. Anyone who may send messages to the Session can lead its agent to save, and subagents can save too.
+
+A fork whose files can be older than the Artifact, such as one from before the latest event or during a turn, mounts it `read_only`. To save, mount the Artifact in a new Session.
 
 A download link keeps serving the version it was made for.
 

@@ -169,7 +169,7 @@ await client.inboundChannels.identities.create(channel.id, {
 
 ## 7. Let people sign in from chat
 
-Users can also connect their own accounts directly inside a DM with no web app of yours in between. Enable `sender_vaults` and `connection_requests` in the create call of step 6. They are set only at creation, so a channel made without them has to be created again:
+Users can also connect their own accounts directly inside a DM with no web app of yours in between. Enable `sender_vaults` and `connection_requests` in the create call of step 6. For a channel you already have, send both to `client.inboundChannels.update(channel.id, { ... })` instead; `null` turns either off:
 
 ```ts
 const pending = await client.inboundChannels.create({
