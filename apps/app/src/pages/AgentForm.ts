@@ -348,10 +348,10 @@ export const testSessionPath = (
 
 const sourceInvalid = (source: FormModel["source"]) =>
 	source !== null && (source.parsing || (source.touched && source.error !== null))
+const superseded = (base: Agent, current: Agent) =>
+	current.archived_at !== null || current.version > base.version
 const needsReview = (model: FormModel, current: Agent | null) =>
-	model.base !== null &&
-	current !== null &&
-	(current.archived_at !== null || current.version > model.base.version || model.stale)
+	model.base !== null && current !== null && (superseded(model.base, current) || model.stale)
 const BindingSetup = Schema.Struct({
 	draft: Draft,
 	testAccounts: AgentTestAccounts,
@@ -711,7 +711,9 @@ export const AgentForm = Html.component({
 					: next
 			},
 			CheckLatest: ($) =>
-				$.model.base === null ? $.model : $.run(GetLatest.make({ id: $.model.base.id })),
+				$.model.base === null
+					? $.model
+					: $.evolve({ stale: false }).run(GetLatest.make({ id: $.model.base.id })),
 			Rebase: ($) => {
 				const { current } = $.props
 				const { base, draft, source } = $.model
@@ -1050,7 +1052,10 @@ export const AgentForm = Html.component({
 											),
 										),
 									),
-							error === null || review ? null : Callout(h, "error", [error]),
+							error === null ||
+								(base !== null && h.props.current !== null && superseded(base, h.props.current))
+								? null
+								: Callout(h, "error", [error]),
 							review && h.props.current !== null && base !== null
 								? DraftReview(h, {
 										props: {

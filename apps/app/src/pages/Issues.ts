@@ -58,11 +58,16 @@ const issuesPath = (search: Search) => hrefWith("/issues", search)
 
 const NoteInput = Html.ref("Issues.note", "textarea")
 const NoteButton = Html.ref("Issues.edit", "button")
+const StatusFilter = Html.ref("Issues.status", "a")
+const focusFilter = (status: IssueStatus | undefined) =>
+	HtmlCommand.focus(StatusFilter.at(status ?? "all"), () => Component.noop)
 const Draft = Schema.Struct({ status: IssueStatus, original: Schema.String, text: Schema.String })
 const validEdit = (draft: typeof Draft.Type) =>
 	draft.text !== draft.original && draft.text.length <= MAX_ISSUE_NOTE_LENGTH
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
+	/** Opens other issues in this page and moves the focus off the control that leaves with the old ones. */
+	ShowIssues: { href: Schema.String, status: Schema.optional(IssueStatus) },
 	Refresh: {},
 	More: {},
 	EditNote: { id: Schema.String },
@@ -127,6 +132,7 @@ export const Issues = Html.component({
 		init: () => ({ change: Change.Idle(), drafts: {} }),
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
+			ShowIssues: ($, { href, status }) => $.run(Navigate.make({ href }), focusFilter(status)),
 			Refresh: ($) => $.run(RefreshIssues.make({})),
 			More: ($) => $.loadMore("issues"),
 			EditNote: ($, { id }) => {
@@ -175,10 +181,25 @@ export const Issues = Html.component({
 			Changed: ($) => {
 				const { change, drafts } = $.model
 				return change._tag === "Saving"
-					? $.evolve({ change: Change.Idle(), drafts: Records.remove(drafts, change.id) })
+					? $.evolve({ change: Change.Idle(), drafts: Records.remove(drafts, change.id) }).run(
+							$.props.status === undefined
+								? HtmlCommand.focus(NoteButton.at(change.id), () => Component.noop)
+								: focusFilter($.props.status),
+						)
 					: $.model
 			},
-			FailedChange: ($, { message }) => $.evolve({ change: Change.Failed({ message }) }),
+			FailedChange: ($, { message }) => {
+				const { change, drafts } = $.model
+				const failed = $.evolve({ change: Change.Failed({ message }) })
+				if (change._tag !== "Saving") {
+					return failed
+				}
+				return failed.run(
+					drafts[change.id] === undefined
+						? HtmlCommand.focus(NoteButton.at(change.id), () => Component.noop)
+						: HtmlCommand.focus(NoteInput.at(change.id), () => Component.noop),
+				)
+			},
 		},
 		view: (h, { change, drafts }) => {
 			const saving = change._tag === "Saving"
@@ -218,6 +239,7 @@ export const Issues = Html.component({
 									? label + " and clear note"
 									: label + " and save note"
 						return Button(h, { variant: "outline", size: "sm" })
+							.key(status)
 							.disabled(saving || (draft !== undefined && !validEdit(draft)))
 							.attr("aria-label", action + " " + suffix)
 							.on("click", Message.ClickedStatus({ id, status }))
@@ -225,12 +247,14 @@ export const Issues = Html.component({
 					}),
 					draft === undefined
 						? Button(h, { variant: "outline", size: "sm" })
+								.key("note")
 								.ref(NoteButton.at(id))
 								.disabled(saving)
 								.attr("aria-label", `${editLabel} for ${suffix}`)
 								.on("click", Message.EditNote({ id }))
 								.children(editLabel)
 						: Button(h, { variant: "ghost", size: "sm" })
+								.key("cancel")
 								.disabled(saving)
 								.on("click", Message.CancelNote({ id }))
 								.children("Cancel"),
@@ -255,6 +279,7 @@ export const Issues = Html.component({
 						})
 						const active = status === search.status
 						return actionLink(h, href, message, active ? "default" : "outline")
+							.ref(StatusFilter.at(status ?? "all"))
 							.attr("aria-current", active ? "page" : undefined)
 							.children(label)
 					}),
@@ -271,7 +296,12 @@ export const Issues = Html.component({
 										: `Agent ${agentName(search.agent_id)} v${search.agent_version}`,
 									"neutral",
 								),
-								actionLink(h, "/issues", link("/issues"), "outline").children("Clear filters"),
+								actionLink(
+									h,
+									"/issues",
+									Message.ShowIssues({ href: "/issues" }),
+									"outline",
+								).children("Clear filters"),
 							),
 				change._tag === "Failed" ? Callout(h, "error", [change.message]) : null,
 				error === undefined ? null : Callout(h, "error", [error.message]),
@@ -307,12 +337,12 @@ export const Issues = Html.component({
 									key: "version",
 									heading: "Agent version",
 									cell: (issue) => {
-										const { href, message } = filtered({
+										const href = issuesPath({
 											...(search.status === undefined ? {} : { status: search.status }),
 											agent_id: issue.agent_id,
 											agent_version: String(issue.agent_version),
 										})
-										return routeLink(h, href, message)
+										return routeLink(h, href, Message.ShowIssues({ href, status: search.status }))
 											.attrs(sx(ui.underlined))
 											.attr(
 												"aria-label",
