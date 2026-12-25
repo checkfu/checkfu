@@ -17,7 +17,6 @@ import {
 	WORKFLOW_PARKED,
 	WorkflowOutputs,
 	WorkflowResources,
-	addRunUsage,
 	criteriaArtifactRead,
 	decodeGraph,
 	decodeSessionInputs,
@@ -68,7 +67,6 @@ import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
-import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -88,6 +86,7 @@ import { makeActionSteps } from "./AutomationRunActions.ts"
 import { makeOpenDrive } from "./AutomationRunDrive.ts"
 import type { ExecuteGraphRunParams, WaitResolution } from "./AutomationRunDrive.ts"
 import { makeParkingSteps } from "./AutomationRunParking.ts"
+import { makeRunSettlement } from "./AutomationRunSettlement.ts"
 import { makeRunUsage } from "./AutomationRunUsage.ts"
 import { makePlatformEventDispatch } from "./AutomationPlatformEvents.ts"
 import { makeAutomationPoll } from "./AutomationPolling.ts"
@@ -105,11 +104,8 @@ import { ADMISSION_CHECK_INTERVAL_MS, deterministicScheduleSlotId } from "./Auto
 import type {
 	AutomationConfigRecord,
 	AutomationDetailsRecord,
-	AutomationRunDetailsRecord,
 	RunDetailsPatch,
-	AutomationRunFinish,
 	AutomationRunMeta,
-	AutomationRunSettlement,
 	RunBatchItemState,
 } from "./AutomationStore.ts"
 import {
@@ -126,12 +122,12 @@ import {
 	inlineWorkflowRunId,
 } from "./AutomationRunRecords.ts"
 import type {
+	ChildRunOutcome,
 	LightweightNode,
 	LightweightGraph,
 	PublicRunStatus,
 	DomainTriggerType,
 	StoredRunTrigger,
-	StoredRunOutcome,
 	StoredActiveWait,
 	StoredPendingJoin,
 	StoredRunPosition,
@@ -270,14 +266,6 @@ const WAIT_RESOLUTIONS = new Set<string>([
 
 const isWaitResolution = (value: unknown): value is WaitResolution =>
 	typeof value === "string" && WAIT_RESOLUTIONS.has(value)
-
-interface ChildRunOutcome {
-	readonly status: "started" | "skipped" | "succeeded" | "failed" | "cancelled"
-	readonly result?: string
-	readonly error?: string
-	readonly error_type?: string
-	readonly unrecoverable?: boolean
-}
 
 const childOutcomeToResult = (
 	childRunId: string,
@@ -441,9 +429,6 @@ const runDeliveryFromInput = (input: StartAutomationRunInput): AutomationDeliver
 // How soon a run whose agent step's turn still runs asks after it again: soon at first, then
 // less often as the turn runs on, so a long turn rings its run's alarm a few times a minute.
 const agentTurnRingMs = (runningMs: number) => Math.min(15_000, 2000 + Math.floor(runningMs / 2))
-
-const runEventType = (status: AutomationRunSettlement["public_status"]) =>
-	status === "started" ? "automation_run.succeeded" : (`automation_run.${status}` as const)
 
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const remoteAutomations = yield* AutomationClient
@@ -2449,226 +2434,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			)
 		})
 
-	const settleRunOutcome = (
-		params: {
-			readonly runId: string
-			readonly automationId: AutomationId
-			readonly workspaceId: WorkspaceId
-			readonly trigger: StoredRunTrigger
-			readonly createdAt: number
-			readonly isInlineBranch: boolean
-		},
-		doStatus: AutomationRunFinish["status"],
-		publicStatus: AutomationRunSettlement["public_status"],
-		outcome: StoredRunOutcome,
-		error: string | null,
-		metaOptions?: {
-			readonly steps?: ReadonlyArray<AutomationRunStep>
-			readonly unrecoverableErrorType?: string
-			/** the run's details, when its drive has just read them */
-			readonly details?: AutomationRunDetailsRecord
-		},
-	) =>
-		Effect.gen(function* () {
-			const runStub = automations.forRun(params.runId)
-			const details = metaOptions?.details ?? (yield* runStub.getDetails())
-			const pos = parseRunPosition(details.position_json)
-			if (!params.isInlineBranch && doStatus === "completed" && pos.session_cursors !== undefined) {
-				const autoStub = automations.forAutomation(params.automationId)
-				for (const [cursorKey, position] of Object.entries(pos.session_cursors)) {
-					yield* autoStub.setSessionCursor(cursorKey, JSON.stringify(position))
-				}
-			}
-			const meteredSteps = metaOptions?.steps
-			const settlement: AutomationRunSettlement = {
-				public_status: publicStatus,
-				...(meteredSteps === undefined
-					? {}
-					: {
-							usage: {
-								steps: Math.max(1, meteredSteps.length),
-								tool_calls: meteredSteps.reduce((total, step) => total + (step.tool_calls ?? 0), 0),
-							},
-						}),
-				...(metaOptions?.unrecoverableErrorType === undefined
-					? {}
-					: { pause_reason: metaOptions.unrecoverableErrorType }),
-			}
-			const { session_cursors: _settled, script_result: _applied, ...settledPos } = pos
-			const ended = yield* runStub.endRun({
-				status: doStatus,
-				outputsJson: JSON.stringify(outcome),
-				error,
-				positionJson: JSON.stringify({
-					...settledPos,
-					active_wait: null,
-					// names the children the settlement of a cancelled run still has to stop
-					pending_join: publicStatus === "cancelled" ? (pos.pending_join ?? null) : null,
-					active_session: null,
-					active_batch: null,
-					public_status: publicStatus,
-				} satisfies StoredRunPosition),
-				settlement,
-			})
-			if (ended) {
-				yield* settleNow({ ...params, status: doStatus, outcome }, settlement)
-			}
-			return ended
-		})
-
-	interface EndedRun {
-		readonly runId: string
-		readonly automationId: AutomationId
-		readonly workspaceId: WorkspaceId
-		readonly trigger: StoredRunTrigger
-		readonly createdAt: number
-		readonly isInlineBranch: boolean
-		readonly status: AutomationRunFinish["status"]
-		readonly outcome: StoredRunOutcome
-	}
-
-	// The run has ended whatever becomes of its settlement, which the run object's alarm delivers
-	// again when this does not get through.
-	const settleNow = (run: EndedRun, settlement: AutomationRunSettlement) =>
-		deliverSettlement(run, settlement).pipe(
-			Effect.andThen(automations.forRun(run.runId).settled()),
-			Effect.catchDefect((defect) =>
-				Effect.logWarning("Automation run not settled yet", run.runId, defect),
-			),
-		)
-
-	// Each step can be repeated: a slot is released once, and events and joins are named by the run.
-	const deliverSettlement = (run: EndedRun, settlement: AutomationRunSettlement) =>
-		Effect.gen(function* () {
-			const { public_status: publicStatus, pause_reason: pauseReason, usage } = settlement
-			const { outcome } = run
-			if (!run.isInlineBranch) {
-				const autoStub = automations.forAutomation(run.automationId)
-				// An object still on the release before this one answers nothing. A run that pauses it is
-				// settled again until it is new, so its steps are left out instead of counted each time.
-				const released: boolean | undefined = yield* autoStub.releaseRun(run.runId, run.status)
-				const counts = publicStatus === "started" || publicStatus === "skipped"
-				if ((released ?? pauseReason === undefined) && (usage !== undefined || counts)) {
-					yield* patchAutomationStats(autoStub, (cur) => ({
-						...cur,
-						started_count: cur.started_count + (publicStatus === "started" ? 1 : 0),
-						skipped_count: cur.skipped_count + (publicStatus === "skipped" ? 1 : 0),
-						...(usage === undefined
-							? {}
-							: { workflow_usage: addRunUsage(cur.workflow_usage, usage) }),
-					}))
-				}
-				yield* recordRunListing(
-					run.workspaceId,
-					run.runId,
-					run.automationId,
-					run.createdAt,
-					run.trigger.trigger_type,
-					publicStatus,
-					publicStatus === "failed",
-				)
-				const eventType = runEventType(publicStatus)
-				yield* publishWebhook({
-					event_id: `evt_${run.runId}_${eventType.slice("automation_run.".length)}`,
-					event_type: eventType,
-					resource_type: "automation_run",
-					resource_id: run.runId,
-					workspace_id: run.workspaceId,
-					automation_id: run.automationId,
-				})
-			}
-			yield* notifyParentOfSettlement(run.runId, run.trigger, {
-				status: publicStatus,
-				...(outcome.result === undefined ? {} : { result: outcome.result }),
-				...(outcome.error?.message === undefined ? {} : { error: outcome.error.message }),
-				// An inline path fails its join with its own error, as a step of the parent would.
-				...(run.isInlineBranch && outcome.error?.type !== undefined
-					? { error_type: outcome.error.type }
-					: {}),
-				...(run.isInlineBranch && pauseReason !== undefined ? { unrecoverable: true } : {}),
-			})
-			// Last, so that an Automation object still on the release before this one, which cannot pause
-			// itself, holds back neither the parent nor the webhooks. The run object's alarm asks again.
-			if (
-				!run.isInlineBranch &&
-				pauseReason !== undefined &&
-				(yield* automations.forAutomation(run.automationId).pauseAfterRun(run.runId, pauseReason))
-			) {
-				yield* publishWebhook({
-					event_id: `evt_automation_${run.automationId}_paused_${run.runId}`,
-					event_type: "automation.paused",
-					resource_type: "automation",
-					resource_id: run.automationId,
-					workspace_id: run.workspaceId,
-					automation_id: run.automationId,
-				})
-			}
-			if (publicStatus === "cancelled") {
-				yield* cancelChildren(run.runId)
-			}
-			if (!run.isInlineBranch) {
-				const eventType = runEventType(publicStatus)
-				// Starts the Automations that follow this run's outcome, each once per event id.
-				yield* sendPlatformEvent({
-					workspaceId: run.workspaceId,
-					eventId: `evt_${run.runId}_${eventType}`,
-					eventType,
-					resourceId: run.runId,
-					resourceType: "automation_run",
-					occurredAt: yield* Clock.currentTimeMillis,
-					automationId: run.automationId,
-				})
-			}
-		})
-
-	// Tries every child before it fails, so that one out of reach leaves no other running. The run
-	// object's alarm then settles the run again.
-	const cancelChildren = (runId: string): Effect.Effect<void> =>
-		Effect.gen(function* () {
-			const details = yield* automations.forRun(runId).getDetails()
-			const { branch_ids, pending_join: join } = parseRunPosition(details.position_json)
-			const childIds = new Set(branch_ids)
-			if (join?.kind === "parallel") {
-				for (const branch of join.branches) {
-					if (branch.kind !== "reused" && branch.run_id !== undefined) {
-						childIds.add(branch.run_id)
-					}
-				}
-			} else if (join !== undefined && join !== null) {
-				childIds.add(join.child_run_id)
-			}
-			const exits = yield* Effect.forEach(childIds, (id) => Effect.exit(requestCancel(id)))
-			yield* Exit.asVoidAll(exits)
-		})
-
-	const settleRun: AutomationRunExecutorService["settleRun"] = ({ runId, settlement }) =>
-		Effect.gen(function* () {
-			const meta = yield* automations.forRun(runId).getRun()
-			const trigger = meta === null ? null : parseRunTrigger(meta.triggerJson)
-			const outcome = meta === null ? null : parseRunOutcome(meta.outputsJson)
-			if (
-				meta === null ||
-				trigger === null ||
-				outcome === null ||
-				(meta.status !== "completed" && meta.status !== "failed" && meta.status !== "cancelled")
-			) {
-				return
-			}
-			yield* deliverSettlement(
-				{
-					runId,
-					automationId: AutomationId.make(meta.automationId),
-					workspaceId: WorkspaceId.make(meta.tenantId),
-					trigger,
-					createdAt: meta.createdAt,
-					isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
-					status: meta.status,
-					outcome,
-				},
-				settlement,
-			)
-		})
-
 	type PreparedStartRunResult =
 		| Exclude<StartAutomationRunResult, { readonly status: "started" }>
 		| {
@@ -3796,6 +3561,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			nextUuid,
 			startRun,
 		})
+	const { settleRunOutcome, settleRun } = makeRunSettlement({
+		automations,
+		recordRunListing,
+		publishWebhook,
+		notifyParentOfSettlement,
+		sendPlatformEvent,
+		requestCancel,
+	})
 
 	return {
 		startRun,
