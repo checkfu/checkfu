@@ -20,9 +20,11 @@ import { SessionClient, SessionClientLive } from "../../src/Session/SessionClien
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
 import { SessionRecoveryTickMs } from "../../src/Session/SessionState.ts"
 import {
-	MAX_INLINE_TOOL_RESULT_BYTES,
 	sessionDepCacheArchiveKey,
 	sessionDepCachePrefix,
+} from "../../src/Session/SessionDepCache.ts"
+import {
+	MAX_INLINE_TOOL_RESULT_BYTES,
 	sessionSpilloverPrefix,
 } from "../../src/Session/SessionStore.ts"
 import { TenantDOLive } from "../../src/Tenant/Tenant.do.ts"

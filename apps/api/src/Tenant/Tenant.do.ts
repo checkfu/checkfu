@@ -945,6 +945,11 @@ export type TenantObjectShape = {
 		readonly expected_version?: number | null
 	}) => Effect.Effect<TenantEnvironmentMutationResult>
 	readonly deleteEnvironmentV2: (id: string) => Effect.Effect<TenantEnvironmentDeletion>
+	readonly pageEnvironmentIds: (
+		workspaceId: string,
+		after: { readonly id: string; readonly created_at: number } | null,
+		limit: number,
+	) => Effect.Effect<ReturnType<TenantStore["pageEnvironmentIds"]>>
 	readonly listEnvironmentsV2: (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean

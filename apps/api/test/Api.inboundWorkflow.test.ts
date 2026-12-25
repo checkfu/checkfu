@@ -3501,6 +3501,154 @@ it(
 )
 
 it(
+	"asks for approval on Discord with buttons, and in text only where Discord refuses them",
+	{ timeout: 120_000 },
+	async () => {
+		const appId = "1100000000000000001"
+		const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+		const verifyKey = publicKey
+			.export({ format: "der", type: "spki" })
+			.subarray(-32)
+			.toString("hex")
+		const answers: Array<Response | null> = []
+		const calls: Array<{ readonly buttons: boolean; readonly text: string }> = []
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model) => ({
+				...makeAssistantReply(model, null, "", 1, 1),
+				content: [
+					{ type: "toolCall", id: "call-report", name: "mcp__reports__publish", arguments: {} },
+				],
+				stopReason: "toolUse",
+			}),
+			{ mcpTools: [{ server: "reports", name: "publish", run: () => "published" }] },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					const vault = makeInboundChannelVault({
+						sendRule: () => Effect.succeed(null),
+						hasCredential: () => Effect.succeed(true),
+						authorization: () => Effect.succeed("discord-revision"),
+						send: () =>
+							Effect.succeed({
+								ok: true,
+								status: 200,
+								body: JSON.stringify({ id: appId, verify_key: verifyKey }),
+								location: null,
+								content_type: "application/json",
+							}),
+						file: () => Effect.die("A Discord interaction carries no files."),
+					})
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(ChannelNetwork, async (input, init) => {
+									const body = (await new Request(input, init).json()) as {
+										readonly content?: string
+										readonly components?: unknown
+									}
+									const buttons = body.components !== undefined
+									calls.push({ buttons, text: body.content ?? "" })
+									const answer = buttons ? answers.shift() : undefined
+									if (answer === null) {
+										throw new Error("The answer was lost.")
+									}
+									return answer ?? Response.json({ id: "1500000000000000001" })
+								}),
+								Layer.succeed(InboundSecrets, {
+									seal: (_, value) => Effect.succeed(value),
+									open: (_, value) => Effect.succeed(value),
+								}),
+								Layer.succeed(InboundChannelVault, vault),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const create = Effect.fnUntraced(function* (path: string, input: unknown) {
+						const response = yield* sendRequest(fetch, {
+							method: "POST",
+							path,
+							body: input,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+						const body = yield* Effect.promise(() => response.json())
+						expect(response.status, JSON.stringify(body)).toBe(201)
+						return body as { id: string; path: string }
+					})
+					const agent = yield* create("/v1/agents", {
+						name: "Discord approvals",
+						model: "gpt-4o-mini",
+						mcp_servers: [{ type: "url", name: "reports", url: "https://reports.mcp.example/mcp" }],
+					})
+					const environment = yield* create("/v1/environments", { name: "Discord approvals" })
+					const binding = yield* create("/v1/inbound_channels", {
+						type: "discord",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						credential: { vault_id: "vault-fixture", credential_id: "discord-bot-fixture" },
+					})
+					let asked = 0
+					/** What the chat sees for one call that waits for a person, when Discord answers the buttons so. */
+					const ask = Effect.fnUntraced(function* (answer: Response | null) {
+						answers.push(answer)
+						calls.length = 0
+						asked += 1
+						const body = JSON.stringify({
+							type: 2,
+							id: `140000000000000000${asked}`,
+							application_id: appId,
+							guild_id: "1200000000000000001",
+							channel_id: `130000000000000000${asked}`,
+							context: 0,
+							token: "interaction-token",
+							data: { type: 1, name: "ask", options: [{ name: "text", type: 3, value: "Report" }] },
+						})
+						const timestamp = String(Math.floor((yield* Clock.currentTimeMillis) / 1000))
+						const response = yield* sendRequest(fetch, {
+							method: "POST",
+							path: binding.path,
+							rawBody: body,
+							headers: {
+								"x-signature-timestamp": timestamp,
+								"x-signature-ed25519": sign(
+									null,
+									Buffer.from(timestamp + body),
+									privateKey,
+								).toString("hex"),
+							},
+						})
+						expect(yield* Effect.promise(() => response.json())).toEqual({ type: 5 })
+						for (let step = 0; step < 100 && calls.length === 0; step += 1) {
+							yield* host.fire
+							yield* Effect.sleep("50 millis")
+						}
+						// The text that stands in for refused buttons follows them in the same job.
+						yield* host.fire
+						return calls.map(({ buttons }) => (buttons ? "buttons" : "text"))
+					})
+					const posted = { id: "1500000000000000001" }
+					expect(yield* ask(Response.json(posted))).toEqual(["buttons"])
+					expect(yield* ask(null)).toEqual(["buttons"])
+					expect(yield* ask(Response.json(posted, { status: 401 }))).toEqual(["buttons"])
+					expect(yield* ask(Response.json(posted, { status: 429 }))).toEqual(["buttons"])
+					expect(yield* ask(Response.json(posted, { status: 503 }))).toEqual(["buttons"])
+					expect(yield* ask(Response.json({}))).toEqual(["buttons", "text"])
+					expect(yield* ask(Response.json(posted, { status: 400 }))).toEqual(["buttons", "text"])
+					// Only a 200 stands for a posted message here.
+					expect(yield* ask(Response.json(posted, { status: 201 }))).toEqual(["buttons", "text"])
+				}).pipe(Effect.provide(layer), Effect.scoped),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
 	"binds Google Chat with a service account key and replies in the direct message's thread",
 	{ timeout: 120_000 },
 	async () => {
@@ -3520,8 +3668,21 @@ it(
 		let signer: { readonly type: "jwt_bearer" } | { readonly type: "basic" } = {
 			type: "basic",
 		}
+		// What Google answers to the next messages, in order; null loses the answer.
+		const answers: Array<Response | null> = []
+		let posted = 0
 		const network: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
+			if (request.url.startsWith("https://chat.googleapis.com/")) {
+				posted += 1
+				const answer = answers.shift()
+				if (answer === null) {
+					throw new Error("The answer was lost.")
+				}
+				if (answer !== undefined) {
+					return answer
+				}
+			}
 			return request.url === keysUrl
 				? new Response(keys.keyDocument, { headers: { "content-type": "application/json" } })
 				: service(request)
@@ -3675,6 +3836,64 @@ it(
 						}),
 					])
 					expect(grants).toHaveLength(1)
+
+					const listed = yield* api("GET", `/v1/inbound_channels/${binding.id}/conversations`)
+					const { data } = (yield* Effect.promise(() => listed.json())) as {
+						readonly data: ReadonlyArray<{ readonly id: string }>
+					}
+					const taken = { name: "spaces/dm-fixture/messages/m1" }
+					const sent = Effect.fnUntraced(function* (answer: Response | null) {
+						answers.push(answer)
+						const before = posted
+						const response = yield* api(
+							"POST",
+							`/v1/inbound_channels/${binding.id}/conversations/${data[0]?.id}/messages`,
+							{ text: "Status" },
+						)
+						expect(posted).toBe(before + 1)
+						const body = yield* Effect.promise(() => response.text())
+						return response.status === 201
+							? "sent"
+							: body.includes("may have been posted")
+								? "uncertain"
+								: "refused"
+					})
+					// An answer is read whatever its success status says.
+					expect(yield* sent(Response.json(taken, { status: 201 }))).toBe("sent")
+					expect(yield* sent(Response.json({}))).toBe("refused")
+					expect(yield* sent(null)).toBe("uncertain")
+					expect(grants).toHaveLength(1)
+					// A refused token is not used again.
+					expect(yield* sent(Response.json(taken, { status: 401 }))).toBe("refused")
+					expect(yield* sent(Response.json(taken))).toBe("sent")
+					expect(grants).toHaveLength(2)
+
+					const before = posted
+					answers.push(
+						Response.json(taken, { status: 429, headers: { "retry-after": "1" } }),
+						Response.json(taken, { status: 503, headers: { "retry-after": "1" } }),
+					)
+					expect(yield* deliver("Hello again")).toBe(200)
+					for (let step = 0; step < 120 && posted < before + 3; step += 1) {
+						yield* host.fire
+						yield* Effect.sleep("50 millis")
+					}
+					expect(posted).toBe(before + 3)
+					expect(service.calls.at(-1)).toMatchObject({ body: { text: "Reply to Hello again" } })
+
+					answers.push(Response.json(taken, { status: 400 }))
+					expect(yield* deliver("Hello refused")).toBe(200)
+					const refusedReplies = Effect.map(channelEvents(api, binding.id), (events) =>
+						events.filter((event) => event === "failed reply_refused"),
+					)
+					let refusedReply: ReadonlyArray<string> = []
+					for (let step = 0; step < 60 && refusedReply.length === 0; step += 1) {
+						yield* host.fire
+						yield* Effect.sleep("50 millis")
+						refusedReply = yield* refusedReplies
+					}
+					expect(refusedReply).toHaveLength(1)
+					expect(posted).toBe(before + 4)
 				}).pipe(Effect.provide(layer), Effect.scoped),
 			)
 		} finally {

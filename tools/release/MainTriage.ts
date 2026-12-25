@@ -168,7 +168,7 @@ export const legs = (ciYaml: string): ReadonlyArray<Leg> => {
 						name: title.replace("${{ matrix.group }}", group),
 						command: `bun run verify ${group}`,
 						timeout: browser ? BROWSER_STEP_TIMEOUT : JOURNEY_STEP_TIMEOUT,
-						machineImages: browser ? "true" : "false",
+						machineImages: browser && group !== "browser-dashboard" ? "true" : "false",
 						chrome: browser ? chrome : "",
 					})
 				})

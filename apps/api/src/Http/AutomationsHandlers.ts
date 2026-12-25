@@ -650,19 +650,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					continue
 				}
 				seen.add(branchId)
-				const stub = automations.forRun(branchId)
-				const meta = yield* stub.getRun()
+				const { meta, details } = yield* automations.forRun(branchId).getRecord()
 				if (
 					meta === null ||
 					meta.tenantId !== ws ||
 					meta.status === "completed" ||
 					meta.status === "failed" ||
-					meta.status === "cancelled"
+					meta.status === "cancelled" ||
+					details.cancel_requested
 				) {
-					continue
-				}
-				const details = yield* stub.getDetails()
-				if (details.cancel_requested) {
 					continue
 				}
 				const pos = parseRunPosition(details.position_json)
@@ -690,12 +686,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (position === undefined) {
 				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
 			}
-			const stub = automations.forRun(raw)
-			const meta = yield* stub.getRun()
+			const { meta, details } = yield* automations.forRun(raw).getRecord()
 			if (meta === null || meta.tenantId !== ws || meta.automationId !== position.id) {
 				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
 			}
-			const details = yield* stub.getDetails()
 			if (!details.delivery_sealed) {
 				return { position, meta, details }
 			}
@@ -2371,12 +2365,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(409, "A recovery was already queued for this run.")
 			}
 			const runRecord = yield* findRunById(source, workspaceId)
-			const point =
-				runRecord.status === "failed"
-					? yield* executor.findRecoverableStep({ run_id: source })
-					: undefined
+			if (runRecord.status !== "failed") {
+				return yield* reject(409, "This run did not fail, so it has no step to recover.")
+			}
+			const point = yield* executor.findRecoverableStep({ run_id: source })
 			if (point === undefined) {
-				return yield* reject(409, "This run has no recoverable failed step.")
+				return yield* reject(
+					409,
+					"This run has no recoverable failed step. Rerun it to run the current workflow again with the same delivery.",
+				)
 			}
 			return yield* queueRunWithIdempotency({
 				id: position.id,

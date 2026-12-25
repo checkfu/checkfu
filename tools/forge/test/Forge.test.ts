@@ -2305,7 +2305,13 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(shapesIn(helpOf("eval-sets create", "graders"))).toContain('[{"type":"exact_match"}]')
 		expect(shapesIn(helpOf("sessions:events send", "event"))).toContain('{"type":"user.interrupt"}')
 		expect(helpOf("automations create", "nodes")).toMatch(/Types: (?:\w+, )*agent(?:, \w+)*$/u)
-		expect(helpOf("agents create", "metadata")).not.toMatch(/Shape|Types:/u)
+		expect(helpOf("agents create", "metadata")).not.toMatch(/Shape|Types:|A list/u)
+		expect(helpOf("sessions create", "vault-ids")).toMatch(
+			/ A list, for example \["<vault_ids>"\]$/u,
+		)
+		expect(helpOf("sessions create", "mcp-server-credentials")).toMatch(
+			/ A list, for example \[\{"mcp_server_name":"<mcp_server_name>","credential_id":"<credential_id>"\}\]$/u,
+		)
 		const command = '"command":"checkfu vaults:credentials create --vault-id ID < body.yaml",'
 		const example = commands.slice(commands.indexOf(command) + command.length)
 		const [, text = '""'] = /^"description":("(?:[^"\\]|\\.)*")/u.exec(example) ?? []

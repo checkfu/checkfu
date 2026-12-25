@@ -367,6 +367,8 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 	deleteEnvironmentV2: (id) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteEnvironmentV2(id, nowMs)),
 	listEnvironmentsV2: (options) => Effect.sync(() => s().listEnvironmentsV2(options)),
+	pageEnvironmentIds: (workspaceId, after, limit) =>
+		Effect.sync(() => s().pageEnvironmentIds(workspaceId, after, limit)),
 	getAgentV2: (id) => Effect.sync(() => s().getAgentV2(id)),
 	getAgentVersionV2: (agentId, version) =>
 		Effect.sync(() => s().getAgentVersionV2(agentId, version)),

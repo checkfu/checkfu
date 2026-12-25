@@ -18,10 +18,9 @@ import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
 import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
+import { sessionDepCacheArchiveKey, sessionDepCachePrefix } from "../src/Session/SessionDepCache.ts"
 import {
 	MAX_INLINE_TOOL_RESULT_BYTES,
-	sessionDepCacheArchiveKey,
-	sessionDepCachePrefix,
 	sessionSpilloverPrefix,
 } from "../src/Session/SessionStore.ts"
 import type { SessionSpilloverR2Port } from "../src/Session/SessionStore.ts"
