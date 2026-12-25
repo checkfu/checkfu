@@ -205,11 +205,11 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 			storeId: MemoryStoreId,
 			path: string,
 			versionId: string,
-			workspaceId: WorkspaceId,
+			options: { readonly workspaceId: WorkspaceId; readonly since?: number },
 		) =>
 			Effect.gen(function* () {
 				const found = yield* access
-					.readMemoryVersion(storeId, path, versionId, { workspaceId })
+					.readMemoryVersion(storeId, path, versionId, options)
 					.pipe(
 						Effect.catchTag("MemoryStoreNotFound", () =>
 							reject(404, `Memory store ${storeId} not found.`, { resource_id: storeId }),
@@ -480,6 +480,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					const memory = yield* existingMemory(storeId, params.memory_id, workspaceId)
 					const page = yield* access
 						.listMemoryVersions(storeId, memory.path, {
+							since: memory.created_at.epochMilliseconds,
 							limit: query.limit ?? 50,
 							...(query.page === undefined ? {} : { before: query.page }),
 							workspaceId,
@@ -503,7 +504,10 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					const storeId = params.memory_store_id
 					yield* requireStore(storeId, workspaceId)
 					const memory = yield* existingMemory(storeId, params.memory_id, workspaceId)
-					const found = yield* readVersion(storeId, memory.path, params.version_id, workspaceId)
+					const found = yield* readVersion(storeId, memory.path, params.version_id, {
+						workspaceId,
+						since: memory.created_at.epochMilliseconds,
+					})
 					return {
 						...versionResource(storeId, params.memory_id, memory.path, found.summary),
 						content: found.content,
@@ -520,7 +524,11 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					}
 					const memory = yield* existingMemory(storeId, params.memory_id, workspaceId)
 					const latest = (yield* access
-						.listMemoryVersions(storeId, memory.path, { limit: 1, workspaceId })
+						.listMemoryVersions(storeId, memory.path, {
+							since: memory.created_at.epochMilliseconds,
+							limit: 1,
+							workspaceId,
+						})
 						.pipe(
 							Effect.catchTag("MemoryStoreNotFound", () =>
 								reject(404, `Memory store ${storeId} not found.`, { resource_id: storeId }),
@@ -530,7 +538,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					if (target === undefined) {
 						return yield* reject(404, "The memory has no saved version to redact.")
 					}
-					yield* readVersion(storeId, memory.path, target, workspaceId)
+					yield* readVersion(storeId, memory.path, target, { workspaceId })
 					yield* access
 						.redactMemoryVersion(storeId, {
 							commitId: target,
@@ -560,7 +568,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							{ type: "content_sha256", content_sha256: memory.content_sha256 },
 						)
 					}
-					const found = yield* readVersion(storeId, memory.path, target, workspaceId)
+					const found = yield* readVersion(storeId, memory.path, target, { workspaceId })
 					return {
 						...versionResource(storeId, params.memory_id, memory.path, found.summary),
 						content: found.content,

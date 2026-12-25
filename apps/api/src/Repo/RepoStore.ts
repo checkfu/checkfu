@@ -1402,6 +1402,17 @@ export const makeRepoStore = (
 		return history
 	}
 
+	/** Whether a commit saved or deleted the memory at `path` between two times, both included. */
+	const memoryChangedBetween = (path: string, from: number, to: number): boolean =>
+		sqlOne(
+			sql,
+			"SELECT 1 AS found FROM commits WHERE created_at BETWEEN ? AND ? AND (trim(json_extract(metadata_json, '$.memory_path'), '/') = trim(?, '/') OR message = 'delete /' || trim(?, '/')) LIMIT 1",
+			from,
+			to,
+			path,
+			path,
+		) !== undefined
+
 	// --- Direct 0-VM File Tools ---
 	const entriesOfRef = (refName: string): ReadonlyArray<TreeEntry> => {
 		const ref = getRef(refName)
@@ -2000,6 +2011,7 @@ export const makeRepoStore = (
 		applyFileChanges,
 		diffCommits,
 		restoreCommit,
+		memoryChangedBetween,
 		mergeBounds,
 		mergeRef,
 		grepRef,

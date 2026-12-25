@@ -452,11 +452,12 @@ export const MemoryAccess = Effect.gen(function* () {
 			return { content_sha256: existing.content_sha256 }
 		})
 
-	/** The versions saved for the memory at `path`, newest first. */
+	/** The versions of the memory at `path` that was created at `since`, newest first. */
 	const listMemoryVersions = (
 		storeId: MemoryStoreId,
 		path: string,
 		options: {
+			readonly since: number
 			readonly limit: number
 			readonly before?: string
 			readonly workspaceId?: WorkspaceId
@@ -471,15 +472,18 @@ export const MemoryAccess = Effect.gen(function* () {
 			if (versioned === null) {
 				return { versions: [], next: null }
 			}
-			return yield* versioned.listVersionsOf(path, options.limit, options.before)
+			return yield* versioned.listVersionsOf(path, options.since, options.limit, options.before)
 		})
 
-	/** One saved version of the memory at `path` with its content; null when there is no such version. */
+	/**
+	 * One version saved at `path` with its content; null when there is no such version. With `since`,
+	 * only a version of the memory created then.
+	 */
 	const readMemoryVersion = (
 		storeId: MemoryStoreId,
 		path: string,
 		commitId: string,
-		options?: { readonly workspaceId?: WorkspaceId },
+		options?: { readonly workspaceId?: WorkspaceId; readonly since?: number },
 	): Effect.Effect<
 		{ readonly summary: MemoryVersionSummary; readonly content: string | null } | null,
 		MemoryStoreNotFoundError
@@ -490,7 +494,9 @@ export const MemoryAccess = Effect.gen(function* () {
 				return yield* new MemoryStoreNotFoundError({ memory_store_id: storeId })
 			}
 			const versioned = versionedStoreFor(store)
-			return versioned === null ? null : yield* versioned.readVersionOf(commitId, path)
+			return versioned === null
+				? null
+				: yield* versioned.readVersionOf(commitId, path, options?.since)
 		})
 
 	const redactMemoryVersion = (
