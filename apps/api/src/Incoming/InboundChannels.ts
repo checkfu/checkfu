@@ -471,6 +471,8 @@ interface ReplyJob {
 	readonly messageId?: string
 	/** The tool calls whose wait for approval the conversation was already told about. */
 	readonly asked?: ReadonlyArray<string>
+	/** When a press last let the turn go on, so its end is looked for quickly again. */
+	readonly resumedAt?: number
 }
 
 /** Approve and Deny buttons sent for one tool call that waits on approval. */
@@ -521,9 +523,11 @@ const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 const ADMIT_MS = 10 * 60 * 1000
 /** How long a turn may take, waits for approval included, before its reply is dropped. */
 const REPLY_MS = 24 * 60 * 60 * 1000
-// A turn past its first minutes is looked at less often, so its channel and session can sleep.
 const QUICK_REPLY_MS = 10 * 60 * 1000
-const SLOW_POLL = "30 seconds"
+const MAX_REPLY_POLL_MS = 5 * 60 * 1000
+/** How long until a running turn is looked at again: 2 seconds at first, then 30 seconds growing to 5 minutes. */
+const replyPollMs = (waitedMs: number) =>
+	waitedMs < QUICK_REPLY_MS ? 2000 : Math.min(MAX_REPLY_POLL_MS, Math.round(waitedMs / 20))
 /** Why a message from the chat was dropped or a reply to it was not sent, as the webhook event names it. */
 type DeliveryFailure =
 	| "reply_refused"
@@ -976,6 +980,10 @@ const channelObject = Effect.gen(function* () {
 					limit: 200,
 				})
 				for (const event of page.data) {
+					// A session object on an earlier release ignores the turn filter.
+					if (event.turn !== targetTurn) {
+						continue
+					}
 					if (event.type === "agent.message") {
 						const decoded = decodeAgentMessagePayload(event.payloadJson)
 						if (Option.isSome(decoded)) {
@@ -1000,7 +1008,7 @@ const channelObject = Effect.gen(function* () {
 						settled =
 							stopType === "requires_action"
 								? "requires_action"
-								: stopType === "end_turn"
+								: stopType === "end_turn" || stopType === "interrupted"
 									? "silent"
 									: "stopped"
 						pendingReply = undefined
@@ -1026,14 +1034,14 @@ const channelObject = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const stub = sessionClient.forSession(sessionId)
 			let afterSeq = 0
-			let alreadySent = false
+			let sentTurn: number | undefined
 			const unsentTexts: Array<string> = []
 			const unsentImages: Array<{ readonly file_id: string }> = []
 			for (;;) {
 				const page = yield* stub.listEvents({ afterSeq, limit: 200 })
 				for (const event of page.data) {
 					if (event.eventId === commandId) {
-						alreadySent = true
+						sentTurn = event.turn
 					}
 					if (event.type === "user.message" && event.turn > currentTurn) {
 						const decoded = decodeUserMessagePayload(event.payloadJson)
@@ -1050,7 +1058,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				afterSeq = page.nextAfterSeq
 			}
-			return { alreadySent, unsentTexts, unsentImages }
+			return { sentTurn, unsentTexts, unsentImages }
 		})
 
 	return {
@@ -1823,10 +1831,18 @@ const channelObject = Effect.gen(function* () {
 
 			const runReply = Effect.fnUntraced(function* (key: string) {
 				const job = yield* storage.get<ReplyJob>(key)
-				if (job === undefined || job.state !== "pending") {
+				if (job === undefined || (job.state !== "pending" && job.state !== "sending")) {
 					return
 				}
 				const owned = yield* binding
+				if (job.state === "sending") {
+					// The channel stopped during this send. It may have arrived, so it is not repeated.
+					yield* storage.put(key, { ...job, state: "uncertain" } satisfies ReplyJob)
+					if (owned !== undefined) {
+						yield* reportFailure(owned, job.thread, key, REPLY_FAILURES.uncertain)
+					}
+					return
+				}
 				const now = yield* Clock.currentTimeMillis
 				const resource = owned?.resource
 				if (owned !== undefined && now - job.receivedAt >= REPLY_MS) {
@@ -1834,7 +1850,8 @@ const channelObject = Effect.gen(function* () {
 					yield* storage.delete(key)
 					return
 				}
-				const later = now - job.receivedAt < QUICK_REPLY_MS ? undefined : SLOW_POLL
+				const waited = now - (job.resumedAt ?? job.receivedAt)
+				const later = Duration.millis(replyPollMs(waited))
 				if (
 					owned === undefined ||
 					(resource !== undefined &&
@@ -1900,9 +1917,9 @@ const channelObject = Effect.gen(function* () {
 				}
 				const text = turn?.text
 				if (text === undefined) {
-					// Polled every two seconds; an indication every other poll keeps it showing.
+					// While it is polled every two seconds, an indication every other poll keeps it showing.
 					const polls = (yield* reply.getStatus(key))?.progress ?? 0
-					if (polls % 2 === 0) {
+					if (waited < QUICK_REPLY_MS && polls % 2 === 0) {
 						yield* indicateTyping(
 							owned,
 							route,
@@ -2082,7 +2099,14 @@ const channelObject = Effect.gen(function* () {
 								answered: true,
 							} satisfies ApprovalPrompt)
 							const waiting = replyKey(prompt.session, prompt.turn)
-							yield* reschedule(reply, waiting, waiting)
+							const waitingJob = yield* storage.get<ReplyJob>(waiting)
+							if (waitingJob !== undefined) {
+								yield* storage.put(waiting, {
+									...waitingJob,
+									resumedAt: yield* Clock.currentTimeMillis,
+								} satisfies ReplyJob)
+								yield* reschedule(reply, waiting, waiting)
+							}
 						}
 					}
 					yield* storage.put(key, { ...job, decision } satisfies PressJob)
@@ -2240,8 +2264,18 @@ const channelObject = Effect.gen(function* () {
 					return "session_unavailable"
 				}
 				const messageState = yield* readSessionMessageState(session, snapshot.turn, commandId)
-				if (messageState.alreadySent) {
-					return null
+				const replyTo = (turn: number): ReplyJob => ({
+					session,
+					thread: job.thread,
+					turn,
+					receivedAt: job.receivedAt,
+					state: "pending",
+					...(job.address === undefined ? {} : { address: job.address }),
+					...(job.messageId === undefined ? {} : { messageId: job.messageId }),
+				})
+				// Taken by an earlier try whose receipt was lost.
+				if (messageState.sentTurn !== undefined) {
+					return replyTo(messageState.sentTurn)
 				}
 				if (image !== null && snapshot.status === "running") {
 					const next = [...messageState.unsentImages, image]
@@ -2278,15 +2312,7 @@ const channelObject = Effect.gen(function* () {
 				if (sent.status === "queue_full" || sent.status === "concurrency_limited") {
 					return "retry"
 				}
-				return {
-					session,
-					thread: job.thread,
-					turn: sent.turn,
-					receivedAt: job.receivedAt,
-					state: "pending",
-					...(job.address === undefined ? {} : { address: job.address }),
-					...(job.messageId === undefined ? {} : { messageId: job.messageId }),
-				}
+				return replyTo(sent.turn)
 			})
 			const work = Effect.fnUntraced(function* (id: string) {
 				const job = yield* storage.get<DeliveryJob>(jobKey(id))

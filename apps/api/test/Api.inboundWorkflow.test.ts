@@ -43,6 +43,7 @@ import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { SessionId } from "@checkfu/domain/Session"
+import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import * as Mac from "effect/crypto/Mac"
 import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
@@ -3656,7 +3657,7 @@ const installationFixture =
 			readonly settle: (count: number) => Effect.Effect<void>
 			readonly api: (method: string, path: string) => Effect.Effect<Response>
 			/** What the vendor answers to the next replies, in order; it takes every other one. */
-			readonly outcomes: Array<ChannelSendOutcome>
+			readonly outcomes: Array<ChannelSendOutcome | "crash">
 			readonly attempts: Array<string>
 			readonly events: Array<WebhookEventPublication>
 			readonly until: (done: () => boolean) => Effect.Effect<void>
@@ -3666,7 +3667,7 @@ const installationFixture =
 	async () => {
 		const inputs: Array<string> = []
 		const replies: Array<string> = []
-		const outcomes: Array<ChannelSendOutcome> = []
+		const outcomes: Array<ChannelSendOutcome | "crash"> = []
 		const attempts: Array<string> = []
 		const events: Array<WebhookEventPublication> = []
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
@@ -3745,6 +3746,9 @@ const installationFixture =
 											const text = typeof content === "string" ? content : content.text
 											attempts.push(text)
 											const outcome = outcomes.shift() ?? ({ status: "sent" } as const)
+											if (outcome === "crash") {
+												throw new Error("The channel stopped during the send.")
+											}
 											if (outcome.status === "sent") {
 												replies.push(`${address.route} ${address.space} ${text}`)
 											}
@@ -4143,6 +4147,25 @@ it(
 			expect(new Set(events.map(({ event_id }) => event_id)).size).toBe(4)
 			expect(JSON.stringify(events)).not.toContain("secret")
 			expect(replies).toEqual([])
+		}),
+	),
+)
+
+it(
+	"reports a reply whose send was cut off as unconfirmed, and does not send it again",
+	{ timeout: 90_000 },
+	installationFixture(({ create, post, until, outcomes, attempts, events }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			outcomes.push("crash")
+			yield* post(binding.path, yield* signedNumberText("wamid.Y3Jhc2g=", "Cut off"))
+			yield* until(() => events.length === 1)
+			expect(events).toMatchObject([
+				{ event_type: "inbound_channel.delivery_failed", data: { reason: "reply_unconfirmed" } },
+			])
+			yield* post(binding.path, yield* signedNumberText("wamid.bmV4dA==", "Next"))
+			yield* until(() => attempts.length === 2)
+			expect(attempts).toEqual(["Reply to Cut off", "Reply to Next"])
 		}),
 	),
 )
@@ -4913,7 +4936,14 @@ const approvalFixture =
 			readonly confirm: (session: string, toolUseId: string) => Effect.Effect<number>
 			readonly deleteWorkspace: Effect.Effect<void>
 			readonly expire: (session: string) => Effect.Effect<void>
+			readonly interrupt: (session: string) => Effect.Effect<number>
 		}) => Effect.Effect<void>,
+		options: {
+			/** The session object ignores the turn filter, as an earlier release does. */
+			readonly ignoresTurn?: true
+			/** The session takes the first message, but the channel never hears that it did. */
+			readonly losesReceipt?: true
+		} = {},
 	) =>
 	async () => {
 		const prompts: Array<Prompt> = []
@@ -4949,17 +4979,45 @@ const approvalFixture =
 				}
 				return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
 			},
-			{ mcpTools: [{ server: "reports", name: "publish", run: () => "published" }] },
+			{
+				mcpTools: [{ server: "reports", name: "publish", run: () => "published" }],
+				...(options.ignoresTurn === undefined
+					? {}
+					: {
+							wrapSessionClient: (client: SessionClientService): SessionClientService => ({
+								forSession: (id) => {
+									const session = client.forSession(id)
+									return {
+										...session,
+										listEvents: ({ turn: _, ...query } = {}) => session.listEvents(query),
+									}
+								},
+							}),
+						}),
+			},
 		)
+		let receiptLost = options.losesReceipt === undefined
 		const unexpected = () => Effect.die("Unexpected Vault call in the approval fixture.")
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const host = yield* callbackHost
+					const runner = yield* SessionRunner
 					const context = yield* Layer.build(
 						InboundChannelsLive.pipe(
 							Layer.provide([
 								host.layer,
+								Layer.succeed(SessionRunner, {
+									...runner,
+									sendUserMessage: (input) =>
+										Effect.flatMap(runner.sendUserMessage(input), (sent) => {
+											if (receiptLost) {
+												return Effect.succeed(sent)
+											}
+											receiptLost = true
+											return Effect.die(new Error("The receipt was lost."))
+										}),
+								}),
 								Layer.succeed(InboundSecrets, {
 									seal: (_, value) => Effect.succeed(value),
 									open: (_, value) => Effect.succeed(value),
@@ -5036,7 +5094,6 @@ const approvalFixture =
 						mcp_servers: [{ type: "url", name: "reports", url: "https://reports.mcp.example/mcp" }],
 						requires_action_timeout_seconds: 60,
 					})
-					const runner = yield* SessionRunner
 					const environment = yield* create("/v1/environments", { name: "Approval environment" })
 					const secret = "fixture-approval-callback-token"
 					const binding = yield* create("/v1/inbound_channels", {
@@ -5129,6 +5186,13 @@ const approvalFixture =
 						expire: (session) =>
 							Effect.flatMap(Clock.currentTimeMillis, (now) =>
 								runner.expireUnansweredActions(SessionId.make(session), workspace, now + 61_000),
+							),
+						interrupt: (session) =>
+							Effect.map(
+								api("POST", `/v1/sessions/${session}/events`, {
+									events: [{ type: "user.interrupt" }],
+								}),
+								(response) => response.status,
 							),
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
@@ -5267,6 +5331,55 @@ it(
 			yield* until(() => replies.length === 2)
 			expect(replies[1]).toEqual({ space: "654321", text: "Reply to Hello" })
 		}),
+	),
+)
+
+it(
+	"says nothing about a turn that was interrupted, and answers the next message",
+	{ timeout: 90_000 },
+	approvalFixture(({ prompts, replies, send, session, interrupt, until }) =>
+		Effect.gen(function* () {
+			yield* send(654_321, "Report this")
+			yield* until(() => prompts.length === 1)
+			expect(yield* interrupt(yield* session(654_321))).toBe(200)
+			let looks = 0
+			yield* until(() => ++looks > 20)
+			yield* send(654_321, "Hello")
+			yield* until(() => replies.length > 0)
+			expect(replies).toEqual([{ space: "654321", text: "Reply to Hello" }])
+		}),
+	),
+)
+
+it(
+	"answers each message with its own turn when the session returns every turn",
+	{ timeout: 90_000 },
+	approvalFixture(
+		({ replies, send, until }) =>
+			Effect.gen(function* () {
+				yield* send(654_321, "Hello")
+				yield* until(() => replies.length === 1)
+				yield* send(654_321, "Again")
+				yield* until(() => replies.length === 2)
+				expect(replies.map(({ text }) => text)).toEqual(["Reply to Hello", "Reply to Again"])
+			}),
+		{ ignoresTurn: true },
+	),
+)
+
+it(
+	"answers a message once when the session's receipt for it was lost",
+	{ timeout: 90_000 },
+	approvalFixture(
+		({ replies, send, until }) =>
+			Effect.gen(function* () {
+				yield* send(654_321, "Hello")
+				yield* until(() => replies.length === 1)
+				yield* send(654_321, "Again")
+				yield* until(() => replies.length === 2)
+				expect(replies.map(({ text }) => text)).toEqual(["Reply to Hello", "Reply to Again"])
+			}),
+		{ losesReceipt: true },
 	),
 )
 
