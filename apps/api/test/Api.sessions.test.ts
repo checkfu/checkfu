@@ -3143,6 +3143,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 								type: "user.message",
 								turn: 1,
 								queued: false,
+								queue_reason: null,
+								queue_position: null,
 								scheduled_for: null,
 								content: [{ type: "text", text: "msg-b1" }],
 							},

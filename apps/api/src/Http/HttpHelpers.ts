@@ -241,9 +241,7 @@ type Handled<E> = Exclude<E, Forbidden>
 const isForbidden = Schema.is(ERRORS[403])
 
 /** Answers a handler's failures as API errors. A missing scope found while handling keeps its 403. */
-export const handled = <A, E, R>(
-	effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, HandlerError | Exclude<E, Handled<E>>, R> =>
+export const handled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 	Effect.catchIf(
 		effect,
 		(error): error is Handled<E> => !isForbidden(error),
