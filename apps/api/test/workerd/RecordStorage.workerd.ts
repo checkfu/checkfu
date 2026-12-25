@@ -7,6 +7,7 @@ import { piSessionHelpers } from "./PiSessionStack.ts"
 import { storedDatabases } from "./StoredDatabases.ts"
 import type { SessionEventItem } from "./WorkerdStack.ts"
 import { REPO_ROOT, stageAlchemyDirectory, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 // Set by tools/release/RecordStorage.ts: the fixture path this release's storage is written to.
 // StorageRoundTrip.test.ts opens the recorded credentials with the same key.
@@ -63,7 +64,7 @@ it.runIf(output !== undefined)(
 			const agent = await api.createResource("/v1/agents", {
 				name: "Reading list",
 				description: "Arrange the reading list.",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				metadata,
 				tools: [
 					{

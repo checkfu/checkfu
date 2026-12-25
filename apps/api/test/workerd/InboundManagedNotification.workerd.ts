@@ -6,6 +6,7 @@ import { buffer } from "node:stream/consumers"
 import { expect, it } from "vitest"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 it(
 	"resumes a managed notification drain from its durable cursor after Worker loss",
@@ -112,7 +113,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Change listener", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Change listener", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Notification fixture" }),
 				api.createResource("/v1/vaults", { display_name: "Notification credentials" }),
 			])

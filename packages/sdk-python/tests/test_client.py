@@ -556,6 +556,11 @@ class Reconnects(BothClients):
         for result, sent, _ in await self.both([events({"seq": 1, "type": "session.archived"})], self.follow):
             self.assertEqual((self.seqs(result), len(sent)), ([1], 1))
 
+    async def test_passes_on_values_added_later(self):
+        idle = {"seq": 1, "type": "session.status_idle", "stop_reason": {"type": "sleeping"}}
+        for result, _, _ in await self.both([events(idle), self.ended], self.follow):
+            self.assertEqual(result, [idle])
+
     async def test_a_break_in_the_middle_of_an_event_reads_it_again(self):
         torn = numbered(1, 2)
         torn["content"] = torn["content"][:-10]

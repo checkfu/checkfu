@@ -40,6 +40,8 @@ export const TraceTransportLive = Layer.effect(
 				harnessCall(Effect.suspend(() => harness.sealTraceHeaders(...args))).pipe(
 					Effect.orElseSucceed(() => null),
 				),
+			rewrapTraceHeaders: (...args) =>
+				Effect.orDie(Effect.suspend(() => harness.rewrapTraceHeaders(...args))),
 			sendTrace: (...args) =>
 				harnessCall(Effect.suspend(() => harness.sendTrace(...args))).pipe(
 					Effect.orElseSucceed(() => null),

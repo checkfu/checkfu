@@ -1,0 +1,40 @@
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import { AutomationRunExecutor } from "./Workflow/AutomationRunExecutorService.ts"
+
+interface ResourceEvent {
+	readonly event_id: string
+	readonly event_type: WebhookPublicationEventType
+	readonly resource_type: "artifact" | "file" | "memory_store"
+	readonly resource_id: string
+	readonly workspace_id: WorkspaceId
+	readonly occurred_at: number
+}
+
+/** Publishes what happened to a resource to webhooks and automations, whichever this deployment runs. */
+export const makeResourceEvents = Effect.gen(function* () {
+	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+	const automationExecutor = Option.getOrUndefined(
+		yield* Effect.serviceOption(AutomationRunExecutor),
+	)
+	return (event: ResourceEvent, originSessionId?: string) =>
+		Effect.gen(function* () {
+			if (webhookEvents !== undefined) {
+				yield* webhookEvents.publish(event)
+			}
+			if (automationExecutor !== undefined) {
+				yield* automationExecutor.dispatchPlatformEvent({
+					workspaceId: event.workspace_id,
+					eventId: event.event_id,
+					eventType: event.event_type,
+					resourceId: event.resource_id,
+					resourceType: event.resource_type,
+					occurredAt: event.occurred_at,
+					...(originSessionId === undefined ? {} : { originSessionId }),
+				})
+			}
+		})
+})

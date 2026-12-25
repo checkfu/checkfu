@@ -23,6 +23,133 @@ import {
 import { invokeGeneratedOperation, invokeGeneratedStream } from "../GeneratedRuntime.ts"
 import type { GeneratedOperationDescriptor } from "../GeneratedRuntime.ts"
 
+const activityListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "activity list",
+	apiGroup: "activity",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "include",
+			flagName: "include",
+			wireName: "include",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const activityListCommand = CommandMake(
+	"list",
+	{
+		from: FlagString("from").pipe(
+			FlagWithDescription(
+				"Calls of runs that finished at or after this RFC 3339 UTC time; 31 days before to when left out.",
+			),
+			FlagOptional,
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription(
+				"Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from; now when left out.",
+			),
+			FlagOptional,
+		),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only the calls of this agent."),
+			FlagOptional,
+		),
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only the calls of this session."),
+			FlagOptional,
+		),
+		actor: FlagString("actor").pipe(
+			FlagWithDescription("Only the calls of runs for this person."),
+			FlagOptional,
+		),
+		include: FlagLiterals("include", ["inputs"]).pipe(
+			FlagWithDescription(
+				"inputs adds each call's input, as the session's events show it, and records the request in the audit log. Outputs are never included.",
+			),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(activityListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log.",
+	),
+)
+
 const agentsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents archive",
 	apiGroup: "agents",
@@ -2194,7 +2321,7 @@ const artifactsCreateCommand = CommandMake(
 		files: FlagString("file").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional (repeatable)",
+				"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional. Required unless --made-from is given (repeatable)",
 			),
 			FlagBetween(0, 1000),
 		),
@@ -2529,7 +2656,7 @@ const artifactsVersionsCreateCommand = CommandMake(
 		files: FlagString("file").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional (repeatable)",
+				"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional. Required unless --made-from is given (repeatable)",
 			),
 			FlagBetween(0, 1000),
 		),
@@ -6045,6 +6172,22 @@ const budgetsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "dryRun",
+			flagName: "dry-run",
+			wireName: "dry_run",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "reason",
+			flagName: "reason",
+			wireName: "reason",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -6072,11 +6215,21 @@ const budgetsUpdateCommand = CommandMake(
 			FlagWithDescription('Updated hard-limit action: "alert" or "block".'),
 			FlagOptional,
 		),
+		dryRun: FlagBoolean("dry-run").pipe(
+			FlagWithDescription(
+				"Answer with the budget as it would be, and with its effect, and save nothing.",
+			),
+			FlagOptional,
+		),
+		reason: FlagString("reason").pipe(
+			FlagWithDescription("Why the budget changes, kept in the audit log."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(budgetsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Update a budget's name, thresholds, or enforcement action. (accepts flags and/or JSON/YAML on stdin)",
+		"Update a budget's name, thresholds, or enforcement action. dry_run previews the change. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -6532,7 +6685,7 @@ const custodyRewrapCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(custodyRewrapCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again. (accepts flags and/or JSON/YAML on stdin)",
+		"Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -7236,6 +7389,14 @@ const evalRunsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -7275,11 +7436,16 @@ const evalRunsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(evalRunsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. (accepts flags and/or JSON/YAML on stdin)",
+		"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -12125,7 +12291,7 @@ const runsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(runsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
+		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -12690,7 +12856,7 @@ const sessionsCreateTokenCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCreateTokenCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
+		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14643,7 +14809,7 @@ const sessionsRunsCreateCommand = CommandMake(
 		),
 		admission: FlagLiterals("admission", ["reject", "queue"]).pipe(
 			FlagWithDescription(
-				"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
+				"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
 			),
 			FlagOptional,
 		),
@@ -18159,6 +18325,7 @@ export const stdinOnlyFields = {
 } satisfies Readonly<Record<string, ReadonlyArray<string>>>
 
 export const buildGeneratedResourceCommands = <
+	const ActivityExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AgentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AgentsVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ApiKeysExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -18219,6 +18386,7 @@ export const buildGeneratedResourceCommands = <
 	const WorkspacesInvitesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WorkspacesMembersExtras extends ReadonlyArray<Command.Any> = readonly [],
 >(extras?: {
+	readonly activity?: ActivityExtras
 	readonly agents?: AgentsExtras
 	readonly "agents:versions"?: AgentsVersionsExtras
 	readonly "api-keys"?: ApiKeysExtras
@@ -18280,6 +18448,10 @@ export const buildGeneratedResourceCommands = <
 	readonly "workspaces:members"?: WorkspacesMembersExtras
 }) =>
 	[
+		CommandMake("activity").pipe(
+			CommandWithDescription("List what agents did across sessions"),
+			CommandWithSubcommands([activityListCommand, ...(extras?.["activity"] ?? ([] as const))]),
+		),
 		CommandMake("agents").pipe(
 			CommandWithDescription("Create, list, update and archive agents"),
 			CommandWithSubcommands([

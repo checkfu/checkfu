@@ -1,4 +1,4 @@
-import { publishRevision, patchAutomationDetails } from "./PlatformDispatch.ts"
+import { createAutomation, publishRevision, patchAutomationDetails } from "./PlatformDispatch.ts"
 import { reconcileArchive } from "./AutomationArchive.ts"
 import * as Option from "effect/Option"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -103,17 +103,15 @@ export const AutomationClientLive = Layer.effect(
 				)
 			return {
 				changeDraft: (input) => call("changeDraft", (s) => s.changeDraft(input)),
+				create: (input) => call("create", (s) => s.create(input)),
 				publishRevision: (input) => call("publishRevision", (s) => s.publishRevision(input)),
 				archive: (input) => call("archive", (s) => s.archive(input)),
 				upsertConfig: (input) => call("upsertConfig", (s) => s.upsertConfig(input)),
 				setPauseReason: (reason) => call("setPauseReason", (s) => s.setPauseReason(reason)),
 				getConfig: () => call("getConfig", (s) => s.getConfig()),
 				getRecord: (cursorKeys) => call("getRecord", (s) => s.getRecord(cursorKeys)),
-				armNextSchedule: (nextDueAtMs) =>
-					call("armNextSchedule", (s) => s.armNextSchedule(nextDueAtMs)),
 				armMcpEventRecovery: (input) =>
 					call("armMcpEventRecovery", (s) => s.armMcpEventRecovery(input)),
-				armPolling: (dueAtMs) => call("armPolling", (s) => s.armPolling(dueAtMs)),
 				getPollingCursor: (cursorKey) =>
 					call("getPollingCursor", (s) => s.getPollingCursor(cursorKey)),
 				setPollingCursor: (cursorKey, cursorValue) =>
@@ -257,6 +255,10 @@ export const makeAutomationClientFromStores = (
 			: Effect.map(Effect.serviceOption(TenantClient), Option.getOrUndefined)
 		return {
 			changeDraft: (input) => runSync(() => s().changeDraft(input)),
+			create: (input) =>
+				Effect.flatMap(tenantClient, (client) =>
+					Effect.flatMap(runSync(s), (store) => createAutomation(store, client, input)),
+				),
 			publishRevision: (input) =>
 				Effect.flatMap(tenantClient, (client) =>
 					Effect.flatMap(runSync(s), (store) => publishRevision(store, client, input)),
@@ -278,9 +280,7 @@ export const makeAutomationClientFromStores = (
 			setPauseReason: (reason) => runSync(() => s().setPauseReason(reason)),
 			getConfig: () => runSync(() => s().getConfig()),
 			getRecord: (cursorKeys) => runSync(() => s().getRecord(cursorKeys)),
-			armNextSchedule: () => Effect.void,
 			armMcpEventRecovery: () => Effect.void,
-			armPolling: () => Effect.void,
 			getPollingCursor: (cursorKey) => runSync(() => s().getPollingCursor(cursorKey)),
 			setPollingCursor: (cursorKey, cursorValue) =>
 				runSync(() => s().setPollingCursor(cursorKey, cursorValue)),
