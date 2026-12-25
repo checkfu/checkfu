@@ -902,6 +902,29 @@ describe("PiSession real Durable Object under workerd", () => {
 				expect(priced.summary.cost_micro_usd).toBe(
 					priced.results.reduce((sum, { cost_micro_usd }) => sum + (cost_micro_usd ?? 0), 0),
 				)
+				type Totals = { readonly requests: number; readonly cost_micro_usd: number }
+				type Usage = {
+					readonly totals: Totals
+					readonly groups: ReadonlyArray<Totals & { readonly key: string | null }>
+				}
+				// Each session hands its usage to the workspace from its outbox, a few seconds later.
+				const usageAfter = (requests: number) =>
+					pollResourceReady<Usage>(
+						`/v1/usage?agent_id=${agent.id}&group_by=session`,
+						({ totals }) => totals.requests >= requests,
+						30_000,
+					)
+				const used = await usageAfter(4)
+				expect(used.totals).toMatchObject({
+					requests: 4,
+					unpriced_requests: 0,
+					input_tokens: 80,
+					output_tokens: 12,
+					cost_micro_usd: priced.summary.cost_micro_usd,
+				})
+				expect(new Map(used.groups.map((group) => [group.key, group.cost_micro_usd]))).toEqual(
+					new Map(priced.results.map((result) => [result.session_id, result.cost_micro_usd])),
+				)
 				const caseSession = await apiJson<{ readonly metadata: Record<string, string> }>(
 					`/v1/sessions/${settled.results[0]?.session_id}`,
 				)
@@ -916,6 +939,15 @@ describe("PiSession real Durable Object under workerd", () => {
 				expect(revised.body.version).toBe(2)
 				const better = await evalRun()
 				expect(better.summary).toMatchObject({ cases: 4, passed: 4, failed: 0 })
+				const pricedBetter = await pollResourceReady<EvalRunState>(
+					`/v1/eval_runs/${better.id}`,
+					(state) => state.results.every(({ cost_micro_usd }) => (cost_micro_usd ?? 0) > 0),
+					30_000,
+				)
+				expect((await usageAfter(8)).totals).toMatchObject({
+					requests: 8,
+					cost_micro_usd: priced.summary.cost_micro_usd + pricedBetter.summary.cost_micro_usd,
+				})
 				const compared = await apiJson<{
 					readonly better: string
 					readonly cases: ReadonlyArray<{
