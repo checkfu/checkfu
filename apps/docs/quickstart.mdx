@@ -70,23 +70,14 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
     })
     const session = await client.sessions.create({ agent: agent.id })
 
-    await client.sessions.events.send(session.id, {
-      events: [{ type: "user.message", content: [{ type: "text", text: "Write a short status report." }] }],
+    const run = await client.sessions.runs.create(session.id, {
+      prompt: "Write a short status report.",
+      wait: true,
     })
-
-    for await (const event of client.sessions.events.stream(session.id)) {
-      if (event.type === "agent.message") {
-        console.log(event.content.map((block) => block.text).join(""))
-      }
-      if (event.type === "session.status_idle" && event.stop_reason.type === "requires_action") {
-        console.log("Waiting for tool answers", event.stop_reason.event_ids, "resume after", event.seq)
-        break
-      }
-      if (event.type === "session.status_idle" || event.type === "session.status_terminated") break
-    }
+    console.log(run.text ?? run.status)
     ```
 
-    `new Checkfu()` reads `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` from the environment automatically. If a turn stops with `requires_action`, send the tool result or confirmation and reopen the stream with `{ after: event.seq }`. See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).
+    `new Checkfu()` reads `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` from the environment automatically. `wait: true` holds the request until the run settles, up to 30 seconds. After that the answer has the run as it stands: read it again with `client.sessions.runs.retrieve(session.id, run.id)`. A run with the status `requires_action` waits for the calls in `run.stop_reason.event_ids`; see [Tools](/concepts/tools). To show progress while the agent works, [stream the Session's events](/guides/resume-a-stream).
 
   </Step>
 </Steps>

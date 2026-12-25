@@ -1,11 +1,5 @@
-import {
-	MAX_SESSION_SKILLS,
-	PositiveInt,
-	SessionResourceId,
-	SkillMount,
-	skillMountPath,
-} from "@checkfu/sdk/Schemas"
-import type { AgentSkills, SessionMounts } from "@checkfu/sdk/Schemas"
+import { PositiveInt, SkillMount } from "@checkfu/sdk/Schemas"
+import type { AgentSkills } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -80,34 +74,3 @@ export const pinnedAgentSkills = (
 	pinned: number,
 ): string =>
 	pinned >= agent.version ? agent.skills : historicalAgentSkills(agent.skill_history, pinned)
-
-export const withAgentSkillMounts = (
-	sessionId: string,
-	resources: SessionMounts,
-	skills: string | undefined,
-): SessionMounts => {
-	if (skills === undefined) {
-		return resources
-	}
-	const taken = new Set(resources.map((resource) => resource.mount_path))
-	const listed = resources.flatMap((resource) =>
-		resource.type === "skill" ? [resource.artifact_id] : [],
-	)
-	const room = MAX_SESSION_SKILLS - listed.length
-	const added = storedSkills(skills)
-		.filter(
-			(skill) => !listed.includes(skill.artifact_id) && !taken.has(skillMountPath(skill.name)),
-		)
-		.slice(0, Math.max(0, room))
-		.map((skill, index): SkillMount => ({
-			id: SessionResourceId.make(`sesrsc_${sessionId}_skill_${index}`),
-			type: "skill",
-			artifact_id: skill.artifact_id,
-			version: skill.version,
-			manifest: skill.manifest,
-			name: skill.name,
-			mount_path: skillMountPath(skill.name),
-			description: skill.description,
-		}))
-	return added.length === 0 ? resources : [...resources, ...added]
-}
