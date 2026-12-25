@@ -75,7 +75,7 @@ The timeout includes submitting the prompt and waiting for a reply. Exit code `7
 | `/interrupt`, or Ctrl-C while a turn runs | Send `user.interrupt`.                                           |
 | `/exit`, `/quit`, or second Ctrl-C        | Disconnect.                                                      |
 
-`ID` is the event ID printed with the waiting call. Leave it out when only one call waits; the CLI asks for it when several wait, or when the waiting call changed since your last line. Arguments over 2,000 characters are cut on screen, and `/allow` refuses such a call until `/show` has printed all of it. These commands work only in a terminal with the default output: piped lines are always sent as messages.
+`ID` is the event ID printed with the waiting call. Leave it out when only one call waits; the CLI asks for it when several wait, or when the waiting call changed since your last line. Arguments over 2,000 characters are cut on screen, and `/allow` refuses such a call until `/show` has printed all of it. When the log holds only part of the arguments, `/allow` always refuses. These commands work only in a terminal with the default output: piped lines are always sent as messages.
 
 With piped `stdin`, `sessions connect` waits for the turn to complete and exits (code `3` on `requires_action`):
 
