@@ -178,6 +178,7 @@ const channelInput = {
 const channelReceipt = {
 	credential: registration.credential,
 	...channelTarget,
+	agent_updates: "follow",
 	id: channelId,
 	bot_user_id: "U0123456789",
 	path: `/v1/incoming/${channelId}`,
