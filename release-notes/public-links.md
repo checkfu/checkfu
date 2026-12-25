@@ -4,4 +4,4 @@ Connect links, download links, invitation links, OAuth redirect addresses and li
 
 An OAuth client's `redirect_uri` changes if you read it at another address than the domain. Check that the address registered with the service is the one shown now.
 
-Config changes: with `CHECKFU_API_DOMAIN` set, read each OAuth client's `redirect_uri` after the deploy and register it with the service if it changed.
+Config changes: with `CHECKFU_API_DOMAIN` set, register each OAuth client's `redirect_uri` on that domain with the service. If the domain already serves the API, read it there before the deploy and register it beside the old one; otherwise read it after the deploy.
