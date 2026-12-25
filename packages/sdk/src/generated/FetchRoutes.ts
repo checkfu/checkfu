@@ -22,7 +22,7 @@ export const agentsList =
 export const agentsListProfiles =
 	"agents.listProfiles GET /v1/agents/{agent_id}/profiles 0" as SdkFetchRoute<"agents.listProfiles">
 export const agentsMessage =
-	"agents.message POST /v1/agents/{agent_id}/message 24" as SdkFetchRoute<"agents.message">
+	"agents.message POST /v1/agents/{agent_id}/message 26" as SdkFetchRoute<"agents.message">
 export const agentsMoveProfile =
 	"agents.moveProfile POST /v1/agents/{agent_id}/profiles/{name} 24" as SdkFetchRoute<"agents.moveProfile">
 export const agentsPublish =

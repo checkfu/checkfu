@@ -5352,15 +5352,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 				}).pipe(handled),
 			)
-			.handle("messageAgent", ({ params, payload }) =>
+			.handle("messageAgent", ({ headers, params, payload }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
+					const idempotencyKey = headers["idempotency-key"]
 					const created = yield* createSession(
 						{
 							agent: params.agent_id,
 							...(payload.key === undefined ? {} : { key: payload.key }),
 						},
-						undefined,
+						payload.key === undefined && idempotencyKey !== undefined
+							? `message\n${idempotencyKey}`
+							: undefined,
 					)
 					if (HttpServerResponse.isHttpServerResponse(created)) {
 						return created
@@ -5371,12 +5374,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`The key ${payload.key ?? ""} holds a session of another agent: ${created.id}.`,
 						)
 					}
+					const commandId = yield* idempotencyKey === undefined
+						? randomId(random, "msg")
+						: idempotentCommandId(digest, "message", [created.id, idempotencyKey])
+					if (idempotencyKey !== undefined) {
+						const claim = yield* sessions.forSession(created.id).claimIdempotency({
+							key_hash: commandId,
+							fingerprint: yield* sha256Json(digest, {
+								input: payload.input,
+								actor: payload.actor ?? null,
+							}),
+							result_json: "{}",
+						})
+						if (claim.status === "conflict") {
+							return yield* reusedKey
+						}
+					}
 					const run = yield* runSessionPrompt(runner, sessions, tenants, {
 						sessionId: created.id,
 						workspaceId,
 						prompt: payload.input,
 						...(payload.actor === undefined ? {} : { actor: payload.actor }),
-						eventId: submittedSessionEventId(created.id, yield* randomId(random, "msg")),
+						eventId: submittedSessionEventId(created.id, commandId),
 						...(payload.wait === false ? {} : { waitMs: payload.timeout_ms ?? 60_000 }),
 					})
 					return {
