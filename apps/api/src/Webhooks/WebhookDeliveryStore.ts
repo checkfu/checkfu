@@ -8,6 +8,7 @@ import type {
 	WebhookId,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
+import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
@@ -33,6 +34,16 @@ export class WebhookDeliveryStoreError extends Data.TaggedError("WebhookDelivery
 		return this.cause instanceof Error ? this.cause.message : String(this.cause)
 	}
 }
+
+/** Fails with the store's error when a call to a webhook object ends any way but an interrupt. */
+export const orStoreError = <A>(
+	answer: Effect.Effect<A>,
+): Effect.Effect<A, WebhookDeliveryStoreError> =>
+	Effect.catchCause(answer, (cause) =>
+		Cause.hasInterruptsOnly(cause)
+			? Effect.interrupt
+			: Effect.fail(new WebhookDeliveryStoreError({ cause: Cause.squash(cause) })),
+	)
 
 export interface WebhookDeliveryRecord {
 	readonly id: WebhookDeliveryId

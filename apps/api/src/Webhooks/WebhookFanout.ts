@@ -2,13 +2,12 @@ import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WebhookId } from "@checkfu/sdk/Schemas"
 import * as Alchemy from "alchemy"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
-import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { callPlacedObject } from "../Placement.ts"
+import { placedObjectCalls } from "../Placement.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import {
 	WorkspaceDeletionContinuation,
@@ -25,8 +24,8 @@ import {
 import type { FanoutPagePayload, RetrySubscriberPayload } from "./FanoutPayloads.ts"
 import {
 	WebhookDeliveryStore,
-	WebhookDeliveryStoreError,
 	buildWebhookEventEnvelopeJson,
+	orStoreError,
 } from "./WebhookDeliveryStore.ts"
 import {
 	WEBHOOK_FANOUT_PAGE_SIZE,
@@ -36,8 +35,6 @@ import {
 	readTenantWebhookPage,
 } from "./WebhookEventsLive.ts"
 import type { AnyWebhookEventPublication, WebhookFanoutWork } from "./WebhookEventsLive.ts"
-
-const storeError = (cause: unknown) => new WebhookDeliveryStoreError({ cause })
 
 const WEBHOOK_FANOUT_MAX_RETRY_AGE_MS = 14 * 24 * 60 * 60 * 1000
 export const WEBHOOK_FANOUT_SHARD_COUNT = 16
@@ -185,40 +182,20 @@ export const webhookFanoutObject = Effect.gen(function* () {
 export const WebhookFanoutContinuationObjects = Layer.effectContext(
 	Effect.gen(function* () {
 		const host = yield* ObjectHost
-		const fanouts = yield* host.declare(WEBHOOK_FANOUT_CLASS, yield* webhookFanoutObject)
+		const call = placedObjectCalls<Effect.Success<Effect.Success<typeof webhookFanoutObject>>>(
+			yield* host.declare(WEBHOOK_FANOUT_CLASS, yield* webhookFanoutObject),
+		)
 		const stop = WorkspaceStopContinuation.of({
 			start: (step) =>
-				callPlacedObject<void>(
-					fanouts,
-					`workspace:${step.workspace_id}`,
-					"startWorkspaceStop",
-					step,
-				).pipe(Effect.orDie),
+				call(`workspace:${step.workspace_id}`, "startWorkspaceStop", step).pipe(Effect.orDie),
 		})
 		const deletion = WorkspaceDeletionContinuation.of({
 			start: (step) =>
-				callPlacedObject<void>(
-					fanouts,
-					`workspace:${step.workspace_id}`,
-					"startWorkspaceDeletion",
-					step,
-				).pipe(Effect.orDie),
+				call(`workspace:${step.workspace_id}`, "startWorkspaceDeletion", step).pipe(Effect.orDie),
 		})
 		const fanout = WebhookFanoutContinuation.of({
 			continueFanout: (event, work) =>
-				callPlacedObject<void>(
-					fanouts,
-					webhookFanoutShardId(event.event_id),
-					"enqueue",
-					event,
-					work,
-				).pipe(
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.fail(storeError(Cause.squash(cause))),
-					),
-				),
+				orStoreError(call(webhookFanoutShardId(event.event_id), "enqueue", event, work)),
 		})
 		return Context.make(WebhookFanoutContinuation, fanout).pipe(
 			Context.add(WorkspaceStopContinuation, stop),
