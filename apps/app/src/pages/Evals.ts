@@ -25,6 +25,7 @@ import type {
 	EvalComparison,
 	EvalRun,
 	EvalRunRow,
+	EvalSet,
 	EvalSetRow,
 	EvalSummary,
 } from "../effect-ui/EvalReads.ts"
@@ -51,6 +52,9 @@ const Message = UiSchema.TaggedEnum({
 	MoreRuns: {},
 })
 type Message = typeof Message.Type
+
+/** A set can hold 1 MiB of text, so the page shows the start of each. */
+const excerpt = (text: string) => (text.length > 500 ? `${text.slice(0, 500)}…` : text)
 
 const setPath = (id: string) => `/evals/${id}`
 const runPath = (id: string, run: string, other?: string) =>
@@ -319,7 +323,11 @@ export const Evals = HtmlComponent.component({
 								...Description(h, "Graders", [
 									set.graders.length === 0
 										? "None"
-										: set.graders.map((grader) => grader.type).join(", "),
+										: set.graders
+												.map((grader) =>
+													grader.rubric === undefined ? grader.type : `rubric: ${grader.rubric}`,
+												)
+												.join(", "),
 								]),
 							]),
 					h.h2.attrs(sx(ui.medium)).children("Runs"),
@@ -379,6 +387,33 @@ export const Evals = HtmlComponent.component({
 								.disabled(runs.more._tag === "Loading")
 								.on("click", Message.MoreRuns())
 								.children("Load more"),
+					set === undefined
+						? null
+						: h.section.attrs({ "aria-label": "Cases", ...sx(styles.stack) }).children(
+								h.h2.attrs(sx(ui.medium)).children("Cases"),
+								DataTable<Message, EvalSet["cases"][number]>(h, {
+									label: "Cases",
+									stackOnSmall: true,
+									rows: set.cases,
+									rowKey: ({ id }) => id,
+									empty: "This set has no cases.",
+									columns: [
+										{ key: "case", heading: "Case", cell: (row) => row.id },
+										{
+											key: "input",
+											heading: "Input",
+											style: styles.reply,
+											cell: (row) => excerpt(row.input),
+										},
+										{
+											key: "expected",
+											heading: "Expected",
+											style: styles.reply,
+											cell: (row) => (row.expected === undefined ? "—" : excerpt(row.expected)),
+										},
+									],
+								}),
+							),
 				)
 			}
 
