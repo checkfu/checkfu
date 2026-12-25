@@ -1,6 +1,10 @@
 import { Command, Query } from "effect/ui"
 import type { JsonAgent } from "@checkfu/sdk/client"
-import type { AgentTool, AgentToolset as ApiAgentToolset } from "@checkfu/sdk/Schemas"
+import type {
+	AgentTool,
+	AgentToolset as ApiAgentToolset,
+	CustomTool as ApiCustomTool,
+} from "@checkfu/sdk/Schemas"
 import { Effect, Schema } from "effect"
 import { checkfu } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -26,12 +30,9 @@ const isAgentToolset = (value: unknown): value is ApiAgentToolset =>
 // Read by kind with the SDK's type, so a built-in tool or a setting the form has no editor for
 // is kept as saved instead of dropped.
 export const AgentToolset = Schema.declare(isAgentToolset)
-export const CustomTool = Schema.Struct({
-	type: Schema.Literal("custom"),
-	name: Schema.String,
-	description: Schema.String,
-	input_schema: Schema.JsonObject,
-})
+const isCustomTool = (value: unknown): value is ApiCustomTool =>
+	typeof value === "object" && value !== null && "type" in value && value.type === "custom"
+export const CustomTool = Schema.declare(isCustomTool)
 export const OpenApiSelection = Schema.Struct({
 	response_schemas: Schema.optionalKey(Schema.Boolean),
 	path_item: Schema.optionalKey(Schema.Struct({ path: Schema.String, openapi: Schema.String })),

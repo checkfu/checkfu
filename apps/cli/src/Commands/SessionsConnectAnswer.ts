@@ -1,0 +1,120 @@
+import { ASK_USER_TOOL, AskUserInput, askUserAnswerFault } from "@checkfu/pi/session-protocol"
+import { MAX_DENY_MESSAGE_LENGTH } from "@checkfu/sdk/Limits"
+import type { ToolCall } from "@checkfu/sdk/SessionFold"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import type { CheckfuClient } from "../Client.ts"
+
+export type WaitingCall = Pick<ToolCall, "awaits" | "name" | "server" | "input">
+
+type SentEvent = Parameters<
+	CheckfuClient["api"]["sessions"]["sendEvents"]
+>[0]["payload"]["events"][number]
+
+export type TypedAnswer =
+	| { readonly _tag: "send"; readonly toolUseId: string; readonly event: SentEvent }
+	| { readonly _tag: "refuse"; readonly reason: string }
+
+const decodeQuestion = Schema.decodeUnknownOption(AskUserInput)
+
+export const questionOf = (call: WaitingCall): AskUserInput | undefined =>
+	call.awaits === "result" && call.name === ASK_USER_TOOL
+		? Option.getOrUndefined(decodeQuestion(call.input))
+		: undefined
+
+export const callLabel = (call: WaitingCall): string =>
+	call.awaits === "confirmation"
+		? `${call.server ?? "MCP server"}: ${call.name}`
+		: questionOf(call) === undefined
+			? `custom tool ${call.name}`
+			: "question"
+
+const refuse = (reason: string): TypedAnswer => ({ _tag: "refuse", reason })
+
+const selectionOf = (question: AskUserInput, text: string): ReadonlyArray<string> => {
+	const values = new Set((question.options ?? []).map(({ value }) => value))
+	if (values.has(text)) {
+		return [text]
+	}
+	const parts = text.split(",").map((part) => part.trim())
+	return question.multi_select === true && parts.every((part) => values.has(part)) ? parts : []
+}
+
+/**
+ * Reads `/allow`, `/deny` and `/answer`; any other line is `undefined`.
+ *
+ * `shown` holds the calls printed since the last typed line, so a command
+ * without an id is refused when the waiting call changed while it was typed.
+ */
+export const readTypedAnswer = (
+	line: string,
+	waiting: ReadonlySet<string>,
+	shown: ReadonlyMap<string, WaitingCall>,
+): TypedAnswer | undefined => {
+	const [, command, rest = ""] = /^\/(allow|deny|answer)(?:\s+([\s\S]*))?$/u.exec(line.trim()) ?? []
+	if (command === undefined) {
+		return undefined
+	}
+	const [first = ""] = rest.split(/\s/u, 1)
+	const named = waiting.has(first) || first.startsWith("sevt_")
+	if (!named && waiting.size === 0) {
+		return refuse("No tool call waits for an answer.")
+	}
+	const [only = ""] = waiting
+	if (!named && (waiting.size > 1 || shown.size !== 1 || !shown.has(only))) {
+		const calls = Array.from(waiting, (id) => {
+			const call = shown.get(id)
+			return `  /${command} ${id}${call === undefined ? "" : ` (${callLabel(call)})`}`
+		})
+		return refuse(["Name the call to answer:", ...calls].join("\n"))
+	}
+	const toolUseId = named ? first : only
+	const text = named ? rest.slice(first.length).trim() : rest.trim()
+	const call = shown.get(toolUseId)
+	if (!waiting.has(toolUseId)) {
+		return refuse(`${toolUseId} does not wait for an answer.`)
+	}
+	if (call === undefined) {
+		return refuse(
+			`This connection did not show what ${toolUseId} would do. Read its use event, then answer it with checkfu sessions:events send.`,
+		)
+	}
+	const send = (event: SentEvent): TypedAnswer => ({ _tag: "send", toolUseId, event })
+	if (call.awaits === "confirmation") {
+		if (command === "answer") {
+			return refuse(`${toolUseId} waits for /allow or /deny.`)
+		}
+		if (command === "allow") {
+			return text === ""
+				? send({ type: "user.tool_confirmation", tool_use_id: toolUseId, result: "allow" })
+				: refuse("/allow takes only the id of a waiting call.")
+		}
+		return text.length > MAX_DENY_MESSAGE_LENGTH
+			? refuse(`The reason is longer than ${MAX_DENY_MESSAGE_LENGTH} characters.`)
+			: send({
+					type: "user.tool_confirmation",
+					tool_use_id: toolUseId,
+					result: "deny",
+					...(text === "" ? {} : { deny_message: text }),
+				})
+	}
+	if (command !== "answer") {
+		return refuse(`${toolUseId} waits for /answer.`)
+	}
+	const question = questionOf(call)
+	if (question === undefined) {
+		return text === ""
+			? refuse("The answer needs text.")
+			: send({
+					type: "user.custom_tool_result",
+					custom_tool_use_id: toolUseId,
+					content: [{ type: "text", text }],
+				})
+	}
+	const selection = selectionOf(question, text)
+	const answer = selection.length > 0 || text === "" ? { selection } : { selection, text }
+	const fault = askUserAnswerFault(question, answer)
+	return fault === undefined
+		? send({ type: "user.answer", question_id: toolUseId, ...answer })
+		: refuse(fault)
+}

@@ -90,6 +90,25 @@ describe("app worker", () => {
 		expect(unconfigured.headers.get("set-cookie")).toBeNull()
 	})
 
+	it("sends the caller's address with a sign-in and answers 429 once the API limits it", async () => {
+		const opened: Array<unknown> = []
+		const request = signIn(KEY)
+		request.headers.set("cf-connecting-ip", "203.0.113.7")
+		const response = await worker.fetch(request, {
+			...makeEnv().env,
+			OWNER_API: {
+				dashboardSession: async (command: unknown) => {
+					opened.push(command)
+					return { type: "limited", retry_after_seconds: 10 }
+				},
+			},
+		})
+		expect(response.status).toBe(429)
+		expect(response.headers.get("retry-after")).toBe("10")
+		expect(response.headers.get("set-cookie")).toBeNull()
+		expect(opened).toEqual([{ type: "open", key: KEY, address: "203.0.113.7" }])
+	})
+
 	it("refuses a cross-origin sign-in", async () => {
 		const { env, seen } = makeEnv()
 		const response = await worker.fetch(signIn(KEY, "https://evil.example"), env)
