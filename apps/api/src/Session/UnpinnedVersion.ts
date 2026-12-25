@@ -1,6 +1,7 @@
 import type * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import { sha256Json } from "../ResourceIds.ts"
+import type { TenantStub } from "../Tenant/TenantClient.ts"
 import type { TenantAgentRecord } from "../Tenant/TenantResourceStore.ts"
 
 /** Stable across sessions for a known actor, and across retries for an anonymous session. */
@@ -37,4 +38,28 @@ export const unpinnedVersion = Effect.fnUntraced(function* (
 	}
 	const version = (yield* takesCandidate(digest, split, traffic)) ? head.version : split.baseline
 	return { version, experimentId: split.id }
+})
+
+/** Opens a session and counts it in its experiment, for the version it really opened with. */
+export const openCounted = Effect.fnUntraced(function* <
+	A extends { readonly agent_version: number },
+	E,
+	R,
+>(
+	tenant: Pick<TenantStub, "recordExperimentSession">,
+	experimentId: string | undefined,
+	chosen: { readonly session_id: string; readonly agent_version: number },
+	open: Effect.Effect<A, E, R>,
+) {
+	if (experimentId === undefined) {
+		return yield* open
+	}
+	// Before the session exists: a repeat of a request that was cut short only finds the session.
+	yield* tenant.recordExperimentSession(experimentId, chosen.session_id, chosen.agent_version)
+	const opened = yield* open
+	if (opened.agent_version !== chosen.agent_version) {
+		// Another request for this session opened it, with the version it had decided on.
+		yield* tenant.recordExperimentSession(experimentId, chosen.session_id, opened.agent_version)
+	}
+	return opened
 })

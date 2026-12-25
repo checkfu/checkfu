@@ -287,6 +287,7 @@ import type {
 	SessionRunRecord,
 } from "../Session/SessionStore.ts"
 import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
+import { openCounted } from "../Session/UnpinnedVersion.ts"
 import { makeIssueHandlers, makeListRunIndex } from "./RunsHandlers.ts"
 import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient, readFiles } from "../Tenant/TenantClient.ts"
@@ -3156,12 +3157,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					sourceTask === undefined
 						? undefined
 						: yield* taskBaseline(sourceTask, id, agentId, environmentId, resources)
-				// Before the session exists: a repeat of a create that was cut short only finds the session.
-				if (given.experimentId !== undefined) {
-					yield* tenants
-						.forTenant(workspaceId)
-						.recordExperimentSession(given.experimentId, id, given.agent_version)
-				}
 				const opened = yield* runner
 					.openSession({
 						...baseline,
@@ -3209,14 +3204,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								? rejectWorkspaceErasing(workspaceId)
 								: Effect.die(defect),
 						),
+						(open) =>
+							openCounted(
+								tenants.forTenant(workspaceId),
+								given.experimentId,
+								{ session_id: id, agent_version: given.agent_version },
+								open,
+							),
 					)
 
-				if (given.experimentId !== undefined && opened.agent_version !== given.agent_version) {
-					// Another create with this key opened the session, with the version it had decided on.
-					yield* tenants
-						.forTenant(workspaceId)
-						.recordExperimentSession(given.experimentId, id, opened.agent_version)
-				}
 				yield* storeTokens(resources)
 
 				if (firstMessage !== undefined) {
