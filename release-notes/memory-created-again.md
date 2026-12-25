@@ -4,6 +4,6 @@ When you delete a memory and create one at the same path, listing the new memory
 
 Redacting without a `version_id` redacts the version whose content the memory has now.
 
-Breaking: once a memory was deleted and created again at its path, reading a version from before the deletion answers 404, also with its version ID. On 0.0.9 these versions could be read. If you need the content of one, read it before the upgrade.
+Breaking: once a memory was deleted and created again at its path, reading a version from before the deletion now answers 404, also by its version ID. If you need the content of one, read it before the upgrade.
 
 Config changes: none.
