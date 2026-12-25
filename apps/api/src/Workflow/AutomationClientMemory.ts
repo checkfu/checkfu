@@ -169,6 +169,7 @@ export const makeAutomationClientMemory = (
 				listSteps: (limit) => withCapturedClock(Effect.suspend(() => c().listSteps(limit))),
 				getWait: (waitId) => withCapturedClock(Effect.suspend(() => c().getWait(waitId))),
 				openWait: (input) => withCapturedClock(Effect.suspend(() => c().openWait(input))),
+				announced: () => withCapturedClock(Effect.suspend(() => c().announced())),
 				resolveWait: (waitId, signalPayloadJson) =>
 					withCapturedClock(Effect.suspend(() => c().resolveWait(waitId, signalPayloadJson))),
 				openForkBranch: (branchId, forkNodeId) =>

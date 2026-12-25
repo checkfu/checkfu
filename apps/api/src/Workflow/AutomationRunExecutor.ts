@@ -139,6 +139,7 @@ import {
 	toDomainTrigger,
 	patchAutomationStats,
 	parseRunTrigger,
+	openWaitOf,
 	parseRunOutcome,
 	parseRunPosition,
 	parseRunProgress,
@@ -719,6 +720,69 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		)
 	const syncRunListing = (...row: Parameters<typeof recordRunListing>) =>
 		recordRunListing(...row).pipe(Effect.ignoreCause)
+
+	interface WaitingRun {
+		readonly runId: string
+		readonly workspaceId: WorkspaceId
+		readonly automationId: AutomationId
+		readonly createdAt: number
+		readonly trigger: Pick<StoredRunTrigger, "trigger_type">
+	}
+
+	const announceOpenWait = (run: WaitingRun, waitId: string) =>
+		Effect.gen(function* () {
+			const listed = yield* Effect.exit(
+				recordRunListing(
+					run.workspaceId,
+					run.runId,
+					run.automationId,
+					run.createdAt,
+					run.trigger.trigger_type,
+					"waiting",
+					false,
+				),
+			)
+			yield* publishWebhook({
+				event_id: `evt_${run.runId}_waiting_${waitId}`,
+				event_type: "automation_run.waiting",
+				resource_type: "automation_run",
+				resource_id: run.runId,
+				workspace_id: run.workspaceId,
+				automation_id: run.automationId,
+			})
+			yield* listed
+			yield* automations.forRun(run.runId).announced()
+		})
+
+	/** Announces a wait just opened. What fails here, the run object's alarm does again. */
+	const tellWait = (run: WaitingRun, waitId: string) =>
+		announceOpenWait(run, waitId).pipe(
+			Effect.catchCause((cause) => Effect.logWarning("Waiting run not announced", cause)),
+		)
+
+	const announceWait: AutomationRunExecutorService["announceWait"] = ({ runId }) =>
+		Effect.gen(function* () {
+			const stub = automations.forRun(runId)
+			const meta = yield* stub.getRun()
+			const trigger = meta === null ? null : parseRunTrigger(meta.triggerJson)
+			if (meta === null || trigger === null) {
+				return
+			}
+			const wait = openWaitOf(meta, parseRunPosition((yield* stub.getDetails()).position_json))
+			if (wait === null) {
+				return
+			}
+			yield* announceOpenWait(
+				{
+					runId,
+					workspaceId: WorkspaceId.make(meta.tenantId),
+					automationId: AutomationId.make(meta.automationId),
+					createdAt: meta.createdAt,
+					trigger,
+				},
+				wait.wait_id,
+			)
+		})
 
 	const makeOutputStorage = (
 		workspaceId: WorkspaceId,
@@ -3013,25 +3077,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								nodeId: id,
 								kind: request.kind,
 								deadlineAt,
+								announce: !params.isInlineBranch,
 							})
 							if (!params.isInlineBranch) {
-								yield* syncRunListing(
-									params.workspaceId,
-									params.runId,
-									params.automationId,
-									params.createdAt,
-									params.trigger.trigger_type,
-									"waiting",
-									false,
-								)
-								yield* publishWebhookEvent({
-									event_id: `evt_${params.runId}_waiting_${waitId}`,
-									event_type: "automation_run.waiting",
-									resource_type: "automation_run",
-									resource_id: params.runId,
-									workspace_id: params.workspaceId,
-									automation_id: params.automationId,
-								})
+								yield* tellWait(params, waitId)
 							}
 							parkedForWait = true
 							return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
@@ -3768,25 +3817,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							},
 						} satisfies StoredRunPosition),
 					})
-					yield* runStub.openWait({ waitId, nodeId: current, kind, deadlineAt })
+					yield* runStub.openWait({
+						waitId,
+						nodeId: current,
+						kind,
+						deadlineAt,
+						announce: !params.isInlineBranch,
+					})
 					if (!params.isInlineBranch) {
-						yield* syncRunListing(
-							params.workspaceId,
-							params.runId,
-							params.automationId,
-							params.createdAt,
-							params.trigger.trigger_type,
-							"waiting",
-							false,
-						)
-						yield* publishWebhookEvent({
-							event_id: `evt_${params.runId}_waiting_${waitId}`,
-							event_type: "automation_run.waiting",
-							resource_type: "automation_run",
-							resource_id: params.runId,
-							workspace_id: params.workspaceId,
-							automation_id: params.automationId,
-						})
+						yield* tellWait(params, waitId)
 					}
 					return
 				}
@@ -5118,6 +5157,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		resumeAfterWait,
 		resumeInterruptedRun,
 		settleExhaustedRun,
+		announceWait,
 		settleRun,
 		drivePiece,
 		requestCancel,

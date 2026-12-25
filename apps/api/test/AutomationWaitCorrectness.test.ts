@@ -14,6 +14,7 @@ import {
 	sessionIdOfNextRun,
 } from "@checkfu/domain/Automation"
 import { Harness, submittedSessionEventId } from "@checkfu/domain/Session"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
@@ -178,6 +179,7 @@ const makeSharedAutomationCluster = (
 						activeDriver?.settleExhaustedRun === undefined
 							? Effect.void
 							: activeDriver.settleExhaustedRun(input),
+					announceWait: (input) => activeDriver?.announceWait?.(input) ?? Effect.void,
 					settleRun: (input) => activeDriver?.settleRun?.(input) ?? Effect.void,
 					...(options?.pieces === true
 						? {
@@ -273,6 +275,7 @@ const makeIsolatedExecutor = (
 	outputs?: WorkflowOutputs["Service"],
 	/** what answers the run's script steps */
 	code?: WorkflowCode["Service"],
+	webhooks?: WebhookEvents["Service"],
 	/** what answers the run's resource steps */
 	resources?: WorkflowResources["Service"],
 ) =>
@@ -300,6 +303,7 @@ const makeIsolatedExecutor = (
 				...(judgment === undefined ? [] : [Layer.succeed(Judgment, judgment)]),
 				...(outputs === undefined ? [] : [Layer.succeed(WorkflowOutputs, outputs)]),
 				...(code === undefined ? [] : [Layer.succeed(WorkflowCode, code)]),
+				...(webhooks === undefined ? [] : [Layer.succeed(WebhookEvents, webhooks)]),
 				...(resources === undefined ? [] : [Layer.succeed(WorkflowResources, resources)]),
 				SecureRandom.layerWebCrypto,
 			]),
@@ -330,6 +334,7 @@ const withExecutor = (
 		readonly judgment?: Judgment["Service"]
 		readonly outputs?: WorkflowOutputs["Service"]
 		readonly code?: WorkflowCode["Service"]
+		readonly webhooks?: WebhookEvents["Service"]
 		readonly resources?: WorkflowResources["Service"]
 	} = {},
 ): Promise<void> =>
@@ -344,6 +349,7 @@ const withExecutor = (
 					options.judgment,
 					options.outputs,
 					options.code,
+					options.webhooks,
 					options.resources,
 				)
 				cluster.setDriver(iso.executor)
@@ -1787,6 +1793,66 @@ describe("Automation run recovery after its driver goes silent", () => {
 			{ client: cut.client, resources },
 		)
 	})
+
+	it.each([
+		["approval", "is cut", Effect.never],
+		["approval", "fails", Effect.die(new Error("tenant unreachable"))],
+		["delay", "is cut", Effect.never],
+	] as const)(
+		"announces a wait (%s) from the alarm when its event %s",
+		async (kind, _how, first) => {
+			let clockMs = 1_700_009_700_000
+			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+			const automationId = AutomationId.make("auto_cut_waiting")
+			registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cut waiting", {
+				start: "hold",
+				nodes: {
+					hold:
+						kind === "approval"
+							? {
+									type: "approve",
+									message: "Go?",
+									timeout: 3600,
+									then: { approved: null, declined: null, timed_out: null },
+								}
+							: { type: "wait", for: 3600, then: { out: null } },
+				},
+			})
+			let attempts = 0
+			const heard: Array<string> = []
+			const webhooks: WebhookEvents["Service"] = {
+				publish: (event) =>
+					Effect.suspend(() => {
+						if (event.event_type !== "automation_run.waiting") {
+							return Effect.void
+						}
+						attempts += 1
+						if (attempts === 1) {
+							return first
+						}
+						heard.push(event.event_id)
+						return Effect.void
+					}),
+			}
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor }) =>
+					Effect.gen(function* () {
+						const { run_id } = yield* startByHand(executor, automationId)
+						const { controller, listAlarmJobs } = cluster.getRunEntry(run_id)
+						void controller.fireAlarm(clockMs)
+						yield* waitUntil(() => attempts === 1, "the event to be sent")
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						expect(heard).toEqual([`evt_${run_id}_waiting_hold`])
+						expect(controller.store.getRun()?.status).toBe("waiting")
+						expect(listAlarmJobs().map((job) => job.kind)).toEqual([WAIT_TIMEOUT_JOB_KIND])
+					}),
+				{ webhooks },
+			)
+		},
+	)
 
 	it("leaves an action a cut piece had in flight to the recovery tick, which takes it up with a strike", async () => {
 		let clockMs = 1_700_009_000_000
