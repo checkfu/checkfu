@@ -7,7 +7,7 @@ import {
 } from "@checkfu/sdk/Errors"
 import type { ApiErrorEnvelope } from "@checkfu/sdk/Errors"
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
-import { connectionFailureMessage } from "@checkfu/sdk/Transport"
+import { connectionFailureMessage, MAY_BE_DONE } from "@checkfu/sdk/Transport"
 import * as Data from "effect/Data"
 import * as Sse from "effect/encoding/Sse"
 import * as HttpClientError from "effect/http/HttpClientError"
@@ -173,10 +173,15 @@ export const formatClientError = (
 			reason.response.status >= 400
 		) {
 			const status = reason.response.status
+			const mayBeDone =
+				reason.request.method !== "GET" &&
+				reason.request.method !== "HEAD" &&
+				status >= 500 &&
+				status !== 503
 			return httpFailure(
 				status,
 				reason._tag === "DecodeError" && reason.description === "undeclared status code"
-					? `The API answered HTTP ${status}${GATEWAY_STATUS_TEXT.has(status) ? ` ${GATEWAY_STATUS_TEXT.get(status)}` : ""}; try again.`
+					? `The API answered HTTP ${status}${GATEWAY_STATUS_TEXT.has(status) ? ` ${GATEWAY_STATUS_TEXT.get(status)}` : ""}${mayBeDone ? `. ${MAY_BE_DONE}` : "; try again."}`
 					: error.message,
 			)
 		}
