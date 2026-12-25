@@ -106,7 +106,7 @@ it(
 					"Metered requests appear when Checkfu tracks their cost or token usage",
 				),
 			)
-			expect(page.container.textContent).toContain("Cost unavailable")
+			expect(page.container.textContent).toContain("No metered requests yet")
 			expect(page.container.textContent).not.toContain("$0")
 			expect(requests.map((request) => request.path)).toHaveLength(1)
 			expect(requests[0]!.path).toContain(`/sessions/${sessionId}/usage`)
@@ -284,9 +284,7 @@ it("finds an unpriced receipt on a later page without treating a reported price 
 	const page = await mountUsage()
 	try {
 		await waitFor(() => expect(page.container.textContent).toContain("Known subtotal $0.001144"))
-		expect(page.container.textContent).toContain(
-			"0 pending; 1 unpriced; 2 without reported token usage",
-		)
+		expect(page.container.textContent).toContain(". 1 unpriced; 2 without reported token usage.")
 		expect(requests).toHaveLength(1)
 		button(page.container, "Show requests").click()
 		const receipts = () => [...page.container.querySelectorAll("details")]
@@ -496,7 +494,7 @@ it("lets a slow summary finish before polling and refreshes once on idle", async
 		page.stop()
 		await vi.advanceTimersByTimeAsync(10_500)
 		expect(requests).toHaveLength(2)
-		expect(page.container.textContent).toContain("Cost unavailable")
+		expect(page.container.textContent).toContain("No metered requests yet")
 		expect(requests.every((request) => request.path.endsWith("/usage"))).toBe(true)
 		page.start()
 		await vi.advanceTimersByTimeAsync(5500)
@@ -534,7 +532,7 @@ it("replaces the in-flight running summary with an idle read", async () => {
 			}),
 		)
 		await vi.advanceTimersByTimeAsync(5500)
-		expect(page.container.textContent).toContain("Cost unavailable")
+		expect(page.container.textContent).toContain("No metered requests yet")
 		expect(fetch).toHaveBeenCalledTimes(2)
 	} finally {
 		await page.unmount()

@@ -188,6 +188,16 @@ export const SessionUsage = Html.component({
 			const nextLimit = draft === null ? undefined : parseModelSpendLimit(draft)
 			const data = valueOf(h.queries.usage)
 			const failure = errorOf(h.queries.usage)
+			const incomplete =
+				data === undefined
+					? []
+					: (
+							[
+								[data.requests_started - data.requests_settled, "pending"],
+								[data.unpriced_requests, "unpriced"],
+								[data.unreported_usage_requests, "without reported token usage"],
+							] as const
+						).flatMap(([count, what]) => (count === 0 ? [] : [`${count} ${what}`]))
 			return h.section.attrs({ "aria-label": "Model usage", ...sx(styles.section) }).children(
 				h.div.attrs(sx(styles.toolbar)).children(
 					h.div.children(
@@ -197,10 +207,13 @@ export const SessionUsage = Html.component({
 									.attr("role", "status")
 									.children(failure === undefined ? "Loading usage…" : "Usage unavailable.")
 							: h.p.children(
-									data.known_cost_micro_usd === null
-										? "Cost unavailable"
-										: `Known subtotal ${usd(data.known_cost_micro_usd)}`,
-									` · ${data.requests_started} metered ${data.requests_started === 1 ? "request" : "requests"}`,
+									data.requests_started === 0
+										? "No metered requests yet"
+										: `${
+												data.known_cost_micro_usd === null
+													? "Cost unavailable"
+													: `Known subtotal ${usd(data.known_cost_micro_usd)}`
+											} · ${data.requests_started} metered ${data.requests_started === 1 ? "request" : "requests"}`,
 								),
 					),
 					h.div.attrs(sx(styles.row)).children(
@@ -273,7 +286,8 @@ export const SessionUsage = Html.component({
 												: h.time
 														.attr("datetime", data.recorded_since)
 														.children(new Date(data.recorded_since).toLocaleString()),
-											`. ${data.requests_started - data.requests_settled} pending; ${data.unpriced_requests} unpriced; ${data.unreported_usage_requests} without reported token usage.`,
+											".",
+											incomplete.length === 0 ? null : ` ${incomplete.join("; ")}.`,
 										]),
 								expanded
 									? ` The subtotal excludes pending and unpriced requests, earlier usage, infrastructure and tool charges. Estimates use the price saved with each request. ${providerReceiptScope}`
