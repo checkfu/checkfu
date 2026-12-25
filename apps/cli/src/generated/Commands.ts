@@ -12243,7 +12243,7 @@ const runsListCommand = CommandMake(
 			"day",
 		]).pipe(
 			FlagWithDescription(
-				'Also return runs per "agent", "version", "status", "error_type", "actor" or "day". Grouped by actor, the groups are each person\'s runs and model cost.',
+				'Also return runs per "agent", "version", "status", "error_type", "actor" or "day". Grouped by actor, the groups are each person\'s runs and model cost. Without from or session_id, the groups cover the 30 days before to, or before now.',
 			),
 			FlagOptional,
 		),

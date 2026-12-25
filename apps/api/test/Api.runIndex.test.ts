@@ -139,6 +139,19 @@ it.live(
 				expect.objectContaining({ key: support, runs: 2, completed: 2 }),
 			])
 
+			// Without from, groups cover the 30 days before to; the listed runs do not change.
+			const grouped = (query: string) =>
+				Effect.map(call<RunList>("GET", `/v1/runs?group_by=status&${query}`), ({ body }) => [
+					body.data.length,
+					(body.groups ?? []).reduce((sum, group) => sum + group.runs, 0),
+				])
+			const finished = Date.parse(all.body.data[0]?.finished_at ?? "")
+			const inDays = (days: number) => new Date(finished + days * 86_400_000).toISOString()
+			expect(yield* grouped(`to=${inDays(29)}`)).toEqual([4, 4])
+			expect(yield* grouped(`to=${inDays(31)}`)).toEqual([4, 0])
+			expect(yield* grouped(`to=${inDays(31)}&from=${inDays(-1)}`)).toEqual([4, 4])
+			expect(yield* grouped(`to=${inDays(31)}&session_id=${first}`)).toEqual([2, 2])
+
 			const pageOne = yield* call<RunList>("GET", "/v1/runs?limit=3")
 			expect(pageOne.body.data).toHaveLength(3)
 			// a token is URL-safe, so it is sent as it came, like every other list's

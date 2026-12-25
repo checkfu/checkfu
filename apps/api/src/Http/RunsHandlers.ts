@@ -8,6 +8,7 @@ import type {
 	UpdateIssueBody,
 } from "@checkfu/sdk/Api"
 import { AgentId, SessionId } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -30,6 +31,9 @@ const pageToken = (at: number, id: string) => encodePageCursor([at, ":", id])
 
 const decodeCursor = (page: string) =>
 	Option.map(decodePageCursor(page), ([finished_at, , id]) => ({ finished_at, id }))
+/** What a grouped read covers when it names neither `from` nor a session. */
+const DEFAULT_GROUP_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+
 const isRunStatus = Schema.is(SessionRunStatus)
 
 const runItem = (row: TenantRunIndexRow) => ({
@@ -118,7 +122,19 @@ export const makeListRunIndex = Effect.map(
 				const page = yield* tenant.listRunIndex(filter, after, query.limit ?? 50)
 				const groupBy = query.group_by
 				const groups =
-					groupBy === undefined ? undefined : yield* tenant.groupRunIndex(filter, groupBy)
+					groupBy === undefined
+						? undefined
+						: yield* tenant.groupRunIndex(
+								query.from !== undefined || query.session_id !== undefined
+									? filter
+									: {
+											...filter,
+											finished_after_ms:
+												(filter.finished_before_ms ?? (yield* Clock.currentTimeMillis)) -
+												DEFAULT_GROUP_WINDOW_MS,
+										},
+								groupBy,
+							)
 				return {
 					data: page.data.map(runItem),
 					next_page: page.next === null ? null : pageToken(page.next.finished_at, page.next.id),

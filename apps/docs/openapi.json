@@ -110348,7 +110348,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["agent", "version", "status", "error_type", "actor", "day"],
-							"description": "Also return runs per \"agent\", \"version\", \"status\", \"error_type\", \"actor\" or \"day\". Grouped by actor, the groups are each person's runs and model cost."
+							"description": "Also return runs per \"agent\", \"version\", \"status\", \"error_type\", \"actor\" or \"day\". Grouped by actor, the groups are each person's runs and model cost. Without from or session_id, the groups cover the 30 days before to, or before now."
 						},
 						"required": false
 					},
