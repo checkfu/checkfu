@@ -83,6 +83,7 @@ export const SessionAgentFilter = Html.component({
 		...ListArgs.fields,
 		selected: Schema.String,
 		name: Schema.optionalKey(Schema.String),
+		empty: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Null,
 	message: Message,
@@ -112,7 +113,7 @@ export const SessionAgentFilter = Html.component({
 			Observed: ($, { signedOut }) => (signedOut ? $.emit(Events.SignedOut()) : $.model),
 		},
 		view: (h) => {
-			const { selected, name } = h.props
+			const { selected, name, empty = "All agents" } = h.props
 			const agents = valueOf(h.queries.agents)
 			const options = namedOptions(
 				(agents?.items ?? []).map(({ id, name, archived_at }) => ({
@@ -130,7 +131,7 @@ export const SessionAgentFilter = Html.component({
 						.value(selected)
 						.on("change", ({ value }) => Message.Select({ id: value }))
 						.children(
-							h.option.attr("value", "").children("All agents"),
+							h.option.attr("value", "").children(empty),
 							selected === "" || options.some(({ id }) => id === selected)
 								? null
 								: h.option.attr("value", selected).children(name ?? shortId(selected)),

@@ -293,37 +293,49 @@ export const runnerCommand = Command.make(
 						network,
 					},
 				})
-				yield* machines.removeOutdated.pipe(
-					Effect.mapError((error) =>
-						configError(
-							`Could not remove the machines an earlier runner left with other folders: ${error.message}`,
-						),
-					),
-				)
 				const stop = yield* Deferred.make<void>()
-				yield* log(
-					`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} for ${describePlatform(platform, arch())} (egress proxy ${proxy.url}, ${describeEgress(operator)}, ${ownNetwork === undefined ? "each session's container on its own internal network, whose only way out is the proxy" : `containers on your network ${ownNetwork}`}). Press Ctrl-C to stop.`,
-				)
-				yield* Effect.forEach(hostMounts, ({ name, source, access }) =>
-					log(
-						`Every session sees ${source} at /mnt/host/${name}, ${access === "read_only" ? "read-only" : "and can write to it"}.`,
-					),
-				)
+				const start = Effect.gen(function* () {
+					yield* machines.removeOutdated.pipe(
+						Effect.mapError((error) =>
+							configError(
+								`Could not remove the machines an earlier runner left with other folders: ${error.message}`,
+							),
+						),
+					)
+					yield* log(
+						`Runner ${runnerId} is serving environment ${flags.environment} at ${baseUrl} with ${image} for ${describePlatform(platform, arch())} (egress proxy ${proxy.url}, ${describeEgress(operator)}, ${ownNetwork === undefined ? "each session's container on its own internal network, whose only way out is the proxy" : `containers on your network ${ownNetwork}`}). Press Ctrl-C to stop.`,
+					)
+					yield* Effect.forEach(hostMounts, ({ name, source, access }) =>
+						log(
+							`Every session sees ${source} at /mnt/host/${name}, ${access === "read_only" ? "read-only" : "and can write to it"}.`,
+						),
+					)
+				})
 				yield* withSigintHandler(
 					() => {
 						Deferred.doneUnsafe(stop, Effect.void)
 						return true
 					},
-					serve({
-						work,
-						machines,
-						capacity: flags.capacity,
-						heartbeatEvery: "10 seconds",
-						retryAfter: "2 seconds",
-						stop: Deferred.await(stop),
-						log,
-						allowlists,
-					}),
+					Effect.raceFirst(Effect.as(start, true), Effect.as(Deferred.await(stop), false)).pipe(
+						Effect.flatMap((started) =>
+							started
+								? serve({
+										work,
+										machines,
+										capacity: flags.capacity,
+										heartbeatEvery: "10 seconds",
+										retryAfter: "2 seconds",
+										stop: Deferred.await(stop),
+										log,
+										allowlists,
+									})
+								: machines.removeAll.pipe(
+										Effect.mapError((error) =>
+											configError(`Could not remove this runner's machines: ${error.message}`),
+										),
+									),
+						),
+					),
 				)
 				yield* log("Runner stopped; its machines were removed.")
 			}),

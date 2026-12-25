@@ -1,3 +1,11 @@
+import { fileURLToPath } from "node:url"
+
+/** How `bun checkfu` starts Bun; the CLI refuses to run from source without them. */
+export const PINNED_BUN_FLAGS = [
+	"--no-env-file",
+	`--config=${fileURLToPath(new URL("../../bunfig.toml", import.meta.url))}`,
+] as const
+
 export const cliProcessEnv = (
 	extra: Readonly<Record<string, string>> = {},
 	platform: NodeJS.Platform = process.platform,

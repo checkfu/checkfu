@@ -1306,6 +1306,94 @@ assert before.st_ctime_ns != after.st_ctime_ns
 		expect(await sh("wc -l < /workspace/commands/busy.log")).toBe(written)
 	}, 120_000)
 
+	it("runs commands on a full disk, so that deleting files makes room for the next save", async () => {
+		const image = (await docker(["inspect", "--format={{.Config.Image}}", container])).stdout
+			.toString("utf8")
+			.trim()
+		// The machine keeps commands' output and packs its saves in /tmp, which is small here.
+		const started = await docker([
+			"run",
+			"--detach",
+			"--rm",
+			"--tmpfs",
+			"/tmp:size=8m,mode=1777",
+			"--shm-size=1m",
+			image,
+			"sleep",
+			"infinity",
+		])
+		const small = started.stdout.toString("utf8").trim()
+		try {
+			const kept = new Map<string, unknown>()
+			let saved = 0
+			const machine = makeWorkspaceMachine({
+				sandboxes: {
+					open: () => Effect.succeed(containerSandbox(small)),
+					remove: () => Effect.void,
+				},
+				key: "sess_full",
+				store: {
+					get: <A>(key: string) => kept.get(key) as A | undefined,
+					put: (key, value) => {
+						kept.set(key, value)
+					},
+					delete: (key) => {
+						kept.delete(key)
+					},
+				},
+				disk: {
+					headCommitId: () => null,
+					read: () => undefined,
+					replace: async (archive) => {
+						for await (const chunk of archive.chunks) {
+							saved += chunk.byteLength
+						}
+					},
+				},
+				directory: "/workspace",
+				stored: storedFiles(new Map([["/workspace", { kind: "dir", mode: 0o755 }]])),
+				settled: () => Promise.resolve(),
+				touched: () => undefined,
+			})
+			const run = async (command: string, stdin?: string) => {
+				const result = await machine.command(
+					["bash", "-c", command],
+					{ cwd: "/workspace", seconds: 20, ...(stdin === undefined ? {} : { stdin }) },
+					undefined,
+				)
+				return result.content.map((part) => (part.type === "text" ? part.text : "")).join("")
+			}
+			const note = "Note: the machine's disk has no room left"
+			await run("echo keep > /workspace/kept.txt; head -c 1048576 /dev/urandom > /workspace/data")
+			expect(await run("cat /dev/zero > /tmp/big; true")).toContain(note)
+
+			const full = await run("echo ran; echo problem >&2; exit 3")
+			expect(full).toContain(note)
+			expect(full).toMatch(/\nran\nstderr: problem\n\[Exit code 3\.\]$/u)
+			expect(await run("cat", "its input")).toMatch(/\nits input$/u)
+			const long = await run("seq 1 200000")
+			expect(long).toMatch(/\n\[\d+ bytes and about \d+ lines omitted\]\n/u)
+			expect(long.endsWith("\n199999\n200000")).toBe(true)
+			await expect(machine.sleep()).rejects.toThrow("Could not pack /workspace")
+			expect(saved).toBe(0)
+
+			await run("cat /dev/zero > /dev/shm/big; true")
+			expect(await run("echo never")).toBe(
+				"The command was not run: the machine has no room left, neither on its disk nor in memory. Stop background processes that use memory, then try again.\n[Exit code 1.]",
+			)
+			await docker(["exec", small, "rm", "/dev/shm/big"])
+
+			expect(await run("rm /tmp/big && echo removed")).toBe("removed")
+			expect((await docker(["exec", small, "ls", "-A", "/dev/shm"])).stdout.toString("utf8")).toBe(
+				"",
+			)
+			await machine.sleep()
+			expect(saved).toBeGreaterThan(1_048_576)
+		} finally {
+			await docker(["rm", "--force", small])
+		}
+	}, 120_000)
+
 	it("mounts a stored artifact file larger than one part byte for byte, read-only and leaving no staging", async () => {
 		const size = MOUNT_PART_BYTES * 2 + 777
 		const bytes = Uint8Array.from({ length: size }, (_, index) => (index * 31 + 7) % 251)

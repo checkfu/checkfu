@@ -4,12 +4,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Effect from "effect/Effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { LayerObjects } from "../src/Workspace/EnvironmentLayers.ts"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
+import { memoryLayerObjects } from "./helpers/MemoryLayerObjects.ts"
 import {
 	baseFingerprint,
 	layerStatus,
 	layerSnapshot,
 	saveLayerSnapshot,
+	forgetLayerSnapshot,
 	layerPrefix,
 	planDigest,
 	provisionFromLayer,
@@ -60,20 +63,7 @@ describe("a machine's base image fingerprint", () => {
 })
 
 describe("environment build reporting", () => {
-	const memoryStore = () => {
-		const objects = new Map<string, Uint8Array>()
-		return layerStoreOf({
-			read: (key) => Promise.resolve(objects.get(key) ?? null),
-			write: (key, bytes) => {
-				objects.set(key, bytes)
-				return Promise.resolve()
-			},
-			remove: (key) => {
-				objects.delete(key)
-				return Promise.resolve()
-			},
-		})
-	}
+	const memoryStore = () => layerStoreOf(memoryLayerObjects().layerObjects)
 	it("uses a prepared filesystem only for the published layer generation", async () => {
 		const store = memoryStore()
 		const plan = { script: "true" }
@@ -105,6 +95,8 @@ describe("environment build reporting", () => {
 		if (!snapshot) {
 			throw Error("expected snapshot")
 		}
+		await forgetLayerSnapshot(store, "env", plan, "an older one")
+		expect((await layerSnapshot(store, "env", plan))?.id).toBe("id1")
 		calls.length = 0
 		const outcome = await provisionFromLayer({ ...machine, restoredLayer: snapshot.layer }, plan, {
 			environmentId: "env",
@@ -114,6 +106,10 @@ describe("environment build reporting", () => {
 		})
 		expect(outcome?.ok).toBe(true)
 		expect(calls).toEqual([])
+		await forgetLayerSnapshot(store, "env", plan, "id1")
+		expect(await layerSnapshot(store, "env", plan)).toBeUndefined()
+		await saveLayerSnapshot(machine, store, "env", plan, { ok: true, manifest, fingerprint })
+		expect((await layerSnapshot(store, "env", plan))?.id).toBe("id1")
 		await store.writeManifest(prefix, { ...manifest, generation: "v2" })
 		expect(await layerSnapshot(store, "env", plan)).toBeUndefined()
 	})
@@ -162,6 +158,161 @@ describe("environment build reporting", () => {
 		})
 		finish()
 		await lost
+	})
+	describe("a stored layer that cannot be unpacked", () => {
+		const plan = { script: "true" }
+		const fingerprint = "a".repeat(64)
+		const GOOD = 1
+		const damaged = {
+			exitCode: 1,
+			stdout: "",
+			stderr: "Read error (39) : premature end",
+		}
+		const setup = async (tested: ExecResult, broken: Partial<LayerObjects> = {}) => {
+			const memory = memoryLayerObjects()
+			const store = layerStoreOf({ ...memory.layerObjects, ...broken })
+			const prefix = layerPrefix("env", await planDigest(plan), fingerprint)
+			const write = async (generation: string, byte: number) => {
+				const manifest = { format: 1, generation, bytes: 1, parts: 1, seconds: 1 } as const
+				await store.writePart(`${prefix}${generation}/`, 0, Uint8Array.of(byte))
+				await store.writeManifest(prefix, manifest)
+				return manifest
+			}
+			await write("old", 0)
+			let builds = 0
+			let running = 0
+			let most = 0
+			const session = () => {
+				let staged = 0
+				const machine: Sandbox = {
+					...localMachine,
+					writeFile: (_, bytes) =>
+						Effect.sync(() => {
+							staged = Number(bytes[0])
+						}),
+					exec: (command) =>
+						Effect.sync(() => {
+							const script = command[2] ?? ""
+							if (script.includes("tar -x")) {
+								return { exitCode: staged === GOOD ? 0 : 1, stdout: "", stderr: "tar failed" }
+							}
+							return script.includes("zstd -tq")
+								? tested
+								: { exitCode: 0, stdout: fingerprint, stderr: "" }
+						}),
+				}
+				return provisionFromLayer(machine, plan, {
+					environmentId: "env",
+					store,
+					now: Date.now,
+					build: async () => {
+						builds += 1
+						running += 1
+						most = Math.max(most, running)
+						await Effect.runPromise(Effect.sleep(20))
+						running -= 1
+						return { ok: true, fingerprint, manifest: await write(`new-${builds}`, GOOD) }
+					},
+				})
+			}
+			return { session, memory, prefix, counts: () => ({ builds, most }) }
+		}
+
+		/** Moves the clock on until the sessions are done; their digests take real time. */
+		const settled = async <A>(work: Promise<A>): Promise<A> => {
+			let done = false
+			const end = () => {
+				done = true
+			}
+			void work.then(end, end)
+			while (!done) {
+				await vi.advanceTimersByTimeAsync(100)
+				await new Promise<void>((resolve) => {
+					setImmediate(resolve)
+				})
+			}
+			return work
+		}
+		const fakeClock = () =>
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "Date"] })
+
+		it("is built again once, while many sessions wait and only read", async () => {
+			fakeClock()
+			const { session, counts, memory } = await setup(damaged)
+			const sessions = Promise.all(Array.from({ length: 20 }, session))
+			expect((await settled(sessions)).every((outcome) => outcome?.ok === true)).toBe(true)
+			expect(counts()).toEqual({ builds: 1, most: 1 })
+			// Those who saw no claim at the same moment try once; nobody writes while waiting.
+			expect(memory.conditionalWrites.length).toBeLessThanOrEqual(21)
+			const before = memory.conditionalWrites.length
+			expect(await settled(session())).toMatchObject({ ok: true })
+			expect(memory.conditionalWrites).toHaveLength(before)
+		})
+
+		it("writes nothing while another session holds the claim, and takes over a lost one", async () => {
+			fakeClock()
+			const { session, counts, memory, prefix } = await setup(damaged)
+			await memory.layerObjects.writeIf(`${prefix}repair`, "another session", null)
+			const since = Date.now()
+			expect(await settled(session())).toMatchObject({ ok: true })
+			const [held, takenOver] = memory.conditionalWrites
+			expect(held?.body).toBe("another session")
+			expect(takenOver?.at).toBeGreaterThanOrEqual(since + 10 * 60_000)
+			expect(counts().builds).toBe(1)
+		})
+
+		it("leaves a claim that another session took over", async () => {
+			const memory = memoryLayerObjects()
+			const store = layerStoreOf(memory.layerObjects)
+			const lost = await store.claimRepair("layer/")
+			memory.uploaded.set("layer/repair", new Date(Date.now() - 11 * 60_000))
+			const taken = await store.claimRepair("layer/")
+			expect(taken).not.toBeNull()
+			await store.releaseRepair("layer/", lost ?? "")
+			expect(await store.claimRepair("layer/")).toBeNull()
+			await store.releaseRepair("layer/", taken ?? "")
+			expect(await store.claimRepair("layer/")).not.toBeNull()
+		})
+
+		it.each([
+			["claim", 0],
+			["release", 0],
+			["first read of a waiting session", 2],
+			["read after the claim", 3],
+		])("is still set up when one %s fails", async (failing, failingRead) => {
+			fakeClock()
+			const good = memoryLayerObjects()
+			let failed = 0
+			const refuse = () => {
+				failed += 1
+				return Promise.reject(new Error("429"))
+			}
+			let manifests = 0
+			const { session, counts } = await setup(damaged, {
+				...good.layerObjects,
+				writeIf: (key, body, etag) =>
+					failed === 0 && failing === (body === "" ? "release" : "claim")
+						? refuse()
+						: good.layerObjects.writeIf(key, body, etag),
+				read: (key) => {
+					manifests += key.endsWith("manifest.json") ? 1 : 0
+					return failed === 0 && manifests === failingRead ? refuse() : good.layerObjects.read(key)
+				},
+			})
+			expect(await settled(session())).toMatchObject({ ok: true })
+			expect(failed).toBe(1)
+			expect(counts().builds).toBe(1)
+		})
+
+		it.each([
+			["the archive is whole, as on a full disk", { exitCode: 0, stdout: "", stderr: "" }],
+			["the check ran out of memory", { exitCode: 1, stdout: "", stderr: "Allocation error" }],
+			["the check was killed", { exitCode: 137, stdout: "", stderr: "" }],
+		])("is kept when %s", async (_, tested) => {
+			const { session, counts } = await setup(tested)
+			await expect(session()).rejects.toThrow("Could not unpack the environment layer")
+			expect(counts().builds).toBe(0)
+		})
 	})
 	it("continues reading the original parts during a replacement build", async () => {
 		const store = memoryStore()

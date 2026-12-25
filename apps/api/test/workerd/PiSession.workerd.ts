@@ -902,6 +902,29 @@ describe("PiSession real Durable Object under workerd", () => {
 				expect(priced.summary.cost_micro_usd).toBe(
 					priced.results.reduce((sum, { cost_micro_usd }) => sum + (cost_micro_usd ?? 0), 0),
 				)
+				type Totals = { readonly requests: number; readonly cost_micro_usd: number }
+				type Usage = {
+					readonly totals: Totals
+					readonly groups: ReadonlyArray<Totals & { readonly key: string | null }>
+				}
+				// Each session hands its usage to the workspace from its outbox, a few seconds later.
+				const usageAfter = (requests: number) =>
+					pollResourceReady<Usage>(
+						`/v1/usage?agent_id=${agent.id}&group_by=session`,
+						({ totals }) => totals.requests >= requests,
+						30_000,
+					)
+				const used = await usageAfter(4)
+				expect(used.totals).toMatchObject({
+					requests: 4,
+					unpriced_requests: 0,
+					input_tokens: 80,
+					output_tokens: 12,
+					cost_micro_usd: priced.summary.cost_micro_usd,
+				})
+				expect(new Map(used.groups.map((group) => [group.key, group.cost_micro_usd]))).toEqual(
+					new Map(priced.results.map((result) => [result.session_id, result.cost_micro_usd])),
+				)
 				const caseSession = await apiJson<{ readonly metadata: Record<string, string> }>(
 					`/v1/sessions/${settled.results[0]?.session_id}`,
 				)
@@ -916,6 +939,15 @@ describe("PiSession real Durable Object under workerd", () => {
 				expect(revised.body.version).toBe(2)
 				const better = await evalRun()
 				expect(better.summary).toMatchObject({ cases: 4, passed: 4, failed: 0 })
+				const pricedBetter = await pollResourceReady<EvalRunState>(
+					`/v1/eval_runs/${better.id}`,
+					(state) => state.results.every(({ cost_micro_usd }) => (cost_micro_usd ?? 0) > 0),
+					30_000,
+				)
+				expect((await usageAfter(8)).totals).toMatchObject({
+					requests: 8,
+					cost_micro_usd: priced.summary.cost_micro_usd + pricedBetter.summary.cost_micro_usd,
+				})
 				const compared = await apiJson<{
 					readonly better: string
 					readonly cases: ReadonlyArray<{
@@ -2627,6 +2659,71 @@ describe("PiSession real Durable Object under workerd", () => {
 		})
 	}, 60_000)
 
+	it("starts Automations when a session saves an output, and none from its own output", async () => {
+		const copy = "Copy the saved report."
+		fakeOpenAI.setHandler(({ lastUserText, toolOutputs }) =>
+			toolOutputs.length > 0
+				? { kind: "reply", text: "Saved." }
+				: {
+						kind: "tool_call",
+						name: "write",
+						arguments: {
+							path: `/mnt/session/outputs/${lastUserText === copy ? "copy" : "report"}.txt`,
+							content: "report",
+						},
+					},
+		)
+		interface Run {
+			readonly status: string
+			readonly result?: string
+		}
+		const runsOf = async (id: string) =>
+			(await apiJson<{ readonly data: ReadonlyArray<Run> }>(`/v1/automations/${id}/runs`)).body.data
+		const automation = async (name: string, nodes: Schema.JsonObject) => {
+			const created = await apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				body: {
+					name,
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: [userMessage(copy)],
+					platform_triggers: [{ event: "file.created" }],
+					start: "first",
+					nodes,
+				},
+			})
+			expect(created.status, JSON.stringify(created.body)).toBe(201)
+			return created.body.id
+		}
+		const end = { type: "end", result: "{{trigger.body.resource.id}}" }
+		const copier = await automation("Copy reports", {
+			first: { type: "agent", then: { done: "done", needs_action: null, error: null } },
+			done: end,
+		})
+		const observer = await automation("Observe files", { first: end })
+		try {
+			const session = await createSession()
+			await replyAfterTurn(session.id, "Write the report.", 1)
+			const report = (await outputsAt(session.id, 1)).files[0]?.id
+			expect(report).toBeDefined()
+			await expect
+				.poll(
+					async () =>
+						(await runsOf(observer)).filter(({ status }) => status === "succeeded").length,
+					{ timeout: 60_000 },
+				)
+				.toBe(2)
+			expect((await runsOf(observer)).filter(({ result }) => result === report)).toHaveLength(1)
+			await expect
+				.poll(() => runsOf(copier), { timeout: 60_000 })
+				.toEqual([expect.objectContaining({ status: "succeeded", result: report })])
+		} finally {
+			for (const id of [copier, observer]) {
+				await apiJson(`/v1/automations/${id}/archive`, { method: "POST" })
+			}
+		}
+	}, 120_000)
+
 	it("keeps a file a workspace tool wrote for the turns that follow", async () => {
 		fakeOpenAI.setHandler((req) => {
 			const [output] = req.toolOutputs
@@ -3534,6 +3631,106 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(await change("POST", "", { path: draft, content: "after" })).toBe(200)
 		// The machine is awake by now, so it saves this one.
 		expect((await saved())[0]?.message).toBe(`Wrote ${draft}`)
+	}, 240_000)
+
+	it("lets a person work on the workspace's files between turns, during one, and after the machine was replaced", async () => {
+		const release = Promise.withResolvers<string | null>()
+		const commands = new Map([
+			[
+				"Start.",
+				"touch /tmp/first-machine; echo plan > plan.md; echo old > old.md; echo spare > spare.md",
+			],
+			[
+				"Look.",
+				"ls /workspace; cat /workspace/notes/plan.md; ls /tmp/first-machine 2>/dev/null | wc -l",
+			],
+		])
+		fakeOpenAI.setHandler(({ lastUserText, toolOutputs }) => {
+			if (lastUserText === "Wait.") {
+				return { kind: "hold", release: release.promise }
+			}
+			const command = commands.get(lastUserText)
+			return command === undefined || toolOutputs.length > 0
+				? { kind: "reply", text: `Result: ${toolOutputs.at(-1) ?? ""}` }
+				: { kind: "tool_call", name: "bash", arguments: { command } }
+		})
+		const session = await createSession()
+		const workspace = `/v1/sessions/${session.id}/workspace`
+		const read = async (path: string) => {
+			const file = await apiJson<{ readonly content?: string }>(
+				`${workspace}/files/content?path=/workspace/${path}`,
+			)
+			return file.status === 200 ? file.body.content : file.status
+		}
+		const search = async (query: string) => {
+			const found = await apiJson<{ readonly matches: ReadonlyArray<unknown> }>(
+				`${workspace}/search?query=${encodeURIComponent(query)}&path=${encodeURIComponent("/workspace")}`,
+			)
+			expect(found.status).toBe(200)
+			return found.body.matches
+		}
+		const write = (path: string, content: string) =>
+			apiJson<{ readonly commit: { readonly id: string } | null }>(`${workspace}/files`, {
+				method: "POST",
+				body: { path: `/workspace/${path}`, content },
+			})
+		const move = (from: string, to: string) =>
+			apiJson(`${workspace}/files/move`, {
+				method: "POST",
+				body: { from: `/workspace/${from}`, to: `/workspace/${to}` },
+			})
+		const remove = (path: string) =>
+			apiJson(`${workspace}/files?path=/workspace/${path}`, { method: "DELETE" })
+		const restore = (commit_id: string | undefined) =>
+			apiJson(`${workspace}/restore`, { method: "POST", body: { commit_id } })
+
+		await replyAfterTurn(session.id, "Start.", 1)
+		const wanted = await write("plan.md", "Buy teal paint.\nBook a van.\n")
+		expect(wanted.status).toBe(200)
+		expect(await read("plan.md")).toBe("Buy teal paint.\nBook a van.\n")
+		expect((await move("plan.md", "notes/plan.md")).status).toBe(200)
+		const kept = await write("notes/list.md", "van keys\n")
+		expect(await search("van")).toEqual([
+			{ path: "/workspace/notes/list.md", line: 1, text: "van keys" },
+			{ path: "/workspace/notes/plan.md", line: 2, text: "Book a van." },
+		])
+		expect((await remove("old.md")).status).toBe(200)
+		expect(await read("old.md")).toBe(404)
+
+		await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage("Wait.")] },
+		})
+		await fakeOpenAI.waitForRequest(({ lastUserText }) => lastUserText === "Wait.", 60_000)
+		expect(await read("notes/plan.md")).toContain("teal")
+		expect(await search("teal")).toHaveLength(1)
+		expect((await restore(kept.body.commit?.id)).status).toBe(409)
+		// A change waits for the turn to end, so none of them has an answer before the model has.
+		let answered = 0
+		const changes = [
+			write("notes/plan.md", "Cancelled.\n"),
+			move("spare.md", "notes/spare.md"),
+			remove("notes/list.md"),
+		].map(async (change) => {
+			const { status } = await change
+			answered += 1
+			return status
+		})
+		expect(await read("notes/list.md")).toBe("van keys\n")
+		expect(answered).toBe(0)
+		release.resolve("Waited.")
+		expect(await Promise.all(changes)).toEqual([200, 200, 200])
+		expect(await read("notes/plan.md")).toBe("Cancelled.\n")
+		expect(await read("notes/spare.md")).toBe("spare\n")
+		expect(await read("notes/list.md")).toBe(404)
+
+		// A restore ends the machine, so the next turn runs on another one.
+		expect((await restore(kept.body.commit?.id)).status).toBe(200)
+		expect(await search("van")).toHaveLength(2)
+		const seen = await replyAfterTurn(session.id, "Look.", 3)
+		expect(seen).toContain("notes\nold.md\nspare.md\nBuy teal paint.\nBook a van.\n0")
+		expect(await read("notes/plan.md")).toBe("Buy teal paint.\nBook a van.\n")
+		expect(await read("notes/list.md")).toBe("van keys\n")
 	}, 240_000)
 
 	it("searches the session's past messages and tool results through its full-text index", async () => {

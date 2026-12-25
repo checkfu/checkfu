@@ -63,6 +63,12 @@ export const USAGE_DAILY_RETENTION_DAYS = 400
 export const MAX_USAGE_GROUPS = 100
 /** Most sessions one usage read names; each read walks the workspace's usage of the whole range. */
 export const MAX_USAGE_SESSIONS = 1000
+
+/** Keeps the first `limit` groups, and says when that leaves some out. */
+export const limitUsageGroups = <A>(groups: ReadonlyArray<A>, limit: number) => ({
+	groups: groups.slice(0, limit),
+	...(groups.length > limit ? { groups_truncated: true as const } : {}),
+})
 /** Grace window in milliseconds before soft-deleted `listing` tombstones are pruned (30 days). */
 export const LISTING_TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 /** Retention window in milliseconds for superseded or deleted webhook subscription history rows (30 days). */
@@ -492,6 +498,8 @@ export interface TenantUsageListResult {
 	readonly storage: TenantStorageCount | null
 	readonly entries: ReadonlyArray<TenantUsageLedgerRow>
 	readonly groups?: ReadonlyArray<TenantUsageGroup>
+	/** The workspace has groups that `groups` leaves out. */
+	readonly groups_truncated?: true
 	readonly next_page: string | null
 }
 
@@ -1501,6 +1509,7 @@ ORDER BY 1 LIMIT ?`,
 		const groupColumn =
 			options?.group_by === undefined ? undefined : USAGE_GROUP_COLUMN[options.group_by]
 		const groupSource = options?.group_by === "actor" ? usageDailySource(filter, at, true) : source
+		const groupLimit = filter.session_ids?.length ?? MAX_USAGE_GROUPS
 		const groups =
 			groupColumn === undefined
 				? undefined
@@ -1510,7 +1519,7 @@ ORDER BY 1 LIMIT ?`,
 						GROUP BY ${groupColumn} HAVING SUM(requests) > 0
 						ORDER BY cost_micro_usd DESC, total_tokens DESC, group_key ASC LIMIT ?`,
 						...groupSource.bindings,
-						filter.session_ids?.length ?? MAX_USAGE_GROUPS,
+						groupLimit + 1,
 					).map((row) => ({ key: rowString(row, "group_key"), ...decodeUsageTotals(row) }))
 		const cursor = options?.page
 		const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))
@@ -1548,7 +1557,7 @@ ORDER BY 1 LIMIT ?`,
 			agent_ms: timeRow === undefined ? 0 : rowNumber(timeRow, "agent_ms"),
 			storage: storageRow === undefined ? null : decodeStorageCount(storageRow),
 			entries,
-			...(groups === undefined ? {} : { groups }),
+			...(groups === undefined ? {} : limitUsageGroups(groups, groupLimit)),
 			next_page: hasMore && last !== undefined ? formatUsageLedgerCursor(last) : null,
 		}
 	}
@@ -2075,6 +2084,7 @@ ORDER BY 1 LIMIT ?`,
 		}
 	}
 
+	/** A session has one place, which lasts until its last message has waited its hour. */
 	const joinAdmissionQueue = (
 		workspaceId: string,
 		sessionId: string,
@@ -2082,7 +2092,7 @@ ORDER BY 1 LIMIT ?`,
 		expiresAt: number,
 	): TenantAdmissionPlace => {
 		sql.exec(
-			"INSERT OR IGNORE INTO admission_queue (workspace_id, session_id, queued_at, expires_at) VALUES (?, ?, ?, ?)",
+			"INSERT INTO admission_queue (workspace_id, session_id, queued_at, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT (session_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)",
 			workspaceId,
 			sessionId,
 			nowMs,

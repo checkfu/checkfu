@@ -86,6 +86,7 @@ import { makeTurnExecutorLayer } from "./TurnExecutorLayer.ts"
 import { HarnessCallFailed, HarnessLimits, harnessCall } from "../../src/HarnessCall.ts"
 import { makeSessionOutputs, SESSION_OUTPUTS_PATH } from "../../src/Workspace/SessionOutputs.ts"
 import { makeOutputsSaver } from "../../src/Files/OutputsSaverLive.ts"
+import { PlatformEvents, ResourceEventsLive, ResourceEventsNoop } from "../../src/ResourceEvents.ts"
 import { SessionInputsLive } from "../../src/Session/SessionInputs.ts"
 import { makeArtifactStoreMemory } from "../../src/Artifacts/ArtifactStoreMemory.ts"
 import {
@@ -336,9 +337,11 @@ const lateAdmissionRunner = () => {
 				Effect.suspend(() =>
 					runner === undefined ? Effect.succeed(false) : runner.admitQueued(sessionId, workspaceId),
 				),
-			expireAdmission: (sessionId, workspaceId) =>
+			expireAdmission: (sessionId, workspaceId, nowMs) =>
 				Effect.suspend(() =>
-					runner === undefined ? Effect.void : runner.expireAdmission(sessionId, workspaceId),
+					runner === undefined
+						? Effect.void
+						: runner.expireAdmission(sessionId, workspaceId, nowMs),
 				),
 		} satisfies Pick<SessionRunner["Service"], "admitQueued" | "expireAdmission">,
 		capture: <E, R>(layer: Layer.Layer<SessionRunner, E, R>) =>
@@ -437,6 +440,7 @@ export const checkfuWithHarness = <E, R>(
 		OutputsUnsaved,
 		SessionInputsUnresolved,
 		WebhookEventsNoop,
+		ResourceEventsNoop,
 		harnessLayer,
 		executor,
 		traceTestLayer,
@@ -818,6 +822,7 @@ export const makePiDurableTestLayer = (
 		readonly sessionId: string
 		readonly paths: ReadonlyArray<string>
 	}> = []
+	let beforeOutputsList: ((sessionId: string) => void | Promise<void>) | undefined
 	let beforeOutputsRead: ((sessionId: string) => void | Promise<void>) | undefined
 	let beforeDiscard: ((sessionId: string) => Promise<void>) | undefined
 	const enteredTurns = new Map<string, number>()
@@ -1256,10 +1261,12 @@ export const makePiDurableTestLayer = (
 				}),
 			listOutputs: (sessionId, turn) =>
 				Effect.tryPromise({
-					try: async () =>
-						superseded(sessionId, turn)
+					try: async () => {
+						await beforeOutputsList?.(sessionId)
+						return superseded(sessionId, turn)
 							? null
-							: sessionOutputs(sessionId, (file) => outputListReads.push(file)).list(),
+							: sessionOutputs(sessionId, (file) => outputListReads.push(file)).list()
+					},
 					catch: (cause) => new HarnessCallFailed({ cause }),
 				}),
 			readOutputs: (sessionId, turn, files) =>
@@ -1337,6 +1344,15 @@ export const makePiDurableTestLayer = (
 						...(events.publishCustom === undefined ? {} : { publishCustom: events.publishCustom }),
 					})),
 				).pipe(Layer.provide(webhookEvents))
+	let runs: AutomationRunExecutor["Service"] | undefined
+	const ResourceEventsRuntimeLive = ResourceEventsLive.pipe(
+		Layer.provide([
+			WebhookEventsRuntimeLive,
+			Layer.succeed(PlatformEvents, (event) =>
+				Effect.suspend(() => runs?.dispatchPlatformEvent(event) ?? Effect.void),
+			),
+		]),
+	)
 	// The run object delivers its usage to the workspace and publishes the alerts the debit raised.
 	const RunUsageDeliveryLive = Layer.effectDiscard(
 		Effect.map(WebhookEvents, (events) => {
@@ -1377,7 +1393,7 @@ export const makePiDurableTestLayer = (
 			fileStore.layer,
 			tenantClient.layer,
 			sessionClientLayer,
-			WebhookEventsRuntimeLive,
+			ResourceEventsRuntimeLive,
 		]),
 	)
 	const HarnessLive = late.capture(
@@ -1412,6 +1428,7 @@ export const makePiDurableTestLayer = (
 			skillReaderLayer,
 			fileStore.layer,
 			artifactStore.layer,
+			ResourceEventsRuntimeLive,
 		]),
 	)
 	const WorkflowHttpRuntimeLive = WorkflowHttp.toLayer(makeAutomationHttp()).pipe(
@@ -1431,7 +1448,8 @@ export const makePiDurableTestLayer = (
 	const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
 		Layer.tap((ctx) =>
 			Effect.sync(() => {
-				automationClient.setDriver(Context.get(ctx, AutomationRunExecutor))
+				runs = Context.get(ctx, AutomationRunExecutor)
+				automationClient.setDriver(runs)
 			}),
 		),
 		Layer.provide([
@@ -1503,6 +1521,7 @@ export const makePiDurableTestLayer = (
 		auditStore.layer,
 		webhookSupport.layer,
 		WebhookEventsRuntimeLive,
+		ResourceEventsRuntimeLive,
 		RunUsageDeliveryLive,
 		OutputsSaverLayer,
 		SessionInputsRuntimeLive,
@@ -1601,6 +1620,9 @@ export const makePiDurableTestLayer = (
 		failingOutputReads,
 		savedTurns,
 		saveOutputs,
+		setBeforeOutputsList: (run: (sessionId: string) => void | Promise<void>) => {
+			beforeOutputsList = run
+		},
 		setBeforeOutputsRead: (run: (sessionId: string) => void | Promise<void>) => {
 			beforeOutputsRead = run
 		},
