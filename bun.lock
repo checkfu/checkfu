@@ -195,6 +195,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@checkfu/integrations": "catalog:",
+        "@checkfu/sdk": "workspace:*",
         "@cloudflare/codemode": "catalog:",
         "@cloudflare/computer": "catalog:",
         "@earendil-works/chord": "catalog:",

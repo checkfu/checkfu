@@ -206,6 +206,7 @@ export type AuditAction =
 	| "provider_credential.deleted"
 	| "provider_credential.updated"
 	| "session.agent_updated"
+	| "session.process_started"
 	| "vault.tool_called"
 	| "vault.tool_finished"
 	| "vault.updated"

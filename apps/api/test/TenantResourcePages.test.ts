@@ -169,6 +169,13 @@ describe.each(Object.entries(lists))("the list of %s", (_, { create, page }) => 
 		expect(walk({ order: "desc" })).toEqual([["e", "d"], ["c", "b"], ["a"]])
 	})
 
+	it("starts over for a cursor it cannot read", () => {
+		for (const cursor of ["", "20", ":2", "soon:2", "20:c", "20:1:2"]) {
+			const found = page({ workspace_id, order: "asc", limit: 2, cursor })
+			expect(found.data.map(({ id }) => id)).toEqual(["a", "b"])
+		}
+	})
+
 	it("keeps to the asked dates, the first and the last included, on every page", () => {
 		expect(walk({ order: "asc", created_from: 20 })).toEqual([
 			["b", "c"],

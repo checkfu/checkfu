@@ -458,7 +458,7 @@ For keys that contain dots or other punctuation, the field picker uses JSON Poin
 
 Expand an inline path under the parallel step to see its trace. In the workflow editor, **Load earlier step output** shows the branch path and fork visit so you can select the output from a specific pass through a repeat. In the API, read the branch ID by name from the parallel step's `branch_runs` and pass it as `branch_id` when retrieving the parent run or a full step output. The SDK accepts the same query in `client.automationRuns.retrieve(runId, { branch_id })`, and the CLI takes `--branch-id`. Step positions within an inline path start at 1 for that path.
 
-When a run goes on and a stored output cannot be read, the run tries again after about 30 seconds. If the output stays unreadable, the run fails with `workflow_output_unavailable` and names the step.
+When a run goes on and a stored output cannot be read, the run tries again after about 30 seconds. If the output stays unreadable, the run fails with `workflow_output_unavailable` and names the step. A run whose workflow has a step that the running release does not know, because a newer release saved it, fails with `graph_unusable`, and none of its further steps start.
 
 Deleting a finished run's delivery also erases its stored outputs, however the run ended, and the run can no longer be resumed. A later run that was resumed from it fails with `workflow_output_erased` at a step that reads an erased output. A `code` step reads the outputs of all earlier steps. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
 

@@ -3,7 +3,7 @@ title: "Dashboard"
 description: "Inspect live Sessions, configure resources, approve tool calls, and manage channels in the browser."
 ---
 
-Open the Dashboard URL printed by `checkfu deploy`. Sign in with the deployment’s root `CHECKFU_API_KEY` or a [named key tied to a Workspace member](/concepts/workspaces#members-and-roles). Service keys without a member cannot sign in.
+Open the Dashboard URL printed by `checkfu deploy`. Sign in with the deployment’s root key, the `api_key` value in the file `checkfu deploy` names next to **API key** (by default `~/.config/checkfu/config.json`), or a [named key tied to a Workspace member](/concepts/workspaces#members-and-roles). Service keys without a member cannot sign in.
 
 A root sign-in can switch Workspaces and manage keys. A member sign-in stays in the assigned Workspace and follows the member’s current role and key scopes. Archiving that key or removing the member ends access on the next request.
 
