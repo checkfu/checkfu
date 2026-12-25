@@ -737,6 +737,8 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							)
 						}
 					}
+					// A cut after the create leaves a record that a retry finds complete, so its row comes first.
+					yield* tenants.directory.registerArtifactDirectory(id, workspaceId)
 					const created = yield* tenant.createArtifactV2({
 						id,
 						workspace_id: workspaceId,
@@ -765,7 +767,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					if (created.status !== "ok") {
 						return yield* interrupted
 					}
-					yield* tenants.directory.registerArtifactDirectory(id, workspaceId)
 					yield* tenant.recordListingRows([artifactListingRow(created.artifact, LISTED)], [])
 					yield* publishArtifactEvent({
 						event_id: `evt_artifact_${id}_${created.artifact.version}`,

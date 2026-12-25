@@ -564,7 +564,8 @@ export const detailedPlan = (plan: ProjectPlan) => [
 							from: before.get(field),
 							to:
 								((field === "agent" || field === "environment_id") && deferred.has(field)) ||
-								(field === "nodes" && deferred.has("node_agent")) ||
+								(field === "nodes" &&
+									(deferred.has("node_agent") || deferred.has("node_resource"))) ||
 								(field === "filters" && deferred.has("filters")) ||
 								(field === "subagents" && deferred.has("subagent"))
 									? source.document[field]

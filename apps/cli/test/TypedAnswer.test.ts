@@ -27,7 +27,11 @@ const options = [
 ]
 
 const read = (line: string, calls: Record<string, WaitingCall>, waiting = Object.keys(calls)) =>
-	readTypedAnswer(line, new Set(waiting), new Map(Object.entries(calls)))
+	readTypedAnswer(
+		line,
+		new Set(waiting),
+		new Map(Object.entries(calls).map(([id, call]) => [id, { call, whole: true }])),
+	)
 
 describe("answers typed in sessions connect", () => {
 	it("leaves other lines to be sent as messages", () => {
@@ -73,6 +77,21 @@ describe("answers typed in sessions connect", () => {
 		expect(read("/allow", {}, ["sevt_b"])).toMatchObject({ _tag: "refuse" })
 		expect(read("/allow sevt_b", {}, ["sevt_b"])).toMatchObject({ _tag: "refuse" })
 		expect(read("/allow", {})).toMatchObject({ _tag: "refuse" })
+	})
+
+	it("denies a call whose arguments were cut, but does not allow it", () => {
+		const cut = (line: string) =>
+			readTypedAnswer(
+				line,
+				new Set(["sevt_a"]),
+				new Map([["sevt_a", { call: deploy, whole: false }]]),
+			)
+		expect(cut("/allow")).toMatchObject({
+			_tag: "refuse",
+			reason: expect.stringContaining("/show sevt_a"),
+		})
+		expect(cut("/show")).toMatchObject({ _tag: "show", toolUseId: "sevt_a" })
+		expect(cut("/deny too long")).toMatchObject({ event: { result: "deny" } })
 	})
 
 	it("refuses a mistyped id and an answer of the wrong kind", () => {

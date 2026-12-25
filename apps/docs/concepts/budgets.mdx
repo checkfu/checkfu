@@ -60,7 +60,7 @@ In the Dashboard, open **Budgets** to create a budget, see how much of its limit
 Checkfu enforces actual settled spend with three hard guards:
 
 1. **Admit until `1×`:** Parallel requests are never blocked simply because an earlier call is still settling. Once settled spend reaches `hard_limit`, new model requests are refused (`budget_reached`).
-2. **Unpriced safety:** If a request under an active blocking budget has no reported or catalog price, every later request the budget covers, in any Session or Automation run, stops with `budget_unavailable` until you raise its `hard_limit`, pause it, or clear it, or its window ends. Meanwhile the budget answers `blocked_by_unpriced_request: true`, and the turn's `session.status_idle` names it in `budget_stop`. A token budget needs no price and is not stopped this way.
+2. **Unpriced safety:** If a request under an active blocking budget has no reported or catalog price, every later request the budget covers, in any Session or Automation run, stops with `budget_unavailable` until you raise its `hard_limit`, pause or archive it, or its window ends. Meanwhile the budget answers `blocked_by_unpriced_request: true`, and the turn's `session.status_idle` names it in `budget_stop`. A token budget needs no price and is not stopped this way.
 3. **Runaway abort at `2×`:** If in-flight requests push settled spend to twice `hard_limit`, Checkfu aborts the running turn or Automation run (`budget_exceeded`).
 
 A message that was waiting when a limit stopped the turn keeps waiting. Raising the limit, or pausing the budget, does not start it: send another message, and the next turn gets both when they are from the same [`actor`](/concepts/sessions#actors). Another sender's message starts the waiting turn and runs in the one after it.
@@ -81,7 +81,7 @@ Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and l
 
 ## Read usage
 
-`GET /v1/usage` lists metered requests newest first with `totals`. Filter by `from`, `to`, `agent_id`, `session_id`, and `automation_id`, and pass `group_by` (`agent`, `model`, or `session`) for grouped subtotals. A session's request names its model with the provider in front, such as `openrouter/anthropic/claude-sonnet-5.5`, so one model reached through two providers gives two subtotals.
+`GET /v1/usage` lists metered requests newest first with `totals`. Filter by `from`, `to`, `agent_id`, `session_id`, and `automation_id`, and pass `group_by` (`agent`, `model`, `session`, or `actor`) for grouped subtotals. `actor` groups by the person named on the message that opened the turn. A session's request names its model with the provider in front, such as `openrouter/anthropic/claude-sonnet-5.5`, so one model reached through two providers gives two subtotals.
 
 `cost_micro_usd` is the known cost. A request whose model has no price, such as one on a custom provider, adds nothing to it: it is counted in `unpriced_requests` (in `totals`, each group and each series bucket) and its entry has `unpriced: true`, as a session's own usage counts it.
 
