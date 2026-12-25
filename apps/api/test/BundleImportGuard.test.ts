@@ -212,6 +212,7 @@ it.each([
 	"Workflow/AutomationRunDrive.ts",
 	"Workflow/AutomationRunLightweight.ts",
 	"Workflow/AutomationRunParking.ts",
+	"Workflow/AutomationRunRecording.ts",
 	"Workflow/AutomationRunRecovery.ts",
 	"Workflow/AutomationRunResume.ts",
 	"Workflow/AutomationRunSettlement.ts",
