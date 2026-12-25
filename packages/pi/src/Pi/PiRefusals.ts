@@ -253,19 +253,27 @@ const SWITCH_MODEL = "POST /v1/sessions/{session_id}/runtime"
 const nextStep = (
 	failed: AssistantMessage,
 	failure: ProviderFailure,
+	toolsRan: boolean,
 	savedCredential: ((provider: string) => string | null | undefined) | undefined,
 ): string | undefined => {
 	if (failure.error_type === "model_authentication_error") {
 		return keyOrigin(savedCredential?.(failed.provider))
 	}
 	if (failure.error_type === "prompt_too_long") {
-		return `Send a shorter message, start a new session, or give this one a model with a larger context window with ${SWITCH_MODEL}.`
+		return `Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with ${SWITCH_MODEL}, or shorten them on the agent and start a new session.`
 	}
 	if (isModelUnavailable(failed)) {
 		return `If the provider does not offer "${failed.model}" to this key, choose another model on the agent, and switch this session with ${SWITCH_MODEL}.`
 	}
-	return isBrokenOff(failed) ? "Send the message again." : undefined
+	return isBrokenOff(failed) && !toolsRan ? "Send the message again." : undefined
 }
+
+/** Repeating the message could repeat this work, so the person has to know that the model does not see it. */
+const TOOLS_RAN =
+	"What this turn's tools did is not undone, but the model no longer sees this turn: say in the next message what is already done."
+
+const withSentence = (text: string, sentence: string | undefined): string =>
+	sentence === undefined ? text : `${text}${/[.!?]$/.test(text) ? "" : "."} ${sentence}`
 
 const unansweredFailure = (failed: AssistantMessage): ProviderFailure => {
 	const failure = providerFailureOf(failed)
@@ -274,10 +282,11 @@ const unansweredFailure = (failed: AssistantMessage): ProviderFailure => {
 		: failure
 }
 
-/** Maps an unanswered Pi turn reason and optional failed assistant message into a `TurnFailed` error. */
+/** Maps an unanswered Pi turn reason and optional failed assistant message into a `TurnFailed` error. `toolsRan`: the turn called tools before it failed. */
 export const mapUnansweredToError = (
 	reason: string | undefined,
 	failed?: AssistantMessage,
+	toolsRan = false,
 	savedCredential?: (provider: string) => string | null | undefined,
 ): TurnFailed => {
 	if (reason === "no_model") {
@@ -297,13 +306,11 @@ export const mapUnansweredToError = (
 		}
 	}
 	const failure = unansweredFailure(failed)
-	const step = nextStep(failed, failure, savedCredential)
-	const { message } = failure
+	const step = nextStep(failed, failure, toolsRan, savedCredential)
 	return {
 		_tag: "TurnFailed",
 		error_type: failure.error_type,
-		message:
-			step === undefined ? message : `${message}${/[.!?]$/.test(message) ? "" : "."} ${step}`,
+		message: withSentence(withSentence(failure.message, step), toolsRan ? TOOLS_RAN : undefined),
 		terminal: false,
 	}
 }
