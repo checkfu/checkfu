@@ -55,7 +55,7 @@ export interface UsageStorageCount {
 	readonly memories_bytes: number
 }
 
-interface UsageListResult {
+export interface UsageListResult {
 	readonly totals: UsageTotals
 	readonly machine_ms: number
 	readonly agent_ms: number

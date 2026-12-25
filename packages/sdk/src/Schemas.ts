@@ -4664,7 +4664,7 @@ export const BudgetEffect = Schema.Struct({
 	daily_average_units: Schema.optionalKey(
 		Schema.NullOr(NonNegativeInt).annotate({
 			description:
-				"What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage.",
+				"What the budget's scope used per day over the last seven days, in units of its metric. A scope whose first use is more recent is averaged over the UTC days since then, today included. Null for storage_bytes. Left out for a key without usage:read, because it is usage.",
 		}),
 	),
 	reaches_limit_at: Schema.optionalKey(
