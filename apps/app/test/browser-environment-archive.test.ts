@@ -429,11 +429,12 @@ it.skipIf(!required && !chrome)(
 							name: "Reading list assistant",
 							model: "gpt-4o-mini",
 						})
-						const oldSession = await owner.sessions.create({
+						const { id: oldSessionId } = await owner.sessions.create({
 							agent: agent.id,
 							environment_id: environment.id,
 							title: "Previous reading review",
 						})
+						const oldSession = await owner.sessions.retrieve(oldSessionId)
 						const automation = await owner.automations.create(
 							{
 								name: "Reading list review",
