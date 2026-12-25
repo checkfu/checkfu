@@ -811,6 +811,8 @@ export interface SessionOutboxItem {
 	readonly queuedAt: number
 	readonly dueAt: number
 	readonly attempts: number
+	/** What a summary's goals are measured on, read as the row is claimed. Missing once the run is erased. */
+	readonly run?: { readonly events: ReadonlySet<string>; readonly output: TurnOutput | undefined }
 }
 
 /** Pagination options for exporting a bounded page of events when forking a session. */
@@ -3363,6 +3365,18 @@ FROM session_meta WHERE id=1`,
 			return [{ kind: "session", state: "unknown", failure: "persistence", ageMs: 0, overdueMs: 0 }]
 		}
 	}
+	const runEventTypes = (turn: number): ReadonlySet<string> =>
+		new Set(
+			sqlAll(sql, "SELECT DISTINCT type FROM events WHERE turn=?", turn).map((row) =>
+				rowString(row, "type"),
+			),
+		)
+
+	const claimedRun = (turn: number | null): Pick<SessionOutboxItem, "run"> => {
+		const run = turn === null ? null : getRun(turn)
+		return run === null ? {} : { run: { events: runEventTypes(run.turn), output: run.output } }
+	}
+
 	const flushTenantOutbox = (
 		deliver: (item: SessionOutboxItem) => Promise<void>,
 		nowMs: number = now(),
@@ -3378,7 +3392,7 @@ FROM session_meta WHERE id=1`,
 			selectDue: (ts, limit) =>
 				sqlAll(
 					sql,
-					"SELECT seq, kind, payload_json, queued_at, attempts, next_attempt_at FROM tenant_outbox WHERE next_attempt_at <= ? ORDER BY seq ASC LIMIT ?",
+					"SELECT seq, kind, payload_json, queued_at, attempts, next_attempt_at, CASE kind WHEN 'run_summary' THEN json_extract(payload_json, '$.turn') END AS run_turn FROM tenant_outbox WHERE next_attempt_at <= ? ORDER BY seq ASC LIMIT ?",
 					ts,
 					limit,
 				).map((row) => {
@@ -3390,6 +3404,7 @@ FROM session_meta WHERE id=1`,
 						queuedAt: rowNumber(row, "queued_at"),
 						dueAt: rowNumber(row, "next_attempt_at"),
 						attempts: rowNumber(row, "attempts"),
+						...claimedRun(rowNullableNumber(row, "run_turn")),
 					}
 				}),
 			claimRow: (item, claimUntilMs, claimId) => {
@@ -4604,12 +4619,6 @@ FROM session_meta WHERE id=1`,
 			return searchHistory(sql, input, state.status === "running" ? state.turn : undefined)
 		},
 		readHistory: (input: Parameters<typeof readHistory>[1]) => readHistory(sql, input),
-		runEventTypes: (turn: number) =>
-			new Set(
-				sqlAll(sql, "SELECT DISTINCT type FROM events WHERE turn=?", turn).map((row) =>
-					rowString(row, "type"),
-				),
-			),
 		getRun,
 		getRunForEvent,
 		getTurnActor,
