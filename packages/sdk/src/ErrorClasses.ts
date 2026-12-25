@@ -410,6 +410,7 @@ export class CheckfuError extends Error {
 	static override [Symbol.hasInstance](value: unknown): value is CheckfuSdkError | CheckfuError {
 		return (
 			isCheckfuError(value) ||
+			isTagged(value, "WebhookVerificationError") ||
 			(typeof value === "object" &&
 				value !== null &&
 				Object.prototype.isPrototypeOf.call(CheckfuError.prototype, value))
