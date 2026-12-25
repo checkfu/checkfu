@@ -72,6 +72,7 @@ import {
 } from "./PiDocRegistry.ts"
 import { MCP_UNCONFIRMED_KEY, publishedIn } from "./PiMcpTypes.ts"
 import { machineTimeIn, outputCutIn, subagentSessionIn } from "../Workspace/PiWorkspace.ts"
+import { isTurnOverMessage } from "./PiModelUsage.ts"
 import { detailsWereCut } from "./PiResultBounds.ts"
 import { filteredTool } from "./PiBrands.ts"
 import { REQUEST_CONNECTION_TOOL, disabledBuiltinTools } from "../Protocol/BuiltinTools.ts"
@@ -553,7 +554,10 @@ const readTurnSnapshot = async (
 				}
 				if (collectFailed) {
 					for (const message of entry.model ?? []) {
-						if (message.role === "assistant" && message.stopReason === "error") {
+						if (
+							message.role === "assistant" &&
+							(message.stopReason === "error" || isTurnOverMessage(message))
+						) {
 							failedAssistant = message
 						}
 					}
@@ -1686,16 +1690,17 @@ const settledOutcome = (
 			}
 		}
 		if (settled.status === "unanswered") {
+			const failed = settled.reason === "model_error" ? snapshot.failedAssistant : undefined
 			if (
 				settled.reason === "aborted" ||
 				settled.reason === "interrupted" ||
-				settled.reason === "restart_limit"
+				settled.reason === "restart_limit" ||
+				(failed !== undefined && isTurnOverMessage(failed))
 			) {
 				yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 				const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
 				return { ok: false, error: { _tag: "TurnInterrupted", model_usage: usage } }
 			}
-			const failed = settled.reason === "model_error" ? snapshot.failedAssistant : undefined
 			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
 			const error = mapUnansweredToError(settled.reason, failed)
