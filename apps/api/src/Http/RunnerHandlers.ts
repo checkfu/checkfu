@@ -149,6 +149,7 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 							payload.runner_id,
 							payload.capacity ?? 1,
 							(payload.wait_seconds ?? 25) * 1000,
+							payload.mounts,
 						)
 						.pipe(Effect.catchTag("HarnessCallFailed", unavailable))
 					return { type: "work_lease" as const, items }

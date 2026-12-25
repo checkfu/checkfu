@@ -7,7 +7,7 @@ import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema, Stream } from "effect"
-import { sessionDetails } from "../session-details-api.ts"
+import { sessionPanels } from "../session-panel-api.ts"
 import type { JsonSessionOutputs } from "../session-details-api.ts"
 import { actionLink, collectionError, CollectionError } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -73,7 +73,7 @@ const styles = stylex.create({
 
 const RECHECK_DELAYS = [400, 800, 1600, 3200, 5000, 10_000, 15_000, 20_000] as const
 type File = JsonSessionOutputs["files"][number]
-type Capture = Awaited<ReturnType<typeof sessionDetails.outputHistory>>["data"][number]
+type Capture = Awaited<ReturnType<typeof sessionPanels.outputHistory>>["data"][number]
 
 const File = Schema.declare<File>(
 	(value): value is File =>
@@ -120,7 +120,7 @@ class ReadOutputHistory extends Query.InfiniteService<ReadOutputHistory>()(
 	static readonly layer = this.toLayer(({ sessionId }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => ({
-				...(await sessionDetails.outputHistory(sessionId, Option.getOrUndefined(cursor), signal)),
+				...(await sessionPanels.outputHistory(sessionId, Option.getOrUndefined(cursor), signal)),
 				cursor: Option.getOrNull(cursor),
 			}),
 			catch: collectionError,

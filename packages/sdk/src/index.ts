@@ -102,7 +102,7 @@ export type {
 	SdkRetrySafety,
 } from "./generated/OperationBindings.ts"
 export type * from "./generated/Params.ts"
-export type { ItemOf, StreamSessionEventsParams, WithRequestId } from "./PromiseRuntime.ts"
+export type { ItemOf, PageOf, StreamSessionEventsParams, WithRequestId } from "./PromiseRuntime.ts"
 export type { JsonValue, PromiseOperationTypes } from "./generated/FetchBindings.ts"
 export type {
 	JsonAgent as Agent,

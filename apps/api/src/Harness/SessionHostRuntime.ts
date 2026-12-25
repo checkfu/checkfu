@@ -295,12 +295,24 @@ export const sessionHostRoutes = (
 					"SessionHostWorker",
 					"SessionWorkspace",
 					"prepare",
-					Effect.orDie(
-						workspace(sessionId).prepare(token, repositories, config, environmentId, gitIdentity),
-					),
+					Effect.gen(function* () {
+						const runner =
+							config?.type === "self_hosted"
+								? yield* environmentWork(environmentId).runner(sessionId)
+								: null
+						return yield* workspace(sessionId).prepare(
+							token,
+							repositories,
+							config,
+							environmentId,
+							gitIdentity,
+							runner?.mounts,
+						)
+					}).pipe(Effect.orDie),
 				),
-			leaseWork: (environmentId, runner, capacity, waitMs) =>
-				Effect.orDie(environmentWork(environmentId).lease(runner, capacity, waitMs)),
+			leaseWork: (environmentId, runner, capacity, waitMs, mounts) =>
+				Effect.orDie(environmentWork(environmentId).lease(runner, capacity, waitMs, mounts)),
+			environmentRunner: (environmentId) => Effect.orDie(environmentWork(environmentId).runner()),
 			heartbeatWork: (environmentId, runner, leased) =>
 				Effect.orDie(environmentWork(environmentId).heartbeat(runner, leased)),
 			leasedWork: (environmentId, item) =>

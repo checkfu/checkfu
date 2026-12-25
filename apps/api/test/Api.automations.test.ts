@@ -335,6 +335,67 @@ it(
 )
 
 it(
+	"reads the Sessions of an Automation step together, in order and none past its limit",
+	{ timeout: 20_000 },
+	() =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				for (let index = 0; index < 5; index += 1) {
+					const created = yield* call(apiFetch, "POST", "/v1/sessions", {
+						agent: agentId,
+						environment_id: environmentId,
+					})
+					expect(created.status).toBe(201)
+				}
+				const query = {
+					type: "sessions",
+					agent_id: agentId,
+					status: "idle",
+					limit: 3,
+					then: { out: null, none: null, error: null },
+				} as const
+				const idsOf = (page: { readonly output: unknown }) =>
+					(
+						page.output as { readonly sessions: ReadonlyArray<{ readonly id: string }> }
+					).sessions.map(({ id }) => id)
+				const sessions = yield* SessionClient
+				const read: Array<string> = []
+				let reading = 0
+				let most = 0
+				const list = yield* makeWorkflowSessions.pipe(
+					Effect.provideService(SessionClient, {
+						forSession: (key) => {
+							const stub = sessions.forSession(key)
+							return {
+								...stub,
+								getSnapshot: () =>
+									Effect.gen(function* () {
+										read.push(key)
+										most = Math.max(most, ++reading)
+										yield* Effect.yieldNow
+										reading -= 1
+										return yield* stub.getSnapshot()
+									}),
+							}
+						},
+					}),
+				)
+				const all = idsOf(yield* list(DEFAULT_WORKSPACE_ID, { ...query, limit: 10 }))
+				expect(all).toHaveLength(5)
+				expect(most).toBe(5)
+				expect((yield* call(apiFetch, "POST", `/v1/sessions/${all[0]}/archive`)).status).toBe(200)
+
+				read.length = 0
+				const first = yield* list(DEFAULT_WORKSPACE_ID, query)
+				expect(idsOf(first)).toEqual(all.slice(1, 4))
+				expect(read).toEqual(all.slice(0, 4))
+				expect(idsOf(yield* list(DEFAULT_WORKSPACE_ID, query, first.position))).toEqual([all[4]])
+			}).pipe(Effect.orDie),
+		),
+)
+
+it(
 	"rechecks hosted Session transcript access for IDs retained by an Automation cursor",
 	{ timeout: 20_000 },
 	() =>
