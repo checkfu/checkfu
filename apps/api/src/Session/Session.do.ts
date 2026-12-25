@@ -100,6 +100,7 @@ import {
 import type {
 	BeginDeletionResult,
 	OutboxFlushResult,
+	SessionDeletionMarker,
 	SessionEventRow,
 	SessionOutboxItem,
 	SessionRunSummaryOutboxPayload,
@@ -527,11 +528,11 @@ export const makeSessionObjectController = (
 		let progress = marker.progress
 		const checkpoint = (next: NonNullable<typeof marker.progress>) =>
 			currentStore.checkpointDeletion(marker, next)
-		const resume = async () => {
+		const resume = async (dueAt = (options.now?.() ?? Date.now()) + 1) => {
 			await alarms().schedule({
 				jobId: DELETION_CLEANUP_JOB_ID,
 				kind: DELETION_CLEANUP_JOB_KIND,
-				dueAt: (options.now?.() ?? Date.now()) + 1,
+				dueAt,
 				policy: "retry",
 				payload: { workspace_id: marker.workspace_id },
 			})
@@ -662,8 +663,13 @@ export const makeSessionObjectController = (
 			checkpoint({ phase: "outbox" })
 		}
 		await runTeardown(lifecycleBoundary("delete.outbox", sessionId))
-		const report = await drainTenantOutbox(options.now?.() ?? Date.now())
+		const drainedAt = options.now?.() ?? Date.now()
+		const report = await drainTenantOutbox(drainedAt)
 		if (report.remaining > 0 && currentStore.blocksErasure()) {
+			const next = currentStore.nextOutboxAttemptAt()
+			if (report.attempted === 0 && next !== null && next > drainedAt) {
+				return resume(next)
+			}
 			if (report.flushed === 0) {
 				throw new Error(
 					`${report.remaining} of the session's usage and run records could not be delivered yet, so its deletion waits and retries.`,
@@ -1594,8 +1600,8 @@ export const makeSessionObjectController = (
 				publishBudgetAlerts(options.webhookEvents, WorkspaceId.make(payload.workspaceId), alerts),
 			)
 			// The run was told when the request settled, unless this object stopped or the run was out of reach.
-			const held = store().getRunBudgetReport(payload.requestId)
-			if (held !== null && options.automations !== undefined) {
+			const held = store().getRunBudgetReport(payload.requestId) ?? payload.runBudget
+			if (held !== undefined && options.automations !== undefined) {
 				await runEffect(
 					runBudgetStanding(options.automations, held.runId, held.report).pipe(
 						Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
@@ -1934,7 +1940,33 @@ export const makeSessionObjectController = (
 				})
 			}),
 		)
+	const settleAfterDeletion = (
+		marker: SessionDeletionMarker,
+		input: Parameters<ReturnType<typeof store>["settleCutCall"]>[0],
+	) =>
+		Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+			Effect.promise(async () => {
+				const kept = store().settleCutCall(input, nowMs)
+				if (kept) {
+					await alarms().schedule({
+						jobId: DELETION_CLEANUP_JOB_ID,
+						kind: DELETION_CLEANUP_JOB_KIND,
+						dueAt: nowMs,
+						policy: "retry",
+						payload: { workspace_id: marker.workspace_id },
+					})
+				}
+				return { ok: kept, abortRunaway: false }
+			}),
+		)
+
 	const runnerSettleModelUsage: SessionObjectShape["runnerSettleModelUsage"] = (input) =>
+		Effect.suspend(() => {
+			const marker = store().getDeletionMarker()
+			return marker === null ? settleInRunner(input) : settleAfterDeletion(marker, input)
+		})
+
+	const settleInRunner: SessionObjectShape["runnerSettleModelUsage"] = (input) =>
 		withInDoRunner((runner) =>
 			Effect.gen(function* () {
 				const snapshot = store().getSnapshot()

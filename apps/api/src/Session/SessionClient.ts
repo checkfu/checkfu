@@ -205,6 +205,20 @@ export const SessionClientLive = Layer.effect(
 	Effect.flatMap(SessionDO, (namespace) => makeSessionClient(namespace, "ApiWorker")),
 )
 
+const noRunner = () =>
+	Effect.die(
+		new Error(
+			"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+		),
+	)
+
+const noToolUrls = () =>
+	Effect.die(
+		new Error(
+			"makeSessionClientFromStores does not call tool URLs; use makeSessionObjectController instead.",
+		),
+	)
+
 /** Builds a `SessionClientService` backed directly by local `SessionStore` instances. */
 export const makeSessionClientFromStores = (
 	getStore: (sessionId: string) => SessionStore,
@@ -296,18 +310,8 @@ export const makeSessionClientFromStores = (
 			changeMount: (change) => Effect.sync(() => s().changeMount(change)),
 			putToolConfirmation: (input) => Effect.sync(() => s().putToolConfirmation(input)),
 			getToolConfirmation: (id) => Effect.sync(() => s().getToolConfirmation(id)),
-			callToolUrl: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not call tool URLs; use makeSessionObjectController instead.",
-					),
-				),
-			answerToolCallback: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not call tool URLs; use makeSessionObjectController instead.",
-					),
-				),
+			callToolUrl: noToolUrls,
+			answerToolCallback: noToolUrls,
 			commitToolAnswer: (input) => Effect.promise(() => s().commitToolAnswer(input)),
 			resolveToolConfirmation: (input) => Effect.sync(() => s().resolveToolConfirmation(input)),
 			listPendingToolConfirmations: (turn) =>
@@ -358,72 +362,17 @@ export const makeSessionClientFromStores = (
 					return true
 				}),
 			erase: () => Effect.sync(() => s().eraseAll()),
-			runnerOpenSession: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerSendInitialMessages: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerSendUserMessage: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerSteerQueuedMessage: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerSendSystemMessage: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerChangeContext: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerSendUserInterrupt: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerAnswerToolConfirmation: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerReturnCustomToolResult: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerArchiveSession: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerDeleteSession: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
+			runnerOpenSession: noRunner,
+			runnerSendInitialMessages: noRunner,
+			runnerSendUserMessage: noRunner,
+			runnerSteerQueuedMessage: noRunner,
+			runnerSendSystemMessage: noRunner,
+			runnerChangeContext: noRunner,
+			runnerSendUserInterrupt: noRunner,
+			runnerAnswerToolConfirmation: noRunner,
+			runnerReturnCustomToolResult: noRunner,
+			runnerArchiveSession: noRunner,
+			runnerDeleteSession: noRunner,
 			awaitAdmission: () => Effect.void,
 			clearPendingInputs: () =>
 				Effect.sync(() => {
@@ -433,24 +382,9 @@ export const makeSessionClientFromStores = (
 					s().clearPendingInputs()
 					return dropped
 				}),
-			runnerWaitForTurnSettlement: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerBeginModelUsage: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
-			runnerSettleModelUsage: () =>
-				Effect.die(
-					new Error(
-						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
-					),
-				),
+			runnerWaitForTurnSettlement: noRunner,
+			runnerBeginModelUsage: noRunner,
+			runnerSettleModelUsage: noRunner,
 		}
 	},
 })

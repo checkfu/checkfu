@@ -67,7 +67,7 @@ export const CheckfuCli = RootCommand.pipe(
 	]),
 )
 
-/** The groups that belong to a resource: those under it, as `webhooks:deliveries`, and the list of eval runs, which is under the eval set. */
+/** The groups that belong to a resource: those under it, as `webhooks:deliveries`, the list of eval runs, which is under the eval set, and `agents` for the source files of `agent`. */
 const nestedGroups = (path: ReadonlyArray<string> = []) =>
 	path.length === 2
 		? CheckfuCli.subcommands
@@ -75,7 +75,8 @@ const nestedGroups = (path: ReadonlyArray<string> = []) =>
 				.filter(
 					({ name }) =>
 						name.startsWith(`${path[1]}:`) ||
-						(path[1] === "eval-runs" && name === "eval-sets:runs"),
+						(path[1] === "eval-runs" && name === "eval-sets:runs") ||
+						(path[1] === "agent" && name === "agents"),
 				)
 		: []
 

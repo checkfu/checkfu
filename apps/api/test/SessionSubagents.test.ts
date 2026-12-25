@@ -535,3 +535,60 @@ describe("a session with a model spend limit", () => {
 		expect(answers.after).toEqual({ allowed: false, reason: "budget_reached" })
 	})
 })
+
+const WAITS =
+	"not finished: a tool call waits for an approval or an answer that you cannot give; a message from you ends its turn and drops the call"
+
+it.each([
+	{
+		request: { op: "wait", subagent_ids: ["sess_asks", "sess_idle"] },
+		text: `sess_asks: ${WAITS}\n\n\nsess_idle: idle\n`,
+	},
+	{
+		request: { op: "read", subagent_id: "sess_asks" },
+		text: `sess_asks: ${WAITS} (turn 1)`,
+	},
+	{
+		request: { op: "list" },
+		text: `sess_asks: ${WAITS} (turn 1)\nsess_idle: idle (turn 1)`,
+	},
+])("says in $request.op that a subagent waits for an approval", async ({ request, text }) => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const store = makeSessionStore(sql)
+		store.initSession({
+			sessionId: PARENT,
+			tenantId: "default",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "openrouter/test",
+		})
+		store.applyAction({ type: "start_turn", runId: "run_1" })
+		store.recordSubagentSession("sess_asks", 1)
+		store.recordSubagentSession("sess_idle", 1)
+		const reply = await Effect.runPromise(
+			sessionSubagent(PARENT, 1, 0, JSON.stringify(request)).pipe(
+				Effect.provide([
+					Layer.succeed(
+						SessionClient,
+						makeSessionClientFromStores(() => store),
+					),
+					Layer.mock(SessionRunner, {
+						getSession: (id) =>
+							Effect.succeed({
+								status: "idle",
+								turn: 1,
+								requires_action: id === "sess_asks",
+							} as never),
+					}),
+					Layer.mock(RepoClient, { forLineage: () => ({}) as RepoStub }),
+				]),
+			),
+		)
+		expect(reply).toEqual({ is_error: false, text })
+	} finally {
+		close()
+	}
+})

@@ -450,16 +450,22 @@ describe("Durable session deletion", () => {
 			})
 			expect(controller.store.getDeletionMarker()).toEqual(begun.marker)
 
-			// Immediately after erase: snapshot is null, outbox is empty, ALL live tables are empty.
+			// Immediately after erase: snapshot is null, ALL live tables are empty, and the outbox holds only
+			// the debit of the model call that was running.
 			expect(await Effect.runPromise(controller.getSnapshot())).toBeNull()
-			expect(await Effect.runPromise(controller.pendingOutboxCount())).toBe(0)
+			expect(
+				db
+					.prepare(
+						"SELECT kind, json_extract(payload_json, '$.requestId') AS request_id FROM tenant_outbox",
+					)
+					.all(),
+			).toEqual([{ kind: "usage_settlement", request_id: "req_1" }])
 			for (const table of [
 				"session_meta",
 				"events",
 				"runs",
 				"steps",
 				"pending_inputs",
-				"tenant_outbox",
 				"session_details",
 				"tool_confirmations",
 				"session_outputs",
@@ -1119,6 +1125,131 @@ describe("Durable session deletion", () => {
 				sessionMem.close()
 				tenantMem.close()
 				repoMem.close()
+			}
+		},
+	)
+
+	it.each([
+		{ cost: "its price", arrives: true, status: "settled", priced: true },
+		{ cost: "no price", arrives: true, status: "settled", priced: false },
+		{ cost: "nothing sent", arrives: true, status: "failed", priced: true },
+		{ cost: "no answer", arrives: false, status: "settled", priced: false },
+	] as const)(
+		"records a model call that was running when its session was deleted: $cost",
+		async ({ arrives, status, priced }) => {
+			let clockMs = 1_700_400_000_000
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const reports: Array<readonly [string, unknown]> = []
+			const automations = makeAutomationClientMemory(() => clockMs)
+			const db = new DatabaseSync(":memory:")
+			const sql = makeNodeDoSql(db)
+			const controller = () =>
+				makeSessionObjectController({
+					sql,
+					alarmPlatform: { setAlarm: () => {} },
+					now: () => clockMs,
+					tenants: tenantMem.service,
+					automations: {
+						...automations.service,
+						forRun: (runId) => ({
+							...automations.service.forRun(runId),
+							reportBudgetSpend: (report) =>
+								Effect.sync(() => {
+									reports.push([runId, report])
+									return { standing: "within" as const }
+								}),
+						}),
+					},
+				})
+			const id = SessionId.make("sesn_cut_call")
+			const settle = (from: ReturnType<typeof controller>) =>
+				from.settleModelUsage({
+					session_id: id,
+					request_id: "req_cut",
+					cost: priced
+						? { type: "catalog_estimate", micro_usd: 42 }
+						: { type: "unknown", micro_usd: null },
+					usage_known: priced,
+					input_tokens: 10,
+					output_tokens: 5,
+					cache_creation_input_tokens: 0,
+					cache_creation_5m_input_tokens: 0,
+					cache_creation_1h_input_tokens: 0,
+					cache_read_input_tokens: 0,
+					...(status === "failed" ? { close_unadmitted: true } : {}),
+				})
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const session = controller()
+						session.store.initSession({
+							sessionId: id,
+							tenantId: WORKSPACE_ID,
+							agentId: "agnt_1",
+							agentVersion: 1,
+							environmentId: "env_1",
+							harness: "pi",
+							model: "openai/gpt-4o-mini",
+						})
+						session.store.patchDetails({ system_context_json: '{"budget_run_id":"wrun_payer"}' })
+						const request =
+							"INSERT INTO session_model_requests (request_id,turn,provider,model,status,cost_micro_usd,started_at) VALUES (?,1,'openai','gpt-4o-mini',?,?,?)"
+						sql.exec(request, "req_done", "settled", 100, clockMs)
+						sql.exec(request, "req_cut", "started", 0, clockMs)
+
+						yield* session.beginDeletion({ workspaceId: WORKSPACE_ID })
+						expect(session.store.getSnapshot()).toBeNull()
+						expect(countRows(db, "events")).toBe(0)
+						expect(countRows(db, "session_model_requests")).toBe(0)
+						expect(yield* session.driveDeletionCleanup()).toBe(false)
+
+						const ledger = Effect.map(
+							tenantMem.service
+								.forTenant(WORKSPACE_ID)
+								.listUsageLedgerRows({ workspace_id: WORKSPACE_ID, session_id: id }),
+							({ totals }) => totals,
+						)
+						const restarted = controller()
+						if (arrives) {
+							clockMs += 60_000
+							expect(yield* settle(restarted)).toMatchObject({ ok: true })
+							if (status === "settled") {
+								expect(yield* settle(restarted)).toMatchObject({ ok: true })
+							}
+						} else {
+							clockMs += 14 * 60_000
+							expect(yield* restarted.driveDeletionCleanup()).toBe(false)
+							expect(yield* ledger).toMatchObject({ requests: 0 })
+							clockMs += 60_000
+						}
+						yield* Effect.promise(() => restarted.fireAlarm(clockMs))
+						expect(yield* restarted.driveDeletionCleanup()).toBe(true)
+						expect(restarted.store.getDeletionMarker()).toBeNull()
+						expect(yield* ledger).toMatchObject({
+							requests: status === "failed" ? 0 : 1,
+							cost_micro_usd: priced && status === "settled" ? 42 : 0,
+						})
+						expect(reports).toEqual(
+							status === "failed"
+								? []
+								: [
+										[
+											"wrun_payer",
+											{
+												payer_id: id,
+												turn: 1,
+												spent_micro_usd: priced ? 142 : 100,
+												unpriced_requests: priced ? 0 : 1,
+											},
+										],
+									],
+						)
+					}),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				automations.close()
 			}
 		},
 	)
