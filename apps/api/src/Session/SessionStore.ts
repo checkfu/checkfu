@@ -5,7 +5,12 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming, SessionRuntime } from "@checkfu/domain/Session"
-import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
+import type {
+	BudgetStop,
+	ModelUsage,
+	SessionRemovedResource,
+	StopReason,
+} from "@checkfu/sdk/Schemas"
 import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
 import {
 	sessionEventId,
@@ -39,6 +44,7 @@ import {
 	contextAfterReply,
 	EMPTY_MODEL_USAGE,
 	EMPTY_PREVIEW_STATE,
+	decodeSessionResourcesJson,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
@@ -444,6 +450,25 @@ export type PendingInputCancellation =
 	| { readonly type: "taken_back"; readonly mark: SessionEventRow }
 	| { readonly type: "unscheduled" }
 	| { readonly type: "gone" }
+
+/** A move of the session to another version of its agent, with the session details that change with it. */
+export interface AgentVersionMove {
+	readonly from: number
+	readonly to: number
+	readonly harness: string
+	readonly model: string
+	/** The JSON of the resources the move was worked out from. */
+	readonly from_resources: string
+	readonly removed_resources: ReadonlyArray<SessionRemovedResource>
+	readonly patch: Partial<SessionDetailsRecord>
+}
+
+/** `busy` while a turn runs or waits for an answer, `superseded` when another move or a change of the resources came first. */
+export type AgentVersionMoveResult =
+	| { readonly type: "moved"; readonly event: SessionEventRow }
+	| { readonly type: "busy" }
+	| { readonly type: "ended" }
+	| { readonly type: "superseded" }
 
 /** What a Session did with a request for another model: took it, or why it did not. */
 export type RuntimeSelection = "selected" | "terminated" | "running" | "requires_action"
@@ -1929,6 +1954,66 @@ export const makeSessionStore = (
 			await bestEffortDeleteSpillover(options?.spillover, [cancelled.spilloverKey])
 		}
 		return { type: "taken_back", mark: cancelled.row }
+	}
+
+	const moveAgentVersion = (move: AgentVersionMove): AgentVersionMoveResult =>
+		sql.transaction(() => {
+			const snapshot = getSnapshot()
+			if (snapshot === null) {
+				return { type: "ended" }
+			}
+			const { meta, state, details } = snapshot
+			if (details.archived || details.deleted || state.status === "terminated") {
+				return { type: "ended" }
+			}
+			if (state.status !== "idle" || state.pendingActionCallIds.length > 0) {
+				return { type: "busy" }
+			}
+			if (
+				meta.agentVersion !== move.from ||
+				JSON.stringify(decodeSessionResourcesJson(details.resources_json)) !== move.from_resources
+			) {
+				return { type: "superseded" }
+			}
+			sql.exec(
+				"UPDATE session_meta SET agent_version = ?, harness = ?, model = ?, updated_at = ? WHERE id = 1",
+				move.to,
+				move.harness,
+				move.model,
+				now(),
+			)
+			runtimeStore.patchDetails(move.patch)
+			const payload = {
+				type: "session.agent_updated",
+				from_version: move.from,
+				to_version: move.to,
+				removed_resources: move.removed_resources,
+			}
+			const payloadJson = JSON.stringify(payload)
+			return {
+				type: "moved",
+				event: insertEvent(
+					{
+						eventId: submittedSessionEventId(meta.sessionId, `agent-updated:${getLatestSeq() + 1}`),
+						turn: state.turn,
+						type: payload.type,
+						payload,
+					},
+					payloadJson,
+					textEncoder.encode(payloadJson).byteLength,
+					null,
+				),
+			}
+		})
+
+	/** The agent version in force at an event: the one the next move left, or the session's own when none followed. */
+	const agentVersionAt = (seq: number): number => {
+		const next = sqlOne(
+			sql,
+			"SELECT json_extract(payload_json, '$.from_version') AS version FROM events WHERE seq > ? AND type = 'session.agent_updated' ORDER BY seq ASC LIMIT 1",
+			seq,
+		)
+		return next === undefined ? getMeta().agentVersion : rowNumber(next, "version")
 	}
 
 	const recordSubagentSession = (sessionId: string, turn: number): void => {
@@ -4412,6 +4497,8 @@ FROM session_meta WHERE id=1`,
 		submitUserInput,
 		listPendingInputs,
 		cancelPendingInput,
+		moveAgentVersion,
+		agentVersionAt,
 		steerPendingInput,
 		recordSubagentSession,
 		listSubagentSessions,

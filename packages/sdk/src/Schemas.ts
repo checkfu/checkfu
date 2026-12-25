@@ -1979,6 +1979,30 @@ export const MachineTime = Schema.Struct({
 	),
 })
 
+/** A Skill or memory store a session lost when it moved to another version of its Agent. */
+export const SessionRemovedResource = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("skill"),
+		id: ResourceId,
+		artifact_id: ResourceId,
+		version: PositiveInt,
+		name: Schema.String,
+	}).annotate({ title: "SessionRemovedSkill" }),
+	Schema.Struct({
+		type: Schema.Literal("memory_store"),
+		id: ResourceId,
+		memory_store_id: ResourceId,
+		access: MemoryAccess,
+		name: Schema.String,
+	}).annotate({ title: "SessionRemovedMemoryStore" }),
+])
+export type SessionRemovedResource = typeof SessionRemovedResource.Type
+
+export const SessionRemovedResources = Schema.Array(SessionRemovedResource).annotate({
+	description:
+		"The Skills and memory stores that left the session because the old Agent version lists them and the new one does not. One the session was given itself is among them when it is the same Skill version, or the same store with the same access and instructions. Moving back to the old version mounts them again. A memory store keeps its files.",
+})
+
 export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
@@ -2147,6 +2171,15 @@ export const SessionEventFields = {
 		error_type: Schema.String.annotate({
 			description: "What the provider answered, such as model_overloaded_error.",
 		}),
+	},
+	"session.agent_updated": {
+		from_version: PositiveInt.annotate({
+			description: "The Agent version the session's turns ran on until now.",
+		}),
+		to_version: PositiveInt.annotate({
+			description: "The Agent version the session's later turns run on.",
+		}),
+		removed_resources: SessionRemovedResources,
 	},
 	"session.status_queued": {
 		turn: PositiveInt.annotate({ description: "The turn the message starts once a slot frees." }),
