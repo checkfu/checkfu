@@ -5,6 +5,11 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { upcomingOccurrences } from "@checkfu/domain/Automation"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
+import type {
+	RunVerifyStep,
+	TurnOutputContract,
+	TurnReplayCall,
+} from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming, SessionRuntime } from "@checkfu/domain/Session"
 import { MessageRepeat } from "@checkfu/sdk/Schemas"
 import type {
@@ -536,8 +541,23 @@ export interface ActiveRunHeartbeat {
 	readonly lastHeartbeatAt: number
 }
 
+/** What a message asks of the turn that reads it, stored with the message. */
+interface RunSettings {
+	readonly output?: TurnOutputContract
+	readonly verify?: RunVerifyStep
+	readonly replay?: ReadonlyArray<TurnReplayCall>
+	readonly run_spend_limit_micro_usd?: number
+}
+
+/** The archive of a session, as its one write stored it. */
+export interface SessionArchiving {
+	readonly turn: number
+	readonly terminated: SessionEventRow
+	readonly events: ReadonlyArray<SessionEventRow>
+}
+
 /** Input parameters for atomically starting a turn or queuing a user message in `SessionDO`. */
-export interface SubmitUserInputRequest {
+export interface SubmitUserInputRequest extends RunSettings {
 	readonly runId: string
 	readonly inputId: string
 	readonly automationId?: string
@@ -1973,6 +1993,35 @@ export const makeSessionStore = (
 		)
 	}
 
+	const storeRunSettings = (settings: RunSettings, turn: number, currentTurn: number): void => {
+		const { output, verify, replay, run_spend_limit_micro_usd: limit } = settings
+		if ((output ?? verify ?? replay ?? limit) === undefined) {
+			return
+		}
+		const context = decodeSessionExtendedContext(runtimeStore.getDetails().system_context_json)
+		const withSetting = <A>(
+			byTurn: Readonly<Record<string, A>> | undefined,
+			setting: A | undefined,
+		): Readonly<Record<string, A>> | undefined =>
+			setting === undefined
+				? byTurn
+				: {
+						...Object.fromEntries(
+							Object.entries(byTurn ?? {}).filter(([key]) => Number(key) >= currentTurn),
+						),
+						[String(turn)]: setting,
+					}
+		runtimeStore.patchDetails({
+			system_context_json: JSON.stringify({
+				...context,
+				output_contracts: withSetting(context.output_contracts, output),
+				verify_steps: withSetting(context.verify_steps, verify),
+				replay_calls: withSetting(context.replay_calls, replay),
+				run_spend_limits: withSetting(context.run_spend_limits, limit),
+			}),
+		})
+	}
+
 	// A dropped message stays in the log at turn 0, which no run has: the next turn is not its sender's.
 	const clearPendingInputs = (): void => {
 		sql.transaction(() => {
@@ -2220,10 +2269,31 @@ export const makeSessionStore = (
 		readonly runOutput?: TurnOutput
 		readonly runVerification?: RunVerification
 		readonly runTiming?: HarnessTurnTiming
+		readonly systemMessage?: { readonly text: string; readonly length: number }
 	}
 
-	const appendEvent = async (input: EventInput): Promise<SessionEventRow> =>
-		(await prepareEvent(input)).append()
+	const appendEvent = async (input: EventInput): Promise<SessionEventRow> => {
+		const { append } = await prepareEvent(input)
+		const { systemMessage } = input
+		if (systemMessage === undefined) {
+			return append()
+		}
+		return sql.transaction(() => {
+			const isNew =
+				sqlOne(sql, "SELECT seq FROM events WHERE event_id = ?", input.eventId) === undefined
+			if (isNew) {
+				const context = decodeSessionExtendedContext(runtimeStore.getDetails().system_context_json)
+				runtimeStore.patchDetails({
+					system_context_json: JSON.stringify({
+						...context,
+						system_messages: [...(context.system_messages ?? []), systemMessage.text],
+						system_context_length: (context.system_context_length ?? 0) + systemMessage.length,
+					}),
+				})
+			}
+			return append()
+		})
+	}
 
 	// Stage large payloads before entering a local transaction.
 	const prepareEvent = async (input: EventInput, uniqueUpload = false) => {
@@ -4005,6 +4075,79 @@ FROM session_meta WHERE id=1`,
 			}
 		})
 
+	/** Archives the session and ends its turn in one write; null when it is archived or gone. */
+	const archive = (atMs: number = now()): SessionArchiving | null =>
+		sql.transaction(() => {
+			const snapshot = getSnapshot()
+			if (snapshot === null) {
+				return null
+			}
+			const { meta, state, details } = snapshot
+			// v0.0.9 marked a session archived before it ended the turn, so that alone is not an archive.
+			if (details.deleted || (details.archived && state.status === "terminated")) {
+				return null
+			}
+			const archivedAt = details.archived_at ?? atMs
+			const { turn } = state
+			const wasActive = state.status === "running" || state.status === "paused"
+			const append = <Payload extends { readonly type: string }>(key: string, payload: Payload) => {
+				const json = JSON.stringify(payload)
+				return insertEvent(
+					{
+						eventId: submittedSessionEventId(meta.sessionId, `${key}:${archivedAt}`),
+						turn,
+						type: payload.type,
+						payload,
+					},
+					json,
+					textEncoder.encode(json).byteLength,
+					null,
+				)
+			}
+			const cancelledIds = wasActive ? cancelPendingCalls(turn) : []
+			const requestEnd =
+				wasActive && details.open_model_request_id !== null
+					? append(`req-end-archive:${turn}`, {
+							type: "span.model_request_end",
+							turn,
+							request_seq: Math.max(1, details.model_requests_started),
+							model_request_start_id: details.open_model_request_id,
+							model_usage: EMPTY_MODEL_USAGE,
+							is_error: true,
+						})
+					: undefined
+			applyActionInTx({ type: "archive" }, atMs)
+			const terminated = append("terminated", {
+				type: "session.status_terminated",
+				turn,
+				...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
+			})
+			const context = decodeSessionExtendedContext(details.system_context_json)
+			runtimeStore.patchDetails({
+				archived: true,
+				archived_at: archivedAt,
+				open_model_request_id: null,
+				...(wasActive
+					? {
+							system_context_json: JSON.stringify({
+								...context,
+								preview: EMPTY_PREVIEW_STATE,
+								turn_completed_at: {
+									...context.turn_completed_at,
+									[String(turn)]: context.turn_completed_at?.[String(turn)] ?? terminated.createdAt,
+								},
+							}),
+						}
+					: {}),
+			})
+			const archived = append("archived", { type: "session.archived" })
+			return {
+				turn,
+				terminated,
+				events: [...(requestEnd === undefined ? [] : [requestEnd]), terminated, archived],
+			}
+		})
+
 	const failRunningTurn = (
 		fence: TurnFailureFence,
 		cause: "recovery_strike" | "abandon_interrupted_turn",
@@ -4274,6 +4417,7 @@ FROM session_meta WHERE id=1`,
 						recordRunStarted(input.runId, transition.state.turn, ts)
 						replaceStatusSyncOutbox(meta, transition.state, ts)
 						const event = insertUserMessageEvent(transition.state.turn)
+						storeRunSettings(input, transition.state.turn, transition.state.turn)
 						return {
 							status: "started" as const,
 							turn: transition.state.turn,
@@ -4336,6 +4480,7 @@ FROM session_meta WHERE id=1`,
 					ts,
 				)
 				const event = insertUserMessageEvent(targetTurn)
+				storeRunSettings(input, targetTurn, before.turn)
 				return {
 					status: "queued" as const,
 					turn: targetTurn,
@@ -4670,6 +4815,7 @@ FROM session_meta WHERE id=1`,
 		commitToolAnswer,
 		deleteOutboxRow,
 		endTurnSegment,
+		archive,
 		failRunningTurn,
 		migrationReport,
 		initSession,
