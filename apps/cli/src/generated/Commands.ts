@@ -5991,6 +5991,22 @@ const budgetsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "dryRun",
+			flagName: "dry-run",
+			wireName: "dry_run",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "reason",
+			flagName: "reason",
+			wireName: "reason",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -6018,11 +6034,21 @@ const budgetsUpdateCommand = CommandMake(
 			FlagWithDescription('Updated hard-limit action: "alert" or "block".'),
 			FlagOptional,
 		),
+		dryRun: FlagBoolean("dry-run").pipe(
+			FlagWithDescription(
+				"Answer with the budget as it would be, and with its effect, and save nothing.",
+			),
+			FlagOptional,
+		),
+		reason: FlagString("reason").pipe(
+			FlagWithDescription("Why the budget changes, kept in the audit log."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(budgetsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Update a budget's name, thresholds, or enforcement action. (accepts flags and/or JSON/YAML on stdin)",
+		"Update a budget's name, thresholds, or enforcement action. dry_run previews the change. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -12084,7 +12110,7 @@ const runsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(runsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. Retry with the same Idempotency-Key within 24 hours to get the answer of the first request, not a second paid run; the answer is kept that long for it, and a retry sent while the run is still going waits for it. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
+		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

@@ -1691,7 +1691,7 @@ export class BudgetsResource {
 		)
 	}
 
-	/** Update a budget's name, thresholds, or enforcement action. */
+	/** Update a budget's name, thresholds, or enforcement action. dry_run previews the change. */
 	update(
 		budgetId: PromiseOperationTypes["budgets.update"]["path"]["budget_id"],
 		params: PromiseOperationTypes["budgets.update"]["body"],
@@ -3972,7 +3972,7 @@ export class RunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. Retry with the same Idempotency-Key within 24 hours to get the answer of the first request, not a second paid run; the answer is kept that long for it, and a retry sent while the run is still going waits for it. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: PromiseOperationTypes["runs.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -8853,6 +8853,8 @@ export type JsonUpdateBudgetBodyInput = {
 	readonly soft_limit?: number | undefined
 	readonly hard_limit?: number | undefined
 	readonly action?: "alert" | "block" | undefined
+	readonly dry_run?: boolean | undefined
+	readonly reason?: string | undefined
 }
 export type JsonCodingTaskInputInput = {
 	readonly source_task?: string | undefined
@@ -12823,6 +12825,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12850,6 +12859,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12883,6 +12899,13 @@ export interface PromiseOperationTypes {
 				readonly soft_threshold_reached: boolean
 				readonly hard_threshold_reached: boolean
 				readonly blocked_by_unpriced_request: boolean
+				readonly effect?: {
+					readonly daily_average_units: number | null
+					readonly reaches_limit_at: string | null
+					readonly blocks_now: boolean
+					readonly running_sessions: ReadonlyArray<string>
+					readonly running_automation_runs: ReadonlyArray<string>
+				}
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
@@ -12912,6 +12935,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12939,6 +12969,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12966,6 +13003,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12993,6 +13037,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null

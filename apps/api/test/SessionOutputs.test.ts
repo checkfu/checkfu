@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { sha256Hex } from "../src/Sha256Hex.ts"
 import {
 	MAX_OUTPUT_FILE_BYTES,
 	MAX_OUTPUT_ENTRIES,
@@ -7,9 +8,31 @@ import {
 	makeSessionOutputs,
 } from "../src/Workspace/SessionOutputs.ts"
 
+type Files = Parameters<typeof makeSessionOutputs>[0]
+
+/** Outputs whose files are hashed, and read in ranges, by reading them, unless a test says how. */
+const outputsOf = (
+	files: Pick<Files, "list" | "read"> & Partial<Files>,
+	options?: Parameters<typeof makeSessionOutputs>[1],
+) =>
+	makeSessionOutputs(
+		{
+			hash: async (path, limit) => {
+				const bytes = await files.read(path, limit + 1)
+				return bytes.byteLength > limit
+					? "too_large"
+					: { size: bytes.byteLength, sha256: await sha256Hex(bytes) }
+			},
+			readRange: async (path, offset, length) =>
+				(await files.read(path, offset + length)).subarray(offset),
+			...files,
+		},
+		options,
+	)
+
 const workspace = () => {
 	const reads: Array<string> = []
-	const outputs = makeSessionOutputs({
+	const outputs = outputsOf({
 		list: () => Promise.resolve([]),
 		read: (file) => {
 			reads.push(file)
@@ -45,7 +68,7 @@ describe("A session's outputs reader", () => {
 
 	it("saves the regular files and skips, by name, what is not one or is not allowed", async () => {
 		const reads: Array<string> = []
-		const outputs = makeSessionOutputs({
+		const outputs = outputsOf({
 			list: async () => [
 				{ path: "report.md", type: "file" },
 				{ path: "data", type: "dir" },
@@ -81,7 +104,7 @@ describe("A session's outputs reader", () => {
 				g: 0,
 			}),
 		)
-		const outputs = makeSessionOutputs(
+		const outputs = outputsOf(
 			{
 				list: async () => [...sizes.keys(), "gone"].map((path) => ({ path, type: "file" })),
 				read: async (path, limit) =>
@@ -112,7 +135,7 @@ describe("A session's outputs reader", () => {
 			(_, index) => "oversized-" + index.toString().padStart(3, "0"),
 		)
 		const observed: Array<string> = []
-		const outputs = makeSessionOutputs({
+		const outputs = outputsOf({
 			list: async () => paths.map((path) => ({ path, type: "file" })),
 			hash: async (path, limit) => {
 				observed.push(path)
@@ -139,7 +162,7 @@ describe("A session's outputs reader", () => {
 			{ length: MAX_OUTPUT_FILES + 100 },
 			(_, index) => `f${index.toString().padStart(4, "0")}`,
 		)
-		const outputs = makeSessionOutputs({
+		const outputs = outputsOf({
 			list: async () => paths.toReversed().map((path) => ({ path, type: "file" })),
 			read: async () => new Uint8Array([1]),
 		})
@@ -161,7 +184,7 @@ describe("A session's outputs reader", () => {
 			path: `f${index.toString().padStart(5, "0")}`,
 			type: "file" as const,
 		}))
-		const outputs = makeSessionOutputs({
+		const outputs = outputsOf({
 			list: async (limit) => many.slice(0, limit),
 			read: async () => new Uint8Array([1]),
 		})
@@ -181,7 +204,7 @@ describe("A session's outputs reader", () => {
 
 	it("allows files up to the 100 MiB per-file limit via hash and streams byte ranges within the batch cap", async () => {
 		const observedRanges: Array<{ path: string; offset: number; length: number }> = []
-		const outputs = makeSessionOutputs({
+		const outputs = outputsOf({
 			list: async () => [
 				{ path: "huge.bin", type: "file" },
 				{ path: "too-big.bin", type: "file" },
@@ -224,7 +247,7 @@ describe("A session's outputs reader", () => {
 	})
 
 	it("shows a path it cannot allow in a short printable form", async () => {
-		const outputs = makeSessionOutputs({
+		const outputs = outputsOf({
 			list: async () => [{ path: `\u0000\u0085${"x".repeat(600)}`, type: "file" }],
 			read: async () => new Uint8Array(0),
 		})
@@ -237,7 +260,7 @@ describe("A session's outputs reader", () => {
 	it("reports a pruned output directory while saving its sibling", async () => {
 		const reads: Array<string> = []
 		const directory = ["a".repeat(200), "b".repeat(200), "c".repeat(120)].join("/")
-		const outputs = makeSessionOutputs({
+		const outputs = outputsOf({
 			list: async () => [
 				{ path: directory, type: "pruned_directory" },
 				{ path: "report.txt", type: "file" },
@@ -258,7 +281,7 @@ describe("A session's outputs reader", () => {
 	})
 
 	it("reads the files after one that is gone or has changed size", async () => {
-		const outputs = makeSessionOutputs({
+		const outputs = outputsOf({
 			list: async () => [],
 			read: async (path) =>
 				path === "gone"
@@ -278,7 +301,7 @@ describe("A session's outputs reader", () => {
 
 	it.each([2, 4])("discards a %i-byte reread of a 3-byte file", async (size) => {
 		const limits: Array<number> = []
-		const outputs = makeSessionOutputs({
+		const outputs = outputsOf({
 			list: async () => [],
 			read: async (_, limit) => {
 				limits.push(limit)

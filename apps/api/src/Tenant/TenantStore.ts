@@ -65,6 +65,8 @@ export const WEBHOOK_SUBSCRIPTION_HISTORY_RETENTION_MS = 30 * 24 * 60 * 60 * 100
 export const TENANT_RETENTION_PRUNE_BATCH = 500
 /** Recurring interval in milliseconds between scheduled `TenantDO` retention maintenance ticks (24 hours). */
 export const TENANT_RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000
+/** Shortest wait in milliseconds before the next tick, so an expired idempotency key outlives its 24 hours by at most this. */
+export const TENANT_RETENTION_MIN_INTERVAL_MS = 60 * 60 * 1000
 /** Follow-up delay in milliseconds when a retention batch hits its limit and more backlog remains. */
 export const TENANT_RETENTION_CONTINUATION_DELAY_MS = 5000
 /** Alarm job kind used by `TenantDO` to expire rotated previous webhook secrets. */
@@ -437,6 +439,8 @@ export interface TenantRetentionPruneReport {
 	readonly usage_actor_daily_pruned: number
 	readonly has_more: boolean
 	readonly has_retained_data: boolean
+	/** When the oldest idempotency key still held was stored. */
+	readonly oldest_idempotency_key_at: number | null
 }
 
 /** Paginated usage ledger entries paired with aggregate totals across the matching filter. */
@@ -1892,11 +1896,13 @@ ORDER BY 1 LIMIT ?`,
 			webhookHistoryPruned >= limit ||
 			webhookDedupPruned >= limit
 
+		const oldestKey = sqlOne(sql, "SELECT MIN(created_at) AS oldest FROM idempotency_keys")
+		const oldestKeyAt = oldestKey === undefined ? null : rowNullableNumber(oldestKey, "oldest")
 		const hasRetainedData =
 			hasMore ||
 			sqlOne(sql, "SELECT 1 AS present FROM usage_day_totals LIMIT 1") !== undefined ||
 			sqlOne(sql, "SELECT 1 AS present FROM audit_records LIMIT 1") !== undefined ||
-			sqlOne(sql, "SELECT 1 AS present FROM idempotency_keys LIMIT 1") !== undefined ||
+			oldestKeyAt !== null ||
 			sqlOne(sql, "SELECT 1 AS present FROM budget_spend_dedup LIMIT 1") !== undefined ||
 			sqlOne(sql, "SELECT 1 AS present FROM listing WHERE status = 2 LIMIT 1") !== undefined ||
 			sqlOne(sql, "SELECT 1 AS present FROM webhook_outcome_dedup LIMIT 1") !== undefined ||
@@ -1931,6 +1937,7 @@ ORDER BY 1 LIMIT ?`,
 			usage_actor_daily_pruned: usageActorDailyPruned,
 			has_more: hasMore,
 			has_retained_data: hasRetainedData,
+			oldest_idempotency_key_at: oldestKeyAt,
 		}
 	}
 
@@ -2193,8 +2200,11 @@ ORDER BY 1 LIMIT ?`,
 		...makeTenantGoals(sql),
 		...makeExporters(sql),
 		...makeTenantHistoryStores(sql),
-		keptRunAnswer: runIndex.keptRunAnswer,
+		claimRun: (input: Parameters<typeof runIndex.claimRun>[0], nowMs: number = now()) =>
+			runIndex.claimRun(input, nowMs, nowMs - IDEMPOTENCY_KEY_RETENTION_MS),
+		keyedRun: runIndex.keyedRun,
 		keepRunAnswer: runIndex.keepRunAnswer,
+		releaseRun: runIndex.releaseRun,
 		listPeople: runIndex.listPeople,
 		listRunIndex: runIndex.listRunIndex,
 		groupRunIndex: runIndex.groupRunIndex,
@@ -2343,7 +2353,13 @@ export const runTenantAlarmJobs = async (
 				await alarms.schedule({
 					jobId: TENANT_RETENTION_PRUNE_JOB_ID,
 					kind: TENANT_RETENTION_PRUNE_JOB_KIND,
-					dueAt: nowMs + TENANT_RETENTION_INTERVAL_MS,
+					dueAt: Math.min(
+						nowMs + TENANT_RETENTION_INTERVAL_MS,
+						Math.max(
+							nowMs + TENANT_RETENTION_MIN_INTERVAL_MS,
+							(report.oldest_idempotency_key_at ?? nowMs) + IDEMPOTENCY_KEY_RETENTION_MS + 1,
+						),
+					),
 					policy: "retry",
 					payload: null,
 				})

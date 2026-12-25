@@ -31,6 +31,7 @@ import type {
 	JournalStepSummary,
 	ModelAdmission,
 	OpenSessionInput,
+	SessionEnds,
 	SessionAction,
 	SessionCoreState,
 	SessionTransitionResult,
@@ -276,11 +277,14 @@ export type SessionObjectShape = {
 			readonly pendingFork?: boolean
 			/** Writes, with a new session, a job that erases it unless `beginPublish` follows. */
 			readonly opening?: boolean
+			/** Writes, with a new session, the jobs that archive it and delete it. */
+			readonly ends?: SessionEnds
 		},
 	) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
 	readonly getMeta: () => Effect.Effect<SessionMeta>
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
+	readonly getSettledSpend: () => Effect.Effect<number>
 	readonly slot: () => Effect.Effect<SessionSlot>
 	readonly failInterruptedTurn: (fence: TurnFailureFence) => Effect.Effect<boolean>
 	/** Writes how a segment of the running turn is over, in one transaction, and publishes its events. Repeating the call answers the same. */

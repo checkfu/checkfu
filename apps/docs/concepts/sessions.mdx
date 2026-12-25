@@ -40,7 +40,7 @@ checkfu sessions connect "$SESSION_ID"
 
 </CodeGroup>
 
-Passing an Agent ID pins its latest version. Later edits to the Agent never change running Sessions. Omitting `environment_id` uses (or creates) the workspace's default Environment.
+Passing an Agent ID pins its latest version, or the version a running [experiment](/concepts/agents#experiments) assigns. Later edits to the Agent never change running Sessions. Omitting `environment_id` uses the workspace's default Environment, named `default`, which Checkfu creates the first time it is needed.
 
 ## Turn lifecycle
 
@@ -57,7 +57,7 @@ stateDiagram-v2
   terminated --> archived: POST /archive
 ```
 
-Sending a `user.message` starts a turn. Every turn finishes with either `session.status_idle` (always inspect `stop_reason.type` — it can be `end_turn`, `requires_action`, `interrupted`, `refusal`, `tool_limit`, `budget_reached`, `budget_unavailable`, or `retries_exhausted`) or `session.status_terminated` on an unrecoverable error. Send `user.interrupt` to cancel a running turn. A `user.message` sent while a turn waits on `requires_action` ends that turn as `user.interrupt` does (its waiting calls never run and a late answer to them is refused), then starts the next turn with the message. If a model provider rejects an uploaded image, Checkfu automatically retries once with a text placeholder and omits that image on later turns.
+Sending a `user.message` starts a turn. Every turn finishes with either `session.status_idle` (always inspect `stop_reason.type` — it can be `end_turn`, `requires_action`, `interrupted`, `refusal`, `tool_limit`, `budget_reached`, `budget_unavailable`, or `retries_exhausted`) or `session.status_terminated` on an unrecoverable error. Send `user.interrupt` to cancel a running turn. That turn ends with `end_turn` and its run is `stopped`; `interrupted` means the runtime cut the turn itself, as a fork does. A `user.message` sent while a turn waits on `requires_action` ends that turn as `user.interrupt` does (its waiting calls never run and a late answer to them is refused), then starts the next turn with the message. If a model provider rejects an uploaded image, Checkfu automatically retries once with a text placeholder and omits that image on later turns.
 
 Every event carries a monotonic `seq` for [resuming streams](/guides/resume-a-stream). See [Events](/reference/events) for the full event catalog.
 
@@ -131,11 +131,11 @@ Switch the model on an idle Session (returns `409` while running or waiting on `
 <CodeGroup>
 
 ```ts TypeScript
-await client.sessions.selectRuntime(session.id, { model: "openai/gpt-5.4" })
+await client.sessions.selectRuntime(session.id, { model: "openai/gpt-6.2-sol" })
 ```
 
 ```sh CLI
-checkfu sessions select-runtime --session-id "$SESSION_ID" --model openai/gpt-5.4
+checkfu sessions select-runtime --session-id "$SESSION_ID" --model openai/gpt-6.2-sol
 ```
 
 </CodeGroup>
@@ -221,11 +221,7 @@ The endpoints are under `/v1/history_stores/{history_store_id}`.
 
 `POST /v1/runs` takes an agent, a `prompt` and an optional `output_schema`. It runs the prompt on a Session made for the request, waits up to `timeout_ms` for the run to settle, and returns the run with its reply and parsed output. The Session is deleted when the request ends. An agent with `replies_only` set runs without a machine or file tools.
 
-### Failures grouped into issues
-
-When runs of one Agent version fail with the same `error.type` three times within a day, the workspace opens an issue for that version and error type. `GET /v1/issues` lists issues with the newest failure first. It filters by `agent_id`, `agent_version` (with `agent_id`, as for runs and Sessions) and `status`. Each issue gives `occurrences` (its failed runs still in the run index), `first_seen_at`, `last_seen_at` and up to five `example_runs`.
-
-`POST /v1/issues/{id}` sets `status` to `open`, `resolved` or `ignored`, with an optional `resolution_note` (up to 2,000 characters; left out, the note is kept, and `null` clears it). A resolved issue opens again at its next failure after it was resolved and keeps its note, so the open issue shows what was tried. An ignored issue stays ignored. The CLI commands are `checkfu issues list|retrieve|update`.
+Runs that keep failing the same way are grouped into [failure issues](#failure-issues).
 
 ### A turn as a trace
 
@@ -304,12 +300,12 @@ The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted 
 | `/mnt/session/uploads/<path>` | Attached [Files](/concepts/files)                              | Read-only               |
 | `/mnt/skills/<name>`          | Mounted Skills (`SKILL.md` + resources)                        | Read-only               |
 
-Both file tools and `bash` read every mount directly. The file tools work only in these paths, and refuse any other, such as `/tmp` or `/etc`; `bash` reaches the rest of the Linux container. Four API routes inspect saved `/workspace` commits without starting the Linux container:
+Both file tools and `bash` read every mount directly. The file tools work only in these paths, and refuse any other, such as `/tmp` or `/etc`; `bash` reaches the rest of the Linux container. Five API routes read the saved `/workspace` without starting the Linux container:
 
 - `GET /v1/sessions/{session_id}/workspace/files?path=/workspace` — directory listing
 - `GET /v1/sessions/{session_id}/workspace/files/content?path=...` — single file up to 1 MiB (`utf8` or `base64`)
 - `GET /v1/sessions/{session_id}/workspace/files/raw?path=...` — a file's bytes of any size, whole or by one `Range`, with its sha256 as the `ETag`
-- Both take `at_commit`, a commit ID from `…/workspace/commits`, to read the file as it was at that commit
+- `files/content` and `files/raw` take `at_commit`, a commit ID from `…/workspace/commits`, to read the file as it was at that commit
 - `GET /v1/sessions/{session_id}/workspace/search?query=...` — text search
 - `GET /v1/sessions/{session_id}/workspace/commits` — commit log, newest first
 
@@ -365,13 +361,13 @@ For creation times, use ISO 8601 timestamps with a time zone, such as `2026-05-0
 
 ## Failure issues
 
-When three runs of one agent version fail with the same error type within a day, the workspace opens an issue for that version and error type. An issue counts its failed runs, keeps when the first and last happened, and links the newest failed runs as examples.
+When three runs of one Agent version fail with the same `error.type` within a day, the workspace opens an issue for that version and error type. Each issue gives `occurrences` (its failed runs still in the run index), `first_seen_at`, `last_seen_at` and up to five `example_runs`.
 
 In the Dashboard, open **Issues** to resolve, ignore or reopen an issue. These shortcuts keep the existing note. To explain a decision, choose **Add note** or **Edit note**, enter up to 2,000 characters, then select the status action that saves the note. To remove a note, delete its text and select the action that clears it. **Cancel** discards the draft.
 
-- `GET /v1/issues` (`checkfu issues list`) lists issues, newest failure first, filtered by `agent_id`, `agent_version` and `status`.
-- `GET /v1/issues/{issue_id}` reads one issue.
-- `POST /v1/issues/{issue_id}` sets `status` to `open`, `resolved` or `ignored`, with an optional `resolution_note`. A resolved issue opens again at its next failure. An ignored one stays ignored.
+- `GET /v1/issues` (`checkfu issues list`) lists issues, newest failure first, filtered by `agent_id`, `agent_version` (with `agent_id`, as for runs and Sessions) and `status`.
+- `GET /v1/issues/{issue_id}` (`checkfu issues retrieve`) reads one issue.
+- `POST /v1/issues/{issue_id}` (`checkfu issues update`) sets `status` to `open`, `resolved` or `ignored`, with an optional `resolution_note` (up to 2,000 characters; left out, the note is kept, and `null` clears it). A resolved issue opens again at its next failure after it was resolved and keeps its note, so the open issue shows what was tried. An ignored one stays ignored.
 
 ## Archive and delete
 

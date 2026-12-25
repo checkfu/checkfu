@@ -108,6 +108,7 @@ import {
 	isAutoDrainableStopReason,
 } from "./SessionState.ts"
 import type { OpenSessionInput } from "./SessionState.ts"
+import { subagentsSettledSpend } from "./SubagentSpend.ts"
 import {
 	DEFAULT_EXTENDED_CONTEXT,
 	EMPTY_MODEL_USAGE,
@@ -1882,6 +1883,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
 				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
 				opening: true,
+				...(input.ends === undefined ? {} : { ends: input.ends }),
 			})
 			const fork = input.inherited === undefined ? undefined : input.idempotency
 			if (input.idempotency !== undefined && fork === undefined) {
@@ -3133,21 +3135,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 		})
 	}
 
-	// What a session's subagent sessions have settled, when the session has a model spend limit they count against.
-	const subagentsSpentUnderLimit = (stub: ReturnType<typeof sessions.forSession>) =>
-		Effect.gen(function* () {
-			const spent = yield* Effect.forEach(
-				yield* stub.listSubagentSessions(),
-				(child) =>
-					Effect.map(
-						sessions.forSession(child.sessionId).getSnapshot(),
-						(childSnapshot) => childSnapshot?.state.spend.settledMicroUsd ?? 0,
-					),
-				{ concurrency: 8 },
-			)
-			return spent.reduce((sum, micro) => sum + micro, 0)
-		})
-
 	const beginModelUsage: SessionRunnerService["beginModelUsage"] = (input) =>
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
@@ -3176,7 +3163,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				return { allowed: false as const, reason }
 			}
 			const subagentsSpent =
-				snapshot.state.spend.limitMicroUsd === undefined ? 0 : yield* subagentsSpentUnderLimit(stub)
+				snapshot.state.spend.limitMicroUsd === undefined
+					? 0
+					: yield* subagentsSettledSpend(sessions, yield* stub.listSubagentSessions())
 			// Admission is checked again with the request recorded in one step, after the await above.
 			return yield* stub.admitModelRequest({
 				...(subagentsSpent === 0 ? {} : { subagents_spent_micro_usd: subagentsSpent }),

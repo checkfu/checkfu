@@ -269,8 +269,10 @@ const makeTenantClientLayer = <E, R>(
 						call("recordUsageSettlement", (s) => s.recordUsageSettlement(entry)),
 					recordTimeUsage: (entry) => call("recordTimeUsage", (s) => s.recordTimeUsage(entry)),
 					recordRunIndex: (row) => call("recordRunIndex", (s) => s.recordRunIndex(row)),
-					keptRunAnswer: (key) => call("keptRunAnswer", (s) => s.keptRunAnswer(key)),
+					claimRun: (input) => call("claimRun", (s) => s.claimRun(input)),
+					keyedRun: (keyHash) => call("keyedRun", (s) => s.keyedRun(keyHash)),
 					keepRunAnswer: (input) => call("keepRunAnswer", (s) => s.keepRunAnswer(input)),
+					releaseRun: (input) => call("releaseRun", (s) => s.releaseRun(input)),
 					listFailureIssues: (filter, after, limit) =>
 						call("listFailureIssues", (s) => s.listFailureIssues(filter, after, limit)),
 					getFailureIssue: (workspaceId, id) =>
@@ -695,9 +697,11 @@ export const makeTenantClientFromStores = (
 				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 					Effect.sync(() => s().recordRunIndex(row, nowMs)),
 				),
-			keptRunAnswer: (key) => Effect.sync(() => s().keptRunAnswer(key)),
-			keepRunAnswer: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) => s().keepRunAnswer(input, nowMs)),
+			claimRun: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().claimRun(input, nowMs)),
+			keyedRun: (keyHash) => Effect.sync(() => s().keyedRun(keyHash)),
+			keepRunAnswer: (input) => Effect.sync(() => s().keepRunAnswer(input)),
+			releaseRun: (input) => Effect.sync(() => s().releaseRun(input)),
 			listFailureIssues: (filter, after, limit) =>
 				Effect.sync(() => s().listFailureIssues(filter, after, limit)),
 			getFailureIssue: (workspaceId, id) => Effect.sync(() => s().getFailureIssue(workspaceId, id)),

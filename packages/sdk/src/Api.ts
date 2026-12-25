@@ -2081,7 +2081,10 @@ export const SessionRunResource = Schema.Struct({
 			type: Schema.String,
 			message: Schema.String,
 		}),
-	).annotate({ description: "The error that ended a failed run, as on its session.error event." }),
+	).annotate({
+		description:
+			"The error that ended a failed run, as on its session.error event. A POST /v1/runs run that was stopped at its timeout_ms has type timeout.",
+	}),
 	first_event_seq: Schema.NullOr(PositiveInt).annotate({
 		description: "The sequence number of the run's first event.",
 	}),
@@ -9075,7 +9078,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run a prompt without keeping a session")
 			.annotate(
 				OpenApi.Description,
-				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. Retry with the same Idempotency-Key within 24 hours to get the answer of the first request, not a second paid run; the answer is kept that long for it, and a retry sent while the run is still going waits for it. An agent with replies_only set runs without a machine or file tools.",
+				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. An agent with replies_only set runs without a machine or file tools.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "runs",
@@ -13916,6 +13919,16 @@ export const UpdateBudgetBody = Schema.Struct({
 	action: Schema.optionalKey(
 		BudgetAction.annotate({ description: 'Updated hard-limit action: "alert" or "block".' }),
 	),
+	dry_run: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description: "Answer with the budget as it would be, and with its effect, and save nothing.",
+		}),
+	),
+	reason: Schema.optionalKey(
+		Schema.String.check(isNotBlank("Reason"), Schema.isMaxLength(500)).annotate({
+			description: "Why the budget changes, kept in the audit log.",
+		}),
+	),
 })
 /** Decoded request body type for updating a usage budget. */
 export type UpdateBudgetBody = typeof UpdateBudgetBody.Type
@@ -13987,7 +14000,10 @@ const Budgets = HttpApiGroup.make("budgets")
 			error: [...BodyErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Update a budget")
-			.annotate(OpenApi.Description, "Update a budget's name, thresholds, or enforcement action.")
+			.annotate(
+				OpenApi.Description,
+				"Update a budget's name, thresholds, or enforcement action. dry_run previews the change.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "budgets",
 				"x-forge-method-name": "update",
