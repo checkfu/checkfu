@@ -100,6 +100,7 @@ const workerdGroups = {
 		"EnvironmentLayers",
 		"WorkspaceAgentMachine",
 		"FileLifetime",
+		"FileStream",
 		"ReplacedMachineMemory",
 	]),
 } as const
