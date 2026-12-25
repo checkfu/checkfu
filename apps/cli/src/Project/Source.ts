@@ -21,6 +21,7 @@ import {
 	scheduleFromPublic,
 } from "@checkfu/domain/Automation"
 import { AgentId, AutomationId, VaultId } from "@checkfu/sdk/Schemas"
+import type { AutomationNode } from "@checkfu/sdk/Schemas"
 import {
 	looksLikeProjectPath as looksLikePath,
 	projectNodeAgentReference,
@@ -301,9 +302,11 @@ type NodeResourceReference = {
 	readonly field: "node_resource"
 	readonly target: string
 	readonly node: string
-	readonly in_each: boolean
+	/** Where in the step the ID stands: the step itself, an each step's action, or a parallel branch. */
+	readonly within: readonly [] | readonly ["do"] | readonly ["branches", string]
 } & (
 	| { readonly kind: "agent"; readonly key: "agent_id" }
+	| { readonly kind: "automation"; readonly key: "automation_id" }
 	| { readonly kind: "memory_store"; readonly key: "memory_store_id" }
 )
 
@@ -357,6 +360,19 @@ const subagentReferences = (body: Schema.JsonObject): ReadonlyArray<SubagentRefe
 const withField = (object: Schema.JsonObject, field: string, value: Schema.Json) =>
 	Object.fromEntries([...Object.entries(object), [field, value]])
 
+const withFieldAt = (
+	object: Schema.JsonObject,
+	[field = "", ...rest]: ReadonlyArray<string>,
+	value: Schema.Json,
+): Schema.JsonObject => {
+	const inner = object[field]
+	return withField(
+		object,
+		field,
+		rest.length > 0 && isJsonObject(inner) ? withFieldAt(inner, rest, value) : value,
+	)
+}
+
 /** The body with an ID in place of each subagent named by its file, so it decodes before those exist. */
 export const withPendingSubagents = (body: Schema.JsonObject): Schema.JsonObject => {
 	const pending = new Set(subagentReferences(body).map(({ index }) => index))
@@ -373,6 +389,27 @@ export const withPendingSubagents = (body: Schema.JsonObject): Schema.JsonObject
 
 const resourceFile = (value: Schema.Json | undefined): value is string =>
 	typeof value === "string" && !value.includes("{{") && looksLikePath(value)
+
+const stepResources = (
+	node: string,
+	within: NodeResourceReference["within"],
+	action: Schema.Json | undefined,
+): ReadonlyArray<NodeResourceReference> => {
+	if (!isJsonObject(action)) {
+		return []
+	}
+	const at = { field: "node_resource", node, within } as const
+	const { type, memory_store_id, agent_id, automation_id } = action
+	if (type === "memory" && resourceFile(memory_store_id)) {
+		return [{ ...at, kind: "memory_store", key: "memory_store_id", target: memory_store_id }]
+	}
+	if (type === "sessions" && resourceFile(agent_id)) {
+		return [{ ...at, kind: "agent", key: "agent_id", target: agent_id }]
+	}
+	return (type === "run" || within[0] === "branches") && resourceFile(automation_id)
+		? [{ ...at, kind: "automation", key: "automation_id", target: automation_id }]
+		: []
+}
 
 const referencesFor = (source: Source) =>
 	Effect.gen(function* () {
@@ -465,28 +502,16 @@ const referencesFor = (source: Source) =>
 				if (!isJsonObject(spec)) {
 					continue
 				}
-				const action = spec.type === "each" && isJsonObject(spec.do) ? spec.do : spec
-				if (action.type === "memory" && resourceFile(action.memory_store_id)) {
-					references.push({
-						field: "node_resource",
-						kind: "memory_store",
-						key: "memory_store_id",
-						node,
-						in_each: spec.type === "each",
-						target: action.memory_store_id,
-					})
-				}
-				if (action.type === "sessions" && resourceFile(action.agent_id)) {
-					references.push({
-						field: "node_resource",
-						kind: "agent",
-						key: "agent_id",
-						node,
-						in_each: spec.type === "each",
-						target: action.agent_id,
-					})
-				}
-				if (spec.type !== "agent" || spec.agent === undefined) {
+				const inEach = spec.type === "each" && isJsonObject(spec.do)
+				references.push(
+					...stepResources(node, inEach ? ["do"] : [], inEach ? spec.do : spec),
+					...(spec.type === "parallel" && isJsonObject(spec.branches)
+						? Object.entries(spec.branches).flatMap(([branch, child]) =>
+								stepResources(node, ["branches", branch], child),
+							)
+						: []),
+				)
+				if ((spec.type !== "agent" && spec.type !== "batch") || spec.agent === undefined) {
 					continue
 				}
 				const agent = yield* decode(
@@ -532,6 +557,35 @@ export interface ProjectChannel {
 export interface AppliedReference {
 	readonly id: string
 	readonly version?: number
+}
+
+const referencedId = ({ key }: NodeResourceReference, id: string) =>
+	key === "automation_id"
+		? { automation_id: AutomationId.make(id) }
+		: key === "agent_id"
+			? { agent_id: id }
+			: { memory_store_id: id }
+
+const withStepId = (
+	node: AutomationNode,
+	reference: NodeResourceReference,
+	id: string,
+): AutomationNode => {
+	const field = referencedId(reference, id)
+	if (node.type === "each") {
+		return { ...node, do: { ...node.do, ...field } }
+	}
+	if (node.type === "parallel") {
+		const branches = Object.entries(node.branches).map(
+			([name, branch]) =>
+				[
+					name,
+					name === reference.within[1] && !("start" in branch) ? { ...branch, ...field } : branch,
+				] as const,
+		)
+		return { ...node, branches: Object.fromEntries(branches) }
+	}
+	return { ...node, ...field }
 }
 
 export const withReferenceIds = (
@@ -610,7 +664,7 @@ export const withReferenceIds = (
 		if (reference.field === "node_agent") {
 			const node = body.nodes?.[reference.node]
 			const version = reference.version ?? matched.version
-			if (node?.type === "agent" && version !== undefined) {
+			if ((node?.type === "agent" || node?.type === "batch") && version !== undefined) {
 				body.nodes = {
 					...body.nodes,
 					[reference.node]: { ...node, agent: { type: "agent", id: matched.id, version } },
@@ -618,20 +672,8 @@ export const withReferenceIds = (
 			}
 		} else if (reference.field === "node_resource") {
 			const node = body.nodes?.[reference.node]
-			if (node?.type === "memory") {
-				body.nodes = { ...body.nodes, [reference.node]: { ...node, memory_store_id: matched.id } }
-			} else if (node?.type === "sessions") {
-				body.nodes = { ...body.nodes, [reference.node]: { ...node, agent_id: matched.id } }
-			} else if (node?.type === "each" && node.do.type === "memory") {
-				body.nodes = {
-					...body.nodes,
-					[reference.node]: { ...node, do: { ...node.do, memory_store_id: matched.id } },
-				}
-			} else if (node?.type === "each" && node.do.type === "sessions") {
-				body.nodes = {
-					...body.nodes,
-					[reference.node]: { ...node, do: { ...node.do, agent_id: matched.id } },
-				}
+			if (node !== undefined) {
+				body.nodes = { ...body.nodes, [reference.node]: withStepId(node, reference, matched.id) }
 			}
 		} else if (reference.field === "subagent") {
 			continue
@@ -839,7 +881,11 @@ export const loadProject = (
 				return
 			}
 			if (loading.has(key)) {
-				return yield* usageError(`${key}: an agent cannot be its own subagent, directly or not.`)
+				return yield* usageError(
+					referencedKind === "automation"
+						? `${key}: an automation cannot run itself by file, directly or not. Create it first, then name it by its ID.`
+						: `${key}: an agent cannot be its own subagent, directly or not.`,
+				)
 			}
 			yield* checkBoundary(file, false)
 			const source = yield* readSource(file, key, selection, expected)
@@ -878,7 +924,7 @@ export const loadProject = (
 						reference.field === "node_agent"
 							? `nodes.${reference.node}.agent`
 							: reference.field === "node_resource"
-								? `nodes.${reference.node}${reference.in_each ? ".do" : ""}.${reference.key}`
+								? ["nodes", reference.node, ...reference.within, reference.key].join(".")
 								: reference.field === "filters"
 									? `filters.${reference.key}`
 									: reference.field === "subagent"
@@ -895,23 +941,19 @@ export const loadProject = (
 				}
 				if (reference.field === "node_agent" || reference.field === "node_resource") {
 					const nodes = body.nodes
-					if (!isJsonObject(nodes)) {
-						continue
-					}
-					const node = nodes[reference.node]
-					if (isJsonObject(node)) {
-						const placeholder: readonly [string, Schema.Json] =
+					if (isJsonObject(nodes)) {
+						body.nodes =
 							reference.field === "node_agent"
-								? ["agent", { type: "agent", id: "agent_pending", version: reference.version ?? 1 }]
-								: [reference.key, `${reference.kind}_pending`]
-						const updated =
-							reference.field === "node_resource" && reference.in_each && isJsonObject(node.do)
-								? Object.fromEntries([
-										...Object.entries(node),
-										["do", Object.fromEntries([...Object.entries(node.do), placeholder])],
-									])
-								: Object.fromEntries([...Object.entries(node), placeholder])
-						body.nodes = Object.fromEntries([...Object.entries(nodes), [reference.node, updated]])
+								? withFieldAt(nodes, [reference.node, "agent"], {
+										type: "agent",
+										id: "agent_pending",
+										version: reference.version ?? 1,
+									})
+								: withFieldAt(
+										nodes,
+										[reference.node, ...reference.within, reference.key],
+										`${reference.kind}_pending`,
+									)
 					}
 					continue
 				}
