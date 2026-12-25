@@ -136,6 +136,20 @@ describe("EnvironmentWork queue", () => {
 		}),
 	)
 
+	it.effect("loses work that reaches the lease a killed runner left waiting", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const left = yield* Effect.forkChild(queue.lease("runner-a", 1, "25 seconds"))
+			yield* Effect.yieldNow
+			const waiting = yield* Effect.forkChild(queue.submit(request("s1", "start")))
+			yield* TestClock.adjust("3 seconds")
+			expect((yield* Fiber.join(left)).map(({ op }) => op)).toEqual(["start"])
+			expect(yield* queue.lease("runner-a", 1, 0)).toEqual([])
+			yield* TestClock.adjust("31 seconds")
+			expect(yield* Fiber.join(waiting)).toEqual({ _tag: "failed", message: LEASE_LOST })
+		}),
+	)
+
 	it.effect(
 		"names the runner of a session's machine, else the one heard from last, until it falls silent",
 		() =>
