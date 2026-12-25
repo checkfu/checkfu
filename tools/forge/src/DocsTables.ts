@@ -211,5 +211,21 @@ export const generateDocsTables = (
 					),
 			),
 		},
+		{
+			path: "put-and-patch-routes.mdx",
+			content: table(
+				["Method", "Endpoint"],
+				Object.entries(openApi.paths)
+					.flatMap(([path, methods]) =>
+						Object.keys(methods)
+							.filter((method) => method === "put" || method === "patch")
+							.map((method) => [code([method.toUpperCase()]), code([path])]),
+					)
+					.sort(
+						([leftMethod = "", left = ""], [rightMethod = "", right = ""]) =>
+							left.localeCompare(right) || leftMethod.localeCompare(rightMethod),
+					),
+			),
+		},
 	]
 }

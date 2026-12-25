@@ -64,6 +64,8 @@ If the Agent search repeats a page token or still has more results after 20 page
 
 The timeout includes submitting the prompt and waiting for a reply. Exit code `7` on timeout means the CLI stopped waiting. The turn may still be running. Check `checkfu sessions:runs list --session-id ID` before sending the prompt again.
 
+`checkfu sessions wait --session-id ID` returns when nothing more happens in the Session: no turn runs or is about to start, and no subagent or background process is still working. It prints the last run as JSON. It exits `0` when that run completed, `3` when it waits for an approval or a tool result, and `7` when `--timeout SECONDS` passes first. A failed run exits with the code `checkfu run` uses for it.
+
 `checkfu sessions connect [SESSION_ID]` (or `--session-id ID`, `--after SEQ`) streams a Session and sends each line as a `user.message`. Messages print to `stdout`; tool calls, thinking, and status print to `stderr`. In a terminal it replays the Session from the start; with piped input it starts at the Session's end and echoes the user and system messages on `stderr`, so `stdout` holds only the agent's replies to the piped lines. `--after 0` replays everything.
 
 | Interactive input                         | Action                                                           |
@@ -112,7 +114,7 @@ checkfu doctor
 checkfu doctor --probe --model "$MODEL_ID" --timeout 120
 ```
 
-`--probe` executes a live single-word turn (creating and cleaning up a temporary Environment, Agent, and Session; default `--timeout 90`). A failed or timed-out probe exits with code `1`. With `--workspace`, the probe session also writes a file, and the probe fails unless the session's workspace saved a commit.
+`--probe` executes a live single-word turn (creating and cleaning up a temporary Environment, Agent, and Session; default `--timeout 90`). A failed or timed-out probe exits with code `1`, and so does `--probe` without `--model` when the deployment lists no model to probe. With `--workspace`, the probe session also writes a file, and the probe fails unless the session's workspace saved a commit.
 
 ## Projects, channels, deploy, and runners
 

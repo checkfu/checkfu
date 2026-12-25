@@ -1,7 +1,5 @@
 import { makeDownloadLinks } from "./DownloadLinks.ts"
 import { FileId } from "@checkfu/domain/File"
-import { DELETED } from "@checkfu/domain/Listing"
-import { WebhookEvents } from "@checkfu/domain/Webhook"
 import {
 	FILE_PART_BYTES,
 	FILE_UPLOAD_WINDOW_SECONDS,
@@ -28,10 +26,11 @@ import { FileCleanup } from "../Files/FileBytesLive.ts"
 import { FileStore, FileStoreError, partBytes, partCount } from "../Files/FileStore.ts"
 import type { PartUpload } from "../Files/FileStore.ts"
 import { makeCommitFile, makeStoreFile } from "../Files/StoreFile.ts"
+import { fileDeletedEvent, makeResourceEvents } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
-import type { TenantFileRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import { fileDeletedListingRow } from "../Tenant/TenantStore.ts"
+import type { TenantFileRecord } from "../Tenant/TenantStore.ts"
 import { CheckfuApi, ERRORS, FileResource, FileUploadResource } from "./Api.ts"
 import { fileResource } from "./FileResources.ts"
 import { errorResponse, handled, reject, reusedKey } from "./HttpHelpers.ts"
@@ -56,33 +55,16 @@ const stored = <A, E extends { readonly _tag: string }, R>(
 
 const encodeFile = Schema.encodeEffect(FileResource)
 const isUploadTooLarge = Schema.is(ERRORS[413])
+const isContentType = Schema.is(ArtifactContentType)
 
-const fileDeletedListingRow = (
-	id: string,
-	workspaceId: string,
-	deletedAt: number,
-): TenantListingUpsertRow => ({
-	kind: "file",
-	id,
-	workspace_id: workspaceId,
-	created_at: deletedAt,
-	agent_id: null,
-	status: DELETED,
-	resource_created_at: null,
-	resource_name_search: null,
-	resource_name_version: null,
-	session_agent_version: null,
-	session_title_search: null,
-	file_name_search: null,
-	file_session_id: null,
-	deployment_id: null,
-	run_trigger: null,
-	run_has_error: null,
-	run_status: null,
-	session_status: null,
-	session_status_seq: null,
-	session_requires_action: null,
-})
+/** What clients send for a body whose type they do not know; the second is curl's own default. */
+const UNTYPED_BODIES = new Set(["application/octet-stream", "application/x-www-form-urlencoded"])
+
+const mediaTypeOf = (contentType: string | undefined) =>
+	contentType?.split(";", 1)[0]?.trim().toLowerCase() ?? ""
+
+const sentContentType = (header: string | undefined) =>
+	isContentType(header) && !UNTYPED_BODIES.has(mediaTypeOf(header)) ? header : undefined
 
 const rawUpload = Effect.fnUntraced(function* (
 	request: HttpServerRequest.HttpServerRequest,
@@ -103,6 +85,7 @@ const rawUpload = Effect.fnUntraced(function* (
 		filename: query.filename,
 		content_type:
 			query.content_type ??
+			sentContentType(request.headers["content-type"]) ??
 			Option.getOrElse(Mime.getType(`./${query.filename}`), () => DEFAULT_CONTENT_TYPE),
 		size,
 		body: request.stream.pipe(
@@ -195,37 +178,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 		const { commit, settled, releaseReservation } = yield* makeCommitFile
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
-		const automationExecutor = Option.getOrUndefined(
-			yield* Effect.serviceOption(AutomationRunExecutor),
-		)
-
-		const publishDeleted = (id: string, workspaceId: WorkspaceId, occurredAt: number) =>
-			Effect.gen(function* () {
-				const eventId = `evt_file_${id}_deleted`
-				if (webhookEvents !== undefined) {
-					yield* webhookEvents
-						.publish({
-							event_id: eventId,
-							event_type: "file.deleted",
-							resource_type: "file",
-							resource_id: id,
-							workspace_id: workspaceId,
-							occurred_at: occurredAt,
-						})
-						.pipe(Effect.ignore)
-				}
-				if (automationExecutor !== undefined) {
-					yield* automationExecutor.dispatchPlatformEvent({
-						workspaceId,
-						eventId,
-						eventType: "file.deleted",
-						resourceId: id,
-						resourceType: "file",
-						occurredAt,
-					})
-				}
-			})
+		const publishEvent = yield* makeResourceEvents
 
 		const deleteFile = (tenant: TenantStub, record: TenantFileRecord, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
@@ -237,7 +190,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 							[fileDeletedListingRow(record.id, workspaceId, deletedAt)],
 							[],
 						)
-						yield* publishDeleted(record.id, workspaceId, deletedAt)
+						yield* publishEvent(fileDeletedEvent(record.id, workspaceId, deletedAt))
 					}
 				}
 				yield* FileCleanup.purge(store, record.id).pipe(
@@ -250,8 +203,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 
 		const requireReady = (id: FileId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
-				const tenant = tenants.forTenant(workspaceId)
-				const state = yield* tenant.getFile(id)
+				const state = yield* tenants.forTenant(workspaceId).getFile(id)
 				if (
 					state === null ||
 					state.status !== "ready" ||
@@ -259,13 +211,6 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					state.workspace_id !== workspaceId
 				) {
 					return yield* reject(404, `File ${id} not found.`, { resource_id: id })
-				}
-				if (state.expires_at !== null) {
-					const now = yield* Clock.currentTimeMillis
-					if (state.expires_at <= now) {
-						yield* deleteFile(tenant, state, workspaceId)
-						return yield* reject(404, `File ${id} not found.`, { resource_id: id })
-					}
 				}
 				return state
 			})
@@ -454,9 +399,8 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 			.handleRaw("upload", ({ query, headers, request }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					const mediaType = request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase()
 					const upload =
-						mediaType === "multipart/form-data"
+						mediaTypeOf(request.headers["content-type"]) === "multipart/form-data"
 							? yield* multipartUpload(request)
 							: yield* rawUpload(request, query)
 					const idempotencyKey = headers["idempotency-key"]
@@ -498,12 +442,6 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const tenant = tenants.forTenant(workspaceId)
-					const expired = yield* tenant.listExpiredFiles(100)
-					for (const item of expired) {
-						if (item.workspace_id === workspaceId) {
-							yield* deleteFile(tenant, item, workspaceId)
-						}
-					}
 					const filename = query.filename?.trim() ?? ""
 					const page = yield* tenant.listFiles({
 						workspace_id: workspaceId,

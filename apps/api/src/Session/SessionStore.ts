@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
-import type { HarnessTurnTiming } from "@checkfu/domain/Session"
+import type { HarnessTurnTiming, SessionRuntime } from "@checkfu/domain/Session"
 import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
 import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
 import {
@@ -26,6 +26,8 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { MAX_PROCESS_WAKES } from "./ProcessWakeLimit.ts"
+import type { ResultTaker } from "./ProcessWakeLimit.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
@@ -420,6 +422,9 @@ export type PendingInputCancellation =
 	| { readonly type: "taken_back"; readonly mark: SessionEventRow }
 	| { readonly type: "unscheduled" }
 	| { readonly type: "gone" }
+
+/** What a Session did with a request for another model: took it, or why it did not. */
+export type RuntimeSelection = "selected" | "terminated" | "running" | "requires_action"
 
 /** A session a subagent tool started from this session, with the turn that started it. */
 export interface SubagentSessionRow {
@@ -2001,6 +2006,22 @@ export const makeSessionStore = (
 		}
 	}
 
+	/** An interrupt takes back the word of ended processes that still waits for a turn. */
+	const dropWaitingWakes = (): void => {
+		sql.exec(
+			"DELETE FROM scheduled_inputs WHERE json_extract(event_json, '$.process_wakes') IS NOT NULL",
+		)
+		const queued = sqlAll(
+			sql,
+			"SELECT p.input_id FROM pending_inputs p JOIN events e ON e.event_id = p.input_id WHERE json_extract(e.payload_json, '$.process_wakes') IS NOT NULL",
+		)
+		for (const row of queued) {
+			const inputId = rowString(row, "input_id")
+			sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
+			sql.exec("UPDATE events SET turn = 0 WHERE event_id = ?", inputId)
+		}
+	}
+
 	const insertEvent = (
 		input: EventInput,
 		preparedJson: string,
@@ -2032,6 +2053,9 @@ export const makeSessionStore = (
 			input.automationId ?? null,
 		)
 		if (inserted !== undefined) {
+			if (input.type === "user.interrupt") {
+				dropWaitingWakes()
+			}
 			if (
 				input.type === "session.status_idle" ||
 				(input.type === "session.status_terminated" && turnOpenBefore(rowNumber(inserted, "seq")))
@@ -2444,6 +2468,46 @@ FROM session_meta WHERE id=1`,
 	// The actor of the turn's first message, without reading the rest of the turn.
 	const TURN_ACTOR_SQL =
 		"SELECT json_extract(payload_json, '$.actor') AS actor FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1"
+	// A fork also names a parent session, but its metadata does not name the same one.
+	const resultTakenBy = (turn: number): ResultTaker | null => {
+		if (
+			sqlOne(
+				sql,
+				"SELECT 1 AS owned FROM events WHERE turn = ? AND type = 'user.message' AND automation_id IS NOT NULL LIMIT 1",
+				turn,
+			) !== undefined
+		) {
+			return "automation"
+		}
+		const subagent = sqlOne(
+			sql,
+			"SELECT 1 AS subagent FROM session_meta WHERE id = 1 AND parent_session_id = (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json))",
+		)
+		return subagent === undefined ? null : "parent"
+	}
+
+	/**
+	 * Which turn in a row, since the last message of anyone, the end of a process would start. Null when it may start
+	 * none: enough started already, someone interrupted the session during the turn that started the process or since,
+	 * or an automation or a parent agent took that turn's result.
+	 */
+	const nextProcessWake = (turn: number): number | null => {
+		const interrupted = sqlOne(
+			sql,
+			"SELECT 1 AS stopped FROM events WHERE turn >= ? AND type = 'user.interrupt' LIMIT 1",
+			turn,
+		)
+		if (interrupted !== undefined || resultTakenBy(turn) !== null) {
+			return null
+		}
+		const row = sqlOne(
+			sql,
+			"SELECT MAX(wakes) AS wakes FROM (SELECT json_extract(payload_json, '$.process_wakes') AS wakes FROM (SELECT payload_json FROM events WHERE type = 'user.message' ORDER BY seq DESC LIMIT 1) UNION ALL SELECT json_extract(event_json, '$.process_wakes') FROM scheduled_inputs)",
+		)
+		const wakes = ((row === undefined ? null : rowNullableNumber(row, "wakes")) ?? 0) + 1
+		return wakes > MAX_PROCESS_WAKES ? null : wakes
+	}
+
 	const getTurnActor = (turn: number): string | null => {
 		const opening = sqlOne(sql, TURN_ACTOR_SQL, turn)
 		return opening === undefined ? null : rowNullableString(opening, "actor")
@@ -3212,6 +3276,39 @@ FROM session_meta WHERE id=1`,
 			state: decodeSessionCoreState(rowString(row, "state_json")),
 			details: decodeJoinedDetails(row),
 		}
+	}
+
+	/**
+	 * Moves the Session to another model unless it has ended, runs a turn or waits on an answer.
+	 * The check and the write are one step, so no turn starts between them.
+	 */
+	const selectRuntime = (next: Pick<SessionRuntime, "harness" | "model">): RuntimeSelection => {
+		const snapshot = getSnapshot()
+		if (
+			snapshot === null ||
+			snapshot.details.deleted ||
+			snapshot.details.archived ||
+			snapshot.state.status === "terminated"
+		) {
+			return "terminated"
+		}
+		const { state, details } = snapshot
+		if (state.status === "running") {
+			return "running"
+		}
+		if (state.status === "paused" || state.pendingActionCallIds.length > 0) {
+			return "requires_action"
+		}
+		const current = decodeSessionRuntimeJson(details.runtime_json)
+		if (current?.model.id !== next.model.id) {
+			const runtime: SessionRuntime = {
+				harness: next.harness,
+				model: next.model,
+				generation: (current?.generation ?? 0) + 1,
+			}
+			runtimeStore.patchDetails({ runtime_json: JSON.stringify(runtime) })
+		}
+		return "selected"
 	}
 
 	const commitToolAnswer = async (input: {
@@ -4217,6 +4314,7 @@ FROM session_meta WHERE id=1`,
 		getState,
 		getSettledSpend,
 		getSnapshot,
+		selectRuntime,
 		applyAction,
 		admitModelRequest,
 		submitUserInput,
@@ -4262,6 +4360,8 @@ FROM session_meta WHERE id=1`,
 		getRun,
 		getRunForEvent,
 		getTurnActor,
+		resultTakenBy,
+		nextProcessWake,
 		getFirstTurn,
 		readTurnEvents,
 		getRunCommits,

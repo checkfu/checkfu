@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
+import type { Json } from "effect/Schema"
 import { defineService } from "@checkfu/integrations/validate"
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
@@ -704,6 +705,47 @@ describe("credential-selected subscription accounts", () => {
 			expect(yield* renew("superseded-credential")).toEqual({ status: "refused" })
 			expect(sent.map(({ method }) => method)).toEqual(["GET", "POST", "PATCH", "PATCH", "PATCH"])
 		}).pipe(Effect.scoped),
+	)
+
+	it.effect("tries a renewal again only when Vault refused it before anything was sent", () =>
+		Effect.gen(function* () {
+			const revision = "fixture-authorization-revision"
+			const message = "The connection could not be checked. Try again."
+			const answers: ReadonlyArray<Json> = [
+				{ ok: false, message, no_effect: true },
+				{ ok: false, message, no_effect: true, reconnect: true },
+				{ ok: false, message: "The API did not answer." },
+				{ ok: false, message, no_effect: true },
+			]
+			let calls = 0
+			const operations = makeInboundSubscription({
+				hasCredential: () => Effect.succeed(true),
+				authorization: () => Effect.succeed(revision),
+				send: () => Effect.sync(() => answers[calls++] ?? null),
+			})
+			const renew = operations.renew(
+				scope,
+				accountSource,
+				{
+					id: "hook-1",
+					authorization: revision,
+					inputs: accountInput.inputs,
+					expiresAt: "2026-12-14T10:00:00.000Z",
+					nowMs: Date.parse("2026-12-13T10:00:00.000Z"),
+				},
+				"renew",
+				Effect.succeed(true),
+			)
+			expect(yield* renew).toEqual({ status: "unavailable" })
+			expect(yield* renew).toEqual({ status: "uncertain" })
+			expect(yield* renew).toEqual({ status: "uncertain" })
+			expect(calls).toBe(3)
+			// A new subscription has no timer that tries again, so the same refusal stays unknown there.
+			expect(yield* operations.register(scope, "github", input, "create")).toEqual({
+				status: "uncertain",
+			})
+			expect(calls).toBe(4)
+		}),
 	)
 
 	it.effect(

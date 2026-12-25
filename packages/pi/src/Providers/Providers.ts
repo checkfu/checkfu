@@ -467,13 +467,16 @@ export const checkProviderCredentials = (
 	}
 
 	if (missingSecrets.length > 0) {
+		const saved = CATALOG_PROVIDERS.has(provider.id)
+			? `, or save a provider credential for "${provider.id}"`
+			: ""
 		return {
 			ok: false,
 			missing: missingSecrets,
 			message:
 				provider.source === "catalog"
 					? `Provider "${provider.id}" runs with a saved provider credential. Save a key for it and set model.provider_credential_id.`
-					: `Missing ${missingSecrets.join(", ")} for provider "${provider.id}".`,
+					: `Missing ${missingSecrets.join(", ")} for provider "${provider.id}". Set ${missingSecrets.length === 1 ? "it" : "them"} in the deployment's environment and deploy again${saved}.`,
 		}
 	}
 	return { ok: true }

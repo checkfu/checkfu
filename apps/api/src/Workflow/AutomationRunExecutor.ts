@@ -70,6 +70,7 @@ import { LISTED } from "@checkfu/domain/Listing"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { MessageText, SessionId } from "@checkfu/domain/Session"
+import type { TurnOutput } from "@checkfu/pi/session-protocol"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	AutomationPlatformTrigger,
@@ -77,6 +78,7 @@ import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	DEFAULT_AUTOMATION_BATCH_CONCURRENCY,
 	MAX_AUTOMATION_BATCH_CONCURRENCY,
+	MAX_BATCH_ITEM_JSON_LENGTH,
 	MAX_WORKFLOW_AGENT_OUTPUT_LENGTH,
 	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
 	MAX_AUTOMATION_RUN_STEPS,
@@ -135,6 +137,7 @@ import type {
 	AutomationRunFinish,
 	AutomationRunMeta,
 	AutomationRunSettlement,
+	RunBatchItemState,
 } from "./AutomationStore.ts"
 import {
 	decodeSessionPositionJson,
@@ -169,6 +172,29 @@ import type {
 } from "./AutomationRunRecords.ts"
 
 const RUNNING_SLOT_POLL = Duration.seconds(1)
+
+/** The outcome of a batch item whose reply was checked against the step's output schema. */
+const checkedBatchItem = (sessionId: string, graded: TurnOutput | undefined): RunBatchItemState => {
+	const failed = (errorType: string, message: string): RunBatchItemState => ({
+		type: "failed",
+		sessionId,
+		errorType,
+		message: message.slice(0, MAX_WORKFLOW_AGENT_OUTPUT_LENGTH),
+	})
+	if (graded?.status !== "valid") {
+		return failed(
+			"workflow_batch_item_output_invalid",
+			`The item's reply did not match output_schema. ${graded?.errors.join(" ") ?? ""}`.trimEnd(),
+		)
+	}
+	const output = JSON.stringify(graded.value)
+	return output.length > MAX_BATCH_ITEM_JSON_LENGTH
+		? failed(
+				"workflow_batch_item_output_too_large",
+				`The item's JSON value is longer than ${MAX_BATCH_ITEM_JSON_LENGTH} characters.`,
+			)
+		: { type: "done", sessionId, output }
+}
 
 const runningLimitMessage = (limit: number) =>
 	`The workspace runs its limit of ${limit} sessions at once, and no slot freed before the step's timeout.`
@@ -228,6 +254,10 @@ const MODEL_BUDGET_REACHED = {
 const MODEL_BUDGETS_UNREADABLE = {
 	error_type: "budget_unavailable",
 	message: "The workspace's budgets could not be read, so the model call was refused.",
+}
+const RUN_BUDGET_UNREADABLE = {
+	error_type: "budget_unavailable",
+	message: "The run's budget could not be read, so the model call was refused.",
 }
 const RUN_BUDGET_REACHED = {
 	error_type: "budget_reached",
@@ -738,12 +768,21 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	}
 
 	const refusedByRunBudget = (rootRunId: string) =>
-		Effect.map(runBudgetStanding(automations, rootRunId), (standing) =>
-			standing === "budget_reached"
-				? RUN_BUDGET_REACHED
-				: standing === "budget_unavailable"
-					? MODEL_PRICE_UNKNOWN
-					: undefined,
+		runBudgetStanding(automations, rootRunId).pipe(
+			Effect.map((standing) =>
+				standing === "budget_reached"
+					? RUN_BUDGET_REACHED
+					: standing === "budget_unavailable"
+						? MODEL_PRICE_UNKNOWN
+						: undefined,
+			),
+			// A run that cannot be reached refuses the call as an unread budget, not as a failed step.
+			Effect.catchDefect((defect) =>
+				Effect.as(
+					Effect.logWarning("Run budget not read", rootRunId, defect),
+					RUN_BUDGET_UNREADABLE,
+				),
+			),
 		)
 
 	const openAgentSession = Effect.fnUntraced(function* (params: {
@@ -764,6 +803,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		readonly itemPrompt?: string
 		/** The model spend limit each batch item's Session starts with, in place of the Agent's default. */
 		readonly itemSpendLimit?: number
+		readonly itemOutputSchema?: Schema.JsonObject
 		readonly budgeted: boolean
 	}): Effect.fn.Return<
 		| {
@@ -932,6 +972,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									{ text: incomingEventText(incomingEvent), incoming_event: incomingEvent },
 									{ text: rendered.text },
 								],
+					...(params.itemOutputSchema === undefined
+						? {}
+						: { output: { schema: params.itemOutputSchema, retries: 1 } }),
 				}),
 				(result) => result.concurrency_limited !== undefined,
 				slotTimeoutSeconds,
@@ -1516,7 +1559,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						priced,
 					)
 					if (budgetAbove !== undefined) {
-						yield* runBudgetStanding(automations, params.rootRunId)
+						// The next report carries the whole spend, so one that fails does not fail a paid step.
+						yield* runBudgetStanding(automations, params.rootRunId).pipe(
+							Effect.catchDefect((defect) =>
+								Effect.logWarning("Run spend not reported", params.rootRunId, defect),
+							),
+						)
 					}
 					if (admission === "open") {
 						return
@@ -1957,6 +2005,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								id: params.details.agent_id,
 								version: params.details.agent_version,
 							}
+							const done = new Set(
+								visit === 1 && params.trigger.done_items?.node === id
+									? params.trigger.done_items.indexes
+									: [],
+							)
+							const pending = items.map((_, index) => index).filter((index) => !done.has(index))
 							yield* patchPosition((cur) => ({ ...cur, active_batch: { node: id, visit } }))
 							const settle = (result: AutomationBatchResult) =>
 								Effect.as(
@@ -1990,6 +2044,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										oldest = Math.min(oldest ?? since, since)
 										continue
 									}
+									if (node.output_schema !== undefined && reply.exit === "done") {
+										const run = yield* sessions.forSession(SessionId.make(sessionId)).getRun(turn)
+										yield* runStub.putBatchItem(id, visit, {
+											index: item.index,
+											state: checkedBatchItem(sessionId, run?.output),
+										})
+										continue
+									}
 									yield* runStub.putBatchItem(id, visit, {
 										index: item.index,
 										state:
@@ -2014,16 +2076,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									})
 								}
 								const counts = yield* runStub.countBatchItems(id, visit)
-								if (counts.started >= items.length && counts.running === 0) {
+								if (counts.started >= pending.length && counts.running === 0) {
 									return yield* settle({
 										exit: "out",
-										output: { items: items.length, done: counts.done, failed: counts.failed },
+										output: { items: pending.length, done: counts.done, failed: counts.failed },
 									})
 								}
 								const room = Math.max(0, concurrency - counts.running)
-								const last = Math.min(items.length, counts.started + room)
 								let limited = false
-								for (let index = counts.started; index < last; index++) {
+								for (const index of pending.slice(counts.started, counts.started + room)) {
 									const sessionId = SessionId.make(
 										`${sessionPrefix}${visit === 1 ? "" : `_${visit}`}_${id}_${index}`,
 									)
@@ -2057,6 +2118,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										...(node.item_spend_limit_micro_usd === undefined
 											? {}
 											: { itemSpendLimit: node.item_spend_limit_micro_usd }),
+										...(node.output_schema === undefined
+											? {}
+											: { itemOutputSchema: node.output_schema }),
 									})
 									if (
 										!opened.opened &&
@@ -4035,6 +4099,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? {}
 					: { parent_budget_run_id: extra.parent_budget_run_id }),
 				...(input.start_node === undefined ? {} : { start_node: input.start_node }),
+				...(input.done_items === undefined ? {} : { done_items: input.done_items }),
 				...(extra?.recovery === undefined ? {} : { recovery: extra.recovery }),
 				...(input.platform_origin === undefined ? {} : { platform_origin: input.platform_origin }),
 			}

@@ -1,5 +1,6 @@
 import { sha256Hex } from "../Sha256Hex.ts"
 import { MetricWriter } from "../MetricWriter.ts"
+import { LAST_WAKE, MAX_PROCESS_WAKES, isProcessWake } from "./ProcessWakeLimit.ts"
 import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
 import { deliverTrace, queueTraces } from "./TraceOutbox.ts"
 import { scoreRunGoals } from "./RunGoals.ts"
@@ -43,7 +44,7 @@ import type { MetricsService } from "../Metrics.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
-import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import { makeAlarmJobs, saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import { makeObjectAlarms } from "../Sqlite/ObjectAlarms.ts"
 import { OUTBOX_STUCK_ATTEMPTS } from "../Sqlite/Outbox.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
@@ -127,6 +128,7 @@ const ADMISSION_JOB_ID = "session:admission-wait"
 const ADMISSION_JOB_KIND = "session_admission_wait"
 const ACTION_EXPIRY_JOB_ID = "session:action-expiry"
 const ACTION_EXPIRY_JOB_KIND = "session_action_expiry"
+const ARCHIVE_JOB_KIND = "session_archive"
 const TOOL_URL_JOB_KIND = "session_tool_url"
 const toolUrlJobId = (id: string) => `session:tool-url:${id}`
 const SCHEDULED_INPUT_JOB_KIND = "session_scheduled_input"
@@ -1018,6 +1020,39 @@ export const makeSessionObjectController = (
 		await alarms().cancel(RECOVERY_JOB_ID)
 	}
 
+	const holdUserMessage = async (
+		input: Parameters<SessionObjectShape["scheduleUserMessage"]>[0],
+		nowMs: number,
+		processWakes?: number,
+	) => {
+		const result = store().scheduleUserMessage({
+			inputId: input.input_id,
+			text: input.text,
+			images: input.images,
+			eventPayload: {
+				type: "user.message",
+				content: input.blocks,
+				...(input.images.length === 0 ? {} : { images: input.images }),
+				...(input.actor === undefined ? {} : { actor: input.actor }),
+				...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
+				...(processWakes === undefined ? {} : { process_wakes: processWakes }),
+			},
+			scheduledFor: input.scheduled_for_ms,
+			maxScheduled: MAX_SCHEDULED_USER_MESSAGES,
+			atMs: nowMs,
+		})
+		if (result.status === "scheduled") {
+			await alarms().schedule({
+				jobId: scheduledInputJobId(input.input_id),
+				kind: SCHEDULED_INPUT_JOB_KIND,
+				dueAt: input.scheduled_for_ms,
+				payload: { input_id: input.input_id },
+				policy: "retry",
+			})
+		}
+		return result
+	}
+
 	const syncRecoveryAlarm = async (nowMs: number, state: SessionCoreState) => {
 		if (state.status === "running") {
 			return
@@ -1055,6 +1090,8 @@ export const makeSessionObjectController = (
 		})
 	}
 
+	// A stream drops a live row that is not above its cursor, so rows must be published in commit order:
+	// call this after the commit with nothing awaited in between except storage.
 	const publishCommittedEventEffect = (sessionId: string, row: SessionEventRow) =>
 		Effect.gen(function* () {
 			yield* localBus.publish(sessionId, row).pipe(Effect.ignore)
@@ -1710,6 +1747,18 @@ export const makeSessionObjectController = (
 				await flushAndSchedule(nowMs)
 				await executeArchiveTeardown()
 			},
+			[ARCHIVE_JOB_KIND]: async () => {
+				const meta = currentStore.getSnapshot()?.meta
+				if (meta === undefined || !canBuildInDoRunner()) {
+					return
+				}
+				localSessionId = meta.sessionId
+				await runEffect(
+					withInDoRunner((runner) =>
+						runner.archiveSession(SessionId.make(meta.sessionId), WorkspaceId.make(meta.tenantId)),
+					),
+				)
+			},
 			[RECOVERY_JOB_KIND]: async () => {
 				await handleRecoveryTick(nowMs)
 			},
@@ -1728,8 +1777,13 @@ export const makeSessionObjectController = (
 					return
 				}
 				await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))
-				// A message that comes due while the turn waits for answers ends that turn, as a sent one does.
-				if (snapshot.state.status === "paused" && canBuildInDoRunner()) {
+				// A message that comes due while the turn waits for answers ends that turn, as a sent one does. Word
+				// that a process ended waits for the turn: nobody chose to give up what it asks for.
+				if (
+					snapshot.state.status === "paused" &&
+					!isProcessWake(released.payloadJson) &&
+					canBuildInDoRunner()
+				) {
 					localSessionId = snapshot.meta.sessionId
 					await runEffect(
 						withInDoRunner((runner) =>
@@ -1843,13 +1897,30 @@ export const makeSessionObjectController = (
 		)
 
 	const shape: SessionObjectShape = {
-		init: ({ pendingFork, opening, ...input }) =>
+		init: ({ pendingFork, opening, ends, ...input }) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					localSessionId = input.sessionId
 					const currentStore = store()
 					const fresh = currentStore.getSnapshot() === null
 					const result = currentStore.initSession(input)
+					if (fresh && ends !== undefined) {
+						const payload = { workspace_id: input.tenantId }
+						saveAlarmJob(options.sql, {
+							jobId: "session:archive",
+							kind: ARCHIVE_JOB_KIND,
+							dueAt: ends.archive_at,
+							payload,
+							policy: "retry",
+						})
+						await alarms().schedule({
+							jobId: DELETION_CLEANUP_JOB_ID,
+							kind: DELETION_CLEANUP_JOB_KIND,
+							dueAt: ends.delete_at,
+							payload,
+							policy: "retry",
+						})
+					}
 					if (fresh && pendingFork === true) {
 						// Written with the session itself, so a fork killed before its events are in is undone.
 						await scheduleCreation("fork", nowMs)
@@ -2007,34 +2078,33 @@ export const makeSessionObjectController = (
 		listScheduledInputs: () => Effect.sync(() => store().listScheduledInputs()),
 		scheduleUserMessage: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(() => holdUserMessage(input, nowMs)),
+			),
+		wakeForProcess: ({ input_id, turn, text }) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
-					const result = store().scheduleUserMessage({
-						inputId: input.input_id,
-						text: input.text,
-						images: input.images,
-						eventPayload: {
-							type: "user.message",
-							content: input.blocks,
-							...(input.images.length === 0 ? {} : { images: input.images }),
-							...(input.actor === undefined ? {} : { actor: input.actor }),
-							...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
-						},
-						scheduledFor: input.scheduled_for_ms,
-						maxScheduled: MAX_SCHEDULED_USER_MESSAGES,
-						atMs: nowMs,
-					})
-					if (result.status === "scheduled") {
-						await alarms().schedule({
-							jobId: scheduledInputJobId(input.input_id),
-							kind: SCHEDULED_INPUT_JOB_KIND,
-							dueAt: input.scheduled_for_ms,
-							payload: { input_id: input.input_id },
-							policy: "retry",
-						})
+					const wakes = store().nextProcessWake(turn)
+					if (wakes === null) {
+						return true
 					}
-					return result
+					const said = wakes === MAX_PROCESS_WAKES ? `${text}\n${LAST_WAKE}` : text
+					const actor = store().getTurnActor(turn)
+					const { status } = await holdUserMessage(
+						{
+							input_id,
+							text: said,
+							blocks: [{ type: "text", text: said }],
+							images: [],
+							scheduled_for_ms: nowMs,
+							...(actor === null ? {} : { actor }),
+						},
+						nowMs,
+						wakes,
+					)
+					return status !== "full"
 				}),
 			),
+		resultTakenBy: (turn) => Effect.sync(() => store().resultTakenBy(turn)),
 		countPendingInputs: () => Effect.sync(() => store().countPendingInputs()),
 		recordSubagentSession: (sessionId, turn) =>
 			Effect.sync(() => store().recordSubagentSession(sessionId, turn)),
@@ -2159,6 +2229,7 @@ export const makeSessionObjectController = (
 			),
 		getDetails: () => Effect.sync(() => store().getDetails()),
 		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
+		selectRuntime: (next) => Effect.sync(() => store().selectRuntime(next)),
 		putToolConfirmation: (input) =>
 			Effect.promise(async () => {
 				const stored = store().putToolConfirmation(input)
@@ -2399,7 +2470,10 @@ export const makeSessionObjectController = (
 				if (outcome.allowed) {
 					return { ok: true as const }
 				}
-				return outcome.reason === "not_found" || outcome.reason === "turn_ended"
+				if (outcome.reason === "turn_ended") {
+					return { ok: false as const, turn_ended: true as const }
+				}
+				return outcome.reason === "not_found"
 					? { ok: false as const }
 					: { ok: false as const, stop_reason: outcome.reason }
 			}).pipe(Effect.orElseSucceed(() => ({ ok: false as const }))),
@@ -2652,6 +2726,8 @@ export const SessionDOLive = SessionDO.make(
 					steerPendingInput: controller.steerPendingInput,
 					listScheduledInputs: controller.listScheduledInputs,
 					scheduleUserMessage: controller.scheduleUserMessage,
+					wakeForProcess: controller.wakeForProcess,
+					resultTakenBy: controller.resultTakenBy,
 					countPendingInputs: controller.countPendingInputs,
 					recordSubagentSession: controller.recordSubagentSession,
 					listSubagentSessions: controller.listSubagentSessions,
@@ -2681,6 +2757,7 @@ export const SessionDOLive = SessionDO.make(
 					receiveTenantBudgetStop: controller.receiveTenantBudgetStop,
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,
+					selectRuntime: controller.selectRuntime,
 					putToolConfirmation: controller.putToolConfirmation,
 					getToolConfirmation: controller.getToolConfirmation,
 					callToolUrl: controller.callToolUrl,

@@ -133,6 +133,9 @@ const largePng = () => {
 }
 // Longer than a turn waits for a provider, so the first failure ends the turn.
 const AN_HOUR = 3600
+const bash = (command: string) =>
+	({ kind: "tool_call", name: "bash", arguments: { command } }) as const
+
 describe("PiSession real Durable Object under workerd", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
@@ -3015,6 +3018,68 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(listed.body.data.map(({ id }) => id)).toEqual(expect.arrayContaining([alpha, beta]))
 	}, 240_000)
 
+	it("merges a subagent's files into the parent's workspace beside unsaved ones, and undoes it", async () => {
+		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+			name: "Subagent merge agent",
+			model: "gpt-4o-mini",
+			system: "You follow scripted test instructions concisely.",
+			subagents: { max_concurrent: 1 },
+		})
+		fakeOpenAI.setHandler((req) => {
+			if (req.lastUserText === "child-write") {
+				return req.toolOutputs.length === 0
+					? {
+							kind: "tool_call",
+							name: "write",
+							arguments: { path: "/workspace/child.txt", content: "from the child" },
+						}
+					: { kind: "reply", text: "child done" }
+			}
+			const child = startedSubagent(req.toolOutputs[1])
+			const undo = /commit_id (\w+)\./u.exec(req.toolOutputs[4] ?? "")?.[1] ?? ""
+			const look = bash("cd /workspace; cat parent.txt; cat child.txt")
+			const steps: ReadonlyArray<FakeOpenAIAction> = [
+				{
+					kind: "tool_call",
+					name: "write",
+					arguments: { path: "/workspace/parent.txt", content: "from the parent" },
+				},
+				{ kind: "tool_call", name: "subagent_start", arguments: { task: "child-write" } },
+				{ kind: "tool_call", name: "subagent_wait", arguments: { subagent_ids: [child] } },
+				{ kind: "tool_call", name: "subagent_diff", arguments: { subagent_id: child } },
+				{ kind: "tool_call", name: "subagent_merge", arguments: { subagent_id: child } },
+				look,
+				{ kind: "tool_call", name: "workspace_restore", arguments: { commit_id: undo } },
+				look,
+				// A file too large for a commit is saved in an archive only, which a restore would lose.
+				bash("echo late > /workspace/late.txt; truncate -s 600M /workspace/big.bin"),
+				{ kind: "tool_call", name: "workspace_restore", arguments: { commit_id: undo } },
+				bash("cat /workspace/late.txt; rm /workspace/big.bin"),
+			]
+			return steps[req.toolOutputs.length] ?? { kind: "reply", text: "Merged." }
+		})
+		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environmentId,
+		})
+		await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage("Delegate and merge.")] },
+		})
+		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 180_000)
+		const outputs = (await listAllEvents(session.id))
+			.filter((e) => e.type === "agent.tool_result")
+			.map((e) => e.content?.map((block) => block.text).join("") ?? "")
+		expect(outputs[3]).toContain("+from the child")
+		expect(outputs[4]).toContain("1 file changed.\n/workspace/child.txt")
+		expect(outputs[5]).toContain("from the parent")
+		expect(outputs[5]).toContain("from the child")
+		expect(outputs[7]).toContain("from the parent")
+		expect(outputs[7]).not.toContain("from the child")
+		expect(outputs[9]).toContain("could not be saved as a commit, so nothing was restored")
+		expect(outputs[10]).toContain("late")
+	}, 300_000)
+
 	it("starts a server in the background, keeps working, and is told when it prints listening", async () => {
 		fakeOpenAI.setHandler((req) => {
 			const id = processOf(req.toolOutputs[0])
@@ -3057,14 +3122,13 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(outputs[6]).toBe(`${id} was stopped with process_stop, and its output went with it.`)
 	}, 240_000)
 
-	it("starts a turn when a process the agent left running ends", async () => {
+	it.each([
+		{ name: "process_start", arguments: { command: "sleep 5; exit 3", wake_on_exit: true } },
+		{ name: "bash", arguments: { command: "sleep 8; exit 3", wait_seconds: 2 } },
+	])("starts a turn when a process left by $name ends", { timeout: 240_000 }, async (left) => {
 		fakeOpenAI.setHandler((req) =>
 			req.lastUserText === "Run the build." && req.toolOutputs.length === 0
-				? {
-						kind: "tool_call",
-						name: "process_start",
-						arguments: { command: "sleep 5; exit 3", wake_on_exit: true },
-					}
+				? { kind: "tool_call", ...left }
 				: { kind: "reply", text: `Heard: ${req.lastUserText}` },
 		)
 		const session = await createSession()
@@ -3078,7 +3142,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(events.findLast((e) => e.type === "agent.message")?.content?.[0]?.text).toContain(
 			`Background process ${id} exited with code 3.`,
 		)
-	}, 240_000)
+	})
 
 	it("records the machine time of a run's verify step, an API call and a process left running", async () => {
 		fakeOpenAI.setHandler(() => ({ kind: "reply", text: "Ready." }))

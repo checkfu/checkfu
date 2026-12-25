@@ -261,6 +261,13 @@
 		false,
 		true
 	],
+	"inbound_channels.pairing_codes.create": [
+		"POST",
+		"/v1/inbound_channels/{channel_id}/pairing_codes",
+		"body",
+		false,
+		false
+	],
 	"environments.create": ["POST", "/v1/environments", "body", true, false],
 	"environments.list": ["GET", "/v1/environments", "query", false, true],
 	"environments.import_dockerfile": [
@@ -333,7 +340,7 @@
 	],
 	"sessions.runs.create": ["POST", "/v1/sessions/{session_id}/runs", "body", true, false],
 	"sessions.runs.list": ["GET", "/v1/sessions/{session_id}/runs", "query", false, true],
-	"runs.create": ["POST", "/v1/runs", "body", false, false],
+	"runs.create": ["POST", "/v1/runs", "body", true, false],
 	"runs.list": ["GET", "/v1/runs", "query", false, true],
 	"sessions.import_history": [
 		"POST",
@@ -456,6 +463,13 @@
 		"query",
 		false,
 		false
+	],
+	"sessions.workspace.download": [
+		"GET",
+		"/v1/sessions/{session_id}/workspace/files/raw",
+		"bytes",
+		false,
+		true
 	],
 	"sessions.workspace.search": [
 		"GET",
@@ -625,6 +639,7 @@
 		true,
 		false
 	],
+	"runs.batch": ["POST", "/v1/runs/batch", "body", true, false],
 	"automations.runs.list": ["GET", "/v1/automations/{automation_id}/runs", "query", false, true],
 	"automations.runs.retrieve": [
 		"GET",
@@ -760,10 +775,18 @@
 		false,
 		true
 	],
+	"artifacts.versions.download": [
+		"GET",
+		"/v1/artifacts/{artifact_id}/versions/{version}/content",
+		"bytes",
+		false,
+		true
+	],
 	"files.create_link": ["POST", "/v1/files/{file_id}/links", "body", false, false],
 	"files.list": ["GET", "/v1/files", "query", false, true],
 	"files.retrieve": ["GET", "/v1/files/{file_id}", "query", false, true],
 	"files.delete": ["DELETE", "/v1/files/{file_id}", "query", false, true],
+	"files.download": ["GET", "/v1/files/{file_id}/content", "bytes", false, true],
 	"files.create_upload": ["POST", "/v1/files/uploads", "body", false, false],
 	"files.retrieve_upload": ["GET", "/v1/files/{file_id}/upload", "query", false, true],
 	"files.complete_upload": ["POST", "/v1/files/{file_id}/complete", "body", false, true],

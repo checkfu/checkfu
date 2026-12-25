@@ -14,7 +14,6 @@ import {
 	lineageBlobKey,
 	makeRepoStore,
 	putStreamBuffered,
-	sessionDepCacheKey,
 } from "../src/Repo/RepoStore.ts"
 import type { RepoR2Port, TreeEntry } from "../src/Repo/RepoStore.ts"
 import { makeMemoryR2 as memoryR2Port } from "../src/Repo/RepoClientMemory.ts"
@@ -74,10 +73,9 @@ const makeMemoryR2 = () => {
 }
 
 describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
-	it("enforces monotonic migrations and lineage/cache R2 key separation", () => {
+	it("enforces monotonic migrations and lineage R2 key separation", () => {
 		expect(() => assertMonotonicMigrations(REPO_MIGRATIONS)).not.toThrow()
 		expect(lineageBlobKey("t1", "lin_1", "a".repeat(64))).toBe(`blobs/t1/lin_1/${"a".repeat(64)}`)
-		expect(sessionDepCacheKey("t1", "sess_1")).toBe("dep-cache/t1/sessions/sess_1.tar.gz")
 	})
 
 	it("commits a ref, flushes R2 outbox with <=6 concurrency, and recovers from R2 errors", async () => {
@@ -570,6 +568,183 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 				{ path: "src/app.ts", line: 1, text: "export const needle = 1" },
 			])
 			expect(full.truncated).toBe(false)
+		} finally {
+			close()
+		}
+	})
+
+	it("merges two forks that changed the same and different files, and goes on from what it merged", async () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1000
+		try {
+			const store = makeRepoStore(sql, makeMemoryR2().port, {
+				now: () => {
+					clock += 1
+					return clock
+				},
+			})
+			store.ensureLineage("t_acme", "lin_merge")
+			const main = "refs/heads/main"
+			const edit = async (
+				refName: string,
+				files: Readonly<Record<string, string>>,
+				deletes: ReadonlyArray<string> = [],
+			) =>
+				(
+					await store.applyFileChanges({
+						refName,
+						author: "agent",
+						message: "edit",
+						writes: Object.entries(files).map(([path, text]) => ({
+							path: `workspace/${path}`,
+							bytes: new TextEncoder().encode(text),
+						})),
+						deletes: deletes.map((path) => `workspace/${path}`),
+					})
+				).commit.commitId
+			const merge = (label: string) =>
+				store.mergeRef({
+					refName: main,
+					sourceRef: `refs/heads/${label}`,
+					label,
+					author: "merge",
+					message: `merge ${label}`,
+				})
+			const filesOf = async () =>
+				Object.fromEntries(
+					await Promise.all(
+						store.entriesOfRef(main).map(async ({ path }) => {
+							const file = await store.readFileAtRef(main, path)
+							return [
+								path.slice("workspace/".length),
+								new TextDecoder().decode(file?.bytes),
+							] as const
+						}),
+					),
+				)
+			const start = await edit(main, {
+				"list.txt": "one\ntwo\nthree\n",
+				"title.txt": "draft\n",
+				"old.txt": "old\n",
+				"logo.bin": "\0base",
+				"repo/.git/index": "base",
+			})
+			for (const label of ["a", "b"]) {
+				store.forkRef({ sourceCommitId: start, newRefName: `refs/heads/${label}` })
+			}
+			await edit(
+				"refs/heads/a",
+				{
+					"list.txt": "ONE\ntwo\nthree\n",
+					"title.txt": "from a\n",
+					"a.txt": "a\n",
+					"logo.bin": "\0a",
+					"repo/.git/index": "a",
+				},
+				["old.txt"],
+			)
+			await edit("refs/heads/b", {
+				"list.txt": "one\ntwo\nTHREE\n",
+				"title.txt": "from b\n",
+				"b.txt": "b\n",
+				"logo.bin": "\0b",
+			})
+
+			const first = await merge("a")
+			expect(first.conflicts).toEqual([])
+			expect(first.commit).toMatchObject({ parentId: start, message: "merge a" })
+			const second = await merge("b")
+			expect(second.changed).toEqual(["workspace/b.txt", "workspace/list.txt"])
+			expect(second.conflicts).toEqual([
+				{ path: "workspace/logo.bin", reason: "not_text" },
+				{ path: "workspace/title.txt", reason: "changed_apart", incoming: "workspace/title.txt.b" },
+			])
+			expect(await filesOf()).toEqual({
+				"a.txt": "a\n",
+				"b.txt": "b\n",
+				"list.txt": "ONE\ntwo\nTHREE\n",
+				"logo.bin": "\0a",
+				"repo/.git/index": "base",
+				"title.txt": "from a\n",
+				"title.txt.b": "from b\n",
+			})
+
+			// A second merge brings only what is new, so a settled conflict does not come back.
+			await edit(main, { "title.txt": "settled\n" }, ["title.txt.b"])
+			const later = await edit("refs/heads/b", { "b.txt": "b again\n" })
+			expect(await merge("b")).toMatchObject({ changed: ["workspace/b.txt"], conflicts: [] })
+			expect(store.mergeBounds(main, "refs/heads/b")).toEqual({ base: later, head: later })
+			expect((await merge("b")).commit).toBeNull()
+
+			// A restore undoes the merges after its commit, and they can be made again.
+			await store.restoreCommit({ refName: main, targetCommitId: start, author: "restore" })
+			expect(await filesOf()).toMatchObject({ "title.txt": "draft\n", "old.txt": "old\n" })
+			expect(await merge("a")).toMatchObject({ conflicts: [] })
+			expect(await filesOf()).toMatchObject({ "title.txt": "from a\n", "a.txt": "a\n" })
+		} finally {
+			close()
+		}
+	})
+
+	it("keeps both versions when one side deleted what the other changed, and a file in a folder's way", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeRepoStore(sql, makeMemoryR2().port)
+			store.ensureLineage("t_acme", "lin_merge_deletes")
+			const change = (
+				refName: string,
+				writes: Readonly<Record<string, string>>,
+				deletes: ReadonlyArray<string> = [],
+			) =>
+				store.applyFileChanges({
+					refName,
+					author: "agent",
+					message: "edit",
+					writes: Object.entries(writes).map(([path, text]) => ({
+						path,
+						bytes: new TextEncoder().encode(text),
+					})),
+					deletes,
+				})
+			const start = await change("refs/heads/main", {
+				"workspace/x.txt": "x\n",
+				"workspace/y.txt": "y\n",
+				"workspace/z": "z\n",
+			})
+			store.forkRef({ sourceCommitId: start.commit.commitId, newRefName: "refs/heads/c" })
+			await change("refs/heads/c", { "workspace/x.txt": "child\n", "workspace/new": "file\n" }, [
+				"workspace/y.txt",
+				"workspace/z",
+			])
+			await change("refs/heads/c", { "workspace/z/in.txt": "now a folder\n" })
+			await change(
+				"refs/heads/main",
+				{
+					"workspace/y.txt": "parent\n",
+					"workspace/new/in.txt": "folder\n",
+					"workspace/x.txt.c": "the parent's own\n",
+				},
+				["workspace/x.txt"],
+			)
+			const merged = await store.mergeRef({
+				refName: "refs/heads/main",
+				sourceRef: "refs/heads/c",
+				label: "c",
+				author: "merge",
+				message: "merge c",
+			})
+			expect(merged.conflicts).toEqual([
+				{ path: "workspace/y.txt", reason: "deleted_there" },
+				{ path: "workspace/new", reason: "in_the_way" },
+				{ path: "workspace/x.txt", reason: "deleted_here", incoming: "workspace/x.txt.c.2" },
+			])
+			expect(store.entriesOfRef("refs/heads/main").map(({ path }) => path)).toEqual([
+				"workspace/new/in.txt",
+				"workspace/x.txt.c",
+				"workspace/x.txt.c.2",
+				"workspace/y.txt",
+				"workspace/z/in.txt",
+			])
 		} finally {
 			close()
 		}

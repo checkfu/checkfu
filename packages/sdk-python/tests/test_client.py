@@ -305,6 +305,10 @@ class Idempotency(unittest.IsolatedAsyncioTestCase):
                 client.automations.run("auto", idempotency_key="run")
                 client.agents.list()
                 self.assertEqual(sent, [["create"], ["run"], []])
+                client.agents.create(body={})
+                client.agents.create(body={})
+                self.assertEqual([len(keys) for keys in sent[3:]], [1, 1])
+                self.assertNotEqual(sent[3], sent[4])
         sent.clear()
         with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
             async with AsyncCheckfu(**config) as api:
@@ -367,7 +371,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                 sent.append(request)
                 answer = queue.pop(0)
                 if isinstance(answer, Exception):
-                    raise answer
+                    raise type(answer)(str(answer))
                 return httpx.Response(**answer)
 
             async def pause(seconds):
@@ -412,14 +416,44 @@ class Calls(BothClients):
         for result, sent, waits in await self.both(answers, lambda api: api.agents.list(), max_retries=1):
             self.assertEqual((result.status, len(sent), waits), (503, 2, [60]))
 
-    async def test_repeats_a_write_only_with_an_idempotency_key(self):
+    async def test_repeats_a_create_with_one_idempotency_key(self):
         created = dict(status_code=201, json={"id": "agent_1"})
-        for result, sent, _ in await self.both([dict(status_code=500), created], lambda api: api.agents.create(body={})):
-            self.assertEqual((result.status, len(sent)), (500, 1))
-        keyed = lambda api: api.agents.create(body={}, idempotency_key="k")
-        for result, sent, _ in await self.both([dict(status_code=500), created], keyed):
-            self.assertEqual(result, {"id": "agent_1"})
-            self.assertEqual([request.headers["Idempotency-Key"] for request in sent], ["k", "k"])
+        for failure in (dict(status_code=500), httpx.ReadError("reset")):
+            for result, sent, _ in await self.both([failure, created], lambda api: api.agents.create(body={})):
+                self.assertEqual(result, {"id": "agent_1"})
+                self.assertEqual(len({request.headers["Idempotency-Key"] for request in sent}), 1)
+                self.assertEqual(len(sent), 2)
+            keyed = lambda api: api.agents.create(body={}, idempotency_key="k")
+            for result, sent, _ in await self.both([failure, created], keyed):
+                self.assertEqual(result, {"id": "agent_1"})
+                self.assertEqual([request.headers["Idempotency-Key"] for request in sent], ["k", "k"])
+
+    async def test_repeats_any_write_the_server_did_not_take(self):
+        def limited(**more):
+            error = {"type": "rate_limit_error", "message": "slow down"}
+            return dict(status_code=429, headers={"Retry-After": "3"}, json={"type": "error", "error": error, **more})
+
+        done = dict(status_code=200, json={})
+        update = lambda api: api.agents.update("agent_1", body={})
+        for untaken in (limited(), httpx.ConnectError("refused"), httpx.ConnectTimeout("slow")):
+            for result, sent, _ in await self.both([untaken, done], update):
+                self.assertEqual((result, len(sent)), ({}, 2))
+        for unsure in (dict(status_code=429), limited(accepted=[{}]), limited(unconfirmed_index=0)):
+            for result, sent, _ in await self.both([unsure, done], update):
+                self.assertEqual((result.status, len(sent)), (429, 1))
+
+    async def test_a_failure_says_what_to_do_next(self):
+        limited = dict(status_code=429, headers={"Retry-After": "90"})
+        for result, _, _ in await self.both([limited], lambda api: api.agents.list(), max_retries=0):
+            self.assertEqual(result.retry_after, 90)
+            self.assertIn("retry after 90 s", str(result))
+        for failure in (dict(status_code=500), httpx.ReadError("reset")):
+            for result, sent, _ in await self.both([failure] * 3, lambda api: api.agents.create(body={})):
+                self.assertIn(repr(sent[0].headers["Idempotency-Key"]), result.__notes__[0])
+            for result, _, _ in await self.both([failure], lambda api: api.agents.update("agent_1", body={})):
+                self.assertIn("Check before you send it again", result.__notes__[0])
+            for result, _, _ in await self.both([failure] * 3, lambda api: api.agents.list()):
+                self.assertFalse(hasattr(result, "__notes__"))
 
     async def test_does_not_repeat_what_will_not_change(self):
         for status, headers in ((400, {}), (404, {}), (409, {}), (503, {"x-should-retry": "false"})):

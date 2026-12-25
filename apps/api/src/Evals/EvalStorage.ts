@@ -16,6 +16,12 @@ export const EvalCaseLaunch = Schema.Union([
 		session_id: Schema.String,
 		event_id: Schema.String,
 		grading_until: Schema.optionalKey(Schema.Int),
+		answered: Schema.optionalKey(
+			Schema.Array(EvalGrade).annotate({
+				description:
+					"The grades of the first graders while a later one is still to answer, kept so none is asked twice.",
+			}),
+		),
 		grades: Schema.optionalKey(
 			Schema.Array(EvalGrade).annotate({
 				description: "The grades of the settled run, kept so a model or a script grades it once.",

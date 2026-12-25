@@ -18,7 +18,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { createHash } from "node:crypto"
-import { formatClientError, usageError } from "../Errors.ts"
+import { formatClientError, isTransientClientError, usageError } from "../Errors.ts"
 import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "../Hooks.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
 import { downloadTarget, downloadTo } from "./Download.ts"
@@ -150,7 +150,11 @@ const uploadCommand = Command.make(
 					yield* client.api.files
 						.uploadPart({ params: { file_id: upload.id, part_number: part }, payload: bytes })
 						.pipe(
-							Effect.retry({ times: 3, schedule: Schedule.exponential("500 millis") }),
+							Effect.retry({
+								while: isTransientClientError,
+								times: 3,
+								schedule: Schedule.exponential("500 millis"),
+							}),
 							Effect.mapError(formatClientError),
 						)
 				}

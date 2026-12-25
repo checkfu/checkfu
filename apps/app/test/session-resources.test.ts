@@ -3,6 +3,7 @@ import { isArtifactMountName } from "@checkfu/sdk/PathSegment"
 import { isRepositoryUrl } from "@checkfu/sdk/Repository"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
+import { resourceDraftsOf } from "../src/automation-context.ts"
 import { editRepositoryUrl } from "../src/repository-url-edit.ts"
 import {
 	artifactMountError,
@@ -12,6 +13,7 @@ import {
 	resourceBody,
 	resourceIdentity,
 	reusableResources,
+	sessionResourceInput,
 } from "../src/session-resources.ts"
 import type { ResourceDraft } from "../src/session-resources.ts"
 import { describeResource } from "../src/session-resource-summary.ts"
@@ -47,6 +49,43 @@ describe("session resources", () => {
 			mount_path: "yesterday",
 		})
 		expect(resourceIdentity(today)).not.toEqual(resourceIdentity(draft))
+	})
+
+	it("keeps an Artifact open for saving, which starts from the current version", () => {
+		const draft = {
+			type: "artifact",
+			artifactId: "art_1",
+			version: "",
+			mountPath: "notes",
+			access: "read_write",
+		} as const
+		const body = {
+			type: "artifact",
+			artifact_id: "art_1",
+			access: "read_write",
+			mount_path: "notes",
+		} as const
+		expect(resourceBody(draft)).toEqual(body)
+		expect(resourceDraftsOf([body])).toMatchObject([draft])
+		const mounted = {
+			id: "sesrsc_1",
+			type: "artifact",
+			artifact_id: "art_1",
+			version: 4,
+			manifest: "a".repeat(64),
+			name: "Notes",
+			mount_path: "/mnt/artifacts/notes",
+			created_at: "2026-01-01T00:00:00.000Z",
+			updated_at: "2026-01-01T00:00:00.000Z",
+		} as const
+		expect(sessionResourceInput({ ...mounted, access: "read_write" })).toEqual(body)
+		expect(sessionResourceInput(mounted)).toEqual({
+			type: "artifact",
+			artifact_id: "art_1",
+			version: 4,
+			mount_path: "notes",
+		})
+		expect(describeResource({ ...mounted, access: "read_write" }).detail).toBe("v4 · writable")
 	})
 
 	it("checks explicit Artifact directories against the Session create contract", () => {

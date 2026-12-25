@@ -1,8 +1,10 @@
 import { writeFileSync } from "node:fs"
 import { makeDatabaseSampler } from "../src/Sqlite/DatabasePressure.ts"
 import { describe, expect, it } from "vitest"
+import { MAX_PROCESS_WAKES } from "../src/Session/ProcessWakeLimit.ts"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { sessionCreateKey } from "../src/Session/SessionRuntimeStore.ts"
+import { decodeSessionRuntimeJson } from "../src/Session/SessionSnapshotCodec.ts"
 import {
 	decodeSessionTimeUsageOutboxPayload,
 	MAX_INLINE_TOOL_RESULT_BYTES,
@@ -1401,7 +1403,7 @@ it("takes a message an earlier release dropped out of the next turn, and leaves 
 	}
 })
 
-const waitingStore = () => {
+const waitingStore = (parentSessionId: string | null = null) => {
 	const { sql, close } = makeTestDoSql()
 	const store = makeSessionStore(sql, { now: () => 1000 })
 	store.initSession({
@@ -1412,6 +1414,7 @@ const waitingStore = () => {
 		environmentId: "env_1",
 		harness: "pi",
 		model: "provider/model",
+		parentSessionId,
 	})
 	const send = (inputId: string, actor: string, more: { readonly steeredTurn?: number } = {}) =>
 		store.submitUserInput({
@@ -1519,6 +1522,85 @@ it("gives a scheduled message that comes due a turn of its own sender", async ()
 		])
 	} finally {
 		close()
+	}
+})
+
+it("starts turns for ended processes until too many in a row, an interrupt, or a run that took the result", async () => {
+	const { store, send, waiting, logged, close } = waitingStore()
+	const wake = (inputId: string, turn: number) => {
+		const wakes = store.nextProcessWake(turn)
+		if (wakes !== null) {
+			store.scheduleUserMessage({
+				inputId,
+				text: inputId,
+				images: [],
+				eventPayload: { type: "user.message", content: [], process_wakes: wakes },
+				scheduledFor: 1000,
+				maxScheduled: 5,
+				atMs: 1000,
+			})
+		}
+		return wakes
+	}
+	const interrupt = (turn: number) =>
+		store.appendEvent({ eventId: `stop_${turn}`, turn, type: "user.interrupt", payload: {} })
+	try {
+		await send("one", "alice")
+		// Each counts the one before it, whichever turn started its process, also while that one is still held.
+		expect(["p1", "p2", "p3"].map((id) => wake(id, 1))).toEqual([1, 2, 3])
+		store.releaseScheduledInput("p1", 1000)
+		store.releaseScheduledInput("p2", 1000)
+		expect(waiting()).toHaveLength(2)
+
+		await interrupt(1)
+		expect(waiting()).toEqual([])
+		expect(store.listScheduledInputs()).toEqual([])
+		expect(logged()).toContainEqual(["p1", 0])
+		expect(store.nextProcessWake(1)).toBeNull()
+
+		store.applyAction({ type: "complete_turn", stopReason: "interrupted" })
+		await send("two", "alice")
+		expect(store.nextProcessWake(1)).toBeNull()
+		for (let count = 1; count <= MAX_PROCESS_WAKES; count += 1) {
+			expect(wake(`again_${count}`, 2)).toBe(count)
+			store.releaseScheduledInput(`again_${count}`, 1000)
+		}
+		expect(wake("one_too_many", 2)).toBeNull()
+		await send("three", "alice", { steeredTurn: 2 })
+		expect(store.nextProcessWake(2)).toBe(1)
+	} finally {
+		close()
+	}
+
+	const step = waitingStore()
+	try {
+		await step.store.submitUserInput({
+			runId: "run_step",
+			inputId: "step",
+			automationId: "auto_1",
+			text: "step",
+			images: [],
+			maxPending: 2,
+			eventPayload: { type: "user.message", content: [] },
+		})
+		expect(step.store.nextProcessWake(1)).toBeNull()
+		step.store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		await step.send("a person goes on", "alice")
+		expect(step.store.nextProcessWake(2)).toBe(1)
+	} finally {
+		step.close()
+	}
+
+	const child = waitingStore("sess_parent")
+	try {
+		await child.send("task", "alice")
+		// A fork names its source as the parent too, and a person goes on with it.
+		expect(child.store.nextProcessWake(1)).toBe(1)
+		child.store.patchDetails({ metadata_json: '{"parent_session_id":"sess_parent"}' })
+		expect(child.store.resultTakenBy(1)).toBe("parent")
+		expect(child.store.nextProcessWake(1)).toBeNull()
+	} finally {
+		child.close()
 	}
 })
 
@@ -1707,6 +1789,47 @@ it("samples scheduled, due, claimed, empty and unreadable tenant queues separate
 		await flush
 		sql.exec("DROP TABLE tenant_outbox")
 		expect(store.sampleTenantOutbox(1150)[0]?.state).toBe("unknown")
+	} finally {
+		close()
+	}
+})
+
+it("takes another model in the step that checks no turn runs or waits on an answer", () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const store = makeSessionStore(sql)
+		store.initSession({
+			sessionId: "sess_runtime",
+			tenantId: "t_1",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "gpt-4o-mini",
+		})
+		const select = (id: string) => store.selectRuntime({ harness: "pi", model: { id } })
+		const runtime = () => decodeSessionRuntimeJson(store.getDetails().runtime_json)
+		const first = { harness: "pi", model: { id: "gpt-4o" }, generation: 1 }
+
+		expect(select("gpt-4o")).toBe("selected")
+		expect(runtime()).toEqual(first)
+		expect(select("gpt-4o")).toBe("selected")
+		expect(runtime()).toEqual(first)
+
+		store.applyAction({ type: "start_turn", runId: "run_1" })
+		expect(select("gpt-4o-mini")).toBe("running")
+		store.applyAction({ type: "pause_for_action", callIds: ["call_1"] })
+		expect(select("gpt-4o-mini")).toBe("requires_action")
+		expect(runtime()).toEqual(first)
+
+		store.applyAction({ type: "resume_action", callId: "call_1" })
+		store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		expect(select("gpt-4o-mini")).toBe("selected")
+		expect(runtime()).toEqual({ harness: "pi", model: { id: "gpt-4o-mini" }, generation: 2 })
+
+		store.applyAction({ type: "archive" })
+		expect(select("gpt-4o")).toBe("terminated")
+		expect(runtime()?.generation).toBe(2)
 	} finally {
 		close()
 	}

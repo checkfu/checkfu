@@ -55,6 +55,13 @@ const StoredRunRecoverySourceSchema = Schema.Struct({
 	),
 })
 
+/** The items of a batch step that an earlier run finished, which a rerun of the others leaves out. */
+export const BatchDoneItems = Schema.Struct({
+	node: Schema.String,
+	indexes: Schema.Array(Schema.Int),
+})
+export type BatchDoneItems = typeof BatchDoneItems.Type
+
 const StoredRunTriggerSchema = Schema.Struct({
 	run: Schema.Finite,
 	automation_name: Schema.optionalKey(Schema.String),
@@ -86,6 +93,7 @@ const StoredRunTriggerSchema = Schema.Struct({
 	ancestors: Schema.optionalKey(Schema.Array(Schema.String)),
 	parent_budget_run_id: Schema.optionalKey(Schema.String),
 	start_node: Schema.optionalKey(Schema.String),
+	done_items: Schema.optionalKey(BatchDoneItems),
 	recovery: Schema.optionalKey(StoredRunRecoverySourceSchema),
 	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
 })
@@ -397,6 +405,7 @@ export interface StoredRunTrigger {
 	/** The nearest run above this one that has a budget, which this run's spend also counts toward. */
 	readonly parent_budget_run_id?: string
 	readonly start_node?: string
+	readonly done_items?: BatchDoneItems
 	readonly recovery?: StoredRunRecoverySource
 	readonly platform_origin?: PlatformAutomationOrigin
 }
@@ -556,6 +565,7 @@ export const parseRunTrigger = (raw: string): StoredRunTrigger | null => {
 			? {}
 			: { parent_budget_run_id: parsed.parent_budget_run_id }),
 		...(parsed.start_node === undefined ? {} : { start_node: parsed.start_node }),
+		...(parsed.done_items === undefined ? {} : { done_items: parsed.done_items }),
 		...(parsed.recovery === undefined ? {} : { recovery: parsed.recovery }),
 		...(parsed.platform_origin === undefined ? {} : { platform_origin: parsed.platform_origin }),
 	}

@@ -51,3 +51,14 @@ it("names, for each node in the workflow reference's control-flow table, only fi
 		}
 	}
 })
+
+it("names every node type the API accepts in the workflow reference", () => {
+	for (const member of AutomationNode.members) {
+		const type = member.fields.type.literal
+		const mentions = [`\n| \`${type}\` `, `\n### \`${type}\`\n`, `\`type: ${type}\``]
+		expect(
+			mentions.some((mention) => reference.includes(mention)),
+			type,
+		).toBe(true)
+	}
+})

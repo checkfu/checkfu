@@ -246,7 +246,7 @@ it(
 					content: [{ type: "toolCall" as const, id: "call_1", name: "look", arguments: {} }],
 				}
 			},
-			{ steer: "engine" },
+			{ steer: "pi" },
 		)
 		try {
 			await Effect.runPromise(

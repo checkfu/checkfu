@@ -71,7 +71,7 @@ import { ListingStore } from "@checkfu/domain/Listing"
 import type { ListingChange } from "@checkfu/domain/Listing"
 import type { AgentToolInput, CheckfuHttpApiClient } from "@checkfu/sdk/Api"
 import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
-import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
+import { ModelRetirements, checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
 import { CustomToolFaults, JsonReplyGrader, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
 import { CustodyRewrapper } from "../../src/Connection/CustodyRewrapper.ts"
 import { ModelImageSupport } from "../../src/Session/ModelImageSupport.ts"
@@ -358,7 +358,13 @@ export const checkfuWithHarness = <E, R>(
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
 	const harnessLayer = late.capture(
 		harness.pipe(
-			Layer.provide([executor, tenantClient.layer, sessionClient.layer, fileStore.layer]),
+			Layer.provide([
+				executor,
+				tenantClient.layer,
+				sessionClient.layer,
+				fileStore.layer,
+				SessionEventBusLive,
+			]),
 		),
 	)
 	const sessionRunnerLayer = SessionRunnerLive.pipe(
@@ -473,8 +479,11 @@ export const makePiDurableTestLayer = (
 		readonly wrapSessionClient?: (client: SessionClientService) => SessionClientService
 		readonly wrapAutomationClient?: (client: AutomationClientService) => AutomationClientService
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
-		/** Answers for the harness when a message asks to steer the running turn, or "engine" to steer it; it refuses when omitted. */
-		readonly steer?: "engine" | ((text: string) => "steered" | "idle")
+		/**
+		 * Answers for the harness when a message asks to steer the running turn; it refuses when omitted. "pi" asks
+		 * the engine, which leaves a message that comes after the turn's last model call to the next turn.
+		 */
+		readonly steer?: ((text: string) => "steered" | "idle") | "pi"
 		readonly abortGrace?: Duration.Input
 		readonly interruptTimeout?: Duration.Input
 		readonly mcpTools?: ReadonlyArray<TestMcpTool>
@@ -836,43 +845,55 @@ export const makePiDurableTestLayer = (
 	})
 	const artifactFiles = (sessionId: string, root = "/mnt/artifacts") =>
 		filesIn(makeArtifactMount(root, sessionArtifacts(sessionId), 100_000), root)
+	const callSaveArtifact = (sessionId: string, turn: number, args: unknown) => {
+		const files = workspaceFiles(sessionId)
+		const binaryFiles = workspaceBinaryFiles(sessionId)
+		const bytesOf = (path: string) => binaryFiles.get(path) ?? toBytes(files.get(path) ?? "")
+		return saveArtifact(args, {
+			capture: (root) => ({
+				list: async () => {
+					const inside = [...files.keys(), ...binaryFiles.keys()].filter((path) =>
+						path.startsWith(`${root}/`),
+					)
+					if (inside.length === 0) {
+						throw Object.assign(new Error("Directory is missing."), { code: "ENOENT" })
+					}
+					return inside.map((path) => ({
+						path: path.slice(root.length + 1),
+						type: "file",
+						size: bytesOf(path).byteLength,
+					}))
+				},
+				read: async (path, limit) => bytesOf(`${root}/${path}`).subarray(0, limit),
+			}),
+			checkSource: (mount, paths) =>
+				built().run(built().saves.sessionArtifactSourceCheck(sessionId, turn, mount, paths)),
+			saveFile: (capturePath, bytes) =>
+				built().run(built().saves.sessionFileSave(sessionId, turn, capturePath, bytes)),
+			saveArtifact: (artifactName, entries, source) =>
+				built().run(
+					built().saves.sessionArtifactSave(sessionId, turn, artifactName, entries, source),
+				),
+			checkUpdate: (saveTo, entries, remove) =>
+				built().run(
+					built().saves.sessionArtifactUpdateCheck(sessionId, turn, saveTo, entries, remove),
+				),
+			updateArtifact: (saveTo, entries, remove) =>
+				built().run(built().saves.sessionArtifactUpdate(sessionId, turn, saveTo, entries, remove)),
+		})
+	}
 	const saveSessionArtifact = (
 		sessionId: string,
 		turn: number,
 		name: string,
 		directory: string,
 		madeFrom?: string,
-	) => {
-		const files = workspaceFiles(sessionId)
-		return saveArtifact(
+	) =>
+		callSaveArtifact(
+			sessionId,
+			turn,
 			madeFrom === undefined ? { name, directory } : { name, directory, made_from: madeFrom },
-			{
-				capture: (root) => ({
-					list: async () => {
-						const inside = [...files.keys()].filter((path) => path.startsWith(`${root}/`))
-						if (inside.length === 0) {
-							throw Object.assign(new Error("Directory is missing."), { code: "ENOENT" })
-						}
-						return inside.map((path) => ({
-							path: path.slice(root.length + 1),
-							type: "file",
-							size: toBytes(files.get(path) ?? "").byteLength,
-						}))
-					},
-					read: async (path, limit) =>
-						toBytes(files.get(`${root}/${path}`) ?? "").subarray(0, limit),
-				}),
-				checkSource: (mount, paths) =>
-					built().run(built().saves.sessionArtifactSourceCheck(sessionId, turn, mount, paths)),
-				saveFile: (capturePath, bytes) =>
-					built().run(built().saves.sessionFileSave(sessionId, turn, capturePath, bytes)),
-				saveArtifact: (artifactName, entries, source) =>
-					built().run(
-						built().saves.sessionArtifactSave(sessionId, turn, artifactName, entries, source),
-					),
-			},
 		)
-	}
 	const uploadedFiles = (sessionId: string) =>
 		filesIn(makeFilesMount(FILE_MOUNT_ROOT, sessionArtifacts(sessionId), 100_000), FILE_MOUNT_ROOT)
 	const sessionMemoryCalls = (sessionId: string): SessionMemoryCalls => ({
@@ -1001,7 +1022,7 @@ export const makePiDurableTestLayer = (
 					? onObject(conversation, (backend) => changePiContext(backend, change))
 					: Effect.succeed("no_context" as const),
 			steerTurn: (conversation, operationId, steerOperationId, text) =>
-				steer === "engine"
+				steer === "pi"
 					? onObject(conversation, (backend) =>
 							steerPiDurableTurn(backend, operationId, steerOperationId, text),
 						)
@@ -1138,6 +1159,7 @@ export const makePiDurableTestLayer = (
 							workspaceCalls.push(`sleep ${sessionId}`)
 							return true
 						},
+						committed: () => true,
 						restore: () =>
 							repoClient.storeFor(meta.lineageId).restoreCommit({
 								refName: meta.refName,
@@ -1313,6 +1335,7 @@ export const makePiDurableTestLayer = (
 				sessionClientLayer,
 				fileStore.layer,
 				WebhookEventsRuntimeLive,
+				SessionEventBusLive,
 			]),
 		),
 	)
@@ -1466,8 +1489,10 @@ export const makePiDurableTestLayer = (
 		Layer.provideMerge(Layer.succeed(AutomationHttpNetwork, automationHttpNetwork)),
 		Layer.provideMerge(TestRuntimeContext),
 	)
-	const layer = Layer.merge(
+	const layer = Layer.mergeAll(
 		Layer.succeed(EvalSettlement, evalSettlement),
+		// No test may start failing on the day a provider retires the model it happens to name.
+		Layer.succeed(ModelRetirements, []),
 		memoryCallsLive.pipe(Layer.provideMerge(base)),
 	)
 
@@ -1541,6 +1566,7 @@ export const makePiDurableTestLayer = (
 		sessionMemoryCalls,
 		artifactFiles,
 		uploadedFiles,
+		callSaveArtifact,
 		saveSessionArtifact,
 		sessionArtifactSaves: () => built().saves,
 		runInWorld: <A>(effect: Effect.Effect<A>) => built().run(effect),

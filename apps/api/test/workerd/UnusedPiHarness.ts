@@ -61,6 +61,7 @@ export const unusedPiHarnessRoutes = {
 	restoreWorkspace: unavailable,
 	discardWorkspace: unavailable,
 	leaseWork: unavailable,
+	environmentRunner: unavailable,
 	heartbeatWork: unavailable,
 	leasedWork: unavailable,
 	reportWork: unavailable,

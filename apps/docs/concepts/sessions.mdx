@@ -16,7 +16,6 @@ const client = new Checkfu()
 
 const session = await client.sessions.create({
 	agent: process.env.AGENT_ID!,
-	environment_id: process.env.ENVIRONMENT_ID, // optional; defaults to the workspace's default Environment
 })
 
 await client.sessions.events.send(session.id, {
@@ -60,6 +59,13 @@ stateDiagram-v2
 Sending a `user.message` starts a turn. Every turn finishes with either `session.status_idle` (always inspect `stop_reason.type` — it can be `end_turn`, `requires_action`, `interrupted`, `refusal`, `tool_limit`, `budget_reached`, `budget_unavailable`, or `retries_exhausted`) or `session.status_terminated` on an unrecoverable error. Send `user.interrupt` to cancel a running turn. That turn ends with `end_turn` and its run is `stopped`; `interrupted` means the runtime cut the turn itself, as a fork does. A `user.message` sent while a turn waits on `requires_action` ends that turn as `user.interrupt` does (its waiting calls never run and a late answer to them is refused), then starts the next turn with the message. If a model provider rejects an uploaded image, Checkfu automatically retries once with a text placeholder and omits that image on later turns.
 
 Every event carries a monotonic `seq` for [resuming streams](/guides/resume-a-stream). See [Events](/reference/events) for the full event catalog.
+
+### Tell whether a Session is finished
+
+`GET /v1/sessions/{session_id}` answers two fields that a list leaves out:
+
+- `settled` is `true` when nothing more happens until someone acts: no turn runs or is about to start, no subagent Session runs, and no background process runs. A Session that waits for an approval is settled too. `checkfu sessions wait --session-id "$SESSION_ID"` returns at that point.
+- `machine`, once the Session has used one, says whether its machine is asleep or awake. For an awake one, `reason` is `command`, `background_process` or `idle_timer`, and `sleeps_at` is when it stops if no more work reaches it (null while a command runs). Reading a Session does not wake its machine or keep it up.
 
 ### Schedule a message
 
@@ -292,14 +298,14 @@ The fork inherits events up to `at_seq`, `/workspace` at that commit, compacted 
 
 ## Filesystem and workspace history
 
-| Mount path                    | Contents                                                       | Access                  |
-| :---------------------------- | :------------------------------------------------------------- | :---------------------- |
-| `/workspace`                  | Persistent working tree and cloned repos                       | Read-write              |
-| `/mnt/session/outputs`        | Captured as immutable [Files](/concepts/files) after each turn | Read-write              |
-| `/mnt/memory/<store>`         | [Memory stores](/concepts/memory-stores)                       | Read-only or read-write |
-| `/mnt/artifacts/<name>`       | Version-pinned [Artifacts](/concepts/artifacts)                | Read-only               |
-| `/mnt/session/uploads/<path>` | Attached [Files](/concepts/files)                              | Read-only               |
-| `/mnt/skills/<name>`          | Mounted Skills (`SKILL.md` + resources)                        | Read-only               |
+| Mount path                    | Contents                                                       | Access                                                                                                     |
+| :---------------------------- | :------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| `/workspace`                  | Persistent working tree and cloned repos                       | Read-write                                                                                                 |
+| `/mnt/session/outputs`        | Captured as immutable [Files](/concepts/files) after each turn | Read-write                                                                                                 |
+| `/mnt/memory/<store>`         | [Memory stores](/concepts/memory-stores)                       | Read-only or read-write                                                                                    |
+| `/mnt/artifacts/<name>`       | Version-pinned [Artifacts](/concepts/artifacts)                | Read-only; [`save_artifact`](/concepts/artifacts#keep-a-folder-between-sessions) can save the next version |
+| `/mnt/session/uploads/<path>` | Attached [Files](/concepts/files)                              | Read-only                                                                                                  |
+| `/mnt/skills/<name>`          | Mounted Skills (`SKILL.md` + resources)                        | Read-only                                                                                                  |
 
 Both file tools and `bash` read every mount directly. The file tools work only in these paths, and refuse any other, such as `/tmp` or `/etc`; `bash` reaches the rest of the Linux container. Five API routes read the saved `/workspace` without starting the Linux container:
 

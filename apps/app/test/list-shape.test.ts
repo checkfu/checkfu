@@ -160,7 +160,7 @@ it("draws the catalogs the same way: the table's rows while the first answer is 
 	expect(page.container.querySelector("table[aria-busy='true']")).toBeNull()
 })
 
-it.each(["/webhooks", "/api-keys", "/files"])(
+it.each(["/webhooks", "/api-keys", "/budgets", "/files"])(
 	"keeps the table in place on the first read of %s",
 	async (path) => {
 		const server = heldList(() => [])
