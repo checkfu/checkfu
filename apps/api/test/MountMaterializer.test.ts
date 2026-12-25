@@ -444,14 +444,18 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(files.has(`${MEMORY_MOUNT_ROOT}/顧客メモ/方針.md`)).toBe(true)
 		expect(snapshot.writtenFiles).toBe(2)
 
-		files.set(`${MEMORY_MOUNT_ROOT}/顧客メモ/方針.md`, encoder.encode("Second.\n"))
+		// More than one scan answers with, so that the names also go to the machine and back.
+		const changed = ["方針.md", ...Array.from({ length: 7 }, (_, i) => `議事録${i}.md`)]
+		for (const name of changed) {
+			files.set(`${MEMORY_MOUNT_ROOT}/顧客メモ/${name}`, encoder.encode(name.padEnd(80_000, "x")))
+		}
 		const report = await Effect.runPromise(
 			syncMemoryMountsBack(sandbox, snapshot, {
 				write: () => Effect.void,
 				remove: () => Effect.void,
 			}),
 		)
-		expect(report.written).toEqual(["顧客メモ/方針.md"])
+		expect(report.written.toSorted()).toEqual(changed.map((name) => `顧客メモ/${name}`).toSorted())
 		expect(report.deleted).toEqual([])
 		expect(report.notSaved).toEqual([])
 	})
