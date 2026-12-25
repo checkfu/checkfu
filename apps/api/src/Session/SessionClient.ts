@@ -92,6 +92,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			readHistory: (input) => call("readHistory", (s) => s.readHistory(input)),
 			getRun: (turn) => call("getRun", (s) => s.getRun(turn)),
 			getRunForEvent: (eventId) => call("getRunForEvent", (s) => s.getRunForEvent(eventId)),
+			findInput: (inputId) => call("findInput", (s) => s.findInput(inputId)),
 			getTurnActor: (turn) => call("getTurnActor", (s) => s.getTurnActor(turn)),
 			getFirstTurn: () => call("getFirstTurn", (s) => s.getFirstTurn()),
 			readTurnEvents: (turn, payloadTypes) =>
@@ -280,6 +281,7 @@ export const makeSessionClientFromStores = (
 			readHistory: (input) => Effect.sync(() => s().readHistory(input)),
 			getRun: (turn) => Effect.sync(() => s().getRun(turn)),
 			getRunForEvent: (eventId) => Effect.sync(() => s().getRunForEvent(eventId)),
+			findInput: (inputId) => Effect.sync(() => s().findInput(inputId)),
 			getTurnActor: (turn) => Effect.sync(() => s().getTurnActor(turn)),
 			getFirstTurn: () => Effect.sync(() => s().getFirstTurn()),
 			readTurnEvents: (turn, payloadTypes) =>

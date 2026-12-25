@@ -625,6 +625,12 @@ export type SubmitUserInputResult =
 			readonly event: SessionEventRow | null
 	  }
 
+/** A message in the session's log, and whether it still waits for a turn. */
+export interface TakenInput {
+	readonly event: SessionEventRow
+	readonly waiting: boolean
+}
+
 /** Atomic outcome returned by `SessionStore.drainPendingInputs` and `SessionDO.drainPendingInputs`. */
 export type DrainPendingInputsResult =
 	| { readonly claimed: false; readonly inputs: ReadonlyArray<SessionPendingInputPayload> }
@@ -4315,6 +4321,46 @@ FROM session_meta WHERE id=1`,
 			return { sessionId: meta.sessionId, events: [...requeued, ...closed.events] }
 		})
 
+	/** The message as the session took it before, in its log for good; null for one it does not have. */
+	const findInput = (inputId: string): TakenInput | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
+			inputId,
+		)
+		return row === undefined
+			? null
+			: {
+					event: decodeEventRow(row),
+					waiting:
+						sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", inputId) !== undefined,
+				}
+	}
+
+	/** What a message taken before answers. Asked ahead of every refusal: a refused repeat would be sent as a new message. */
+	const takenInput = (inputId: string, state: SessionCoreState) => {
+		const taken = findInput(inputId)
+		if (taken === null) {
+			return null
+		}
+		const { event, waiting } = taken
+		return waiting
+			? {
+					status: "queued" as const,
+					turn: event.turn,
+					queueDepth: countPendingInputs(),
+					state,
+					event,
+				}
+			: {
+					status: "duplicate" as const,
+					turn: event.turn,
+					started: event.turn <= state.turn,
+					state,
+					event,
+				}
+	}
+
 	const submitUserInput = async (
 		input: SubmitUserInputRequest,
 		atMs?: number,
@@ -4344,38 +4390,15 @@ FROM session_meta WHERE id=1`,
 				if (preDetails.deleted) {
 					return { status: "not_found" }
 				}
+				const taken = takenInput(input.inputId, preState)
+				if (taken !== null) {
+					return taken
+				}
 				if (preDetails.archived || preState.status === "terminated") {
 					return { status: "archived" }
 				}
 				if (preState.status === "paused") {
 					return { status: "paused" }
-				}
-				const existingEventRow = sqlOne(
-					sql,
-					"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
-					input.inputId,
-				)
-				if (existingEventRow !== undefined) {
-					const existingEvent = decodeEventRow(existingEventRow)
-					const stillPending =
-						sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", input.inputId) !==
-						undefined
-					if (stillPending) {
-						return {
-							status: "queued" as const,
-							turn: existingEvent.turn,
-							queueDepth: countPendingInputs(),
-							state: preState,
-							event: existingEvent,
-						}
-					}
-					return {
-						status: "duplicate" as const,
-						turn: existingEvent.turn,
-						started: existingEvent.turn <= preState.turn,
-						state: preState,
-						event: existingEvent,
-					}
 				}
 				const waiting = preState.status === "idle" ? 0 : countPendingInputs()
 				if (waiting >= input.maxPending) {
@@ -4429,39 +4452,15 @@ FROM session_meta WHERE id=1`,
 				if (details.deleted) {
 					return { status: "not_found" as const }
 				}
+				const taken = takenInput(input.inputId, before)
+				if (taken !== null) {
+					return taken
+				}
 				if (details.archived || before.status === "terminated") {
 					return { status: "archived" as const }
 				}
 				if (before.status === "paused") {
 					return { status: "paused" as const }
-				}
-
-				const existingEventRow = sqlOne(
-					sql,
-					"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
-					input.inputId,
-				)
-				if (existingEventRow !== undefined) {
-					const existingEvent = decodeEventRow(existingEventRow)
-					const stillPending =
-						sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", input.inputId) !==
-						undefined
-					if (stillPending) {
-						return {
-							status: "queued" as const,
-							turn: existingEvent.turn,
-							queueDepth: countPendingInputs(),
-							state: before,
-							event: existingEvent,
-						}
-					}
-					return {
-						status: "duplicate" as const,
-						turn: existingEvent.turn,
-						started: existingEvent.turn <= before.turn,
-						state: before,
-						event: existingEvent,
-					}
 				}
 
 				const ts = atMs ?? now()
@@ -4991,6 +4990,7 @@ FROM session_meta WHERE id=1`,
 		readHistory: (input: Parameters<typeof readHistory>[1]) => readHistory(sql, input),
 		getRun,
 		getRunForEvent,
+		findInput,
 		getTurnActor,
 		resultTakenBy,
 		nextProcessWake,
