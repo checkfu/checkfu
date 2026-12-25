@@ -263,6 +263,78 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 		}
 	})
 
+	it("waits for a sent message in the turn it was handed to, whichever of its receipt and the event comes first", () => {
+		const begin: Step = { _tag: "begin_send", label: "m1" }
+		const receipt: Step = {
+			_tag: "receipt",
+			label: "m1",
+			receipt: { id: "sevt_mine", turn: 2, queued: true },
+		}
+		const running: Step = {
+			_tag: "event",
+			event: { seq: 1, type: "session.status_running", turn: 1 },
+		}
+		const steered: Step = {
+			_tag: "event",
+			event: { seq: 3, type: "user.message_steered", steered_event_id: "sevt_mine", turn: 1 },
+		}
+		const ended: Step = {
+			_tag: "event",
+			event: {
+				seq: 4,
+				type: "session.status_idle",
+				usage: { input_tokens: 0, output_tokens: 0 },
+				turn: 1,
+				stop_reason: { type: "end_turn" },
+			},
+		}
+		for (const steps of [
+			[running, begin, receipt, steered],
+			[running, begin, steered, receipt],
+		]) {
+			const waiting = runSequence(pipedIdleInitial(), steps)
+			expect(waiting.state.targetTurn).toBe(1)
+			expect(evaluatePipedSettlement(waiting.state)).toBe("wait")
+			const settled = runSequence(pipedIdleInitial(), [...steps, ended])
+			expect(settled.wokeAtEvents).toEqual([4])
+			expect(evaluatePipedSettlement(settled.state)).toBe("settled")
+			expect(resolveFinalPipedError(settled.state)).toBeUndefined()
+		}
+	})
+
+	it("stops waiting for a message that was taken back, says so, and still waits for the others", () => {
+		const queued = (label: string, turn: number): ReadonlyArray<Step> => [
+			{ _tag: "begin_send", label },
+			{ _tag: "receipt", label, receipt: { id: `sevt_${label}`, turn, queued: true } },
+		]
+		const takenBack = (seq: number, label: string): Step => ({
+			_tag: "event",
+			event: { seq, type: "user.message_cancelled", cancelled_event_id: `sevt_${label}` },
+		})
+		const running: Step = {
+			_tag: "event",
+			event: { seq: 1, type: "session.status_running", turn: 1 },
+		}
+
+		const alone = runSequence(pipedIdleInitial(), [running, ...queued("a", 2), takenBack(3, "a")])
+		expect(alone.wokeAtEvents).toEqual([3])
+		expect(alone.state.targetTurn).toBe(0)
+		expect(resolveFinalPipedError(alone.state)).toBe(
+			"Turn 2 failed: its message was taken back before it ran.",
+		)
+
+		const shared = runSequence(pipedIdleInitial(), [
+			running,
+			...queued("a", 2),
+			...queued("b", 2),
+			takenBack(3, "a"),
+			takenBack(4, "somebody_else"),
+		])
+		expect(shared.wokeAtEvents).toEqual([])
+		expect(shared.state.targetTurn).toBe(2)
+		expect(evaluatePipedSettlement(shared.state)).toBe("wait")
+	})
+
 	it("never lets replayed seq <= lastProcessedSeq prematurely settle turn 2", () => {
 		const { state, duplicates, wokeAtEvents } = runSequence(pipedIdleInitial(), [
 			{ _tag: "begin_send", label: "m1" },
