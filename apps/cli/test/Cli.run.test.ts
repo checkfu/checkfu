@@ -631,6 +631,36 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("exits 1 and says why when a budget stopped the run", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const stopped = yield* cli.run(["run", "hello", "--transform", "text", "-r"], {
+					env: { CHECKFU_API_KEY: TEST_API_KEY },
+					interceptFetch: async (next, request) => {
+						const response = await next(request)
+						if (request.method !== "POST" || !new URL(request.url).pathname.endsWith("/runs")) {
+							return response
+						}
+						const run = (await response.json()) as object
+						return Response.json(
+							{
+								...run,
+								status: "stopped",
+								stop_reason: { type: "budget_reached" },
+								text: null,
+							},
+							{ status: response.status },
+						)
+					},
+				})
+				expect(stopped.exitCode).toBe(1)
+				expect(stopped.stdout).toBe("")
+				expect(stopped.stderr).toContain("ended stopped (budget_reached)")
+			}),
+		),
+	)
+
 	it.live("names the new session when its first run is refused, and only then", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

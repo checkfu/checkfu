@@ -22,12 +22,14 @@ import {
 	replayAnswersExtension,
 	replayGateExtension,
 	replayLog,
+	recordModelRequests,
 	runPiDurableTurn,
 	steerPiDurableTurn,
 	withAskUser,
 } from "@checkfu/pi/testing/pi"
 import { makeSessionMcp } from "@checkfu/pi/mcp"
-import { decodeAgentTools } from "@checkfu/pi/session-protocol"
+import { makeModelUsageRecorder } from "@checkfu/pi/usage"
+import { canonicalSessionOf, decodeAgentTools } from "@checkfu/pi/session-protocol"
 import type {
 	HarnessTurnRequest,
 	RunVerification,
@@ -111,7 +113,7 @@ import {
 } from "../../src/Webhooks/WebhookEventsLive.ts"
 import { makeAuditStoreMemory } from "../../src/Audit/AuditStore.ts"
 import { makeTenantClientMemory } from "../../src/Tenant/TenantClientMemory.ts"
-import { TenantListingStore } from "../../src/Tenant/TenantDataStores.ts"
+import { TenantListingStore, TenantUsageStore } from "../../src/Tenant/TenantDataStores.ts"
 import { makeUsageStoreMemory } from "../../src/Usage/UsageStore.ts"
 import { publishBudgetAlerts } from "../../src/Webhooks/BudgetAlerts.ts"
 import { measuredTurn } from "../../src/Harness/TurnExecutor.ts"
@@ -519,6 +521,7 @@ export const makePiDurableTestLayer = (
 		verify,
 		processes,
 		machineStatus,
+		metered = false,
 	}: {
 		readonly env?: Record<string, string>
 		readonly registry?: () => Registry
@@ -548,6 +551,8 @@ export const makePiDurableTestLayer = (
 		readonly processes?: (call: ProcessCall, turn: number) => Promise<ProcessAnswer>
 		/** What a session's machine is doing; without it, sessions use none. */
 		readonly machineStatus?: () => MachineStatus
+		/** Admits and settles each model call as production does, so that budgets and usage count it. */
+		readonly metered?: boolean
 	} = {},
 ) => {
 	const fetchMcp = mcpTools === undefined ? undefined : fixtureMcpFetch(mcpTools)
@@ -644,13 +649,33 @@ export const makePiDurableTestLayer = (
 			: parseCustomProvidersManifest(envOverrides[CUSTOM_PROVIDERS_ENV], {
 					allowLoopbackHttp: envOverrides.CHECKFU_LOCAL_DEV === "local-dev",
 				})
+	const meter = (conversation: string, scripted: ReturnType<typeof makeScriptedPiModels>) => {
+		const sessionId = canonicalSessionOf(conversation) ?? conversation
+		const session = () => sessionClientMem.controllerFor(sessionId)
+		return recordModelRequests(
+			scripted,
+			sessionId,
+			() => enteredTurns.get(conversation) ?? 1,
+			() => ({ type: "catalog", source: "test", explicitlyFree: false }),
+			makeModelUsageRecorder({
+				begin: (input) => Effect.runPromise(session().beginModelUsage(input)),
+				settle: async (input) => {
+					const settled = await Effect.runPromise(session().settleModelUsage(input))
+					// No alarm fires here by itself, and the usage row waits three seconds for one.
+					await session().fireAlarm(Date.now() + 3000)
+					return settled
+				},
+			}),
+		)
+	}
 	const open = async (
 		sessionId: string,
 		storage?: InMemoryPiDurableBackend["storage"],
 	): Promise<SessionObject> => {
 		const gone = Deferred.makeUnsafe<never, HarnessCallFailed>()
 		const tools = sessionTools(sessionId)
-		const models = makeScriptedPiModels(handler, customProviders)
+		const scripted = makeScriptedPiModels(handler, customProviders)
+		const models = metered ? meter(sessionId, scripted) : scripted
 		const backend = await createInMemoryPiDurableBackend(
 			models,
 			undefined,
@@ -1314,6 +1339,9 @@ export const makePiDurableTestLayer = (
 		},
 	})
 	const usageStore = makeUsageStoreMemory()
+	const usageLayer = metered
+		? TenantUsageStore.pipe(Layer.provide(tenantClient.layer))
+		: usageStore.layer
 	const auditStore = makeAuditStoreMemory()
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
 	const webhookSupport = makeWebhooksTestSupport(tenantClient.layer, {
@@ -1415,7 +1443,7 @@ export const makePiDurableTestLayer = (
 			tenantClient.layer,
 			repoClient.layer,
 			SessionEventBusLive,
-			usageStore.layer,
+			usageLayer,
 			WebhookEventsRuntimeLive,
 			OutputsSaverLayer,
 			HarnessLive,
@@ -1517,7 +1545,7 @@ export const makePiDurableTestLayer = (
 		SessionEventBusLive,
 		automationClient.layer,
 		AutomationRunExecutorRuntimeLive,
-		usageStore.layer,
+		usageLayer,
 		auditStore.layer,
 		webhookSupport.layer,
 		WebhookEventsRuntimeLive,
