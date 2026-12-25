@@ -35,6 +35,19 @@ export type WaitResolution =
 	| "timed_out"
 	| "cancelled"
 
+const WAIT_RESOLUTIONS = new Set<string>([
+	"approved",
+	"declined",
+	"elapsed",
+	"received",
+	"timed_out",
+	"cancelled",
+])
+
+/** Whether a stored or sent value is one a wait resolves with. */
+export const isWaitResolution = (value: unknown): value is WaitResolution =>
+	typeof value === "string" && WAIT_RESOLUTIONS.has(value)
+
 /** What starts or goes on with one drive of a run: the run as stored, and the result it waited for. */
 export interface ExecuteGraphRunParams {
 	readonly runId: string
