@@ -119,6 +119,13 @@ export const Runs = Html.component({
 				PageHeader(h, {
 					title: "Runs",
 					focus: true,
+					description: [
+						"Turns of your sessions. A workflow that opens no session is listed under ",
+						routeLink(h, "/automations/runs", link("/automations/runs"))
+							.attrs(sx(ui.underlined))
+							.children("Workflow runs"),
+						".",
+					],
 					actions: [
 						Button(h, { variant: "outline" }).on("click", Message.Refresh()).children("Refresh"),
 					],
