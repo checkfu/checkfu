@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema"
 
 const MACHINE_USES = "machine-uses"
 const REPORTED_AT = "machine-uses-reported-at"
+export const MACHINE_USE_KEYS = [MACHINE_USES, REPORTED_AT]
 /** A client polling a process reports at most this often; other uses are reported at once. */
 export const MACHINE_USE_REPORT_MS = 60_000
 

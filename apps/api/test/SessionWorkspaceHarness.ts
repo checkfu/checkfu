@@ -17,6 +17,7 @@ import { ApiWorker } from "../src/Api.ts"
 import { ConnectionLive } from "../src/Connection/Connection.do.ts"
 import { CustodyCipher, plaintextCustodyCipher } from "../src/Connection/CustodyCipher.ts"
 import { Sandboxes } from "../src/Sandbox/Sandboxes.ts"
+import { SelfHostedSandboxes } from "../src/SelfHosted/SelfHostedSandboxes.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import type { SqlRow } from "../src/Sqlite/SqlStorage.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../src/Workspace/SessionWorkspace.do.ts"
@@ -189,10 +190,13 @@ export const makeWorkspaceHarness = (
 	sessionId: string,
 	{
 		sandboxes = NO_SANDBOX,
+		selfHosted = NO_SANDBOX,
 		api = {},
 		repo,
 	}: {
 		readonly sandboxes?: (typeof Sandboxes)["Service"]
+		/** The machines a self-hosted runner holds. */
+		readonly selfHosted?: (typeof Sandboxes)["Service"]
 		readonly api?: object
 		/** The methods of the repository object that every lineage has. */
 		readonly repo?: object
@@ -210,6 +214,7 @@ export const makeWorkspaceHarness = (
 					Layer.provide(
 						Layer.mergeAll(
 							Layer.succeed(Sandboxes, sandboxes),
+							Layer.succeed(SelfHostedSandboxes, () => Effect.succeed(selfHosted)),
 							ConnectionLive.pipe(Layer.provide(cipherLayer)),
 							cipherLayer,
 						),
@@ -337,8 +342,19 @@ export const makeWorkspaceHarness = (
 		sqlQueries.length = 0
 		kvPuts.length = 0
 	}
+	/** The workspace's own tables that hold rows. */
+	const filledTables = (): ReadonlyArray<string> =>
+		db
+			.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'alchemy%'")
+			.all()
+			.flatMap(({ name }) =>
+				db.prepare(`SELECT 1 FROM "${String(name)}" LIMIT 1`).all().length > 0
+					? [String(name)]
+					: [],
+			)
 	return {
 		kv,
+		filledTables,
 		sqlQueries,
 		kvPuts,
 		storage,
