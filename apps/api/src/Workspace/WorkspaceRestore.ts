@@ -9,10 +9,11 @@ interface RestoredCommit {
 /**
  * Puts a session's saved workspace back to an earlier commit. The machine is put to sleep first,
  * which saves its files, so the restore is a commit on top of them and the next machine starts
- * from it. A command that comes meanwhile waits until the restore is stored. It waits for the work that ends a turn, such as saving its outputs, and refuses only
- * while the machine still runs a command after that. A workspace that could only be saved as an
- * archive, such as one with a file too large for a commit, is refused too, since a commit made on
- * top of the last one would leave out what only the archive holds.
+ * from it. A command that comes meanwhile waits until the restore is stored. The restore waits for
+ * the work that ends a turn, such as saving its outputs, and is refused only while the machine
+ * still runs a command after that. A workspace that could only be saved as an archive, such as one
+ * with a file too large for a commit, is refused too, since a commit made on top of the last one
+ * would leave out what only the archive holds.
  */
 export const restoreWorkspace = async (steps: {
 	readonly saves: () => Promise<boolean>

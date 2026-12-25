@@ -59,7 +59,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { TenantListingEntry } from "../Tenant/TenantStore.ts"
 import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
-import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
 import { TraceTransport } from "../Webhooks/TraceTransport.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
@@ -1559,6 +1559,15 @@ export const makeSessionObjectController = (
 			await runEffect(
 				publishBudgetAlerts(options.webhookEvents, WorkspaceId.make(payload.workspaceId), alerts),
 			)
+			// The run was told when the request settled, unless this object stopped or the run was out of reach.
+			const held = store().getRunBudgetReport(payload.requestId)
+			if (held !== null && options.automations !== undefined) {
+				await runEffect(
+					runBudgetStanding(options.automations, held.runId, held.report).pipe(
+						Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox"),
+					),
+				)
+			}
 			return
 		}
 		const payload = decodeSessionStatusSyncOutboxPayload(item.payloadJson)

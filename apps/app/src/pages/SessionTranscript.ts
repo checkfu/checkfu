@@ -296,6 +296,12 @@ function entry<M>(
 				description === null ? null : ` · ${description}`,
 			)
 		}
+		case "session.status_queued":
+			return h.p
+				.attrs(sx(ui.controlHint))
+				.children(
+					`Waiting for a running session of this workspace to finish. Place in line: ${event.position}.`,
+				)
 		case "session.status_terminated":
 			return h.p.attrs(sx(ui.controlHint)).children("Session terminated.")
 		case "agent.tool_use":
