@@ -1,358 +1,52 @@
 name: Candidate verification
 
+# Scratch branch, not for merging: do two mostly waiting groups pass side by side on one machine?
 on:
-  pull_request:
-    paths:
-      - .github/workflows/verify-candidate.yml
   workflow_dispatch:
-    inputs:
-      commit:
-        description: Full commit SHA to verify
-        required: true
-        type: string
-      deployment_tag:
-        description: Stable tag for the optional deployment bundle, such as v1.2.3
-        required: false
-        type: string
-      record_storage:
-        description: Also record the storage fixture and upload it, whatever the group and tag
-        required: false
-        default: false
-        type: boolean
-      recorder_commit:
-        description: Record the storage with the recorder of this full commit SHA, for a release older than the recorder
-        required: false
-        type: string
-      upgrade_from_tag:
-        description: Stable published tag used in the retained upgrade rehearsal
-        required: false
-        type: string
-      group:
-        description: A journey group, or all of them
-        required: true
-        default: browser
-        type: choice
-        options:
-          - all
-          - clients
-          - ui
-          - browser
-          - browser-rest
-          - browser-dashboard
-          - conformance
-          - mcp
-          - api
-          - project
-          - workflow-tools
-          - machines
-          - self-hosted
-          - harness-automations
-          - harness-recipes
-          - harness-connections
-          - tool-contract
-          - provider-turns
-          - coding-sdk-mcp
-          - coding-cli-yaml
-          - workflow-workerd
-          - workflow-restarts
-          - workflow-long-delay
-          - examples
-          - crash-recovery
-          - sandboxes
-          - workerd-rest
 
 permissions:
   contents: read
 
-env:
-  VERIFY_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha }}
-
 concurrency:
-  group: candidate-${{ github.actor }}-${{ inputs.group || 'browser' }}
+  group: side-by-side-proof
   cancel-in-progress: false
-  queue: max
 
 jobs:
-  packages:
+  side-by-side:
+    name: side by side (${{ matrix.attempt }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 8
-    outputs:
-      groups: ${{ steps.selection.outputs.groups }}
-      integrity: ${{ steps.packages.outputs.integrity }}
-      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
-    env:
-      VERIFY_GROUP: ${{ inputs.group || 'browser' }}
-      DEPLOYMENT_TAG: ${{ inputs.deployment_tag }}
-      UPGRADE_FROM_TAG: ${{ inputs.upgrade_from_tag }}
-    steps:
-      - name: Validate the requested commit
-        shell: bash
-        run: '[[ "$VERIFY_COMMIT" =~ ^[0-9a-f]{40}$ ]]'
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ env.VERIFY_COMMIT }}
-          persist-credentials: false
-      - name: Confirm the checked out source
-        shell: bash
-        run: '[[ "$(git rev-parse HEAD)" == "$VERIFY_COMMIT" ]]'
-      - uses: ./.github/actions/setup
-      - name: Select registered groups
-        id: selection
-        shell: bash
-        run: |
-          bun --eval '
-            import { readFileSync } from "node:fs"
-            import { RELEASE_TAG } from "./apps/cli/src/Deployment/Release.ts"
-            import { groupNames } from "./tools/release/Journeys.ts"
-            import { DEFAULT_JOB_TIMEOUT, DEFAULT_STEP_TIMEOUT } from "./tools/release/LegDurations.ts"
-            const group = process.env.VERIFY_GROUP
-            const tag = process.env.DEPLOYMENT_TAG
-            if (tag && (group !== "all" || !RELEASE_TAG.test(tag))) {
-              throw new Error("A deployment bundle requires group all and a stable tag such as v1.2.3.")
-            }
-            const predecessor = process.env.UPGRADE_FROM_TAG
-            if (predecessor && (!tag || !RELEASE_TAG.test(predecessor) || predecessor === tag)) {
-              throw new Error("Use a distinct stable predecessor tag with a deployment bundle.")
-            }
-            const selected = group === "all" ? groupNames : groupNames.filter((name) => name === group)
-            if (selected.length === 0) throw new Error("No matching verification group")
-            // Each Workerd group gets its time on main and ten minutes for a cold image cache.
-            const ci = Bun.YAML.parse(readFileSync(".github/workflows/ci.yml", "utf8"))
-            const legs = ci.jobs["workerd-tests"].strategy.matrix.leg
-            console.log("groups=" + JSON.stringify(selected.map((group) => {
-              const leg = legs.find((entry) => entry.group === group)
-              return leg === undefined ? { group } : {
-                group,
-                journeyTimeout: (leg.timeout ?? DEFAULT_STEP_TIMEOUT) + 10,
-                jobTimeout: (leg.jobTimeout ?? DEFAULT_JOB_TIMEOUT) + 10,
-              }
-            })))
-          ' >> "$GITHUB_OUTPUT"
-      - name: Verify the deployment registry contract
-        if: ${{ inputs.deployment_tag != '' }}
-        run: bun run --cwd apps/cli test test/AlchemyQuery.test.ts test/Registry.test.ts
-      - name: Qualify the candidate packages
-        id: packages
-        shell: bash
-        run: |
-          directory="$RUNNER_TEMP/candidate-packages"
-          bun run release:build --qualify "$directory"
-          node --input-type=module - "$directory/qualified.json" <<'JS' >> "$GITHUB_OUTPUT"
-          import { createHash } from "node:crypto"
-          import { readFileSync } from "node:fs"
-          const digest = createHash("sha512").update(readFileSync(process.argv[2])).digest("base64")
-          console.log(`integrity=sha512-${digest}`)
-          JS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        id: artifact
-        with:
-          name: candidate-packages-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/candidate-packages/*.json
-            ${{ runner.temp }}/candidate-packages/*.tgz
-          if-no-files-found: error
-          retention-days: 7
-
-  verify:
-    name: Verify (${{ matrix.group }})
-    needs: packages
-    runs-on: ubuntu-26.04
-    # Keep time for cold dependency setup outside the journey limit.
-    timeout-minutes: ${{ matrix.jobTimeout || 40 }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.packages.outputs.groups) }}
-    env:
-      VERIFY_GROUP: ${{ matrix.group }}
-      CHECKFU_UPGRADE_FROM_TAG: ${{ inputs.upgrade_from_tag }}
+        attempt: [1, 2, 3]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ env.VERIFY_COMMIT }}
-          fetch-depth: ${{ matrix.group == 'crash-recovery' && '0' || '1' }}
           persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          machine-images: ${{ contains(fromJSON('["browser","browser-rest","project","workflow-tools","machines","self-hosted","harness-automations","harness-recipes","harness-connections","tool-contract","provider-turns","coding-sdk-mcp","coding-cli-yaml","workflow-workerd","workflow-restarts","workflow-long-delay","examples","crash-recovery","sandboxes","workerd-rest"]'), matrix.group) }}
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          artifact-ids: ${{ needs.packages.outputs.artifact_id }}
-          path: ${{ runner.temp }}/candidate-packages
-          merge-multiple: true
-      - if: startsWith(matrix.group, 'browser')
-        name: Type-check the dashboard and browser tests
-        run: bun run --cwd apps/app typecheck
-      - if: startsWith(matrix.group, 'browser')
-        name: Install pinned Chrome
-        shell: bash
-        # The same pinned Chrome for Testing as the browser journey in ci.yml.
-        run: |
-          chrome=""
-          for attempt in 1 2 3; do
-            chrome=$(bun x @puppeteer/browsers@3.3.1 install "chrome@$CHROME_VERSION" --path "$RUNNER_TEMP/chrome" | tail -1 | sed 's/^[^ ]* //') && [ -x "$chrome" ] && break
-            chrome=""
-            sleep 10
-          done
-          [ -n "$chrome" ]
-          "$chrome" --version
-          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
-        env:
-          CHROME_VERSION: "158.0.8127.88"
-      - name: Verify installed API and SessionHost Workers
-        if: matrix.group == 'machines'
-        run: bun run verify workers
-      - name: Run the journey group
-        timeout-minutes: ${{ matrix.journeyTimeout || startsWith(matrix.group, 'browser') && 30 || 10 }}
-        shell: bash
-        run: |
-          actual="$(git rev-parse HEAD)"
-          [[ "$actual" == "$VERIFY_COMMIT" ]]
-          echo "Verifying $actual ($VERIFY_GROUP)" >> "$GITHUB_STEP_SUMMARY"
-          bun run verify "$VERIFY_GROUP"
-        env:
-          CHECKFU_RELEASE_CANDIDATES: ${{ runner.temp }}/candidate-packages/qualified.json
-          CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ needs.packages.outputs.integrity }}
-          CHECKFU_JOURNEY_REPORT_DIR: ${{ runner.temp }}/verification
-      - if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: verification-${{ matrix.group }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/verification/${{ matrix.group }}.json
-          if-no-files-found: ignore
-          overwrite: true
-          retention-days: 7
-
-  release:
-    name: Write the deployment bundle
-    needs: [packages, verify]
-    if: ${{ inputs.group == 'all' && inputs.deployment_tag != '' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ env.VERIFY_COMMIT }}
-          persist-credentials: false
-          # The release notes are the notes added since the previous release's commit.
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
-      # The candidate groups leave out the tests that main's CI runs, so a release needs both.
-      - name: Require a successful main run on this commit
-        run: bun tools/release/MainRun.ts
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          artifact-ids: ${{ needs.packages.outputs.artifact_id }}
-          path: ${{ runner.temp }}/candidate-packages
-          merge-multiple: true
-      - run: bun run verify release "$RUNNER_TEMP/candidate-packages" "$CANDIDATE_INTEGRITY" .checkfu/release "$DEPLOYMENT_TAG" "$UPGRADE_FROM_TAG"
-        env:
-          CANDIDATE_INTEGRITY: ${{ needs.packages.outputs.integrity }}
-          DEPLOYMENT_TAG: ${{ inputs.deployment_tag }}
-          UPGRADE_FROM_TAG: ${{ inputs.upgrade_from_tag }}
-          CHECKFU_RELEASE_READ_TOKEN: ${{ github.token }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: deployment-bundle-${{ inputs.deployment_tag }}-${{ github.run_attempt }}
-          path: .checkfu/release/deployment/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
-      # The text for the GitHub release of this tag.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: release-notes-${{ inputs.deployment_tag }}-${{ github.run_attempt }}
-          path: .checkfu/release/release-notes.md
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
-
-  storage-fixture:
-    name: Record the release's storage
-    needs: [packages, verify]
-    # A tagged release of every group records and opens a pull request; record_storage alone only
-    # records and uploads, so the recorder can be proven without a release.
-    if: ${{ !cancelled() && needs.packages.result == 'success' && (inputs.record_storage || (inputs.group == 'all' && inputs.deployment_tag != '' && needs.verify.result == 'success')) }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 25
-    permissions:
-      contents: write
-      pull-requests: write
-      actions: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ env.VERIFY_COMMIT }}
-          persist-credentials: false
-      # The release under test keeps its own server and helpers; only the recorder is taken from
-      # another commit, so a release that predates a fixed recorder can still be recorded.
-      - if: inputs.recorder_commit != ''
-        run: '[[ "$RECORDER_COMMIT" =~ ^[0-9a-f]{40}$ ]]'
-        env:
-          RECORDER_COMMIT: ${{ inputs.recorder_commit }}
-      - if: inputs.recorder_commit != ''
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ inputs.recorder_commit }}
-          path: recorder
-          persist-credentials: false
-      - if: inputs.recorder_commit != ''
-        run: |
-          cp recorder/apps/api/test/workerd/RecordStorage.workerd.ts recorder/apps/api/test/workerd/StoredDatabases.ts apps/api/test/workerd/
-          rm -rf recorder
       - uses: ./.github/actions/setup
         with:
           machine-images: "true"
-      - name: Record the storage this release writes
-        timeout-minutes: 16
+      - name: Verify both groups
+        shell: bash
+        timeout-minutes: 26
         env:
-          DEPLOYMENT_TAG: ${{ inputs.deployment_tag }}
-        run: bun run release:record-storage
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: storage-fixture
-          path: |
-            packages/domain/test/fixtures/server-v*.json
-            apps/api/test/fixtures/storage-reads/v*.json
-          if-no-files-found: error
-          retention-days: 7
-      - id: pr
-        if: inputs.group == 'all' && inputs.deployment_tag != '' && needs.verify.result == 'success'
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
-        with:
-          token: ${{ github.token }}
-          base: main
-          branch: storage-fixtures/${{ inputs.deployment_tag }}
-          delete-branch: true
-          add-paths: |
-            packages/domain/test/fixtures/server-v*.json
-            apps/api/test/fixtures/storage-reads/v*.json
-          title: Record the storage of server ${{ inputs.deployment_tag }}
-          commit-message: Record the storage of server ${{ inputs.deployment_tag }}
-          body: |
-            Opened by Candidate verification for ${{ env.VERIFY_COMMIT }}, which also starts CI on this branch.
-
-            The fixture holds the events and snapshots this release stored in a local stack; never edit it by hand.
-      - name: Start CI on the pull request
-        if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          SHA: ${{ steps.pr.outputs.pull-request-head-sha }}
-        # A pull request opened by this workflow starts its pull_request runs held for approval, as
-        # for a first-time contributor. Approving them runs CI as the pull request's own checks.
+          CHECKFU_LOG_DOCKER_READINESS: "1"
         run: |
-          for attempt in $(seq 1 18); do
-            held="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=pull_request&status=action_required" --jq '.workflow_runs[].id')"
-            for id in $held; do gh api -X POST "repos/$GH_REPO/actions/runs/$id/approve"; done
-            started="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=pull_request" --jq '[.workflow_runs[] | select(.status != "action_required")] | length')"
-            if [ "$started" -gt 0 ] && [ -z "$held" ]; then exit 0; fi
-            sleep 10
-          done
-          echo "No pull_request run started for $SHA" >&2
-          exit 1
+          (while sleep 5; do echo "$(date +%T) $(free -m | awk '/^Mem/ {print "used " $3 " available " $7}') load $(cut -d' ' -f1 /proc/loadavg)"; done) > "$RUNNER_TEMP/memory.log" &
+          sampler=$!
+          (sleep 75; timeout 20m bun run verify workflow-tools) > "$RUNNER_TEMP/tools.log" 2>&1 &
+          tools=$!
+          long=0
+          timeout 24m bun run verify workflow-long-delay || long=$?
+          other=0
+          wait "$tools" || other=$?
+          kill "$sampler"
+          echo "::group::workflow-tools"; cat "$RUNNER_TEMP/tools.log"; echo "::endgroup::"
+          echo "::group::memory"; cat "$RUNNER_TEMP/memory.log"; echo "::endgroup::"
+          echo "lowest available MB: $(awk '{print $5}' "$RUNNER_TEMP/memory.log" | sort -n | head -1)"
+          echo "workflow-long-delay exit $long, workflow-tools exit $other"
+          test "$long" = 0 && test "$other" = 0
+      - if: ${{ !cancelled() }}
+        name: Fail if a test changed any tracked file
+        run: git diff --exit-code
