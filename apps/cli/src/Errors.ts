@@ -145,6 +145,9 @@ export const isGatewayError = (error: unknown): boolean =>
 		error.reason._tag === "EmptyBodyError") &&
 	GATEWAY_STATUS_TEXT.has(error.reason.response.status)
 
+const REPEAT_WITH_KEY = "try again with the same --idempotency-key."
+
+/** Turns a failed request into the CLI's failure. `ownKey` says that the user gave the write its Idempotency-Key. */
 export const formatClientError = (
 	error:
 		| ApiError
@@ -154,6 +157,7 @@ export const formatClientError = (
 		| Sse.Retry
 		| CliFailure,
 	baseUrl?: string,
+	ownKey = false,
 ): CliFailure => {
 	if ("_tag" in error && error._tag === "CliFailure") {
 		return error
@@ -171,7 +175,7 @@ export const formatClientError = (
 		}
 		if (reason._tag === "TransportError") {
 			return new CliFailure({
-				message: connectionFailureMessage(reason.cause, reason.methodAndUrl),
+				message: `${connectionFailureMessage(reason.cause, reason.methodAndUrl, ownKey)}${ownKey ? ` Then ${REPEAT_WITH_KEY}` : ""}`,
 				exitCode: RETRY_EXIT_CODE,
 				server: "address",
 			})
@@ -181,15 +185,19 @@ export const formatClientError = (
 			reason.response.status >= 400
 		) {
 			const status = reason.response.status
-			const mayBeDone =
+			const uncertain =
 				reason.request.method !== "GET" &&
 				reason.request.method !== "HEAD" &&
-				status >= 500 &&
-				status !== 503
+				(status === 408 || status >= 500)
+			const next = !uncertain
+				? "; try again."
+				: ownKey
+					? `; ${REPEAT_WITH_KEY}`
+					: `. ${MAY_BE_DONE}`
 			return httpFailure(
 				status,
 				reason._tag === "DecodeError" && reason.description === "undeclared status code"
-					? `The API answered HTTP ${status}${GATEWAY_STATUS_TEXT.has(status) ? ` ${GATEWAY_STATUS_TEXT.get(status)}` : ""}${mayBeDone ? `. ${MAY_BE_DONE}` : "; try again."}`
+					? `The API answered HTTP ${status}${GATEWAY_STATUS_TEXT.has(status) ? ` ${GATEWAY_STATUS_TEXT.get(status)}` : ""}${next}`
 					: error.message,
 			)
 		}
