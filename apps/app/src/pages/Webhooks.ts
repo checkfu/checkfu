@@ -1,4 +1,4 @@
-import { webhooksPause, webhooksResume, webhooksUpdate } from "@checkfu/sdk/fetch"
+import { webhooksDelete, webhooksPause, webhooksResume, webhooksUpdate } from "@checkfu/sdk/fetch"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
@@ -7,7 +7,7 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Head, Mount, Query, UiSchema } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -15,6 +15,7 @@ import { readWebhookDetails, signedInForWebhookRotation, webhooks } from "../web
 import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonWebhook, JsonWebhookDelivery } from "../webhooks-api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { signInSearch } from "../return-to.ts"
@@ -88,6 +89,7 @@ const Delivery = Schema.Struct({
 	completed: Schema.NullOr(Schema.String),
 })
 
+const DeleteTrigger = Html.ref("Webhooks.deleteTrigger", "button")
 const DeliveryAction = Schema.Literals(["pause", "resume"])
 
 const endpointStatus: Record<JsonWebhook["status"], string> = {
@@ -320,6 +322,11 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	ClickedSendTest: {},
 	ClickedDeliveryAction: { action: DeliveryAction },
 	FinishedDeliveryAction: { error: Schema.NullOr(Schema.String) },
+	ClickedDelete: {},
+	CanceledDelete: {},
+	ConfirmedDelete: {},
+	Deleted: {},
+	DeleteFailed: { error: Schema.String },
 	OpenedSigningSecret: {},
 	ClosedSigningSecret: {},
 	SubmittedRotation: {},
@@ -362,6 +369,8 @@ const WebhookEvents = UiSchema.TaggedEnum({
 	ChangedOperation: { pending: Schema.Boolean },
 })
 const Rotation = Schema.Literals(["closed", "open", "pending", "signed-out", "receipt"])
+/** Deleting the endpoint: not asked, waiting for the confirmation, or on its way. */
+const Deletion = Schema.Literals(["closed", "confirming", "deleting"])
 /** Sending a failed delivery again: not asked, on its way, or refused with the API's reason. */
 const Redelivery = UiSchema.TaggedEnum({
 	Idle: {},
@@ -395,6 +404,23 @@ class ChangeDeliveryStatus extends Command.Service<ChangeDeliveryStatus>()(
 					}
 				}
 				return WebhooksMessage.FinishedDeliveryAction({ error: errorMessage(error) })
+			}
+		}),
+	)
+}
+
+class DeleteWebhook extends Command.Service<DeleteWebhook>()("dashboard/DeleteWebhook", {
+	args: { endpoint: Schema.String },
+	success: WebhooksMessage,
+	invalidates: () => [ListWebhooks.entry({})],
+}) {
+	static readonly layer = this.toLayer(({ endpoint }) =>
+		Effect.promise(async (signal) => {
+			try {
+				await apiRequest(webhooksDelete, { path: { webhook_id: endpoint }, signal })
+				return WebhooksMessage.Deleted()
+			} catch (error) {
+				return WebhooksMessage.DeleteFailed({ error: errorMessage(error) })
 			}
 		}),
 	)
@@ -527,6 +553,8 @@ export const Webhooks = Html.component({
 			}),
 		),
 		destinationSaved: Schema.Boolean,
+		deletion: Deletion,
+		deletionError: Schema.NullOr(Schema.String),
 		rotation: Rotation,
 		rotationScope: Schema.NullOr(Schema.String),
 		rotationExpiry: Schema.NullOr(Schema.Struct({ at: Schema.String, scope: Schema.String })),
@@ -596,6 +624,8 @@ export const Webhooks = Html.component({
 			deliveryActionError: null,
 			editingDestination: null,
 			destinationSaved: false,
+			deletion: "closed",
+			deletionError: null,
 			rotation: "closed",
 			rotationScope: null,
 			rotationExpiry: null,
@@ -666,6 +696,21 @@ export const Webhooks = Html.component({
 			},
 			FinishedDeliveryAction: ($, { error }) =>
 				$.evolve({ deliveryAction: null, deliveryActionError: error }),
+			ClickedDelete: ($) => $.evolve({ deletion: "confirming", deletionError: null }),
+			CanceledDelete: ($) =>
+				$.model.deletion !== "confirming"
+					? $.model
+					: $.evolve({ deletion: "closed", deletionError: null }).run(
+							HtmlCommand.focus(DeleteTrigger, () => Component.noop),
+						),
+			ConfirmedDelete: ($) =>
+				$.props._tag !== "Endpoint" || $.model.deletion !== "confirming"
+					? $.model
+					: $.evolve({ deletion: "deleting", deletionError: null }).run(
+							DeleteWebhook.make({ endpoint: $.props.endpoint }),
+						),
+			Deleted: ($) => $.run(Navigate.make({ href: "/webhooks", replace: true })),
+			DeleteFailed: ($, { error }) => $.evolve({ deletion: "confirming", deletionError: error }),
 			OpenedSigningSecret: ($) => {
 				const read = $.queries.endpoint
 				return AsyncResult.isSuccess(read) && !read.waiting && read.value.rotationScope !== null
@@ -848,6 +893,8 @@ export const Webhooks = Html.component({
 				deliveryActionError,
 				editingDestination,
 				destinationSaved,
+				deletion,
+				deletionError,
 				rotation,
 				rotationScope,
 				rotationExpiry,
@@ -965,6 +1012,7 @@ export const Webhooks = Html.component({
 					sendingTest ||
 					rotationNeedsTab(rotation) ||
 					deliveryAction !== null ||
+					deletion !== "closed" ||
 					editingDestination !== null
 				const editedUrl =
 					editingDestination === null ? null : parsePublicHttpsWebhookUrl(editingDestination.value)
@@ -1003,6 +1051,11 @@ export const Webhooks = Html.component({
 													.on("click", WebhooksMessage.ClickedSendTest())
 													.children(sendingTest ? "Sending test…" : "Send test delivery")
 											: null,
+										Button(h, { variant: "destructive", size: "sm" })
+											.ref(DeleteTrigger)
+											.disabled(busy)
+											.on("click", WebhooksMessage.ClickedDelete())
+											.children("Delete"),
 									],
 					}),
 					AsyncResult.isInitial(queries.endpoint) ? Loading(h, "Loading webhook endpoint…") : null,
@@ -1018,6 +1071,17 @@ export const Webhooks = Html.component({
 					details === undefined
 						? null
 						: [
+								deletion === "closed"
+									? null
+									: ConfirmAction(h, {
+											id: "webhook-delete",
+											label: "Delete webhook",
+											description: `Delete the webhook to ${details.host}? Its signing secret, delivery history and waiting deliveries are deleted too. This cannot be undone.`,
+											pending: deletion === "deleting",
+											confirm: WebhooksMessage.ConfirmedDelete(),
+											cancel: WebhooksMessage.CanceledDelete(),
+										}),
+								deletionError === null ? null : Callout(h, "error", [deletionError]),
 								h.p.children(`Status ${details.status}`),
 								details.name === "" ? null : h.p.children(details.name),
 								destinationSaved
@@ -1279,6 +1343,7 @@ export const Webhooks = Html.component({
 			ListDeliveries.layer,
 			ReadDelivery.layer,
 			UpdateDestination.layer,
+			DeleteWebhook.layer,
 			ChangeDeliveryStatus.layer,
 			ReloadWebhook.layer,
 			SendWebhookTest.layer,

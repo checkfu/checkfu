@@ -12,6 +12,7 @@ import type {
 } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import { sha256Hex } from "../Sha256Hex.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import { AGENT_UNIX_USER, sandboxCommand, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import { runMachineCommand } from "./MachineCommand.ts"
@@ -22,7 +23,7 @@ export const AGENT_PACKAGE_ENV = {
 	/** Bytecode caches stay out of the workspace, where every command would commit them. */
 	PYTHONPYCACHEPREFIX: "/home/agent/.cache/pycache",
 }
-export const SETUP_TIMEOUT_SECONDS = 300
+const SETUP_TIMEOUT_SECONDS = 300
 export const SETUP_STATE = "/var/lib/checkfu-setup"
 export const SETUP_LOCK = `${SETUP_STATE}.lock`
 const LOCKED = 'mkdir -p -- "${1%/*}" && exec flock -o "$@"'
@@ -215,8 +216,7 @@ export const setupPlanDigest = async (
 		setup.script ?? null,
 		Object.entries(setup.env ?? {}).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
 	])
-	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical))
-	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
+	return sha256Hex(canonical)
 }
 
 export const hasSetup = (setup: MachineSetupPlan | null | undefined): setup is MachineSetupPlan =>

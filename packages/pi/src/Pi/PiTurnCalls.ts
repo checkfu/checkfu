@@ -1,4 +1,3 @@
-import { MAX_TOOL_CALLS_PER_TURN } from "../Protocol/SessionFields.ts"
 import type { TurnCalls } from "../Protocol/ToolEventBounds.ts"
 import * as Schema from "effect/Schema"
 import type { SqlExecutor } from "./TurnFence.ts"
@@ -10,9 +9,10 @@ const TURN_CALLS_TABLE =
 const Placed = Schema.Struct({ task_id: Schema.Int })
 const decodePlaced = Schema.decodeUnknownSync(Placed)
 
-/** Creates a SQLite-backed `TurnCalls` factory enforcing `MAX_TOOL_CALLS_PER_TURN` per turn. */
+/** Creates a SQLite-backed `TurnCalls` factory enforcing the limit `limitOf` names for each turn. */
 export const turnCallLog = (
 	sql: SqlExecutor,
+	limitOf: (turn: number) => number,
 ): ((turn: number) => TurnCalls) & { readonly reset: () => void } => {
 	let created = false
 	let activeTurn: number | undefined
@@ -41,6 +41,9 @@ export const turnCallLog = (
 		return ids
 	}
 	const forTurn = (turn: number): TurnCalls => ({
+		get limit() {
+			return limitOf(turn)
+		},
 		admit: (taskId) => {
 			const ids = loadTurn(turn)
 			if (turn > 1 && (prunedBefore === undefined || turn > prunedBefore)) {
@@ -50,7 +53,7 @@ export const turnCallLog = (
 			if (ids.has(taskId)) {
 				return true
 			}
-			if (ids.size >= MAX_TOOL_CALLS_PER_TURN) {
+			if (ids.size >= limitOf(turn)) {
 				return false
 			}
 			table().exec(

@@ -44,7 +44,7 @@ export interface SqlOutboxItem {
 }
 
 /** Failure metadata passed to `recordFailure` when an outbox item delivery throws. */
-export interface SqlOutboxFailureUpdate {
+interface SqlOutboxFailureUpdate {
 	readonly attempts: number
 	readonly nextAttemptAt: number
 	readonly lastError: string

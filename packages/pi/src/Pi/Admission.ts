@@ -21,6 +21,7 @@ export const PiAdmittedExecution = Schema.Struct({
 	networking: Schema.optionalKey(EnvironmentNetworking),
 	streamIdleTimeoutSeconds: Schema.optionalKey(PositiveInt),
 	maxIdenticalToolCalls: Schema.optionalKey(PositiveInt),
+	maxToolCalls: Schema.optionalKey(PositiveInt),
 	turnModels: Schema.optionalKey(TurnModels),
 	scriptsEndAtMs: Schema.optionalKey(PositiveInt),
 })

@@ -33,7 +33,7 @@ export interface UsageLedgerRow {
 	readonly occurred_at_ms: number
 }
 
-export interface UsageFilter {
+interface UsageFilter {
 	readonly workspace_id: WorkspaceId
 	readonly from_ms?: number
 	readonly to_ms?: number
@@ -54,7 +54,7 @@ export interface UsageStorageCount {
 	readonly memories_bytes: number
 }
 
-export interface UsageListResult {
+interface UsageListResult {
 	readonly totals: UsageTotals
 	readonly machine_ms: number
 	readonly agent_ms: number
@@ -64,7 +64,7 @@ export interface UsageListResult {
 	readonly next_page: string | null
 }
 
-export interface UsageSeriesBucket {
+interface UsageSeriesBucket {
 	readonly bucket_start_ms: number
 	readonly requests: number
 	readonly unpriced_requests: number

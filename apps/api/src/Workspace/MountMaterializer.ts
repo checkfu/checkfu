@@ -7,6 +7,7 @@ import * as Base64 from "effect/encoding/Base64"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { sha256Hex } from "../Sha256Hex.ts"
 import { AGENT_UNIX_USER, SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { ExecResult, Sandbox } from "../Sandbox/Sandboxes.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
@@ -32,7 +33,7 @@ const MAX_MEMORY_READ_BATCH_BYTES = 512 * 1024
 const MAX_MEMORY_READ_BATCH_FILES = 32
 const textDecoder = new TextDecoder()
 
-export interface MaterializedSkill {
+interface MaterializedSkill {
 	readonly name: string
 	readonly content: string
 	readonly files?: ReadonlyArray<MaterializedFile>
@@ -49,7 +50,7 @@ const fitsPosixPathSegments = (relativePath: string): boolean =>
 		.every((segment) => textEncoder.encode(segment).byteLength <= MAX_POSIX_SEGMENT_BYTES)
 
 /** A mounted file's bytes left in storage, read in bounded parts while it is written. */
-export interface StoredContent {
+interface StoredContent {
 	readonly _tag: "Stored"
 	readonly size: number
 	readonly read: (offset: number, length: number) => Effect.Effect<Uint8Array | null, SandboxError>
@@ -57,17 +58,17 @@ export interface StoredContent {
 
 type MountContent = string | Uint8Array | StoredContent
 
-export interface MaterializedFile {
+interface MaterializedFile {
 	readonly relativePath: string
 	readonly content: MountContent
 }
 
-export interface MaterializedMountEntry {
+interface MaterializedMountEntry {
 	readonly name: string
 	readonly files: ReadonlyArray<MaterializedFile>
 }
 
-export interface MaterializedMemoryStore {
+interface MaterializedMemoryStore {
 	readonly name: string
 	readonly access: "read_write" | "read_only"
 	readonly files: ReadonlyArray<{
@@ -435,13 +436,6 @@ const assertSafeRelativePath = (label: string, relativePath: string): void => {
 const toBytes = (content: string | Uint8Array): Uint8Array =>
 	typeof content === "string" ? textEncoder.encode(content) : content
 
-const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
-	const copy = new Uint8Array(bytes.byteLength)
-	copy.set(bytes)
-	const digest = await crypto.subtle.digest("SHA-256", copy)
-	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
-}
-
 const parentDirectoryOf = (path: string): string => {
 	const slash = path.lastIndexOf("/")
 	return slash <= 0 ? "/" : path.slice(0, slash)
@@ -709,7 +703,7 @@ export const materializeSandboxMounts = (
 				for (const file of store.files) {
 					assertSafeRelativePath(`memory '${store.name}'`, file.relativePath)
 					const bytes = toBytes(file.content)
-					const hash = yield* Effect.promise(() => sha256Hex(bytes))
+					const hash = yield* Effect.promise(() => sha256Hex(new Uint8Array(bytes)))
 					hashes.set(file.relativePath, hash)
 					files.push({ path: `${storeRoot}/${file.relativePath}`, content: bytes })
 				}
@@ -1246,7 +1240,7 @@ export const syncMemoryMountsBack = (
 			const writeDecoded = (relativePath: string, bytes: Uint8Array) =>
 				Effect.gen(function* () {
 					currentPaths.add(relativePath)
-					const nextHash = yield* Effect.promise(() => sha256Hex(bytes))
+					const nextHash = yield* Effect.promise(() => sha256Hex(new Uint8Array(bytes)))
 					const baselineHash = store.hashes.get(relativePath) ?? null
 					if (baselineHash === nextHash) {
 						unchanged += 1

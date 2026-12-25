@@ -27115,6 +27115,12 @@
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+										},
 										"handoff_tools": {
 											"type": "array",
 											"items": {
@@ -29161,6 +29167,12 @@
 										"maximum": 100,
 										"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 									},
+									"max_tool_calls_per_turn": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 1000,
+										"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+									},
 									"handoff_tools": {
 										"type": "array",
 										"items": {
@@ -30459,6 +30471,12 @@
 														"minimum": 2,
 														"maximum": 100,
 														"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+													},
+													"max_tool_calls_per_turn": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 1000,
+														"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 													},
 													"handoff_tools": {
 														"type": "array",
@@ -32177,6 +32195,12 @@
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+										},
 										"handoff_tools": {
 											"type": "array",
 											"items": {
@@ -33864,6 +33888,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -35983,6 +36013,20 @@
 										],
 										"description": "Replacement limit of identical tool calls in a row. null turns it off."
 									},
+									"max_tool_calls_per_turn": {
+										"anyOf": [
+											{
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 1000,
+												"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Replacement limit of tool calls in a turn. null gives turns the usual limit again."
+									},
 									"handoff_tools": {
 										"type": "array",
 										"items": {
@@ -37250,6 +37294,12 @@
 														"minimum": 2,
 														"maximum": 100,
 														"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+													},
+													"max_tool_calls_per_turn": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 1000,
+														"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 													},
 													"handoff_tools": {
 														"type": "array",
@@ -38962,6 +39012,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -41009,6 +41065,12 @@
 										"maximum": 100,
 										"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 									},
+									"max_tool_calls_per_turn": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 1000,
+										"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+									},
 									"handoff_tools": {
 										"type": "array",
 										"items": {
@@ -42226,6 +42288,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -43908,6 +43976,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -45705,6 +45779,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -47520,6 +47600,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -111907,6 +111993,12 @@
 										"minLength": 1,
 										"maxLength": 255,
 										"description": "Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session."
+									},
+									"actor": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200,
+										"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
 									},
 									"wait": {
 										"type": "boolean",
@@ -245820,6 +245912,20 @@
 									}
 								],
 								"description": "Replacement limit of identical tool calls in a row. null turns it off."
+							},
+							"max_tool_calls_per_turn": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 1000,
+										"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Replacement limit of tool calls in a turn. null gives turns the usual limit again."
 							},
 							"handoff_tools": {
 								"type": "array",

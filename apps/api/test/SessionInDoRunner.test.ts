@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite"
 import { SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import type { Harness, HarnessReply, HarnessTurnInput, TurnFailed } from "@checkfu/domain/Session"
 import { emptyTokenCounts } from "@checkfu/pi/usage"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { BudgetId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -10,10 +10,11 @@ import * as Fiber from "effect/Fiber"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionObjectController } from "../src/Session/Session.do.ts"
 import type { SessionObjectShape } from "../src/Session/Session.do.ts"
@@ -23,9 +24,11 @@ import { SessionEventBus, SessionEventBusRemoteLive } from "../src/Session/Sessi
 import { SessionRunner, SessionRunnerRemoteLive } from "../src/Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { MAX_OUTBOX_FLUSH_BATCH } from "../src/Session/SessionStore.ts"
-import type { SessionEventRow } from "../src/Session/SessionStore.ts"
+import type { EndTurnSegmentInput, SessionEventRow } from "../src/Session/SessionStore.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
+import type { DoSql } from "../src/Sqlite/SqlStorage.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { killedAtWrite } from "./helpers/KilledWrites.ts"
 
 const WORKSPACE_ID = WorkspaceId.make("wksp_in_do_runner")
 const NOOP_ALARM = { setAlarm: () => {}, deleteAlarm: () => {} }
@@ -113,6 +116,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				slot: w0("slot", c.slot),
 				applyAction: w1("applyAction", c.applyAction),
 				failInterruptedTurn: w1("failInterruptedTurn", c.failInterruptedTurn),
+				endTurnSegment: w1("endTurnSegment", c.endTurnSegment),
 				submitUserInput: w1("submitUserInput", c.submitUserInput),
 				listPendingInputs: w0("listPendingInputs", c.listPendingInputs),
 				cancelPendingInput: w1("cancelPendingInput", c.cancelPendingInput),
@@ -914,6 +918,529 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 				)
 			} finally {
 				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
+
+	it.each(["reply", "stop", "pause"] as const)(
+		"announces the end of a %s once wherever the object dies",
+		async (kind) => {
+			const runKilledAt = async (at: number) => {
+				const db = new DatabaseSync(":memory:")
+				let clockMs = 1_700_900_000_000
+				let armedAt: number | null = null
+				const now = () => clockMs
+				const tenantMem = makeTenantClientMemory(now)
+				const repoMem = makeRepoClientMemory(now)
+				const webhooks: Array<string> = []
+				const started = Latch.makeUnsafe(false)
+				const release = Latch.makeUnsafe(false)
+				const sessionId = SessionId.make(`sesn_killed_${kind}`)
+				const killed = killedAtWrite(db, at)
+				const runTurn = (args: HarnessTurnInput): ReturnType<Harness["Service"]["runTurn"]> =>
+					Effect.gen(function* () {
+						if (args.turn > 1) {
+							return makeReply("Second answer")
+						}
+						yield* started.open
+						yield* release.await
+						const id = toolConfirmationId(sessionId, "call_1")
+						const call = object.store.getToolConfirmation(id)
+						if (kind !== "pause" || (call !== null && call.status !== "pending")) {
+							return makeReply("First answer")
+						}
+						if (call === null) {
+							object.store.putToolConfirmation({
+								id,
+								turn: 1,
+								tool_use_id: "call_1",
+								tool_name: "deploy",
+								input_json: "{}",
+								kind: "confirmation",
+							})
+						}
+						return yield* Effect.fail({
+							_tag: "TurnPaused" as const,
+							model_usage: { ...emptyTokenCounts, input_tokens: 5, output_tokens: 3 },
+						})
+					})
+				const open = (sql: DoSql) =>
+					makeSessionObjectController({
+						sql,
+						alarmPlatform: {
+							getAlarm: () => armedAt,
+							setAlarm: (dueAt) => {
+								armedAt = dueAt
+							},
+							deleteAlarm: () => {
+								armedAt = null
+							},
+						},
+						now,
+						tenants: tenantMem.service,
+						repos: repoMem.service,
+						harness: { ...makeStubHarness(() => Effect.never), runTurn },
+						webhookEvents: {
+							publish: (event) =>
+								Effect.sync(() => {
+									if (event.event_type === "session.status_idled") {
+										webhooks.push(event.event_id)
+									}
+								}),
+							publishCustom: () => Effect.void,
+						},
+					})
+				let object = open(killed.sql)
+				const rpc = makeSimulatedDoRpcClient(() => object)
+				try {
+					return await Effect.runPromise(
+						Effect.gen(function* () {
+							const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+							const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+							yield* runner.openSession({
+								...makeOpenSessionInput(sessionId),
+								model_spend_limit_micro_usd: 100,
+							})
+							yield* runner.sendUserMessage({ ...ids, text: "one" })
+							yield* started.await
+							if (kind === "stop") {
+								const request = { ...ids, request_id: "req_costly", model: "gpt-4o-mini" }
+								yield* runner.beginModelUsage({ ...request, provider: "openai", turn: 1 })
+								yield* runner.settleModelUsage({
+									...request,
+									agent_id: "agnt_in_do",
+									status: "settled",
+									input_tokens: 12,
+									output_tokens: 8,
+									total_tokens: 20,
+									cost_micro_usd: 500,
+									priced: true,
+								})
+							}
+							const events = Effect.map(
+								Effect.suspend(() => object.listEvents({ limit: 100, order: "asc" })),
+								({ data }) =>
+									data.map((row) => ({
+										row,
+										payload: JSON.parse(row.payloadJson) as {
+											readonly stop_reason?: { readonly type: string }
+											readonly usage?: { readonly input_tokens: number }
+										},
+									})),
+							)
+							const tickUntil = (done: Effect.Effect<boolean>) =>
+								Effect.gen(function* () {
+									for (let tick = 0; tick < 8 && !(yield* done); tick += 1) {
+										clockMs += RECOVERY_TICK_INTERVAL_MS
+										if (armedAt !== null) {
+											armedAt = null
+											yield* Effect.promise(() => object.fireAlarm(clockMs))
+										}
+										yield* Effect.sleep("5 millis")
+									}
+								})
+							const settled = Effect.map(
+								Effect.suspend(() => object.getState()),
+								({ status }) => status === "idle" || status === "paused",
+							)
+							killed.arm()
+							yield* release.open
+							// The step is over when the object has died or writes nothing more.
+							for (let quiet = 0, seen = -1; quiet < 15; quiet += 1) {
+								if (seen !== killed.writes()) {
+									seen = killed.writes()
+									quiet = 0
+								}
+								yield* Effect.sleep("2 millis")
+							}
+							const died = killed.disarm()
+							if (died) {
+								object = open(makeNodeDoSql(db))
+								clockMs += RECOVERY_TICK_INTERVAL_MS
+								yield* Effect.promise(() => object.resume(clockMs))
+							}
+							yield* tickUntil(settled)
+							yield* tickUntil(Effect.sync(() => object.store.countPendingOutbox() === 0))
+							const first = (yield* events).filter(({ row }) => row.turn === 1)
+							const idles = first.filter(({ row }) => row.type === "session.status_idle")
+							const outcome = {
+								stops: idles.map(({ payload }) => payload.stop_reason?.type),
+								inputTokens: idles.at(-1)?.payload.usage?.input_tokens,
+								requestEnds: first.filter(({ row }) => row.type === "span.model_request_end")
+									.length,
+								replies: first.filter(({ row }) => row.type === "agent.message").length,
+								webhooks: new Set(webhooks).size,
+							}
+							if (kind === "pause") {
+								yield* runner.answerToolConfirmation({ ...ids, tool_use_id: "call_1", allow: true })
+								yield* tickUntil(settled)
+							}
+							yield* object.applyAction({ type: "set_spend_limit", limitMicroUsd: 90_000 })
+							yield* runner.sendUserMessage({ ...ids, text: "two" })
+							yield* tickUntil(
+								Effect.map(
+									object.getState(),
+									(state) => state.turn === 2 && state.status === "idle",
+								),
+							)
+							return { died, outcome, last: (yield* object.getState()).turn }
+						}).pipe(Effect.scoped),
+					)
+				} finally {
+					db.close()
+					tenantMem.close()
+					repoMem.close()
+				}
+			}
+			const expected = {
+				reply: { stops: ["end_turn"], inputTokens: 12, requestEnds: 1, replies: 1, webhooks: 1 },
+				stop: {
+					stops: ["budget_reached"],
+					inputTokens: 12,
+					requestEnds: 1,
+					replies: 1,
+					webhooks: 1,
+				},
+				pause: {
+					stops: ["requires_action"],
+					inputTokens: 5,
+					requestEnds: 1,
+					replies: 0,
+					webhooks: 1,
+				},
+			}[kind]
+			const wrong: Array<unknown> = []
+			let at = 1
+			for (let died = true; died; at += 1) {
+				const run = await runKilledAt(at)
+				died = run.died
+				if (JSON.stringify(run.outcome) !== JSON.stringify(expected) || run.last !== 2) {
+					wrong.push({ at, ...run })
+				}
+			}
+			expect(at).toBeGreaterThan(2)
+			expect(wrong).toEqual([])
+		},
+		60_000,
+	)
+
+	const FAILED = { message: "Failed.", type: "api_error" }
+	const BILLING = { message: "Failed.", type: "billing_error" }
+	const replied = (stopReason: "end_turn" | "refusal" | "tool_limit") =>
+		({ type: "replied", stopReason, input: ["one"], text: "Answer" }) as const
+	const SPENT = "budget_reached + budget"
+	const BY_USER = "interrupted + by user"
+	const EXHAUSTED = "retries_exhausted + error"
+	const TERMINATED = "terminated + error"
+	// What each ending of an open segment becomes: after nothing, an interrupt, a spend stop, both, a limit
+	// lowered below what is spent, and that with an interrupt.
+	const ENDINGS: ReadonlyArray<
+		readonly [EndTurnSegmentInput["ending"], boolean, ReadonlyArray<string>]
+	> = [
+		[replied("end_turn"), false, ["end_turn", BY_USER, SPENT, SPENT, "end_turn", BY_USER]],
+		[replied("refusal"), false, ["refusal", BY_USER, SPENT, SPENT, "refusal", BY_USER]],
+		[replied("tool_limit"), false, ["tool_limit", BY_USER, SPENT, SPENT, "tool_limit", BY_USER]],
+		[{ type: "parked" }, false, ["continues", BY_USER, SPENT, SPENT, "continues", BY_USER]],
+		[
+			{ type: "parked" },
+			true,
+			["requires_action", BY_USER, SPENT, SPENT, "requires_action", BY_USER],
+		],
+		[{ type: "aborted" }, true, ["interrupted", BY_USER, SPENT, SPENT, "interrupted", BY_USER]],
+		[
+			{ type: "failed", error: FAILED, terminal: false },
+			true,
+			[EXHAUSTED, EXHAUSTED, SPENT, SPENT, EXHAUSTED, EXHAUSTED],
+		],
+		[
+			{ type: "failed", error: BILLING, terminal: false },
+			true,
+			[EXHAUSTED, EXHAUSTED, SPENT, SPENT, SPENT, SPENT],
+		],
+		[
+			{ type: "failed", error: FAILED, terminal: true },
+			true,
+			[TERMINATED, TERMINATED, "terminated", "terminated", TERMINATED, TERMINATED],
+		],
+		[
+			{ type: "failed", error: BILLING, terminal: true },
+			true,
+			[TERMINATED, TERMINATED, "terminated", "terminated", "terminated", "terminated"],
+		],
+	]
+	it.each(ENDINGS)(
+		"ends a segment by what happened in it: %j, a call waits: %s",
+		(ending, callWaits, outcomes) => {
+			const outcome = (interrupted: boolean, spend: "none" | "stop" | "limit") => {
+				const db = new DatabaseSync(":memory:")
+				const { store } = makeSessionObjectController({
+					sql: makeNodeDoSql(db),
+					now: () => 1_700_960_000_000,
+					alarmPlatform: NOOP_ALARM,
+				})
+				try {
+					store.initSession({
+						sessionId: "sesn_ending_table",
+						tenantId: WORKSPACE_ID,
+						agentId: "agnt_in_do",
+						agentVersion: 1,
+						environmentId: "env_in_do",
+						harness: "pi",
+						model: "openai/gpt-4o-mini",
+					})
+					store.applyAction({ type: "set_spend_limit", limitMicroUsd: 100 })
+					store.applyAction({ type: "start_turn", runId: "run_1" })
+					store.patchDetails({
+						open_model_request_id: "req_1",
+						model_requests_started: 1,
+						interrupted,
+					})
+					if (callWaits) {
+						store.putToolConfirmation({
+							id: "confirmation",
+							turn: 1,
+							tool_use_id: "call_1",
+							tool_name: "deploy",
+							input_json: "{}",
+							kind: "confirmation",
+						})
+					}
+					if (spend !== "none") {
+						store.applyAction({ type: "model_started" })
+						store.applyAction({ type: "model_settled", costMicroUsd: spend === "stop" ? 500 : 50 })
+						store.applyAction({ type: "set_spend_limit", limitMicroUsd: 10 })
+					}
+					const input = {
+						turn: 1,
+						segment: 1,
+						openRequestId: "req_1",
+						usage: { input_tokens: 5, output_tokens: 3 },
+						ending,
+					}
+					const asked = store.endTurnSegment(input)
+					const end =
+						asked?.type === "needs_budget_stop"
+							? store.endTurnSegment({
+									...input,
+									budgetStop: {
+										reason: "limit_reached",
+										budget: { id: BudgetId.make("bdg_1"), name: "Spend", scope_kind: "workspace" },
+									},
+								})
+							: asked
+					if (end?.type === "continues") {
+						return end.type
+					}
+					const events = store.listEvents({ limit: 10 }).data
+					const last = events.at(-1)
+					const status = JSON.parse(last?.payloadJson ?? "{}")
+					return [
+						last?.type === "session.status_terminated" ? "terminated" : status.stop_reason?.type,
+						...(status.interrupted_by_user === true ? ["by user"] : []),
+						...(status.budget_stop === undefined ? [] : ["budget"]),
+						...(events.some(({ type }) => type === "session.error") ? ["error"] : []),
+					].join(" + ")
+				} finally {
+					db.close()
+				}
+			}
+			expect(
+				(["none", "stop", "limit"] as const).flatMap((spend) => [
+					outcome(false, spend),
+					outcome(true, spend),
+				]),
+			).toEqual(outcomes)
+		},
+	)
+
+	it.each(["terminal failure", "failure", "abort", "lost harness"] as const)(
+		"ignores a late %s of a turn that was already given up",
+		async (late) => {
+			const db = new DatabaseSync(":memory:")
+			const now = () => 1_700_970_000_000
+			const tenantMem = makeTenantClientMemory(now)
+			const repoMem = makeRepoClientMemory(now)
+			const sessionId = SessionId.make("sesn_late_ending")
+			const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+			const started = Latch.makeUnsafe(false)
+			const release = Latch.makeUnsafe(false)
+			const calls: Array<string> = []
+			const failure = (terminal: boolean) =>
+				Effect.fail({
+					_tag: "TurnFailed" as const,
+					error_type: "api_error",
+					message: "Failed.",
+					terminal,
+				})
+			const answers = {
+				"terminal failure": failure(true),
+				failure: failure(false),
+				abort: Effect.fail({
+					_tag: "TurnInterrupted" as const,
+					model_usage: { input_tokens: 1, output_tokens: 1 },
+				}),
+				"lost harness": Effect.fail({ _tag: "HarnessUnavailable" as const }),
+			}
+			const controller = makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				now,
+				alarmPlatform: NOOP_ALARM,
+				tenants: tenantMem.service,
+				repos: repoMem.service,
+				webhookEvents: {
+					publish: ({ event_type }) =>
+						Effect.sync(() => {
+							calls.push(event_type)
+						}),
+				},
+				harness: {
+					...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+					interrupt: () =>
+						Effect.sync(() => {
+							calls.push("interrupt")
+						}),
+					runTurn: ({ turn }) =>
+						Effect.gen(function* () {
+							calls.push(`turn ${turn}`)
+							yield* started.open
+							yield* release.await
+							return yield* answers[late]
+						}),
+				},
+			})
+			const rpc = makeSimulatedDoRpcClient(() => controller)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* runner.sendUserMessage({ ...ids, text: "one" })
+						yield* started.await
+						yield* runner.sendUserMessage({ ...ids, text: "two" })
+						const { open_model_request_id } = yield* controller.getDetails()
+						const strike = { turn: 1, segment: 1, openRequestId: open_model_request_id }
+						for (let strikes = 0; strikes < 3; strikes++) {
+							controller.store.failRunningTurn(strike, "recovery_strike", now())
+						}
+						expect((yield* controller.getState()).lastStopReason).toBe("recovery_exhausted")
+						const events = controller.store.listEvents({ limit: 100 }).data
+						calls.length = 0
+						yield* release.open
+						yield* Effect.sleep("50 millis")
+						expect(calls).toEqual([])
+						expect(yield* controller.countPendingInputs()).toBe(1)
+						expect(controller.store.listEvents({ limit: 100 }).data).toEqual(events)
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
+
+	it.each(["hangs", "fails"] as const)(
+		"lists a run, settles its eval and tells its parent while its webhook %s",
+		async (delivery) => {
+			const db = new DatabaseSync(":memory:")
+			const parentDb = new DatabaseSync(":memory:")
+			const now = () => 1_701_100_000_000
+			const tenantMem = makeTenantClientMemory(now)
+			const repoMem = makeRepoClientMemory(now)
+			const sessionId = SessionId.make("sesn_child")
+			const parentId = SessionId.make("sesn_parent")
+			const evals: Array<string> = []
+			const parent = makeSessionObjectController({
+				sql: makeNodeDoSql(parentDb),
+				now,
+				alarmPlatform: NOOP_ALARM,
+			})
+			const controller: ReturnType<typeof makeSessionObjectController> =
+				makeSessionObjectController({
+					sql: makeNodeDoSql(db),
+					now,
+					alarmPlatform: NOOP_ALARM,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					sessionClient: {
+						forSession: (id) =>
+							makeSimulatedDoRpcClient(() =>
+								id === parentId ? parent : controller,
+							).service.forSession(id),
+					},
+					evalSettlement: {
+						bind: () => {},
+						deliver: ({ evalRunId }) =>
+							Effect.sync(() => {
+								evals.push(evalRunId)
+							}),
+					},
+					harness: makeStubHarness(() => Effect.succeed(makeReply("Answer"))),
+					webhookEvents: {
+						publish: ({ event_type }) =>
+							event_type !== "session.status_idled"
+								? Effect.void
+								: delivery === "hangs"
+									? Effect.never
+									: Effect.die(new Error("The delivery queue is down")),
+					},
+				})
+			const rpc = makeSimulatedDoRpcClient(() => controller)
+			try {
+				parent.store.initSession({
+					sessionId: parentId,
+					tenantId: WORKSPACE_ID,
+					agentId: "agnt_in_do",
+					agentVersion: 1,
+					environmentId: "env_in_do",
+					harness: "pi",
+					model: "openai/gpt-4o-mini",
+				})
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						yield* parent.recordSubagentSession(sessionId, 0)
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+						yield* runner.openSession({
+							...makeOpenSessionInput(sessionId),
+							metadata_json: JSON.stringify({
+								eval_run_id: "evrun_1",
+								parent_session_id: parentId,
+							}),
+						})
+						yield* runner.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							text: "one",
+						})
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						void controller.fireAlarm(now() + 3000).catch(() => {})
+						const recorded = Effect.gen(function* () {
+							const runs = yield* tenantMem.service
+								.forTenant(WORKSPACE_ID)
+								.listRunIndex({ workspace_id: WORKSPACE_ID }, null, 10)
+							return {
+								runs: runs.data.map((run) => run.session_id),
+								evals: [...evals],
+								parent: parent.store.listEvents({ limit: 10 }).data.map((row) => row.type),
+							}
+						})
+						expect(
+							yield* recorded.pipe(
+								Effect.repeat({
+									until: (seen) => seen.parent.length > 0,
+									times: 100,
+									schedule: Schedule.spaced("5 millis"),
+								}),
+							),
+						).toEqual({ runs: [sessionId], evals: ["evrun_1"], parent: ["session.subagent_idle"] })
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				db.close()
+				parentDb.close()
 				tenantMem.close()
 				repoMem.close()
 			}
@@ -1746,6 +2273,112 @@ describe("Model usage a harness reports to the session's own object", () => {
 			db.close()
 		}
 	})
+})
+
+describe("Messages of other senders", () => {
+	it.each([
+		["the next turn", false, 2, "bob"],
+		["the turn after one whose message was taken back", true, 3, "carol"],
+	] as const)(
+		"keeps an alarm for %s when a turn ends with other senders waiting",
+		async (_, takenBack, nextTurn, nextActor) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_700_950_000_000
+			let wake: number | null = null
+			const tenantMem = makeTenantClientMemory(() => clockMs)
+			const repoMem = makeRepoClientMemory(() => clockMs)
+			const sessionId = SessionId.make("sesn_in_do_next_sender")
+			const release = Latch.makeUnsafe(false)
+			const ran: Array<string> = []
+			const build = () =>
+				makeSessionObjectController({
+					sql: makeNodeDoSql(db),
+					alarmPlatform: {
+						getAlarm: () => wake,
+						setAlarm: (at) => {
+							wake = at
+						},
+						deleteAlarm: () => {
+							wake = null
+						},
+					},
+					now: () => clockMs,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					harness: makeStubHarness((args) =>
+						Effect.gen(function* () {
+							ran.push(`${args.turn} ${args.input.join()}`)
+							if (ran.length === 1) {
+								yield* release.await
+							} else if (ran.length === 2) {
+								return yield* Effect.never
+							}
+							return makeReply("done")
+						}),
+					),
+				})
+			let controller = build()
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const scope = yield* Scope.make()
+						const rpc = makeSimulatedDoRpcClient(() => controller)
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+						try {
+							yield* runner.openSession(makeOpenSessionInput(sessionId))
+							for (const actor of ["alice", "bob", "carol"]) {
+								yield* runner.sendUserMessage({
+									session_id: sessionId,
+									workspace_id: WORKSPACE_ID,
+									text: actor,
+									actor,
+								})
+							}
+							yield* Effect.promise(() => vi.waitFor(() => expect(ran).toEqual(["1 alice"])))
+							const [waiting] = yield* controller.listPendingInputs()
+							if (takenBack && waiting !== undefined) {
+								yield* controller.cancelPendingInput(waiting.inputId)
+							}
+
+							clockMs += 1000
+							yield* release.open
+							yield* Effect.promise(() =>
+								vi.waitFor(() => expect(ran).toEqual(["1 alice", `${nextTurn} ${nextActor}`])),
+							)
+							const deadline = clockMs + RECOVERY_TICK_INTERVAL_MS
+							expect(yield* controller.getState()).toMatchObject({
+								status: "running",
+								turn: nextTurn,
+							})
+							expect(
+								db
+									.prepare("SELECT due_at FROM alarm_jobs WHERE job_id = 'session:recovery-tick'")
+									.get()?.due_at,
+							).toBe(deadline)
+							expect(wake).not.toBeNull()
+
+							// The object dies during that turn, and nothing but its alarm brings it back.
+							controller = build()
+							clockMs = deadline
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+							const settled = yield* runner.waitForTurnSettlement(sessionId, 3, "2 seconds")
+							expect(settled.snapshot?.status).toBe("idle")
+							expect(ran.slice(2)).toEqual([
+								`${nextTurn} ${nextActor}`,
+								...(takenBack ? [] : ["3 carol"]),
+							])
+						} finally {
+							yield* Scope.close(scope, Exit.void)
+						}
+					}),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
 })
 
 describe("Messages scheduled for later", () => {
