@@ -349,7 +349,7 @@
 		false,
 		false
 	],
-	"agents.message": ["POST", "/v1/agents/{agent_id}/message", "body", false, false],
+	"agents.message": ["POST", "/v1/agents/{agent_id}/message", "body", true, false],
 	"agents.suggest_eval_cases": [
 		"GET",
 		"/v1/agents/{agent_id}/eval_suggestions",

@@ -274,11 +274,11 @@ export class AgentsResource {
 		)
 	}
 
-	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. */
+	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. */
 	message(
 		agentId: PromiseOperationTypes["agents.message"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.message"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["agents.message"]["result"]>> {
 		return callOperation(
 			this.#runtime,
@@ -286,7 +286,8 @@ export class AgentsResource {
 				id: "agents.message",
 				method: "POST",
 				path: "/v1/agents/{agent_id}/message",
-				safety: "pre-commit-only",
+				safety: "idempotency-key-gated",
+				key: "optional",
 			},
 			{ path: { agent_id: agentId }, body: params },
 			options,
