@@ -4336,6 +4336,152 @@ it(
 	),
 )
 
+interface FollowedChannel {
+	readonly agent_updates: string
+	readonly refused_agent_update?: {
+		readonly session_id: string
+		readonly agent_version: number
+		readonly message: string
+	}
+}
+
+const followedChannel = (
+	api: (method: string, path: string, body?: unknown) => Effect.Effect<Response>,
+	channelId: string,
+) => {
+	const read = <A>(method: string, path: string, body?: unknown) =>
+		Effect.flatMap(api(method, path, body), (response) =>
+			Effect.promise(async () => {
+				const answer: unknown = await response.json()
+				expect(response.ok, JSON.stringify(answer)).toBe(true)
+				return answer as A
+			}),
+		)
+	const path = `/v1/inbound_channels/${channelId}`
+	return {
+		read,
+		channel: read<FollowedChannel>("GET", path),
+		change: (body: unknown) => read<FollowedChannel>("POST", path, body),
+		publish: (agentId: string, body: unknown) =>
+			read<{ readonly version: number }>("POST", `/v1/agents/${agentId}`, body),
+		version: (sessionId: string) =>
+			Effect.map(
+				read<{ readonly agent: { readonly version: number } }>("GET", `/v1/sessions/${sessionId}`),
+				({ agent }) => agent.version,
+			),
+		moves: (sessionId: string) =>
+			Effect.map(
+				read<{
+					readonly data: ReadonlyArray<{
+						readonly type: string
+						readonly from_version?: number
+						readonly to_version?: number
+					}>
+				}>("GET", `/v1/sessions/${sessionId}/events?limit=100`),
+				({ data }) =>
+					data
+						.filter(({ type }) => type === "session.agent_updated")
+						.map(({ from_version, to_version }) => [from_version, to_version]),
+			),
+	}
+}
+
+it(
+	"moves an open conversation to its agent's published version before the next message, unless the channel keeps versions",
+	{ timeout: 90_000 },
+	installationFixture(({ create, post, api, sessions, settle, replies }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			const { read, channel, change, publish, version, moves } = followedChannel(api, binding.id)
+			expect((yield* channel).agent_updates).toBe("follow")
+			const { agent_id: agentId } = yield* read<{ readonly agent_id: string }>(
+				"GET",
+				`/v1/inbound_channels/${binding.id}`,
+			)
+
+			yield* post(binding.path, yield* signedNumberText("wamid.b25l", "One"))
+			yield* settle(1)
+			const [session = ""] = yield* sessions(binding.id)
+			expect(yield* version(session)).toBe(1)
+
+			yield* publish(agentId, { system: "Answer in German." })
+			expect(yield* version(session)).toBe(1)
+			yield* post(binding.path, yield* signedNumberText("wamid.dHdv", "Two"))
+			yield* settle(2)
+			expect(yield* sessions(binding.id)).toEqual([session])
+			expect(yield* version(session)).toBe(2)
+			expect(yield* moves(session)).toEqual([[1, 2]])
+			const replay = yield* read<{ readonly agent: { readonly version: number } }>(
+				"POST",
+				`/v1/sessions/${session}/replay`,
+				{ turn: 1 },
+			)
+			expect(replay.agent.version).toBe(1)
+
+			expect((yield* change({ agent_updates: "keep" })).agent_updates).toBe("keep")
+			yield* publish(agentId, { system: "Answer in French." })
+			yield* post(binding.path, yield* signedNumberText("wamid.dGhyZWU=", "Three"))
+			yield* settle(3)
+			expect(yield* version(session)).toBe(2)
+
+			expect((yield* change({ agent_updates: "follow" })).agent_updates).toBe("follow")
+			yield* post(binding.path, yield* signedNumberText("wamid.Zm91cg==", "Four"))
+			yield* settle(4)
+			expect(yield* version(session)).toBe(3)
+			expect(yield* moves(session)).toEqual([
+				[1, 2],
+				[2, 3],
+			])
+			expect(replies.at(-1)).toBe(`${signedNumber} US.1 Reply to Four`)
+			expect(yield* channel).not.toHaveProperty("refused_agent_update")
+		}),
+	),
+)
+
+it(
+	"answers on the old version when a conversation cannot move, says why once, and moves it with the next version",
+	{ timeout: 90_000 },
+	installationFixture(({ create, post, api, sessions, settle, replies }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			const { read, channel, publish, version, moves } = followedChannel(api, binding.id)
+			const { agent_id: agentId } = yield* read<{ readonly agent_id: string }>(
+				"GET",
+				`/v1/inbound_channels/${binding.id}`,
+			)
+			yield* post(binding.path, yield* signedNumberText("wamid.b25l", "One"))
+			yield* settle(1)
+			const [session = ""] = yield* sessions(binding.id)
+
+			const store = yield* read<{ readonly id: string }>("POST", "/v1/memory_stores", {
+				name: "Gone",
+			})
+			yield* publish(agentId, {
+				memory_stores: [{ type: "memory_store", memory_store_id: store.id }],
+			})
+			yield* read("POST", `/v1/memory_stores/${store.id}/archive`, {})
+			yield* post(binding.path, yield* signedNumberText("wamid.dHdv", "Two"))
+			yield* settle(2)
+			expect(replies.at(-1)).toBe(`${signedNumber} US.1 Reply to Two`)
+			expect(yield* version(session)).toBe(1)
+			const refused = (yield* channel).refused_agent_update
+			expect(refused).toMatchObject({ session_id: session, agent_version: 2 })
+			expect(refused?.message).toContain("cannot run on version 2 of its Agent")
+
+			yield* post(binding.path, yield* signedNumberText("wamid.dGhyZWU=", "Three"))
+			yield* settle(3)
+			expect((yield* channel).refused_agent_update).toEqual(refused)
+
+			yield* publish(agentId, { memory_stores: [] })
+			yield* post(binding.path, yield* signedNumberText("wamid.Zm91cg==", "Four"))
+			yield* settle(4)
+			expect(yield* version(session)).toBe(3)
+			expect(yield* moves(session)).toEqual([[1, 3]])
+			expect(yield* channel).not.toHaveProperty("refused_agent_update")
+		}),
+	),
+)
+
 const textAccount = `AC${"0".repeat(32)}`
 const textMessage = (index: number) => `SM${String(index).padStart(32, "0")}`
 

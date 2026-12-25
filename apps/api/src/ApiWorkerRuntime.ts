@@ -436,6 +436,8 @@ const apiWorkerGraph = Layer.mergeAll(
 			TenantClientLive,
 			SessionClientRuntimeLive,
 			SessionRunnerRuntimeLive,
+			SessionEventBusRuntimeLive,
+			ProviderCredentialRegistryLive,
 			ArtifactStoreLive,
 			FileStoreLive,
 			ModelImageSupportLive,

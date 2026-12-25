@@ -6761,6 +6761,7 @@ const inboundChannelTarget = {
 			}),
 	),
 }
+const ChannelAgentUpdates = Schema.Literals(["follow", "keep"])
 const InboundCustomChannelOptions = Schema.Record(
 	Schema.String.check(
 		Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u, { expected: "a lowercase ID: a-z, 0-9 or _" }),
@@ -6771,6 +6772,12 @@ const InboundChannelCredential = Schema.Struct({ vault_id: VaultId, credential_i
 /** Request body schema for binding an agent to an inbound channel installation. */
 export const CreateInboundChannel = Schema.Struct({
 	...inboundChannelTarget,
+	agent_updates: Schema.optionalKey(
+		ChannelAgentUpdates.annotate({
+			description:
+				"What an open conversation runs once its agent has a newer version. follow, the default, moves the conversation's session to the agent's current version before its next message, as agent_version does when a session is updated. A turn that runs or waits for an answer finishes first, and a later message makes the move. keep leaves the session on the version it was opened with.",
+		}),
+	),
 	credential: Schema.optionalKey(InboundChannelCredential).annotate({
 		description:
 			"The bot credential replies are sent with. Omitted only for a channel whose catalog entry offers channel.create_without_credential, with no signing secret or installation IDs: the channel is created pending, its setup carries an app manifest with receiver_url in it, and update finishes it with credential and signing_secret within 24 hours or it is deleted.",
@@ -6837,6 +6844,23 @@ export const InboundChannel = Schema.Struct({
 		}),
 	id: InboundChannelId,
 	...inboundChannelTarget,
+	agent_updates: ChannelAgentUpdates.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed("keep" as const)),
+	).annotate({
+		description:
+			"follow: an open conversation moves to its agent's current version before its next message. keep: it stays on the version it was opened with, as it does on a channel created before this setting existed.",
+	}),
+	refused_agent_update: Schema.optionalKey(
+		Schema.Struct({
+			session_id: SessionId,
+			agent_version: Schema.Int,
+			message: Schema.String,
+			refused_at: Schema.DateTimeUtc,
+		}),
+	).annotate({
+		description:
+			"The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again.",
+	}),
 	bot_user_id: Schema.optionalKey(channelResource).annotate({
 		description: "The bot the credential answers for. Absent while the channel is pending.",
 	}),
@@ -6885,6 +6909,12 @@ export const UpdateInboundChannel = Schema.Struct({
 	environment_id: Schema.optionalKey(
 		EnvironmentId.annotate({
 			description: "New environment. Each conversation's next message opens a session in it.",
+		}),
+	),
+	agent_updates: Schema.optionalKey(
+		ChannelAgentUpdates.annotate({
+			description:
+				"follow moves each open conversation to its agent's current version before its next message. keep leaves every conversation on the version it has.",
 		}),
 	),
 	senders: inboundChannelTarget.senders,
