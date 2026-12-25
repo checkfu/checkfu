@@ -11,7 +11,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
-import { ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { OAuthClientId, ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "vitest"
 import { ApiWorker } from "../src/Api.ts"
 import {
@@ -46,6 +46,7 @@ import {
 } from "../src/Connection/CustodyCipherLive.ts"
 import { makeMachineFetch } from "../src/Connection/MachineFetch.ts"
 import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.ts"
+import { makeConnectSignIns } from "../src/Connection/OAuthClients.ts"
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeProviderCredentials } from "../src/Connection/ProviderCredentials.ts"
@@ -1097,6 +1098,7 @@ describe("CustodyCipher seam", () => {
 
 		// 1) Zero-key CustodyCipherLive must report canSealCustody === false and allow legacy plaintext read/list/erase.
 		const vaultDb = makeCustodyDatabase()
+		const otherVaultDb = makeCustodyDatabase()
 		const provDb = makeCustodyDatabase()
 		const provId = ProviderCredentialId.make(`pcrd_${"33".repeat(16)}`)
 		try {
@@ -1109,6 +1111,35 @@ describe("CustodyCipher seam", () => {
 			await expect(
 				Effect.runPromise(vaultZero.actor.eraseSecret("cred_legacy")),
 			).resolves.toBeUndefined()
+
+			// Archiving or deleting a vault seals it, which also ends the connect page sign-ins still open.
+			const signIn = {
+				id: "open",
+				nonce: "nonce",
+				verifier: "verifier",
+				workspace_id: WorkspaceId.make("ws_default"),
+				service: "tracker",
+				oauth_client_id: OAuthClientId.make(`oac_${"0".repeat(32)}`),
+				token_hash: "hash",
+				return_url: null,
+				redirect_uri: "https://app.example/callback",
+				connect_expires_at: 9000,
+				expires_at: 9000,
+			}
+			for (const [db, scope] of [
+				[vaultDb, "vlt_zero"],
+				[otherVaultDb, "vlt_other"],
+			] as const) {
+				const encryption = { cipher: plaintextCustodyCipher, scope }
+				expect(makeConnectSignIns(db.sql, () => 1000, encryption).begin(signIn)).toBe(true)
+			}
+			const openSignIns = (db: typeof vaultDb) =>
+				Array.from(db.sql.exec("SELECT id FROM connect_sign_ins_v1")).length
+			await Effect.runPromise(vaultZero.actor.eraseSecret("cred_legacy"))
+			expect(openSignIns(vaultDb)).toBe(1)
+			await Effect.runPromise(vaultZero.actor.seal())
+			expect(openSignIns(vaultDb)).toBe(0)
+			expect(openSignIns(otherVaultDb)).toBe(1)
 
 			makeProviderCredentials(provDb.sql, fetch, () => 1000, {
 				cipher: plaintextCustodyCipher,
@@ -1173,6 +1204,7 @@ describe("CustodyCipher seam", () => {
 			expect(ok).toEqual({ status: 200, text: '{"answers":{},"usage":{"input_tokens":1}}' })
 		} finally {
 			vaultDb.close()
+			otherVaultDb.close()
 			provDb.close()
 		}
 	})
