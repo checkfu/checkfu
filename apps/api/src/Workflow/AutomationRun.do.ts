@@ -56,7 +56,7 @@ export const RUN_SETTLE_JOB_ID = "automation-run:settle"
 const RUN_SETTLE_JOB_KIND = "automation_run_settle"
 
 /** Stable `alarm_jobs.job_id` for the alarm that announces a wait nobody was told of. */
-const RUN_ANNOUNCE_JOB_ID = "automation-run:announce"
+const announceJobId = (waitId: string) => `automation-run:announce:${waitId}`
 const RUN_ANNOUNCE_JOB_KIND = "automation_run_announce"
 
 const RUN_USAGE_JOB_ID = "automation-run:usage"
@@ -183,7 +183,7 @@ export type AutomationRunObjectShape = {
 		/** Has the alarm announce the wait unless `announced` comes first. */
 		readonly announce?: boolean
 	}) => Effect.Effect<RunWaitRecord>
-	readonly announced: () => Effect.Effect<void>
+	readonly announced: (waitId: string) => Effect.Effect<void>
 	readonly resolveWait: (waitId: string, signalPayloadJson: string) => Effect.Effect<boolean>
 	readonly openForkBranch: (branchId: string, forkNodeId: string) => Effect.Effect<void>
 	readonly settleForkBranch: (
@@ -553,7 +553,7 @@ export const makeAutomationRunObjectController = (
 					await alarms().cancel(RUN_RECOVERY_JOB_ID)
 					if (announce === true) {
 						await schedule({
-							jobId: RUN_ANNOUNCE_JOB_ID,
+							jobId: announceJobId(input.waitId),
 							kind: RUN_ANNOUNCE_JOB_KIND,
 							dueAt: nowMs + RECOVERY_TICK_INTERVAL_MS,
 							policy: "retry",
@@ -571,7 +571,8 @@ export const makeAutomationRunObjectController = (
 					return wait
 				}),
 			),
-		announced: () => Effect.promise(async () => void (await alarms().cancel(RUN_ANNOUNCE_JOB_ID))),
+		announced: (waitId) =>
+			Effect.promise(async () => void (await alarms().cancel(announceJobId(waitId)))),
 		resolveWait: (waitId, signalPayloadJson) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
