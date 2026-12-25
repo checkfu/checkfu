@@ -7324,7 +7324,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "7a3c2ad334dd99915368765cb0f670da3908a719cb2834d4d374bd9dfa658b72"
+						"schemaHash": "348171b30ba201d5fc098031664952f5946805168fd48184cffe5cf70becfd10"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7382,12 +7382,13 @@
 							"pricing",
 							"provider",
 							"replaced_by",
+							"retires_on",
 							"type",
 							"unusable_reason",
 							"usable"
 						],
 						"requiredFields": ["id", "type"],
-						"schemaHash": "84ab918844b78782945297cd60bf9f88017bb32c63556dd2ce84ca1955f4d669"
+						"schemaHash": "9dde425785e1d45bdecbd3777a642b89ac63565c2564db0124ddbbfa99ee8a72"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

@@ -48281,7 +48281,12 @@
 													},
 													"replaced_by": {
 														"type": "string",
-														"description": "For a retired model, the model to use instead."
+														"description": "The model to use instead, for a retired model and one whose provider named the day it retires."
+													},
+													"retires_on": {
+														"type": "string",
+														"description": "The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in UTC. Absent when the provider published no fixed day.",
+														"format": "date"
 													},
 													"context_window": {
 														"anyOf": [
@@ -48959,7 +48964,12 @@
 										},
 										"replaced_by": {
 											"type": "string",
-											"description": "For a retired model, the model to use instead."
+											"description": "The model to use instead, for a retired model and one whose provider named the day it retires."
+										},
+										"retires_on": {
+											"type": "string",
+											"description": "The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in UTC. Absent when the provider published no fixed day.",
+											"format": "date"
 										},
 										"context_window": {
 											"anyOf": [

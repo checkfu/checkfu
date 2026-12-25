@@ -5711,7 +5711,15 @@ const ModelResource = Schema.Struct({
 	),
 	replaced_by: Schema.optionalKey(
 		Schema.String.annotate({
-			description: "For a retired model, the model to use instead.",
+			description:
+				"The model to use instead, for a retired model and one whose provider named the day it retires.",
+		}),
+	),
+	retires_on: Schema.optionalKey(
+		Schema.String.annotate({
+			format: "date",
+			description:
+				"The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in UTC. Absent when the provider published no fixed day.",
 		}),
 	),
 	context_window: Schema.optionalKey(

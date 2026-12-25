@@ -14702,6 +14702,7 @@ export interface PromiseOperationTypes {
 				readonly usable?: boolean
 				readonly unusable_reason?: "provider_not_configured" | "model_retired" | null
 				readonly replaced_by?: string
+				readonly retires_on?: string
 				readonly context_window?: number | null
 				readonly max_output_tokens?: number | null
 				readonly efforts?: ReadonlyArray<JsonAgentEffort>
@@ -14746,6 +14747,7 @@ export interface PromiseOperationTypes {
 			readonly usable?: boolean
 			readonly unusable_reason?: "provider_not_configured" | "model_retired" | null
 			readonly replaced_by?: string
+			readonly retires_on?: string
 			readonly context_window?: number | null
 			readonly max_output_tokens?: number | null
 			readonly efforts?: ReadonlyArray<JsonAgentEffort>

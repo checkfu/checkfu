@@ -13,7 +13,7 @@ import {
 	providerRequiredSecretEnvs,
 	shouldBindCloudflareAiGateway,
 	MODEL_RETIREMENTS,
-	retiredModelReplacement,
+	modelRetirement,
 } from "@checkfu/pi/providers"
 import type { ModelRetirement, ProviderSpec } from "@checkfu/pi/providers"
 import { AlchemyContext } from "alchemy/AlchemyContext"
@@ -23,6 +23,7 @@ import { Stage } from "alchemy/Stage"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as ConfigProvider from "effect/ConfigProvider"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
@@ -271,14 +272,30 @@ export const configuredProviderIds = Effect.gen(function* () {
 	return yield* providersWithCredentials(yield* configuredApiCustomProviders, false)
 }).pipe(Effect.orDie)
 
-/** The models their providers have retired, each with the model to move to. */
+/** The models their providers retire, each with its day and the model to move to. */
 export const ModelRetirements = Context.Reference<ReadonlyArray<ModelRetirement>>(
 	"@checkfu/api/ModelRetirements",
 	{ defaultValue: () => MODEL_RETIREMENTS },
 )
 
-/** The model to use instead of a retired one, or undefined when the model is not retired. */
-export const replacementForRetired = (modelId: string) =>
+/** When the model's provider stops serving it and what to use instead, or undefined when no day is published. */
+export const retirementOf = (modelId: string) =>
 	Effect.gen(function* () {
-		return retiredModelReplacement(modelId, yield* ModelRetirements)
+		const found = modelRetirement(modelId, yield* ModelRetirements)
+		if (found === undefined) {
+			return undefined
+		}
+		// The provider names a day and no hour, so its own answer passes through until that day has ended in UTC.
+		const day = DateTime.makeUnsafe(`${found.retiresOn}T00:00:00Z`)
+		return {
+			replaced_by: found.replacedBy,
+			retires_on: found.retiresOn,
+			retired: DateTime.isLessThanOrEqualTo(DateTime.add(day, { days: 1 }), yield* DateTime.now),
+		}
 	})
+
+/** The model to use instead of a retired one, or undefined when its provider still serves the model. */
+export const replacementForRetired = (modelId: string) =>
+	Effect.map(retirementOf(modelId), (found) =>
+		found?.retired === true ? found.replaced_by : undefined,
+	)
