@@ -646,4 +646,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE agent_versions_v2 ADD COLUMN model_fallbacks TEXT NOT NULL DEFAULT '[]'",
 		],
 	},
+	{
+		version: 67,
+		name: "agent_max_tool_calls_per_turn",
+		statements: [
+			"ALTER TABLE agents_v2 ADD COLUMN max_tool_calls_per_turn INTEGER",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN max_tool_calls_per_turn INTEGER",
+		],
+	},
 ]

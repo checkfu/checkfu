@@ -13,6 +13,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { sha256Hex } from "../Sha256Hex.ts"
 import { operationProblem } from "../OpenApi/OpenApiEnvelope.ts"
 import type { OpenApiPreview } from "../OpenApi/Preview.ts"
 import { connectorRules } from "@checkfu/pi/session-protocol"
@@ -130,13 +131,7 @@ const documentText = (name: string, url: string, maxBytes: number) =>
 		),
 	)
 
-const sha256 = (text: string) =>
-	Effect.promise(async () =>
-		Array.from(
-			new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
-			(byte) => byte.toString(16).padStart(2, "0"),
-		).join(""),
-	)
+const sha256 = (text: string) => Effect.promise(() => sha256Hex(text))
 
 const imported = (tool: ImportInput) =>
 	Effect.gen(function* () {

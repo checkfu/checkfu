@@ -1675,13 +1675,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		}
 	}
 
-	const alertsOf = (...requestIds: readonly [string, string]) =>
-		sqlAll(
-			sql,
-			"SELECT request_id, budget_id, event_type, period_key, limit_units, occurred_at FROM budget_alerts WHERE request_id IN (?, ?) ORDER BY budget_id, event_type",
-			...requestIds,
-		)
-
 	const settleWorkspaceBudgets = (
 		input: TenantSettleWorkspaceBudgetsInput,
 	): TenantSettleWorkspaceBudgetsResult => {
@@ -1800,11 +1793,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					}
 				}
 			}
-			if (!input.record_spend) {
-				return { recorded_budget_ids: recordedIds, runaway, alerts: [] }
-			}
-			let alerts = alertsOf(input.request_id, STORAGE_ALERT_PENDING)
-			if (alerts.some((row) => rowString(row, "request_id") === STORAGE_ALERT_PENDING)) {
+			if (input.record_spend) {
 				sql.exec(
 					`UPDATE budget_alerts SET request_id = ?
 					 WHERE request_id = ? AND budget_id IN (SELECT id FROM workspace_budgets WHERE workspace_id = ?)`,
@@ -1812,13 +1801,15 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					STORAGE_ALERT_PENDING,
 					input.workspace_id,
 				)
-				alerts = alertsOf(input.request_id, input.request_id)
 			}
-			return {
-				recorded_budget_ids: recordedIds,
-				runaway,
-				alerts: alerts.map(decodeBudgetAlert),
-			}
+			const alerts = input.record_spend
+				? sqlAll(
+						sql,
+						"SELECT budget_id, event_type, period_key, limit_units, occurred_at FROM budget_alerts WHERE request_id = ? ORDER BY budget_id, event_type",
+						input.request_id,
+					).map(decodeBudgetAlert)
+				: []
+			return { recorded_budget_ids: recordedIds, runaway, alerts }
 		})
 	}
 

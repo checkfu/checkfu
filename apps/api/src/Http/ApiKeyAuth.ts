@@ -27,7 +27,7 @@ import { SESSION_TOKEN_PREFIX } from "../Session/SessionToken.ts"
 import type { MemberRole } from "@checkfu/sdk/SchemaPrimitives"
 import { namedKeyScopes, ApiCaller, Authentication, endpointAccess, operationScope } from "./Api.ts"
 import type { ERRORS } from "./Api.ts"
-import { makeFailedKeys } from "./FailedAuthentication.ts"
+import { FailedKeyLimiter, LOOKUP_SECONDS, makeFailedKeys } from "./FailedAuthentication.ts"
 import { reject } from "./HttpHelpers.ts"
 import { makeSessionTokenVerifier, SessionTokenGrant } from "./SessionTokenAuth.ts"
 
@@ -52,13 +52,17 @@ export const AuthenticatedApiKeyWorkspace = Context.Reference<WorkspaceId | null
 )
 
 /**
- * For a caller that used a named API key: asks again whether the key still authenticates, so an answer that stays
- * open, such as an event stream, can end once the key is archived. `null` for every other caller.
+ * For a caller whose key or session token can be withdrawn: asks again whether it still authenticates, so an answer
+ * that stays open, such as an event stream, can end once it does not. `null` for every other caller.
  */
 export const CallerKeyCheck = Context.Reference<Effect.Effect<boolean> | null>(
 	"@checkfu/api/CallerKeyCheck",
 	{ defaultValue: () => null },
 )
+
+// A check that cannot reach the record keeps the answer open: only a refusal ends it.
+const keepUnlessRefused = (check: Effect.Effect<boolean>) =>
+	check.pipe(Effect.catchDefect(() => Effect.succeed(true)))
 
 /** The scopes the authenticated caller's key is limited to; `null` when it may use every one. */
 export const CallerScopes = Context.Reference<ReadonlyArray<string> | null>(
@@ -219,6 +223,13 @@ export const dashboardSession = (command: DashboardCall["args"]["Type"][0]) =>
 			return null
 		}
 		if (command.type === "open") {
+			// Counted before the key is checked, so a right guess after too many wrong ones is refused too.
+			if (
+				command.address !== undefined &&
+				!(yield* (yield* FailedKeyLimiter).lookUp(`sign-in ${command.address}`))
+			) {
+				return { type: "limited", retry_after_seconds: LOOKUP_SECONDS }
+			}
 			const mac = yield* Mac.Mac
 			const salt = yield* mac.generateKey(Mac.hmacSha256).pipe(Effect.orDie)
 			const tag = yield* mac.sign(salt, utf8.encode(Redacted.value(secret))).pipe(Effect.orDie)
@@ -441,7 +452,7 @@ const authenticationLayer = <R>(
 					}
 					const presented = yield* presentedCredential(Redacted.value(credential))
 					if (presented.startsWith(SESSION_TOKEN_PREFIX)) {
-						const claims = yield* verifySessionToken(presented, endpoint)
+						const { claims, unrevoked } = yield* verifySessionToken(presented, endpoint)
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "session"),
 							Effect.provideService(
@@ -449,6 +460,7 @@ const authenticationLayer = <R>(
 								WorkspaceId.make(claims.tenantId),
 							),
 							Effect.provideService(SessionTokenGrant, claims),
+							Effect.provideService(CallerKeyCheck, keepUnlessRefused(unrevoked)),
 							Effect.provideService(AuditActor, claims.sessionId),
 						)
 					}
@@ -505,13 +517,15 @@ const authenticationLayer = <R>(
 						Effect.provideService(AuditActor, named.memberId ?? named.keyId),
 						Effect.provideService(
 							CallerKeyCheck,
-							// A check that cannot reach the key's record keeps the stream: only a refusal ends it.
-							Effect.map(
-								lookup,
-								(again) =>
-									again.caller === "named" &&
-									(again.scopes === null || again.scopes.includes(operationScope(group, endpoint))),
-							).pipe(Effect.catchDefect(() => Effect.succeed(true))),
+							keepUnlessRefused(
+								Effect.map(
+									lookup,
+									(again) =>
+										again.caller === "named" &&
+										(again.scopes === null ||
+											again.scopes.includes(operationScope(group, endpoint))),
+								),
+							),
 						),
 					)
 				})

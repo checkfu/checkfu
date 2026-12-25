@@ -6,16 +6,12 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
 import { createServer as createHttpServer, request as httpRequest } from "node:http"
 import { connect as netConnect, createServer as createNetServer, Socket } from "node:net"
+import { Readable } from "node:stream"
 import { dockerMachines } from "../src/SelfHosted/Docker.ts"
 import { sessionAllowlists } from "../src/SelfHosted/SessionAllowlists.ts"
 import {
 	checkEgressDestination,
-	NATIVE_RELAY_CONVERSATION_HEADER,
-	NATIVE_RELAY_ORIGIN,
 	pinnedHttpFetch,
-	RUNNER_ENVIRONMENT_HEADER,
-	RUNNER_KEY_HEADER,
-	RUNNER_RELAY_PATH_PREFIX,
 	startRunnerEgressProxy,
 	WORKSPACE_RELAY_ORIGIN,
 } from "../src/SelfHosted/EgressProxy.ts"
@@ -103,13 +99,10 @@ describe("self-hosted runner egress and relay proxy", () => {
 		expect(checkEgressDestination(null, "api.github.com", "api.github.com").allowed).toBe(true)
 	})
 
-	it("forwards NATIVE_RELAY_ORIGIN with CHECKFU_RUNNER_KEY while gating HTTP egress by allowed_hosts", async () => {
+	it("gates HTTP egress by allowed_hosts and drops the headers Checkfu reserves", async () => {
 		const upstreamSeen: Array<{
 			readonly url: string
-			readonly runnerKey: string | null
-			readonly environmentId: string | null
-			readonly auth: string | null
-			readonly body: string
+			readonly headers: Readonly<Record<string, string>>
 		}> = []
 		let allowed: ReadonlyArray<string> | null = ["api.github.com"]
 
@@ -122,24 +115,12 @@ describe("self-hosted runner egress and relay proxy", () => {
 				const request = new Request(input, init)
 				upstreamSeen.push({
 					url: request.url,
-					runnerKey: request.headers.get(RUNNER_KEY_HEADER),
-					environmentId: request.headers.get(RUNNER_ENVIRONMENT_HEADER),
-					auth: request.headers.get("authorization"),
-					body: await request.text(),
+					headers: Object.fromEntries(request.headers),
 				})
 				return new Response("upstream-ok", { status: 200 })
 			},
 		})
 		try {
-			// Relay request bypasses allowed_hosts and authenticates with CHECKFU_RUNNER_KEY.
-			const relayRes = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/messages?turn=1`, {
-				method: "POST",
-				headers: { authorization: "Bearer turn-lease-token", "content-type": "application/json" },
-				body: '{"hello":"world"}',
-			})
-			expect(relayRes.status).toBe(200)
-			expect(relayRes.body).toBe("upstream-ok")
-
 			// Disallowed external host is blocked with 403.
 			const blocked = await proxyHttp(proxy.port, "http://blocked.example/data")
 			expect(blocked.status).toBe(403)
@@ -147,7 +128,12 @@ describe("self-hosted runner egress and relay proxy", () => {
 
 			// Allowed external host succeeds and NEVER receives CHECKFU_RUNNER_KEY.
 			const allowedRes = await proxyHttp(proxy.port, "http://api.github.com/status", {
-				headers: { [RUNNER_KEY_HEADER]: "spoofed" },
+				headers: {
+					accept: "text/plain",
+					"x-checkfu-runner-key": "spoofed",
+					"x-checkfu-environment-id": "spoofed",
+					"x-checkfu-conversation": "spoofed",
+				},
 			})
 			expect(allowedRes.status).toBe(200)
 
@@ -158,18 +144,8 @@ describe("self-hosted runner egress and relay proxy", () => {
 
 			expect(upstreamSeen).toEqual([
 				{
-					url: `https://api.checkfu.example${RUNNER_RELAY_PATH_PREFIX}/v1/messages?turn=1`,
-					runnerKey: "ckr_secret_runner_key",
-					environmentId: "env_self_1",
-					auth: "Bearer turn-lease-token",
-					body: '{"hello":"world"}',
-				},
-				{
 					url: "http://api.github.com/status",
-					runnerKey: null,
-					environmentId: null,
-					auth: null,
-					body: "",
+					headers: { accept: "text/plain" },
 				},
 			])
 		} finally {
@@ -177,7 +153,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 		}
 	})
 
-	it("streams upstream relay chunks incrementally before EOF so model previews arrive live", async () => {
+	it("streams upstream chunks incrementally before EOF so model previews arrive live", async () => {
 		let releaseSecond!: () => void
 		const secondGate = new Promise<void>((resolve) => {
 			releaseSecond = resolve
@@ -186,7 +162,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 			baseUrl: "https://api.checkfu.example",
 			environmentId: "env_self_1",
 			runnerKey: Redacted.make("ckr_secret_runner_key"),
-			allowedHosts: () => [],
+			allowedHosts: () => ["api.example.com"],
 			fetch: async () => {
 				const encoder = new TextEncoder()
 				const stream = new ReadableStream<Uint8Array>({
@@ -214,7 +190,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 						host: "127.0.0.1",
 						port: proxy.port,
 						method: "POST",
-						path: `${NATIVE_RELAY_ORIGIN}/v1/messages`,
+						path: "http://api.example.com/v1/messages",
 					},
 					(res) => {
 						let firstBeforeEof = ""
@@ -356,9 +332,8 @@ describe("self-hosted runner egress and relay proxy", () => {
 			}),
 	)
 
-	it("authenticates proxyToken and injects x-checkfu-conversation from Proxy-Authorization", async () => {
-		expect(NATIVE_RELAY_CONVERSATION_HEADER).toBe("x-checkfu-conversation")
-		let seenConversation: string | null = null
+	it("relays a request for the session its Proxy-Authorization names", async () => {
+		let seen = ""
 		const proxy = await startRunnerEgressProxy({
 			baseUrl: "https://api.checkfu.example",
 			environmentId: "env_self_1",
@@ -366,8 +341,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 			allowedHosts: () => null,
 			proxyToken: "secret-proxy-token",
 			fetch: async (input, init) => {
-				const request = new Request(input, init)
-				seenConversation = request.headers.get(NATIVE_RELAY_CONVERSATION_HEADER)
+				seen = new Request(input, init).url
 				return new Response("ok", { status: 200 })
 			},
 		})
@@ -375,12 +349,12 @@ describe("self-hosted runner egress and relay proxy", () => {
 			expect(proxy.sessionContainerUrl("ses_123")).toBe(
 				`http://ses_123:secret-proxy-token@host.docker.internal:${proxy.port}`,
 			)
-			const unauth = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/responses`, {
+			const unauth = await proxyHttp(proxy.port, `${WORKSPACE_RELAY_ORIGIN}/github.com/acme`, {
 				method: "POST",
 				body: "{}",
 			})
 			expect(unauth.status).toBe(407)
-			const authed = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/responses`, {
+			const authed = await proxyHttp(proxy.port, `${WORKSPACE_RELAY_ORIGIN}/github.com/acme`, {
 				method: "POST",
 				headers: {
 					"proxy-authorization": `Basic ${Buffer.from("ses_123:secret-proxy-token").toString("base64")}`,
@@ -388,7 +362,9 @@ describe("self-hosted runner egress and relay proxy", () => {
 				body: "{}",
 			})
 			expect(authed.status).toBe(200)
-			expect(seenConversation).toBe("ses_123")
+			expect(seen).toBe(
+				"https://api.checkfu.example/v1/environments/env_self_1/sessions/ses_123/egress",
+			)
 		} finally {
 			await proxy.close()
 		}
@@ -478,7 +454,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 	})
 
 	it("binds per-session proxy tokens to their session, prevents cross-session impersonation, and supports revocation", async () => {
-		const seenConversations: Array<string | null> = []
+		const seen: Array<string> = []
 		const proxy = await startRunnerEgressProxy({
 			baseUrl: "https://api.checkfu.example",
 			environmentId: "env_self_1",
@@ -486,8 +462,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 			allowedHosts: () => [],
 			requireSessionTokens: true,
 			fetch: async (input, init) => {
-				const request = new Request(input, init)
-				seenConversations.push(request.headers.get(NATIVE_RELAY_CONVERSATION_HEADER))
+				seen.push(new Request(input, init).url.split("/").at(-2) ?? "")
 				return new Response("ok", { status: 200 })
 			},
 		})
@@ -497,34 +472,42 @@ describe("self-hosted runner egress and relay proxy", () => {
 			expect(tokenA).not.toBe(tokenB)
 
 			// Unauthenticated request is rejected with 407.
-			const unauth = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/messages`, {
+			const unauth = await proxyHttp(proxy.port, `${WORKSPACE_RELAY_ORIGIN}/github.com/acme`, {
 				method: "POST",
 				body: "{}",
 			})
 			expect(unauth.status).toBe(407)
 
-			// Session A sending forged x-checkfu-conversation header is overwritten with ses_A.
-			const forgedHeader = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/messages`, {
-				method: "POST",
-				headers: {
-					"proxy-authorization": `Basic ${Buffer.from(`ses_A:${tokenA}`).toString("base64")}`,
-					[NATIVE_RELAY_CONVERSATION_HEADER]: "ses_victim",
+			// Session A naming another session in a header is still relayed as ses_A.
+			const forgedHeader = await proxyHttp(
+				proxy.port,
+				`${WORKSPACE_RELAY_ORIGIN}/github.com/acme`,
+				{
+					method: "POST",
+					headers: {
+						"proxy-authorization": `Basic ${Buffer.from(`ses_A:${tokenA}`).toString("base64")}`,
+						"x-checkfu-conversation": "ses_victim",
+					},
+					body: "{}",
 				},
-				body: "{}",
-			})
+			)
 			expect(forgedHeader.status).toBe(200)
-			expect(seenConversations).toEqual(["ses_A"])
+			expect(seen).toEqual(["ses_A"])
 
 			// Session A presenting Basic username ses_victim with session A's token is rejected!
-			const forgedUserHttp = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/messages`, {
-				method: "POST",
-				headers: {
-					"proxy-authorization": `Basic ${Buffer.from(`ses_victim:${tokenA}`).toString("base64")}`,
+			const forgedUserHttp = await proxyHttp(
+				proxy.port,
+				`${WORKSPACE_RELAY_ORIGIN}/github.com/acme`,
+				{
+					method: "POST",
+					headers: {
+						"proxy-authorization": `Basic ${Buffer.from(`ses_victim:${tokenA}`).toString("base64")}`,
+					},
+					body: "{}",
 				},
-				body: "{}",
-			})
+			)
 			expect(forgedUserHttp.status).toBe(403)
-			expect(seenConversations).toEqual(["ses_A"])
+			expect(seen).toEqual(["ses_A"])
 
 			const forgedUserConnect = await proxyConnect(proxy.port, "api.github.com:443", undefined, {
 				"proxy-authorization": `Basic ${Buffer.from(`ses_victim:${tokenA}`).toString("base64")}`,
@@ -533,7 +516,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 
 			// Revoking session A's token rejects A while keeping session B active.
 			proxy.revokeSessionToken(tokenA)
-			const revokedA = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/messages`, {
+			const revokedA = await proxyHttp(proxy.port, `${WORKSPACE_RELAY_ORIGIN}/github.com/acme`, {
 				method: "POST",
 				headers: {
 					"proxy-authorization": `Basic ${Buffer.from(`ses_A:${tokenA}`).toString("base64")}`,
@@ -542,16 +525,16 @@ describe("self-hosted runner egress and relay proxy", () => {
 			})
 			expect(revokedA.status).toBe(407)
 
-			const validB = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}/v1/messages`, {
+			const validB = await proxyHttp(proxy.port, `${WORKSPACE_RELAY_ORIGIN}/github.com/acme`, {
 				method: "POST",
 				headers: {
 					"proxy-authorization": `Basic ${Buffer.from(`ses_B:${tokenB}`).toString("base64")}`,
-					[NATIVE_RELAY_CONVERSATION_HEADER]: "ses_A",
+					"x-checkfu-conversation": "ses_A",
 				},
 				body: "{}",
 			})
 			expect(validB.status).toBe(200)
-			expect(seenConversations).toEqual(["ses_A", "ses_B"])
+			expect(seen).toEqual(["ses_A", "ses_B"])
 		} finally {
 			await proxy.close()
 		}
@@ -605,7 +588,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 						...auth,
 						"content-type": "application/x-git-upload-pack-request",
 						authorization: "Bearer machine-own",
-						[RUNNER_KEY_HEADER]: "forged",
+						"x-checkfu-runner-key": "forged",
 					},
 					body: pack,
 				},
@@ -628,13 +611,17 @@ describe("self-hosted runner egress and relay proxy", () => {
 					body: pack,
 				},
 			])
-			expect(seen[0]?.headers[RUNNER_KEY_HEADER]).toBeUndefined()
+			expect(seen[0]?.headers["x-checkfu-runner-key"]).toBeUndefined()
 			for (const bad of [
 				"/",
 				"/user@github.com/acme",
 				"/github.com/../evil",
 				"/github.com/%2e%2e/evil",
 				"/github.com//acme",
+				"/github.com/./acme",
+				"/github.com/%2e%2e%2fevil",
+				"/github.com/%5c..%5cevil",
+				"/github.com/acme%00.json",
 			]) {
 				expect(
 					(await proxyHttp(proxy.port, `${WORKSPACE_RELAY_ORIGIN}${bad}`, { headers: auth }))
@@ -723,41 +710,6 @@ describe("self-hosted runner egress and relay proxy", () => {
 		}
 	})
 
-	it("rejects relay path traversal sequences before forwarding to RUNNER_RELAY_PATH_PREFIX", async () => {
-		const upstreamUrls: Array<string> = []
-		const proxy = await startRunnerEgressProxy({
-			baseUrl: "https://api.checkfu.example",
-			environmentId: "env_self_1",
-			runnerKey: Redacted.make("ckr_secret"),
-			allowedHosts: () => [],
-			fetch: async (input, init) => {
-				upstreamUrls.push(new Request(input, init).url)
-				return new Response("ok", { status: 200 })
-			},
-		})
-		try {
-			for (const badPath of [
-				"/%2e%2e/sessions",
-				"/%2e%2e%2fsecret",
-				"/../sessions",
-				"/v1/../sessions",
-				"/v1/./messages",
-				"/%252e%252e/sessions",
-				"/%5c..%5csecret",
-				"/v1/messages%00.json",
-			]) {
-				const res = await proxyHttp(proxy.port, `${NATIVE_RELAY_ORIGIN}${badPath}`, {
-					method: "POST",
-					body: "{}",
-				})
-				expect([400, 403], `path ${badPath}`).toContain(res.status)
-			}
-			expect(upstreamUrls).toEqual([])
-		} finally {
-			await proxy.close()
-		}
-	})
-
 	it("returns 413 for oversized request bodies without reading past the cap and preserves multiple Set-Cookie headers", async () => {
 		let upstreamCalls = 0
 		const proxy = await startRunnerEgressProxy({
@@ -817,6 +769,61 @@ describe("self-hosted runner egress and relay proxy", () => {
 			expect(ok.status).toBe(200)
 			expect(ok.headers["set-cookie"]).toEqual(["a=1; Path=/; HttpOnly", "b=2; Path=/; Secure"])
 		} finally {
+			await proxy.close()
+		}
+	})
+
+	it("takes a relayed upload no faster than Checkfu reads it, and passes all of it on", async () => {
+		const chunk = Buffer.alloc(64 * 1024, 65)
+		const size = 1024 * chunk.byteLength
+		const held = Promise.withResolvers<void>()
+		let sent = 0
+		let received = 0
+		const proxy = await startRunnerEgressProxy({
+			baseUrl: "https://api.checkfu.example",
+			environmentId: "env_self_1",
+			runnerKey: Redacted.make("ckr_secret"),
+			allowedHosts: () => [],
+			proxyToken: "secret-proxy-token",
+			fetch: async (input, init) => {
+				const { body } = new Request(input, init)
+				await held.promise
+				for await (const part of body ?? []) {
+					received += part.byteLength
+				}
+				return new Response("ok")
+			},
+		})
+		try {
+			const upload = httpRequest({
+				host: "127.0.0.1",
+				port: proxy.port,
+				method: "POST",
+				path: `${WORKSPACE_RELAY_ORIGIN}/github.com/acme/app.git/git-receive-pack`,
+				headers: {
+					"proxy-authorization": `Basic ${Buffer.from("ses_123:secret-proxy-token").toString("base64")}`,
+				},
+			})
+			const answered = new Promise<number>((resolve, reject) => {
+				upload.on("error", reject)
+				upload.on("response", (response) => resolve(response.resume().statusCode ?? 0))
+			})
+			Readable.from(
+				(function* () {
+					for (; sent < size; sent += chunk.byteLength) {
+						yield chunk
+					}
+				})(),
+			).pipe(upload)
+			await Effect.runPromise(Effect.sleep("1 second"))
+			expect(sent).toBeGreaterThan(0)
+			// Checkfu has read nothing, so what was sent is held by the proxy and the sockets.
+			expect(sent).toBeLessThan(size / 4)
+			held.resolve()
+			expect(await answered).toBe(200)
+			expect(received).toBe(size)
+		} finally {
+			held.resolve()
 			await proxy.close()
 		}
 	})

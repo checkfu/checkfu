@@ -198,7 +198,7 @@ export const emitYamlWarnings = (
 		discard: true,
 	})
 
-export const parseJsonOrYaml = (
+const parseJsonOrYaml = (
 	raw: string,
 	label: string,
 ): Effect.Effect<StructuredValue, CliFailure, Stdio.Stdio> =>

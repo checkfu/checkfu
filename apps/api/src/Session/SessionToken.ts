@@ -1,4 +1,5 @@
 import { SessionTokenScope as SessionTokenScopeSchema } from "@checkfu/sdk/Api"
+import { Actor } from "@checkfu/sdk/SchemaPrimitives"
 import * as Schema from "effect/Schema"
 
 /** Prefix prepended to all signed session-scoped bearer tokens. */
@@ -7,26 +8,20 @@ export const SESSION_TOKEN_PREFIX = "ses_tok_"
 /** Permission scope granted to a session-scoped bearer token. */
 export type SessionTokenScope = SessionTokenScopeSchema
 
-const SessionTokenClaimsSchema = Schema.Struct({
+const SessionTokenClaims = Schema.Struct({
 	tenantId: Schema.String,
 	sessionId: Schema.String,
 	scopes: Schema.Array(SessionTokenScopeSchema),
+	/** The person the token speaks for; left out, it speaks for no one. */
+	actor: Schema.optionalKey(Actor),
 	iat: Schema.Finite,
 	exp: Schema.Finite,
 })
 
-const decodeSessionTokenClaims = Schema.decodeUnknownSync(
-	Schema.fromJsonString(SessionTokenClaimsSchema),
-)
+const decodeSessionTokenClaims = Schema.decodeUnknownSync(Schema.fromJsonString(SessionTokenClaims))
 
 /** Verified payload claims embedded in a signed session-scoped bearer token. */
-export interface SessionTokenClaims {
-	readonly tenantId: string
-	readonly sessionId: string
-	readonly scopes: ReadonlyArray<SessionTokenScope>
-	readonly iat: number
-	readonly exp: number
-}
+export type SessionTokenClaims = typeof SessionTokenClaims.Type
 
 const toBase64Url = (bytes: Uint8Array): string => {
 	let binary = ""

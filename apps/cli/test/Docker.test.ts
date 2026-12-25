@@ -17,6 +17,7 @@ import {
 } from "../src/SelfHosted/Docker.ts"
 import type { Machines } from "../src/SelfHosted/Machines.ts"
 import type { ContainerLimits } from "../src/SelfHosted/Docker.ts"
+import { scopedEgressNetwork } from "../src/SelfHosted/EgressNetwork.ts"
 import { startRunnerEgressProxy } from "../src/SelfHosted/EgressProxy.ts"
 import { machineFailure, serve } from "../src/SelfHosted/Serve.ts"
 import { sessionAllowlists } from "../src/SelfHosted/SessionAllowlists.ts"
@@ -122,6 +123,89 @@ describe("machine lifecycle", () => {
 			const failure = yield* Effect.flip(machines.removeAll)
 			expect(failure.message).toContain("busy")
 			expect(revoked()).toBe(true)
+		}),
+	)
+})
+
+describe("two runners with one id on one Docker host", () => {
+	/** A Docker daemon that keeps containers and networks by name, with their labels. */
+	const daemon = () => {
+		const containers = new Map<string, ReadonlyArray<string>>()
+		const networks = new Map<string, ReadonlyArray<string>>()
+		const valuesOf = (args: ReadonlyArray<string>, flag: string) =>
+			args.flatMap((arg, at) => (args[at - 1] === flag ? [arg] : []))
+		const list = (things: Map<string, ReadonlyArray<string>>, args: ReadonlyArray<string>) =>
+			Array.from(things)
+				.filter(([, labels]) =>
+					valuesOf(args, "--filter").every((filter) =>
+						labels.includes(filter.slice("label=".length)),
+					),
+				)
+				.map(([name]) => name)
+				.join("\n")
+		const spawner = ChildProcessSpawner.make((command) => {
+			if (command._tag !== "StandardCommand") {
+				return Effect.die(new Error("expected command"))
+			}
+			const args = command.args.map(String)
+			const [things, op] =
+				args[0] === "network" ? [networks, args[1]] : ([containers, args[0]] as const)
+			if (op === "inspect") {
+				return Effect.succeed(newSessionHandle(args))
+			}
+			if (op === "run") {
+				things.set(valuesOf(args, "--name")[0] ?? "", valuesOf(args, "--label"))
+			} else if (op === "create") {
+				things.set(args.at(-1) ?? "", valuesOf(args, "--label"))
+			} else if (op === "rm") {
+				args.forEach((name) => things.delete(name))
+			}
+			const stdout = op === "ps" || op === "ls" ? list(things, args) : ""
+			return Effect.succeed(makeFakeHandle({ exitCode: 0, stdoutChunks: [utf8.encode(stdout)] }))
+		})
+		return { containers, networks, spawner }
+	}
+
+	it.effect("keeps one environment's machines when the other environment's runner cleans up", () =>
+		Effect.gen(function* () {
+			const { containers, spawner } = daemon()
+			const runner = (environmentId: string) =>
+				dockerMachines({ image: "sandbox:test", environmentId, runnerId: "host" }).pipe(
+					Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+				)
+			const first = yield* runner("env_1")
+			const second = yield* runner("env_2")
+			yield* first.start("ses_a")
+			yield* second.start("ses_b")
+			yield* second.removeAll
+			expect(Array.from(containers.keys())).toEqual(["checkfu-env_1-ses_a"])
+			yield* first.removeAll
+			expect(containers.size).toBe(0)
+		}),
+	)
+
+	it.effect("keeps one environment's way out when the other environment's runner starts", () =>
+		Effect.gen(function* () {
+			const { containers, networks, spawner } = daemon()
+			const egress = (environmentId: string) =>
+				scopedEgressNetwork({
+					runnerId: "host",
+					environmentId,
+					image: "sandbox:test",
+					proxyHost: "host.docker.internal",
+					proxyPort: 1234,
+				})
+			yield* Effect.gen(function* () {
+				const first = yield* egress("env_1")
+				const network = yield* first.join("ses_a")
+				yield* Effect.scoped(egress("env_2"))
+				expect(Array.from(containers.keys())).toEqual([first.forwarder])
+				expect(Array.from(networks.keys())).toEqual([network])
+			}).pipe(
+				Effect.scoped,
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+			)
+			expect(containers.size + networks.size).toBe(0)
 		}),
 	)
 })

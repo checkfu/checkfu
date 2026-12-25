@@ -144,6 +144,8 @@ export const HarnessTurnRequest = Schema.Struct({
 	scriptsEndAtMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 	/** The turn ends with a refusal after this many identical tool calls with the same result in a row. */
 	maxIdenticalToolCalls: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(1))),
+	/** The turn ends at this many tool calls, in place of the usual limit. */
+	maxToolCalls: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 	/** Replays a recorded turn: every tool call is answered from these recorded calls, and no tool runs. */
 	replay: Schema.optionalKey(Schema.Array(TurnReplayCall)),
 })

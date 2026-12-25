@@ -12,7 +12,7 @@ import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemet
 import { TenantDO } from "./Tenant.do.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
 import type { TenantWorkspaceRecord } from "./TenantControlPlaneStore.ts"
-import { sha256Hex } from "./TenantStore.ts"
+import { sha256Hex } from "../Sha256Hex.ts"
 import type {
 	TenantAgentRecord,
 	TenantArtifactRecord,

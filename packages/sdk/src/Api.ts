@@ -221,6 +221,7 @@ import {
 	AgentDefaultModelSpendLimit,
 	AgentMemoryStores,
 	AgentMaxIdenticalToolCalls,
+	AgentMaxToolCallsPerTurn,
 	AgentStreamIdleTimeoutSeconds,
 	AgentTurnTimeoutSeconds,
 	MAX_AGENT_MEMORY_STORES,
@@ -1119,6 +1120,7 @@ export const CreateAgentBody = Schema.Struct({
 	turn_timeout_seconds: Schema.optionalKey(AgentTurnTimeoutSeconds),
 	stream_idle_timeout_seconds: Schema.optionalKey(AgentStreamIdleTimeoutSeconds),
 	max_identical_tool_calls: Schema.optionalKey(AgentMaxIdenticalToolCalls),
+	max_tool_calls_per_turn: Schema.optionalKey(AgentMaxToolCallsPerTurn),
 	handoff_tools: Schema.optionalKey(
 		HandoffTools.annotate({ description: HANDOFF_TOOLS_DESCRIPTION }),
 	),
@@ -1214,6 +1216,12 @@ export const UpdateAgentBody = Schema.Struct({
 	max_identical_tool_calls: Schema.optionalKey(
 		Schema.NullOr(AgentMaxIdenticalToolCalls).annotate({
 			description: "Replacement limit of identical tool calls in a row. null turns it off.",
+		}),
+	),
+	max_tool_calls_per_turn: Schema.optionalKey(
+		Schema.NullOr(AgentMaxToolCallsPerTurn).annotate({
+			description:
+				"Replacement limit of tool calls in a turn. null gives turns the usual limit again.",
 		}),
 	),
 	handoff_tools: Schema.optionalKey(
@@ -1768,6 +1776,12 @@ export const CreateSessionTokenBody = Schema.Struct({
 			Schema.isLessThanOrEqualTo(86_400),
 		).annotate({
 			description: "Token lifetime in seconds (60 to 86400, default 3600).",
+		}),
+	),
+	actor: Schema.optionalKey(
+		Actor.annotate({
+			description:
+				"The person the token speaks for. Its messages, runs and answers are recorded for that person, and naming anyone else is refused with 403. Left out, the token can name no one, and cannot answer for a turn that was started for a person.",
 		}),
 	),
 })
@@ -8977,7 +8991,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Mint a scoped session token")
 			.annotate(
 				OpenApi.Description,
-				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events.",
+				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",

@@ -36,9 +36,9 @@ import {
 	makeTenantStore,
 	parseTenantApiKey,
 	runTenantAlarmJobs,
-	sha256Hex,
 } from "../src/Tenant/TenantStore.ts"
 import { UsageStore } from "../src/Usage/UsageStore.ts"
+import { sha256Hex } from "../src/Sha256Hex.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("TenantDO SQLite store", () => {
@@ -1178,25 +1178,14 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
-	it("looks for waiting storage alerts once per settlement, and carries one whose budget was paused since", () => {
-		const { sql: base, close } = makeTestDoSql()
+	it("carries a waiting storage alert whose budget was paused since, in its own workspace's next settlement", () => {
+		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 15)
 		const day = 86_400_000
-		const queries: Array<string> = []
-		const sql: typeof base = {
-			...base,
-			exec: (query, ...bindings) => {
-				if (query.includes("budget_alerts")) {
-					queries.push(query.trimStart().slice(0, 6))
-				}
-				return base.exec(query, ...bindings)
-			},
-		}
 		try {
 			const store = makeTenantStore(sql, () => at)
-			const settle = (request_id: string, workspace_id: string) => {
-				queries.length = 0
-				return store.settleWorkspaceBudgets({
+			const settle = (request_id: string, workspace_id: string) =>
+				store.settleWorkspaceBudgets({
 					workspace_id,
 					agent_id: "agnt_1",
 					session_id: "sess_1",
@@ -1208,12 +1197,10 @@ describe("TenantDO SQLite store", () => {
 					max_count: 100,
 					now_ms: at + day,
 				}).alerts
-			}
 			for (const id of ["ws_plain", "ws_paused"]) {
 				store.createWorkspace({ id, name: id, description: "", metadata_json: "{}", now_ms: at })
 			}
 			expect(settle("req_1", "ws_plain")).toEqual([])
-			expect(queries).toEqual(["SELECT"])
 
 			const reserved = store.reserveFile({ id: "file_1", workspace_id: "ws_paused", now_ms: at })
 			assert(reserved.status === "reserved")
