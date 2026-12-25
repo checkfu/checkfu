@@ -586,11 +586,15 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 					input.runId,
 				)
 				if (existing !== undefined) {
-					sql.exec(
-						"UPDATE admission_runs SET status = 'running', admitted_at = ?, finished_at = NULL WHERE run_id = ? AND status = 'unstarted'",
+					const restarted = sqlOne(
+						sql,
+						"UPDATE admission_runs SET status = 'running', admitted_at = ?, finished_at = NULL WHERE run_id = ? AND status = 'unstarted' RETURNING run_id",
 						now(),
 						input.runId,
 					)
+					if (restarted !== undefined) {
+						updateStats((stats) => ({ ...stats, last_run_at: now() }))
+					}
 					return { admitted: true, activeCount: activeRunCount(), runId: input.runId }
 				}
 			}

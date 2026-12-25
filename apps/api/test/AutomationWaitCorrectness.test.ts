@@ -3375,7 +3375,10 @@ describe("Automation run recovery after its driver goes silent", () => {
 					)
 					expect(childStore.getConfig()?.status).toBe("active")
 
+					const settleWait = () => (child.listAlarmJobs()[0]?.due_at ?? 0) - clockMs
+					const waited = settleWait()
 					yield* ring
+					expect(settleWait()).toBeGreaterThan(waited)
 					updated = true
 					yield* ring
 					expect([childStore.getConfig()?.status, childStore.getDetails().pause_reason]).toEqual([

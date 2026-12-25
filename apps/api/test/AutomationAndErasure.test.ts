@@ -28,6 +28,10 @@ import {
 	AUTOMATION_MIGRATIONS,
 	AUTOMATION_RUN_MIGRATIONS,
 } from "../src/Workflow/AutomationMigrations.ts"
+import {
+	INTERNAL_STATS_CURSOR_KEY,
+	parseAutomationStats,
+} from "../src/Workflow/AutomationRunRecords.ts"
 import { makeAutomationModelService } from "../src/Workflow/AutomationModel.ts"
 import {
 	ARCHIVE_JOB,
@@ -370,6 +374,94 @@ describe("AutomationDO and AutomationRunDO", () => {
 				state: { type: "done", sessionId: "s", output: "private" },
 			})
 			expect(held()).not.toContain("private")
+		} finally {
+			close()
+		}
+	})
+
+	it("counts each ended run once, from a store of the release before too", () => {
+		const { sql, close } = makeTestDoSql()
+		const automationId = "auto_counted"
+		const ended = { public_status: "started", usage: { steps: 2, tool_calls: 1 } } as const
+		const stats = (auto: ReturnType<typeof makeAutomationStore>) =>
+			parseAutomationStats(auto.getPollingCursor(INTERNAL_STATS_CURSOR_KEY))
+		try {
+			// v0.0.9 has the first seven migrations
+			applyMigrations(sql, AUTOMATION_MIGRATIONS.slice(0, 7))
+			sql.exec(
+				"INSERT INTO admission_runs (run_id, slot_id, status, admitted_at, finished_at) VALUES ('finished', NULL, 'completed', 1, 2), ('running', NULL, 'running', 1, NULL), ('unstarted', NULL, 'unstarted', 1, 2)",
+			)
+			sql.exec(
+				"INSERT INTO polling_cursors (cursor_key, cursor_value, updated_at) VALUES (?, ?, 1)",
+				INTERNAL_STATS_CURSOR_KEY,
+				JSON.stringify({
+					last_run_at: 1,
+					started_count: 4,
+					skipped_count: 1,
+					delivery_erasure_revision: 3,
+					workflow_usage: { metered_runs: 5, steps: 9, tool_calls: 2 },
+				}),
+			)
+			const auto = makeAutomationStore(sql, () => 1000)
+			auto.upsertConfig({
+				automationId,
+				tenantId: "ws_1",
+				name: "Counted",
+				status: "active",
+				graphJson: "{}",
+				maxConcurrency: 3,
+			})
+			for (const run of ["finished", "never admitted"]) {
+				auto.countRun(run, ended)
+			}
+			expect(stats(auto)).toEqual({
+				last_run_at: 1,
+				started_count: 4,
+				skipped_count: 1,
+				workflow_usage: { metered_runs: 5, steps: 9, tool_calls: 2 },
+			})
+			auto.countRun("running", ended)
+			auto.countRun("running", ended)
+			auto.admitRun({ runId: "unstarted" })
+			auto.countRun("unstarted", { ...ended, public_status: "skipped" })
+			expect(stats(auto)).toEqual({
+				last_run_at: 1000,
+				started_count: 5,
+				skipped_count: 2,
+				workflow_usage: { metered_runs: 7, steps: 13, tool_calls: 4 },
+			})
+		} finally {
+			close()
+		}
+	})
+
+	it("holds no more rows of runs that never end than runs may be active at once", () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1_700_000_000_000
+		try {
+			const auto = makeAutomationStore(sql, () => clock)
+			auto.upsertConfig({
+				automationId: "auto_stuck",
+				tenantId: "ws_1",
+				name: "Stuck",
+				status: "active",
+				graphJson: "{}",
+				maxConcurrency: 2,
+			})
+			const rows = () => Array.from(sql.exec("SELECT run_id FROM admission_runs")).length
+			auto.admitRun({ runId: "lost_1" })
+			auto.admitRun({ runId: "lost_2" })
+			clock += ADMISSION_KEPT_MS
+			expect(auto.admitRun({ runId: "next" })).toMatchObject({
+				admitted: false,
+				unchecked: ["lost_1", "lost_2"],
+			})
+			expect(rows()).toBe(2)
+			auto.releaseRun("lost_1", "unstarted")
+			auto.releaseRun("lost_2", "failed")
+			clock += ADMISSION_KEPT_MS + 1
+			expect(auto.admitRun({ runId: "next" })).toMatchObject({ admitted: true })
+			expect(rows()).toBe(1)
 		} finally {
 			close()
 		}

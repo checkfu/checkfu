@@ -2,6 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AutomationId, automationRunId } from "@checkfu/domain/Automation"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { RpcCallError } from "alchemy/Rpc"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -242,6 +243,8 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 			readonly startRun: (
 				automationId: string,
 			) => ReturnType<AutomationRunExecutor["Service"]["startRun"]>
+			/** rings a run object's alarm as if it were this time */
+			readonly ring: (run: string, at: number) => Effect.Effect<void>
 			/** puts these objects, and no others, on the previous release when that is the one tested */
 			readonly lag: (objects: Lagging) => void
 		}) => Effect.Effect<void, never, never>,
@@ -295,6 +298,8 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 								workspace_id: DEFAULT_WORKSPACE_ID,
 								trigger_type: "manual",
 							}),
+						ring: (run, at) =>
+							Effect.promise(() => automationClient.fireRunAlarm(run, at).catch(() => undefined)),
 						lag: (objects) => {
 							lagging = previous ? objects : {}
 						},
@@ -559,6 +564,61 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 				expect(yield* statusOf(stored, run)).toBe("cancelled")
 				expect(yield* statuses).toEqual(["cancelled", "cancelled"])
 				expect(calls.ended.toSorted()).toEqual([run, ...ids].toSorted())
+			}),
+		)
+	})
+
+	it("counts a run when its Automation can, and tells of its end once", async () => {
+		await withApi(({ send, stored, startRun, ring, lag }) =>
+			Effect.gen(function* () {
+				const hook = yield* send("POST", "/v1/webhooks", {
+					url: "https://hooks.example.com/runs",
+					event_types: ["automation_run.succeeded"],
+				})
+				const child = yield* send("POST", "/v1/automations", {
+					name: "Child",
+					start: "done",
+					nodes: { done: { type: "end", result: "Done" } },
+				})
+				const parent = yield* send("POST", "/v1/automations", {
+					name: "Parent",
+					start: "sub",
+					nodes: {
+						sub: {
+							type: "run",
+							automation_id: child.body.id,
+							timeout: 3600,
+							then: { out: "after", error: null },
+						},
+						after: { type: "end", result: "Child ended" },
+					},
+				})
+				lag({ automations: true })
+				expect((yield* startRun(parent.body.id)).status).toBe("started")
+				const runs = [parent.body.id, child.body.id].map((id) =>
+					automationRunId(AutomationId.make(id), 1),
+				)
+				for (const run of runs) {
+					yield* until(statusOf(stored, run), (now) => now === "completed")
+				}
+				lag({})
+				const now = yield* Clock.currentTimeMillis
+				for (const hours of [1, 2]) {
+					for (const run of runs) {
+						yield* ring(run, now + hours * 3_600_000)
+					}
+				}
+				for (const id of [parent.body.id, child.body.id]) {
+					const automation = stored.forAutomation(id)
+					const { workflow_usage } = yield* until(
+						readAutomationStats(automation),
+						(stats) => stats.workflow_usage !== undefined,
+					)
+					expect(workflow_usage?.metered_runs).toBe(1)
+					expect((yield* automation.getDetails()).runs_count).toBe(1)
+				}
+				const deliveries = yield* send("GET", `/v1/webhooks/${hook.body.id}/deliveries`)
+				expect(deliveries.body.data).toHaveLength(2)
 			}),
 		)
 	})

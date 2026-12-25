@@ -4312,9 +4312,16 @@ export const AutomationResource = Schema.Struct({
 			problem: Schema.NullOr(Schema.String),
 		}),
 	),
-	run_count: Schema.Int,
-	started_count: Schema.optionalKey(NonNegativeInt),
-	skipped_count: Schema.optionalKey(NonNegativeInt),
+	run_count: Schema.Int.annotate({
+		description: "The runs this automation has begun, including those that have not ended.",
+	}),
+	started_count: Schema.optionalKey(NonNegativeInt).annotate({
+		description:
+			"The runs that ended by handing over to an agent's Session. How the Session's turn ends does not change it.",
+	}),
+	skipped_count: Schema.optionalKey(NonNegativeInt).annotate({
+		description: "The runs that ended with the status skipped.",
+	}),
 	workflow_usage: Schema.optionalKey(AutomationWorkflowUsage),
 	upcoming_runs_at: Schema.Array(Schema.DateTimeUtc),
 })

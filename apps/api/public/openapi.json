@@ -26632,17 +26632,20 @@
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs this automation has begun, including those that have not ended."
 										},
 										"started_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended by handing over to an agent's Session. How the Session's turn ends does not change it."
 										},
 										"skipped_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended with the status skipped."
 										},
 										"workflow_usage": {
 											"$ref": "#/components/schemas/AutomationWorkflowUsage"
@@ -27741,17 +27744,20 @@
 													"run_count": {
 														"type": "integer",
 														"minimum": -9007199254740991,
-														"maximum": 9007199254740991
+														"maximum": 9007199254740991,
+														"description": "The runs this automation has begun, including those that have not ended."
 													},
 													"started_count": {
 														"type": "integer",
 														"minimum": 0,
-														"maximum": 9007199254740991
+														"maximum": 9007199254740991,
+														"description": "The runs that ended by handing over to an agent's Session. How the Session's turn ends does not change it."
 													},
 													"skipped_count": {
 														"type": "integer",
 														"minimum": 0,
-														"maximum": 9007199254740991
+														"maximum": 9007199254740991,
+														"description": "The runs that ended with the status skipped."
 													},
 													"workflow_usage": {
 														"$ref": "#/components/schemas/AutomationWorkflowUsage"
@@ -28410,17 +28416,20 @@
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs this automation has begun, including those that have not ended."
 										},
 										"started_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended by handing over to an agent's Session. How the Session's turn ends does not change it."
 										},
 										"skipped_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended with the status skipped."
 										},
 										"workflow_usage": {
 											"$ref": "#/components/schemas/AutomationWorkflowUsage"
@@ -29052,17 +29061,20 @@
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs this automation has begun, including those that have not ended."
 										},
 										"started_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended by handing over to an agent's Session. How the Session's turn ends does not change it."
 										},
 										"skipped_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended with the status skipped."
 										},
 										"workflow_usage": {
 											"$ref": "#/components/schemas/AutomationWorkflowUsage"
@@ -31091,17 +31103,20 @@
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs this automation has begun, including those that have not ended."
 										},
 										"started_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended by handing over to an agent's Session. How the Session's turn ends does not change it."
 										},
 										"skipped_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended with the status skipped."
 										},
 										"workflow_usage": {
 											"$ref": "#/components/schemas/AutomationWorkflowUsage"
@@ -31735,17 +31750,20 @@
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs this automation has begun, including those that have not ended."
 										},
 										"started_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended by handing over to an agent's Session. How the Session's turn ends does not change it."
 										},
 										"skipped_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended with the status skipped."
 										},
 										"workflow_usage": {
 											"$ref": "#/components/schemas/AutomationWorkflowUsage"
@@ -32405,17 +32423,20 @@
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs this automation has begun, including those that have not ended."
 										},
 										"started_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended by handing over to an agent's Session. How the Session's turn ends does not change it."
 										},
 										"skipped_count": {
 											"type": "integer",
 											"minimum": 0,
-											"maximum": 9007199254740991
+											"maximum": 9007199254740991,
+											"description": "The runs that ended with the status skipped."
 										},
 										"workflow_usage": {
 											"$ref": "#/components/schemas/AutomationWorkflowUsage"
