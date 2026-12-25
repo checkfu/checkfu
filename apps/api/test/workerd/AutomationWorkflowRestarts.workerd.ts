@@ -761,7 +761,16 @@ describe("automation workflow recovery through native Workers", () => {
 				status: 200,
 				body: { body: { item: "keep this delivery" } },
 			})
-			expect(await history()).toEqual(originalHistory)
+			expect(await history()).toEqual({
+				...originalHistory,
+				body: {
+					...originalHistory.body,
+					data: originalHistory.body.data.map((run) => {
+						const { result: _result, ...kept } = run
+						return first?.endsWith(run.id) ? kept : run
+					}),
+				},
+			})
 		},
 	)
 
