@@ -534,6 +534,7 @@ const Sessions = Html.component({
 					: SessionVersionFilter(h, {
 							props: {
 								id: props.agent,
+								unset: "All versions",
 								...(props.agent_version === undefined ? {} : { version: props.agent_version }),
 							},
 							onEmit: (event) =>
