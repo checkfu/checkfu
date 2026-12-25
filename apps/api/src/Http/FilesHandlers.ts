@@ -56,6 +56,7 @@ const stored = <A, E extends { readonly _tag: string }, R>(
 
 const encodeFile = Schema.encodeEffect(FileResource)
 const isUploadTooLarge = Schema.is(ERRORS[413])
+const isContentType = Schema.is(ArtifactContentType)
 
 const fileDeletedListingRow = (
 	id: string,
@@ -84,6 +85,15 @@ const fileDeletedListingRow = (
 	session_requires_action: null,
 })
 
+/** What clients send for a body whose type they do not know; the second is curl's own default. */
+const UNTYPED_BODIES = new Set(["application/octet-stream", "application/x-www-form-urlencoded"])
+
+const mediaTypeOf = (contentType: string | undefined) =>
+	contentType?.split(";", 1)[0]?.trim().toLowerCase() ?? ""
+
+const sentContentType = (header: string | undefined) =>
+	isContentType(header) && !UNTYPED_BODIES.has(mediaTypeOf(header)) ? header : undefined
+
 const rawUpload = Effect.fnUntraced(function* (
 	request: HttpServerRequest.HttpServerRequest,
 	query: { readonly filename?: string; readonly content_type?: string },
@@ -103,6 +113,7 @@ const rawUpload = Effect.fnUntraced(function* (
 		filename: query.filename,
 		content_type:
 			query.content_type ??
+			sentContentType(request.headers["content-type"]) ??
 			Option.getOrElse(Mime.getType(`./${query.filename}`), () => DEFAULT_CONTENT_TYPE),
 		size,
 		body: request.stream.pipe(
@@ -454,9 +465,8 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 			.handleRaw("upload", ({ query, headers, request }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					const mediaType = request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase()
 					const upload =
-						mediaType === "multipart/form-data"
+						mediaTypeOf(request.headers["content-type"]) === "multipart/form-data"
 							? yield* multipartUpload(request)
 							: yield* rawUpload(request, query)
 					const idempotencyKey = headers["idempotency-key"]
