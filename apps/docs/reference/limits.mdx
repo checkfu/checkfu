@@ -149,6 +149,7 @@ Files over 512 MiB are skipped from incremental commits and captured in the slee
 | Automation state / polling page           | 32 keys, 64 KiB total (128-char key) / 64 KiB, 50 items                                             |
 | Unfinished runs                           | 50 per automation                                                                                   |
 | Cron `expression` / `timezone` / cadence  | 256 / 64 / 1 per minute (1 per clock hour if starting with `agent`)                                 |
+| Inbound channel message text              | 16,384 chars; a longer one starts nothing and is logged as `message_too_long`                       |
 | Inbound channel senders / queue           | 256 listed senders / 32 queued per channel (8 per conversation)                                     |
 | Inbound channel auto-Vaults / sends       | 10,000 Vaults per channel / 5 proactive messages per minute per conversation                        |
 | Webhook `url` / `description` / types     | 2,048 / 1,024 / 64 event types; 1,000 pending deliveries; 300s SDK clock tolerance                  |
