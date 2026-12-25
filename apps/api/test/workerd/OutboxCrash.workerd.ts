@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import type { TurnRun, WaitingTurnsStep } from "./OutboxCrashFixture.ts"
 import { outboxCrashFixture, parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
 
 const UNUSED_UPSTREAM = "http://127.0.0.1:1"
@@ -8,6 +9,56 @@ const startOutboxWorker = (stage?: string) =>
 	startAlchemyDev(UNUSED_UPSTREAM, UNUSED_UPSTREAM, stage, {
 		fixture: outboxCrashFixture,
 	})
+
+const later = Array.from({ length: 21 }, (_, n) => `b${n}`)
+
+/** Sessions killed after their first turn is claimed and before it runs, and the runs that must follow. */
+const waitingTurns = {
+	"many messages of another sender wait": {
+		steps: [
+			{ send: "a", actor: "alice" },
+			...later.map((send) => ({ send, actor: "bob" })),
+			{ send: "c", actor: "carol" },
+		],
+		runs: [
+			{ turn: 1, actor: "alice", input: ["a"] },
+			{ turn: 2, actor: "bob", input: later },
+			{ turn: 3, actor: "carol", input: ["c"] },
+		],
+	},
+	"an earlier release queued a message behind a later turn": {
+		steps: [
+			{ send: "one", actor: "alice" },
+			{ send: "a", actor: "alice" },
+			{ send: "b", actor: "bob" },
+			{ sendOnOldRelease: "c", actor: "carol" },
+		],
+		runs: [
+			{ turn: 1, actor: "alice", input: ["one"] },
+			{ turn: 2, actor: "alice", input: ["a", "c"] },
+			{ turn: 3, actor: "bob", input: ["b"] },
+		],
+	},
+	"an earlier release queued a message for a turn that was taken back": {
+		steps: [
+			{ send: "one", actor: "alice" },
+			{ send: "a", actor: "alice" },
+			{ send: "b", actor: "bob" },
+			{ takeBack: "a" },
+			{ sendOnOldRelease: "c", actor: "carol" },
+			{ send: "d", actor: "dave" },
+		],
+		runs: [
+			{ turn: 1, actor: "alice", input: ["one"] },
+			{ turn: 2, actor: "carol", input: ["c"] },
+			{ turn: 3, actor: "bob", input: ["b"] },
+			{ turn: 4, actor: "dave", input: ["d"] },
+		],
+	},
+} satisfies Record<
+	string,
+	{ readonly steps: ReadonlyArray<WaitingTurnsStep>; readonly runs: ReadonlyArray<TurnRun> }
+>
 
 describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 	it(
@@ -134,6 +185,39 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 				expect(replayRes.status).toBe(200)
 				const afterReplay = await readStatus()
 				expect(afterReplay.ledgerRows).toHaveLength(1)
+			} finally {
+				await worker.stop()
+			}
+		},
+	)
+
+	it(
+		"runs every waiting message once, in its own sender's turn, after SIGKILL before the first turn ran",
+		{ timeout: CRASH_TEST_TIMEOUT },
+		async () => {
+			let worker = await startOutboxWorker()
+			try {
+				const call = async (name: string, steps?: ReadonlyArray<WaitingTurnsStep>) => {
+					const path = `/turns/${encodeURIComponent(name)}`
+					const response = await fetch(`${worker.baseUrl}${path}`, {
+						method: steps === undefined ? "GET" : "POST",
+						...(steps === undefined ? {} : { body: JSON.stringify(steps) }),
+					})
+					const raw = await response.text()
+					expect(response.status, raw).toBe(200)
+					return parseResponseJson<ReadonlyArray<TurnRun>>("GET", path, response.status, raw)
+				}
+				for (const [name, { steps }] of Object.entries(waitingTurns)) {
+					expect(await call(name, steps), name).toEqual([])
+				}
+				const { stage } = worker
+				await worker.crash()
+				worker = await startOutboxWorker(stage)
+				for (const [name, { runs }] of Object.entries(waitingTurns)) {
+					await expect
+						.poll(() => call(name), { timeout: 60_000, interval: 500, message: name })
+						.toEqual(runs)
+				}
 			} finally {
 				await worker.stop()
 			}
