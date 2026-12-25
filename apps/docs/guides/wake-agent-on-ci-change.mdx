@@ -7,7 +7,7 @@ Use a scheduled workflow to check CI with a script. The script uses a read-only 
 
 In the Dashboard, select **Start with a recipe** and choose **Check CI and wake an Agent**. Select an Agent, an Environment, and a Vault credential for the MCP tool. Enter the repository as `owner/repo`, then use the recipe and create the Automation. Its five-minute UTC schedule starts when you create it.
 
-To apply the workflow from the CLI, save the following as `ci-watch.yaml`. Replace the example Agent and Environment IDs, the MCP URL, and the Vault and credential IDs. The credential must belong to the Automation's workspace and cover the MCP URL. Use an MCP tool that lists recent workflow runs with `id`, `conclusion`, `name`, and `html_url`, newest first. Adjust the tool arguments and field names to fit your server.
+To apply the workflow from the CLI, save the following as `ci-watch.yaml`. Replace the example Agent and Environment IDs, the MCP URL, and the Vault and credential IDs, and set the Agent `version` to the version to run. The credential must belong to the Automation's workspace and cover the MCP URL. Use an MCP tool that lists recent workflow runs with `id`, `conclusion`, `name`, and `html_url`, newest first. Adjust the tool arguments and field names to fit your server.
 
 ```yaml
 type: automation
@@ -50,6 +50,6 @@ nodes:
 
 Run `checkfu apply ./ci-watch.yaml`. Under **Automations**, open the saved workflow. Use **Run now** to check CI immediately. The run shows the script calls and retries. A green result or an already recorded failure ends as **Skipped** with no Session. A new failure opens a Session for the `fix` step. If two runs see the same new failure concurrently, only the run that commits the state can continue to `fix`.
 
-The script commits the failure ID before the Agent step. If the Agent cannot open a Session, the run records the failure and later schedule firings continue. To check the same CI failure again, clear the saved state and run the workflow.
+The script commits the failure ID before the Agent step. If the Agent cannot open a Session, the run records the failure and later schedule firings continue. To check the same CI failure again, clear the saved state with `checkfu automations reset-state --automation-id "$AUTOMATION_ID"` and run the workflow.
 
 [Automations](../concepts/automations)

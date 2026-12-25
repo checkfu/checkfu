@@ -1,4 +1,4 @@
-import { publishRevision, patchAutomationDetails } from "./PlatformDispatch.ts"
+import { createAutomation, publishRevision, patchAutomationDetails } from "./PlatformDispatch.ts"
 import { reconcileArchive } from "./AutomationArchive.ts"
 import * as Option from "effect/Option"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -20,7 +20,14 @@ import { AutomationDO } from "./Automation.do.ts"
 import type { AutomationObjectShape } from "./Automation.do.ts"
 import { AutomationRunDO } from "./AutomationRun.do.ts"
 import type { AutomationRunObjectShape } from "./AutomationRun.do.ts"
-import type { AutomationRunFinish, AutomationRunStore, AutomationStore } from "./AutomationStore.ts"
+import type {
+	AutomationRunFinish,
+	AutomationRunStore,
+	AutomationStore,
+	RunBudgetAnswer,
+	RunBudgetReport,
+	RunBudgetStanding,
+} from "./AutomationStore.ts"
 
 export type AutomationStub = Omit<AutomationObjectShape, "dispatchPlatform">
 export type AutomationRunStub = AutomationRunObjectShape
@@ -46,6 +53,28 @@ export interface AutomationClientService {
 export class AutomationClient extends Context.Service<AutomationClient, AutomationClientService>()(
 	"@checkfu/api/AutomationClient",
 ) {}
+
+const strictness: Record<RunBudgetStanding, number> = {
+	open: 0,
+	within: 1,
+	budget_unavailable: 2,
+	budget_reached: 3,
+}
+
+/** Reports spend to a run and to each budget above it, and answers with the strictest of them. */
+export const runBudgetStanding = (
+	automations: AutomationClientService,
+	runId: string,
+	report?: RunBudgetReport,
+): Effect.Effect<RunBudgetStanding> =>
+	Effect.gen(function* () {
+		const own: RunBudgetAnswer = yield* automations.forRun(runId).reportBudgetSpend(report)
+		if (own.above === undefined) {
+			return own.standing
+		}
+		const above = yield* runBudgetStanding(automations, own.above.run_id, own.above.report)
+		return strictness[above] > strictness[own.standing] ? above : own.standing
+	})
 
 export const AutomationClientLive = Layer.effect(
 	AutomationClient,
@@ -74,17 +103,15 @@ export const AutomationClientLive = Layer.effect(
 				)
 			return {
 				changeDraft: (input) => call("changeDraft", (s) => s.changeDraft(input)),
+				create: (input) => call("create", (s) => s.create(input)),
 				publishRevision: (input) => call("publishRevision", (s) => s.publishRevision(input)),
 				archive: (input) => call("archive", (s) => s.archive(input)),
 				upsertConfig: (input) => call("upsertConfig", (s) => s.upsertConfig(input)),
 				setPauseReason: (reason) => call("setPauseReason", (s) => s.setPauseReason(reason)),
 				getConfig: () => call("getConfig", (s) => s.getConfig()),
 				getRecord: (cursorKeys) => call("getRecord", (s) => s.getRecord(cursorKeys)),
-				armNextSchedule: (nextDueAtMs) =>
-					call("armNextSchedule", (s) => s.armNextSchedule(nextDueAtMs)),
 				armMcpEventRecovery: (input) =>
 					call("armMcpEventRecovery", (s) => s.armMcpEventRecovery(input)),
-				armPolling: (dueAtMs) => call("armPolling", (s) => s.armPolling(dueAtMs)),
 				getPollingCursor: (cursorKey) =>
 					call("getPollingCursor", (s) => s.getPollingCursor(cursorKey)),
 				setPollingCursor: (cursorKey, cursorValue) =>
@@ -190,6 +217,8 @@ export const AutomationClientLive = Layer.effect(
 				recordModelUsage: (usage, priced) =>
 					call("recordModelUsage", (s) => s.recordModelUsage(usage, priced)),
 				getModelSpend: () => call("getModelSpend", (s) => s.getModelSpend()),
+				reportBudgetSpend: (report) =>
+					call("reportBudgetSpend", (s) => s.reportBudgetSpend(report)),
 				endRun: (finish) => {
 					const end = call("endRun", (s) => s.endRun(finish))
 					// An object that refuses both has become new between the two calls.
@@ -226,6 +255,10 @@ export const makeAutomationClientFromStores = (
 			: Effect.map(Effect.serviceOption(TenantClient), Option.getOrUndefined)
 		return {
 			changeDraft: (input) => runSync(() => s().changeDraft(input)),
+			create: (input) =>
+				Effect.flatMap(tenantClient, (client) =>
+					Effect.flatMap(runSync(s), (store) => createAutomation(store, client, input)),
+				),
 			publishRevision: (input) =>
 				Effect.flatMap(tenantClient, (client) =>
 					Effect.flatMap(runSync(s), (store) => publishRevision(store, client, input)),
@@ -247,9 +280,7 @@ export const makeAutomationClientFromStores = (
 			setPauseReason: (reason) => runSync(() => s().setPauseReason(reason)),
 			getConfig: () => runSync(() => s().getConfig()),
 			getRecord: (cursorKeys) => runSync(() => s().getRecord(cursorKeys)),
-			armNextSchedule: () => Effect.void,
 			armMcpEventRecovery: () => Effect.void,
-			armPolling: () => Effect.void,
 			getPollingCursor: (cursorKey) => runSync(() => s().getPollingCursor(cursorKey)),
 			setPollingCursor: (cursorKey, cursorValue) =>
 				runSync(() => s().setPollingCursor(cursorKey, cursorValue)),
@@ -311,6 +342,7 @@ export const makeAutomationClientFromStores = (
 			isDispatchClaimed: (marker) => runSync(() => s().isDispatchClaimed(marker)),
 			recordModelUsage: (usage, priced) => runSync(() => s().recordModelRequest(usage, priced)),
 			getModelSpend: () => runSync(() => s().getModelSpend()),
+			reportBudgetSpend: (report) => runSync(() => s().reportBudgetSpend(report)),
 			endRun: (finish) => runSync(() => s().finishRun(finish)),
 			settled: () => Effect.void,
 			getDetails: () => runSync(() => s().getDetails()),

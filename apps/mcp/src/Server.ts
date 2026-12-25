@@ -22,7 +22,14 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { legacyRequest } from "./LegacyTransport.ts"
-import { CODE_MODE_TOOLS, inputs, findMatchingOperation, normalizeApiPath } from "./CodeMode.ts"
+import {
+	CODE_MODE_TOOLS,
+	inputs,
+	findMatchingOperation,
+	normalizeApiPath,
+	outlineBody,
+	pathFilter,
+} from "./CodeMode.ts"
 import type { CodeModeToolDefinition } from "./CodeMode.ts"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "./generated/Tools.ts"
 import {
@@ -46,7 +53,8 @@ import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 export const MCP_PATH = "/mcp"
 
 const INSTRUCTIONS = [
-	"Discover Checkfu API endpoints with search, execute strictly read-only GET calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
+	"Talk to an agent with message.",
+	"Discover Checkfu API endpoints and what each accepts with search, execute strictly read-only GET calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
 	"Create an agent (environment_id is optional on sessions), send user.message events or use POST /v1/sessions/{session_id}/runs, and use Automations for scheduled or event-driven workflows.",
 ].join(" ")
 
@@ -338,12 +346,12 @@ const makeCodeMode = (
 					)
 					const terms = queryTerms(args.query ?? "")
 					const methodFilter = args.method?.toUpperCase()
-					const prefix = args.path_prefix
+					const inPrefix = pathFilter(searchableCatalog, args.path_prefix)
 					const offset = args.offset ?? 0
 					const limit = Math.max(1, Math.min(25, Math.floor(args.limit ?? 10)))
 					const scored = searchableCatalog.flatMap((tool, index) =>
 						(methodFilter !== undefined && tool.method.toUpperCase() !== methodFilter) ||
-						(prefix !== undefined && !tool.path.startsWith(prefix))
+						!inPrefix(tool)
 							? []
 							: [
 									{
@@ -357,25 +365,27 @@ const makeCodeMode = (
 					)
 					// An endpoint that matches some of the words is kept, ranked by how many; one that deletes ranks after its equals.
 					const matches = scored.filter(({ score }) => score.matched > 0)
-					const ranked = matches
-						.toSorted(
-							(a, b) =>
-								Number(b.exact) - Number(a.exact) ||
-								b.score.matched - a.score.matched ||
-								b.score.weight - a.score.weight ||
-								Number(a.tool.method === "DELETE") - Number(b.tool.method === "DELETE") ||
-								a.index - b.index,
-						)
-						.map(({ tool }) => tool)
+					const ranked = matches.toSorted(
+						(a, b) =>
+							Number(b.exact) - Number(a.exact) ||
+							b.score.matched - a.score.matched ||
+							b.score.weight - a.score.weight ||
+							Number(a.tool.method === "DELETE") - Number(b.tool.method === "DELETE") ||
+							a.index - b.index,
+					)
 					const endpoints: Array<Schema.JsonObject> = ranked
 						.slice(offset, offset + limit)
-						.map((tool) => ({
+						.map(({ tool, exact }) => ({
 							name: tool.name,
 							method: tool.method,
 							path: tool.path,
 							title: tool.title,
 							description: tool.description,
 							readOnly: tool.readOnly,
+							...(tool.query === undefined ? {} : { query: tool.query }),
+							...(tool.body === undefined
+								? {}
+								: { body: exact ? tool.body : outlineBody(tool.body) }),
 							...(tool.idempotencyKey === undefined ? {} : { idempotencyKey: tool.idempotencyKey }),
 						}))
 					const next = offset + endpoints.length
@@ -543,12 +553,8 @@ const errorResponse = (
 		),
 	)
 
-const unauthorizedResponse = errorResponse(
-	401,
-	"authentication_error",
-	"Invalid or missing API key.",
-	{ "www-authenticate": "Bearer" },
-)
+const unauthorizedResponse = (message: string) =>
+	errorResponse(401, "authentication_error", message, { "www-authenticate": "Bearer" })
 
 const MCP_ENVELOPE_BYTES = 64 * 1024
 
@@ -656,13 +662,17 @@ const admission = <E, R>(
 			return yield* app
 		}
 		const api = yield* ApiBinding
+		if (!hasCredential(request.headers)) {
+			return yield* unauthorizedResponse(
+				"No API key was sent. Send it as Authorization: Bearer <key> or in the x-api-key header.",
+			)
+		}
 		if (
-			!hasCredential(request.headers) ||
 			Object.values(credentialHeaders(request.headers)).some((value) =>
 				/^(?:Bearer\s+)?cfoa_[rw]_/iu.test(value),
 			)
 		) {
-			return yield* unauthorizedResponse
+			return yield* unauthorizedResponse("Invalid or missing API key.")
 		}
 		const verdict = yield* Effect.tryPromise({
 			try: async (signal): Promise<CredentialVerdict> => {
@@ -694,7 +704,7 @@ const admission = <E, R>(
 			Effect.interruptible,
 		)
 		if (verdict.kind === "rejected") {
-			return yield* unauthorizedResponse
+			return yield* unauthorizedResponse("Invalid or missing API key.")
 		}
 		if (verdict.kind === "client_error") {
 			return yield* errorResponse(
@@ -725,7 +735,11 @@ const admission = <E, R>(
 			bodyLimit,
 		)
 		if (oversized) {
-			return yield* errorResponse(413, "payload_too_large", "Request body is too large.")
+			return yield* errorResponse(
+				413,
+				"payload_too_large",
+				`Request body exceeds ${MAX_MCP_BODY_BYTES} bytes.`,
+			)
 		}
 		const version = request.headers["mcp-protocol-version"]
 		const legacy =

@@ -1,4 +1,3 @@
-import { makeAutomationListingRow } from "./AutomationArchive.ts"
 import {
 	AutomationId,
 	AutomationName,
@@ -10,9 +9,7 @@ import {
 	publicSchedule,
 	scheduleFromPublic,
 	sessionAutomationGraphProblems,
-	upcomingOccurrences,
 } from "@checkfu/domain/Automation"
-import { LISTED } from "@checkfu/domain/Listing"
 import {
 	decodeSessionOverrides,
 	sessionToolConfiguration,
@@ -465,83 +462,37 @@ export const makeSessionAutomations = Effect.gen(function* () {
 					return yield* refused("The workspace Automation limit is reached.")
 				}
 
-				const scheduleJson = encodeAutomationScheduleJson(schedule)
-				const created = yield* autoStub.upsertConfig({
+				const created = yield* autoStub.create({
 					automationId: automation_id,
-					tenantId: workspaceId,
-					name: requested.name,
-					status: "active",
-					graphJson: graph,
+					workspace: workspaceId,
+					parentSessionId: sessionId,
 					scheduleCron: schedule.type === "cron" ? schedule.expression : null,
+					metadata: "{}",
+					definition: {
+						name: requested.name,
+						description: null,
+						agent_id: "",
+						agent_version: 0,
+						environment_id: "",
+						text: "",
+						schedule_json: encodeAutomationScheduleJson(schedule),
+						graph_json: graph,
+						polling_json: null,
+						platform_config_json: null,
+						session_inputs_json: "{}",
+					},
+					marks: {
+						...(commandId === "" ? {} : { [CREATE_CMD_KEY]: commandId }),
+						...(custody === null ? {} : { [AWAITING_RECEIPT_KEY]: "1" }),
+					},
 				})
-				yield* autoStub.patchDetails({
-					description: null,
-					agent_id: "",
-					agent_version: 0,
-					environment_id: "",
-					text: "",
-					schedule_json: scheduleJson,
-					polling_json: null,
-					platform_config_json: null,
-					session_inputs_json: "{}",
-					metadata_json: "{}",
-					parent_session_id: sessionId,
-					runs_count: 0,
-					revision: 1,
-					pause_reason: null,
-					archived_at: null,
-				})
-				yield* autoStub.recordVersion({
-					version: 1,
-					name: requested.name,
-					description: null,
-					agent_id: "",
-					agent_version: 0,
-					environment_id: "",
-					text: "",
-					schedule_json: scheduleJson,
-					graph_json: graph,
-					polling_json: null,
-					platform_config_json: null,
-					session_inputs_json: "{}",
-				})
-				if (commandId !== "") {
-					yield* autoStub.setPollingCursor(CREATE_CMD_KEY, commandId)
+				if (created.kind === "exists") {
+					return yield* refused(
+						"The follow-up could not be confirmed. Retry using the same idempotency key.",
+					)
 				}
-				if (custody !== null) {
-					yield* autoStub.setPollingCursor(AWAITING_RECEIPT_KEY, "1")
-				}
-				yield* tenants.directory.registerAutomationDirectory(automation_id, workspaceId)
-				const listed = yield* tenant.recordListingRows(
-					[
-						makeAutomationListingRow({
-							id: automation_id,
-							workspace_id: workspaceId,
-							created_at: created.createdAt,
-							name: requested.name,
-							revision: 1,
-							agent_id: null,
-							status: LISTED,
-							parent_session_id: sessionId,
-						}),
-					],
-					[],
-				)
-				if (listed === false) {
-					yield* autoStub.erase()
-					yield* tenants.directory.deleteAutomationDirectory(automation_id)
+				if (created.kind === "erasing") {
 					return yield* refused("The follow-up workspace is no longer available.")
-				}
-
-				const nowMs = yield* Clock.currentTimeMillis
-				const nextDue =
-					schedule.type === "cron"
-						? upcomingOccurrences(schedule.expression, schedule.timezone, nowMs, 1)[0]
-						: schedule.at > nowMs
-							? schedule.at
-							: undefined
-				if (nextDue !== undefined) {
-					yield* autoStub.armNextSchedule(nextDue).pipe(Effect.ignore)
 				}
 
 				if (custody !== null) {

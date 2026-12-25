@@ -41,6 +41,7 @@ import { codingJourney } from "./CodingJourney.ts"
 import { machineStartBudgets } from "./MachineStartBudget.ts"
 import { scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
 import { sessionInterruptionJourney } from "./SessionInterruptionJourney.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const reach = (host: string) =>
 	`curl -sS -m 20 --resolve ${host}:443:10.255.255.1 -w ' status=%{http_code}' https://${host}/api/ping`
@@ -188,7 +189,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 		const createdAgent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Seeded receipt owner",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 		})
 		const fileResponse = await uploadFile(
 			"filename=seeded.txt",
@@ -3290,7 +3291,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 		const triggeredAgent = await apiJson<{ readonly id: string }>("/v1/agents", {
 			method: "POST",
-			body: { name: "Webhook Fanout Agent", model: "gpt-4o-mini" },
+			body: { name: "Webhook Fanout Agent", model: TEST_MODEL },
 		})
 		expect(triggeredAgent.status).toBe(201)
 
@@ -3336,7 +3337,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			try {
 				const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 					name: "MCP Agent",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					mcp_servers: [
 						{ type: "url", name: "secure", url: secure.url },
 						{ type: "url", name: "open", url: open.url },
@@ -3490,7 +3491,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			try {
 				const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 					name: "Revoked MCP Agent",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					mcp_servers: [{ type: "url", name: "secure", url: secure.url }],
 					tools: [
 						{
@@ -3589,7 +3590,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			})
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Scripted MCP Agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				mcp_servers: [
 					{ type: "url", name: "raw", url: raw.url },
 					{ type: "url", name: "huge", url: huge.url },
@@ -3719,7 +3720,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		}
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Billing agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			tools: [
 				{
 					type: "openapi_toolset",
@@ -3815,7 +3816,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		try {
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Asking Agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				mcp_servers: [{ type: "url", name: "open", url: open.url }],
 				tools: [
 					{
@@ -3934,7 +3935,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				})
 				const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 					name: "Booking Agent",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					mcp_servers: [{ type: "url", name: "air", url: asking.url }],
 					tools: [
 						{
@@ -4026,7 +4027,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			})
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Booking Agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				mcp_servers: [{ type: "url", name: "air", url: asking.url }],
 				tools: [
 					{

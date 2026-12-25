@@ -218,6 +218,7 @@ jobs:
       # minutes is split. Last set 2026-12-11: project ran 25 minutes, of which WorkflowTools took
       # 13, so it has its own leg; harness-automations ran 21, and its recipe files moved out.
       # 2026-12-13: workerd-rest passed its 22 minutes with four new files, so crash-recovery has its own leg.
+      # 2026-12-24: four new OutboxCrash tests take crash-recovery to about 17 minutes.
       matrix:
         leg:
           - name: self-hosted
@@ -268,7 +269,8 @@ jobs:
           - name: crash-recovery
             group: crash-recovery
             mode: --full
-            timeout: 16
+            timeout: 26
+            jobTimeout: 41
           - name: workerd-rest
             group: workerd-rest
             mode: --full
