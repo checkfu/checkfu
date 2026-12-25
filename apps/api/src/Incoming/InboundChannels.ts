@@ -588,6 +588,17 @@ interface ApprovalPrompt {
 	readonly answered?: true
 }
 
+/** What the chat is told about a message that reached no session. */
+interface Notice {
+	readonly text: string
+	readonly thread: string
+	readonly address?: ChannelAddress
+	readonly receivedAt: number
+	/** When the message was given up. */
+	readonly at: number
+}
+const noticeKey = (deliveryId: string) => `notice:${deliveryId}`
+
 /** A press of one of those buttons, answered after the vendor has its acknowledgement. */
 interface PressJob {
 	readonly token: string
@@ -658,6 +669,8 @@ const REPLY_FAILURES = {
 const MAX_REPLY_PARTS = 10
 const REFUSAL_REPLY = "I can't help with that request."
 const STOPPED_REPLY = "I stopped before I could finish that request. You can ask again."
+const UNTAKEN_NOTICE = "I could not take that message. You can try again later."
+const TOO_LONG_NOTICE = "That message is too long for me to read. You can send a shorter one."
 const MAX_ASKED = 64
 const MAX_PROMPTS = 5
 const PRESS_MS = 10 * 60 * 1000
@@ -2361,6 +2374,72 @@ const channelObject = Effect.gen(function* () {
 				(key: string) => Effect.orDie(storage.delete(key)),
 			)
 
+			const sendNotice: Callback.Callback<string> = yield* Callback.makeCallback(
+				"sendChannelNotice",
+				(key: string) =>
+					Effect.orDie(
+						hold.withPermits(1)(
+							Effect.gen(function* () {
+								const notice = yield* storage.get<Notice>(key)
+								if (notice === undefined) {
+									return
+								}
+								const owned = yield* binding
+								const route = owned === undefined ? null : replyRoute(owned)
+								const access =
+									owned === undefined || route === null ? "ended" : yield* vault.active(owned)
+								if (
+									access === "unavailable" &&
+									(yield* Clock.currentTimeMillis) - notice.at < ADMIT_MS
+								) {
+									yield* reschedule(sendNotice, key, key)
+									return
+								}
+								const paused =
+									owned !== undefined && (yield* tenants.workspacePaused(owned.workspaceId))
+								// Deleted before the POST, so a lost receipt never repeats the notice.
+								yield* storage.delete(key)
+								if (owned === undefined || route === null || access !== "active" || paused) {
+									return
+								}
+								const callId = `channel:${owned.channel.id}:${key}`
+								const sent =
+									owned.channel.type === "discord"
+										? replyDiscord(owned, notice.address, notice.text, callId, notice.receivedAt)
+										: deliverText(
+												owned,
+												route,
+												notice.thread,
+												notice.address,
+												notice.text,
+												callId,
+												[owned.channel.id, key],
+											)
+								yield* sent.pipe(Effect.catchDefect(() => Effect.void))
+							}),
+						),
+					),
+			)
+			const noticeSoon = Effect.fnUntraced(function* (
+				{
+					deliveryId,
+					thread,
+					address,
+					receivedAt,
+				}: Pick<DeliveryJob, "deliveryId" | "thread" | "address" | "receivedAt">,
+				text: string,
+			) {
+				const key = noticeKey(deliveryId)
+				yield* storage.put(key, {
+					text,
+					thread,
+					...(address === undefined ? {} : { address }),
+					receivedAt,
+					at: yield* Clock.currentTimeMillis,
+				} satisfies Notice)
+				yield* sendNotice.schedule(key, { after: "1 second", payload: key })
+			})
+
 			/** One ID for a platform's message, however often it delivers it. */
 			const messageDeliveryId = (
 				{ channel }: Binding,
@@ -3076,6 +3155,9 @@ const channelObject = Effect.gen(function* () {
 						const head = yield* storage.get<ThreadQueue>(key)
 						if (head === undefined || head.head !== job.position) {
 							return
+						}
+						if (admitted === "session_unavailable" || admitted === "message_expired") {
+							yield* noticeSoon(job, UNTAKEN_NOTICE)
 						}
 						yield* storage.delete(jobKey(id))
 						if (head.head === head.tail) {
@@ -4142,23 +4224,32 @@ const channelObject = Effect.gen(function* () {
 					}),
 				)
 			})
-			/** Reports a message over the text limit, once however often its platform delivers it. */
+			/** Reports a message over the text limit and tells its sender, once however often its platform delivers it. */
 			const refuseLong = Effect.fnUntraced(function* (
 				owned: Binding,
-				{ deliveryId, thread, sender }: Pick<DeliveryJob, "deliveryId" | "thread" | "sender">,
+				message: Pick<DeliveryJob, "deliveryId" | "thread" | "sender" | "address" | "receivedAt">,
 				retrySeconds?: number,
 			) {
+				const { deliveryId, thread, sender } = message
 				const key = seenKey(deliveryId)
 				if ((yield* storage.get(key)) !== undefined) {
 					yield* record(owned.channel.id, "deduplicated", thread, senderOf(sender))
 					return
 				}
 				yield* reportFailure(owned, thread, deliveryId, "message_too_long", sender)
-				yield* storage.put(key, true)
-				yield* forget.schedule(key, {
-					after: retrySeconds === undefined ? "1 day" : Duration.seconds(retrySeconds),
-					payload: key,
-				})
+				yield* storage.transaction(
+					Effect.gen(function* () {
+						yield* storage.put(key, true)
+						yield* forget.schedule(key, {
+							after: retrySeconds === undefined ? "1 day" : Duration.seconds(retrySeconds),
+							payload: key,
+						})
+						// A command over the limit is refused in the answer to its delivery.
+						if (owned.channel.type !== "discord") {
+							yield* noticeSoon(message, TOO_LONG_NOTICE)
+						}
+					}),
+				)
 			})
 			const releaseResource = (key: string) =>
 				storage.transaction(
@@ -4528,9 +4619,10 @@ const channelObject = Effect.gen(function* () {
 						yield* refuseLong(owned, {
 							deliveryId: interaction.id,
 							thread: interaction.channelId,
+							receivedAt: now,
 							...senderOf(interaction.sender),
 						})
-						return discordRefusal("This interaction is not supported.")
+						return discordRefusal(TOO_LONG_NOTICE)
 					}
 					const admitted = yield* enqueue({
 						deliveryId: interaction.id,
@@ -4595,6 +4687,7 @@ const channelObject = Effect.gen(function* () {
 						yield* refuseLong(owned, {
 							deliveryId,
 							thread: message.sender,
+							receivedAt: now,
 							...senderOf(message.sender),
 						})
 						return transport.acknowledgement
@@ -4710,6 +4803,8 @@ const channelObject = Effect.gen(function* () {
 								{
 									deliveryId: yield* messageDeliveryId(owned, route),
 									thread: route.thread,
+									address: route.address,
+									receivedAt: now,
 									...senderOf(message.sender),
 								},
 								route.retrySeconds,

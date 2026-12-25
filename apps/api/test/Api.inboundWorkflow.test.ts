@@ -2543,7 +2543,10 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 																createdDateTime: "2026-12-09T12:00:00Z",
 															})
 												}
-												if (request.url.endsWith(`/messages/${root}/replies`)) {
+												const answered = [root, long].find((id) =>
+													request.url.endsWith(`/messages/${id}/replies`),
+												)
+												if (answered !== undefined) {
 													const body = JSON.parse(request.body ?? "") as {
 														body: { content: string; contentType: string }
 													}
@@ -2552,7 +2555,7 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 													return answer(
 														{
 															id: "1765285500001",
-															replyToId: root,
+															replyToId: answered,
 															from: { user: { id: author, tenantId: tenant } },
 														},
 														201,
@@ -2788,7 +2791,9 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 						yield* advance
 						expect((yield* post(tooLong)).status).toBe(202)
 						yield* advance
-						expect(providerCalls.splice(5)).toEqual(["GET"])
+						yield* advance
+						expect(providerCalls.splice(5)).toEqual(["GET", "GET", "POST"])
+						expect(replies.splice(1)).toEqual([tooLongNotice])
 						expect((yield* channelEvents(api, channelId))[0]).toBe("failed message_too_long")
 						expect(host.storage.peek("resource-pending")).toBe(0)
 						expect(turns).toHaveLength(1)
@@ -3442,7 +3447,7 @@ it(
 					})
 					expect(
 						yield* ask("1400000000000000002", "x".repeat(MAX_MESSAGE_TEXT_LENGTH + 1)),
-					).toMatchObject({ data: { content: "This interaction is not supported." } })
+					).toMatchObject({ data: { content: tooLongNotice } })
 					expect(
 						yield* channelEvents(
 							(method, path) =>
@@ -4003,6 +4008,8 @@ const enrollmentHost = Effect.gen(function* () {
 	return { ...base, layer, during, directory: directory.storage }
 })
 
+const tooLongNotice = "That message is too long for me to read. You can send a shorter one."
+
 const installationFixture =
 	(
 		run: (fixture: {
@@ -4527,10 +4534,12 @@ it(
 			expect(events).toMatchObject([
 				{ event_type: "inbound_channel.delivery_failed", data: { reason: "message_too_long" } },
 			])
-			expect([...inputs, ...replies, ...(yield* sessions(binding.id))]).toEqual([])
+			yield* settle(1)
+			expect(replies).toEqual([expect.stringContaining(tooLongNotice)])
+			expect([...inputs, ...(yield* sessions(binding.id))]).toEqual([])
 
 			expect(yield* send("wamid.bGltaXQ=", long.slice(1))).toEqual({ status: "accepted" })
-			yield* settle(1)
+			yield* settle(2)
 			expect(inputs).toEqual([long.slice(1)])
 			expect(events).toHaveLength(1)
 		}),
@@ -5044,7 +5053,7 @@ it(
 				for (const index of [1, 1, 2, 3, 4, 4]) {
 					expect((yield* deliver(index)).status).toBe(200)
 				}
-				yield* settle(2)
+				yield* settle(3)
 				expect(
 					(yield* channelEvents(api, binding.id)).filter((event) => event.startsWith("failed")),
 				).toEqual(["failed message_too_long"])
@@ -5052,6 +5061,7 @@ it(
 				expect(inputs.toSorted()).toEqual(["First sender", "Second sender"])
 				expect(replies.toSorted()).toEqual([
 					`${recipient} +15550002222 Reply to First sender`,
+					`${recipient} +15550002222 ${tooLongNotice}`,
 					`${recipient} +15550003333 Reply to Second sender`,
 				])
 				expect(new Set(yield* sessions(binding.id)).size).toBe(2)
@@ -6353,7 +6363,7 @@ it(
 
 const unreadable = { left: 1 }
 it(
-	"ends an old message whose session cannot be read, and answers the conversation's next message",
+	"ends an old message whose session cannot be read with a notice, and answers the conversation's next message",
 	{ timeout: 90_000 },
 	approvalFixture(
 		({ replies, send, until }) =>
@@ -6361,8 +6371,11 @@ it(
 				yield* send(654_321, "Hello")
 				yield* until(() => unreadable.left === 0)
 				yield* send(654_321, "Again")
-				yield* until(() => replies.length === 1)
-				expect(replies.map(({ text }) => text)).toEqual(["Reply to Again"])
+				yield* until(() => replies.length === 2)
+				expect(replies.map(({ text }) => text).toSorted()).toEqual([
+					"I could not take that message. You can try again later.",
+					"Reply to Again",
+				])
 			}),
 		{ losesReceiptForMs: 11 * 60 * 1000, unreadable },
 	),

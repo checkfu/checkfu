@@ -14,6 +14,7 @@ import * as Semaphore from "effect/Semaphore"
 import { expect } from "vitest"
 import { makeApiHandler } from "../../src/Http/Router.ts"
 import type { ChannelImageDownload } from "../../src/Connection/VaultChannelFile.ts"
+import { ChannelNetwork } from "../../src/Incoming/Inbound.ts"
 import { InboundChannels, InboundChannelsLive } from "../../src/Incoming/InboundChannels.ts"
 import { InboundChannelVault } from "../../src/Incoming/InboundChannelVault.ts"
 import { InboundSecrets } from "../../src/Incoming/InboundSecrets.ts"
@@ -29,6 +30,7 @@ import {
 const Id = Schema.Struct({ id: Schema.String })
 const Listed = Schema.Struct({ data: Schema.Array(Schema.Unknown) })
 const Channel = Schema.Struct({ id: Schema.String, path: Schema.String })
+const Edited = Schema.Struct({ content: Schema.String })
 export const idIn = (body: unknown) => Schema.decodeUnknownSync(Id)(body).id
 export const channelIn = (body: unknown) => Schema.decodeUnknownSync(Channel)(body)
 export const rowsOf = (body: unknown) => Schema.decodeUnknownSync(Listed)(body).data.length
@@ -122,6 +124,15 @@ export const inWorld = async (
 		readonly checks: { before: Effect.Effect<void> }
 		/** What the chat platform answers when an attachment is read. */
 		readonly attachments: { read: Effect.Effect<ChannelImageDownload> }
+		/** What the channel finds when it looks at its credential. */
+		readonly credential: { now: Effect.Effect<"active" | "ended" | "unavailable"> }
+		/** What the platform answers about the application of a bot token. */
+		readonly application: { json: unknown }
+		readonly send: (
+			path: string,
+			raw: string,
+			headers: Readonly<Record<string, string>>,
+		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
 		readonly call: (
 			method: string,
 			path: string,
@@ -136,6 +147,8 @@ export const inWorld = async (
 	)
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
+	const credential: World["credential"] = { now: Effect.succeed("active") }
+	const application: World["application"] = { json: null }
 	const attachments: World["attachments"] = { read: Effect.succeed({ status: "refused" }) }
 	try {
 		await Effect.runPromise(
@@ -145,6 +158,11 @@ export const inWorld = async (
 					InboundChannelsLive.pipe(
 						Layer.provide([
 							host.layer,
+							Layer.succeed(ChannelNetwork, async (input, init) => {
+								const body: unknown = await new Request(input, init).json()
+								replies.push(Schema.decodeUnknownSync(Edited)(body).content)
+								return new Response("{}")
+							}),
 							Layer.succeed(InboundSecrets, {
 								seal: (id, value) => Effect.succeed(`${id}/${value}`),
 								open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
@@ -158,7 +176,12 @@ export const inWorld = async (
 											installation: { team: "TLOCAL", botUser: "UBOT" },
 										},
 									),
-								active: () => Effect.succeed("active" as const),
+								active: () => Effect.suspend(() => credential.now),
+								call: () =>
+									Effect.sync(() => ({
+										authorization: "bound-vault",
+										response: Response.json(application.json),
+									})),
 								typing: () => Effect.succeed(false),
 								file: () => Effect.suspend(() => attachments.read),
 								reply: (
@@ -191,6 +214,14 @@ export const inWorld = async (
 					replies,
 					checks,
 					attachments,
+					credential,
+					application,
+					send: (path, rawBody, headers) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, { method: "POST", path, rawBody, headers })
+							const answer: unknown = yield* Effect.promise(() => response.json())
+							return { status: response.status, body: answer }
+						}).pipe(Effect.scoped),
 					call: (method, path, payload, workspace) =>
 						Effect.gen(function* () {
 							const response = yield* sendRequest(fetch, {
