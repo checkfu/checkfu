@@ -41,6 +41,7 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import {
 	NOT_FOUND_EXIT_CODE,
+	NoAnswer,
 	aboutServer,
 	configError,
 	failure,
@@ -365,6 +366,37 @@ const mapSdkStreamError = (err: CheckfuSdkError): CliFailure => {
 const streamApiSse = <Event>(config: ApiSseStreamConfig<Event>): Stream.Stream<Event, CliFailure> =>
 	sdkStreamApiSse(config).pipe(Stream.mapError(mapSdkStreamError))
 
+/**
+ * How long a request may stay without the start of an answer. The API holds a request for two minutes
+ * at most, while it waits for a run.
+ */
+export const FirstAnswerLimit = Context.Reference<Duration.Duration>(
+	"@checkfu/cli/FirstAnswerLimit",
+	{ defaultValue: () => Duration.minutes(3) },
+)
+
+const SLOWEST_UPLOAD_BYTES_PER_SECOND = 32 * 1024
+
+const withFirstAnswerLimit = (http: HttpClient.HttpClient, limit: Duration.Duration) =>
+	HttpClient.transform(http, (answer, request) => {
+		// No answer can start before the whole body has arrived.
+		const { body } = request
+		const bytes = body._tag === "Empty" ? 0 : (body.contentLength ?? 0)
+		const waited = Duration.sum(limit, Duration.seconds(bytes / SLOWEST_UPLOAD_BYTES_PER_SECOND))
+		return Effect.timeoutOrElse(answer, {
+			duration: waited,
+			orElse: () =>
+				Effect.fail(
+					new HttpClientError.HttpClientError({
+						reason: new HttpClientError.TransportError({
+							request,
+							cause: new NoAnswer({ waited: Duration.format(waited) }),
+						}),
+					}),
+				),
+		})
+	})
+
 export const makeCheckfuClient = <R = never>(
 	baseUrlFlag: Option.Option<string>,
 	loadSaved: LoadSaved<R> = Effect.succeedNone,
@@ -382,7 +414,10 @@ export const makeCheckfuClient = <R = never>(
 		const workspace = yield* resolveWorkspaceId(undefined).pipe(
 			Effect.mapError((error) => configError(error.message)),
 		)
-		const rawHttpClient = yield* HttpClient.HttpClient
+		const rawHttpClient = withFirstAnswerLimit(
+			yield* HttpClient.HttpClient,
+			yield* FirstAnswerLimit,
+		)
 		const existingRequestInit = Context.getOrUndefined(
 			yield* Effect.context(),
 			FetchHttpClient.RequestInit,

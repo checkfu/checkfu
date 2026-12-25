@@ -62,7 +62,7 @@ checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md
 
 If the Agent search repeats a page token or still has more results after 20 pages, `checkfu run` exits with code `2` before choosing or creating an Agent. This also applies to the default Agent. Pass `--agent ID` to skip the name search.
 
-The timeout includes submitting the prompt and waiting for a reply. Exit code `7` on timeout means the CLI stopped waiting. The turn may still be running. Check `checkfu sessions:runs list --session-id ID` before sending the prompt again.
+The timeout covers the whole command: finding the Agent, opening the Session, sending the prompt and waiting for a reply. Exit code `7` on timeout means the CLI stopped waiting. When the message says that the prompt was not sent, run the command again. Otherwise the turn may still be running. Check `checkfu sessions:runs list --session-id ID` before sending the prompt again.
 
 `checkfu sessions wait --session-id ID` returns when nothing more happens in the Session: no turn runs or is about to start, and no subagent or background process is still working. It prints the last run as JSON. It exits `0` when that run completed, `3` when it waits for an approval or a tool result, and `7` when `--timeout SECONDS` passes first. A failed run exits with the code `checkfu run` uses for it.
 
@@ -151,5 +151,7 @@ Every HTTP API endpoint has a matching CLI command. Path parameters become flags
 | `143` | `SIGTERM`                                                       |
 
 After exit code `7`, repeat a command that only reads, one that got a `429`, or one you sent with your own `--idempotency-key`. Any other write may have been done: check before you repeat it.
+
+A request that gets no answer for three minutes ends with exit code `7`. The time grows with what is uploaded, and a stream or a wait that has started is not cut.
 
 API errors print to `stderr` as `Error: API error (<status> <type>): <message> [request_id: <id>]`.
