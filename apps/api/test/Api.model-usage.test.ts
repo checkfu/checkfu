@@ -545,7 +545,7 @@ it("allows parallel calls under budget, refuses unpriced and >=1x starts, and ab
 						model: "unknown-model",
 						pricing_json: '{"type":"unknown"}',
 					}),
-				).toEqual({ allowed: true })
+				).toEqual({ allowed: true, capped: true })
 				yield* runner.settleModelUsage({
 					session_id: session2Id,
 					workspace_id: DEFAULT_WORKSPACE_ID,
