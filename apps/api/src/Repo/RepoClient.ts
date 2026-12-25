@@ -69,8 +69,8 @@ const makeRepoClientLayer = <E, R>(
 					deleteRef: (refName) => call((s) => s.deleteRef(refName)),
 					listCommitHistory: (refName, limit, beforeCommitId) =>
 						call((s) => s.listCommitHistory(refName, limit, beforeCommitId)),
-					memoryChangedBetween: (path, from, to) =>
-						call((s) => s.memoryChangedBetween(path, from, to)),
+					placeInMemoryHistory: (path, since, commitId) =>
+						call((s) => s.placeInMemoryHistory(path, since, commitId)),
 					entryAtRef: (refName, path, at) => call((s) => s.entryAtRef(refName, path, at)),
 					listDirectoryAtRef: (input) => call((s) => s.listDirectoryAtRef(input)),
 					entriesOfRef: (refName) => call((s) => s.entriesOfRef(refName)),
@@ -139,8 +139,8 @@ export const makeRepoClientFromStores = (
 			deleteRef: (refName) => Effect.sync(() => s().deleteRef(refName)),
 			listCommitHistory: (refName, limit, beforeCommitId) =>
 				Effect.sync(() => s().listCommitHistory(refName, limit, beforeCommitId)),
-			memoryChangedBetween: (path, from, to) =>
-				Effect.sync(() => s().memoryChangedBetween(path, from, to)),
+			placeInMemoryHistory: (path, since, commitId) =>
+				Effect.sync(() => s().placeInMemoryHistory(path, since, commitId)),
 			entryAtRef: (refName, path, at) => Effect.sync(() => s().entryAtRef(refName, path, at)),
 			listDirectoryAtRef: (input) => Effect.sync(() => s().listDirectoryAtRef(input)),
 			entriesOfRef: (refName) => Effect.sync(() => s().entriesOfRef(refName)),

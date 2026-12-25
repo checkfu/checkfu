@@ -523,19 +523,9 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						return yield* rejectArchived("Memory store is archived and read-only.", storeId)
 					}
 					const memory = yield* existingMemory(storeId, params.memory_id, workspaceId)
-					const latest = (yield* access
-						.listMemoryVersions(storeId, memory.path, {
-							since: memory.created_at.epochMilliseconds,
-							limit: 1,
-							workspaceId,
-						})
-						.pipe(
-							Effect.catchTag("MemoryStoreNotFound", () =>
-								reject(404, `Memory store ${storeId} not found.`, { resource_id: storeId }),
-							),
-						)).versions[0]
-					const target = payload.version_id ?? latest?.commitId
-					if (target === undefined) {
+					const current = yield* access.currentVersionId(storeId, params.memory_id, workspaceId)
+					const target = payload.version_id ?? current
+					if (target === null) {
 						return yield* reject(404, "The memory has no saved version to redact.")
 					}
 					yield* readVersion(storeId, memory.path, target, { workspaceId })
@@ -558,7 +548,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 									),
 							}),
 						)
-					if (latest?.commitId === target) {
+					if (current === target) {
 						yield* write(
 							workspaceId,
 							storeId,

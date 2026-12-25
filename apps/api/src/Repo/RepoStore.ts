@@ -243,6 +243,8 @@ export type RefBlob =
 	| { readonly size: number; readonly bytes: Uint8Array }
 	| { readonly size: number; readonly bytes: null; readonly key: string }
 
+export type MemoryHistoryPlace = "newer" | "within" | "ended"
+
 /** Immutable commit record linking a tree snapshot to its optional parent commit. */
 export interface CommitRecord {
 	readonly commitId: string
@@ -1402,16 +1404,38 @@ export const makeRepoStore = (
 		return history
 	}
 
-	/** Whether a commit saved or deleted the memory at `path` between two times, both included. */
-	const memoryChangedBetween = (path: string, from: number, to: number): boolean =>
-		sqlOne(
+	/**
+	 * Where a commit stands in the history of the memory at `path` created at `since`: `newer` than the
+	 * last save made by then, `within` the history up to that save, or `ended`, when a deletion lies
+	 * between the two.
+	 */
+	const placeInMemoryHistory = (
+		path: string,
+		since: number,
+		commitId: string,
+	): MemoryHistoryPlace => {
+		const touches =
+			"(trim(json_extract(metadata_json, '$.memory_path'), '/') = trim(?, '/') OR message = 'delete /' || trim(?, '/'))"
+		const deletes = "substr(message, 1, 7) = 'delete '"
+		const row = sqlOne(
 			sql,
-			"SELECT 1 AS found FROM commits WHERE created_at BETWEEN ? AND ? AND (trim(json_extract(metadata_json, '$.memory_path'), '/') = trim(?, '/') OR message = 'delete /' || trim(?, '/')) LIMIT 1",
-			from,
-			to,
+			`WITH asked AS (SELECT rowid AS place FROM commits WHERE commit_id = ?),
+			opening AS (SELECT max(rowid) AS place FROM commits WHERE created_at <= ? AND NOT ${deletes} AND ${touches})
+			SELECT asked.place <= opening.place AS reached, EXISTS (
+				SELECT 1 FROM commits WHERE rowid >= asked.place AND rowid < opening.place AND ${deletes} AND ${touches}
+			) AS ended FROM asked, opening`,
+			commitId,
+			since,
 			path,
 			path,
-		) !== undefined
+			path,
+			path,
+		)
+		if (row === undefined || row["reached"] !== 1) {
+			return "newer"
+		}
+		return row["ended"] === 1 ? "ended" : "within"
+	}
 
 	// --- Direct 0-VM File Tools ---
 	const entriesOfRef = (refName: string): ReadonlyArray<TreeEntry> => {
@@ -2011,7 +2035,7 @@ export const makeRepoStore = (
 		applyFileChanges,
 		diffCommits,
 		restoreCommit,
-		memoryChangedBetween,
+		placeInMemoryHistory,
 		mergeBounds,
 		mergeRef,
 		grepRef,

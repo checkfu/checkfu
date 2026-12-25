@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import { DEFAULT_WORKSPACE_ID, MemoryId, MemoryStoreId } from "@checkfu/sdk/Schemas"
@@ -323,6 +324,104 @@ it("keeps the versions of a memory whose deletion was refused", async () => {
 	}
 })
 
+it.each(["refused", "accepted"])(
+	"keeps the version that is there when a save beside it is %s, and redacts that one",
+	async (beside) => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const call = <A>(method: string, path: string, body?: unknown) =>
+						Effect.flatMap(
+							sendRequest(fetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							}),
+							(response) => Effect.promise(() => response.json() as Promise<A>),
+						)
+					const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+						name: "Beside",
+					})
+					const base = `/v1/memory_stores/${store.id}/memories`
+					const gone = yield* call<Memory>("POST", base, { path: "/a.md", content: "gone" })
+					yield* call("DELETE", `${base}/${gone.id}`)
+					yield* Effect.sleep("5 millis")
+
+					const tenants = yield* TenantClient
+					/** Saves the version, then runs `first` before it writes the memory. */
+					const save = (content: string, first: Effect.Effect<unknown>) =>
+						Effect.flatMap(MemoryAccess, (memories) =>
+							memories.write({
+								storeId: MemoryStoreId.make(store.id),
+								memoryId: MemoryId.make(gone.id),
+								path: "/a.md",
+								content,
+								content_sha256: content.padEnd(64, "0"),
+								content_size_bytes: content.length,
+								precondition: { type: beside === "refused" ? "absent" : "none" },
+								sessionId: null,
+							}),
+						).pipe(
+							Effect.provideService(TenantClient, {
+								...tenants,
+								forTenant: (workspace) => {
+									const tenant = tenants.forTenant(workspace)
+									return {
+										...tenant,
+										writeMemoryV2: (input) => Effect.andThen(first, tenant.writeMemoryV2(input)),
+									}
+								},
+							}),
+						)
+					const context = yield* Effect.context<Effect.Services<ReturnType<typeof save>>>()
+					const saved = yield* Deferred.make<void>()
+					const written = yield* Deferred.make<void>()
+					const other = yield* Deferred.make<boolean>()
+					const saveBeside = Effect.exit(
+						save(
+							"beside",
+							beside === "refused"
+								? Effect.andThen(Deferred.succeed(saved, undefined), Deferred.await(written))
+								: Effect.void,
+						),
+					).pipe(
+						Effect.flatMap((exit) => Deferred.succeed(other, Exit.isSuccess(exit))),
+						Effect.provideContext(context),
+					)
+					yield* save(
+						"there",
+						Effect.andThen(
+							Effect.forkDetach(saveBeside),
+							beside === "refused" ? Deferred.await(saved) : Deferred.await(other),
+						),
+					)
+					yield* Deferred.succeed(written, undefined)
+					expect(yield* Deferred.await(other)).toBe(beside === "accepted")
+
+					const memory = `${base}/${gone.id}`
+					expect((yield* call<Memory>("GET", memory)).content).toBe("there")
+					const { data } = yield* call<VersionPage>("GET", `${memory}/versions`)
+					const contents = yield* Effect.forEach(data, ({ id }) =>
+						Effect.map(call<Version>("GET", `${memory}/versions/${id}`), ({ content }) => content),
+					)
+					expect(contents).toEqual(["beside", "there"])
+
+					const redacted = yield* call<Version>("POST", `${memory}/redact`, { reason: "private" })
+					expect(redacted).toMatchObject({ id: data[1]?.id, redacted: true, content: null })
+					expect((yield* call<Memory>("GET", memory)).content).not.toBe("there")
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
+
 it("finds a version by its time, and an unknown one without reading the history", async () => {
 	let time = 0
 	const repos = makeRepoClientMemory(() => time)
@@ -340,10 +439,10 @@ it("finds a version by its time, and an unknown one without reading the history"
 								pages += 1
 								return repo.listCommitHistory(...args)
 							}),
-						memoryChangedBetween: (...args) =>
+						placeInMemoryHistory: (...args) =>
 							Effect.suspend(() => {
 								questions += 1
-								return repo.memoryChangedBetween(...args)
+								return repo.placeInMemoryHistory(...args)
 							}),
 					},
 					{ tenantId: "t", lineageId: "mem_times" },
@@ -359,10 +458,13 @@ it("finds a version by its time, and an unknown one without reading the history"
 				const old = yield* save(100, "old")
 				time = 200
 				const deletion = (yield* store.deleteMemory({ path, author: "api" })).commitId
-				// The memory is written a moment after its first version, with another one in between.
+				// The memory is written a moment after its first version, with other commits in between.
 				const since = 310
 				const first = yield* save(300, "first")
-				const beside = yield* save(305, "beside", "/b.md")
+				const beside = yield* save(302, "beside", "/b.md")
+				const second = yield* save(304, "second")
+				time = 306
+				const late = (yield* store.deleteMemory({ path, author: "api" })).commitId
 				const later = yield* save(400, "later")
 				time = 500
 				yield* store.deleteMemory({ path, author: "api" })
@@ -372,11 +474,14 @@ it("finds a version by its time, and an unknown one without reading the history"
 						ids: versions.map(({ commitId }) => commitId),
 						next,
 					}))
-				expect(yield* list(10)).toEqual({ ids: [later, first], next: null })
+				expect(yield* list(10)).toEqual({ ids: [later, second, first], next: null })
 				expect(yield* list(1)).toEqual({ ids: [later], next: later })
-				expect(yield* list(1, later)).toEqual({ ids: [first], next: null })
+				expect(yield* list(1, later)).toEqual({ ids: [second], next: second })
+				expect(yield* list(1, late)).toEqual({ ids: [second], next: second })
+				expect(yield* list(1, second)).toEqual({ ids: [first], next: null })
 				expect(yield* list(1, beside)).toEqual({ ids: [first], next: null })
 				expect(yield* list(1, first)).toEqual({ ids: [], next: null })
+				expect(yield* list(1, deletion)).toEqual({ ids: [], next: null })
 				expect(yield* list(1, old)).toEqual({ ids: [], next: null })
 
 				pages = 0
@@ -386,9 +491,10 @@ it("finds a version by its time, and an unknown one without reading the history"
 				expect(yield* store.readVersionOf(deletion, path, since)).toBeNull()
 				expect(yield* store.readVersionOf(beside, path, since)).toBeNull()
 				expect(questions).toBe(0)
+				expect((yield* store.readVersionOf(second, path, since))?.content).toBe("second")
 				expect((yield* store.readVersionOf(first, path, since))?.content).toBe("first")
 				expect(yield* store.readVersionOf(old, path, since)).toBeNull()
-				expect(questions).toBe(2)
+				expect(questions).toBe(3)
 				expect(pages).toBe(0)
 				expect((yield* store.readVersionOf(old, path))?.content).toBe("old")
 			}),

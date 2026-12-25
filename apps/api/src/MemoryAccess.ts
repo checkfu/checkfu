@@ -209,6 +209,16 @@ export const MemoryAccess = Effect.gen(function* () {
 			return toMemorySnapshot(record)
 		})
 
+	/** The version whose content the memory has now; null when none was saved for it. */
+	const currentVersionId = (
+		storeId: MemoryStoreId,
+		memoryId: MemoryId,
+		workspaceId: WorkspaceId,
+	): Effect.Effect<string | null> =>
+		Effect.map(tenants.forTenant(workspaceId).getMemoryV2(storeId, memoryId), (record) =>
+			record?.status === "present" ? record.commit_id : null,
+		)
+
 	const write = (
 		request: MemoryWrite,
 	): Effect.Effect<
@@ -534,6 +544,7 @@ export const MemoryAccess = Effect.gen(function* () {
 
 	return {
 		currentIndex,
+		currentVersionId,
 		write,
 		read,
 		remove,
