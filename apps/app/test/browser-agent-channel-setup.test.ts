@@ -42,6 +42,7 @@ const slack = {
 const target = { id, type: "slack", agent_id: agent, environment_id: "env_channel" }
 const manualChannel = {
 	...target,
+	agent_updates: "follow",
 	bot_user_id: "U0BOT",
 	path: `/v1/incoming/${id}`,
 	receiver_url: receiver,
