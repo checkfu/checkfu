@@ -2352,7 +2352,11 @@ const channelObject = Effect.gen(function* () {
 					yield* reschedule(reply, key, key, later)
 					return
 				}
-				const behind = yield* replyAhead(job)
+				// Held past its token, a Discord reply needs the bot's own right to post, which it may lack.
+				const behind =
+					owned.channel.type === "discord" && discordTokenUsable(job.receivedAt, now)
+						? undefined
+						: yield* replyAhead(job)
 				if (behind !== undefined) {
 					if (behind !== job.behind) {
 						yield* storage.put(key, { ...job, behind } satisfies ReplyJob)

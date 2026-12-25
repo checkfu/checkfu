@@ -165,7 +165,7 @@ An `ignored` or `failed` event carries the reason:
 | `reply_unavailable`      | `failed`  | The chat platform kept answering `5xx`, or the channel's credential could not be checked so nothing was sent, through the same tries. A platform that posts a reply and still answers `5xx` can show it once per try, up to 11 times. A reply to a [signed bridge](#custom-channels-and-signed-bridges) carries the same `webhook-id` on every try. |
 | `reply_unconfirmed`      | `failed`  | The send got no answer. The reply may have arrived, so it is not sent again.                                                                                                                                                                                                                                                                        |
 
-While a reply is tried again, later messages of the conversation still start their turns, and their replies wait so that the conversation reads in order. Other conversations are not held up.
+While a reply is tried again, later messages of the conversation still start their turns, and their replies wait so that the conversation reads in order. On Discord a reply does not wait in the first 14 minutes after its message, because it may be lost later. Other conversations are not held up.
 
 ## Custom channels and signed bridges
 
