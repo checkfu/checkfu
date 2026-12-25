@@ -60,6 +60,7 @@ const workerdGroups = {
 		"ConnectSignInChannels",
 		"ConnectSignInChannelLinks",
 		"InboundChannelRestart",
+		"OverlappingTransactions",
 	]),
 	"tool-contract": workerd(undefined, ["ToolContract", "SessionStreamApprovals"]),
 	"provider-turns": workerd(undefined, [
