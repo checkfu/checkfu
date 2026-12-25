@@ -939,7 +939,7 @@ const resolveCursorBaseline = (
 		let pageToken = String(after + 1)
 		let ended = false
 		let nearestTurn: number | undefined
-		const walked: Array<SessionStreamEvent> = []
+		const walked: Array<SessionStreamEvent | UnknownSessionEvent> = []
 		const baseline = () => ({
 			calls: foldSessionEvents(emptySessionFold(retain), walked.toReversed()),
 			latestSession: initialSession,
