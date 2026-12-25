@@ -708,3 +708,6 @@ export const resetAutomationUserState = (stub: AutomationStub): Effect.Effect<nu
 		yield* stub.setStateValue(INTERNAL_STATE_REV_KEY, String(nextRevision))
 		return nextRevision
 	})
+
+/** The id of the run an inline branch of a `parallel` step is stored under. */
+export const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`
