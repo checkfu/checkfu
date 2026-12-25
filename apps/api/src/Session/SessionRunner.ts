@@ -689,7 +689,6 @@ const sessionReads = (sessions: SessionClientService) => {
 	}
 }
 
-/** Coordinates Session and Tenant state with the execution harnesses. */
 /** What a sender is told when the session's store does not take a message. */
 const refusalOf = (
 	submitted: Extract<
@@ -707,6 +706,7 @@ const refusalOf = (
 	}
 }
 
+/** Coordinates Session and Tenant state with the execution harnesses. */
 export const makeSessionRunner = Effect.gen(function* () {
 	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
