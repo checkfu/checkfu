@@ -397,6 +397,40 @@ it("replaces the preview with the saved message and resumes from that event afte
 	expect(resumed.closed).toBe(true)
 })
 
+it("reads the waiting messages again when some were dropped from the queue", async () => {
+	const source = new FakeSource()
+	const onSnapshotChange = vi.fn()
+	const stop = watchSessionActivity({
+		batch: new EventBatch(() => {}),
+		open: () => source,
+		storedCursor: () => 7,
+		mayRetry: () => Promise.resolve("retry" as const),
+		onPreview: vi.fn(),
+		onConnection: vi.fn(),
+		onSnapshotChange,
+		onCapture: vi.fn(),
+		onRecovery: vi.fn(),
+	})
+	source.opened()
+	await vi.advanceTimersByTimeAsync(250)
+	onSnapshotChange.mockClear()
+	source.send({
+		id: "evt_8",
+		seq: 8,
+		type: "session.error",
+		created_at: "2026-11-24T00:00:00.000Z",
+		processed_at: "2026-11-24T00:00:00.000Z",
+		error: {
+			type: "admission_timeout",
+			message: "1 message(s) waited 60 minutes for a running slot and were dropped: evt_7.",
+			retry_status: { type: "exhausted" },
+		},
+	})
+	await vi.advanceTimersByTimeAsync(250)
+	expect(onSnapshotChange).toHaveBeenCalledTimes(1)
+	stop()
+})
+
 it("requests output refresh only for idle reasons that save files", () => {
 	const reasons = [
 		[{ type: "end_turn" }, true],
