@@ -27,6 +27,29 @@ import type {
 } from "./AutomationRunRecords.ts"
 import type { ExecuteGraphRunParams, RunDrive } from "./AutomationRunDrive.ts"
 
+const childStartFailure = (
+	automationId: string,
+	status: Exclude<StartAutomationRunResult["status"], "started">,
+) => {
+	const child = `Child automation ${automationId}`
+	const message = () => {
+		switch (status) {
+			case "archived":
+				return `${child} is archived. Choose another one in this step, then rerun.`
+			case "not_found":
+				return `${child} no longer exists. Choose another one in this step, then rerun.`
+			case "workspace_paused":
+				return `${child} could not be started because the workspace is paused. Rerun after it resumes.`
+			case "paused":
+			case "at_capacity":
+			case "starting":
+			case "duplicate":
+				return `${child} could not be started now. Rerun to try again.`
+		}
+	}
+	return { error_type: "workflow_child_unavailable", message: message(), unrecoverable: false }
+}
+
 /** The steps a run parks on: a wait, a child automation, and the branches of a fork. */
 export const makeParkingSteps =
 	({
@@ -166,11 +189,7 @@ export const makeParkingSteps =
 					},
 				)
 				if (prepared.status !== "started") {
-					return yield* Effect.fail({
-						error_type: "workflow_child_unavailable",
-						message: "The child automation could not be started.",
-						unrecoverable: false,
-					})
+					return yield* Effect.fail(childStartFailure(request.automation_id, prepared.status))
 				}
 				const childRunId = prepared.run_id
 				const pendingJoin: StoredPendingJoin =
@@ -433,11 +452,7 @@ export const makeParkingSteps =
 						},
 					)
 					if (prepared.status !== "started") {
-						const startErr = {
-							error_type: "workflow_child_unavailable",
-							message: "The child automation could not be started.",
-							unrecoverable: false,
-						}
+						const startErr = childStartFailure(childRequest.automation_id, prepared.status)
 						storedBranches.push({
 							name: branch.name,
 							kind: "child",

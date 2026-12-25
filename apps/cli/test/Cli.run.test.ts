@@ -975,6 +975,28 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("warns on stderr about an MCP server the run went on without", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer({
+					unreachable: ({ turn }) => (turn === 1 ? ["docs"] : []),
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+
+				const first = yield* cli.run(["run", "hello"], { env })
+				expect(first.exitCode, first.stderr).toBe(0)
+				const output = JSON.parse(first.stdout) as RunOutput
+				expect(first.stderr).toContain(
+					"Warning: the run went on without docs: Could not reach docs.\n",
+				)
+
+				const second = yield* cli.run(["run", "--session", output.session_id, "again"], { env })
+				expect(second.exitCode, second.stderr).toBe(0)
+				expect(second.stderr).not.toContain("Warning")
+			}),
+		),
+	)
+
 	it.live("validates flag combinations and missing targets", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

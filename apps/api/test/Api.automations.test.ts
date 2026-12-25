@@ -2770,6 +2770,15 @@ it(
 							expires_at: DateTime.formatIso(DateTime.makeUnsafe(now + 1000)),
 						},
 					})
+					expect(
+						yield* call(apiFetch, "POST", `/v1/automation_runs/${first.body.id}/approval`, {
+							node: "hold",
+							resolution: "approved",
+						}),
+					).toMatchObject({
+						status: 409,
+						body: { error: { message: expect.stringContaining("and then goes on by itself.") } },
+					})
 					const activeDelivery = `/v1/automation_runs/${first.body.id}/delivery`
 					expect((yield* call(apiFetch, "DELETE", activeDelivery)).status).toBe(409)
 					expect((yield* call(apiFetch, "GET", activeDelivery)).body).toMatchObject({
@@ -2877,24 +2886,35 @@ it(
 				).toMatchObject({
 					data: [],
 				})
-				expect(
-					(yield* call(apiFetch, "POST", `${path}/approval`, {
-						node: "wrong",
-						resolution: "approved",
-					})).status,
-				).toBe(409)
-				expect(
-					(yield* call(apiFetch, "POST", `${path}/approval`, {
-						node: "review",
-						resolution: "declined",
-					})).status,
-				).toBe(200)
-				expect(
-					(yield* call(apiFetch, "POST", `${path}/approval`, {
-						node: "review",
-						resolution: "approved",
-					})).status,
-				).toBe(409)
+				const answer = (runPath: string, resolution: string, node = "review") =>
+					call(apiFetch, "POST", `${runPath}/approval`, { node, resolution })
+				expect(yield* answer(path, "approved", "wrong")).toMatchObject({
+					status: 409,
+					body: {
+						error: { message: expect.stringContaining("for an approval at step review until") },
+					},
+				})
+				const workspace = "/v1/workspaces/ws_default"
+				yield* call(apiFetch, "POST", workspace, { admission: { new_work: "paused" } })
+				expect(yield* answer(path, "declined")).toMatchObject({
+					status: 409,
+					body: {
+						error: {
+							code: "workspace_paused",
+							message: expect.stringContaining("Answer again after the workspace resumes"),
+						},
+					},
+				})
+				yield* call(apiFetch, "POST", workspace, { admission: { new_work: "allowed" } })
+				expect((yield* answer(path, "declined")).status).toBe(200)
+				expect(yield* answer(path, "approved")).toMatchObject({
+					status: 409,
+					body: {
+						error: {
+							message: expect.stringContaining("The approval at step review was already declined."),
+						},
+					},
+				})
 				const decided = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
 				expect(decided.body).toMatchObject({
 					status: "succeeded",
@@ -2909,6 +2929,10 @@ it(
 				expect(cancelled.body).toMatchObject({
 					status: "cancelled",
 					steps: [{ type: "approve", exit: "cancelled" }],
+				})
+				expect(yield* answer(laterPath, "approved")).toMatchObject({
+					status: 409,
+					body: { error: { message: expect.stringContaining("The run was cancelled.") } },
 				})
 			}),
 		),
@@ -4960,6 +4984,19 @@ for (const timeout of [2, 86_400, undefined]) {
 							result: "held",
 							steps: [{ node: "review", exit: "timed_out" }, { node: "hold" }],
 						})
+						expect(
+							yield* call(apiFetch, "POST", `${path}/approval`, {
+								node: "review",
+								resolution: "approved",
+							}),
+						).toMatchObject({
+							status: 409,
+							body: {
+								error: {
+									message: expect.stringContaining("The approval at step review expired at"),
+								},
+							},
+						})
 					}),
 				() => now,
 				undefined,
@@ -5341,7 +5378,16 @@ it("consumes a signal token once and omits it from automation history", { timeou
 				run_id: queued.body.id,
 				resolution: "received",
 			})
-			expect((yield* resume(token)).status).toBe(409)
+			expect(yield* resume(token)).toMatchObject({
+				status: 409,
+				body: {
+					error: {
+						message: expect.stringContaining(
+							"The signal for step wait_for_ready was already received.",
+						),
+					},
+				},
+			})
 			expect((yield* call(apiFetch, "GET", `${path}/signal_token`)).status).toBe(409)
 			const finished = yield* readSettledRun(call<RunBody>(apiFetch, "GET", path))
 			expect(finished.body).toMatchObject({
@@ -6277,9 +6323,11 @@ it("returns the same rerun receipt after an edit removes the original start node
 			})
 			expect(changed.status).toBe(200)
 			expect(yield* call(apiFetch, "POST", replay, undefined, headers)).toEqual(accepted)
-			expect((yield* call<ErrorBody>(apiFetch, "POST", replay)).body.error.code).toBe(
-				"automation_graph_unusable",
-			)
+			expect((yield* call<ErrorBody>(apiFetch, "POST", replay)).body.error).toMatchObject({
+				code: "automation_graph_unusable",
+				message:
+					"The published workflow has no step old_end. Send start with one of its steps: new_end.",
+			})
 			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 2 })
 		}),
 	))

@@ -47,6 +47,7 @@ const styles = stylex.create({
 		paddingBlock: space.md,
 		fontSize: font.control,
 		paddingBottom: { default: null, ":open": space.lg },
+		scrollMarginBlockStart: "5rem",
 	},
 	linked: { borderColor: color.blue },
 	summary: {
@@ -356,7 +357,8 @@ const RevealPendingTool = Mount.make(
 				const card = summary.closest("details")
 				if (card !== null && summary.isConnected) {
 					card.open = true
-					summary.focus()
+					summary.focus({ preventScroll: true })
+					card.scrollIntoView({ block: "start" })
 				}
 			}),
 		).pipe(Effect.as(Component.noop)),

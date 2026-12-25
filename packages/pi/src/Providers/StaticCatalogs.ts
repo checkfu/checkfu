@@ -41,29 +41,17 @@ const formatsEqual = (left: ReadonlyArray<WireFormat>, right: ReadonlyArray<Wire
 	left.length === right.length && left.every((format, index) => format === right[index])
 
 const declaredProviderModelIds = (spec: ProviderSpec): ReadonlyArray<string> => {
-	const ids: Array<string> = []
-	const seen = new Set<string>()
-	const add = (id: string) => {
-		if (!seen.has(id)) {
-			seen.add(id)
-			ids.push(id)
-		}
-	}
-	if (spec.models !== undefined) {
-		for (const id of Object.keys(spec.models)) {
-			add(id)
-		}
-	}
+	const ids = new Set(Object.keys(spec.models ?? {}))
 	if (spec.source === "custom" && spec.defaultModel !== undefined) {
 		const prefix = `${spec.id}/`
 		const stripped = spec.defaultModel.startsWith(prefix)
 			? spec.defaultModel.slice(prefix.length)
 			: spec.defaultModel
 		if (stripped.length > 0) {
-			add(stripped)
+			ids.add(stripped)
 		}
 	}
-	return ids
+	return [...ids]
 }
 
 const staticModelsForProvider = (
