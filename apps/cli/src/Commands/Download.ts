@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto"
 import { realpath } from "node:fs/promises"
+import { cancelResponseBody } from "@checkfu/sdk/Transport"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
+import type * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Option from "effect/Option"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
@@ -29,6 +31,24 @@ export interface DownloadBody {
 	readonly body: Stream.Stream<Uint8Array, DownloadError>
 	readonly file: { readonly size: number; readonly sha256: string }
 }
+
+/** Refuses a download that is partial or unchanged, and reads any other answer as the API's error. */
+export const requireFullDownload = <E, R>(
+	response: HttpClientResponse.HttpClientResponse,
+	what: string,
+	decode: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<unknown, E, R>,
+) =>
+	Effect.gen(function* () {
+		if (response.status === 200) {
+			return
+		}
+		if (response.status === 206 || response.status === 304) {
+			yield* cancelResponseBody(response)
+			return yield* usageError(`The server returned HTTP ${response.status} for a full download.`)
+		}
+		yield* decode(response)
+		return yield* usageError(`Unexpected ${what} download response.`)
+	})
 
 export const downloadTo = <R>(
 	destination: DownloadTarget,

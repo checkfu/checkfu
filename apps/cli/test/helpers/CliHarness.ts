@@ -151,6 +151,8 @@ export interface ModelHandler {
 		readonly turn: number
 	}) => Effect.Effect<void, HarnessUnavailable>
 	readonly toolEvents?: (args: ModelTurnInput) => ReadonlyArray<ToolEvent>
+	/** Names of the MCP servers the turn goes on without. */
+	readonly unreachable?: (args: ModelTurnInput) => ReadonlyArray<string>
 	readonly asks?: (args: ModelTurnInput) => ReadonlyArray<{
 		readonly tool_use_id: string
 		readonly name: string
@@ -211,6 +213,7 @@ const defaultModelHandler: Required<ModelHandler> = {
 		}),
 	interrupt: () => Effect.void,
 	toolEvents: () => [],
+	unreachable: () => [],
 	asks: () => [],
 }
 
@@ -230,6 +233,7 @@ export const makeTestServer = (
 			generate: handler?.generate ?? defaultModelHandler.generate,
 			interrupt: handler?.interrupt ?? defaultModelHandler.interrupt,
 			toolEvents: handler?.toolEvents ?? defaultModelHandler.toolEvents,
+			unreachable: handler?.unreachable ?? defaultModelHandler.unreachable,
 			asks: handler?.asks ?? defaultModelHandler.asks,
 		}
 		const tenantClient = makeTenantClientMemory()
@@ -255,6 +259,27 @@ export const makeTestServer = (
 							const stub = sessions.forSession(args.session_id)
 							const segment = args.segment
 							const asks = segment === 1 ? effective.asks(args) : []
+							for (const server of segment === 1 ? effective.unreachable(args) : []) {
+								const row = yield* stub.appendEvent({
+									eventId: submittedSessionEventId(
+										args.session_id,
+										`mcp-err:${args.turn}:${server}`,
+									),
+									turn: args.turn,
+									type: "session.error",
+									payload: {
+										type: "session.error",
+										turn: args.turn,
+										error: {
+											type: "mcp_connection_failed_error",
+											message: `Could not reach ${server}.`,
+											retry_status: { type: "retrying" },
+											mcp_server_name: server,
+										},
+									},
+								})
+								yield* bus.publish(args.session_id, row)
+							}
 							if (asks.length === 0) {
 								for (const [index, event] of effective.toolEvents(args).entries()) {
 									const isToolUse = event.type === "tool_use"

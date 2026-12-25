@@ -6,7 +6,7 @@ import {
 	MIN_FILE_LIFETIME_SECONDS,
 } from "@checkfu/sdk/Limits"
 import { ArtifactContentType, FileId, FileName } from "@checkfu/sdk/Schemas"
-import { cancelResponseBody, streamResponseBody } from "@checkfu/sdk/Transport"
+import { streamResponseBody } from "@checkfu/sdk/Transport"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -21,7 +21,7 @@ import { createHash } from "node:crypto"
 import { formatClientError, isTransientClientError, usageError } from "../Errors.ts"
 import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "../Hooks.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
-import { downloadTarget, downloadTo } from "./Download.ts"
+import { downloadTarget, downloadTo, requireFullDownload } from "./Download.ts"
 
 const USABLE_FILE_NAME = String.raw`one name, without / or \, not . or ..`
 
@@ -217,17 +217,8 @@ const downloadCommand = Command.make(
 						params: { file_id },
 						responseMode: "response-only",
 					})
-					if (response.status === 200) {
-						return { body: streamResponseBody(response), file }
-					}
-					if (response.status === 206 || response.status === 304) {
-						yield* cancelResponseBody(response)
-						return yield* usageError(
-							`The server returned HTTP ${response.status} for a full download.`,
-						)
-					}
-					yield* decodeFileContentResponse(response)
-					return yield* usageError("Unexpected file download response.")
+					yield* requireFullDownload(response, "file", decodeFileContentResponse)
+					return { body: streamResponseBody(response), file }
 				}),
 			)
 			yield* renderOutput({ id: file.id, path: target.path, size })

@@ -636,6 +636,9 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         exception it raises is sent to the agent as the call's error. A call without a function here, such as
         one that waits for an approval, ends the wait with the stop reason `requires_action`.
 
+        A prompt never answers a waiting call. Sent while the session waits, even "yes" ends that wait and the
+        waiting calls never run: approve one with a `user.tool_confirmation` event instead.
+
         When an earlier turn ends with a refusal or at a spend limit, the message keeps waiting for the
         session's next message. The result then has that turn's stop reason and an empty `text`.
         """
