@@ -35,3 +35,34 @@ it("records a model request once the session's object is back after a restart", 
 	})
 	expect(reached).toEqual(["begin"])
 })
+
+it("stops asking when the turn is stopped", async () => {
+	const turn = new AbortController()
+	let asked = 0
+	const usage = recordHarnessUsage(
+		() =>
+			Cloudflare.Workers.makeRpcStub<Cloudflare.DurableObjectStub<SessionObjectShape>>({
+				beginModelUsage: () => {
+					asked++
+					turn.abort()
+					return Effect.runPromise(Effect.never)
+				},
+			}),
+		undefined,
+		Effect.runPromise,
+	)
+	await expect(
+		usage.begin(
+			{
+				session_id: "sess_stopped",
+				request_id: "mreq_1",
+				turn: 1,
+				provider: "openai",
+				model: "gpt-4o-mini",
+				pricing_json: "{}",
+			},
+			turn.signal,
+		),
+	).rejects.toThrow()
+	expect(asked).toBe(1)
+})

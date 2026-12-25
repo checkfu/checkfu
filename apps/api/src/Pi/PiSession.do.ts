@@ -89,6 +89,7 @@ export const recordHarnessUsage = (
 		method: "beginModelUsage" | "settleModelUsage",
 		sessionId: string,
 		send: (stub: Cloudflare.DurableObjectStub<SessionObjectShape>) => Effect.Effect<A>,
+		signal?: AbortSignal,
 	) =>
 		run(
 			traceRpcEffect(
@@ -107,10 +108,11 @@ export const recordHarnessUsage = (
 				),
 				Effect.retry({ times: 5, schedule: Schedule.exponential("200 millis") }),
 			),
+			{ signal },
 		)
 	return makeModelUsageRecorder({
-		begin: (input) =>
-			call("beginModelUsage", input.session_id, (stub) => stub.beginModelUsage(input)),
+		begin: (input, signal) =>
+			call("beginModelUsage", input.session_id, (stub) => stub.beginModelUsage(input), signal),
 		settle: (input) =>
 			call("settleModelUsage", input.session_id, (stub) => stub.settleModelUsage(input)),
 	})
