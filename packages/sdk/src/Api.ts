@@ -1162,7 +1162,7 @@ export const UpdateAgentBody = Schema.Struct({
 	target: Schema.optionalKey(
 		Schema.Literals(["published", "draft"]).annotate({
 			description:
-				'"published" (the default) saves the change as a new version that new sessions use. "draft" keeps it on the agent without a new version, until a publish call turns the draft into one; drafts never reach a session.',
+				'"published" (the default) saves the change as a new version that new sessions use. "draft" keeps it on the agent without a new version, until a publish call or an experiment turns the draft into one; a draft itself never reaches a session.',
 		}),
 	),
 	name: Schema.optionalKey(
@@ -3225,14 +3225,15 @@ const automationGraphFields = {
 	}),
 	nodes: AutomationNodes.annotate({
 		description:
-			"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}.",
+			"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}.",
 	}),
 }
 
 const automationTriggerFields = {
 	platform_triggers: Schema.optionalKey(
 		AutomationPlatformTriggers.annotate({
-			description: "Platform events that start this automation. Send an empty list to clear them.",
+			description:
+				"Platform events that start this automation. The run reads the ID of what changed at {{trigger.body.resource.id}}. file.created starts one run for each file. session.outputs_recorded starts one for each turn that saved files: it reads up to 50 of them, each with id and path, at {{trigger.body.files}} and their number at {{trigger.body.file_count}}. Send an empty list to clear them.",
 		}),
 	),
 	polling: Schema.optionalKey(
@@ -8376,7 +8377,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Create a named profile for an agent version")
 			.annotate(
 				OpenApi.Description,
-				"Create a named profile for an agent version. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+				"Create a named profile for an agent version. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -8417,7 +8418,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Move a profile if its generation is still current")
 			.annotate(
 				OpenApi.Description,
-				"Move a profile if its generation is still current. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+				"Move a profile if its generation is still current. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -8461,7 +8462,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Plan or change an agent experiment")
 			.annotate(
 				OpenApi.Description,
-				"Plan a split for the saved draft, then apply, promote, discard or undo it. Each of these takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one.",
+				'Give part of new sessions a changed version of the agent. First save the change as a draft: update the agent with target "draft". Then plan the share in percent and apply it. promote or discard ends the running experiment: promote keeps the changed version, discard returns to the one before. undo takes a promotion back. Every change but plan takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one.',
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -8623,7 +8624,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Update an agent")
 			.annotate(
 				OpenApi.Description,
-				"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
+				"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -9860,7 +9861,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Compare two eval runs")
 			.annotate(
 				OpenApi.Description,
-				"See whether an agent got better or worse after a change: put two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
+				"See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -11019,7 +11020,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Create an automation")
 			.annotate(
 				OpenApi.Description,
-				"Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, platform events or HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
+				"Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -11502,7 +11503,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Retrieve an automation run by ID")
 			.annotate(
 				OpenApi.Description,
-				"Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
+				"Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",

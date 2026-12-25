@@ -1439,7 +1439,7 @@ describe("automation graph", () => {
 			),
 		).toEqual([
 			'gate: "nowhere" is not a node.',
-			"gate: use {{trigger.…}}, {{nodes.<id>.answer}}, {{nodes.<id>.probability}} or {{nodes.<id>.output}}.",
+			"gate: use {{trigger.…}} (the item of an each, batch or transform step is {{trigger.item}}), {{nodes.<id>.answer}}, {{nodes.<id>.probability}} or {{nodes.<id>.output}}.",
 			'gate: "maybe" is not an exit of this question.',
 		])
 		expect(

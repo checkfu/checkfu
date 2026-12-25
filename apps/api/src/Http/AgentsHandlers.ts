@@ -660,9 +660,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return yield* rejectArchived("Agent is archived and cannot be modified.", id)
 			}
 			if (updated.status === "version_conflict") {
+				const experiment = yield* tenant.getExperiment(workspaceId, id)
 				return yield* reject(
 					409,
-					"The version or experiment changed. Finish any running experiment before publishing.",
+					experiment?.state === "running"
+						? "The agent has a running experiment. Promote or discard it first."
+						: "The agent changed. Read it, then send this change again.",
 				)
 			}
 			if (updated.status !== "ok") {
@@ -1287,7 +1290,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (payload.type === "plan") {
 						const key = yield* randomId(random, "exp")
 						if (decodeAgentDraft(head.draft_json)?.base_version !== head.version) {
-							return yield* reject(409, "Save an agent draft before planning an experiment.")
+							return yield* reject(
+								409,
+								'Save the change to try as a draft first: update the agent with target "draft".',
+							)
 						}
 						const hash = yield* sha256Json(digest, head.draft_json)
 						if (
