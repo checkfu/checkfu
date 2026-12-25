@@ -118,7 +118,7 @@ export default defineConfig({
 							groups: [
 								{
 									name: "automation-form",
-									test: /[/\\](?:AutomationForm|NewAutomation|SessionSchedule|automation-form-draft|automation-form-messages|session-schedule)\.ts$/u,
+									test: /[/\\](?:AutomationForm|NewAutomation|effect-ui[/\\]SessionSchedule|automation-form-draft|automation-form-messages|session-schedule)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{
