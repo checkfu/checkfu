@@ -137,6 +137,9 @@ const extractToolCatalog = (tools: unknown) => {
 	return { names, namespaces }
 }
 
+/** A tool with a grammar goes to newer models as a custom call, and its result comes back under its own type. */
+const TOOL_RESULT_TYPES = new Set(["function_call_output", "custom_tool_call_output"])
+
 const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> => {
 	if (!Array.isArray(input)) {
 		return []
@@ -145,7 +148,7 @@ const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> 
 	return input
 		.slice(lastUser + 1)
 		.flatMap((item) =>
-			isRecord(item) && item.type === "function_call_output"
+			isRecord(item) && typeof item.type === "string" && TOOL_RESULT_TYPES.has(item.type)
 				? [typeof item.output === "string" ? item.output : JSON.stringify(item.output)]
 				: [],
 		)

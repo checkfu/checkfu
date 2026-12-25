@@ -135,6 +135,12 @@ const extractOfferedToolNames = (body: JsonObject): ReadonlyArray<string> => {
 	]
 }
 
+/** A tool with a grammar goes to newer models as a custom call, and its result comes back under its own type. */
+const TOOL_RESULT_TYPES = new Set(["function_call_output", "custom_tool_call_output"])
+
+const isToolResult = (item: unknown): item is JsonObject =>
+	isRecord(item) && typeof item.type === "string" && TOOL_RESULT_TYPES.has(item.type)
+
 const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> => {
 	if (!Array.isArray(input)) {
 		return []
@@ -143,10 +149,29 @@ const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> 
 	return input
 		.slice(lastUser + 1)
 		.flatMap((item) =>
-			isRecord(item) && item.type === "function_call_output"
+			isToolResult(item)
 				? [typeof item.output === "string" ? item.output : JSON.stringify(item.output)]
 				: [],
 		)
+}
+
+/** The item types under which calls this server made came back with no result it reads. */
+const unreadCallTypes = (input: unknown, made: ReadonlySet<string>): ReadonlyArray<string> => {
+	const items: ReadonlyArray<unknown> = Array.isArray(input) ? input : []
+	const read = new Set(items.flatMap((item) => (isToolResult(item) ? [item.call_id] : [])))
+	return [
+		...new Set(
+			items.flatMap((item) =>
+				isRecord(item) &&
+				typeof item.type === "string" &&
+				typeof item.call_id === "string" &&
+				made.has(item.call_id) &&
+				!read.has(item.call_id)
+					? [item.type]
+					: [],
+			),
+		),
+	]
 }
 
 // Codex injects retained results before the instruction that starts the next step.
@@ -529,6 +554,7 @@ export const startFakeOpenAIResponsesServer = async (
 		readonly resolve: (request: RecordedOpenAIRequest) => void
 	}> = []
 	const sockets = new Set<Socket>()
+	const madeCalls = new Set<string>()
 
 	const server = createServer((req, res) => {
 		void (async () => {
@@ -591,6 +617,16 @@ export const startFakeOpenAIResponsesServer = async (
 				}
 			}
 
+			// A handler that waits for a result it cannot see asks for the same tool until the turn's limit.
+			const unread = unreadCallTypes(body.input, madeCalls)
+			if (unread.length > 0) {
+				const message = `The fake model made a tool call that came back as ${unread.join(" and ")} with no result this fake reads. Add the item type that carries the result to TOOL_RESULT_TYPES.`
+				process.stderr.write(`${message}\n`)
+				res.writeHead(400, { "content-type": "application/json" })
+				res.end(JSON.stringify({ error: { message, type: "invalid_request_error" } }))
+				return
+			}
+
 			const action = await handler(record)
 			if (res.destroyed || aborted) {
 				return
@@ -639,10 +675,12 @@ export const startFakeOpenAIResponsesServer = async (
 			}
 
 			if (action.kind === "tool_call") {
+				const callId = action.callId ?? `call_fake_${id}`
+				madeCalls.add(callId)
 				await writeToolCallEvents(
 					res,
 					responseId,
-					action.callId ?? `call_fake_${id}`,
+					callId,
 					action.name,
 					action.arguments,
 					action.preamble,
@@ -661,6 +699,7 @@ export const startFakeOpenAIResponsesServer = async (
 				const outputs: Array<JsonObject> = []
 				for (const [index, call] of action.calls.entries()) {
 					const callId = call.callId ?? `call_fake_${id}_${index}`
+					madeCalls.add(callId)
 					const itemId = `fc_${callId}`
 					const serialized = JSON.stringify(call.arguments)
 					res.write(
