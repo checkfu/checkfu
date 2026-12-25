@@ -95,6 +95,8 @@ interface RunnerSendInitialMessagesInput {
 		readonly incoming_event?: unknown
 		readonly actor?: string
 		readonly event_id?: string
+		/** The ID v0.0.9 gave this message: one stored under it with the same content is this message. */
+		readonly former_event_id?: string
 		readonly traceparent?: string
 	}>
 	readonly output?: TurnOutputContract

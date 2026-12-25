@@ -59,6 +59,7 @@ import type {
 	RunnerReturnCustomToolResultResult,
 	RunnerSteerQueuedMessageInput,
 	RunnerSteerQueuedMessageResult,
+	SessionObjectShape,
 } from "./SessionDoDef.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
 import {
@@ -207,6 +208,19 @@ const shouldDrainQueue = (stopReason: StopReason): boolean =>
 	stopReason.type === "retries_exhausted" ||
 	stopReason.type === "interrupted"
 
+const SentMessage = Schema.Struct({
+	content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
+	images: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+	actor: Schema.optionalKey(Schema.String),
+})
+const decodeSentMessage = Schema.decodeUnknownOption(Schema.fromJsonString(SentMessage))
+/** An image's own ID differs between the two, so images only count. */
+const sameMessage = (a: typeof SentMessage.Type, b: typeof SentMessage.Type) =>
+	a.actor === b.actor &&
+	(a.images?.length ?? 0) === (b.images?.length ?? 0) &&
+	a.content.length === b.content.length &&
+	a.content.every(({ text }, index) => text === b.content[index]?.text)
+
 export type { OpenSessionInput } from "./SessionState.ts"
 
 /** Input parameters for forking an existing session at an optional sequence point. */
@@ -295,6 +309,8 @@ export interface SessionRunnerService {
 			readonly actor?: string
 			/** The same in every try; a later `sendUserMessage` with it finds this message. */
 			readonly event_id?: string
+			/** The ID v0.0.9 gave this message: one stored under it with the same content is this message. */
+			readonly former_event_id?: string
 			readonly traceparent?: string
 		}>
 		/** The JSON Schema the first turn's reply must match. */
@@ -2102,6 +2118,31 @@ export const makeSessionRunner = Effect.gen(function* () {
 		)
 	})
 
+	/** The turn v0.0.9 started with these messages, when it did: its IDs were the same for every request. */
+	const turnSentBefore = Effect.fnUntraced(function* (
+		stub: Pick<SessionObjectShape, "getRunForEvent" | "readTurnEvents">,
+		messages: ReadonlyArray<{
+			readonly former_event_id?: string
+			readonly payload: typeof SentMessage.Type
+		}>,
+	) {
+		const id = messages.at(-1)?.former_event_id
+		const run = id === undefined ? null : yield* stub.getRunForEvent(id)
+		if (run === null) {
+			return undefined
+		}
+		const events = yield* stub.readTurnEvents(run.turn, ["user.message"])
+		return messages.every(({ former_event_id, payload }) => {
+			const sent = events.find(({ eventId }) => eventId === former_event_id)
+			return (
+				sent !== undefined &&
+				Option.exists(decodeSentMessage(sent.payloadJson), (stored) => sameMessage(stored, payload))
+			)
+		})
+			? run.turn
+			: undefined
+	})
+
 	const sendInitialMessages: SessionRunnerService["sendInitialMessages"] = (input) =>
 		Effect.gen(function* () {
 			const messages = input.messages.map((message, index) => ({
@@ -2137,10 +2178,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return null
 					}
 					if (state.turn > 0 || state.status !== "idle" || (yield* stub.countPendingInputs()) > 0) {
-						const stored = yield* stub.getRunForEvent(last.id)
-						return stored === null
-							? "overtaken"
-							: { alreadyStarted: true as const, turn: stored.turn }
+						const turn =
+							(yield* stub.getRunForEvent(last.id))?.turn ?? (yield* turnSentBefore(stub, messages))
+						return turn === undefined ? "overtaken" : { alreadyStarted: true as const, turn }
 					}
 					const turnCtx = yield* readTurnStartContext(
 						input.workspace_id,
