@@ -10,3 +10,5 @@ apps/api/public/schemas/apply/** linguist-generated=true
 
 apps/docs/snippets/generated/** linguist-generated=true
 apps/api/src/generated/** linguist-generated=true
+packages/sdk-python/checkfu/routes.json linguist-generated=true
+packages/sdk-python/checkfu/_resources.pyi linguist-generated=true

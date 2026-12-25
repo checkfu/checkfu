@@ -94,8 +94,8 @@ export const machineSizeOf = (
 			: machine.idle_timeout_seconds * 1000,
 })
 
-/** A prepared filesystem is valid only for its original machine image. */
-interface MachineSnapshot {
+/** A prepared filesystem is valid only for its original machine image. Named by the published type of `saveLayerSnapshot`. @public */
+export interface MachineSnapshot {
 	readonly id: string
 	readonly image: string
 }

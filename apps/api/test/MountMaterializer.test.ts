@@ -822,6 +822,28 @@ describe("Sandbox mount materialization and memory write-back", () => {
 	})
 })
 
+describe("a machine without the memory folders", () => {
+	it("removes nothing from the store", async () => {
+		const { sandbox } = makeFakeSandbox({})
+		const snapshot = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [
+					{ name: "notes", access: "read_write", files: [{ relativePath: "a.md", content: "a" }] },
+				],
+			}),
+		)
+		await Effect.runPromise(sandbox.exec(["rm", "-rf", "--", MEMORY_MOUNT_ROOT]))
+		const report = await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, snapshot, {
+				write: () => Effect.die(new Error("Nothing changed.")),
+				remove: () => Effect.die(new Error("Nothing was removed.")),
+			}),
+		)
+		expect(report).toMatchObject({ deleted: [], notSaved: [], unanswered: false })
+		expect(report.nextSnapshot).toEqual(snapshot)
+	})
+})
+
 describe("a memory store left over a limit", () => {
 	it("saves no change to that store, names the limit, still saves the other stores, and the next command finds the store's folder as the note says", async () => {
 		const { sandbox, files } = makeFakeSandbox({})

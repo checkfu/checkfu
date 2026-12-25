@@ -85,6 +85,8 @@ import {
 	MAX_SESSION_RUN_DIFF_FILES,
 	MAX_SESSION_RUN_PATCH_BYTES,
 	MAX_SESSION_RUN_TOOL_CALLS,
+	MAX_ACTIVITY_DAYS,
+	MAX_ACTIVITY_INPUT_LENGTH,
 	MAX_WORKSPACE_FILE_CONTENT_BYTES,
 	MAX_CHANNEL_MESSAGE_FILES,
 	MAX_OUTPUT_SCHEMA_LENGTH,
@@ -135,6 +137,7 @@ import {
 	MAX_FILE_BYTES,
 	AutomationId,
 	AutomationConnections,
+	AutomationRunBudget,
 	AutomationDescription,
 	AutomationName,
 	AutomationNodeId,
@@ -185,6 +188,7 @@ import {
 	EnvironmentId,
 	EnvironmentName,
 	EnvironmentSnapshot,
+	RunnerMounts,
 	RunnerWorkItem,
 	RunnerWorkResult,
 	MAX_ARTIFACT_BODY_BYTES,
@@ -207,6 +211,7 @@ import {
 	MAX_IDENTIFIER_LENGTH,
 	MAX_SESSION_INITIAL_EVENTS,
 	CancelledEventIds,
+	mayGrow,
 	RequiresActionStopReason,
 	IdleStopReason,
 	StopReason,
@@ -333,6 +338,8 @@ import {
 	DeletedWorkspace,
 	ListApiKeysResponse,
 	ListAuditResponse,
+	EvaluatedPermission,
+	PermissionSource,
 	ListBudgetsResponse,
 	ListUsageResponse,
 	ListWorkspacesResponse,
@@ -569,23 +576,30 @@ export const redactApiErrorEnvelope = (error: unknown): LoggableApiFailure | nul
 
 /** A download's answers: the whole file, one requested byte range, or 304 for a matching validator. */
 const RANGED_DOWNLOAD = [
-	HttpApiSchema.StreamUint8Array().annotate({ description: "Complete file" }),
+	HttpApiSchema.StreamUint8Array(),
 	Schema.Uint8Array.pipe(
 		HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
 		HttpApiSchema.status(206),
-	).annotate({ description: "Requested byte range" }),
+	),
 	HttpApiSchema.Empty(304).annotate({
 		description: "The file matches the supplied validator",
 	}),
 ] as const
 
-/** Documents a download's 416, which the handler answers with no body. */
-const withRangeNotSatisfiable = <O extends { readonly responses?: unknown }>(operation: O) => {
+const FILE_BYTES = { "*/*": { schema: { type: "string", format: "binary" } } }
+
+/** Documents a download's bytes, which are sent as the file's own media type, and its 416, which has no body. */
+const withDownloadAnswers = <O extends { readonly responses?: unknown }>(operation: O) => {
 	const responses: unknown = operation.responses
 	return {
 		...operation,
 		responses: {
 			...(typeof responses === "object" ? responses : {}),
+			200: {
+				description: "The complete file; Content-Type names its media type",
+				content: FILE_BYTES,
+			},
+			206: { description: "The requested byte range", content: FILE_BYTES },
 			416: {
 				description: "The requested range does not overlap the file.",
 				headers: {
@@ -1852,7 +1866,7 @@ export type WhileRunning = typeof WhileRunning.Type
 /** Schema for what a message does when the workspace already runs as many sessions as it may. */
 export const Admission = Schema.Literals(["reject", "queue"]).annotate({
 	description:
-		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
+		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
 })
 /** Decoded choice for a message that meets the workspace's running-session limit. */
 export type Admission = typeof Admission.Type
@@ -2036,14 +2050,14 @@ export const SessionRunResource = Schema.Struct({
 	id: Schema.String,
 	session_id: SessionId,
 	turn: PositiveInt,
-	status: SessionRunStatus,
+	status: mayGrow(SessionRunStatus),
 	actor: Schema.NullOr(Actor)
 		.annotate({
 			description:
 				"The person the run is for: the actor of the message that started it. Null when that message named no one.",
 		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
-	stop_reason: Schema.NullOr(Schema.Union([StopReason, RequiresActionStopReason])).annotate({
+	stop_reason: Schema.NullOr(Schema.Union([RequiresActionStopReason, StopReason])).annotate({
 		description:
 			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated.",
 	}),
@@ -2144,7 +2158,7 @@ export const RunIndexItem = Schema.Struct({
 	agent_id: AgentId,
 	agent_version: PositiveInt,
 	turn: PositiveInt,
-	status: SessionRunStatus,
+	status: mayGrow(SessionRunStatus),
 	stop_reason: Schema.NullOr(Schema.String).annotate({
 		description: "The type of the stop reason on the run's session.status_idle event.",
 	}),
@@ -2337,7 +2351,7 @@ export const AgentMessageResource = Schema.Struct({
 	type: Schema.Literal("agent_message"),
 	session_id: SessionId,
 	run_id: Schema.String,
-	status: SessionRunStatus.annotate({
+	status: mayGrow(SessionRunStatus).annotate({
 		description:
 			"completed: text is the answer. requires_action: the agent waits for a tool confirmation or result; the run says which. queued or running: the wait ended first; follow the run by ID.",
 	}),
@@ -3154,6 +3168,7 @@ const AutomationInitialEvents = Schema.Array(AutomationInitialEvent).check(
 
 const automationGraphFields = {
 	connections: Schema.optionalKey(AutomationConnections),
+	run_budget_micro_usd: Schema.optionalKey(AutomationRunBudget),
 	start: AutomationNodeId.annotate({
 		description: "Name of the first workflow node. Supply start and nodes together.",
 	}),
@@ -3214,6 +3229,7 @@ export const CreateAutomationBody = Schema.Struct({
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
 	connections: automationGraphFields.connections,
+	run_budget_micro_usd: automationGraphFields.run_budget_micro_usd,
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
@@ -3360,6 +3376,11 @@ export const UpdateAutomationBody = Schema.Struct({
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
 	connections: automationGraphFields.connections,
+	run_budget_micro_usd: Schema.optionalKey(
+		Schema.NullOr(AutomationRunBudget).annotate({
+			description: "The most each later run may spend on models, or null to remove the budget.",
+		}),
+	),
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
@@ -3411,6 +3432,12 @@ export const SendSessionEventsBody = Schema.Struct({
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("user.interrupt"),
+				actor: Schema.optionalKey(
+					Actor.annotate({
+						description:
+							"The person stopping the turn, in your own words. Anyone may stop any person's turn; the event records who did.",
+					}),
+				),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -4147,6 +4174,7 @@ export const AutomationResource = Schema.Struct({
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.nodes)),
 	),
 	connections: automationGraphFields.connections,
+	run_budget_micro_usd: automationGraphFields.run_budget_micro_usd,
 	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
 	polling: Schema.optionalKey(AutomationPolling),
 	triggers: Schema.optionalKey(
@@ -4187,6 +4215,7 @@ export const AutomationVersionResource = Schema.Struct({
 		"start",
 		"nodes",
 		"connections",
+		"run_budget_micro_usd",
 		"platform_triggers",
 		"polling",
 		"created_at",
@@ -4887,6 +4916,7 @@ export type SessionQueuedInputCancelled = typeof SessionQueuedInputCancelled.Typ
 
 /** Receipt schema returned when a `user.interrupt` event is accepted by a session. */
 export const UserInterruptEventReceipt = Schema.Struct({
+	actor: Schema.optionalKey(Actor),
 	type: Schema.Literal("user.interrupt"),
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -5054,7 +5084,7 @@ export const SpanModelRequestEndEvent = wireSessionEvent("span.model_request_end
 /** Wire schema for a `session.status_idle` session event. */
 export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 	...SessionEventFields["session.status_idle"],
-	stop_reason: Schema.Union([StopReason, RequiresActionStopReason]),
+	stop_reason: Schema.Union([RequiresActionStopReason, StopReason]),
 	stop_details: Schema.NullOr(
 		Schema.Struct({
 			type: Schema.Literal("refusal"),
@@ -5711,7 +5741,15 @@ const ModelResource = Schema.Struct({
 	),
 	replaced_by: Schema.optionalKey(
 		Schema.String.annotate({
-			description: "For a retired model, the model to use instead.",
+			description:
+				"The model to use instead, for a retired model and one whose provider named the day it retires.",
+		}),
+	),
+	retires_on: Schema.optionalKey(
+		Schema.String.annotate({
+			format: "date",
+			description:
+				"The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in every time zone. Absent when the provider published no fixed day.",
 		}),
 	),
 	context_window: Schema.optionalKey(
@@ -6686,6 +6724,18 @@ export const UpdateInboundChannel = Schema.Struct({
 		}),
 	),
 	senders: inboundChannelTarget.senders,
+	sender_vaults: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ type: Schema.Literal("create") })).annotate({
+			description:
+				"Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it.",
+		}),
+	),
+	connection_requests: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ type: Schema.Literal("reply") })).annotate({
+			description:
+				"Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it.",
+		}),
+	),
 	credential: Schema.optionalKey(InboundChannelCredential).annotate({
 		description:
 			"Finishes a pending channel, with signing_secret: the bot credential, checked with the vendor as create checks it. Refused for a channel that is not pending.",
@@ -6962,7 +7012,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Summary, "Update a bound incoming channel")
 			.annotate(
 				OpenApi.Description,
-				"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
+				"Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
@@ -8299,7 +8349,7 @@ const Environments = HttpApiGroup.make("environments")
 					examples: [
 						{
 							command:
-								'checkfu environments create --name "default" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
+								'checkfu environments create --name "Open network" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
 							description: "Create a cloud environment",
 						},
 					],
@@ -8503,6 +8553,7 @@ const workItemParams = {
 }
 
 const RunnerErrors = [...HandlerErrors, ERRORS[401], ERRORS[413]]
+const RunnerBodyErrors = [...RunnerErrors, ERRORS[415]]
 
 /** Request body schema for leasing queued work items from an environment runner endpoint. */
 export const LeaseWorkBody = Schema.Struct({
@@ -8515,6 +8566,12 @@ export const LeaseWorkBody = Schema.Struct({
 	wait_seconds: Schema.optionalKey(
 		Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 25 })).annotate({
 			description: "Seconds to wait for work before answering with no items (default 25)",
+		}),
+	),
+	mounts: Schema.optionalKey(
+		RunnerMounts.annotate({
+			description:
+				"Folders of this machine the runner gives every session, at /mnt/host/<name> (default none)",
 		}),
 	),
 })
@@ -8616,7 +8673,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: environmentParams,
 			payload: LeaseWorkBody,
 			success: WorkLease,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Lease work")
 			.annotate(
@@ -8630,7 +8687,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: environmentParams,
 			payload: WorkHeartbeatBody,
 			success: WorkHeartbeat,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Heartbeat leased work")
 			.annotate(
@@ -8644,7 +8701,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: workItemParams,
 			payload: WorkResultBody,
 			success: WorkResultReceipt,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Report a work result")
 			.annotate(
@@ -8764,7 +8821,7 @@ const CodingTask = Schema.Struct({
 	id: SessionId,
 	branch: Schema.String,
 	mode: CodingTaskInput.fields.mode,
-	status: SessionRunStatus,
+	status: mayGrow(SessionRunStatus),
 	artifacts: Schema.Literals(["pending", "available", "none"]).annotate({
 		description:
 			"Output capture follows the idle notification. Poll until available or none before requesting files.",
@@ -9043,7 +9100,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Mint a scoped session token")
 			.annotate(
 				OpenApi.Description,
-				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
+				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -9124,7 +9181,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run a prompt without keeping a session")
 			.annotate(
 				OpenApi.Description,
-				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools.",
+				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "runs",
@@ -9347,6 +9404,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	)
 	.add(
 		HttpApiEndpoint.post("createEvalRun", "/v1/eval_runs", {
+			headers: IdempotencyHeaders,
 			payload: CreateEvalRunBody,
 			success: EvalRunResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
@@ -9354,7 +9412,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run an eval set")
 			.annotate(
 				OpenApi.Description,
-				"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle.",
+				"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -9949,7 +10007,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "downloadWorkspaceFile" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.add(
 		HttpApiEndpoint.get("searchWorkspace", "/v1/sessions/:session_id/workspace/search", {
@@ -10268,8 +10326,8 @@ const Sessions = HttpApiGroup.make("sessions")
 						},
 						{
 							command:
-								"checkfu sessions:events stream --session-id sess_123 --after 5 --transform content.0.text -r",
-							description: "Resume after sequence 5 and extract message text",
+								"checkfu sessions:events stream --session-id sess_123 --after 5 --transform '{seq,type}'",
+							description: "Resume after sequence 5 and print each event's number and type",
 						},
 					],
 				},
@@ -11535,7 +11593,8 @@ const Files = HttpApiGroup.make("files")
 				),
 				content_type: Schema.optionalKey(
 					ArtifactContentType.annotate({
-						description: "Media type; inferred from the filename extension when omitted",
+						description:
+							"Media type. When omitted, a raw upload's Content-Type header, unless that is application/octet-stream or application/x-www-form-urlencoded, and then the filename extension",
 					}),
 				),
 				expires_in_seconds: Schema.optionalKey(FileLifetimeFromString),
@@ -11656,7 +11715,7 @@ const Files = HttpApiGroup.make("files")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "files", endpoint: "content" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.add(
 		HttpApiEndpoint.post("createUpload", "/v1/files/uploads", {
@@ -11772,7 +11831,7 @@ const Files = HttpApiGroup.make("files")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "files", endpoint: "download" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 
 const ARTIFACT_UPLOAD_LIMIT = `A version holds at most ${MAX_ARTIFACT_FILES} files, ${MAX_ARTIFACT_FILE_BYTES / 1024 / 1024} MiB each and ${MAX_ARTIFACT_TOTAL_BYTES / 1024 / 1024} MiB in total. Content sent inline in JSON is at most ${MAX_INLINE_FILE_BYTES / 1024 / 1024} MiB per file and ${MAX_INLINE_TOTAL_BYTES / 1024 / 1024} MiB per request, in a body of at most ${MAX_ARTIFACT_BODY_BYTES} bytes; upload a larger file with POST /v1/files and name it by its id.`
@@ -11826,7 +11885,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 						field: "files",
 						flag: "file",
 						description:
-							"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional (repeatable)",
+							"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional. Required unless --made-from is given (repeatable)",
 					},
 					examples: [
 						{
@@ -11941,7 +12000,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 						field: "files",
 						flag: "file",
 						description:
-							"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional (repeatable)",
+							"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional. Required unless --made-from is given (repeatable)",
 					},
 				},
 			})
@@ -12028,7 +12087,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "getFileContent" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.annotate(OpenApi.Description, "Manage artifacts")
 	.middleware(WorkspaceScope)
@@ -12047,7 +12106,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "download" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 
 const Vaults = HttpApiGroup.make("vaults")
@@ -13294,6 +13353,7 @@ export const UpdateWorkspaceBody = Schema.Struct({
 		Schema.Struct({
 			requests_per_minute: Schema.optionalKey(WorkspaceRequestsPerMinute),
 			max_running_sessions: Schema.optionalKey(WorkspaceMaxRunningSessions),
+			when_full: Schema.optionalKey(Schema.Literals(["reject", "queue"])),
 		}).annotate({
 			description:
 				"Change the workspace's request rate or concurrent running-session ceiling. Root API key only. An omitted field keeps its value. The default workspace's request rate cannot change.",
@@ -13866,7 +13926,8 @@ export const CustodyRewrap = Schema.Struct({
 		description: "Secrets that already were as the direction asks.",
 	}),
 	locked: NonNegativeInt.annotate({
-		description: "Secrets no configured key opens. Rotation leaves them as they are.",
+		description:
+			"Secrets no configured key opens, which stay as they are, and those of a part of the deployment that still runs the previous deploy, which can take up to 24 hours. A later sweep reaches the second kind.",
 	}),
 	next_cursor: Schema.NullOr(Schema.String).annotate({
 		description: "Pass it to continue the sweep; null once every vault and session is done.",
@@ -13885,7 +13946,7 @@ const Custody = HttpApiGroup.make("custody")
 			.annotate(OpenApi.Summary, "Rewrap stored secrets")
 			.annotate(
 				OpenApi.Description,
-				"Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again.",
+				"Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "custody",
@@ -13965,6 +14026,16 @@ export const UpdateBudgetBody = Schema.Struct({
 	action: Schema.optionalKey(
 		BudgetAction.annotate({ description: 'Updated hard-limit action: "alert" or "block".' }),
 	),
+	dry_run: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description: "Answer with the budget as it would be, and with its effect, and save nothing.",
+		}),
+	),
+	reason: Schema.optionalKey(
+		Schema.String.check(isNotBlank("Reason"), Schema.isMaxLength(500)).annotate({
+			description: "Why the budget changes, kept in the audit log.",
+		}),
+	),
 })
 /** Decoded request body type for updating a usage budget. */
 export type UpdateBudgetBody = typeof UpdateBudgetBody.Type
@@ -14036,7 +14107,10 @@ const Budgets = HttpApiGroup.make("budgets")
 			error: [...BodyErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Update a budget")
-			.annotate(OpenApi.Description, "Update a budget's name, thresholds, or enforcement action.")
+			.annotate(
+				OpenApi.Description,
+				"Update a budget's name, thresholds, or enforcement action. dry_run previews the change.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "budgets",
 				"x-forge-method-name": "update",
@@ -14218,7 +14292,7 @@ const Decisions = HttpApiGroup.make("decisions")
 		HttpApiEndpoint.post("create", "/v1/decisions", {
 			payload: CreateDecisionsBody,
 			success: DecisionsResponse,
-			error: [...HandlerErrors, ERRORS[403]],
+			error: [...BodyErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Ask the decision model")
 			.annotate(
@@ -14329,6 +14403,122 @@ const Audit = HttpApiGroup.make("audit")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+/** One tool call an agent made. */
+export const ActivityToolCall = Schema.Struct({
+	type: Schema.Literal("tool_call"),
+	id: Schema.String.annotate({ description: "The ID of the tool call's event." }),
+	created_at: Schema.DateTimeUtc.annotate({ description: "When the agent made the call." }),
+	agent_id: AgentId,
+	agent_version: PositiveInt,
+	session_id: SessionId,
+	run_id: Schema.String,
+	actor: Schema.NullOr(Schema.String).annotate({
+		description: "The person the run is for. Null when its opening message named no one.",
+	}),
+	name: Schema.String.annotate({ description: "The tool." }),
+	mcp_server_name: Schema.NullOr(Schema.String).annotate({
+		description: "The MCP server the tool belongs to. Null for a built-in or custom tool.",
+	}),
+	permission: Schema.NullOr(EvaluatedPermission).annotate({
+		description:
+			"allow: the call ran without asking. ask: it waited for a confirmation. Null when no permission was recorded for it.",
+	}),
+	permission_source: Schema.NullOr(PermissionSource),
+	approved: Schema.NullOr(Schema.Boolean).annotate({
+		description:
+			"The answer to a call that waited for a confirmation: true when it was allowed, false when it was denied. Null when no one answered.",
+	}),
+	approved_by: Schema.NullOr(Schema.String).annotate({
+		description: "The actor that answer named. Null when it named no one.",
+	}),
+	is_error: Schema.NullOr(Schema.Boolean).annotate({
+		description: "Whether the call's result was an error. Null when the call has no result.",
+	}),
+	input: Schema.optionalKey(
+		Schema.String.annotate({
+			description: `The call's input as JSON, cut to ${MAX_ACTIVITY_INPUT_LENGTH} characters. Present only with include=inputs.`,
+		}),
+	),
+}).annotate({ identifier: "ActivityToolCall" })
+/** Decoded tool call an agent made. */
+export type ActivityToolCall = typeof ActivityToolCall.Type
+
+/** Response of GET /v1/activity. */
+export const ListActivityResponse = Schema.Struct({
+	data: Schema.Array(ActivityToolCall),
+	unreadable_calls: NonNegativeInt.annotate({
+		description:
+			"How many calls this page leaves out because their stored event can no longer be read.",
+	}),
+	next_page: Schema.NullOr(Schema.String).annotate({
+		description:
+			"Token for the next page, or null when there are no more. A page can be empty and still have a next one.",
+	}),
+}).annotate({ identifier: "ListActivityResponse" })
+/** Decoded response of GET /v1/activity. */
+export type ListActivityResponse = typeof ListActivityResponse.Type
+
+const Activity = HttpApiGroup.make("activity")
+	.add(
+		HttpApiEndpoint.get("list", "/v1/activity", {
+			query: {
+				from: Schema.optionalKey(
+					Schema.DateTimeUtcFromString.pipe(
+						Schema.annotateEncoded({
+							description: `Calls of runs that finished at or after this RFC 3339 UTC time; ${MAX_ACTIVITY_DAYS} days before to when left out.`,
+						}),
+					),
+				),
+				to: Schema.optionalKey(
+					Schema.DateTimeUtcFromString.pipe(
+						Schema.annotateEncoded({
+							description: `Calls of runs that finished before this RFC 3339 UTC time, at most ${MAX_ACTIVITY_DAYS} days after from; now when left out.`,
+						}),
+					),
+				),
+				agent_id: Schema.optionalKey(
+					AgentId.annotate({ description: "Only the calls of this agent." }),
+				),
+				session_id: Schema.optionalKey(
+					SessionId.annotate({ description: "Only the calls of this session." }),
+				),
+				actor: Schema.optionalKey(
+					Schema.String.annotate({
+						description: "Only the calls of runs for this person.",
+					}),
+				),
+				include: Schema.optionalKey(
+					Schema.Literal("inputs").annotate({
+						description:
+							"inputs adds each call's input, as the session's events show it, and records the request in the audit log. Outputs are never included.",
+					}),
+				),
+				limit: Schema.optionalKey(ListLimitFromString),
+				page: Schema.optionalKey(NextPage),
+			},
+			success: ListActivityResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "List tool calls across sessions")
+			.annotate(
+				OpenApi.Description,
+				"List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "activity",
+				"x-forge-method-name": "list",
+				"x-checkfu-cli": {
+					groupDescription: "List what agents did across sessions",
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
+				"x-checkfu-endpoint": { group: "activity", endpoint: "list" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.annotate(OpenApi.Description, "List the tool calls agents made.")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
 type CheckfuApiGroup =
 	| typeof Health
 	| typeof CallerKeys
@@ -14345,6 +14535,7 @@ type CheckfuApiGroup =
 	| typeof Usage
 	| typeof Decisions
 	| typeof Audit
+	| typeof Activity
 	| typeof Agents
 	| typeof Models
 	| typeof CatalogEntries
@@ -14388,6 +14579,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Usage.annotateEndpoints(ApiAccess, apiKeys),
 		Decisions.annotateEndpoints(ApiAccess, apiKeys),
 		Audit.annotateEndpoints(ApiAccess, apiKeys),
+		Activity.annotateEndpoints(ApiAccess, apiKeys),
 		Agents.annotateEndpoints(ApiAccess, apiKeys),
 		Models.annotateEndpoints(ApiAccess, apiKeys),
 		CatalogEntries.annotateEndpoints(ApiAccess, apiKeys),

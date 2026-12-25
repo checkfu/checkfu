@@ -90,7 +90,9 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			project.channels.length === 0 &&
 			project.missing.size === 0
 		) {
-			return yield* usageError("No resource definitions found.")
+			return yield* usageError(
+				`No resource definitions found in ${options.paths.join(", ")}. Add a file such as agents/assistant.md, or run \`checkfu export <folder>\` to write this workspace's resources as files.`,
+			)
 		}
 		const client = yield* getClient
 		const state: ProjectLockfile = locked ?? { version: 1, base_url: client.baseUrl, resources: {} }

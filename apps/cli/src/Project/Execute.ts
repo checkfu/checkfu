@@ -75,18 +75,33 @@ const pendingCreate = Effect.fnUntraced(function* (
 	}
 	if (definition.kind === "agent") {
 		const subagents: Record<string, { readonly id: string; readonly version: number }> = {}
-		for (const { target } of source.references) {
+		const attachments: Record<string, string> = {}
+		for (const { field, target } of source.references) {
 			const match = lookup(target)
-			if (match?.version === undefined) {
-				return yield* usageError(`A subagent has no applied Agent version for ${target}.`)
+			if (field === "memory_stores") {
+				if (match === undefined) {
+					return yield* usageError(`${source.key}: no applied ID for ${target}.`)
+				}
+				attachments[target] = match.id
+			} else {
+				if (match?.version === undefined) {
+					return yield* usageError(`A subagent has no applied Agent version for ${target}.`)
+				}
+				subagents[target] = { id: match.id, version: match.version }
 			}
-			subagents[target] = { id: match.id, version: match.version }
 		}
 		return {
 			kind: "agent",
 			key,
 			hash,
-			...(source.references.length === 0 ? {} : { dependencies: { subagents } }),
+			...(source.references.length === 0
+				? {}
+				: {
+						dependencies: {
+							subagents,
+							...(Object.keys(attachments).length === 0 ? {} : { attachments }),
+						},
+					}),
 		}
 	}
 	if (definition.kind !== "automation") {

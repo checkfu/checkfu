@@ -141,7 +141,9 @@ export const Runs = Html.component({
 								actionLink(h, "/runs", link("/runs"), "outline").children("Clear filters"),
 							),
 				h.section.attrs({ ...sx(styles.section), "aria-labelledby": "run-failures" }).children(
-					h.h2.attrs({ id: "run-failures", ...sx(ui.medium) }).children("Failures by error type"),
+					h.h2
+						.attrs({ id: "run-failures", ...sx(ui.medium) })
+						.children("Failures in the last 30 days"),
 					failuresError === undefined ? null : Callout(h, "error", [failuresError.message]),
 					failures === undefined
 						? failuresError === undefined
@@ -152,7 +154,7 @@ export const Runs = Html.component({
 								stackOnSmall: true,
 								rows: failures,
 								rowKey: ({ key }) => key ?? "",
-								empty: "No failed runs.",
+								empty: "No failed runs in the last 30 days.",
 								columns: [
 									{
 										key: "error",

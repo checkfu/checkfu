@@ -10,6 +10,7 @@ import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { startGitHubEmulator } from "./GitHubEmulator.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev, stripAnsi } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const startInbound = (providerUrl: string, signal: AbortSignal, stage?: string) =>
 	startAlchemyDev(providerUrl, providerUrl, stage, {
@@ -136,7 +137,7 @@ it(
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: "Webhook fixture agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 			})
 			const environment = await api.createResource("/v1/environments", {
 				name: "Webhook fixture environment",
@@ -275,7 +276,7 @@ it(
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: "Catalog webhook fixture",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 			})
 			const environment = await api.createResource("/v1/environments", {
 				name: "Catalog webhook environment",
@@ -419,7 +420,7 @@ it(
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: "Webhook workflow agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 			})
 			const environment = await api.createResource("/v1/environments", {
 				name: "Webhook workflow environment",
@@ -562,7 +563,7 @@ it(
 			})
 			const agent = await api.createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Inbound fixture",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 			})
 			const env = await api.createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Inbound environment",
@@ -1183,7 +1184,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			})
 			const reader = await api.createResource("/v1/agents", {
 				name: "Issue reader",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				mcp_servers: [{ type: "url", name: "issues", url: connector.url }],
 				tools: [
 					{
