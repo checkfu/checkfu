@@ -1,3 +1,4 @@
+import { joinBytes } from "@checkfu/sdk/JoinBytes"
 export const readResponseBytes = async (
 	body: ReadableStream<Uint8Array>,
 	limit: number,
@@ -31,11 +32,5 @@ export const readResponseBytes = async (
 	} finally {
 		reader.releaseLock()
 	}
-	const result = new Uint8Array(size)
-	let offset = 0
-	for (const chunk of chunks) {
-		result.set(chunk, offset)
-		offset += chunk.byteLength
-	}
-	return result
+	return joinBytes(chunks)
 }
