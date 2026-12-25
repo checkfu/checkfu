@@ -19,7 +19,7 @@ Every Checkfu management endpoint returns the same JSON error envelope. Branch o
 
 Batch event sends (`POST /v1/sessions/{session_id}/events`) may also include `accepted`, `failed_index`, and `unconfirmed_index`.
 
-Provider webhook and channel ingress routes (`POST /v1/incoming/{binding_id}` and `POST /v1/incoming/channels/{channel_id}`) return `{ "error": "Invalid or expired signature." }` with `401` on signature failure; branch on HTTP status for delivery responses.
+Provider webhook and Channel deliveries, which both arrive at `POST /v1/incoming/{binding_id}` (a Channel under its own ID), return `{ "error": "Invalid or expired signature." }` with `401` on signature failure; branch on HTTP status for delivery responses.
 
 ## Status codes
 
@@ -69,7 +69,7 @@ A `503` carrying `x-should-retry: true` is safe to retry with the same `Idempote
 | `automation_graph_unusable`        | `400`        | Workflow graph or template expression is invalid (response names affected nodes).                                                                                                                                        |
 | `decision_model_unavailable`       | `400`        | `decide` or `criteria` step lacks a usable decision provider (TypeSafe/OpenRouter credential, `TYPESAFE_API_KEY`, or Cloudflare AI Gateway).                                                                             |
 | `automation_capacity_reached`      | `429`        | Workspace already has 100 live Automations. Archive one before creating another.                                                                                                                                         |
-| `automation_dependency_in_use`     | `409`        | An active Automation guards this Agent or Environment against archival (`error.automation_id` identifies it).                                                                                                            |
+| `automation_dependency_in_use`     | `409`        | An archive that sends `version` is refused while an Automation that is not archived uses this Agent or Environment (`error.automation_id` identifies it). An archive without `version` is not checked.                   |
 | `credential_url_taken`             | `409`        | Vault already contains an active Credential for this MCP server URL.                                                                                                                                                     |
 | `mcp_server_blocked`               | `400`        | Environment networking policy blocks the Agent's MCP server host.                                                                                                                                                        |
 | `mcp_server_credential_invalid`    | `400`        | Selected Credential cannot authenticate the target MCP server.                                                                                                                                                           |

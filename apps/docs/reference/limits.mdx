@@ -3,7 +3,7 @@ title: "Limits"
 description: "Every size, count, timeout, rate, and retention limit Checkfu enforces."
 ---
 
-Limits are identical across deployments, except where a row names a deployment setting. Exceeding a limit fails with `400`, `409` (resource storage caps such as memories per store or credentials per vault), `413`, or `429`, and the error message names the limit, except on `413`, which says only that the body is too large. Lengths are in characters unless marked bytes.
+Limits are identical across deployments, except where a row names a deployment setting. Exceeding a limit fails with `400`, `409` (resource storage caps such as memories per store or credentials per vault), `413`, or `429`, and the error message names the limit: a `413` reads, for example, `Request body exceeds 163840 bytes.` One answer does not: an incoming webhook delivery that holds several events answers a `413` with `Body is too large.` when one of them is over the limit. Lengths are in characters unless marked bytes.
 
 ## Request bodies
 
@@ -17,7 +17,7 @@ Limits are identical across deployments, except where a row names a deployment s
 | `POST /v1/files` (raw / multipart)                                  | 104,857,600 (100 MiB) / 16 MiB |
 | `POST /v1/files/uploads` (in parts of 8 MiB, completed within 24 h) | 524,288,000 (500 MiB)          |
 | `PUT /v1/environments/{environment_id}/work/{item_id}/output`       | 16,777,216 (16 MiB)            |
-| `POST /v1/incoming/{binding_id}`, `POST /v1/incoming/channels/{id}` | 65,536 (64 KiB)                |
+| `POST /v1/incoming/{binding_id}` (incoming bindings and Channels)   | 65,536 (64 KiB)                |
 | Memory create and update                                            | 616,384                        |
 | MCP `POST /mcp`                                                     | 16,248,832                     |
 
