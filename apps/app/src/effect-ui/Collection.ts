@@ -14,12 +14,14 @@ export const CollectionError = Schema.Struct({
 	message: Schema.String,
 	signedOut: Schema.Boolean,
 	unavailable: Schema.Boolean,
+	refused: Schema.Boolean,
 })
 
 export const collectionError = (error: unknown): typeof CollectionError.Type => ({
 	message: errorMessage(error),
 	signedOut: isSignedOut(error),
 	unavailable: error instanceof ApiError && error.status === 404,
+	refused: error instanceof ApiError && error.status === 403,
 })
 
 export const routeLink = <M>(h: Html.H<M>, href: string, message: M) =>
