@@ -245,6 +245,15 @@ export const AutomationClientLive = Layer.effect(
 			return {
 				initRun: (input) => call("initRun", (s) => s.initRun(input)),
 				getRun: () => call("getRun", (s) => s.getRun()),
+				getRecord: () =>
+					call("getRecord", (s) => s.getRecord()).pipe(
+						whenUpdating(
+							Effect.all({
+								meta: call("getRun", (s) => s.getRun()),
+								details: call("getDetails", (s) => s.getDetails()),
+							}),
+						),
+					),
 				keepRunAlive: () => call("keepRunAlive", (s) => s.keepRunAlive()),
 				armDrive: (delayMs) => call("armDrive", (s) => s.armDrive(delayMs)),
 				recordStep: (input) => call("recordStep", (s) => s.recordStep(input)),
@@ -275,6 +284,9 @@ export const AutomationClientLive = Layer.effect(
 				getModelSpend: () => call("getModelSpend", (s) => s.getModelSpend()),
 				reportBudgetSpend: (report) =>
 					call("reportBudgetSpend", (s) => s.reportBudgetSpend(report)),
+				// An object still on v0.0.9 knows no run budgets, and the run must stay readable.
+				getBudgetUse: () =>
+					call("getBudgetUse", (s) => s.getBudgetUse()).pipe(whenUpdating(Effect.succeed(null))),
 				endRun: (finish) => {
 					const end = call("endRun", (s) => s.endRun(finish))
 					// An object that refuses both has become new between the two calls.
@@ -386,6 +398,7 @@ export const makeAutomationClientFromStores = (
 		return {
 			initRun: (input) => runSync(() => s().initRun(input)),
 			getRun: () => runSync(() => s().getRun()),
+			getRecord: () => runSync(() => ({ meta: s().getRun(), details: s().getDetails() })),
 			keepRunAlive: () => Effect.void,
 			armDrive: () => Effect.succeed(false),
 			recordStep: (input) => runSync(() => s().recordStep(input)),
@@ -409,6 +422,7 @@ export const makeAutomationClientFromStores = (
 			recordModelUsage: (usage, priced) => runSync(() => s().recordModelRequest(usage, priced)),
 			getModelSpend: () => runSync(() => s().getModelSpend()),
 			reportBudgetSpend: (report) => runSync(() => s().reportBudgetSpend(report)),
+			getBudgetUse: () => runSync(() => s().getBudgetUse()),
 			endRun: (finish) => runSync(() => s().finishRun(finish)),
 			settled: () => Effect.void,
 			getDetails: () => runSync(() => s().getDetails()),

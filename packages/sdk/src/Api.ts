@@ -4476,6 +4476,23 @@ export const AutomationRunResource = Schema.Struct({
 		description: "The Agent and version recorded for this run, if any.",
 	}),
 	session_id: Schema.NullOr(Schema.String),
+	budget: Schema.optionalKey(
+		Schema.Struct({
+			limit_micro_usd: NonNegativeInt.annotate({
+				description: "The run_budget_micro_usd the run started with.",
+			}),
+			spent_micro_usd: NonNegativeInt.annotate({
+				description:
+					"What the run has spent so far in micro-USD, with the Sessions its steps started, their subagents and the runs it started.",
+			}),
+			unpriced_requests: NonNegativeInt.annotate({
+				description: "Requests with no known price, whose cost `spent_micro_usd` leaves out.",
+			}),
+		}).annotate({
+			description:
+				"The run's budget and its spend, when reading one run of an Automation with a run_budget_micro_usd.",
+		}),
+	),
 	rerun_of: Schema.optionalKey(ResourceId),
 	parent_run_id: Schema.optionalKey(ResourceId),
 	result: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH))),

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 
 export const journeyTags = [
 	{ name: "acceptance" },
@@ -123,15 +123,20 @@ const workerdRest = (existsSync(workerdDirectory) ? readdirSync(workerdDirectory
 	.filter((name) => !grouped.has(`test/workerd/${name}.workerd.ts`))
 	.toSorted()
 
-// The browser journeys run in two legs. Files starting browser-a or browser-c run in browser, and
-// every other browser file runs in browser-rest, so a new file is never left out.
+// A browser file that starts the local stack needs Docker and the machine images. Those files run
+// after merge in two legs: names starting browser-a or browser-c in browser, the others in
+// browser-rest. Every other browser file runs in browser-dashboard, also on a pull request that
+// changes the Dashboard.
 const browserFirst = ["test/browser-a", "test/browser-c"]
 const appTestDirectory = new URL("../../apps/app/test/", import.meta.url)
-const browserRest = (existsSync(appTestDirectory) ? readdirSync(appTestDirectory) : [])
+const browserFiles = (existsSync(appTestDirectory) ? readdirSync(appTestDirectory) : [])
 	.filter((name) => name.startsWith("browser-") && name.endsWith(".test.ts"))
 	.map((name) => `test/${name}`)
-	.filter((file) => !browserFirst.some((prefix) => file.startsWith(prefix)))
 	.toSorted()
+const browserStack = browserFiles.filter((file) =>
+	readFileSync(new URL(`../${file}`, appTestDirectory), "utf8").includes("/WorkerdStack.ts"),
+)
+const isBrowserFirst = (file: string) => browserFirst.some((prefix) => file.startsWith(prefix))
 
 export const groups = {
 	clients: {
@@ -154,8 +159,24 @@ export const groups = {
 			"session-files",
 		].map((name) => `test/${name}.test.ts`),
 	},
-	browser: { cwd: "apps/app", script: "test", filter: undefined, files: browserFirst },
-	"browser-rest": { cwd: "apps/app", script: "test", filter: undefined, files: browserRest },
+	browser: {
+		cwd: "apps/app",
+		script: "test",
+		filter: undefined,
+		files: browserStack.filter(isBrowserFirst),
+	},
+	"browser-rest": {
+		cwd: "apps/app",
+		script: "test",
+		filter: undefined,
+		files: browserStack.filter((file) => !isBrowserFirst(file)),
+	},
+	"browser-dashboard": {
+		cwd: "apps/app",
+		script: "test",
+		filter: undefined,
+		files: browserFiles.filter((file) => !browserStack.includes(file)),
+	},
 	conformance: {
 		cwd: "apps/api",
 		script: "test",
@@ -195,4 +216,8 @@ export const groups = {
 } as const
 
 export type Group = keyof typeof groups
+
+export const usesMachineImages = (name: Group) =>
+	groups[name].script === "test:workerd" || name === "browser" || name === "browser-rest"
+
 export const groupNames = Object.keys(groups).filter((name): name is Group => name in groups)

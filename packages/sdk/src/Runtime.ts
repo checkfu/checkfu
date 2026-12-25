@@ -447,6 +447,8 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 		const maxRetries = yield* normalizeMaxRetries(options?.maxRetries, runtime.maxRetries)
 		const effectiveTimeout = yield* resolveTimeout(options?.timeout, runtime.timeout)
 		let replay: ReplayRequest | undefined
+		// The caller can repeat a write with its own key. It never sees a generated one.
+		const callerKeyed = options?.idempotencyKey !== undefined
 		let sentMethod: string | undefined
 
 		const runAttempt = (): Effect.Effect<WithResponse<A>, CheckfuSdkError> =>
@@ -462,7 +464,7 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 								},
 							}),
 					onRequest: (method: string) => {
-						sentMethod = method
+						sentMethod = callerKeyed ? undefined : method
 					},
 					onResponse: (res: HttpClientResponse.HttpClientResponse) => {
 						lastResponse = res
@@ -495,7 +497,7 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 								}),
 							)
 						}
-						const mapped = mapRawClientError(error, lastResponse?.headers)
+						const mapped = mapRawClientError(error, lastResponse?.headers, callerKeyed)
 						const response = unreadErrorResponse(error)
 						if (response === undefined) {
 							return Effect.fail(mapped)

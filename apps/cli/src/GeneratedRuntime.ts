@@ -195,29 +195,65 @@ const flagIssue = (
 	}
 }
 
+/** How to write a flag that takes a list and got one entry of it, or undefined when a list would not help. */
+const listForm = (
+	decode: (body: StructuredRecord) => Effect.Effect<unknown, Schema.SchemaError>,
+	spec: GeneratedOperationDescriptor,
+	flags: StructuredRecord,
+	wrong: SchemaIssue.Issue,
+): Effect.Effect<string | undefined> => {
+	const field = wrong._tag === "Pointer" ? wrong.path[0] : undefined
+	const flag = spec.flags.find((fl) => fl.location === "body" && fl.wireName === field)
+	const value = flag === undefined ? undefined : flags[flag.wireName]
+	if (flag === undefined || value === undefined || Array.isArray(value)) {
+		return Effect.undefined
+	}
+	const entries =
+		typeof value === "string" ? value.split(",").map((entry) => entry.trim()) : [value]
+	const list = { [flag.wireName]: entries }
+	const message = `--${flag.flagName} takes a list. ${
+		typeof value === "string"
+			? `Write it as --${flag.flagName} '${JSON.stringify(entries)}'.`
+			: "Put the value in square brackets: [ ... ]."
+	}`
+	return decode({ ...flags, ...list }).pipe(
+		Effect.match({
+			onSuccess: () => message,
+			onFailure: ({ issue }) => (flagIssue(issue, list) === undefined ? message : undefined),
+		}),
+	)
+}
+
 /** What stdin has to add to the flags, or the error of a flag that is wrong whatever stdin adds. */
 const stdinNeed = (
 	schema: Schema.Top | undefined,
 	flags: StructuredRecord,
-	label: string,
-): Effect.Effect<StdinNeed, CliFailure> =>
-	schema === undefined
-		? Effect.succeed({ type: Object.keys(flags).length > 0 ? "optional" : "unused" })
-		: Schema.decodeEffect(schema as Schema.Codec<unknown, unknown, never, unknown>)(flags, {
-				errors: "all",
-			}).pipe(
-				Effect.matchEffect({
-					onSuccess: () => stdinNeed(undefined, flags, label),
-					onFailure: (error) => {
-						const wrong = flagIssue(error.issue, flags)
-						const reason = (cause: Schema.SchemaError) =>
-							`Invalid ${label}: ${requestSchemaMessage(cause, flags)}`
-						return wrong === undefined
-							? Effect.succeed<StdinNeed>({ type: "required", reason: reason(error) })
-							: Effect.fail(usageError(reason(new Schema.SchemaError(wrong))))
-					},
-				}),
-			)
+	spec: GeneratedOperationDescriptor,
+): Effect.Effect<StdinNeed, CliFailure> => {
+	const given: StdinNeed = { type: Object.keys(flags).length > 0 ? "optional" : "unused" }
+	if (schema === undefined) {
+		return Effect.succeed(given)
+	}
+	const decode = (body: StructuredRecord) =>
+		Schema.decodeEffect(schema as Schema.Codec<unknown, unknown, never, unknown>)(body, {
+			errors: "all",
+		})
+	return decode(flags).pipe(
+		Effect.as(given),
+		Effect.catch((error) => {
+			const wrong = flagIssue(error.issue, flags)
+			const reason = (cause: Schema.SchemaError) =>
+				`Invalid ${spec.cliLabel} payload: ${requestSchemaMessage(cause, flags)}`
+			return wrong === undefined
+				? Effect.succeed<StdinNeed>({ type: "required", reason: reason(error) })
+				: listForm(decode, spec, flags, wrong).pipe(
+						Effect.flatMap((form) =>
+							Effect.fail(usageError(form ?? reason(new Schema.SchemaError(wrong)))),
+						),
+					)
+		}),
+	)
+}
 
 const collectFlags = (
 	spec: GeneratedOperationDescriptor,
@@ -308,10 +344,9 @@ const readBody = (
 	payloadSchema: Schema.Top | undefined,
 ): Effect.Effect<StructuredRecord, CliFailure, FileSystem.FileSystem | Stdio.Stdio> =>
 	Effect.gen(function* () {
-		const label = `${spec.cliLabel} payload`
 		const repeatFlag = spec.flags.find((fl) => fl.kind === "repeat-structured")
 		if (repeatFlag === undefined) {
-			const need = yield* stdinNeed(payloadSchema, flags, label)
+			const need = yield* stdinNeed(payloadSchema, flags, spec)
 			return { ...(yield* readPipedStdinRecord(need, spec.cliLabel, maxBytes)), ...flags }
 		}
 		const rawList = rawFlags[repeatFlag.propName]
@@ -328,7 +363,7 @@ const readBody = (
 				)
 			}
 			const body = { [repeatFlag.wireName]: parsed, ...flags }
-			yield* stdinNeed(payloadSchema, body, label)
+			yield* stdinNeed(payloadSchema, body, spec)
 			if (Option.isSome(yield* readPipedStdin({ type: "optional" }, maxBytes))) {
 				return yield* usageError(
 					`Provide ${repeatFlag.wireName} via either --${repeatFlag.flagName} or stdin, not both.`,
@@ -336,7 +371,7 @@ const readBody = (
 			}
 			return body
 		}
-		const stdinVal = yield* readPipedStdin(yield* stdinNeed(payloadSchema, flags, label), maxBytes)
+		const stdinVal = yield* readPipedStdin(yield* stdinNeed(payloadSchema, flags, spec), maxBytes)
 		if (Option.isNone(stdinVal)) {
 			return repeatFlag.required
 				? yield* usageError(`Provide at least one item via --${repeatFlag.flagName} or stdin.`)

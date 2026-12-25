@@ -30,6 +30,7 @@ import type {
 	RunForkBranchRecord,
 	RunBudgetAnswer,
 	RunBudgetReport,
+	RunBudgetUse,
 	RecordedModelRequest,
 	RunModelSpend,
 	RunModelUsage,
@@ -156,6 +157,12 @@ export class AutomationRunDriver extends Context.Service<
 	AutomationRunDriverService
 >()("@checkfu/api/Workflow/AutomationRunDriver") {}
 
+/** A run with its details, as one read of its object has them. */
+interface AutomationRunRecord {
+	readonly meta: AutomationRunMeta | null
+	readonly details: AutomationRunDetailsRecord
+}
+
 /** RPC surface exposed by a per-run `AutomationRunDO` Durable Object. */
 export type AutomationRunObjectShape = {
 	readonly initRun: (input: {
@@ -166,6 +173,7 @@ export type AutomationRunObjectShape = {
 		readonly graphJson: string
 	}) => Effect.Effect<AutomationRunMeta>
 	readonly getRun: () => Effect.Effect<AutomationRunMeta | null>
+	readonly getRecord: () => Effect.Effect<AutomationRunRecord>
 	/** Called by the executor while it works on the run, more often than the recovery interval. */
 	readonly keepRunAlive: () => Effect.Effect<void>
 	/**
@@ -221,6 +229,8 @@ export type AutomationRunObjectShape = {
 	readonly getModelSpend: () => Effect.Effect<RunModelSpend>
 	/** Records what a Session or a child run has spent, when given, and answers whether this run's own budget allows another model request. */
 	readonly reportBudgetSpend: (report?: RunBudgetReport) => Effect.Effect<RunBudgetAnswer>
+	/** What the run has spent of its own budget; null when it has none. */
+	readonly getBudgetUse: () => Effect.Effect<RunBudgetUse | null>
 	/**
 	 * Ends the run; false when it had already ended. Its settlement is delivered again from the alarm
 	 * until `settled` clears it. Not `finishRun`, which v0.0.9 has with other arguments.
@@ -530,6 +540,7 @@ export const makeAutomationRunObjectController = (
 				}),
 			),
 		getRun: () => Effect.sync(() => store().getRun()),
+		getRecord: () => Effect.sync(() => ({ meta: store().getRun(), details: store().getDetails() })),
 		keepRunAlive: () =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(() => syncRecoveryAlarm(nowMs)),
@@ -611,6 +622,7 @@ export const makeAutomationRunObjectController = (
 			),
 		getModelSpend: () => Effect.sync(() => store().getModelSpend()),
 		reportBudgetSpend: (report) => Effect.sync(() => store().reportBudgetSpend(report)),
+		getBudgetUse: () => Effect.sync(() => store().getBudgetUse()),
 		endRun: ({ settlement, ...finish }) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -717,6 +729,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					alarm,
 					initRun: controller.initRun,
 					getRun: controller.getRun,
+					getRecord: controller.getRecord,
 					keepRunAlive: controller.keepRunAlive,
 					armDrive: controller.armDrive,
 					recordStep: controller.recordStep,
@@ -737,6 +750,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					recordModelUsage: controller.recordModelUsage,
 					getModelSpend: controller.getModelSpend,
 					reportBudgetSpend: controller.reportBudgetSpend,
+					getBudgetUse: controller.getBudgetUse,
 					endRun: controller.endRun,
 					settled: controller.settled,
 					getDetails: controller.getDetails,

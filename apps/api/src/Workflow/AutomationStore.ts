@@ -89,6 +89,11 @@ export interface RunModelSpend {
 	readonly unpriced_requests: number
 }
 
+/** What a run has spent of its own budget, with the Sessions and runs its steps started. */
+export interface RunBudgetUse extends RunModelSpend {
+	readonly limit_micro_usd: number
+}
+
 /** `stored` is false for a request the run already had. v0.0.9 does not say. */
 export interface RecordedModelRequest extends RunModelSpend {
 	readonly stored?: boolean
@@ -1264,6 +1269,29 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			: { spent_micro_usd: rowNumber(row, "spent"), unpriced_requests: rowNumber(row, "unpriced") }
 	}
 
+	const getTotalSpend = (): RunModelSpend => {
+		const steps = getModelSpend()
+		const reported = sqlOne(
+			sql,
+			"SELECT COALESCE(SUM(spent_micro_usd), 0) AS spent, COALESCE(SUM(unpriced_requests), 0) AS unpriced FROM run_budget_spend",
+		)
+		return reported === undefined
+			? steps
+			: {
+					spent_micro_usd: steps.spent_micro_usd + rowNumber(reported, "spent"),
+					unpriced_requests: steps.unpriced_requests + rowNumber(reported, "unpriced"),
+				}
+	}
+
+	const getBudgetUse = (): RunBudgetUse | null => {
+		const run = sqlOne(
+			sql,
+			"SELECT json_extract(NULLIF(graph_json, ''), '$.run_budget_micro_usd') AS budget FROM run_meta WHERE id = 1",
+		)
+		const limit = run === undefined ? null : rowNullableNumber(run, "budget")
+		return limit === null ? null : { limit_micro_usd: limit, ...getTotalSpend() }
+	}
+
 	// A last agent step ends its run when its Session starts, so the budget still holds that first turn.
 	// A turn someone starts after the run has ended is not the run's.
 	const reportBudgetSpend = (report?: RunBudgetReport): RunBudgetAnswer =>
@@ -1289,19 +1317,13 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 					report.unpriced_requests,
 				)
 			}
-			const steps = getModelSpend()
-			const reported = sqlOne(
-				sql,
-				"SELECT COALESCE(SUM(spent_micro_usd), 0) AS spent, COALESCE(SUM(unpriced_requests), 0) AS unpriced FROM run_budget_spend",
-			)
-			const spent = steps.spent_micro_usd + (reported ? rowNumber(reported, "spent") : 0)
-			const unpriced = steps.unpriced_requests + (reported ? rowNumber(reported, "unpriced") : 0)
+			const spend = getTotalSpend()
 			const standing =
 				budget === null
 					? "open"
-					: spent >= budget
+					: spend.spent_micro_usd >= budget
 						? "budget_reached"
-						: unpriced > 0
+						: spend.unpriced_requests > 0
 							? "budget_unavailable"
 							: "within"
 			return {
@@ -1313,8 +1335,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 								run_id: above,
 								report: {
 									payer_id: rowString(run, "run_id"),
-									spent_micro_usd: spent,
-									unpriced_requests: unpriced,
+									...spend,
 									...(report?.turn === undefined ? {} : { turn: report.turn }),
 								},
 							},
@@ -1578,6 +1599,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		isDispatchClaimed,
 		getModelSpend,
 		reportBudgetSpend,
+		getBudgetUse,
 		recordModelRequest,
 		nextUsageAttemptAt,
 		flushUsageOutbox,

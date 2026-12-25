@@ -91,6 +91,7 @@ import { AutomationResourcesLive } from "./Workflow/AutomationResources.ts"
 import { AutomationCodeLive } from "./Workflow/AutomationCode.ts"
 import { AutomationToolCatalogLive, AutomationToolLive } from "./Workflow/AutomationTool.ts"
 import { ArtifactBytesLive } from "./Artifacts/ArtifactBytesLive.ts"
+import { EnvironmentLayerObjectsR2 } from "./Workspace/EnvironmentLayerObjects.ts"
 import { ArtifactObjectsLive, ArtifactStoreR2 } from "./Artifacts/ArtifactObjects.do.ts"
 import { FileBytesLive } from "./Files/FileBytesLive.ts"
 import { FileObjectsLive, FileStoreR2 } from "./Files/FileObjects.do.ts"
@@ -136,6 +137,10 @@ import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
 const ArtifactStoreLive = ArtifactStoreR2.pipe(
 	Layer.provide(ArtifactObjectsLive),
 	Layer.provide([Cloudflare.R2.ReadBucketBinding, Cloudflare.R2.ReadWriteBucketBinding]),
+)
+
+const EnvironmentLayerObjectsLive = EnvironmentLayerObjectsR2.pipe(
+	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 )
 
 const FileStoreLive = FileStoreR2.pipe(
@@ -396,6 +401,7 @@ const apiWorkerGraph = Layer.mergeAll(
 	McpEventRunnerRuntimeLive,
 	ArtifactStoreLive,
 	ArtifactBytesRuntimeLive,
+	EnvironmentLayerObjectsLive,
 	FileStoreLive,
 	FileBytesRuntimeLive,
 	CustomToolFaultsLive,

@@ -38,6 +38,7 @@ on:
           - ui
           - browser
           - browser-rest
+          - browser-dashboard
           - conformance
           - mcp
           - api
