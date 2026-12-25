@@ -346,5 +346,5 @@ export const makeTestServer = Effect.gen(function* () {
 			),
 		)
 
-	return { fetch, fetchWeb, connect, apiRequests, apiFetch }
+	return { fetch, fetchWeb, connect, apiRequests, apiFetch, runWithApi }
 })
