@@ -1567,6 +1567,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							await saveLocalFiles(turn)
 							return sleepNow(false)
 						},
+						committed: () =>
+							storage.kv.get<string>(AGENT_COMMIT) !== undefined || disk().headCommitId() === null,
 						restore: async () => {
 							const scope = agentScope()
 							return scope === null ? null : replace(scope)
