@@ -26,11 +26,13 @@ const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderS
 		if (endpointError !== null) {
 			return rejectedStream(model, endpointError)
 		}
+		const onPayload = withoutFinishedThinking(model, options?.onPayload)
 		return runAnthropicMessagesRefusalGuard(model, options, wireOptions, async (overrides) => {
 			const anthropicMessages = await loadAnthropicMessages()
-			return anthropicMessages.stream(model, withoutFinishedThinking(model, context), {
+			return anthropicMessages.stream(model, context, {
 				...options,
 				...overrides,
+				...(onPayload === undefined ? {} : { onPayload }),
 			})
 		})
 	},
@@ -42,11 +44,13 @@ const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderS
 		if (endpointError !== null) {
 			return rejectedStream(model, endpointError)
 		}
+		const onPayload = withoutFinishedThinking(model, options?.onPayload)
 		return runAnthropicMessagesRefusalGuard(model, options, wireOptions, async (overrides) => {
 			const anthropicMessages = await loadAnthropicMessages()
-			return anthropicMessages.streamSimple(model, withoutFinishedThinking(model, context), {
+			return anthropicMessages.streamSimple(model, context, {
 				...options,
 				...overrides,
+				...(onPayload === undefined ? {} : { onPayload }),
 			})
 		})
 	},

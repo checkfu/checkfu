@@ -1,4 +1,5 @@
 import type { AssistantMessage, Context, Tool } from "@earendil-works/pi-ai"
+import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import { createProviderModels } from "../src/Providers/ProviderRegistry.ts"
 import type { ProviderSpec } from "../src/Providers/Types.ts"
@@ -31,12 +32,13 @@ const tool = (name: string): Tool => ({
 })
 
 type Turn = Context["messages"]
+type Reply = (thought: string, call?: string) => AssistantMessage
 
-const run = async (
+const send = async (
 	provider: string,
 	modelId: string,
 	tools: ReadonlyArray<Tool>,
-	turns: (reply: (thought: string, call?: string) => AssistantMessage) => Turn,
+	turns: (reply: Reply) => Turn,
 ) => {
 	const models = createProviderModels({
 		env: {
@@ -82,12 +84,35 @@ const run = async (
 		},
 	)
 	expect(sent).toHaveLength(1)
-	const body = sent[0] ?? ""
+	return sent[0] ?? ""
+}
+
+const run = async (...request: Parameters<typeof send>) => {
+	const body = await send(...request)
 	return {
 		thoughts: ["first", "second", "third"].filter((thought) => body.includes(`signed ${thought}`)),
 		calls: ["read", "search", "lookup"].filter((name) => body.includes(`call_${name}`)),
 	}
 }
+
+const messagesOf = (body: string) =>
+	Schema.decodeSync(
+		Schema.fromJsonString(
+			Schema.Struct({
+				messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.Unknown })),
+			}),
+		),
+	)(body).messages
+
+// The API reads a string as one text block, and the library writes that block out where it sets a breakpoint.
+const prefixOf = (messages: ReturnType<typeof messagesOf>) =>
+	JSON.stringify(
+		messages.map(({ role, content }) => ({
+			role,
+			content: typeof content === "string" ? [{ type: "text", text: content }] : content,
+		})),
+		(key, value: unknown) => (key === "cache_control" ? undefined : value),
+	)
 
 const user = (text: string): Turn[number] => ({ role: "user", content: text, timestamp: 1 })
 const result = (name: string): Turn[number] => ({
@@ -99,7 +124,7 @@ const result = (name: string): Turn[number] => ({
 	timestamp: 3,
 })
 
-const finished = (reply: (thought: string, call?: string) => AssistantMessage): Turn => [
+const finished = (reply: Reply): Turn => [
 	user("Read it."),
 	reply("first", "read"),
 	result("read"),
@@ -119,7 +144,7 @@ describe("the thinking of finished turns", () => {
 
 	it("stays out after a turn that loaded a tool, and the running turn keeps its own", async () => {
 		const tools = [tool("search"), tool("lookup")]
-		const loading = (reply: (thought: string, call?: string) => AssistantMessage): Turn => [
+		const loading = (reply: Reply): Turn => [
 			user("Look it up."),
 			reply("first", "search"),
 			result("search"),
@@ -137,6 +162,72 @@ describe("the thinking of finished turns", () => {
 				user("And now?"),
 			]),
 		).toEqual({ thoughts: [], calls: ["search", "lookup"] })
+	})
+
+	it("is sent whole for a turn that a message was steered into", async () => {
+		const tools = [tool("read"), tool("lookup")]
+		const steered = (reply: Reply): Turn => [
+			user("Read it."),
+			reply("first", "read"),
+			result("read"),
+			user("Look it up as well."),
+			reply("second", "lookup"),
+			result("lookup"),
+		]
+		expect(await run(...GATEWAY, tools, steered)).toEqual({
+			thoughts: ["first", "second"],
+			calls: ["read", "lookup"],
+		})
+		expect(
+			await run(...GATEWAY, tools, (reply) => [...steered(reply), reply("third"), user("Thanks.")]),
+		).toEqual({ thoughts: [], calls: ["read", "lookup"] })
+	})
+
+	it("goes with its redacted blocks and with a message that held nothing else", async () => {
+		const body = await send(...GATEWAY, [tool("read")], (reply) => [
+			user("Read it."),
+			{
+				...reply("first", "read"),
+				content: [
+					{ type: "thinking", thinking: "", thinkingSignature: "sealed first", redacted: true },
+					{ type: "toolCall", id: "call_read", name: "read", arguments: {} },
+				],
+			},
+			result("read"),
+			{
+				...reply("second"),
+				content: [{ type: "thinking", thinking: "second", thinkingSignature: "signed second" }],
+			},
+			user("Go on."),
+		])
+		expect(body).not.toContain("sealed first")
+		expect(body).not.toContain("signed second")
+		expect(messagesOf(body).map(({ role }) => role)).toEqual(["user", "assistant", "user", "user"])
+	})
+
+	it("leaves a cache breakpoint where the last finished turn opened, also after 12 tool rounds", async () => {
+		const tools = [tool("read")]
+		const rounds = (reply: Reply, asked: string): Turn => [
+			user(asked),
+			...Array.from({ length: 12 }, () => [reply("first", "read"), result("read")]).flat(),
+			reply("second"),
+		]
+		const opening = messagesOf(
+			await send(...GATEWAY, tools, (reply) => [...rounds(reply, "One."), user("Two.")]),
+		)
+		const body = await send(...GATEWAY, tools, (reply) => [
+			...rounds(reply, "One."),
+			...rounds(reply, "Two."),
+			user("Three."),
+		])
+		const next = messagesOf(body)
+		const breakpoints = next.flatMap((message, index) =>
+			JSON.stringify(message).includes('"cache_control"') ? [index] : [],
+		)
+		expect(breakpoints).toEqual([opening.length - 1, next.length - 1])
+		expect(next.length - opening.length).toBeGreaterThan(20)
+		expect(prefixOf(next.slice(0, opening.length))).toBe(prefixOf(opening))
+		expect(body.split('"cache_control"')).toHaveLength(5)
 	})
 
 	it.each([
