@@ -11128,7 +11128,7 @@ export class EffectOtelExportersResource {
 		this.#runtime = runtime
 	}
 
-	/** Create a trace exporter for this workspace. Delivery credentials are never returned. */
+	/** Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned. */
 	create(
 		params: RequestBody<"otel_exporters", "create">,
 		options: WithResponseRequestOptions<never>,

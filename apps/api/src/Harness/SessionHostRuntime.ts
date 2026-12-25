@@ -280,10 +280,10 @@ export const sessionHostRoutes = (
 						Effect.succeed({ _tag: "refused" as const, reason, message }),
 					),
 				),
-			...traceCustody(cipher, (endpoint, headers, body) =>
+			...traceCustody(cipher, (endpoint, headers, body, protocol) =>
 				Effect.gen(function* () {
 					const { sendTrace } = yield* Effect.promise(() => import("../Webhooks/TraceDelivery.ts"))
-					return yield* sendTrace(endpoint, headers, body)
+					return yield* sendTrace(endpoint, headers, body, protocol)
 				}),
 			),
 			machineStatus: (id) => workspace(id).machineStatus(id),
