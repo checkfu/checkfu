@@ -256,9 +256,14 @@ const JSON_KINDS: ReadonlySet<FlagSpec["kind"]> = new Set([
 ])
 
 /** A repeatable flag takes one entry of its list at a time. */
-const withShapes = (help: string, kind: FlagSpec["kind"], type: Type, bounds: Bounds): string => {
+const withShapes = (
+	help: string,
+	kind: FlagSpec["kind"],
+	{ type, wireName }: Pick<Field, "type" | "wireName">,
+	bounds: Bounds,
+): string => {
 	const shapes = JSON_KINDS.has(kind)
-		? shapesHelp(kind === "repeat-structured" ? entryOf(type) : type, bounds)
+		? shapesHelp(kind === "repeat-structured" ? entryOf(type) : type, wireName, bounds)
 		: undefined
 	return shapes === undefined ? help : `${help.replace(/\.$/u, "")}. ${shapes}`
 }
@@ -481,7 +486,7 @@ const collectMethodFlags = (
 				description: withShapes(
 					repeat.description ?? field.description ?? `Repeatable ${repeat.flag}`,
 					"repeat-structured",
-					field.type,
+					field,
 					bounds,
 				),
 				min: 0,
@@ -525,7 +530,7 @@ const collectMethodFlags = (
 			description: withShapes(
 				formatCliFlagDescription(field.description ?? "", kind),
 				kind,
-				field.type,
+				field,
 				bounds,
 			),
 			...(kind === "literals" && literals !== undefined ? { literals } : {}),
