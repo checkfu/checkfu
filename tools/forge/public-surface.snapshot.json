@@ -8344,7 +8344,7 @@
 						"in": "query",
 						"name": "types",
 						"required": false,
-						"schemaHash": "53211d33a131bdfb9c2889b1a1d542cd4bfc9792d483d3994938ad12261d0a04"
+						"schemaHash": "682a60e0f3637a5b7e23cade74ce02fffdc994277ffda92e03eb9c70aa6188c2"
 					}
 				],
 				"responses": {
@@ -11285,6 +11285,12 @@
 			"POST /v1/agents/{agent_id}/message": {
 				"operationId": "sessions.messageAgent",
 				"parameters": [
+					{
+						"in": "header",
+						"name": "idempotency-key",
+						"required": false,
+						"schemaHash": "f3f55644a1b740d58312d518c5505860871f5ac74401c55b509e480d9ac44f21"
+					},
 					{
 						"in": "path",
 						"name": "agent_id",
@@ -18241,6 +18247,7 @@
 					"required": true,
 					"contentTypes": ["application/json"],
 					"fields": [
+						"agent_version",
 						"effort",
 						"mcp_server_credentials",
 						"mcp_servers",
@@ -18250,7 +18257,7 @@
 						"tools"
 					],
 					"requiredFields": [],
-					"schemaHash": "b08d4c4da086b398503c8d647b8428f72a3678161a5e8e7b4ae0233f63053c80"
+					"schemaHash": "198e539097d570815c95ea82cbee24176f33571e1afbf16eae942322451f6ea5"
 				},
 				"responses": {
 					"200": {
@@ -18270,6 +18277,7 @@
 							"metadata",
 							"model_spend_limit_micro_usd",
 							"overrides",
+							"removed_resources",
 							"requires_action",
 							"resources",
 							"runtime",
@@ -18300,7 +18308,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "38678cfc7bda5e37b1cb56348af99872d66ea1d96fcff7c1f16d22da796d1c14"
+						"schemaHash": "511670af89b15241e04aff765f8575a157651aebb1fb398c60b103c7deca0880"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -23300,6 +23308,7 @@
 					"error_type",
 					"evaluated_permission",
 					"from",
+					"from_version",
 					"id",
 					"imported",
 					"input",
@@ -23316,6 +23325,7 @@
 					"processed_at",
 					"reason",
 					"rejected",
+					"removed_resources",
 					"result",
 					"seq",
 					"start_event_id",
@@ -23328,6 +23338,7 @@
 					"subagent_turn",
 					"subagent_usage",
 					"to",
+					"to_version",
 					"tool_annotations",
 					"tool_kind",
 					"tool_title",
@@ -23347,6 +23358,7 @@
 					"error",
 					"error_type",
 					"from",
+					"from_version",
 					"id",
 					"input",
 					"is_error",
@@ -23358,6 +23370,7 @@
 					"position",
 					"processed_at",
 					"reason",
+					"removed_resources",
 					"result",
 					"seq",
 					"steered_event_id",
@@ -23367,11 +23380,12 @@
 					"subagent_turn",
 					"subagent_usage",
 					"to",
+					"to_version",
 					"tool_use_id",
 					"turn",
 					"type"
 				],
-				"schemaHash": "10ae2719783bdd30d5400074b5415dd2e0bcc6bf60eba359a21d6c233dffcf5d"
+				"schemaHash": "64cf3d5e00e875b8a7916e7ebabfb36d3ad3ebc4c83b55283d475325ed6972f7"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23707,6 +23721,29 @@
 					"type"
 				],
 				"schemaHash": "6d5c6af21ed9167788d191e6c3834e515db66d8bcd729ae93fa7b5783768d4a9"
+			},
+			"session.agent_updated": {
+				"fields": [
+					"created_at",
+					"from_version",
+					"id",
+					"processed_at",
+					"removed_resources",
+					"seq",
+					"to_version",
+					"type"
+				],
+				"required": [
+					"created_at",
+					"from_version",
+					"id",
+					"processed_at",
+					"removed_resources",
+					"seq",
+					"to_version",
+					"type"
+				],
+				"schemaHash": "88dab8376fc9f9784fe5319bfcc38420b1bdc8a819fae1edaf860f5a11c91cf1"
 			},
 			"session.archived": {
 				"fields": ["created_at", "id", "processed_at", "seq", "type"],
@@ -24635,6 +24672,7 @@
 					"SendSessionEventReceipt",
 					"SendSessionEventsBody",
 					"SendSessionEventsResponse",
+					"SessionAgentUpdatedEvent",
 					"SessionArchivedEvent",
 					"SessionBodyLimit",
 					"SessionBrowserLiveViewResource",
@@ -24700,6 +24738,7 @@
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
 					"UpdateCredentialBody",
+					"UpdatedSessionResource",
 					"UpdateEnvironmentBody",
 					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
@@ -25198,6 +25237,7 @@
 					"SendSessionEventReceipt",
 					"SendSessionEventsBody",
 					"SendSessionEventsResponse",
+					"SessionAgentUpdatedEvent",
 					"SessionArchivedEvent",
 					"SessionBodyLimit",
 					"SessionBrowserLiveViewResource",
@@ -25263,6 +25303,7 @@
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
 					"UpdateCredentialBody",
+					"UpdatedSessionResource",
 					"UpdateEnvironmentBody",
 					"UpdateEvalSetBody",
 					"UpdateInboundBindingBody",
@@ -26171,6 +26212,8 @@
 					"SessionModelSpendLimit",
 					"SessionMount",
 					"SessionMounts",
+					"SessionRemovedResource",
+					"SessionRemovedResources",
 					"SessionResource",
 					"SessionResourceId",
 					"SessionRuntime",
@@ -26639,6 +26682,7 @@
 					"SessionOutputsHistoryParams",
 					"SessionProcessesOutputParams",
 					"SessionProcessesStartParams",
+					"SessionRemovedResource",
 					"SessionReplayTurnParams",
 					"SessionResetContextParams",
 					"SessionResourceId",
@@ -27810,6 +27854,8 @@
 					"SessionModelSpendLimit",
 					"SessionMount",
 					"SessionMounts",
+					"SessionRemovedResource",
+					"SessionRemovedResources",
 					"SessionResourceId",
 					"SessionRuntime",
 					"SessionSnapshot",
@@ -28062,6 +28108,7 @@
 					"SessionMachine",
 					"SessionMount",
 					"SessionMounts",
+					"SessionRemovedResource",
 					"SessionResourceId",
 					"SessionRuntime",
 					"SessionSnapshot",
@@ -30046,6 +30093,12 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
+				},
+				{
+					"name": "idempotency-key",
+					"aliases": [],
+					"required": false,
+					"type": "KEY"
 				},
 				{
 					"name": "input",
@@ -36093,6 +36146,12 @@
 			"args": [],
 			"flags": [
 				{
+					"name": "agent-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
 					"name": "effort",
 					"aliases": [],
 					"required": false,
@@ -38414,7 +38473,7 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": false,
-				"schemaHash": "47cee2d3c87c22a8432dc8697ea0b3fb668a199ac74f45ffb6984576c877d3ac"
+				"schemaHash": "16df15b51ae01a848766714c3c144e30afaceb6d6a01f9de7d52616a30d4b716"
 			},
 			"search": {
 				"readOnly": true,

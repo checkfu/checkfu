@@ -44,6 +44,7 @@ const workerdGroups = {
 	"self-hosted": workerd(undefined, ["SelfHostedRunner"]),
 	"harness-automations": workerd(undefined, [
 		"HarnessAutomations",
+		"RunBudget",
 		"SessionAutomationFollowUps",
 		"HarnessAutomationTriggers",
 	]),
@@ -58,6 +59,7 @@ const workerdGroups = {
 		"ConnectSignInSessions",
 		"ConnectSignInChannels",
 		"ConnectSignInChannelLinks",
+		"InboundChannelRestart",
 	]),
 	"tool-contract": workerd(undefined, ["ToolContract", "SessionStreamApprovals"]),
 	"provider-turns": workerd(undefined, [
@@ -65,6 +67,7 @@ const workerdGroups = {
 		"VaultKeyRotation",
 		"TurnExecutor",
 		"SessionAdmission",
+		"RunSpendReport",
 	]),
 	// The coding groups split the same files: one takes the tag and the other every test without it.
 	"coding-sdk-mcp": workerd("!coding-cli-yaml", [...codingFiles, "ToolRecoveryClients"]),
@@ -87,13 +90,15 @@ const workerdGroups = {
 		"WebhookFanout",
 	]),
 	// Products built on the public SDK, run against the whole stack.
-	examples: workerd(undefined, ["ExampleAssistant"]),
+	examples: workerd(undefined, ["ExampleAssistant", "EvalGradingRestart"]),
 	sandboxes: workerd(undefined, [
 		"Sandboxes",
 		"PlatformSandboxes",
 		"SandboxMount",
 		"EnvironmentLayers",
 		"WorkspaceAgentMachine",
+		"FileLifetime",
+		"ReplacedMachineMemory",
 	]),
 } as const
 

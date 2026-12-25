@@ -203,6 +203,77 @@ it(
 	},
 )
 
+it(
+	"takes the workspace's model of the Agent version a session moves to, and drops it for a version that names its own",
+	{ timeout: 30_000 },
+	async () => {
+		const asked: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model) => {
+				asked.push(model.id)
+				return makeAssistantReply(model, null, "Done.", 1, 1)
+			},
+			{ env: { CHECKFU_API_KEY: TEST_API_KEY, OPENAI_API_KEY: "sk-openai-test" } },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, call } = yield* makeCall
+					yield* call("POST", WORKSPACE, {
+						default_model: { id: "gpt-6-sol" },
+						default_fast_model: { id: "gpt-4o-mini" },
+					})
+					const agent = idOf(
+						(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-6-luna" })).body,
+					)
+					for (const model of [WORKSPACE_DEFAULT_MODEL, WORKSPACE_FAST_MODEL]) {
+						expect((yield* call("POST", `/v1/agents/${agent}`, { model })).status).toBe(200)
+					}
+					const session = idOf(
+						(yield* call("POST", "/v1/sessions", {
+							agent: { type: "agent", id: agent, version: 1 },
+							environment_id: idOf(
+								(yield* call("POST", "/v1/environments", { name: "Default" })).body,
+							),
+						})).body,
+					)
+					const path = `/v1/sessions/${session}`
+					const moveTo = (version: number, model: string) =>
+						Effect.gen(function* () {
+							expect(yield* call("POST", path, { agent_version: version })).toMatchObject({
+								status: 200,
+								body: { agent: { version, model: { id: model } } },
+							})
+						})
+					yield* sendAndSettle(fetch, session, ["Own"], 1)
+
+					yield* moveTo(2, "gpt-6-sol")
+					yield* call("POST", WORKSPACE, { default_model: { id: "gpt-6-luna" } })
+					yield* sendAndSettle(fetch, session, ["Default"], 2)
+					yield* moveTo(3, "gpt-4o-mini")
+					yield* sendAndSettle(fetch, session, ["Fast"], 3)
+					yield* moveTo(1, "gpt-6-luna")
+					yield* sendAndSettle(fetch, session, ["Own again"], 4)
+					expect(asked).toEqual(["gpt-6-luna", "gpt-6-sol", "gpt-4o-mini", "gpt-6-luna"])
+
+					const stored = yield* (yield* SessionClient)
+						.forSession(SessionId.make(session))
+						.getDetails()
+					expect(decodeSessionExtendedContext(stored.system_context_json)).not.toHaveProperty(
+						"workspace_model",
+					)
+					const replay = yield* call("POST", `${path}/replay`, { turn: 3 })
+					expect(replay).toMatchObject({
+						body: { agent: { version: 3, model: { id: "gpt-4o-mini" } } },
+					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
 it("runs on the workspace model's saved credential, and lets only the root key choose it", async () => {
 	const credentials = makeProviderCredentialTestStore()
 	const { layer, closeAll } = makePiDurableTestLayer(

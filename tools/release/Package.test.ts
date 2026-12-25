@@ -1964,7 +1964,7 @@ it(
 )
 
 it(
-	"runs the Promise client from an install without effect or any other package",
+	"runs the Promise client and the channel bridge helpers from an install without effect or any other package",
 	{ timeout: 45_000, tags: ["acceptance"] },
 	async () => {
 		const bare = join(scratch, "bare")
@@ -1983,6 +1983,7 @@ it(
 				"--input-type=module",
 				"--eval",
 				`import Checkfu, { NotFoundError } from "@checkfu/sdk"
+import { channelBridgeOptions } from "@checkfu/sdk/ChannelBridge"
 const seen = []
 const client = new Checkfu({
 	apiKey: "ck_bare",
@@ -2003,7 +2004,8 @@ const client = new Checkfu({
 const ids = []
 for await (const agent of client.agents.list()) ids.push(agent.id)
 const missing = await client.agents.retrieve("agent_missing").catch((error) => error instanceof NotFoundError)
-console.log(JSON.stringify({ ids, missing, seen }))`,
+const bridge = channelBridgeOptions("https://bridge.example.com/reply").reply_url
+console.log(JSON.stringify({ ids, missing, seen, bridge }))`,
 			],
 			{ cwd: bare, env: env(), timeout: 10_000 },
 		)
@@ -2011,6 +2013,7 @@ console.log(JSON.stringify({ ids, missing, seen }))`,
 			ids: ["agent_1"],
 			missing: true,
 			seen: ["GET /v1/agents", "GET /v1/agents/agent_missing"],
+			bridge: "https://bridge.example.com/reply",
 		})
 		// The Promise client's declarations must compile without effect installed.
 		await writeFile(join(bare, "Consumer.ts"), bareTypeConsumer)

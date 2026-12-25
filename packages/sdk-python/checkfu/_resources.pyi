@@ -164,7 +164,7 @@ class Agents[Result, Stream, Content]:
         "Restore an earlier agent version"
     def archive(self, agent_id: str | int, /, *, params: Mapping[str, Any] | None = ...) -> Result:
         "Archive an agent"
-    def message(self, agent_id: str | int, /, *, body: Mapping[str, Any]) -> Result:
+    def message(self, agent_id: str | int, /, *, body: Mapping[str, Any], idempotency_key: str | None = ...) -> Result:
         "Message an agent"
     def suggest_eval_cases(self, agent_id: str | int, /) -> Result:
         "Suggest eval cases from an agent's runs"

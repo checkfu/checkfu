@@ -87,6 +87,7 @@ describe("Cloudflare Forge pipeline", () => {
 		)
 
 		expect(resolved).toEqual([
+			{ group: "activity", name: "list", httpMethod: "GET", path: "/v1/activity" },
 			{
 				group: "agents",
 				name: "archive",

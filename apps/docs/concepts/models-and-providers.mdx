@@ -101,6 +101,25 @@ Revoking a credential immediately blocks further requests from every Agent versi
 
 Once a provider has published the day a model retires, the list gives it as `retires_on`, with the model to move to in `replaced_by`. The model works until that day has ended everywhere. After it, requests that name the model answer `model_retired`, and only `include_unusable=true` still lists it.
 
+A [Webhook](/concepts/webhooks#events) subscribed to `model.retiring` hears about it about 30 days and again about 7 days ahead, once for each Agent whose current version names the model, as its model or as a backup.
+
+## Workspace default models
+
+A Workspace can name a default model and a fast one. An Agent whose model is `workspace-default` or `workspace-fast` runs on them, so one request moves all of those Agents to another model:
+
+```ts
+await client.workspaces.update("ws_default", {
+	default_model: { id: "anthropic/claude-sonnet-5-5" },
+})
+await client.agents.create({ name: "Support", model: "workspace-default" })
+```
+
+Only the root key can change `default_model` and `default_fast_model`, and each change is in the audit log. Both take a model `id` and, for a saved key, its `provider_credential_id`.
+
+- A Session takes the model when it opens and keeps it, and so do its forks. `agent.model.id` on the Session shows the model it runs on. A changed setting counts for new Sessions, and for a Session that you [move to another Agent version](/concepts/sessions#move-to-another-agent-version).
+- Such an Agent can set `effort`. It takes no `provider_credential_id` and no `fallbacks`, because both depend on the provider.
+- While a setting is empty, no Agent that names it can be saved and no Session of one can start. A setting that an active Agent uses can be changed but not cleared: that answers `409` and names the Agent.
+
 ## Built-in deployment keys
 
 | Provider                | Environment variables                                                                  | Example model                                                    |
