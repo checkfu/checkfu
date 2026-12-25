@@ -439,6 +439,7 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 				// The channel comes first, so its app is made from a manifest that already points at it.
 				channel = yield* client.api.inbound_channels
 					.create({
+						headers: { "idempotency-key": yield* client.generateIdempotencyKey },
 						payload: { type: summary.id, agent_id: agent.id, environment_id: environment.id },
 					})
 					.pipe(
@@ -509,6 +510,7 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 				}
 
 				const vaultId = yield* resolveVault(client, vaultRequested)
+				const createKey = yield* client.generateIdempotencyKey
 				const attached = yield* attachChannelToken(
 					client,
 					vaultId,
@@ -522,6 +524,7 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 					}),
 					(stored) =>
 						client.api.inbound_channels.create({
+							headers: { "idempotency-key": createKey },
 							payload: {
 								type: summary.id,
 								agent_id: agent.id,
