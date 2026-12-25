@@ -35,6 +35,7 @@ import { makeUsageStoreMemory } from "@checkfu/api/Usage/UsageStore"
 import { makeAutomationClientMemory } from "@checkfu/api/Workflow/AutomationClientMemory"
 import { AutomationResourcesLive } from "@checkfu/api/Workflow/AutomationResources"
 import { AutomationRunExecutorLive } from "@checkfu/api/Workflow/AutomationRunExecutor"
+import { EnvironmentLayerObjects } from "@checkfu/api/Workspace/EnvironmentLayerObjects"
 import { WorkflowHttp, WorkflowTool } from "@checkfu/domain/Automation"
 import { OutputsUnsaved, boundedHarness } from "@checkfu/domain/Session"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
@@ -249,6 +250,8 @@ export const makeTestServer = Effect.gen(function* () {
 		Layer.provideMerge(tenantClient.layer),
 		Layer.provideMerge(artifactStore.layer),
 		Layer.provideMerge(fileStore.layer),
+		// No Environment here is ever built, so none has a stored setup layer to erase.
+		Layer.provideMerge(Layer.succeed(EnvironmentLayerObjects, { erase: () => Effect.void })),
 		Layer.provideMerge(skillReaderLayer),
 		Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, providerCredentials)),
 		Layer.provideMerge(sealedCustody),
