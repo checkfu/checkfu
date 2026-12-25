@@ -11,7 +11,7 @@ import { explicitBaseUrl, isSendableApiKey, normalizeApiUrl, verifyApiKey } from
 import { configError, interrupted, usageError } from "../Errors.ts"
 import { RootCommand } from "../RootCommand.ts"
 import { disconnect, writeSavedConnection } from "../SavedConnection.ts"
-import { COMMAND } from "../Invocation.ts"
+import { LOGIN_COMMAND } from "../Invocation.ts"
 import { writeStderrLine } from "../TerminalOutput.ts"
 
 const apiKeyFromEnvOrPrompt = Effect.gen(function* () {
@@ -50,9 +50,7 @@ export const loginCommand = Command.make(
 			const root = yield* RootCommand
 			const explicit = yield* explicitBaseUrl(root.baseUrl)
 			if (Option.isNone(explicit)) {
-				return yield* usageError(
-					`Pass the deployment URL: ${COMMAND} --base-url https://<your-worker>.workers.dev login`,
-				)
+				return yield* usageError(`Pass the deployment URL: ${LOGIN_COMMAND}`)
 			}
 			const url = yield* normalizeApiUrl(explicit.value)
 			const saved = Option.isSome(browser)

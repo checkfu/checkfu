@@ -816,6 +816,7 @@ describe("checkfu channels finish", () => {
 				const twice = yield* cli.run(args, options)
 				expect(twice.exitCode).toBe(CONFLICT_EXIT_CODE)
 				expect(twice.stderr).toContain(`Channel ${id} is not pending (registration: manual).`)
+				expect(twice.stderr).toContain(`inbound-channels revoke --channel-id ${id}\``)
 				expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(1)
 			}),
 		),

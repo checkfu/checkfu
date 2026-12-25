@@ -198,7 +198,7 @@ const resolveOrCreateAgent = (
 		}
 		if (options.agentName !== undefined) {
 			return yield* notFound(
-				`No agent is named ${name}. List agents with \`checkfu agents list\`, or create one with \`checkfu agents create --name ${JSON.stringify(name)}\`.`,
+				`No agent is named ${name}. List agents with \`${COMMAND} agents list\`, or create one with \`${COMMAND} agents create --name ${JSON.stringify(name)} --model <model-id>\`.`,
 			)
 		}
 		const targetModel = options.model ?? (yield* resolveDefaultModel(client))

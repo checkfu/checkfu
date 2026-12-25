@@ -1006,7 +1006,9 @@ const deployFlags = {
 	),
 	edge: Flag.Boolean("edge").pipe(
 		Flag.withDefault(false),
-		Flag.withDescription("Deploy the current commit on main to a separate development stage."),
+		Flag.withDescription(
+			"Deploy the current commit on main to a separate development stage. Needs --stage <name>.",
+		),
 	),
 	rollback: Flag.Boolean("rollback").pipe(
 		Flag.withDefault(false),
@@ -1045,7 +1047,7 @@ const deploy = (input: DeployInput) =>
 			(input.edge && Option.isSome(input.release)) ||
 			(input.rollback && Option.isNone(input.release))
 		) {
-			return yield* usageError("Use --release <tag> with --rollback, and use --edge on its own.")
+			return yield* usageError("Use --release <tag> with --rollback, and --edge without --release.")
 		}
 		if (
 			Option.isSome(input.fromCheckout) &&
