@@ -1563,6 +1563,7 @@ describe("YAML projects", () => {
 					expect(help.stdout).toContain("Memory Store")
 					expect(help.stdout).toContain("Vault, Webhook, Budget, and Channel definitions")
 					expect(help.stdout).toContain("checkfu apply . --dry-run")
+					expect(help.stdout).toContain("name and model between two --- lines")
 					expect(help.stdout).toContain(
 						"Archive tracked Agents, Environments, Automations, and Budgets, delete tracked Webhooks",
 					)
