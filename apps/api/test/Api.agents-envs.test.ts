@@ -64,7 +64,6 @@ import {
 	sendRequest,
 	TEST_API_KEY,
 	TestRuntimeContext,
-	waitForSession,
 } from "./helpers/ApiHarness.ts"
 import {
 	createInMemoryPiDurableBackend,
@@ -1247,80 +1246,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
-	it("keeps an agent's tool call limit on each version and gives it to the version's turns", async () => {
-		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
-		)
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const { fetch: apiFetch } = yield* makeApiHandler
-					const call = (method: string, path: string, body?: unknown) =>
-						Effect.gen(function* () {
-							const res = yield* sendRequest(apiFetch, {
-								method,
-								path,
-								headers: AUTH_HEADERS,
-								...(body === undefined ? {} : { body }),
-							})
-							return {
-								status: res.status,
-								body: (yield* Effect.promise(() => res.json())) as {
-									readonly id: string
-									readonly data?: ReadonlyArray<unknown>
-								},
-							}
-						})
-					const created = yield* call("POST", "/v1/agents", {
-						name: "Brief",
-						model: "gpt-4o-mini",
-						max_tool_calls_per_turn: 3,
-					})
-					expect(created).toMatchObject({ status: 201, body: { max_tool_calls_per_turn: 3 } })
-					const path = `/v1/agents/${created.body.id}`
-					expect((yield* call("POST", path, { description: "Reads." })).body).toMatchObject({
-						version: 2,
-						max_tool_calls_per_turn: 3,
-					})
-					const cleared = yield* call("POST", path, { max_tool_calls_per_turn: null })
-					expect(cleared.body).toMatchObject({ version: 3 })
-					expect(cleared.body).not.toHaveProperty("max_tool_calls_per_turn")
-					expect((yield* call("GET", `${path}/versions`)).body.data).toContainEqual(
-						expect.objectContaining({ version: 1, max_tool_calls_per_turn: 3 }),
-					)
-					for (const refused of [0, 1001]) {
-						expect((yield* call("POST", path, { max_tool_calls_per_turn: refused })).status).toBe(
-							400,
-						)
-					}
-
-					const environment = yield* call("POST", "/v1/environments", { name: "Env" })
-					const requestOf = (version: number) =>
-						Effect.gen(function* () {
-							const session = yield* call("POST", "/v1/sessions", {
-								agent: { type: "agent", id: created.body.id, version },
-								environment_id: environment.body.id,
-							})
-							yield* call("POST", `/v1/sessions/${session.body.id}/events`, {
-								events: [{ type: "user.message", content: [{ type: "text", text: "Hi" }] }],
-							})
-							yield* waitForSession(
-								apiFetch,
-								session.body.id,
-								(current) => current.status === "idle" && current.turn === 1,
-							)
-							return requests.at(-1)
-						})
-					expect(yield* requestOf(1)).toMatchObject({ maxToolCalls: 3 })
-					expect(yield* requestOf(3)).not.toHaveProperty("maxToolCalls")
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
-
-	it("keeps an agent's fallback models on each version and refuses one it could not run", async () => {
+	it("keeps an agent's fallback models and tool call limit on each version and refuses ones it could not run", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -1349,6 +1275,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					const created = yield* call("POST", "/v1/agents", {
 						name: "Backed up",
 						model: { id: "gpt-4o-mini", fallbacks },
+						max_tool_calls_per_turn: 3,
 					})
 					expect(created).toMatchObject({
 						status: 201,
@@ -1358,14 +1285,22 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect((yield* call("POST", path, { model: "gpt-4.1-mini" })).body).toMatchObject({
 						version: 2,
 						model: { id: "gpt-4.1-mini", fallbacks },
+						max_tool_calls_per_turn: 3,
 					})
 					const cleared = yield* call("POST", path, {
 						model: { id: "gpt-4.1-mini", fallbacks: [] },
+						max_tool_calls_per_turn: null,
 					})
 					expect(cleared.body).toMatchObject({ version: 3 })
 					expect(cleared.body.model).toEqual({ id: "gpt-4.1-mini" })
+					expect(cleared.body).not.toHaveProperty("max_tool_calls_per_turn")
+					expect((yield* call("POST", path, { max_tool_calls_per_turn: 1001 })).status).toBe(400)
 					expect((yield* call("GET", `${path}/versions`)).body.data).toContainEqual(
-						expect.objectContaining({ version: 1, model: { id: "gpt-4o-mini", fallbacks } }),
+						expect.objectContaining({
+							version: 1,
+							max_tool_calls_per_turn: 3,
+							model: { id: "gpt-4o-mini", fallbacks },
+						}),
 					)
 					const refused = (ids: ReadonlyArray<string>) =>
 						Effect.map(

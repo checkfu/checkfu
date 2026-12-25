@@ -275,6 +275,39 @@ describe(
 			])
 		})
 
+		it("steers a turn with a session token's message only when the token is for the turn's person", async () => {
+			const session = await created("/v1/sessions", { agent, environment_id })
+			const sendAs = async (actor: string, text: string) => {
+				const token = await apiJson<{ readonly token: string }>(`/v1/sessions/${session}/token`, {
+					method: "POST",
+					body: { actor },
+					headers: { [WORKSPACE_HEADER]: workspace },
+				})
+				const sent = await apiJson(`/v1/sessions/${session}/events`, {
+					method: "POST",
+					body: { events: [steering(text)] },
+					headers: { authorization: `Bearer ${token.body.token}` },
+				})
+				expect(sent.status).toBe(200)
+			}
+			const hold = holdOn("Plan the trip", {
+				kind: "tool_call",
+				name: "write",
+				arguments: { path: "/workspace/notes/trip.txt", content: "planned" },
+			})
+			await sendAs("alice", "Plan the trip")
+			await model.waitForRequest((request) => request.lastUserText === "Plan the trip", 120_000)
+			await sendAs("bob", "By plane")
+			await sendAs("alice", "By train")
+			hold.resolve()
+
+			await settled(session, 2)
+			expect((await messages(session)).slice(-2)).toEqual([
+				"agent.message: Answer after: Plan the trip | By train",
+				"agent.message: Answer after: Plan the trip | By train | By plane",
+			])
+		})
+
 		it("queues a message with an image sent while a turn runs and answers it in the next turn", async () => {
 			const session = await created("/v1/sessions", { agent, environment_id })
 			const hold = holdOn("Draft the summary")

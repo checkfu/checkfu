@@ -127,18 +127,6 @@ export const parseTenantApiKey = (rawKey: string): ParsedTenantApiKey | null => 
 	}
 }
 
-/** Computes the lowercase hex-encoded SHA-256 digest of a UTF-8 string. */
-export const sha256Hex = async (text: string): Promise<string> => {
-	const digest = new Uint8Array(
-		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
-	)
-	let out = ""
-	for (const byte of digest) {
-		out += byte.toString(16).padStart(2, "0")
-	}
-	return out
-}
-
 /** Denormalized index row upserted into `TenantDO` for cross-resource listing queries. */
 export interface TenantListingUpsertRow {
 	readonly kind: string

@@ -61,7 +61,7 @@ Checkfu enforces actual settled spend with three hard guards:
 2. **Unpriced safety:** If a request under an active blocking budget has no reported or catalog price, every later request the budget covers, in any Session or Automation run, stops with `budget_unavailable` until you raise its `hard_limit`, pause it, or clear it, or its window ends. Meanwhile the budget answers `blocked_by_unpriced_request: true`, and the turn's `session.status_idle` names it in `budget_stop`. A token budget needs no price and is not stopped this way.
 3. **Runaway abort at `2×`:** If in-flight requests push settled spend to twice `hard_limit`, Checkfu aborts the running turn or Automation run (`budget_exceeded`).
 
-A message that was waiting when a limit stopped the turn keeps waiting. Raising the limit, or pausing the budget, does not start it: send another message, and the next turn gets both.
+A message that was waiting when a limit stopped the turn keeps waiting. Raising the limit, or pausing the budget, does not start it: send another message, and the next turn gets both when they are from the same [`actor`](/concepts/sessions#actors). Another sender's message starts the waiting turn and runs in the one after it.
 
 Apart from spend, a turn is bounded by 500 tool calls and by a deadline of 60 minutes, or the Agent's `max_tool_calls_per_turn` and `turn_timeout_seconds`. See [Limits](/reference/limits#sessions).
 

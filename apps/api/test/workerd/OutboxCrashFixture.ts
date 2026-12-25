@@ -129,6 +129,117 @@ const probeLive = OutboxWakeProbe.make(
 	),
 ).pipe(Layer.provide(TenantLocalRuntimeLive), Layer.provide(PlacedObjectHost))
 
+/** What happens to a session before its process is killed, in order. */
+export type WaitingTurnsStep =
+	| { readonly send: string; readonly actor: string }
+	/** Queued as v0.0.9 does: always for the next turn, whatever already waits. */
+	| { readonly sendOnOldRelease: string; readonly actor: string }
+	| { readonly takeBack: string }
+
+export interface TurnRun {
+	readonly turn: number
+	readonly actor: string | null
+	readonly input: ReadonlyArray<string>
+}
+
+type WaitingTurnsShape = {
+	readonly prepare: (steps: ReadonlyArray<WaitingTurnsStep>) => Effect.Effect<void>
+	readonly runs: () => Effect.Effect<ReadonlyArray<TurnRun>>
+}
+/** A session whose turns start in its own object, and whose harness records what each run was given. */
+class WaitingTurnsProbe extends Cloudflare.DurableObject<WaitingTurnsProbe, WaitingTurnsShape>()(
+	"WaitingTurnsProbe",
+) {}
+
+const waitingTurnsLive = WaitingTurnsProbe.make(
+	Effect.map(
+		Effect.gen(function* () {
+			const { storage } = (yield* Cloudflare.DurableObjectState).raw
+			const sql = wrapDurableObjectSql(storage)
+			const runs = () => storage.kv.get<ReadonlyArray<TurnRun>>("runs") ?? []
+			const session = makeSessionObjectController({
+				sql,
+				tenants: yield* TenantClient,
+				repos: yield* RepoClient,
+				alarmPlatform: {
+					getAlarm: () => storage.getAlarm(),
+					setAlarm: (at) => storage.setAlarm(at),
+					deleteAlarm: () => storage.deleteAlarm(),
+				},
+				harness: {
+					runTurn: ({ turn, actor, input }) =>
+						Effect.sync(() => {
+							storage.kv.put("runs", [...runs(), { turn, actor: actor ?? null, input }])
+							return {
+								thinking: null,
+								text: "done",
+								input_tokens: 1,
+								output_tokens: 1,
+								stop_reason: { type: "end_turn" },
+							}
+						}),
+					interrupt: () => Effect.void,
+					storeRepositoryToken: () => Effect.void,
+					discardWorkspace: () => Effect.void,
+					eraseSession: () => Effect.void,
+				},
+			})
+			return { session, sql, runs }
+		}),
+		({ session, sql, runs }) =>
+			Effect.succeed<WaitingTurnsShape & Cloudflare.DurableObjectShape>({
+				alarm: () => Effect.promise(() => session.fireAlarm()),
+				runs: () => Effect.sync(runs),
+				prepare: (steps) =>
+					Effect.gen(function* () {
+						yield* session.init({
+							sessionId: "sess_waiting_turns",
+							tenantId: WORKSPACE_ID,
+							agentId: "agnt_waiting_turns",
+							agentVersion: 1,
+							environmentId: "env_waiting_turns",
+							harness: "pi",
+							model: "openai/gpt-5.4-mini",
+						})
+						for (const step of steps) {
+							if ("takeBack" in step) {
+								yield* session.cancelPendingInput(step.takeBack)
+								continue
+							}
+							const text = "send" in step ? step.send : step.sendOnOldRelease
+							const payload = {
+								type: "user.message",
+								content: [{ type: "text", text }],
+								actor: step.actor,
+							}
+							if ("send" in step) {
+								yield* session.submitUserInput({
+									runId: `run_${text}`,
+									inputId: text,
+									text,
+									images: [],
+									maxPending: 32,
+									eventPayload: payload,
+								})
+								continue
+							}
+							const turn = (yield* session.getState()).turn + 1
+							yield* session.appendEvent({ eventId: text, turn, type: "user.message", payload })
+							sql.exec(
+								"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+								text,
+								JSON.stringify({ event_id: text, text, images: [], turn }),
+								yield* Clock.currentTimeMillis,
+							)
+						}
+					}),
+			}),
+	),
+).pipe(
+	Layer.provide([TenantLocalRuntimeLive, RepoLocalRuntimeLive]),
+	Layer.provide(PlacedObjectHost),
+)
+
 export default OutboxCrashWorker.make(
 	{
 		main: import.meta.url,
@@ -140,6 +251,7 @@ export default OutboxCrashWorker.make(
 	},
 	Effect.gen(function* () {
 		const probes = placedStub(yield* OutboxWakeProbe, yield* placement)
+		const waitingTurns = placedStub(yield* WaitingTurnsProbe, yield* placement)
 		yield* TenantDO
 		yield* SessionDO
 		yield* RepoLineageDO
@@ -156,6 +268,16 @@ export default OutboxCrashWorker.make(
 
 				if (url.pathname === "/health") {
 					return HttpServerResponse.text("ok")
+				}
+
+				if (url.pathname.startsWith("/turns/")) {
+					const probe = waitingTurns(url.pathname.slice("/turns/".length))
+					if (request.method === "POST") {
+						yield* probe.prepare(
+							(yield* Effect.orDie(request.json)) as ReadonlyArray<WaitingTurnsStep>,
+						)
+					}
+					return HttpServerResponse.jsonUnsafe(yield* probe.runs())
 				}
 
 				if (url.pathname.startsWith("/bytes/")) {
@@ -526,6 +648,7 @@ export default OutboxCrashWorker.make(
 	}).pipe(
 		Effect.provide([
 			probeLive,
+			waitingTurnsLive,
 			TenantLocalRuntimeLive,
 			SessionLocalRuntimeLive,
 			RepoLocalRuntimeLive,

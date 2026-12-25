@@ -96,6 +96,12 @@ const verdict = <M>(h: Html.H<M>, value: boolean | null) =>
 			? Chip(h, "Passed", "green")
 			: Chip(h, "Failed", "red")
 
+/** A run of another set version may lack a case, which then has no verdict to wait for. */
+const comparedVerdict = <M>(h: Html.H<M>, value: boolean | null, { settled, cases }: EvalSummary) =>
+	value === null && settled === cases
+		? h.span.attrs(sx(ui.muted)).children("Not in this run")
+		: verdict(h, value)
+
 const why = (result: EvalCaseResult) =>
 	result.grades
 		.filter((grade) => !grade.passed)
@@ -109,15 +115,26 @@ export const comparisonHeadline = (
 ): string => {
 	const { base, other } = comparison
 	const costs = `${label(base.eval_run_id)} cost ${cost(base.summary)}. ${label(other.eval_run_id)} cost ${cost(other.summary)}.`
+	const shared = comparison.cases.filter(
+		(row) => row.base_passed !== null && row.other_passed !== null,
+	)
+	const cases = shared.length === comparison.cases.length ? "cases" : "shared cases"
+	const basePassed = shared.filter((row) => row.base_passed).length
+	const otherPassed = shared.filter((row) => row.other_passed).length
 	switch (comparison.better) {
 		case "undecided":
 			return `A run is still going, so neither has done better yet. ${costs}`
 		case "tie":
-			return `Both passed ${passed(base.summary)} cases. ${costs}`
+			return shared.length === 0
+				? `The two runs have no case in common. ${costs}`
+				: `Both passed ${basePassed} of ${shared.length} ${cases}. ${costs}`
 		case "base":
 		case "other": {
-			const [winner, loser] = comparison.better === "base" ? [base, other] : [other, base]
-			return `${label(winner.eval_run_id)} did better: it passed ${passed(winner.summary)} cases, against ${loser.summary.passed}. ${costs}`
+			const [winner, won, lost] =
+				comparison.better === "base"
+					? [base, basePassed, otherPassed]
+					: [other, otherPassed, basePassed]
+			return `${label(winner.eval_run_id)} did better: it passed ${won} of ${shared.length} ${cases}, against ${lost}. ${costs}`
 		}
 	}
 }
@@ -326,6 +343,11 @@ export const Evals = HtmlComponent.component({
 												.children(label(row.id)),
 									},
 									{
+										key: "version",
+										heading: "Set version",
+										cell: (row) => `v${row.eval_set_version}`,
+									},
+									{
 										key: "status",
 										heading: "Status",
 										cell: (row) =>
@@ -435,12 +457,12 @@ export const Evals = HtmlComponent.component({
 									{
 										key: "base",
 										heading: label(comparison.base.eval_run_id),
-										cell: (row) => verdict(h, row.base_passed),
+										cell: (row) => comparedVerdict(h, row.base_passed, comparison.base.summary),
 									},
 									{
 										key: "other",
 										heading: label(comparison.other.eval_run_id),
-										cell: (row) => verdict(h, row.other_passed),
+										cell: (row) => comparedVerdict(h, row.other_passed, comparison.other.summary),
 									},
 								],
 							}),

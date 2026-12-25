@@ -1,12 +1,12 @@
 import { emptySessionFold, foldSessionEvent, startsQueuedTurn } from "@checkfu/sdk/SessionFold"
 import type { SessionFold, SessionFoldEvent } from "@checkfu/sdk/SessionFold"
 
-export interface TurnFailure {
+interface TurnFailure {
 	readonly turn: number
 	readonly message: string
 }
 
-export interface TurnErrorSnapshot {
+interface TurnErrorSnapshot {
 	readonly turn: number
 	readonly message: string
 	readonly retryStatus: string | undefined
@@ -30,9 +30,7 @@ export const awaitingActionOf = (state: {
 const pausedTurnOf = (state: { readonly calls: SessionFold }): number | undefined =>
 	state.calls.turn.status === "paused" ? state.calls.turn.turn : undefined
 
-export const statusOf = (state: {
-	readonly calls: SessionFold
-}): "idle" | "running" | "terminated" =>
+const statusOf = (state: { readonly calls: SessionFold }): "idle" | "running" | "terminated" =>
 	state.calls.ended ? "terminated" : state.calls.turn.status === "running" ? "running" : "idle"
 
 export const observedTurnOf = (state: { readonly calls: SessionFold }): number =>

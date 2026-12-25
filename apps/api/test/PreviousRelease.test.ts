@@ -86,7 +86,7 @@ const liveAutomations = (
 						"archive",
 						"changeDraft",
 						"dispatchPlatform",
-						"getDefinition",
+						"getRecord",
 						"pauseAfterRun",
 						"publishRevision",
 					]),

@@ -18,6 +18,7 @@ const MAX_STATE_BYTES = 64 * 1024
 const MAX_STATE_KEY_LENGTH = 128
 const INTERNAL_STATE_REV_KEY = "$checkfu:rev"
 const INTERNAL_STATS_CURSOR_KEY = "$internal:stats"
+export const AWAITING_RECEIPT_KEY = "$internal:awaiting_receipt"
 
 const PublicRunStatusSchema = Schema.Union([
 	Schema.Literal("queued"),
@@ -460,28 +461,41 @@ export interface AutomationInternalStats {
 	readonly last_poll?: PollState
 }
 
+const parseAutomationStats = (
+	raw: string | null | undefined,
+	rawPoll: string | null | undefined,
+): AutomationInternalStats => {
+	const parsed = raw ? Option.getOrUndefined(decodeAutomationStatsJson(raw)) : undefined
+	const lastPoll = rawPoll ? Option.getOrUndefined(decodePollState(rawPoll)) : undefined
+	return {
+		last_run_at: parsed?.last_run_at ?? null,
+		started_count: parsed?.started_count ?? 0,
+		skipped_count: parsed?.skipped_count ?? 0,
+		delivery_erasure_revision: parsed?.delivery_erasure_revision ?? 0,
+		...(parsed?.workflow_usage === undefined ? {} : { workflow_usage: parsed.workflow_usage }),
+		...(lastPoll === undefined ? {} : { last_poll: lastPoll }),
+	}
+}
+
 export const readAutomationStats = (stub: AutomationStub): Effect.Effect<AutomationInternalStats> =>
 	Effect.map(
 		Effect.all([
 			stub.getPollingCursor(INTERNAL_STATS_CURSOR_KEY),
 			stub.getPollingCursor(POLL_STATE_KEY),
 		]),
-		([raw, rawPoll]) => {
-			const parsed =
-				raw === null || raw === ""
-					? undefined
-					: Option.getOrUndefined(decodeAutomationStatsJson(raw))
-			const lastPoll =
-				rawPoll === null ? undefined : Option.getOrUndefined(decodePollState(rawPoll))
-			return {
-				last_run_at: parsed?.last_run_at ?? null,
-				started_count: parsed?.started_count ?? 0,
-				skipped_count: parsed?.skipped_count ?? 0,
-				delivery_erasure_revision: parsed?.delivery_erasure_revision ?? 0,
-				...(parsed?.workflow_usage === undefined ? {} : { workflow_usage: parsed.workflow_usage }),
-				...(lastPoll === undefined ? {} : { last_poll: lastPoll }),
-			}
-		},
+		([raw, rawPoll]) => parseAutomationStats(raw, rawPoll),
+	)
+
+/** All a list row needs, in one call to the Automation's object. */
+export const readAutomationRecord = (stub: AutomationStub) =>
+	Effect.map(
+		stub.getRecord([INTERNAL_STATS_CURSOR_KEY, POLL_STATE_KEY, AWAITING_RECEIPT_KEY]),
+		({ config, details, cursors: [raw, rawPoll, awaitingReceipt] }) => ({
+			config,
+			details,
+			stats: parseAutomationStats(raw, rawPoll),
+			awaitingReceipt: awaitingReceipt === "1",
+		}),
 	)
 
 export const patchAutomationStats = (

@@ -1,3 +1,4 @@
+import { sha256Hex } from "../Sha256Hex.ts"
 import { previousReleaseCalls } from "./PreviousRelease.ts"
 import * as Context from "effect/Context"
 import { MetricWriter } from "../MetricWriter.ts"
@@ -32,7 +33,6 @@ import {
 	armTenantStorageCount,
 	makeTenantStore,
 	runTenantAlarmJobs,
-	sha256Hex,
 } from "./TenantStore.ts"
 import type { TenantEvalStore } from "./TenantEvalStore.ts"
 import type {

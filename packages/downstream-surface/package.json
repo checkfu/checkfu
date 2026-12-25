@@ -11,6 +11,7 @@
 		"@checkfu/app": "workspace:*",
 		"@checkfu/domain": "workspace:*",
 		"@checkfu/mcp": "workspace:*",
+		"@checkfu/pi": "workspace:*",
 		"@checkfu/sdk": "workspace:*",
 		"@checkfu/ui": "workspace:*"
 	},

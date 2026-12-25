@@ -142,8 +142,23 @@ it.skipIf(!required && !chrome)(
 								),
 							)
 						}
+						let running: string | undefined
+						let runReads = 0
+						const dashboardFetch: typeof globalThis.fetch = async (input, init) => {
+							const request = new Request(input, init)
+							const response = await apiFetch(request)
+							if (
+								running === undefined ||
+								new URL(request.url).pathname !== `/v1/eval_runs/${running}`
+							) {
+								return response
+							}
+							runReads++
+							const run = (await response.json()) as { readonly status: string }
+							return Response.json(runReads < 3 ? { ...run, status: "running" } : run)
+						}
 						await withDashboard(
-							apiFetch,
+							dashboardFetch,
 							(origin) =>
 								withChrome(chrome, async ({ send, evaluate }) => {
 									const breadcrumb = () =>
@@ -219,6 +234,24 @@ it.skipIf(!required && !chrome)(
 									})
 									await contains("Adder v1 with trial instructions did better")
 									await contains("Adder v1 cost $0.19 + 1 unpriced")
+									running = trial.id
+									await send("Page.navigate", { url: origin + `/evals/${set.id}/runs/${trial.id}` })
+									await contains("Running")
+									await until(
+										async () => (await text()).includes("Completed"),
+										"the running eval to complete on its own",
+										20_000,
+									)
+									assert.equal(runReads, 3)
+									await new Promise<void>((resolve) => {
+										setTimeout(resolve, 6000)
+									})
+									assert.equal(runReads, 3)
+									running = undefined
+									await send("Page.navigate", {
+										url: origin + `/evals/${set.id}/runs/${trial.id}?with=${first.id}`,
+									})
+									await contains("Adder v1 with trial instructions did better")
 									const headings = await evaluate<Array<string>>(
 										`Array.from(document.querySelectorAll('table[aria-label="Cases side by side"] th'), cell => cell.textContent.trim())`,
 									)
