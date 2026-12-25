@@ -15,7 +15,7 @@ import type { Api, AssistantMessage, Context, Model } from "@earendil-works/pi-a
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
-import { isModelSpendRefused } from "./ModelUsageCalls.ts"
+import { isModelSpendRefused, isModelUsageUnreachable } from "./ModelUsageCalls.ts"
 import { possibleRequestCost, requestCost, snapshotRequestPricing } from "./PiRequestPricing.ts"
 import type { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
 import { estimateContextTokens, estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
@@ -24,6 +24,8 @@ import type { ProviderUsageRecorder } from "../Harness/ProviderUsageReceipts.ts"
 
 const MODEL_SPEND_REFUSAL_MESSAGE =
 	"Checkfu blocked this model request under the Session spend limit."
+const SESSION_UNREACHABLE_MESSAGE =
+	"The session could not be reached, so the model request was not sent."
 
 const countsOf = (message: AssistantMessage | null) => {
 	if (message === null) {
@@ -258,12 +260,27 @@ export const recordModelRequests = (
 					}
 				}
 				const spendRefused = !admitted && isModelSpendRefused(error)
-				const message = failed(model, spendRefused ? MODEL_SPEND_REFUSAL_MESSAGE : undefined)
+				const unreachable = !admitted && isModelUsageUnreachable(error)
+				const message = failed(
+					model,
+					spendRefused
+						? MODEL_SPEND_REFUSAL_MESSAGE
+						: unreachable
+							? SESSION_UNREACHABLE_MESSAGE
+							: undefined,
+				)
 				if (spendRefused) {
 					withProviderFailure(message, {
 						error_type: "billing_error",
 						retryable: false,
 						message: MODEL_SPEND_REFUSAL_MESSAGE,
+					})
+				}
+				if (unreachable) {
+					withProviderFailure(message, {
+						error_type: "harness_unavailable",
+						retryable: true,
+						message: SESSION_UNREACHABLE_MESSAGE,
 					})
 				}
 				output.push({ type: "error", reason: "error", error: message })

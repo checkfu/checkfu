@@ -41,6 +41,20 @@ export class ModelSpendRefused extends Schema.TaggedError<
 /** Type guard testing whether a value is a `ModelSpendRefused` error. */
 export const isModelSpendRefused = Schema.is(ModelSpendRefused)
 
+/** Tagged error raised when the ledger could not be asked, which says nothing about its answer. */
+class ModelUsageUnreachable extends Schema.TaggedError<
+	ModelUsageUnreachable,
+	{ readonly brand: unique symbol }
+>()("ModelUsageUnreachable", { cause: Schema.Unknown }) {}
+
+/** Tests whether an error says that the ledger could not be asked. */
+export const isModelUsageUnreachable: (error: unknown) => boolean = Schema.is(ModelUsageUnreachable)
+
+const reach = <A>(asked: Promise<A>): Promise<A> =>
+	asked.catch((error: unknown) => {
+		throw new ModelUsageUnreachable({ cause: error })
+	})
+
 /** Request payload type for beginning a model usage entry. */
 export type BeginUsageInput = (typeof ModelUsageCalls.beginModelUsage.args.Type)[0]
 /** Request payload type for settling a completed model usage entry. */
@@ -53,7 +67,7 @@ export interface ModelUsageRecorder {
 	readonly settle: (input: SettleUsageInput) => Promise<"stopped" | undefined>
 }
 
-/** Wraps raw begin/settle ledger calls into a `ModelUsageRecorder` that throws on refusal. */
+/** Wraps raw begin/settle ledger calls into a `ModelUsageRecorder` that throws on refusal and on a lost ledger. */
 export const makeModelUsageRecorder = (ledger: {
 	readonly begin: (
 		input: BeginUsageInput,
@@ -63,7 +77,7 @@ export const makeModelUsageRecorder = (ledger: {
 	) => Promise<typeof ModelUsageCalls.settleModelUsage.result.Type>
 }): ModelUsageRecorder => ({
 	begin: async (input) => {
-		const receipt = await ledger.begin(input)
+		const receipt = await reach(ledger.begin(input))
 		if (!receipt.ok) {
 			if (receipt.stop_reason !== undefined) {
 				throw new ModelSpendRefused({ reason: receipt.stop_reason })
@@ -72,7 +86,7 @@ export const makeModelUsageRecorder = (ledger: {
 		}
 	},
 	settle: async (input) => {
-		const receipt = await ledger.settle(input)
+		const receipt = await reach(ledger.settle(input))
 		if (!receipt.ok) {
 			throw new Error("Model usage settlement refused.")
 		}
