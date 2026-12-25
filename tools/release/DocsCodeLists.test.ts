@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { ChannelEvent } from "@checkfu/sdk/Api"
+import { BUILTIN_TOOL_NAMES } from "@checkfu/pi/session-protocol"
 import { AUTOMATION_PLATFORM_EVENTS } from "@checkfu/sdk/AutomationTriggers"
 import { AutomationComparison, WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
@@ -13,6 +14,15 @@ const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta
 const alphabetical = (left: string, right: string) => left.localeCompare(right)
 const captures = (source: string, pattern: RegExp): Array<string> =>
 	[...source.matchAll(pattern)].flatMap(([, value]) => (value === undefined ? [] : [value]))
+
+// The rows of the first table under a heading, without its header.
+const rowsUnder = (page: string, heading: string) =>
+	(
+		read(page)
+			.split(`\n${heading}\n`)[1]
+			?.split(/\n\| :-[^\n]*\n/u)[1]
+			?.split("\n\n")[0] ?? ""
+	).split("\n")
 
 it("lists every webhook event type in the Webhooks page's event table, and no other", () => {
 	const section =
@@ -56,6 +66,15 @@ it("lists the built-in tools that stay off until enabled by name as the runtime 
 	expect(captures(row, /`([a-z_]+)`/gu).sort(alphabetical)).toEqual(optIn)
 })
 
+it("gives every built-in tool a row in the Tools page's table", () => {
+	const listed = new Set(
+		rowsUnder("apps/docs/concepts/tools.mdx", "## Built-in tools").flatMap((row) =>
+			captures(row.split("|")[1] ?? "", /`([a-z_]+)`/gu),
+		),
+	)
+	expect(BUILTIN_TOOL_NAMES.filter((name) => !listed.has(name))).toEqual([])
+})
+
 it("lists the package registry hosts that allow_package_managers opens as the machine's egress has them", () => {
 	const sentence =
 		read("apps/docs/concepts/environments.mdx")
@@ -87,15 +106,6 @@ it("lists the Dashboard's sections in the sidebar's groups and order", () => {
 	expect(sections).toContain("Work / Sessions")
 	expect(listed).toEqual(sections)
 })
-
-// The rows of the first table under a heading, without its header.
-const rowsUnder = (page: string, heading: string) =>
-	(
-		read(page)
-			.split(`\n${heading}\n`)[1]
-			?.split(/\n\| :-[^\n]*\n/u)[1]
-			?.split("\n\n")[0] ?? ""
-	).split("\n")
 
 it("lists every comparison a workflow condition takes in the workflow reference, and no other", () => {
 	const listed = rowsUnder(
