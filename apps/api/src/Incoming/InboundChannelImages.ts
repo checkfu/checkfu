@@ -515,5 +515,5 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 		}
 		return { line: mountedAttachment(added.success.mount_path, file), mount: added.success }
 	})
-	return { attachments: makeAttachments({ prepare, prepareDocument }), prepareDocument }
+	return { attachments: makeAttachments({ prepare, prepareDocument }) }
 })
