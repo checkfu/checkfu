@@ -10,6 +10,7 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { apiRequest, errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { getActiveWorkspaceId } from "../workspace-selection.ts"
 
@@ -124,19 +125,13 @@ export const Members = Html.component({
 			return h.div.children(
 				PageHeader(h, { title: "Members", focus: true }),
 				h.p.children(
-					"Add a member with ",
+					"Only the deployment’s root API key can change members. Add one with ",
 					h.code.children("checkfu workspaces:members create --help"),
 					".",
 				),
 				error === undefined
 					? null
-					: Callout(h, "error", [
-							error.message,
-							" ",
-							Button(h, { size: "sm", variant: "outline" })
-								.on("click", Message.Retry())
-								.children("Try again"),
-						]),
+					: Callout(h, "error", [error.message, " ", retryButton(h, error, Message.Retry())]),
 				state._tag === "Failed" ? Callout(h, "error", [state.message]) : null,
 				rows === undefined
 					? error === undefined
