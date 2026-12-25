@@ -14,6 +14,7 @@ export {
 	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
+	steerPiDurableTurn,
 } from "../Pi/PiDurableEngine.ts"
 export {
 	createCheckfuRegistry as createPiTestRegistry,
