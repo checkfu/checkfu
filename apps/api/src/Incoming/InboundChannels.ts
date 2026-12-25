@@ -2388,6 +2388,7 @@ const channelObject = Effect.gen(function* () {
 											action: "channel_identity.created",
 											actor_id: linked.createdBy,
 											resource_id: linked.identityId,
+											change: key,
 											detail: {
 												channel_id: linked.channelId,
 												sender: linked.sender,

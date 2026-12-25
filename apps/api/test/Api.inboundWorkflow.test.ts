@@ -4025,6 +4025,7 @@ const installationFixture =
 			readonly events: Array<WebhookEventPublication>
 			readonly until: (done: () => boolean) => Effect.Effect<void>
 			readonly channels: NonNullable<typeof InboundChannels.Service>
+			readonly storage: ReturnType<typeof makeMemoryObjectStorage>
 		}) => Effect.Effect<void>,
 		messages: Readonly<Record<string, { readonly sender: string; readonly text: string }>> = {},
 		/** Holds the model's answer to a message. Given, a message sent into a running turn steers it. */
@@ -4179,6 +4180,7 @@ const installationFixture =
 						events,
 						until,
 						api,
+						storage: host.storage,
 						channels,
 						interleaved: (body) =>
 							host.during(resource("/v1/inbound_channels", target(body)), channels),
@@ -4730,6 +4732,48 @@ it(
 			expect(yield* identities(binding.id)).toHaveLength(1)
 			expect(made().slice(2)).toEqual([created(binding.id, paired?.id ?? "")])
 			expect(new Set(made().map(({ event_id }) => event_id)).size).toBe(3)
+		}),
+	),
+)
+
+it(
+	"repeats the same event, records it once and answers once when linking a sender is cut after its event went out",
+	{ timeout: 90_000 },
+	installationFixture(({ create, post, api, until, events, replies, storage }) =>
+		Effect.gen(function* () {
+			const made = () =>
+				events.filter(({ event_type }) => event_type === "inbound_channel.identity_created")
+			const binding = yield* create(signedNumberInput)
+			const at = `/v1/inbound_channels/${binding.id}`
+			const stored = yield* api("POST", "/v1/vaults", { display_name: "One person" })
+			const vault = (yield* Effect.promise(() => stored.json())) as { id: string }
+			const offered = yield* api("POST", `${at}/pairing_codes`, { vault_ids: [vault.id] })
+			const { code } = (yield* Effect.promise(() => offered.json())) as { code: string }
+
+			const put = storage.put
+			let cuts = 0
+			Object.assign(storage, {
+				put: (key: string, value: unknown) =>
+					key.startsWith("pairing-reply:") && made().length === 1 && cuts++ === 0
+						? Effect.die(new Error("The channel stopped after the event went out."))
+						: put(key, value),
+			})
+			yield* post(binding.path, yield* signedNumberText("wamid.Y3V0", code))
+			yield* until(() => replies.length > 0)
+
+			expect(cuts).toBeGreaterThan(0)
+			expect(made()).toHaveLength(2)
+			expect(made()[1]?.event_id).toBe(made()[0]?.event_id)
+			expect(made()[1]?.data).toEqual(made()[0]?.data)
+			expect(replies).toHaveLength(1)
+			const listed = yield* api("GET", `${at}/identities`)
+			expect(yield* Effect.promise(() => listed.json())).toMatchObject({
+				data: [{ id: made()[0]?.data?.["identity_id"] }],
+			})
+			const audit = yield* api("GET", "/v1/audit?action=channel_identity.created")
+			expect(yield* Effect.promise(() => audit.json())).toMatchObject({
+				data: [{ resource_id: made()[0]?.data?.["identity_id"] }],
+			})
 		}),
 	),
 )
