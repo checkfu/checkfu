@@ -87,6 +87,13 @@ const isFileList = Schema.is(
 	Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
 )
 
+const checkIdempotencyKey = (key: string | undefined) => {
+	const invalid = key === undefined ? undefined : idempotencyHeaderError(key)
+	return invalid === undefined
+		? Effect.void
+		: Effect.fail(toolError("invalid_request_error", `idempotency_key ${invalid}`))
+}
+
 const parseCanonicalApiPath = (raw: string) =>
 	Effect.try({
 		try: () => normalizeApiPath(raw),
@@ -517,25 +524,16 @@ const makeCodeMode = (
 			message: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
 				Effect.gen(function* () {
 					yield* requireWrite
-					const args = yield* decodeMessageInput(input, { onExcessProperty: "error" }).pipe(
-						Effect.mapError(invalidArguments),
-					)
-					const path = `/v1/agents/${args.agent_id}/message`
+					const { agent_id, idempotency_key, ...body } = yield* decodeMessageInput(input, {
+						onExcessProperty: "error",
+					}).pipe(Effect.mapError(invalidArguments))
+					yield* checkIdempotencyKey(idempotency_key)
+					const path = `/v1/agents/${agent_id}/message`
 					const operation = yield* resolveOperation("POST", path)
 					return yield* bodyOf(
 						executeOneCall(
 							client,
-							{
-								operation,
-								method: "POST",
-								path,
-								body: {
-									input: args.input,
-									...(args.key === undefined ? {} : { key: args.key }),
-									...(args.actor === undefined ? {} : { actor: args.actor }),
-									...(args.timeout_ms === undefined ? {} : { timeout_ms: args.timeout_ms }),
-								},
-							},
+							{ operation, method: "POST", path, body, idempotencyKey: idempotency_key },
 							false,
 						),
 					)
@@ -547,13 +545,7 @@ const makeCodeMode = (
 					const { idempotency_key, ...task } = yield* decodeDelegateTaskInput(input, {
 						onExcessProperty: "error",
 					}).pipe(Effect.mapError(invalidArguments))
-					const invalid =
-						idempotency_key === undefined ? undefined : idempotencyHeaderError(idempotency_key)
-					if (invalid !== undefined) {
-						return yield* Effect.fail(
-							toolError("invalid_request_error", `idempotency_key ${invalid}`),
-						)
-					}
+					yield* checkIdempotencyKey(idempotency_key)
 					const path = "/v1/coding_tasks"
 					const operation = yield* resolveOperation("POST", path)
 					return yield* bodyOf(
@@ -635,12 +627,7 @@ const makeCodeMode = (
 									),
 								)
 							}
-							const invalid = idempotencyHeaderError(call.idempotency_key)
-							if (invalid !== undefined) {
-								return yield* Effect.fail(
-									toolError("invalid_request_error", `idempotency_key ${invalid}`),
-								)
-							}
+							yield* checkIdempotencyKey(call.idempotency_key)
 						} else if (operation.idempotencyKey === "required") {
 							return yield* Effect.fail(
 								toolError("invalid_request_error", `${manifestKey} requires idempotency_key.`),

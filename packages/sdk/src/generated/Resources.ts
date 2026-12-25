@@ -2912,40 +2912,40 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. */
+	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. */
 	message(
 		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
 		params: RequestBody<"sessions", "messageAgent">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "messageAgent">>, CheckfuSdkError>
 	message(
 		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
 		params: RequestBody<"sessions", "messageAgent">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "messageAgent">, CheckfuSdkError>
 	message(
 		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
 		params: RequestBody<"sessions", "messageAgent">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"sessions", "messageAgent">
 		| WithResponse<EndpointSuccess<"sessions", "messageAgent">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("sessions", "messageAgent", { agent_id: agentId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("agents.message", options), () =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.agents.message",
-							"pre-commit-only",
-							options,
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
 							() =>
 								this.#runtime.raw.sessions.messageAgent({
 									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
 									payload: requestPayload("sessions", "messageAgent", params),
 									responseMode: "decoded-and-response",
 								}),

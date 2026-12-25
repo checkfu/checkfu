@@ -1338,4 +1338,84 @@ describe("Messaging an agent", () => {
 			await closeAll()
 		}
 	})
+
+	it("sends a message once for an Idempotency-Key, in a new conversation and in one a key holds", async () => {
+		const prompts: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			prompts.push(extractLastUserText(context))
+			await new Promise((resolve) => {
+				setTimeout(resolve, 50)
+			})
+			return makeAssistantReply(model, null, `answer ${prompts.length}`, 8, 4)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const post = <A>(path: string, body: unknown, idempotencyKey?: string) =>
+						Effect.flatMap(
+							sendRequest(apiFetch, {
+								method: "POST",
+								path,
+								headers: {
+									...AUTH_HEADERS,
+									...(idempotencyKey === undefined ? {} : { "idempotency-key": idempotencyKey }),
+								},
+								body,
+							}),
+							(response) =>
+								Effect.promise(async () => ({
+									status: response.status,
+									body: (await response.json()) as A,
+								})),
+						)
+					const startAgent = Effect.map(
+						post<{ readonly id: string }>("/v1/agents", { name: "Agent", model: "gpt-4o-mini" }),
+						({ body }) => body.id,
+					)
+					const agent = yield* startAgent
+					const message = (body: unknown, idempotencyKey?: string, to = agent) =>
+						post<{ readonly session_id: string; readonly run_id: string; readonly text: string }>(
+							`/v1/agents/${to}/message`,
+							body,
+							idempotencyKey,
+						)
+					const refused = { status: 409, body: { error: { code: "idempotency_key_reused" } } }
+
+					const [first, during] = yield* Effect.all(
+						[message({ input: "Once" }, "m1"), message({ input: "Once" }, "m1")],
+						{ concurrency: 2 },
+					)
+					expect(first).toMatchObject({ status: 200, body: { text: "answer 1" } })
+					expect(during).toEqual(first)
+					expect(yield* message({ input: "Once" }, "m1")).toEqual(first)
+					expect(yield* message({ input: "Other" }, "m1")).toMatchObject(refused)
+					expect(yield* message({ input: "Once" }, "m1", yield* startAgent)).toMatchObject(refused)
+					expect(prompts).toHaveLength(1)
+
+					const thread = { input: "Hello", key: "thread" }
+					const unread = yield* message({ ...thread, wait: false }, "m2")
+					const read = yield* message(thread, "m2")
+					expect(read.body).toMatchObject({ run_id: unread.body.run_id, text: "answer 2" })
+					expect(yield* message({ ...thread, actor: "bob" }, "m2")).toMatchObject(refused)
+					const next = yield* message(thread, "m3")
+					expect(next.body).toMatchObject({
+						session_id: read.body.session_id,
+						text: "answer 3",
+					})
+					expect(next.body.run_id).not.toBe(read.body.run_id)
+					expect(prompts).toHaveLength(3)
+
+					const newWork = (new_work: "paused" | "allowed") =>
+						post(`/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, { admission: { new_work } })
+					yield* newWork("paused")
+					expect((yield* message({ input: "Later" }, "m4")).status).toBeGreaterThanOrEqual(400)
+					yield* newWork("allowed")
+					expect((yield* message({ input: "Later" }, "m4")).body.text).toBe("answer 4")
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
 })
