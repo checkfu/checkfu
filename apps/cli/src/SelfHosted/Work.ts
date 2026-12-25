@@ -9,8 +9,7 @@ import { makeAuthorizedHttpClient } from "@checkfu/sdk/Transport"
 import * as Effect from "effect/Effect"
 import * as HttpClient from "effect/http/HttpClient"
 import type * as Redacted from "effect/Redacted"
-import { formatClientError } from "../Errors.ts"
-import type { CliFailure } from "../Errors.ts"
+import { CliFailure, formatClientError } from "../Errors.ts"
 
 export interface Heartbeat {
 	readonly cancel: ReadonlyArray<string>
@@ -29,6 +28,16 @@ export interface WorkClient {
 	readonly report: (item: string, result: RunnerWorkResult) => Effect.Effect<void, CliFailure>
 	readonly input: (item: string) => Effect.Effect<Uint8Array, CliFailure>
 	readonly output: (item: string, stdout: Uint8Array) => Effect.Effect<string, CliFailure>
+}
+
+const workFailure = (error: Parameters<typeof formatClientError>[0]): CliFailure => {
+	const failure = formatClientError(error)
+	return failure.server === "refused_key"
+		? new CliFailure({
+				message: `${failure.message} The key was replaced or revoked, or belongs to another environment. Export the current one as CHECKFU_RUNNER_KEY and start the runner again.`,
+				exitCode: failure.exitCode,
+			})
+		: failure
 }
 
 export const makeWorkClient = (options: {
@@ -53,9 +62,7 @@ export const makeWorkClient = (options: {
 			lease: (capacity, wait_seconds) =>
 				api.runner
 					.leaseWork({ params, payload: { runner_id, capacity, wait_seconds, ...folders } })
-					.pipe(
-						Effect.mapBoth({ onSuccess: (lease) => lease.items, onFailure: formatClientError }),
-					),
+					.pipe(Effect.mapBoth({ onSuccess: (lease) => lease.items, onFailure: workFailure })),
 			heartbeat: (leased, stopping) =>
 				api.runner
 					.heartbeatWork({
@@ -69,20 +76,17 @@ export const makeWorkClient = (options: {
 					.pipe(
 						Effect.mapBoth({
 							onSuccess: ({ cancel, expired }) => ({ cancel, expired }),
-							onFailure: formatClientError,
+							onFailure: workFailure,
 						}),
 					),
 			report: (id, result) =>
 				api.runner
 					.reportWork({ params: item(id), payload: { runner_id, ...result } })
-					.pipe(Effect.asVoid, Effect.mapError(formatClientError)),
-			input: (id) =>
-				api.runner.workInput({ params: item(id) }).pipe(Effect.mapError(formatClientError)),
+					.pipe(Effect.asVoid, Effect.mapError(workFailure)),
+			input: (id) => api.runner.workInput({ params: item(id) }).pipe(Effect.mapError(workFailure)),
 			output: (id, stdout) =>
 				api.runner
 					.workOutput({ params: item(id), payload: stdout })
-					.pipe(
-						Effect.mapBoth({ onSuccess: (stored) => stored.file_id, onFailure: formatClientError }),
-					),
+					.pipe(Effect.mapBoth({ onSuccess: (stored) => stored.file_id, onFailure: workFailure })),
 		} satisfies WorkClient
 	})
