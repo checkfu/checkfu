@@ -52,7 +52,7 @@ export function turnElapsedOf(
 				(previous.type === "user.message" ||
 					(previous.type === "session.status_idle" &&
 						previous.stop_reason.type !== "requires_action" &&
-						previous.turn === event.turn - 1))
+						previous.turn < event.turn))
 			if (!hasEarlier || startsTurn) {
 				starts.set(event.turn, event.processed_at)
 			}

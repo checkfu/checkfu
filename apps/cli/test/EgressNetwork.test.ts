@@ -59,6 +59,7 @@ const portOf = (server: Server): number => {
 
 const options = {
 	runnerId: "build host",
+	environmentId: "env_1",
 	image: "ghcr.io/checkfu/sandbox:test",
 	platform: "linux/amd64",
 	proxyHost: "host.docker.internal",
@@ -76,13 +77,18 @@ describe("each session's internal network", () => {
 					Scope.provide(scope),
 					Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 				)
-				expect(egress.forwarder).toBe("checkfu-runner-build-host-egress")
+				expect(egress.forwarder).toBe("checkfu-runner-build-host-env_1-egress")
 				expect(calls.slice(0, 2)).toEqual([
-					["rm", "-f", "checkfu-runner-build-host-egress"],
-					["network", "ls", "-q", "--filter", "label=checkfu.runner-egress=build host"],
+					["rm", "-f", "checkfu-runner-build-host-env_1-egress"],
+					["network", "ls", "-q", "--filter", "label=checkfu.runner-egress=build host/env_1"],
 				])
 				const run = calls[2] ?? []
-				expect(run.slice(0, 4)).toEqual(["run", "-d", "--name", "checkfu-runner-build-host-egress"])
+				expect(run.slice(0, 4)).toEqual([
+					"run",
+					"-d",
+					"--name",
+					"checkfu-runner-build-host-env_1-egress",
+				])
 				expect(run).toContain("--cap-drop=ALL")
 				expect(run).not.toContain("--network")
 				expect(run.slice(-7)).toEqual([
@@ -102,8 +108,8 @@ describe("each session's internal network", () => {
 					spawner,
 				)
 				expect(joined).toEqual([
-					"checkfu-runner-build-host-session-sesn_a",
-					"checkfu-runner-build-host-session-sesn-b",
+					"checkfu-runner-build-host-env_1-session-sesn_a",
+					"checkfu-runner-build-host-env_1-session-sesn-b",
 				])
 				const forA = calls.slice(3, 7)
 				expect(forA).toEqual([
@@ -111,25 +117,25 @@ describe("each session's internal network", () => {
 						"network",
 						"disconnect",
 						"-f",
-						"checkfu-runner-build-host-session-sesn_a",
-						"checkfu-runner-build-host-egress",
+						"checkfu-runner-build-host-env_1-session-sesn_a",
+						"checkfu-runner-build-host-env_1-egress",
 					],
-					["network", "rm", "checkfu-runner-build-host-session-sesn_a"],
+					["network", "rm", "checkfu-runner-build-host-env_1-session-sesn_a"],
 					[
 						"network",
 						"create",
 						"--internal",
 						"--label",
-						"checkfu.runner-egress=build host",
-						"checkfu-runner-build-host-session-sesn_a",
+						"checkfu.runner-egress=build host/env_1",
+						"checkfu-runner-build-host-env_1-session-sesn_a",
 					],
 					[
 						"network",
 						"connect",
 						"--alias",
 						EGRESS_ALIAS,
-						"checkfu-runner-build-host-session-sesn_a",
-						"checkfu-runner-build-host-egress",
+						"checkfu-runner-build-host-env_1-session-sesn_a",
+						"checkfu-runner-build-host-env_1-egress",
 					],
 				])
 				calls.length = 0
@@ -143,16 +149,16 @@ describe("each session's internal network", () => {
 						"network",
 						"disconnect",
 						"-f",
-						"checkfu-runner-build-host-session-sesn_a",
-						"checkfu-runner-build-host-egress",
+						"checkfu-runner-build-host-env_1-session-sesn_a",
+						"checkfu-runner-build-host-env_1-egress",
 					],
-					["network", "rm", "checkfu-runner-build-host-session-sesn_a"],
+					["network", "rm", "checkfu-runner-build-host-env_1-session-sesn_a"],
 				])
 				calls.length = 0
 				yield* Scope.close(scope, Exit.void)
 				expect(calls).toEqual([
-					["rm", "-f", "checkfu-runner-build-host-egress"],
-					["network", "ls", "-q", "--filter", "label=checkfu.runner-egress=build host"],
+					["rm", "-f", "checkfu-runner-build-host-env_1-egress"],
+					["network", "ls", "-q", "--filter", "label=checkfu.runner-egress=build host/env_1"],
 				])
 			}),
 	)
@@ -171,8 +177,8 @@ describe("each session's internal network", () => {
 				"Could not start the runner's egress forwarder: Unable to find image",
 			)
 			expect(calls.slice(-2)).toEqual([
-				["rm", "-f", "checkfu-runner-build-host-egress"],
-				["network", "ls", "-q", "--filter", "label=checkfu.runner-egress=build host"],
+				["rm", "-f", "checkfu-runner-build-host-env_1-egress"],
+				["network", "ls", "-q", "--filter", "label=checkfu.runner-egress=build host/env_1"],
 			])
 		}),
 	)
@@ -193,7 +199,11 @@ describe("each session's internal network", () => {
 			expect(failure.message).toBe(
 				"Could not join the egress forwarder to the session's network: endpoint with name already exists",
 			)
-			expect(calls).toContainEqual(["network", "rm", "checkfu-runner-build-host-session-sesn_a"])
+			expect(calls).toContainEqual([
+				"network",
+				"rm",
+				"checkfu-runner-build-host-env_1-session-sesn_a",
+			])
 		}),
 	)
 
