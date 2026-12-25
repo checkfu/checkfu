@@ -7,7 +7,13 @@ import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import { isPolicy } from "../agent-draft.ts"
-import type { CustomToolDraft, CustomToolProblem, Policy, ServerDraft } from "../agent-draft.ts"
+import type {
+	CustomToolDraft,
+	CustomToolProblem,
+	Policy,
+	ServerDraft,
+	ServerProblem,
+} from "../agent-draft.ts"
 import { AgentTestAccount } from "../agent-test-setup.ts"
 import { toolStyles as styles } from "../agent-tool-styles.ts"
 import { Plus } from "../effect-ui/Collection.ts"
@@ -65,7 +71,7 @@ function textField<M>(
 }
 
 const remove = <M>(h: Html.H<M>, label: string, message: M) =>
-	Button(h, { variant: "ghost", size: "icon-sm" })
+	Button(h, { variant: "ghost", size: "icon-sm", style: styles.besideField })
 		.attr("aria-label", label)
 		.on("click", message)
 		.children(h.span.attr("aria-hidden", "true").children("×"))
@@ -78,13 +84,15 @@ const connectorFor = (url: string) =>
 function ServerFields<M>(
 	h: Html.H<M>,
 	server: ServerDraft,
-	problem: string | undefined,
+	problem: ServerProblem | undefined,
 	change: (server: ServerDraft) => M,
 	removeMessage: M,
 	testAccount: typeof AgentTestAccount.Type | undefined,
 	chooseAccount: (account: typeof AgentTestAccount.Type | null) => M,
 ) {
 	const id = `agent-server-${server.row}`
+	const errorFor = (field: ServerProblem["field"], rule?: number) =>
+		problem?.field === field && problem.rule === rule ? problem.message : undefined
 	const selected = connectorFor(server.url)
 	const changeUrl = (url: string, suggestedName: string) =>
 		change({ ...server, name: server.nameEdited ? server.name : suggestedName, url })
@@ -128,13 +136,14 @@ function ServerFields<M>(
 					{
 						placeholder: "github",
 						width: styles.serverName,
-						error: problem,
+						error: errorFor("name"),
 					},
 				),
 				textField(h, `${id}-url`, "URL", server.url, (url) => changeUrl(url, connectorFor(url)), {
 					placeholder: "https://mcp.example.com/mcp",
 					width: ui.shrinkable,
 					url: true,
+					error: errorFor("url"),
 				}),
 				remove(h, `Remove ${server.name || "this server"}`, removeMessage),
 			),
@@ -196,7 +205,7 @@ function ServerFields<M>(
 				server.overrides.map((override, index) =>
 					h.div
 						.key(String(index))
-						.attrs(sx(styles.toolRule))
+						.attrs(sx(styles.toolRule, styles.topAligned))
 						.children(
 							textField(
 								h,
@@ -204,7 +213,11 @@ function ServerFields<M>(
 								"Tool",
 								override.name,
 								(name) => changeOverrides(replace(server.overrides, index, { ...override, name })),
-								{ placeholder: "create_issue", width: styles.toolRuleName },
+								{
+									placeholder: "create_issue",
+									width: styles.toolRuleName,
+									error: errorFor("rule", index),
+								},
 							),
 							Field(h, { id: `${id}-tool-access-${index}`, label: "Tool access" }, (attrs) => [
 								Select(h)
@@ -281,7 +294,7 @@ function CustomToolFields<M>(
 		.key(String(index))
 		.attrs(sx(styles.toolCard))
 		.children(
-			h.div.attrs(sx(styles.row)).children(
+			h.div.attrs(sx(styles.row, styles.topAligned)).children(
 				textField(h, `${id}-name`, "Name", tool.name, (name) => change({ ...tool, name }), {
 					placeholder: "lookup_customer",
 					width: ui.fill,
@@ -331,7 +344,13 @@ export const AgentServerRow = Html.component({
 	name: "AgentMcpServerRow",
 	props: Schema.Struct({
 		server: ServerDraftSchema,
-		problem: Schema.optional(Schema.String),
+		problem: Schema.optional(
+			Schema.Struct({
+				field: Schema.Literals(["name", "url", "rule"]),
+				message: Schema.String,
+				rule: Schema.optionalKey(Schema.Int),
+			}),
+		),
 		testAccount: Schema.optional(AgentTestAccount),
 	}),
 	model: Schema.Null,

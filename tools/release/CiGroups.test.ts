@@ -60,6 +60,25 @@ const Candidate = Schema.Struct({
 	}),
 })
 
+const SummaryStep = Schema.Struct({
+	run: Schema.String,
+	env: Schema.Record(Schema.String, Schema.String),
+})
+
+const CandidateSetup = Schema.Struct({
+	jobs: Schema.Struct({
+		verify: Schema.Struct({
+			steps: Schema.Array(
+				Schema.Struct({
+					with: Schema.optionalKey(
+						Schema.Struct({ "machine-images": Schema.optionalKey(Schema.String) }),
+					),
+				}),
+			),
+		}),
+	}),
+})
+
 const Selected = Schema.fromJsonString(
 	Schema.Array(
 		Schema.Struct({
@@ -90,6 +109,51 @@ it("requires installed Python tests for every release leg, including unaffected 
 	)
 })
 
+const Summaries = Schema.Struct({
+	jobs: Schema.Struct({
+		test: Schema.Struct({ if: Schema.String, steps: Schema.Tuple([SummaryStep]) }),
+		workerd: Schema.Struct({ if: Schema.String, steps: Schema.Tuple([SummaryStep]) }),
+	}),
+})
+
+const summary = (name: "test" | "workerd", results: Readonly<Record<string, string>>) => {
+	const job = workflow("ci.yml", Summaries).jobs[name]
+	expect(job.if).toBe("${{ !cancelled() }}")
+	const [step] = job.steps
+	expect(Object.keys(step.env)).toEqual(expect.arrayContaining(Object.keys(results)))
+	const { status, stdout } = spawnSync("bash", ["-e", "-c", step.run], {
+		encoding: "utf8",
+		env: { PATH: process.env.PATH, ...results },
+	})
+	return { passes: status === 0, stdout }
+}
+
+it("fails both required summaries of a pull request when static or typecheck is red", () => {
+	for (const [STATIC, TYPECHECK] of [
+		["failure", "success"],
+		["success", "failure"],
+	] as const) {
+		const gate = { EVENT: "pull_request", STATIC, TYPECHECK }
+		for (const { passes, stdout } of [
+			summary("test", { ...gate, PACKAGES: "skipped", JOURNEYS: "skipped" }),
+			summary("workerd", { ...gate, LANES: "[]", MAIN: "skipped", PR: "skipped" }),
+		]) {
+			expect(passes).toBe(false)
+			expect(stdout).toContain(`static ended in ${STATIC} and typecheck in ${TYPECHECK}`)
+		}
+	}
+})
+
+it("accepts skipped Workerd lanes only when the pull request needs none", () => {
+	const green = { EVENT: "pull_request", STATIC: "success", TYPECHECK: "success", MAIN: "skipped" }
+	const lanes = (LANES: string, PR: string) => summary("workerd", { ...green, LANES, PR }).passes
+	expect(lanes("[]", "skipped")).toBe(true)
+	expect(lanes('[{"name":"turn-budget"}]', "success")).toBe(true)
+	expect(lanes('[{"name":"turn-budget"}]', "skipped")).toBe(false)
+	expect(lanes('[{"name":"turn-budget"}]', "failure")).toBe(false)
+	expect(lanes("", "skipped")).toBe(false)
+})
+
 it("runs every Workerd group in exactly one CI leg after merge", () => {
 	const legs = workflow("ci.yml", Ci).jobs["workerd-tests"].strategy.matrix.leg
 	expect(legs.map((leg) => leg.group).toSorted()).toEqual(groupNames.filter(isWorkerd).toSorted())
@@ -105,6 +169,12 @@ it("offers every group when verifying a candidate by hand", () => {
 	const options = workflow("verify-candidate.yml", Candidate).on.workflow_dispatch.inputs.group
 		.options
 	expect(options.toSorted()).toEqual(["all", ...groupNames].toSorted())
+})
+
+it("asks for the machine images in every candidate Workerd group", () => {
+	const { steps } = workflow("verify-candidate.yml", CandidateSetup).jobs.verify
+	const asked = steps.flatMap((step) => step.with?.["machine-images"] ?? []).join()
+	expect(groupNames.filter(isWorkerd).filter((name) => !asked.includes(`"${name}"`))).toEqual([])
 })
 
 it("gives every candidate Workerd group more time than it gets on main", () => {

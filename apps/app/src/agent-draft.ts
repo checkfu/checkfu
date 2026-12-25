@@ -266,8 +266,15 @@ export interface CustomToolProblem {
 	readonly message: string
 }
 
+export interface ServerProblem {
+	readonly field: "name" | "url" | "rule"
+	readonly message: string
+	/** The place of the rule, when `field` is `rule`. */
+	readonly rule?: number
+}
+
 export interface DraftProblems {
-	readonly servers: ReadonlyMap<number, string>
+	readonly servers: ReadonlyMap<number, ServerProblem>
 	readonly customTools: ReadonlyMap<number, CustomToolProblem>
 }
 
@@ -277,22 +284,34 @@ export const duplicates = (names: ReadonlyArray<string>, index: number): boolean
 export const problemsOf = (draft: AgentDraft): DraftProblems => {
 	const serverNames = draft.servers.map((server) => server.name.trim())
 	const toolNames = draft.customTools.map((tool) => tool.name.trim())
-	const servers = new Map<number, string>()
+	const servers = new Map<number, ServerProblem>()
 	draft.servers.forEach((server, index) => {
 		const name = serverNames[index] ?? ""
+		const rules = server.overrides.map((override) => override.name)
+		const unnamed = rules.indexOf("")
+		const repeated = rules.findIndex((_, rule) => duplicates(rules, rule))
 		if (name.length > 32 || !SERVER_NAME.test(name)) {
-			servers.set(
-				index,
-				"Use up to 32 letters, digits, hyphens and single underscores, not starting or ending with an underscore.",
-			)
+			servers.set(index, {
+				field: "name",
+				message:
+					"Use up to 32 letters, digits, hyphens and single underscores, not starting or ending with an underscore.",
+			})
 		} else if (duplicates(serverNames, index)) {
-			servers.set(index, `Another server is already named ${name}.`)
+			servers.set(index, { field: "name", message: `Another server is already named ${name}.` })
 		} else if (server.url.trim() === "") {
-			servers.set(index, "Give the server's URL.")
-		} else if (server.overrides.some((override) => override.name === "")) {
-			servers.set(index, "Name each tool you set a permission for.")
-		} else if (new Set(server.overrides.map(({ name }) => name)).size !== server.overrides.length) {
-			servers.set(index, "Set at most one permission for each tool.")
+			servers.set(index, { field: "url", message: "Give the server's URL." })
+		} else if (unnamed !== -1) {
+			servers.set(index, {
+				field: "rule",
+				rule: unnamed,
+				message: "Name each tool you set a permission for.",
+			})
+		} else if (repeated !== -1) {
+			servers.set(index, {
+				field: "rule",
+				rule: repeated,
+				message: "Set at most one permission for each tool.",
+			})
 		}
 	})
 	const customTools = new Map<number, CustomToolProblem>()

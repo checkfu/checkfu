@@ -13,6 +13,7 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
+import { DELETED } from "@checkfu/domain/Listing"
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS } from "@checkfu/sdk/Limits"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
@@ -27,11 +28,12 @@ import type {
 	TenantWebhookPage,
 } from "./TenantControlPlaneStore.ts"
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
-import { makeTenantResourceStore } from "./TenantResourceStore.ts"
+import { FILE_EXPIRY_JOB_KIND, makeTenantResourceStore } from "./TenantResourceStore.ts"
 import type {
 	ByteKind,
 	TenantAgentVersionRecord,
 	TenantEnvironmentRecord,
+	TenantFileRecord,
 } from "./TenantResourceStore.ts"
 import { makeTenantFailureIssues } from "./TenantFailureIssues.ts"
 import { makeTenantRunIndex } from "./TenantRunIndex.ts"
@@ -94,6 +96,33 @@ const TENANT_STORAGE_COUNT_JOB_ID = "tenant:storage-count"
 const TENANT_RETENTION_PRUNE_JOB_KIND = "tenant_retention_prune"
 /** Singleton `alarm_jobs` identifier for recurring `TenantDO` retention maintenance. */
 const TENANT_RETENTION_PRUNE_JOB_ID = "tenant:retention-prune"
+
+export const fileDeletedListingRow = (
+	id: string,
+	workspaceId: string,
+	deletedAt: number,
+): TenantListingUpsertRow => ({
+	kind: "file",
+	id,
+	workspace_id: workspaceId,
+	created_at: deletedAt,
+	agent_id: null,
+	status: DELETED,
+	resource_created_at: null,
+	resource_name_search: null,
+	resource_name_version: null,
+	session_agent_version: null,
+	session_title_search: null,
+	file_name_search: null,
+	file_session_id: null,
+	deployment_id: null,
+	run_trigger: null,
+	run_has_error: null,
+	run_status: null,
+	session_status: null,
+	session_status_seq: null,
+	session_requires_action: null,
+})
 
 /** Parsed routing components extracted from a tenant-scoped API key. */
 export interface ParsedTenantApiKey {
@@ -326,6 +355,8 @@ export interface TenantRunningClaimInput {
 	readonly limit: number | null
 	/** A refused claim waits in the workspace's admission queue until this time instead of being refused. */
 	readonly queue_until?: number
+	/** The same, for a claim that waits only when this object's workspace row says so. */
+	readonly queue_until_by_default?: number
 }
 
 /** Where a session waits in its workspace's admission queue, 1 for the head. */
@@ -580,11 +611,11 @@ const usageLedgerSource = (
 })
 
 /**
- * Rows to aggregate for a day-resolution read: whole days come from `usage_day_totals`, and the partial
- * days at either end of the range from `usage_ledger`. A partial day whose raw rows are past
- * retention is read whole from the rollup.
+ * How a day-resolution read splits its range: `daily` selects the whole days of `usage_day_totals`, and
+ * `edges` the raw rows of the partial days at either end, null when there are none. A partial day whose
+ * raw rows are past retention is read whole from the rollup. A range without a whole day has no `daily`.
  */
-const usageDailySource = (filter: TenantUsageLedgerFilter, nowMs: number, byActor = false) => {
+const usageDayRange = (filter: TenantUsageLedgerFilter, nowMs: number) => {
 	const horizon = floorDay(nowMs) - USAGE_LEDGER_RETENTION_DAYS * DAY_MS
 	const { from_ms: from, to_ms: to } = filter
 	const fromDay =
@@ -596,9 +627,9 @@ const usageDailySource = (filter: TenantUsageLedgerFilter, nowMs: number, byActo
 	const toDayExclusive =
 		to === undefined ? undefined : floorDay(to) < horizon ? floorDay(to) + DAY_MS : floorDay(to + 1)
 	const scope = usageScopePredicates(filter)
+	const raw = usageLedgerPredicates(filter)
 	if (fromDay !== undefined && toDayExclusive !== undefined && fromDay >= toDayExclusive) {
-		const ledger = usageLedgerPredicates(filter)
-		return usageLedgerSource(ledger.clauses, ledger.bindings, DAY_MS)
+		return { daily: null, edges: raw }
 	}
 	const dailyClauses = [...scope.clauses]
 	const dailyBindings = [...scope.bindings]
@@ -616,35 +647,87 @@ const usageDailySource = (filter: TenantUsageLedgerFilter, nowMs: number, byActo
 		covered.push("occurred_at_ms < ?")
 		coveredBindings.push(toDayExclusive)
 	}
+	return {
+		daily: { clauses: dailyClauses, bindings: dailyBindings },
+		edges:
+			covered.length === 0
+				? null
+				: {
+						clauses: [...raw.clauses, `NOT (${covered.join(" AND ")})`],
+						bindings: [...raw.bindings, ...coveredBindings],
+					},
+	}
+}
+
+const usageDailySource = (filter: TenantUsageLedgerFilter, nowMs: number, byActor = false) => {
+	const range = usageDayRange(filter, nowMs)
+	if (range.daily === null) {
+		return usageLedgerSource(range.edges.clauses, range.edges.bindings, DAY_MS)
+	}
+	const edges =
+		range.edges === null
+			? null
+			: usageLedgerSource(range.edges.clauses, range.edges.bindings, DAY_MS)
+	const where = range.daily.clauses.join(" AND ")
 	// Named actors are a subset of the original totals. Subtract that subset from the
 	// unnamed group so historical days and writes from older servers still reconcile.
 	const daily =
 		`SELECT day_start_ms AS bucket_start_ms, ${USAGE_SOURCE_COLUMNS}, '' AS actor,
 		requests, unpriced_requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
-		FROM usage_day_totals WHERE ${dailyClauses.join(" AND ")}` +
+		FROM usage_day_totals WHERE ${where}` +
 		(byActor
 			? `
         UNION ALL SELECT day_start_ms, agent_id, session_id, '', CASE WHEN sign = 1 THEN actor ELSE '' END,
             sign * requests, sign * unpriced_requests, sign * input_tokens, sign * output_tokens,
             sign * total_tokens, sign * cost_micro_usd
         FROM usage_actor_day_totals CROSS JOIN (SELECT 1 AS sign UNION ALL SELECT -1)
-        WHERE ${dailyClauses.join(" AND ")}`
+        WHERE ${where}`
 			: "")
-	if (byActor) {
-		dailyBindings.push(...dailyBindings)
-	}
-	if (covered.length === 0) {
-		return { sql: daily, bindings: dailyBindings }
-	}
-	const ledger = usageLedgerPredicates(filter)
-	const edges = usageLedgerSource(
-		[...ledger.clauses, `NOT (${covered.join(" AND ")})`],
-		[...ledger.bindings, ...coveredBindings],
-		DAY_MS,
-	)
+	const dailyBindings = byActor
+		? [...range.daily.bindings, ...range.daily.bindings]
+		: range.daily.bindings
+	return edges === null
+		? { sql: daily, bindings: dailyBindings }
+		: {
+				sql: `${daily} UNION ALL ${edges.sql}`,
+				bindings: [...dailyBindings, ...edges.bindings],
+			}
+}
+
+const timeUsageSource = (
+	clauses: ReadonlyArray<string>,
+	bindings: ReadonlyArray<SqlBinding>,
+	bucketMs: number,
+) => {
+	const where = clauses.join(" AND ")
 	return {
-		sql: `${daily} UNION ALL ${edges.sql}`,
-		bindings: [...dailyBindings, ...edges.bindings],
+		sql: `SELECT ${bucketStartSql(bucketMs)} AS bucket_start_ms, duration_ms AS machine_ms, 0 AS agent_ms
+			FROM machine_usage WHERE ${where}
+			UNION ALL
+			SELECT ${bucketStartSql(bucketMs)} AS bucket_start_ms, 0 AS machine_ms, duration_ms AS agent_ms
+			FROM agent_usage WHERE ${where}`,
+		bindings: [...bindings, ...bindings],
+	}
+}
+
+/** Machine and agent time by day, from the same split as `usageDailySource`. */
+const timeDailySource = (filter: TenantUsageLedgerFilter, nowMs: number) => {
+	const { daily, edges } = usageDayRange(filter, nowMs)
+	const parts = [
+		...(daily === null
+			? []
+			: [
+					{
+						sql: `SELECT day_start_ms AS bucket_start_ms, machine_ms, agent_ms
+							FROM usage_day_totals WHERE ${daily.clauses.join(" AND ")} AND model = ''`,
+						bindings: daily.bindings,
+					},
+				]),
+		...(edges === null ? [] : [timeUsageSource(edges.clauses, edges.bindings, DAY_MS)]),
+	]
+	return {
+		sql: parts.map((part) => part.sql).join(" UNION ALL "),
+		bindings: parts.flatMap((part) => part.bindings),
 	}
 }
 
@@ -908,6 +991,9 @@ ORDER BY 1 LIMIT ?`,
 				}
 			}
 			for (const row of rows) {
+				if (row.kind === "session" && row.status === 2) {
+					sql.exec("DELETE FROM admission_queue WHERE session_id = ?", row.id)
+				}
 				if (
 					row.kind === "session" &&
 					row.status === 2 &&
@@ -1367,15 +1453,14 @@ ORDER BY 1 LIMIT ?`,
 		options?: TenantUsageListOptions,
 	): TenantUsageListResult => {
 		const base = usageLedgerPredicates(filter)
-		const where = base.clauses.join(" AND ")
+		const at = now()
+		const time = timeDailySource(filter, at)
 		const timeRow = sqlOne(
 			sql,
-			`SELECT (SELECT COALESCE(SUM(duration_ms), 0) FROM machine_usage WHERE ${where}) AS machine_ms,
-			        (SELECT COALESCE(SUM(duration_ms), 0) FROM agent_usage WHERE ${where}) AS agent_ms`,
-			...base.bindings,
-			...base.bindings,
+			`SELECT COALESCE(SUM(machine_ms), 0) AS machine_ms, COALESCE(SUM(agent_ms), 0) AS agent_ms
+			FROM (${time.sql})`,
+			...time.bindings,
 		)
-		const at = now()
 		const source = usageDailySource(filter, at)
 		const totals = decodeUsageTotals(
 			sqlOne(sql, `SELECT ${USAGE_SUM_COLUMNS} FROM (${source.sql})`, ...source.bindings),
@@ -1452,20 +1537,16 @@ ORDER BY 1 LIMIT ?`,
 			...source.bindings,
 		)
 		const bucketMs = granularity === "hour" ? HOUR_MS : DAY_MS
-		const where = hourly.clauses.join(" AND ")
+		const time =
+			granularity === "hour"
+				? timeUsageSource(hourly.clauses, hourly.bindings, HOUR_MS)
+				: timeDailySource(filter, now())
 		const times = new Map(
 			sqlAll(
 				sql,
-				`SELECT bucket_start_ms, SUM(machine_ms) AS machine_ms, SUM(agent_ms) AS agent_ms FROM (
-					SELECT ${bucketStartSql(bucketMs)} AS bucket_start_ms, duration_ms AS machine_ms, 0 AS agent_ms
-					FROM machine_usage WHERE ${where}
-					UNION ALL
-					SELECT ${bucketStartSql(bucketMs)} AS bucket_start_ms, 0 AS machine_ms, duration_ms AS agent_ms
-					FROM agent_usage WHERE ${where}
-				)
-				GROUP BY bucket_start_ms`,
-				...hourly.bindings,
-				...hourly.bindings,
+				`SELECT bucket_start_ms, SUM(machine_ms) AS machine_ms, SUM(agent_ms) AS agent_ms
+				FROM (${time.sql}) GROUP BY bucket_start_ms`,
+				...time.bindings,
 			).map((row) => [
 				rowNumber(row, "bucket_start_ms"),
 				{ machine_ms: rowNumber(row, "machine_ms"), agent_ms: rowNumber(row, "agent_ms") },
@@ -1572,6 +1653,15 @@ ORDER BY 1 LIMIT ?`,
 		batchLimit: number = TENANT_RETENTION_PRUNE_BATCH,
 	): TenantRetentionPruneReport => {
 		const limit = Math.max(1, Math.min(TENANT_RETENTION_PRUNE_BATCH, Math.floor(batchLimit)))
+		const pruneBefore = (table: string, column: string, before: number): number =>
+			sqlAll(
+				sql,
+				`DELETE FROM ${table} WHERE rowid IN (
+					SELECT rowid FROM ${table} WHERE ${column} < ? ORDER BY ${column} LIMIT ?
+				) RETURNING 1`,
+				before,
+				limit,
+			).length
 		const auditCutoff = nowMs - AUDIT_RECORD_RETENTION_MS
 
 		// 1. Prune expired audit_records in ascending sequence order, checkpointing pruned_head_hash atomically.
@@ -1697,34 +1787,18 @@ ORDER BY 1 LIMIT ?`,
 		}
 
 		// 2. Prune expired idempotency_keys (> 24h) in a bounded batch.
-		const idempotencyPruned = sqlAll(
-			sql,
-			`DELETE FROM idempotency_keys
-			 WHERE rowid IN (
-				SELECT rowid FROM idempotency_keys
-				WHERE created_at < ?
-				ORDER BY created_at ASC
-				LIMIT ?
-			 )
-			 RETURNING 1`,
+		const idempotencyPruned = pruneBefore(
+			"idempotency_keys",
+			"created_at",
 			nowMs - IDEMPOTENCY_KEY_RETENTION_MS,
-			limit,
-		).length
+		)
 
 		// 3. Prune aged budget_spend_dedup rows (> 35d) in a bounded batch.
-		const budgetDedupPruned = sqlAll(
-			sql,
-			`DELETE FROM budget_spend_dedup
-			 WHERE rowid IN (
-				SELECT rowid FROM budget_spend_dedup
-				WHERE recorded_at < ?
-				ORDER BY recorded_at ASC
-				LIMIT ?
-			 )
-			 RETURNING 1`,
+		const budgetDedupPruned = pruneBefore(
+			"budget_spend_dedup",
+			"recorded_at",
 			nowMs - BUDGET_SPEND_DEDUP_RETENTION_MS,
-			limit,
-		).length
+		)
 
 		// 4. Prune aged soft-deleted listing tombstones (status = 2, > 30d) and orphaned session listing links.
 		const { listingTombstonesPruned, sessionListingMemoryPruned, sessionListingVaultsPruned } =
@@ -1831,54 +1905,22 @@ ORDER BY 1 LIMIT ?`,
 		).length
 
 		// 6. Prune aged webhook_outcome_dedup rows (> 14d) for quiet tenants.
-		const webhookDedupPruned = sqlAll(
-			sql,
-			`DELETE FROM webhook_outcome_dedup
-			 WHERE rowid IN (
-				SELECT rowid FROM webhook_outcome_dedup
-				WHERE recorded_at < ?
-				ORDER BY recorded_at ASC
-				LIMIT ?
-			 )
-			 RETURNING 1`,
+		const webhookDedupPruned = pruneBefore(
+			"webhook_outcome_dedup",
+			"recorded_at",
 			nowMs - WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
-			limit,
-		).length
+		)
 
 		const usageDay = floorDay(nowMs)
-		const usageLedgerPruned = sqlAll(
-			sql,
-			`DELETE FROM usage_ledger
-			 WHERE id IN (
-				SELECT id FROM usage_ledger WHERE occurred_at_ms < ? LIMIT ?
-			 )
-			 RETURNING 1`,
-			usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
-			limit,
-		).length
+		const rawBefore = usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS
+		const usageLedgerPruned = pruneBefore("usage_ledger", "occurred_at_ms", rawBefore)
 		for (const table of Object.values(TIME_USAGE_TABLE)) {
-			sql.exec(
-				`DELETE FROM ${table}
-				 WHERE id IN (SELECT id FROM ${table} WHERE occurred_at_ms < ? LIMIT ?)`,
-				usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
-				limit,
-			)
+			pruneBefore(table, "occurred_at_ms", rawBefore)
 		}
 		runIndex.pruneRunIndex(nowMs, limit)
-		const pruneDaily = (table: "usage_day_totals" | "usage_actor_day_totals") =>
-			sqlAll(
-				sql,
-				`DELETE FROM ${table}
-			 WHERE rowid IN (
-				SELECT rowid FROM ${table} WHERE day_start_ms < ? LIMIT ?
-			 )
-			 RETURNING 1`,
-				usageDay - USAGE_DAILY_RETENTION_DAYS * DAY_MS,
-				limit,
-			).length
-
-		const usageDailyPruned = pruneDaily("usage_day_totals")
-		const usageActorDailyPruned = pruneDaily("usage_actor_day_totals")
+		const daysBefore = usageDay - USAGE_DAILY_RETENTION_DAYS * DAY_MS
+		const usageDailyPruned = pruneBefore("usage_day_totals", "day_start_ms", daysBefore)
+		const usageActorDailyPruned = pruneBefore("usage_actor_day_totals", "day_start_ms", daysBefore)
 		const hasMore =
 			usageLedgerPruned >= limit ||
 			usageDailyPruned >= limit ||
@@ -1967,18 +2009,20 @@ ORDER BY 1 LIMIT ?`,
 
 	const runningClaims = new Map<string, PendingRunningClaim>()
 
-	const admissionAhead = (workspaceId: string, sessionId: string): number => {
+	/** Places past their hour count for nobody: their session drops the message when it next looks. */
+	const admissionAhead = (workspaceId: string, sessionId: string, nowMs: number): number => {
 		const row = sqlOne(
 			sql,
-			`SELECT COUNT(*) AS n FROM admission_queue WHERE workspace_id = ?
+			`SELECT COUNT(*) AS n FROM admission_queue WHERE workspace_id = ? AND expires_at > ?
 			AND seq < COALESCE((SELECT seq FROM admission_queue WHERE session_id = ?), 9223372036854775807)`,
 			workspaceId,
+			nowMs,
 			sessionId,
 		)
 		return row === undefined ? 0 : rowNumber(row, "n")
 	}
 
-	const admissionPlace = (sessionId: string): TenantAdmissionPlace | null => {
+	const admissionPlace = (sessionId: string, nowMs: number): TenantAdmissionPlace | null => {
 		const row = sqlOne(
 			sql,
 			"SELECT workspace_id, queued_at, expires_at FROM admission_queue WHERE session_id = ?",
@@ -1988,7 +2032,7 @@ ORDER BY 1 LIMIT ?`,
 			return null
 		}
 		return {
-			position: admissionAhead(rowString(row, "workspace_id"), sessionId) + 1,
+			position: admissionAhead(rowString(row, "workspace_id"), sessionId, nowMs) + 1,
 			queued_at: rowNumber(row, "queued_at"),
 			expires_at: rowNumber(row, "expires_at"),
 		}
@@ -2007,7 +2051,9 @@ ORDER BY 1 LIMIT ?`,
 			nowMs,
 			expiresAt,
 		)
-		return admissionPlace(sessionId) ?? { position: 1, queued_at: nowMs, expires_at: expiresAt }
+		return (
+			admissionPlace(sessionId, nowMs) ?? { position: 1, queued_at: nowMs, expires_at: expiresAt }
+		)
 	}
 
 	/** Leaves the admission queue; true when the session was waiting in it. */
@@ -2056,7 +2102,7 @@ ORDER BY 1 LIMIT ?`,
 			return { ok: true, seq: null, at_limit: running >= limit }
 		}
 		// Slots that free up go to the sessions waiting in line first, in the order they joined it.
-		const ahead = admissionAhead(workspaceId, claim.session_id)
+		const ahead = admissionAhead(workspaceId, claim.session_id, nowMs)
 		if (running + ahead >= limit) {
 			return { ok: false, seq: null, at_limit: true }
 		}
@@ -2108,7 +2154,11 @@ ORDER BY 1 LIMIT ?`,
 				input.now_ms ?? now(),
 			)
 			if (!claimed.ok) {
-				const queueUntil = input.claim_running.queue_until
+				const queueUntil =
+					input.claim_running.queue_until ??
+					(localWorkspace?.queue_when_full === true
+						? input.claim_running.queue_until_by_default
+						: undefined)
 				return {
 					workspace_paused: false,
 					agent_version: null,
@@ -2279,7 +2329,7 @@ export const armTenantStorageCount = async (
 	return true
 }
 
-/** Executes due `TenantDO` alarm jobs (`webhook_expire_secret`, recurring `tenant_retention_prune` and `tenant_storage_count`). */
+/** Executes due `TenantDO` alarm jobs (`byte_purge`, `file_expiry`, `webhook_expire_secret`, recurring `tenant_retention_prune` and `tenant_storage_count`). */
 export const runTenantAlarmJobs = async (
 	store: TenantStore,
 	alarms: ReturnType<typeof makeAlarmJobs>,
@@ -2292,6 +2342,8 @@ export const runTenantAlarmJobs = async (
 			ageMs: number,
 			success: boolean,
 		) => void
+		/** Publishes that a file reached the end of its lifetime; it hears of one again after a failure. */
+		readonly announceExpired?: (file: TenantFileRecord) => Promise<void>
 		readonly retentionBatchLimit?: number
 		readonly storageBatchLimit?: number
 		readonly onRetentionArmedChange?: (armed: boolean) => void
@@ -2310,6 +2362,20 @@ export const runTenantAlarmJobs = async (
 			} finally {
 				options.observePurge?.(kind, nowMs - job.dueAt, nowMs - deletedAt, success)
 			}
+		},
+		[FILE_EXPIRY_JOB_KIND]: async (job) => {
+			const file = store.expireFile(job.jobId, nowMs)
+			if (file === null || file.internal) {
+				return
+			}
+			store.recordListingRows(
+				[fileDeletedListingRow(file.id, file.workspace_id, file.updated_at)],
+				[],
+			)
+			if (options?.announceExpired === undefined) {
+				throw new Error("No publisher for expired files")
+			}
+			await options.announceExpired(file)
 		},
 		[TENANT_STORAGE_COUNT_JOB_KIND]: async () => {
 			const report = store.countStorage(nowMs, options?.storageBatchLimit)

@@ -389,13 +389,26 @@ const presentedCredential = (own: string) =>
 	})
 
 const missingScope = (scope: string) =>
-	reject(403, `This API key does not have the ${scope} scope.`)
+	reject(
+		403,
+		`This call needs the ${scope} scope. The API key was made without it, or the role of its workspace member does not allow it.`,
+	)
+
+/** Whether the caller's key has a scope that only part of an answer needs. */
+export const callerMay = (scope: string) =>
+	Effect.map(CallerScopes, (scopes) => scopes === null || scopes.includes(scope))
 
 /** Refuses a caller whose key lacks a scope that only part of an operation needs. */
 export const requireScope = (scope: string) =>
-	Effect.flatMap(CallerScopes, (scopes) =>
-		scopes === null || scopes.includes(scope) ? Effect.void : missingScope(scope),
-	)
+	Effect.flatMap(callerMay(scope), (may) => (may ? Effect.void : missingScope(scope)))
+
+/** Refuses a caller who could not save an artifact themselves when a mount would let the agent save it. */
+export const requireMountScopes = (
+	resources: ReadonlyArray<{ readonly type: string; readonly access?: string | undefined }>,
+) =>
+	resources.some(({ type, access }) => type === "artifact" && access === "read_write")
+		? requireScope("artifacts:write")
+		: Effect.void
 
 /** Refuses an API key the endpoint does not name, or a named key without the operation's scope, before its handler runs. */
 const admit = (
@@ -471,7 +484,10 @@ const authenticationLayer = <R>(
 						)
 					}
 					if (presented.length === 0) {
-						return yield* reject(401, "Invalid or missing API key.")
+						return yield* reject(
+							401,
+							"No API key was sent. Send it as Authorization: Bearer <key> or in the x-api-key header.",
+						)
 					}
 					const keyHash = yield* hashApiKey(digest, presented)
 					yield* failedKeys.check(keyHash)

@@ -3,13 +3,13 @@ title: Run an agent only for events worth its time
 description: Test and save an automation that checks a signed webhook delivery before opening a session.
 ---
 
-Create an on-demand automation and connect a [signed webhook](/guides/incoming-integrations#signed-standard-webhooks-and-custom-webhooks). To use a typed question, add a TypeSafe key under **Vaults → Provider credentials** or set `TYPESAFE_API_KEY` on your deployment.
+Create an on-demand automation and connect a [signed webhook](/guides/incoming-integrations#signed-standard-webhooks-and-custom-webhooks). To use a typed question, add a TypeSafe key under **Vaults → Model provider credentials** or set `TYPESAFE_API_KEY` on your deployment.
 
 Open the automation and select **Edit workflow**. Add a condition that compares `{{trigger.body.action}}` to `opened`, continues on a match, and stops otherwise. Add a question that asks whether a maintainer needs to act. If you saved a key in Vaults, select that credential on the question. Use `{{trigger.body.issue.title}}` as the question input. Continue on `yes`, stop on `no`, and choose how to handle `unsure`.
 
 Include the event in the agent's starting message. Use the question's node ID in the answer reference. For the graph below, the ID is `worth`, so the message is `Review {{trigger.body.issue.html_url}}. The gate answered {{nodes.worth.answer}}.`
 
-In **Try it**, paste a sample or choose a past run under **Load an incoming delivery**. A preview shows the path, model probabilities, and the rendered message when the graph reaches the agent. A preview uses decision tokens and creates no Session.
+In **Try it**, paste a sample or choose a past run under **Load input from a run**. A preview shows the path, model probabilities, and the rendered message when the graph reaches the agent. A preview uses decision tokens and creates no Session.
 
 Use the same graph in an automation YAML file. The following goes under the top-level `start` and `nodes` fields. When using the CLI examples below, save only the mapping inside `nodes` to `nodes.yaml`.
 
@@ -34,6 +34,8 @@ nodes:
   agent:
     type: agent
 ```
+
+The first command below tests the graph without saving anything. The second saves it as a new Automation: set `AGENT_ID` and `ENVIRONMENT_ID` to an existing Agent and Environment, keep the `id` it prints as `AUTOMATION_ID`, and connect a signed webhook to that Automation as above.
 
 ```sh
 checkfu automations test --start opened --nodes @nodes.yaml \

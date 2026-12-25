@@ -25,7 +25,7 @@ A value whose entire string is a single reference keeps its JSON type (number, b
 | `decide`    | `input`, `question: { type, ask, sure_at? }` (`type` is `yes_no` with `yes?` and `no?`, `choose` with `options`, or `score` with `levels` and `pass_at`), `provider_credential_id?`, `model?`, optional `repeat` | Sends a typed judgment to a `typesafe` or `openrouter` credential (or `TYPESAFE_API_KEY`). Defaults: `yes_no` ≥0.7 / ≤0.3 (`yes`, `no`, `unsure`); `choose` ≥0.67 (option names, `unsure`); `score` ≥0.7 (`pass`, `fail`, `unsure`). Optional `error` exit.                                 |
 | `wait`      | `for` (seconds) or `until: { signal, timeout }`                                                                                                                                                                  | Pauses until elapsed or resumed via `GET .../signal_token` + `POST .../resume` (`out`, `timed_out`).                                                                                                                                                                                        |
 | `approve`   | `message`, `timeout?` (default 24h)                                                                                                                                                                              | Pauses for `POST /v1/automation_runs/{id}/approval` (`approved`, `declined`, `timed_out`).                                                                                                                                                                                                  |
-| `transform` | `items`, and `operation: { type: "map", fields }` (≤16 fields) or `operation: { type: "filter", where }`                                                                                                         | Maps or filters a list of ≤50 items (`out`, `error`). Result capped at 256 KiB (16 KiB in preview).                                                                                                                                                                                         |
+| `transform` | `items`, and `operation: { type: "map", fields }` (≤16 fields) or `operation: { type: "filter", where }`                                                                                                         | Maps or filters a list of ≤50 items (`out`, `error`). Result capped at 256 KiB, in preview as in a run.                                                                                                                                                                                     |
 | `each`      | `items`, `do`, `max_items?`, `concurrency?`                                                                                                                                                                      | Runs an HTTP, tool, script, resource action, or child run per item (`out`, `error`). Session reads and child runs require `concurrency: 1`.                                                                                                                                                 |
 | `parallel`  | `branches`: 2–8 named branches, each `{ type: "inline", start }` or a child run (`{ automation_id, input?, timeout? }`)                                                                                          | Fans out and joins results by branch name (`{{nodes.<id>.output.<branch>.result}}`). An inline branch returns a result only by ending at an `end` node; one that stops at a `null` exit joins as `{ "status": "skipped" }`. Any branch failure/timeout takes `error` after siblings settle. |
 | `run`       | `automation_id`, `input?`, `timeout?` (default 24h)                                                                                                                                                              | Runs a child Automation (`parent_run_id`), returning `{ result, run_id }` on `out` or taking `error` (and cancelling the child on timeout).                                                                                                                                                 |
@@ -115,7 +115,7 @@ Runs a single tool-free prompt against any workspace-saved provider serving Chat
 ```yaml
 summarize:
   type: model
-  model: openai/gpt-4o-mini
+  model: openai/gpt-6-luna
   provider_credential_id: pcrd_00000000000000000000000000000000
   prompt: "Summarize this report in one sentence: {{trigger.body.report}}"
   output_schema:
@@ -128,6 +128,14 @@ summarize:
 ```
 
 Supports strict `output_schema` JSON validation. At-most-once execution: an interrupted reply fails with `workflow_model_outcome_unconfirmed`. Requests count toward workspace [Budgets](/concepts/budgets).
+
+### `consolidate`
+
+Folds what an Agent's Sessions said since the last run into a notes file of a [Memory store](/concepts/memory-stores), one chunk at a time. Fields: `agent_id` (the Agent whose Sessions are read), `memory_store_id`, `path` (the notes file, such as `/notes.md`), `model`, `provider_credential_id`, and optional `max_cost_micro_usd`, which stops the step after the chunk that brings its model spend to that amount.
+
+Each chunk is written together with how far each Session was read, so a later run starts where this one stopped. An edit made to the file meanwhile is merged; one that cannot be merged goes to the model once more, then to the `conflict` exit. Exits: `out`, `none` (no Session had anything new), `conflict`, `error`. Its model calls are metered and held to budgets like a `model` step's.
+
+The output holds `chunks`, `sessions`, `cost_micro_usd` and `stopped` (`caught_up`, `budget` or `conflict`). See [Keep notes from an Agent's Sessions](/concepts/memory-stores#keep-notes-from-an-agents-sessions) for two complete files.
 
 ### `http`
 
@@ -152,17 +160,17 @@ Add `guard: { ask: "..." }` and `then.refused` to `http`, `tool`, or `code` to e
 
 Every resource step also has an `error` exit. In YAML projects, `memory_store_id` and `agent_id` accept relative file paths.
 
-| Step                  | Key inputs                                                                          | Output & non-error exits                                                               |
-| :-------------------- | :---------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- |
-| Read Memory           | `memory_store_id`, absolute `path`                                                  | `{ content, sha256 }` on `out`, or `missing`.                                          |
-| Write Memory          | `memory_store_id`, `path`, `content`, `precondition` (`absent` or `content_sha256`) | `{ path, sha256 }` on `out`, or `conflict`.                                            |
-| Delete Memory         | `memory_store_id`, `path`, `expected_content_sha256`                                | `out`, or `conflict`.                                                                  |
-| Read File             | `file_id` (UTF-8 text)                                                              | `{ name, content, sha256 }` on `out`.                                                  |
-| Write File            | `name`, `mime_type` (text), `content`                                               | `{ file_id }` on `out`.                                                                |
-| Read Artifact / Skill | `artifact_id`, relative `path`, `version?`                                          | `{ content, version }` on `out`, or `missing`.                                         |
-| Save Artifact / Skill | `artifact_id`, `expected_version`, `files` (full file list)                         | `{ version }` on `out`, or `conflict`.                                                 |
-| Read Sessions         | `agent_id`, `limit` (≤50), `status?`                                                | `{ sessions, count }` on `out`, or `none`. Advances a per-node cursor on settled runs. |
-| Message Session       | `session_id`, `text`                                                                | `{ session_id }` on `out`.                                                             |
+| Step                  | `type` and `action`              | Key inputs                                                                                                                                             | Output & non-error exits                                                                                                                    |
+| :-------------------- | :------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
+| Read Memory           | `type: memory`, `action: read`   | `memory_store_id`, absolute `path`                                                                                                                     | `{ content, sha256 }` on `out`, or `missing` when the path does not exist.                                                                  |
+| Write Memory          | `type: memory`, `action: write`  | `memory_store_id`, `path`, `content`, `precondition` (`{ type: absent }` to create an entry, `{ type: content_sha256, content_sha256 }` to update one) | `{ path, sha256 }` on `out`, or `conflict` when the path already exists or its checksum has changed.                                        |
+| Delete Memory         | `type: memory`, `action: delete` | `memory_store_id`, `path`, `expected_content_sha256`                                                                                                   | `out`, or `conflict` when the path is missing or its checksum has changed.                                                                  |
+| Read File             | `type: file`, `action: read`     | `file_id` (UTF-8 text)                                                                                                                                 | `{ name, content, sha256 }` on `out`.                                                                                                       |
+| Write File            | `type: file`, `action: write`    | `name`, `mime_type` (a text media type such as `text/plain` or `application/json`), `content`                                                          | `{ file_id }` on `out`.                                                                                                                     |
+| Read Artifact / Skill | `type: artifact`, `action: read` | `artifact_id`, relative `path`, `version?` (UTF-8 text)                                                                                                | `{ content, version }` on `out`, or `missing` when the version or path does not exist.                                                      |
+| Save Artifact / Skill | `type: artifact`, `action: save` | `artifact_id`, `expected_version`, `files` of `{ path, content }` (the full file list; a Skill has `SKILL.md` at the root)                             | `{ version }` on `out`, or `conflict` when the current version has changed.                                                                 |
+| Read Sessions         | `type: sessions`                 | `agent_id`, `limit` (≤50), `status?`                                                                                                                   | `{ sessions, count }` on `out`, or `none` when no new Session matches. Each Session has its ID, title, creation time and recent transcript. |
+| Message Session       | `type: message`                  | `session_id`, `text`                                                                                                                                   | `{ session_id }` on `out`. The message can start another model turn in that Session.                                                        |
 
 ## Testing, step preview, and calibration
 

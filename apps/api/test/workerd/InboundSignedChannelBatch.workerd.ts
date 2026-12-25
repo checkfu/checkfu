@@ -6,6 +6,7 @@ import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const messageEvent = (userId: string, id: string, text: string) => ({
 	type: "message",
@@ -84,7 +85,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Signed channel agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Signed channel agent", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Signed channel environment" }),
 				api.createResource("/v1/vaults", { display_name: "Signed channel vault" }),
 			])

@@ -24,6 +24,7 @@ const reauthorize = (grant: StoredOAuthGrant | null): string =>
 const CHANGED = "The connection changed before the request could be sent. Try again."
 const RETRY_REFRESH = "The connection could not be refreshed. Try again."
 const REJECTED = "The server rejected a fresh token. Try again shortly."
+const UNCHECKED = "The connection could not be checked. Try again."
 const credentialRefused = (refused: string) =>
 	refusedWith(refused, refused === AUTHORIZE || refused === ROTATE)
 export const REJECTION_REFRESH_INTERVAL_MS = 30_000
@@ -152,7 +153,9 @@ export const makeOAuthCredentials = (
 					},
 				})
 				received = true
-				if (!(await options.live(credentialId))) {
+				// No answer is not a removal: the new tokens are kept, and each use checks again.
+				const live = await options.live(credentialId).catch(() => null)
+				if (live === false) {
 					lose(credentialId, epoch, { reason: "credential_removed", at: options.now() })
 					return refused
 				}
@@ -222,7 +225,6 @@ export const makeOAuthCredentials = (
 		(grant.rejection_refresh_at ?? Number.NEGATIVE_INFINITY) >
 			options.now() - REJECTION_REFRESH_INTERVAL_MS
 	const resolve: CredentialResolver = async (credentialId, url, signal, expectedAuthorization) => {
-		let seen: StoredOAuthGrant | null = null
 		try {
 			let refreshed = false
 			let resumed = false
@@ -244,7 +246,6 @@ export const makeOAuthCredentials = (
 					return credentialRefused(APPROVAL_AUTHORIZATION_CHANGED)
 				}
 				const grant = current.type === "held" ? current.grant : null
-				seen = grant ?? seen
 				if (
 					current.type === "missing" ||
 					grant?.lifecycle.phase === "static" ||
@@ -352,7 +353,7 @@ export const makeOAuthCredentials = (
 				refreshed = true
 			}
 		} catch {
-			return credentialRefused(reauthorize(seen))
+			return credentialRefused(UNCHECKED)
 		}
 	}
 	const status = (credentialId: string): OAuthStatus => {
