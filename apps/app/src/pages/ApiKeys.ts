@@ -508,7 +508,11 @@ export const ApiKeys = Html.component({
 										}
 									: undefined,
 							columns: [
-								{ key: "name", heading: "Name", cell: ({ name }) => name },
+								{
+									key: "name",
+									heading: "Name",
+									cell: ({ name }) => h.span.attrs(sx(ui.cellText)).children(name),
+								},
 								{
 									key: "hint",
 									heading: "Key",
