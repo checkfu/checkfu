@@ -4792,6 +4792,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								if (held.status === "conflict") {
 									return yield* eventConflict
 								}
+								if (held.status === "dropped") {
+									return yield* reject(409, DROPPED_MESSAGE, {
+										code: ERROR_CODES.admissionTimeout,
+									})
+								}
 								if (held.status === "full") {
 									return yield* reject(
 										429,
