@@ -172,6 +172,8 @@ const outboxJob = (dueAt: number) => ({
 })
 
 const PENDING_DRAIN_RECOVERY_DELAY_MS = 5000
+/** The longest a waiting message goes unlooked at in a paused workspace, so also its delay after the resume. */
+const PAUSED_LOOK_MAX_MS = 5 * 60_000
 const AUTOMATION_PAGE_LIMIT = 32
 const R2_DELETE_BATCH_LIMIT = 1000
 const deleteR2Page = async (r2: SessionSpilloverR2Port, prefix: string) => {
@@ -1715,8 +1717,22 @@ export const makeSessionObjectController = (
 			if (pendingCount === 0 || awaitingAdmission()) {
 				return
 			}
+			let nextLookMs = recoveryTickMs
 			try {
 				await invokeRecoveryDriver(meta.sessionId, meta.tenantId)
+				const oldest = currentStore.listPendingInputs()[0]
+				if (
+					oldest !== undefined &&
+					currentStore.getState().status === "idle" &&
+					options.tenants !== undefined &&
+					(await runEffect(options.tenants.workspacePaused(meta.tenantId)))
+				) {
+					// Waiting again as long as the message has waited doubles the wait each time.
+					nextLookMs = Math.max(
+						recoveryTickMs,
+						Math.min(nowMs - oldest.createdAt, PAUSED_LOOK_MAX_MS),
+					)
+				}
 			} catch (error) {
 				// The next look comes after the usual tick, not after the growing wait of a failed job.
 				await runEffect(
@@ -1728,7 +1744,7 @@ export const makeSessionObjectController = (
 			}
 			const afterState = currentStore.getState()
 			if (afterState.status === "idle" && currentStore.countPendingInputs() > 0) {
-				await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+				await scheduleRecoveryAlarm(nowMs + nextLookMs)
 			}
 			return
 		}

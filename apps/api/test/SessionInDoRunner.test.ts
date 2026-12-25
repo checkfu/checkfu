@@ -3324,14 +3324,16 @@ describe("Messages scheduled for later", () => {
 			const finish = Latch.makeUnsafe(true)
 			const asked: Array<string> = []
 			let reachable = true
+			const looks: Array<number> = []
 			const tenants: typeof tenantMem.service = {
 				...tenantMem.service,
 				workspaceAdmission: (id) =>
-					Effect.suspend(() =>
-						reachable
+					Effect.suspend(() => {
+						looks.push(clockMs)
+						return reachable
 							? tenantMem.service.workspaceAdmission(id)
-							: Effect.die(new Error("The workspace does not answer.")),
-					),
+							: Effect.die(new Error("The workspace does not answer."))
+					}),
 			}
 			const open = (id: string) => {
 				const db = databases.get(id)
@@ -3376,6 +3378,7 @@ describe("Messages scheduled for later", () => {
 				})
 			return {
 				asked,
+				looks,
 				finish,
 				object,
 				rpc: makeSimulatedDoRpcClient(object),
@@ -3406,6 +3409,18 @@ describe("Messages scheduled for later", () => {
 						}
 					}
 				}),
+				/** Fires the alarm until the waiting message starts its turn, for the five minutes that may take. */
+				tickUntilStarted: (id: string) =>
+					Effect.gen(function* () {
+						for (let n = 0; n < (5 * 60_000) / RECOVERY_TICK_INTERVAL_MS; n++) {
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => object(id).fireAlarm(clockMs))
+							if ((yield* object(id).countPendingInputs()) === 0) {
+								return
+							}
+						}
+						throw new Error("The message still waits five minutes after the resume.")
+					}),
 				close: () => {
 					tenantMem.close()
 					repoMem.close()
@@ -3489,7 +3504,7 @@ describe("Messages scheduled for later", () => {
 							expect(yield* world.object(sessionId).countPendingInputs()).toBe(1)
 
 							yield* world.pause(false)
-							yield* world.tick
+							yield* world.tickUntilStarted(sessionId)
 							yield* runner.waitForTurnSettlement(sessionId, 2, "2 seconds")
 							yield* world.tick
 							expect(yield* world.object(sessionId).getState()).toMatchObject({
@@ -3535,6 +3550,47 @@ describe("Messages scheduled for later", () => {
 							yield* world.tick
 						}
 						expect(world.asked).toEqual(restarts ? [text] : [])
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				world.close()
+			}
+		})
+
+		it("asks less often the longer the pause lasts, also after a restart, and starts the message within five minutes of its end", async () => {
+			const world = makeWorld([sessionId])
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const runner = yield* buildRemoteRunner(
+							world.rpc.layer,
+							world.repoLayer,
+							yield* Effect.scope,
+						)
+						yield* world.createWorkspace
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* world
+							.object(sessionId)
+							.scheduleUserMessage(messageDue("later", world.now() + 1000))
+						yield* world.pause(true)
+						world.looks.length = 0
+						for (let minute = 0; minute < 60; minute++) {
+							if (minute === 30) {
+								world.restart(sessionId)
+							}
+							yield* world.tick
+						}
+						const waits = world.looks.slice(1).map((at, n) => at - (world.looks[n] ?? at))
+						expect(waits[0]).toBe(RECOVERY_TICK_INTERVAL_MS)
+						expect(waits).toEqual(waits.toSorted((a, b) => a - b))
+						expect(waits.at(-1)).toBe(5 * 60_000)
+						expect(world.looks.length).toBeLessThan(20)
+						expect(world.asked).toEqual([])
+
+						yield* world.pause(false)
+						yield* world.tickUntilStarted(sessionId)
+						yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						expect(world.asked).toEqual([text])
 					}).pipe(Effect.scoped),
 				)
 			} finally {
