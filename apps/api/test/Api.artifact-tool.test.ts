@@ -97,7 +97,11 @@ const withSessions = async (
 				madeFrom?: string,
 			) => Effect.Effect<string>
 		},
-	) => Effect.Effect<void, never, Effect.Services<typeof SessionArtifactSaves>>,
+	) => Effect.Effect<
+		void,
+		never,
+		Effect.Services<typeof SessionArtifactSaves> | Effect.Services<typeof makeApiHandler>
+	>,
 ) => {
 	const pending = Promise.withResolvers<void>()
 	const { layer, closeAll, ...world } = makePiDurableTestLayer(async (model, _context, signal) => {
