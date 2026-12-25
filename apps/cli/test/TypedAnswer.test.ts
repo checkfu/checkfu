@@ -143,18 +143,42 @@ describe("answers typed in sessions connect", () => {
 		expect(shown[0]).toBe("[waits] docs asks for input for deploy (sevt_a)")
 		expect(shown[1]).toContain('"message":"region"')
 		expect(shown[2]).toContain('JSON result: {"action":"accept","content":{}}')
-		for (const text of ["", " eu", ' "eu"', " {region: eu}"]) {
+		const accept = { action: "accept", content: { region: "eu west" } }
+		for (const text of [
+			"",
+			" eu",
+			' "eu"',
+			" {region: eu}",
+			' {"region":"eu"}',
+			' {"content":{"region":"eu"}}',
+		]) {
 			expect(read(`/answer${text}`, { sevt_a: asks("region") })).toMatchObject({
 				_tag: "refuse",
-				reason: expect.stringContaining("not a JSON object would decline it"),
+				reason: expect.stringContaining("not a JSON result for each request"),
 			})
 		}
+		for (const answer of [accept, { region: accept }]) {
+			expect(
+				read(`/answer ${JSON.stringify(answer)}`, { sevt_a: asks("region", "size") }),
+			).toMatchObject({ _tag: "refuse" })
+		}
+		expect(
+			read(`/answer ${JSON.stringify({ region: accept, size: { action: "decline" } })}`, {
+				sevt_a: asks("region", "size"),
+			}),
+		).toMatchObject({ _tag: "send" })
+		expect(
+			read(`/answer ${JSON.stringify({ region: accept })}`, { sevt_a: asks("region") }),
+		).toMatchObject({ _tag: "send" })
 		expect(read("/answer eu", { sevt_a: asks("region", "size") })).toMatchObject({
 			reason: expect.stringContaining(
 				'{"region":{"action":"decline"},"size":{"action":"decline"}}',
 			),
 		})
-		const result = '{"action":"accept","content":{"region":"eu west"}}'
+		expect(read('/answer {"region":"eu"}', { sevt_a: { ...asks(), input: {} } })).toMatchObject({
+			_tag: "send",
+		})
+		const result = JSON.stringify(accept)
 		expect(read(`/answer ${result}`, { sevt_a: asks("region") })).toMatchObject({
 			event: {
 				type: "user.custom_tool_result",
