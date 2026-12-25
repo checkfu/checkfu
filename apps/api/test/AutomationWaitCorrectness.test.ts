@@ -2133,6 +2133,8 @@ describe("Automation run recovery after its driver goes silent", () => {
 		readonly sent: Readonly<Record<string, number>>
 		/** the runs are stored as v0.0.9 stored them, without the branch a reused result came from */
 		readonly v009?: true
+		/** the fork's kept results are erased after the resume, before the resumed run goes on */
+		readonly erased?: true
 	}> = [
 		{
 			name: "goes on inside a fork within a branch",
@@ -2175,10 +2177,19 @@ describe("Automation run recovery after its driver goes silent", () => {
 			failsAt: [1],
 			sent: { seed: 1, child: 1, fails: 2 },
 		},
+		{
+			name: "stops when the result of a child automation is erased after the resume",
+			nodes: {
+				fork: fork({ left: inline("fails"), right: { automation_id: childOfResume } }, "done"),
+			},
+			failsAt: [1],
+			sent: { seed: 1, child: 1, fails: 1 },
+			erased: true,
+		},
 	]
 	it.each(resumes)(
 		"$name without a finished step run twice",
-		async ({ nodes, failsAt, sent: expected, v009 }) => {
+		async ({ nodes, failsAt, sent: expected, v009, erased }) => {
 			let clockMs = 1_700_009_970_000
 			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 			const automationId = AutomationId.make("auto_resume_once")
@@ -2263,6 +2274,21 @@ describe("Automation run recovery after its driver goes silent", () => {
 								}
 								return parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")
 							})
+						const eraseForkOutput = () => {
+							const { store } = cluster.getRunEntry(automationRunId(automationId, 1)).controller
+							const { steps } = parseRunProgress(store.getDetails().progress_json)
+							expect(steps.at(-1)?.node).toBe("fork")
+							store.patchDetails({
+								recovery_json: "{}",
+								progress_json: JSON.stringify({
+									steps: steps.map(({ output, ...step }) =>
+										step.node === "fork"
+											? step
+											: { ...step, ...(output === undefined ? {} : { output }) },
+									),
+								}),
+							})
+						}
 						let { run_id } = yield* startByHand(executor, automationId)
 						for (const _failure of failsAt) {
 							expect(yield* outcomeOf(run_id)).toMatchObject({ public_status: "failed" })
@@ -2291,25 +2317,17 @@ describe("Automation run recovery after its driver goes silent", () => {
 							}
 							run_id = resumed.run_id
 						}
-						expect(yield* outcomeOf(run_id)).toMatchObject({
-							public_status: "succeeded",
-							result: "seed",
-						})
+						if (erased === true) {
+							eraseForkOutput()
+						}
+						expect(yield* outcomeOf(run_id)).toMatchObject(
+							erased === true
+								? { public_status: "failed", error: { type: "workflow_output_erased" } }
+								: { public_status: "succeeded", result: "seed" },
+						)
 						expect(sent).toEqual(expected)
 						expect(stored.size).toBe(1)
-						const { store } = cluster.getRunEntry(automationRunId(automationId, 1)).controller
-						const { steps } = parseRunProgress(store.getDetails().progress_json)
-						expect(steps.at(-1)?.node).toBe("fork")
-						store.patchDetails({
-							recovery_json: "{}",
-							progress_json: JSON.stringify({
-								steps: steps.map(({ output, ...step }) =>
-									step.node === "fork"
-										? step
-										: { ...step, ...(output === undefined ? {} : { output }) },
-								),
-							}),
-						})
+						eraseForkOutput()
 						const child =
 							nodes["fork"]?.type === "parallel" &&
 							"automation_id" in (nodes["fork"].branches["right"] ?? {})
@@ -2381,6 +2399,13 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	const outputErased = {
+		public_status: "failed",
+		error: {
+			type: "workflow_output_erased",
+			message: 'The stored output of step "seed" was erased or is no longer kept.',
+		},
+	}
 	it.each([
 		{
 			name: "goes on once the output can be read again",
@@ -2401,9 +2426,21 @@ describe("Automation run recovery after its driver goes silent", () => {
 		{
 			name: "fails naming the step when the output was erased",
 			broken: "erased" as const,
-			ended: { public_status: "failed", error: { type: "workflow_output_erased" } },
+			ended: outputErased,
 		},
-	])("a run that needs a stored output $name", async ({ broken, ended: expected }) => {
+		{
+			name: "fails before a script that is given an erased output",
+			broken: "erased" as const,
+			done: { type: "code" as const, script: "return 1", then: { out: null, error: null } },
+			ended: outputErased,
+		},
+		{
+			name: "goes on when the erased output is read by no later step",
+			broken: "erased" as const,
+			done: { type: "end" as const, result: "{{nodes.seed.answer}}" },
+			ended: { public_status: "succeeded", result: "out" },
+		},
+	])("a run that keeps a stored output $name", async ({ broken, done, ended: expected }) => {
 		let clockMs = 1_700_009_980_000
 		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 		const automationId = AutomationId.make("auto_unread_output")
@@ -2412,7 +2449,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 			nodes: {
 				seed: fetchPath("seed", "pause"),
 				pause: { type: "wait", for: 60, then: { out: "done" } },
-				done: { type: "end", result: "{{nodes.seed.output.body}}" },
+				done: done ?? { type: "end", result: "{{nodes.seed.output.body}}" },
 			},
 		})
 		let parked = false

@@ -41,6 +41,7 @@ import {
 	incomingEventText,
 	isWorkflowParked,
 	overrideAutomationSessionInputs,
+	erasedOutputRead,
 	renderStartingMessage,
 	startingMessage,
 	retryWorkflowAction,
@@ -962,6 +963,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				unrecoverable: false,
 			}
 		}
+		const erased =
+			params.itemPrompt === undefined ? erasedOutputRead([promptText], params.steps) : undefined
+		if (erased !== undefined) {
+			return { opened: false as const, ...erased }
+		}
 		const context = () =>
 			triggerContext({
 				trigger: toDomainTrigger(params.trigger.trigger_type),
@@ -1590,10 +1596,21 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				params.isInlineBranch ? params.runId : undefined,
 			)
 			// A resumed run carries the steps finished before it, whose outputs earlier runs stored.
-			const earlierRunIds =
-				params.trigger.recovery === undefined
-					? []
-					: [params.trigger.recovery.run_id, ...(params.trigger.earlier_run_ids ?? [])]
+			const earlierStorages = yield* Effect.cached(
+				Effect.gen(function* () {
+					const storages: Array<NonNullable<typeof outputStorage>> = []
+					let source = params.trigger.recovery?.run_id
+					while (source !== undefined) {
+						const storage = makeOutputStorage(params.workspaceId, params.automationId, source)
+						if (storage !== undefined) {
+							storages.push(storage)
+						}
+						const meta = yield* automations.forRun(source).getRun()
+						source = meta === null ? undefined : parseRunTrigger(meta.triggerJson)?.recovery?.run_id
+					}
+					return storages
+				}),
+			)
 			const hydrateSteps = (
 				stepsToHydrate: ReadonlyArray<AutomationRunStep>,
 			): Effect.Effect<ReadonlyArray<AutomationRunStep>, typeof StepOutputMissing.Type> => {
@@ -1607,29 +1624,31 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							return step
 						}
 						let erased = true
-						const earlier = earlierRunIds.flatMap(
-							(runId) => makeOutputStorage(params.workspaceId, params.automationId, runId) ?? [],
-						)
-						for (const storage of [outputStorage, ...earlier]) {
-							const read = yield* Effect.exit(storage.restore({ stored_output }))
-							if (Exit.isSuccess(read)) {
-								return { ...step, output: read.value.output }
-							}
-							if (Cause.hasInterrupts(read.cause)) {
-								return yield* Effect.interrupt
-							}
-							const refused = Option.getOrUndefined(Cause.findErrorOption(read.cause))
-							if (refused?.error_type !== OUTPUT_ERASED) {
-								erased = false
-								yield* Effect.logWarning(
-									"Step output not read",
-									params.runId,
-									step.node,
-									read.cause,
-								)
+						for (const storages of [Effect.succeed([outputStorage]), earlierStorages]) {
+							for (const storage of yield* storages) {
+								const read = yield* Effect.exit(storage.restore({ stored_output }))
+								if (Exit.isSuccess(read)) {
+									return { ...step, output: read.value.output }
+								}
+								if (Cause.hasInterrupts(read.cause)) {
+									return yield* Effect.interrupt
+								}
+								const refused = Option.getOrUndefined(Cause.findErrorOption(read.cause))
+								if (refused?.error_type !== OUTPUT_ERASED) {
+									erased = false
+									yield* Effect.logWarning(
+										"Step output not read",
+										params.runId,
+										step.node,
+										read.cause,
+									)
+								}
 							}
 						}
-						return yield* Effect.fail(StepOutputMissing.make({ node: step.node, erased }))
+						// kept without its output: the run fails only at a step that reads it
+						return erased
+							? step
+							: yield* Effect.fail(StepOutputMissing.make({ node: step.node, erased: false }))
 					}),
 				)
 			}
@@ -4462,7 +4481,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(input.start_node === undefined ? {} : { start_node: input.start_node }),
 				...(input.done_items === undefined ? {} : { done_items: input.done_items }),
 				...(extra?.recovery === undefined ? {} : { recovery: extra.recovery }),
-				...(extra?.earlier_run_ids === undefined ? {} : { earlier_run_ids: extra.earlier_run_ids }),
 				...(input.platform_origin === undefined ? {} : { platform_origin: input.platform_origin }),
 			}
 

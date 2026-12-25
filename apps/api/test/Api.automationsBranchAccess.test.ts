@@ -3,12 +3,14 @@ import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
+import { identity } from "effect/Function"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import type * as Scope from "effect/Scope"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { WorkflowOutputs } from "@checkfu/domain/Automation"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import { parseRunPosition } from "../src/Workflow/AutomationRunRecords.ts"
 import {
@@ -70,6 +72,7 @@ const makeClient = (apiFetch: ApiFetch) => {
 			req<A>("POST", path, body, headers),
 		put: <A>(path: string, body?: unknown, headers?: Record<string, string>) =>
 			req<A>("PUT", path, body, headers),
+		delete: <A>(path: string) => req<A>("DELETE", path),
 	}
 }
 
@@ -89,6 +92,7 @@ const run = async <A>(
 	body: (
 		api: ReturnType<typeof makeClient> & { reads: { id: string; meta: number; details: number } },
 	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
+	outputs?: WorkflowOutputs["Service"],
 ): Promise<A> => {
 	const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
 		makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
@@ -99,6 +103,7 @@ const run = async <A>(
 				const client = yield* AutomationClient
 				const reads = { id: "", meta: 0, details: 0 }
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+					outputs === undefined ? identity : Effect.provideService(WorkflowOutputs, outputs),
 					Effect.provideService(AutomationClient, {
 						...client,
 						forRun: (id) => {
@@ -146,6 +151,82 @@ const transformWorkflow = (name: string) => ({
 })
 
 describe("Automation branch access and top-level run node validation", () => {
+	it("erases the stored outputs of a run whose outcome does not mention them", () => {
+		let kept = true
+		return run(
+			(api) =>
+				Effect.gen(function* () {
+					const automation = yield* api.post<{ readonly id: string }>("/v1/automations", {
+						name: "Erased outputs",
+						start: "produce",
+						nodes: {
+							produce: {
+								type: "transform",
+								items: "{{trigger.body.items}}",
+								operation: { type: "map", fields: { value: "{{trigger.item}}" } },
+								then: { out: "hold", error: null },
+							},
+							hold: {
+								type: "approve",
+								message: "Go on?",
+								then: { approved: null, declined: null, timed_out: null },
+							},
+						},
+					})
+					const started = yield* api.post<RunBody>(
+						`/v1/automations/${automation.body.id}/run_with_input`,
+						{ input: { items: ["kept"] } },
+					)
+					const path = `/v1/automation_runs/${started.body.id}`
+					const waiting = yield* pollUntil(
+						api.get<RunBody>(path),
+						({ body }) => body.status === "waiting",
+					)
+					const stub = (yield* AutomationClient).forRun(started.body.id)
+					const error = {
+						type: "workflow_output_unavailable",
+						message: 'The stored output of step "produce" could not be read.',
+					}
+					yield* stub.endRun({
+						status: "failed",
+						outputsJson: JSON.stringify({ public_status: "failed", error }),
+						error: error.message,
+						positionJson: "{}",
+						settlement: { public_status: "failed" },
+					})
+					yield* stub.patchDetails({
+						progress_json: JSON.stringify({
+							steps: waiting.body.steps?.map(({ output, ...step }) =>
+								output === undefined
+									? step
+									: { ...step, stored_output: { size_bytes: 3000, sha256: "0".repeat(64) } },
+							),
+						}),
+					})
+					expect((yield* api.get<RunBody>(path)).body.status).toBe("failed")
+					const output = `${path}/steps/1/output`
+					expect(yield* api.get(output)).toEqual({ status: 200, body: { output: "kept" } })
+					expect(yield* api.delete(`${path}/delivery`)).toEqual({
+						status: 200,
+						body: { deleted: true },
+					})
+					expect((yield* api.get(output)).status).toBe(404)
+				}),
+			{
+				put: () => Effect.die("no output is stored here"),
+				find: () => Effect.succeed({ reference: null }),
+				get: () => Effect.sync(() => ({ stored: kept ? { output: "kept" } : null })),
+				preview: () => Effect.succeed({}),
+				eraseRun: () =>
+					Effect.sync(() => {
+						kept = false
+						return {}
+					}),
+				eraseAutomation: () => Effect.succeed({}),
+			},
+		)
+	})
+
 	it(
 		"blocks cross-tenant and unrelated branch_id reads while allowing reachable inline branches",
 		{ timeout: 25_000 },
