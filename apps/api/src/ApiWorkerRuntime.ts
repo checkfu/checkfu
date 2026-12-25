@@ -316,6 +316,7 @@ const AutomationToolRuntimeLive = AutomationToolLive.pipe(Layer.provide(TenantCl
 
 const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 	Layer.provide([
+		ResourceEventsRuntimeLive,
 		TenantClientLive,
 		SessionClientRuntimeLive,
 		SessionRunnerRuntimeLive,

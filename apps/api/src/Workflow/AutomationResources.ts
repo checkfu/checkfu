@@ -69,15 +69,22 @@ export const AutomationResourcesLive = WorkflowResources.toLayer(
 		const digest = yield* Digest.Digest
 		const memories = yield* MemoryAccess
 		return {
-			execute: Effect.fn(function* ({ workspace_id, run_id, step, request, position }) {
+			execute: Effect.fn(function* ({
+				workspace_id,
+				automation_id,
+				run_id,
+				step,
+				request,
+				position,
+			}) {
 				if (!(yield* canUse(workspace_id, request))) {
 					return yield* Effect.fail(workflowResourceUnavailable)
 				}
 				if (request.type === "file") {
-					return yield* files(workspace_id, run_id, step, request)
+					return yield* files(workspace_id, automation_id, run_id, step, request)
 				}
 				if (request.type === "artifact") {
-					return yield* artifacts(workspace_id, run_id, step, request)
+					return yield* artifacts(workspace_id, automation_id, run_id, step, request)
 				}
 				if (request.type === "sessions") {
 					return yield* listSessions(workspace_id, request, position)

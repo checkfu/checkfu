@@ -1,3 +1,4 @@
+import { AutomationId } from "@checkfu/domain/Automation"
 import { FileId } from "@checkfu/domain/File"
 import { SessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
@@ -694,7 +695,7 @@ describe("An artifact the agent saves", () => {
 				)
 				const writeFile = yield* makeWorkflowFiles.pipe(Effect.provideService(TenantClient, cut))
 				const written = yield* again(
-					writeFile(DEFAULT_WORKSPACE_ID, "arun_cut", "save", {
+					writeFile(DEFAULT_WORKSPACE_ID, AutomationId.make("auto_cut"), "arun_cut", "save", {
 						type: "file",
 						action: "write",
 						name: "b.txt",

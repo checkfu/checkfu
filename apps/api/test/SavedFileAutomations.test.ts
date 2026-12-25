@@ -335,6 +335,50 @@ it(
 		),
 )
 
+it(
+	"starts another Automation once for a File or Artifact a step saves, and never its own",
+	{
+		timeout: 60_000,
+	},
+	() =>
+		inWorld(({ automation, call, producers }) =>
+			Effect.gen(function* () {
+				const file = yield* call("POST", "/v1/artifacts", {
+					name: "Report",
+					files: [{ path: "a.txt", content: "one" }],
+				})
+				const write = {
+					type: "file",
+					action: "write",
+					name: "copy.txt",
+					mime_type: "text/plain",
+					content: "copy",
+					then: { out: "end", error: null },
+				}
+				const save = {
+					type: "artifact",
+					action: "save",
+					artifact_id: file.id,
+					expected_version: "{{trigger.body.version}}",
+					files: [{ path: "a.txt", content: "two" }],
+					then: { out: "end", error: null, conflict: null },
+				}
+				const files = yield* automation("Files", "file.created", end)
+				const versions = yield* automation("Versions", "artifact.version_added", end)
+				const writer = yield* automation("Writer", "file.created", write)
+				const saver = yield* automation("Saver", "artifact.version_added", save)
+				const run = (id: string, body: Schema.JsonObject) =>
+					call("POST", `/v1/automations/${id}/run_with_input`, { input: body })
+				yield* run(writer, {})
+				expect(yield* producers(files)).toEqual([writer])
+				expect(yield* producers(writer)).toHaveLength(1)
+				yield* run(saver, { version: 1 })
+				expect(yield* producers(versions)).toEqual([saver])
+				expect(yield* producers(saver)).toHaveLength(1)
+			}),
+		),
+)
+
 it("reads the run of a workflow's message from the message's id", () => {
 	expect(runOfWorkflowMessage("workflow-message/arun_auto_0a1b_12/notify_2")).toBe(
 		"arun_auto_0a1b_12",

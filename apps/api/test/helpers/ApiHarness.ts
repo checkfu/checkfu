@@ -1434,6 +1434,7 @@ export const makePiDurableTestLayer = (
 	)
 	const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 		Layer.provide([
+			ResourceEventsRuntimeLive,
 			tenantClient.layer,
 			sessionClientLayer,
 			SessionRunnerRuntimeLive,
