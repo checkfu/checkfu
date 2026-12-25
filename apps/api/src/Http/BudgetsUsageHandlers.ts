@@ -25,7 +25,6 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantWorkspaceBudgetRecord } from "../Tenant/TenantStore.ts"
 import { UsageStore, budgetPeriodKey } from "../Usage/UsageStore.ts"
 import type { UsageStorageCount } from "../Usage/UsageStore.ts"
-import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { CheckfuApi } from "./Api.ts"
 import { handled, randomId, reject, rejectArchived, reusedKey, sha256Json } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -78,17 +77,6 @@ const reachesLimitAt = (budget: BudgetResource, daily: number, nowMs: number) =>
 		budgetPeriodKey(budget.window_kind, DateTime.toEpochMillis(at.value)) === budget.period_key
 		? DateTime.toUtc(at.value)
 		: null
-}
-
-const confirmationMessage = (budget: BudgetResource, effect: BudgetEffect): string => {
-	const stopped = [...effect.running_sessions, ...effect.running_automation_runs]
-	return [
-		`${budget.spent_units} of ${budget.hard_limit} is already spent, so budget ${budget.id} would block at once.`,
-		stopped.length === 0
-			? "Nothing runs under it now; new work would be refused."
-			: `It would stop ${stopped.slice(0, 20).join(", ")}${stopped.length > 20 ? ` and ${stopped.length - 20} more` : ""}.`,
-		"Send confirm: true to save it, or dry_run: true to see its effect.",
-	].join(" ")
 }
 
 const rejectBudgetMutation = (
@@ -375,7 +363,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 							action: payload.action ?? current.action,
 						}
 						const nowMs = yield* Clock.currentTimeMillis
-						if (current.status !== "archived") {
+						if (payload.dry_run === true && current.status !== "archived") {
 							const changed = budgetResource(
 								{
 									...current,
@@ -384,23 +372,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 								},
 								nowMs,
 							)
-							if (payload.dry_run === true) {
-								return { ...changed, effect: yield* effectOf(changed, workspaceId, nowMs) }
-							}
-							if (
-								payload.confirm !== true &&
-								blocks(changed) &&
-								!blocks(budgetResource(current, nowMs))
-							) {
-								return yield* reject(
-									409,
-									confirmationMessage(changed, yield* effectOf(changed, workspaceId, nowMs)),
-									{
-										code: ERROR_CODES.budgetConfirmationRequired,
-										resource_id: params.budget_id,
-									},
-								)
-							}
+							return { ...changed, effect: yield* effectOf(changed, workspaceId, nowMs) }
 						}
 						const updated = yield* tenants.forTenant(workspaceId).updateWorkspaceBudget({
 							id: params.budget_id,

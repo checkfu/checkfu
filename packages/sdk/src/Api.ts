@@ -13919,12 +13919,6 @@ export const UpdateBudgetBody = Schema.Struct({
 			description: "Answer with the budget as it would be, and with its effect, and save nothing.",
 		}),
 	),
-	confirm: Schema.optionalKey(
-		Schema.Boolean.annotate({
-			description:
-				"Save a change that makes the budget block at once. Without it, such a change is refused with 409 and code budget_confirmation_required.",
-		}),
-	),
 	reason: Schema.optionalKey(
 		Schema.String.check(isNotBlank("Reason"), Schema.isMaxLength(500)).annotate({
 			description: "Why the budget changes, kept in the audit log.",

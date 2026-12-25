@@ -17238,10 +17238,6 @@
 										"type": "boolean",
 										"description": "Answer with the budget as it would be, and with its effect, and save nothing."
 									},
-									"confirm": {
-										"type": "boolean",
-										"description": "Save a change that makes the budget block at once. Without it, such a change is refused with 409 and code budget_confirmation_required."
-									},
 									"reason": {
 										"type": "string",
 										"maxLength": 500,
@@ -230835,7 +230831,6 @@
 					"route_not_found",
 					"resource_not_found",
 					"resource_archived",
-					"budget_confirmation_required",
 					"workspace_path_not_saved",
 					"signal_token_mismatch",
 					"api_key_expired"

@@ -6000,14 +6000,6 @@ const budgetsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "confirm",
-			flagName: "confirm",
-			wireName: "confirm",
-			location: "body",
-			kind: "boolean",
-			required: false,
-		},
-		{
 			propName: "reason",
 			flagName: "reason",
 			wireName: "reason",
@@ -6045,12 +6037,6 @@ const budgetsUpdateCommand = CommandMake(
 		dryRun: FlagBoolean("dry-run").pipe(
 			FlagWithDescription(
 				"Answer with the budget as it would be, and with its effect, and save nothing.",
-			),
-			FlagOptional,
-		),
-		confirm: FlagBoolean("confirm").pipe(
-			FlagWithDescription(
-				"Save a change that makes the budget block at once. Without it, such a change is refused with 409 and code budget_confirmation_required.",
 			),
 			FlagOptional,
 		),

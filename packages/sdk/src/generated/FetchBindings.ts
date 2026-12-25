@@ -8838,7 +8838,6 @@ export type JsonUpdateBudgetBodyInput = {
 	readonly hard_limit?: number | undefined
 	readonly action?: "alert" | "block" | undefined
 	readonly dry_run?: boolean | undefined
-	readonly confirm?: boolean | undefined
 	readonly reason?: string | undefined
 }
 export type JsonCodingTaskInputInput = {

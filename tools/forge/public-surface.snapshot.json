@@ -13616,9 +13616,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["action", "confirm", "dry_run", "hard_limit", "name", "reason", "soft_limit"],
+					"fields": ["action", "dry_run", "hard_limit", "name", "reason", "soft_limit"],
 					"requiredFields": [],
-					"schemaHash": "e9ffe9694a8e0a5ae1e84339ebb72ff195b7a6615dbe8af6066e16d029ec614e"
+					"schemaHash": "ed0ca950574577cef73b1c98757a6b1e990f405708c2aba021ba36172a65b4f5"
 				},
 				"responses": {
 					"200": {
@@ -22617,7 +22617,7 @@
 			"ErrorCode": {
 				"fields": [],
 				"required": [],
-				"schemaHash": "f3720599bd366f19f217a24bcf0380b1483da8ae8002e2083e7b16cb927b9aff"
+				"schemaHash": "68e9685062fadf23a84b95d1785aa89bd1b9512bf58fa8c80e3522209a1969ef"
 			},
 			"IssueExampleRun": {
 				"fields": ["finished_at", "run_id", "session_id"],
@@ -31682,12 +31682,6 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
-				},
-				{
-					"name": "confirm",
-					"aliases": [],
-					"required": false,
-					"type": "boolean"
 				},
 				{
 					"name": "dry-run",

@@ -23,7 +23,6 @@ export const ERROR_CODES = {
 	routeNotFound: "route_not_found",
 	resourceNotFound: "resource_not_found",
 	resourceArchived: "resource_archived",
-	budgetConfirmationRequired: "budget_confirmation_required",
 	workspacePathNotSaved: "workspace_path_not_saved",
 	signalTokenMismatch: "signal_token_mismatch",
 	apiKeyExpired: "api_key_expired",

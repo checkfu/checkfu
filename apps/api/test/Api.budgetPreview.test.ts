@@ -26,11 +26,10 @@ interface Answer {
 		readonly blocks_now: boolean
 		readonly running_sessions: ReadonlyArray<string>
 	}
-	readonly error?: { readonly code?: string; readonly message: string }
 	readonly data: ReadonlyArray<{ readonly action: string; readonly detail: unknown }>
 }
 
-it("previews a budget change and asks to confirm one that stops running work", async () => {
+it("previews a budget change without saving it, and keeps the reason of a saved one", async () => {
 	const resume = Promise.withResolvers<void>()
 	const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
 		if (extractLastUserText(context) === "slow") {
@@ -140,12 +139,9 @@ it("previews a budget change and asks to confirm one that stops running work", a
 					running_sessions: [id],
 					running_automation_runs: ["arun_1"],
 				})
-				const refused = yield* call("POST", path, lower)
-				expect([refused.status, refused.error?.code]).toEqual([409, "budget_confirmation_required"])
-				expect(refused.error?.message).toContain(id)
 				expect((yield* call("GET", path)).hard_limit).toBe(1_000_000)
 
-				const saved = yield* call("POST", path, { ...lower, confirm: true, reason: "Over plan" })
+				const saved = yield* call("POST", path, { ...lower, reason: "Over plan" })
 				expect([saved.status, saved.hard_limit, saved.effect]).toEqual([200, 500, undefined])
 				const admitted = yield* (yield* SessionRunner).beginModelUsage({
 					session_id: SessionId.make(id),
@@ -156,8 +152,6 @@ it("previews a budget change and asks to confirm one that stops running work", a
 					model: "gpt-4o-mini",
 				})
 				expect(admitted).toEqual({ allowed: false, reason: "budget_reached" })
-				// It blocks already, so a change that keeps it blocking stops nothing more.
-				expect((yield* call("POST", path, { hard_limit: 600 })).status).toBe(200)
 				const audit = yield* call("GET", "/v1/audit?limit=20")
 				expect(JSON.stringify(audit)).toContain("Over plan")
 			}).pipe(
