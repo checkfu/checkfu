@@ -24,14 +24,30 @@ export interface ProviderFailure {
 
 interface ProviderFailureInput {
 	readonly status?: number | undefined
+	/** The provider's own error type or code, when its answer was read apart from the error text. */
+	readonly errorType?: string | undefined
 	readonly errorMessage?: string | undefined
 	readonly provider: string
 }
 
 const LEADING_STATUS = /^\s*(?:[^\n:]{0,80}?\((\d{3})\)\s*:|(\d{3})(?=[\s:]))/
+/** Provider error types and codes that say the account cannot pay for the request. */
+const BILLING_TYPES: ReadonlySet<string> = new Set([
+	"billing_error",
+	"billing_hard_limit_reached",
+	"billing_not_active",
+	"insufficient_quota",
+])
+/** Provider error types and codes for a limit that lifts by itself, whatever its message says. */
+const RATE_LIMIT_TYPES: ReadonlySet<string> = new Set([
+	"rate_limit_error",
+	"rate_limit_exceeded",
+	"resource_exhausted",
+])
+// A billing word counts as a word of the sentence, not inside a name the sentence quotes.
 const BILLING_TEXT =
-	/credits?\b|billing|quota|insufficient[_ ](?:funds|balance)|payment[_ ]required/i
-const RATE_LIMIT_BILLING_TEXT = /credits?\b|billing|insufficient_quota/i
+	/(?<![\w-])(?:credits?|billing|quota)(?![\w-])|insufficient[_ ](?:funds|balance|quota)|payment[_ ]required/i
+const RATE_LIMIT_BILLING_TEXT = /(?<![\w-])(?:credits?|billing)(?![\w-])|insufficient_quota/i
 const OVERLOADED_TEXT = /overloaded/i
 
 const isHttpStatus = (status: number | undefined): status is number =>
@@ -62,29 +78,59 @@ const messageOf = (value: unknown): string | undefined => {
 		: undefined
 }
 
-const parsedMessage = (text: string): string | undefined => {
+const TOKEN = /^[\w.-]{1,100}$/
+
+const named =
+	(kinds: ReadonlySet<string>) =>
+	(name: string): boolean =>
+		kinds.has(name.toLowerCase())
+
+const errorTypeOf = (value: unknown): string | undefined => {
+	const error =
+		typeof value === "object" && value !== null ? (value as { error?: unknown }).error : null
+	if (typeof error !== "object" || error === null) {
+		return undefined
+	}
+	const { type, code, status } = error as { type?: unknown; code?: unknown; status?: unknown }
+	const names = [type, code, status].filter(
+		(name): name is string => typeof name === "string" && TOKEN.test(name),
+	)
+	return names.find(named(BILLING_TYPES)) ?? names.find(named(RATE_LIMIT_TYPES)) ?? names[0]
+}
+
+const fromJson = <A>(text: string, read: (body: unknown) => A | undefined): A | undefined => {
 	const start = text.indexOf("{")
 	const end = text.lastIndexOf("}")
 	if (start < 0 || end <= start) {
 		return undefined
 	}
 	try {
-		return messageOf(JSON.parse(text.slice(start, end + 1)))
+		return read(JSON.parse(text.slice(start, end + 1)))
 	} catch {
 		return undefined
 	}
 }
 
-const bodyMessage = (text: string): string | undefined =>
-	parsedMessage(text) ?? parsedMessage(text.split("\n", 1)[0] ?? "")
+const fromBody = <A>(text: string, read: (body: unknown) => A | undefined): A | undefined =>
+	fromJson(text, read) ?? fromJson(text.split("\n", 1)[0] ?? "", read)
+
+/**
+ * The provider's own name for the error in the JSON body of its answer: its type, code or status
+ * name (`rate_limit_error`). A billing name wins over a rate limit name, and either over the rest.
+ */
+export const providerErrorType = (text: string): string | undefined => fromBody(text, errorTypeOf)
+
+/** What the provider itself said: the message of its JSON body, else the text after the status. */
+const ownMessage = (errorMessage: string): string => {
+	const text = stripStatusPrefix(errorMessage)
+	return fromBody(text, messageOf) ?? text
+}
 
 export const redactProviderErrorText = (errorMessage: string | undefined): string => {
 	if (errorMessage === undefined) {
 		return ""
 	}
-	const text = stripStatusPrefix(errorMessage)
-	const chosen = bodyMessage(text) ?? text
-	const redacted = chosen
+	const redacted = ownMessage(errorMessage)
 		.replaceAll(/\bbearer\s+[^\s"',;]+/gi, "Bearer [redacted]")
 		.replaceAll(/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{6,}/g, "[redacted]")
 		.replaceAll(/\bAIza[0-9A-Za-z_-]{20,}/g, "[redacted]")
@@ -97,14 +143,20 @@ export const redactProviderErrorText = (errorMessage: string | undefined): strin
 
 const failureKind = (
 	status: number | undefined,
+	type: string | undefined,
 	text: string,
 ): Pick<ProviderFailure, "error_type" | "retryable"> => {
+	// The provider's own type decides; its words are read only when the type does not say.
+	const words = type !== undefined && RATE_LIMIT_TYPES.has(type) ? "" : ownMessage(text)
+	if (type !== undefined && BILLING_TYPES.has(type)) {
+		return { error_type: "billing_error", retryable: false }
+	}
 	if (status === 429) {
-		return RATE_LIMIT_BILLING_TEXT.test(text)
+		return RATE_LIMIT_BILLING_TEXT.test(words)
 			? { error_type: "billing_error", retryable: false }
 			: { error_type: "model_rate_limited_error", retryable: true }
 	}
-	if (status === 402 || (status !== undefined && status < 500 && BILLING_TEXT.test(text))) {
+	if (status === 402 || (status !== undefined && status < 500 && BILLING_TEXT.test(words))) {
 		return { error_type: "billing_error", retryable: false }
 	}
 	if (status === 529 || (status === 503 && OVERLOADED_TEXT.test(text))) {
@@ -114,7 +166,7 @@ const failureKind = (
 		return { error_type: "model_authentication_error", retryable: false }
 	}
 	if (status === undefined) {
-		if (BILLING_TEXT.test(text)) {
+		if (BILLING_TEXT.test(words)) {
 			return { error_type: "billing_error", retryable: false }
 		}
 		if (OVERLOADED_TEXT.test(text)) {
@@ -130,7 +182,8 @@ const classifyProviderFailure = (input: ProviderFailureInput): ProviderFailure =
 		? input.status
 		: statusFromErrorMessage(input.errorMessage)
 	const text = redactProviderErrorText(input.errorMessage)
-	const kind = failureKind(status, input.errorMessage ?? "")
+	const type = input.errorType ?? providerErrorType(input.errorMessage ?? "")
+	const kind = failureKind(status, type?.toLowerCase(), input.errorMessage ?? "")
 	if (status === undefined && text.length === 0) {
 		return { ...kind, message: PROVIDER_FAILURE_MESSAGE }
 	}
@@ -152,13 +205,25 @@ const FAILURE_TYPES: ReadonlySet<string> = new Set<ProviderFailureType>([
 	"harness_unavailable",
 ])
 
-/** Milliseconds a `Retry-After` header asks for: delay seconds or an HTTP date. */
-export const retryAfterMs = (header: string | null, now: number): number | undefined => {
-	const value = header?.trim() ?? ""
-	if (/^\d+$/.test(value)) {
-		return Number(value) * 1000
+/**
+ * Milliseconds a failed response asks to wait: `retry-after-ms`, else `Retry-After` as delay
+ * seconds, whole or fractional, or as an HTTP date.
+ */
+export const retryAfterMs = (headers: Pick<Headers, "get">, now: number): number | undefined => {
+	const ms = headers.get("retry-after-ms")?.trim() ?? ""
+	const exact = ms === "" ? Number.NaN : Number(ms)
+	if (Number.isFinite(exact) && exact >= 0) {
+		return Math.ceil(exact)
 	}
-	const date = value.length === 0 ? Number.NaN : Date.parse(value)
+	const value = headers.get("retry-after")?.trim() ?? ""
+	if (value === "") {
+		return undefined
+	}
+	const seconds = Number(value)
+	if (!Number.isNaN(seconds)) {
+		return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds * 1000) : undefined
+	}
+	const date = Date.parse(value)
 	return Number.isNaN(date) ? undefined : Math.max(0, date - now)
 }
 
@@ -166,11 +231,16 @@ export const withProviderStatus = (
 	message: AssistantMessage,
 	status: number,
 	retryAfter?: number,
+	errorType?: string,
 ): void => {
 	appendAssistantMessageDiagnostic(message, {
 		type: PROVIDER_STATUS_DIAGNOSTIC,
 		timestamp: Date.now(),
-		details: retryAfter === undefined ? { status } : { status, retry_after_ms: retryAfter },
+		details: {
+			status,
+			...(retryAfter === undefined ? {} : { retry_after_ms: retryAfter }),
+			...(errorType === undefined ? {} : { provider_error_type: errorType }),
+		},
 	})
 }
 
@@ -210,9 +280,11 @@ export const providerFailureOf = (message: AssistantMessage): ProviderFailure =>
 	if (recorded !== undefined) {
 		return recorded
 	}
-	const status = diagnosticDetails(message, PROVIDER_STATUS_DIAGNOSTIC)?.status
+	const { status, provider_error_type: type } =
+		diagnosticDetails(message, PROVIDER_STATUS_DIAGNOSTIC) ?? {}
 	return classifyProviderFailure({
 		status: typeof status === "number" ? status : undefined,
+		errorType: typeof type === "string" ? type : undefined,
 		errorMessage: message.errorMessage,
 		provider: message.provider,
 	})

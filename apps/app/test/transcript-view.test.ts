@@ -77,6 +77,23 @@ describe("transcript view", () => {
 		const text = html.replaceAll(/<[^>]+>/gu, " ").replaceAll(/\s+/gu, " ")
 		expect(text).toContain("user_42 message 1 You message 2 Agent")
 	})
+	it("says that a message waits for a running session of the workspace, and its place in line", async () => {
+		const html = await renderTranscript([
+			{
+				id: "evt_1",
+				seq: 1,
+				type: "session.status_queued",
+				turn: 1,
+				reason: "running_session_limit",
+				position: 3,
+				created_at: "2026-11-24T00:00:00.000Z",
+				processed_at: "2026-11-24T00:00:00.000Z",
+			},
+		])
+		expect(html).toContain(
+			"Waiting for a running session of this workspace to finish. Place in line: 3.",
+		)
+	})
 	it("marks only the replies reported as incomplete", async () => {
 		const html = await renderTranscript([reply(1, false), reply(2, true)])
 		expect(html.match(/This reply is incomplete\./gu)).toHaveLength(1)

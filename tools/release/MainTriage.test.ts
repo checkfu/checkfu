@@ -90,6 +90,8 @@ it("reruns a leg with the command and step limit ci.yml gives it", () => {
 	const fixed = named("static")?.command ?? ""
 	expect(fixed).toContain("export GOMEMLIMIT='6GiB'\nbun run lint")
 	expect(fixed).not.toContain("CheckPrPolicy")
+	expect(fixed).not.toContain("bench:metrics:check")
+	expect(named("test (rest)")?.command).toContain("bun run bench:metrics:check")
 	for (const leg of known) {
 		expect(leg.command, leg.name).not.toContain("${{")
 		expect(leg.command, leg.name).not.toContain("test:docs")

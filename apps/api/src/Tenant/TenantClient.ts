@@ -388,6 +388,7 @@ const makeTenantClientLayer = <E, R>(
 					readTurnContext: (input) => call("readTurnContext", (s) => s.readTurnContext(input)),
 					releaseRunningClaim: (input) =>
 						call("releaseRunningClaim", (s) => s.releaseRunningClaim(input)),
+					admissionPlace: (sessionId) => call("admissionPlace", (s) => s.admissionPlace(sessionId)),
 					leaveAdmissionQueue: (sessionId) =>
 						call("leaveAdmissionQueue", (s) => s.leaveAdmissionQueue(sessionId)),
 					createEvalSet: (...args) => call("createEvalSet", (s) => s.createEvalSet(...args)),
@@ -852,6 +853,7 @@ export const makeTenantClientFromStores = (
 					}),
 				),
 			releaseRunningClaim: (input) => Effect.sync(() => s().releaseRunningClaim(input)),
+			admissionPlace: (sessionId) => Effect.sync(() => s().admissionPlace(sessionId)),
 			leaveAdmissionQueue: (sessionId) => Effect.sync(() => s().leaveAdmissionQueue(sessionId)),
 			createEvalSet: (...args) => Effect.sync(() => s().createEvalSet(...args)),
 			getEvalSet: (...args) => Effect.sync(() => s().getEvalSet(...args)),

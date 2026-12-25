@@ -99,6 +99,9 @@ describe("subagent session tools", () => {
 		expect(await mergeSubagent(subagent, { bounds, merge: async () => "busy" })).toMatchObject({
 			isError: true,
 		})
+		expect(
+			JSON.stringify(await mergeSubagent(subagent, { bounds, merge: async () => "no_commits" })),
+		).toContain("has no workspace agent")
 		const unchanged = await diffSubagent(subagent, {
 			bounds: async () => ({ base: "commit_start", head: "commit_start" }),
 			diff: () => Promise.reject(new Error("nothing to compare")),

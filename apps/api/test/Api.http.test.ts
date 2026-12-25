@@ -1032,6 +1032,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/sessions/{session_id}/import-history",
 						"/v1/sessions/{session_id}/inputs",
 						"/v1/sessions/{session_id}/inputs/{input_id}",
+						"/v1/sessions/{session_id}/inputs/{input_id}/steer",
 						"/v1/sessions/{session_id}/outputs",
 						"/v1/sessions/{session_id}/outputs/history",
 						"/v1/sessions/{session_id}/processes",
@@ -1343,6 +1344,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"session.status_terminated": ["cancelled_event_ids"],
 			"session.archived": [],
 			"session.model_fallback": ["error_type", "from", "to"],
+			"session.status_queued": ["position", "reason", "turn"],
 		})) {
 			expect(Object.keys(byType.get(type)?.properties ?? {}).toSorted()).toEqual(
 				[...envelope, ...fields].toSorted(),

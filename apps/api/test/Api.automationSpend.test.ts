@@ -2,6 +2,7 @@ import { TenantUsageStore } from "../src/Tenant/TenantDataStores.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import { SessionId } from "@checkfu/domain/Session"
+import { emptyTokenCounts } from "@checkfu/pi/usage"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -11,6 +12,9 @@ import { expect, it } from "vitest"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
+import { makeSessionObjectController } from "../src/Session/Session.do.ts"
+import { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
 import { makeAutomationRunObjectController } from "../src/Workflow/AutomationRun.do.ts"
 import {
 	AUTH_HEADERS,
@@ -802,3 +806,120 @@ it("holds the Sessions of a run to one budget, and opens no further one once it 
 		await world.closeAll()
 	}
 }, 60_000)
+
+it.each([
+	["every turn while the run goes on", false, 1100],
+	["the first turn once the run has ended", true, 600],
+])(
+	"tells a run what a Session spent when the Session's object stopped before its report: %s",
+	async (_, ended, total) => {
+		const db = makeTestDoSql()
+		let now = Date.UTC(2026, 11, 24, 9, 0, 0)
+		let reachable = true
+		const tenants = makeTenantClientMemory(() => now)
+		const repos = makeRepoClientMemory(() => now)
+		const runs = makeAutomationClientMemory(() => now, { autoFireAlarms: false })
+		const open = () =>
+			makeSessionObjectController({
+				sql: db.sql,
+				alarmPlatform: { setAlarm: () => {}, deleteAlarm: () => {} },
+				now: () => now,
+				tenants: tenants.service,
+				repos: repos.service,
+				automations: {
+					...runs.service,
+					forRun: (runId) => ({
+						...runs.service.forRun(runId),
+						reportBudgetSpend: (report) =>
+							reachable
+								? runs.service.forRun(runId).reportBudgetSpend(report)
+								: Effect.die(new Error("The object stopped.")),
+					}),
+				},
+				harness: {
+					runTurn: () => Effect.never,
+					interrupt: () => Effect.void,
+					storeRepositoryToken: () => Effect.void,
+					discardWorkspace: () => Effect.void,
+					eraseSession: () => Effect.void,
+				},
+			})
+		const session_id = "sesn_last_cost"
+		const spend = (session: ReturnType<typeof open>, turn: number, micro_usd: number) =>
+			Effect.gen(function* () {
+				const request = { session_id, request_id: `req_${turn}` }
+				yield* session.applyAction({ type: "start_turn", runId: `run_${turn}` })
+				expect(
+					yield* session.beginModelUsage({
+						...request,
+						turn,
+						provider: "openai",
+						model: "gpt-4o-mini",
+						pricing_json: '{"type":"unknown","reason":"price_unavailable"}',
+					}),
+				).toEqual({ ok: true })
+				reachable = false
+				expect(
+					yield* session.settleModelUsage({
+						...request,
+						...emptyTokenCounts,
+						usage_known: true,
+						cost: { type: "catalog_estimate", micro_usd },
+					}),
+				).toEqual({ ok: true, abortRunaway: false })
+				reachable = true
+				yield* session.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const run = runs.service.forRun("arun_1")
+					yield* run.initRun({
+						runId: "arun_1",
+						automationId: "auto_1",
+						tenantId: DEFAULT_WORKSPACE_ID,
+						triggerJson: '{"parent_budget_run_id":"arun_above"}',
+						graphJson: "{}",
+					})
+					const session = open()
+					yield* session.init({
+						sessionId: session_id,
+						tenantId: DEFAULT_WORKSPACE_ID,
+						agentId: "agnt_1",
+						agentVersion: 1,
+						environmentId: "env_1",
+						harness: "pi",
+						model: "gpt-4o-mini",
+					})
+					session.store.patchDetails({ system_context_json: '{"budget_run_id":"arun_1"}' })
+					yield* spend(session, 1, 600)
+					if (ended) {
+						runs.runStoreFor("arun_1").finishRun({
+							status: "completed",
+							outputsJson: '{"result":"done"}',
+							error: null,
+							positionJson: "{}",
+						})
+					}
+					yield* spend(session, 2, 500)
+					now += 120_000
+					const restarted = open()
+					yield* Effect.promise(() => restarted.fireAlarm(now))
+					expect(
+						yield* run.reportBudgetSpend({
+							payer_id: "sesn_other",
+							turn: 1,
+							spent_micro_usd: 0,
+							unpriced_requests: 0,
+						}),
+					).toMatchObject({ above: { report: { spent_micro_usd: total, unpriced_requests: 0 } } })
+				}),
+			)
+		} finally {
+			db.close()
+			tenants.close()
+			repos.close()
+			runs.close()
+		}
+	},
+)

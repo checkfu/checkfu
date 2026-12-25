@@ -269,6 +269,7 @@ import {
 	SessionStatus,
 	SessionKey,
 	SessionTitle,
+	hasNoControlCharacters,
 	isNotBlank,
 	MAX_METADATA_KEY_LENGTH,
 	MAX_METADATA_PAIRS,
@@ -1081,7 +1082,7 @@ const REQUIRES_ACTION_TIMEOUT_DESCRIPTION = `How long a call may wait for a tool
 
 /** Request body schema for creating a new agent. */
 export const CreateAgentBody = Schema.Struct({
-	name: AgentName.check(isNotBlank("Agent name")).annotate({
+	name: AgentName.check(isNotBlank("Agent name"), hasNoControlCharacters).annotate({
 		description: "Human-readable agent name",
 	}),
 	replies_only: RepliesOnlyInput,
@@ -1157,7 +1158,9 @@ export const UpdateAgentBody = Schema.Struct({
 		}),
 	),
 	name: Schema.optionalKey(
-		AgentName.check(isNotBlank("Agent name")).annotate({ description: "Updated agent name" }),
+		AgentName.check(isNotBlank("Agent name"), hasNoControlCharacters).annotate({
+			description: "Updated agent name",
+		}),
 	),
 	replies_only: RepliesOnlyInput,
 	model: Schema.optionalKey(
@@ -1249,6 +1252,7 @@ export type UpdateAgentBody = typeof UpdateAgentBody.Type
 /** The fields a draft changes: what an update sends, less its version check and its target. */
 export const AgentDraftChanges = Schema.Struct({
 	...Struct.omit(UpdateAgentBody.fields, ["version", "target"]),
+	name: Schema.optionalKey(AgentName.annotate({ description: "Updated agent name" })),
 	subagents: Schema.optionalKey(
 		Schema.NullOr(AgentSubagents).annotate({ description: REPLACEMENT_SUBAGENTS_DESCRIPTION }),
 	),
@@ -1290,7 +1294,7 @@ export type PublishAgentBody = typeof PublishAgentBody.Type
 
 /** Request body schema for creating a new execution environment. */
 export const CreateEnvironmentBody = Schema.Struct({
-	name: EnvironmentName.check(isNotBlank("Environment name")).annotate({
+	name: EnvironmentName.check(isNotBlank("Environment name"), hasNoControlCharacters).annotate({
 		description: "Human-readable environment name",
 	}),
 	description: Schema.optionalKey(
@@ -1318,7 +1322,7 @@ export const UpdateEnvironmentBody = Schema.Struct({
 		}),
 	),
 	name: Schema.optionalKey(
-		EnvironmentName.check(isNotBlank("Environment name")).annotate({
+		EnvironmentName.check(isNotBlank("Environment name"), hasNoControlCharacters).annotate({
 			description: "Updated environment name",
 		}),
 	),
@@ -1363,7 +1367,9 @@ const MadeFromField = Schema.optionalKey(
 
 /** Request body schema for creating a new versioned artifact. */
 export const CreateArtifactBody = Schema.Struct({
-	name: ArtifactName.annotate({ description: "Human-readable artifact name" }),
+	name: ArtifactName.check(hasNoControlCharacters).annotate({
+		description: "Human-readable artifact name",
+	}),
 	files: Schema.optionalKey(
 		ArtifactFilesField.annotate({
 			description:
@@ -1409,7 +1415,7 @@ const AgentReference = Schema.Union([
 
 /** Request body schema for creating a new memory store. */
 export const CreateMemoryStoreBody = Schema.Struct({
-	name: MemoryStoreName.check(isNotBlank("Memory store name")).annotate({
+	name: MemoryStoreName.check(isNotBlank("Memory store name"), hasNoControlCharacters).annotate({
 		description: "Name shown to the agent",
 	}),
 	description: Schema.optionalKey(
@@ -1433,7 +1439,9 @@ const ConfigurationPrecondition = Schema.optionalKey(
 export const UpdateMemoryStoreBody = Schema.Struct({
 	precondition: ConfigurationPrecondition,
 	name: Schema.optionalKey(
-		MemoryStoreName.check(isNotBlank("Memory store name")).annotate({ description: "New name" }),
+		MemoryStoreName.check(isNotBlank("Memory store name"), hasNoControlCharacters).annotate({
+			description: "New name",
+		}),
 	),
 	description: Schema.optionalKey(
 		MemoryStoreDescription.annotate({ description: "New description" }),
@@ -2481,7 +2489,11 @@ const withinEvalSetBytes = Schema.makeFilter(
 
 /** Request body schema for creating an eval set. */
 export const CreateEvalSetBody = Schema.Struct({
-	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+	name: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(200),
+		hasNoControlCharacters,
+	).annotate({
 		description: "The set's name.",
 	}),
 	...evalCasesAndGraders,
@@ -3080,7 +3092,7 @@ export const ForkSessionBody = Schema.Struct({
 	at_seq: Schema.optionalKey(
 		Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
 			description:
-				"Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork.",
+				"Optional event sequence number at which to branch the forked session. An artifact the source saved with read_write after the turn that had ended by then is read_only in the fork.",
 		}),
 	),
 	title: Schema.optionalKey(
@@ -3197,7 +3209,7 @@ const automationTriggerFields = {
 
 /** Request body schema for creating a new automation workflow. */
 export const CreateAutomationBody = Schema.Struct({
-	name: AutomationName.check(isNotBlank("Automation name")).annotate({
+	name: AutomationName.check(isNotBlank("Automation name"), hasNoControlCharacters).annotate({
 		description: "Human-readable automation name",
 	}),
 	description: Schema.optionalKey(
@@ -3272,7 +3284,12 @@ export type CreateBatchRunBody = typeof CreateBatchRunBody.Type
 
 /** Schema for the editable automation definition stored inside a draft (without metadata). */
 export const AutomationDraftDocument = CreateAutomationBody.mapFields(
-	({ metadata: _metadata, ...definition }) => definition,
+	({ metadata: _metadata, ...definition }) => ({
+		...definition,
+		name: AutomationName.check(isNotBlank("Automation name")).annotate({
+			description: "Human-readable automation name",
+		}),
+	}),
 ).annotate({
 	identifier: "AutomationDraftDocument",
 	description: "A complete workflow document: the fields of create without metadata.",
@@ -3286,6 +3303,8 @@ const DraftRevision = {
 	}),
 }
 
+const isPlainName = Schema.is(Schema.String.check(hasNoControlCharacters))
+
 /** Request body schema for saving an automation draft revision. */
 export const SaveAutomationDraftBody = Schema.Struct({
 	...DraftRevision,
@@ -3293,7 +3312,16 @@ export const SaveAutomationDraftBody = Schema.Struct({
 		description: "Published revision this draft was made from.",
 	}),
 	definition: AutomationDraftDocument,
-})
+}).check(
+	Schema.makeFilter(({ definition }) =>
+		isPlainName(definition.name)
+			? undefined
+			: {
+					path: ["definition", "name"],
+					issue: "Expected a name without line breaks or other control characters",
+				},
+	),
+)
 /** Decoded request body type for saving an automation draft revision. */
 export type SaveAutomationDraftBody = typeof SaveAutomationDraftBody.Type
 
@@ -3338,7 +3366,7 @@ export const UpdateAutomationBody = Schema.Struct({
 		}),
 	),
 	name: Schema.optionalKey(
-		AutomationName.check(isNotBlank("Automation name")).annotate({
+		AutomationName.check(isNotBlank("Automation name"), hasNoControlCharacters).annotate({
 			description: "New automation name",
 		}),
 	),
@@ -3678,7 +3706,9 @@ export type SessionResourceDeleted = typeof SessionResourceDeleted.Type
 
 /** Request body schema for creating a new credential vault. */
 export const CreateVaultBody = Schema.Struct({
-	display_name: VaultDisplayName.annotate({ description: "Human-readable vault name" }),
+	display_name: VaultDisplayName.check(hasNoControlCharacters).annotate({
+		description: "Human-readable vault name",
+	}),
 	metadata: Schema.optionalKey(
 		ResourceMetadataInput.annotate({ description: "Key-value metadata for the vault." }),
 	),
@@ -3690,7 +3720,9 @@ export type CreateVaultBody = typeof CreateVaultBody.Type
 export const UpdateVaultBody = Schema.Struct({
 	precondition: ConfigurationPrecondition,
 	display_name: Schema.optionalKey(
-		Schema.NullOr(VaultDisplayName).annotate({ description: "Updated vault name" }),
+		Schema.NullOr(VaultDisplayName.check(hasNoControlCharacters)).annotate({
+			description: "Updated vault name",
+		}),
 	),
 	metadata: Schema.optionalKey(
 		Schema.NullOr(ResourceMetadataPatch).annotate({
@@ -3872,7 +3904,7 @@ export const CreateCredentialBody = Schema.Struct({
 		ApiOAuthCredentialAuthInput,
 	]),
 	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({
+		Schema.NullOr(CredentialDisplayName.check(hasNoControlCharacters)).annotate({
 			description: "Human-readable credential name.",
 		}),
 	),
@@ -3898,7 +3930,7 @@ export const CreateCatalogCredentialBody = Schema.Struct({
 		description: "Token checked with the service and then stored. Never returned.",
 	}),
 	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({
+		Schema.NullOr(CredentialDisplayName.check(hasNoControlCharacters)).annotate({
 			description:
 				"Human-readable credential name. Defaults to the service's name, with the checked account in parentheses when the service reports one.",
 		}),
@@ -4005,7 +4037,7 @@ export const UpdateCredentialBody = Schema.Struct({
 		}),
 	),
 	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({
+		Schema.NullOr(CredentialDisplayName.check(hasNoControlCharacters)).annotate({
 			description: "Updated credential name, or null to clear it",
 		}),
 	),
@@ -4905,6 +4937,13 @@ export const ArtifactVersionFromString = Schema.String.check(
 		}),
 	)
 
+const queuePosition = Schema.optionalKey(
+	Schema.NullOr(PositiveInt).annotate({
+		description:
+			"The session's place in the workspace's line for a running slot; 1 is next. Null unless queue_reason is running_session_limit.",
+	}),
+)
+
 /** Receipt schema returned when a `user.message` event is accepted by a session. */
 export const UserMessageEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.message"),
@@ -4919,6 +4958,13 @@ export const UserMessageEventReceipt = Schema.Struct({
 	scheduled_for: Schema.NullOr(Schema.DateTimeUtc)
 		.annotate({ description: "When a scheduled message is sent; null for one sent now." })
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	queue_reason: Schema.optionalKey(
+		Schema.NullOr(Schema.Literals(["running_turn", "running_session_limit"])).annotate({
+			description:
+				"What the message waits for. running_turn: the session's own turn to end. running_session_limit: a session of the workspace to go idle. Null when it started a turn, reached the running one, or is scheduled. Absent when the same message was sent before.",
+		}),
+	),
+	queue_position: queuePosition,
 })
 /** Decoded receipt type for an accepted `user.message` session event. */
 export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
@@ -4939,6 +4985,13 @@ export const SessionQueuedInput = Schema.Struct({
 				"When a scheduled message is sent; null for one waiting behind the running turn.",
 		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	queue_reason: Schema.optionalKey(
+		Schema.NullOr(Schema.Literals(["running_turn", "running_session_limit", "held"])).annotate({
+			description:
+				"What the message waits for. running_turn: the session's own turn to end. running_session_limit: a session of the workspace to go idle. held: another message, because the turn before it was stopped. Null for a scheduled message.",
+		}),
+	),
+	queue_position: queuePosition,
 })
 /** Decoded type for a message waiting behind a session's running turn. */
 export type SessionQueuedInput = typeof SessionQueuedInput.Type
@@ -4950,6 +5003,15 @@ export const SessionQueuedInputCancelled = Schema.Struct({
 })
 /** Decoded type answered when a queued message is taken back. */
 export type SessionQueuedInputCancelled = typeof SessionQueuedInputCancelled.Type
+
+/** Wire schema answered when a queued message is handed to the running turn. */
+export const SessionQueuedInputSteered = Schema.Struct({
+	type: Schema.Literal("session_input_steered"),
+	id: Schema.String,
+	turn: PositiveInt.annotate({ description: "The running turn the message joined." }),
+})
+/** Decoded type answered when a queued message is handed to the running turn. */
+export type SessionQueuedInputSteered = typeof SessionQueuedInputSteered.Type
 
 /** Receipt schema returned when a `user.interrupt` event is accepted by a session. */
 export const UserInterruptEventReceipt = Schema.Struct({
@@ -5050,6 +5112,14 @@ export const UserMessageCancelledSessionEvent = wireSessionEvent(
 ).annotate({
 	description:
 		"A queued user.message was taken back before it joined a turn. That message is no longer in the log; a client that already showed it drops it.",
+})
+/** Wire schema for a `user.message_steered` session event. */
+export const UserMessageSteeredSessionEvent = wireSessionEvent(
+	"user.message_steered",
+	SessionEventFields["user.message_steered"],
+).annotate({
+	description:
+		"A queued user.message was handed to the running turn, which reads it before its next model call. The message no longer waits for a turn of its own.",
 })
 /** Wire schema for a `user.tool_confirmation` session event. */
 export const UserToolConfirmationSessionEvent = wireSessionEvent("user.tool_confirmation", {
@@ -5175,6 +5245,15 @@ export const SessionModelFallbackEvent = wireSessionEvent(
 		"The provider of the turn's model stayed unavailable, so the rest of the turn runs on the next of its fallbacks.",
 })
 
+/** Wire schema for a `session.status_queued` session event. */
+export const SessionStatusQueuedEvent = wireSessionEvent(
+	"session.status_queued",
+	SessionEventFields["session.status_queued"],
+).annotate({
+	description:
+		"A message sent with admission queue waits for one of the workspace's running sessions to go idle. session.status_running follows when its turn starts, or a session.error of type admission_timeout after an hour.",
+})
+
 /** Wire schema for a `session.status_terminated` session event. */
 export const SessionStatusTerminatedEvent = wireSessionEvent("session.status_terminated", {
 	...SessionEventFields["session.status_terminated"],
@@ -5210,6 +5289,7 @@ export const SessionEvent = Schema.Union([
 	UserMessageSessionEvent,
 	UserInterruptSessionEvent,
 	UserMessageCancelledSessionEvent,
+	UserMessageSteeredSessionEvent,
 	UserToolConfirmationSessionEvent,
 	UserCustomToolResultSessionEvent,
 	SessionStatusRunningEvent,
@@ -5225,6 +5305,7 @@ export const SessionEvent = Schema.Union([
 	SessionStatusIdleEvent,
 	SessionErrorSessionEvent,
 	SessionModelFallbackEvent,
+	SessionStatusQueuedEvent,
 	SessionStatusTerminatedEvent,
 	SessionArchivedEvent,
 	SessionSubagentIdleEvent,
@@ -5391,12 +5472,42 @@ const EventListPage = Schema.String.check(
 	description: "Opaque pagination cursor from the previous response's next_page.",
 })
 
-const EventTimestampBound = Schema.optionalKey(
-	Schema.DateTimeUtcFromString.pipe(
-		Schema.annotateEncoded({
-			description: "An RFC 3339 UTC time compared against the event's processed_at timestamp.",
-		}),
-	),
+const CALENDAR_DATE = String.raw`\d{4}-\d{2}-\d{2}`
+const timeWithZone = (fractionDigits: number) =>
+	String.raw`T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,${fractionDigits}})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)`
+
+const isCalendarDate = (value: string) => {
+	const date = value.slice(0, 10)
+	return new Date(`${date}T00:00:00Z`).toJSON()?.startsWith(date) === true
+}
+
+const timeInput = (written: Schema.String, pattern: string, expected: string) =>
+	Schema.optionalKey(
+		written
+			.check(
+				Schema.isPattern(new RegExp(`^${pattern}$`, "u"), { expected }),
+				Schema.makeFilter(isCalendarDate, { expected: `${expected}, on a day that exists` }),
+			)
+			.pipe(Schema.decodeTo(Schema.DateTimeUtcFromString)),
+	)
+
+/** A time or a day a list or a report is bounded by. A day is its first instant in UTC. */
+const timeBound = (description: string) =>
+	timeInput(
+		Schema.String.annotate({ description }),
+		`${CALENDAR_DATE}(?:${timeWithZone(9)})?`,
+		"an RFC 3339 time with a time zone, such as 2026-12-18T00:00:00Z, or a date, such as 2026-12-18",
+	)
+
+const sessionCreationBound = (description: string) =>
+	timeInput(
+		Schema.String.annotate({ description, format: "date-time" }),
+		`${CALENDAR_DATE}${timeWithZone(3)}`,
+		"an RFC 3339 time with a time zone, such as 2026-12-18T00:00:00Z",
+	)
+
+const EventTimestampBound = timeBound(
+	"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 )
 
 /** Schema for an array of session event type literals used to filter event queries. */
@@ -5476,9 +5587,6 @@ const SessionResourceLimitFromString = Schema.String.check(
 		}),
 	)
 
-const creationTimeBound = (description: string) =>
-	Schema.optionalKey(Schema.DateTimeUtcFromString.pipe(Schema.annotateEncoded({ description })))
-
 /** The cursor a list answers as next_page, sent back to read the page after it. */
 const NextPage = Schema.String.annotate({
 	description: "The next_page value of the previous page, to read the page after it.",
@@ -5548,25 +5656,6 @@ const resourceListCli = {
 		limit: { min: 1, max: 100, metavar: "N" },
 	},
 }
-
-const sessionCreationBound = (description: string) =>
-	Schema.optionalKey(
-		Schema.String.annotate({ description, format: "date-time" })
-			.check(
-				Schema.isPattern(
-					/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u,
-					{ expected: "an ISO 8601 date and time" },
-				),
-				Schema.makeFilter(
-					(value) => {
-						const date = value.slice(0, 10)
-						return new Date(`${date}T00:00:00Z`).toJSON()?.startsWith(date) === true
-					},
-					{ expected: "an ISO 8601 date and time with a valid calendar date" },
-				),
-			)
-			.pipe(Schema.decodeTo(Schema.DateTimeUtcFromString)),
-	)
 
 const agentParams = { agent_id: AgentId.annotate({ description: "Agent ID" }) }
 const agentKeyParams = {
@@ -6153,7 +6242,11 @@ const ProviderCredentialParams = Schema.Struct({
 
 /** Request body schema describing a provider of the workspace's own: its address, format and key placement. */
 export const ProviderCredentialDefinition = Schema.Struct({
-	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)).annotate({
+	name: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(120),
+		hasNoControlCharacters,
+	).annotate({
 		description: "Provider name",
 	}),
 	base_url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048)).annotate({
@@ -6184,7 +6277,9 @@ export const CreateProviderCredentialBody = Schema.Struct({
 		description:
 			"Model provider the key is for: a provider Checkfu defines, an active provider in the provider index, or with definition an ID of the workspace's own.",
 	}),
-	display_name: CredentialDisplayName.annotate({ description: "Human-readable credential name" }),
+	display_name: CredentialDisplayName.check(hasNoControlCharacters).annotate({
+		description: "Human-readable credential name",
+	}),
 	key: CredentialSecret.annotate({ description: "Provider API key. Never returned." }),
 	definition: Schema.optionalKey(
 		ProviderCredentialDefinition.annotate({
@@ -6202,7 +6297,9 @@ export type CreateProviderCredentialBody = typeof CreateProviderCredentialBody.T
 /** Request body schema for renaming, patching metadata on, or rotating a provider credential. */
 export const UpdateProviderCredentialBody = Schema.Struct({
 	display_name: Schema.optionalKey(
-		CredentialDisplayName.annotate({ description: "Updated credential name" }),
+		CredentialDisplayName.check(hasNoControlCharacters).annotate({
+			description: "Updated credential name",
+		}),
 	),
 	key: Schema.optionalKey(
 		CredentialSecret.annotate({ description: "Replacement provider API key. Never returned." }),
@@ -6356,7 +6453,9 @@ export const CreateOAuthClientBody = Schema.Struct({
 		}),
 	),
 	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({ description: "Human-readable name" }),
+		Schema.NullOr(CredentialDisplayName.check(hasNoControlCharacters)).annotate({
+			description: "Human-readable name",
+		}),
 	),
 	metadata: Schema.optionalKey(
 		ResourceMetadataInput.annotate({ description: "Key-value metadata for the client." }),
@@ -6383,7 +6482,9 @@ export const UpdateOAuthClientBody = Schema.Struct({
 		}),
 	),
 	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({ description: "Updated name" }),
+		Schema.NullOr(CredentialDisplayName.check(hasNoControlCharacters)).annotate({
+			description: "Updated name",
+		}),
 	),
 	metadata: Schema.optionalKey(
 		Schema.NullOr(ResourceMetadataPatch).annotate({
@@ -9588,19 +9689,11 @@ const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.get("listRunIndex", "/v1/runs", {
 			query: {
-				from: Schema.optionalKey(
-					Schema.DateTimeUtcFromString.pipe(
-						Schema.annotateEncoded({
-							description: "Runs that finished at or after this RFC 3339 UTC time.",
-						}),
-					),
+				from: timeBound(
+					"Runs that finished at or after this RFC 3339 UTC time or date (its start in UTC).",
 				),
-				to: Schema.optionalKey(
-					Schema.DateTimeUtcFromString.pipe(
-						Schema.annotateEncoded({
-							description: "Runs that finished before this RFC 3339 UTC time.",
-						}),
-					),
+				to: timeBound(
+					"Runs that finished before this RFC 3339 UTC time or date (its start in UTC).",
 				),
 				session_id: Schema.optionalKey(
 					SessionId.annotate({ description: "Only the runs of this session." }),
@@ -9773,6 +9866,29 @@ const Sessions = HttpApiGroup.make("sessions")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.post("steerInput", "/v1/sessions/:session_id/inputs/:input_id/steer", {
+			params: {
+				...sessionParams,
+				input_id: Schema.String.annotate({
+					description: "The ID of the queued message's user.message event",
+				}),
+			},
+			success: SessionQueuedInputSteered,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Steer the running turn with a queued message")
+			.annotate(
+				OpenApi.Description,
+				"Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. No other message is given a turn number it leaves empty, and that turn's run ID reads as the run that holds the message. If the session restarts during the hand-over, the message may be read twice, never lost. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.inputs",
+				"x-forge-method-name": "steer",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "steerInput" },
+				"x-checkfu-mcp": { name: "sessions_steerInput", destructive: false },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("getRun", "/v1/sessions/:session_id/runs/:run_id", {
 			params: {
 				...sessionParams,
@@ -9784,7 +9900,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Retrieve a session run")
 			.annotate(
 				OpenApi.Description,
-				"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made.",
+				"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.runs",
@@ -10139,7 +10255,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Fork a session")
 			.annotate(
 				OpenApi.Description,
-				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
+				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -10382,7 +10498,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Retrieve a session's outputs")
 			.annotate(
 				OpenApi.Description,
-				"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
+				"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.outputs",
@@ -11542,10 +11658,18 @@ const Automations = HttpApiGroup.make("automations")
 						Schema.isLessThanOrEqualTo(1000),
 					),
 				),
-				"created_at[gt]": creationTimeBound("Only runs created after this time."),
-				"created_at[gte]": creationTimeBound("Only runs created at or after this time."),
-				"created_at[lt]": creationTimeBound("Only runs created before this time."),
-				"created_at[lte]": creationTimeBound("Only runs created at or before this time."),
+				"created_at[gt]": timeBound(
+					"Only runs created after this RFC 3339 UTC time or date (its start in UTC).",
+				),
+				"created_at[gte]": timeBound(
+					"Only runs created at or after this RFC 3339 UTC time or date (its start in UTC).",
+				),
+				"created_at[lt]": timeBound(
+					"Only runs created before this RFC 3339 UTC time or date (its start in UTC).",
+				),
+				"created_at[lte]": timeBound(
+					"Only runs created at or before this RFC 3339 UTC time or date (its start in UTC).",
+				),
 				has_error: Schema.optionalKey(
 					booleanQuery("Only failed runs when true, or runs without errors when false."),
 				),
@@ -13366,7 +13490,7 @@ const Webhooks = HttpApiGroup.make("webhooks")
 
 /** Request body schema for creating a new workspace. */
 export const CreateWorkspaceBody = Schema.Struct({
-	name: WorkspaceName.check(isNotBlank("Workspace name")).annotate({
+	name: WorkspaceName.check(isNotBlank("Workspace name"), hasNoControlCharacters).annotate({
 		description: "Human-readable workspace name.",
 	}),
 	description: Schema.optionalKey(
@@ -13384,7 +13508,9 @@ export type CreateWorkspaceBody = typeof CreateWorkspaceBody.Type
 /** Request body schema for updating a workspace's name, description, metadata, or admission. */
 export const UpdateWorkspaceBody = Schema.Struct({
 	name: Schema.optionalKey(
-		Schema.NullOr(WorkspaceName.check(isNotBlank("Workspace name"))).annotate({
+		Schema.NullOr(
+			WorkspaceName.check(isNotBlank("Workspace name"), hasNoControlCharacters),
+		).annotate({
 			description: "Updated workspace name.",
 		}),
 	),
@@ -13844,7 +13970,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 /** Request body schema for creating a named API key with optional workspace scoping. */
 export const CreateApiKeyBody = Schema.Struct({
 	member_id: Schema.optionalKey(MemberId),
-	name: ApiKeyName.check(isNotBlank("API key name")).annotate({
+	name: ApiKeyName.check(isNotBlank("API key name"), hasNoControlCharacters).annotate({
 		description: "A name that says where the key is used.",
 	}),
 	workspace_id: Schema.optionalKey(
@@ -14030,7 +14156,7 @@ const Custody = HttpApiGroup.make("custody")
 
 /** Request body schema for creating a spend or token usage budget. */
 export const CreateBudgetBody = Schema.Struct({
-	name: BudgetName.check(isNotBlank("Budget name")).annotate({
+	name: BudgetName.check(isNotBlank("Budget name"), hasNoControlCharacters).annotate({
 		description: "Human-readable name for the budget.",
 	}),
 	scope_kind: Schema.optionalKey(
@@ -14076,7 +14202,9 @@ export type CreateBudgetBody = typeof CreateBudgetBody.Type
 /** Request body schema for updating a budget's name, thresholds, or enforcement action. */
 export const UpdateBudgetBody = Schema.Struct({
 	name: Schema.optionalKey(
-		BudgetName.check(isNotBlank("Budget name")).annotate({ description: "Updated budget name." }),
+		BudgetName.check(isNotBlank("Budget name"), hasNoControlCharacters).annotate({
+			description: "Updated budget name.",
+		}),
 	),
 	soft_limit: Schema.optionalKey(
 		NonNegativeInt.annotate({
@@ -14235,21 +14363,11 @@ const Budgets = HttpApiGroup.make("budgets")
 	.middleware(Authentication)
 
 const usageRangeQuery = {
-	from: Schema.optionalKey(
-		Schema.DateTimeUtcFromString.pipe(
-			Schema.annotateEncoded({
-				description:
-					"Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
-			}),
-		),
+	from: timeBound(
+		"Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
 	),
-	to: Schema.optionalKey(
-		Schema.DateTimeUtcFromString.pipe(
-			Schema.annotateEncoded({
-				description:
-					"Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
-			}),
-		),
+	to: timeBound(
+		"Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
 	),
 	agent_id: Schema.optionalKey(AgentId.annotate({ description: "Filter to one agent ID." })),
 	session_id: Schema.optionalKey(SessionId.annotate({ description: "Filter to one session ID." })),
@@ -14388,20 +14506,8 @@ export const AuditFilterQuery = Schema.Struct({
 	resource_id: Schema.optionalKey(
 		Schema.String.annotate({ description: "Only changes to this resource." }),
 	),
-	from: Schema.optionalKey(
-		Schema.DateTimeUtcFromString.pipe(
-			Schema.annotateEncoded({
-				description: "Only records from this RFC 3339 UTC time on.",
-			}),
-		),
-	),
-	to: Schema.optionalKey(
-		Schema.DateTimeUtcFromString.pipe(
-			Schema.annotateEncoded({
-				description: "Only records before this RFC 3339 UTC time.",
-			}),
-		),
-	),
+	from: timeBound("Only records from this RFC 3339 UTC time or date (its start in UTC) on."),
+	to: timeBound("Only records before this RFC 3339 UTC time or date (its start in UTC)."),
 })
 
 const Audit = HttpApiGroup.make("audit")
@@ -14526,19 +14632,11 @@ const Activity = HttpApiGroup.make("activity")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/activity", {
 			query: {
-				from: Schema.optionalKey(
-					Schema.DateTimeUtcFromString.pipe(
-						Schema.annotateEncoded({
-							description: `Calls of runs that finished at or after this RFC 3339 UTC time; ${MAX_ACTIVITY_DAYS} days before to when left out.`,
-						}),
-					),
+				from: timeBound(
+					`Calls of runs that finished at or after this RFC 3339 UTC time or date (its start in UTC); ${MAX_ACTIVITY_DAYS} days before to when left out.`,
 				),
-				to: Schema.optionalKey(
-					Schema.DateTimeUtcFromString.pipe(
-						Schema.annotateEncoded({
-							description: `Calls of runs that finished before this RFC 3339 UTC time, at most ${MAX_ACTIVITY_DAYS} days after from; now when left out.`,
-						}),
-					),
+				to: timeBound(
+					`Calls of runs that finished before this RFC 3339 UTC time or date (its start in UTC), at most ${MAX_ACTIVITY_DAYS} days after from; now when left out.`,
 				),
 				agent_id: Schema.optionalKey(
 					AgentId.annotate({ description: "Only the calls of this agent." }),

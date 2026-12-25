@@ -194,7 +194,7 @@ export const recordModelRequests = (
 					dispatched = true
 					const response = await send()
 					status = response.status
-					retryAfter = retryAfterMs(response.headers.get("retry-after"), Date.now())
+					retryAfter = retryAfterMs(response.headers, Date.now())
 					if (response.status >= 400) {
 						rejection = readFailedResponse(response.clone()).then((failure) => {
 							logWarning("pi model response failed", {
@@ -241,7 +241,7 @@ export const recordModelRequests = (
 							if (resendRefused && failure !== undefined && failure.message.length > 0) {
 								event.error.errorMessage = `${status} ${failure.message}`
 							}
-							withProviderStatus(event.error, status, retryAfter)
+							withProviderStatus(event.error, status, retryAfter, failure?.errorType)
 						}
 						const counts = countsOf(message)
 						settling = true

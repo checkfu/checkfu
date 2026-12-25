@@ -865,6 +865,25 @@ assert.ok(Array.isArray((await run(["people", "list", "--limit", "5"])).data))
 const runIndex = await run(["runs", "list", "--group-by", "status", "--limit", "5"])
 assert.ok(Array.isArray(runIndex.data))
 assert.ok(Array.isArray(runIndex.groups))
+const activity = await run(["activity", "list", "--limit", "5"])
+assert.ok(Array.isArray(activity.data))
+assert.equal(activity.unreadable_calls, 0)
+await fails(
+	[
+		"runs",
+		"batch",
+		"--agent",
+		agent.id,
+		"--environment-id",
+		"env_000000000000000000000000",
+		"--prompt",
+		"Classify {{trigger.item}}.",
+		"--items",
+		'["one"]',
+	],
+	4,
+	/404/,
+)
 const failureIssues = await run(["issues", "list", "--status", "open", "--limit", "5"])
 assert.ok(Array.isArray(failureIssues.data))
 const missingIssue = ["--issue-id", "iss_000000000000000000000000"]

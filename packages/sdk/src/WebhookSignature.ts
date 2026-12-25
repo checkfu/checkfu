@@ -84,6 +84,12 @@ const decodeEvent = (json: unknown): WebhookEvent | undefined => {
 			? { ...envelope, data: { type, id, commit_id, restored_from } }
 			: undefined
 	}
+	if (type === "model.retiring") {
+		const { model, retires_on, replaced_by } = data
+		return isNonEmptyText(model) && isNonEmptyText(retires_on) && isNonEmptyText(replaced_by)
+			? { ...envelope, data: { type, id, model, retires_on, replaced_by } }
+			: undefined
+	}
 	if (type === "session.forked") {
 		const forked_from_session_id = data["forked_from_session_id"]
 		const at_seq = data["at_seq"]
@@ -209,8 +215,16 @@ export type WebhookJson =
 	| ReadonlyArray<WebhookJson>
 	| { readonly [key: string]: WebhookJson }
 
-type WorkspaceEventData =
+type EventDataWithFields =
 	| { readonly type: "workspace.checkpoint"; readonly turn: number }
+	| {
+			/** An Agent, named by `id`, runs on or falls back to a model that retires in 30 or 7 days. */
+			readonly type: "model.retiring"
+			readonly model: string
+			/** The last day the model's provider serves it, as `YYYY-MM-DD`. */
+			readonly retires_on: string
+			readonly replaced_by: string
+	  }
 	| {
 			readonly type: "workspace.restored"
 			readonly commit_id: string
@@ -232,11 +246,11 @@ export interface KnownWebhookEvent {
 		readonly vault_id?: string
 		readonly automation_id?: string
 	} & (
-		| WorkspaceEventData
+		| EventDataWithFields
 		| {
 				readonly type: Exclude<
 					WebhookEventType,
-					typeof CHANNEL_DELIVERY_FAILED | WorkspaceEventData["type"]
+					typeof CHANNEL_DELIVERY_FAILED | EventDataWithFields["type"]
 				>
 		  }
 	)
