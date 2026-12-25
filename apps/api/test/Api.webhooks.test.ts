@@ -988,22 +988,31 @@ describe("Webhooks HTTP API", () => {
 									body: (await response.json()) as WebhookJson,
 								})),
 						)
-					const create = { url: "https://hooks.example.com/all", event_types: ["*"] }
+					const create = { url: "https://hooks.example.com/all?key=first", event_types: ["*"] }
 					const created = yield* call("POST", "/v1/webhooks", create, "audit-webhook")
 					expect(created.status).toBe(201)
 					expect((yield* call("POST", "/v1/webhooks", create, "audit-webhook")).status).toBe(201)
 					const path = `/v1/webhooks/${created.body.id}`
 					expect(
-						(yield* call("POST", path, { url: "https://hooks.example.com/other" })).status,
+						(yield* call("POST", path, { url: "https://hooks.example.com/other?key=second" }))
+							.status,
 					).toBe(200)
 					expect(
-						(yield* call("POST", path, { url: "https://hooks.example.com/other" })).status,
+						(yield* call("POST", path, { url: "https://hooks.example.com/other?key=second" }))
+							.status,
+					).toBe(200)
+					expect(
+						(yield* call("POST", path, { url: "https://hooks.example.com/other?key=third" }))
+							.status,
 					).toBe(200)
 					for (const step of ["pause", "pause", "resume", "resume"]) {
 						expect((yield* call("POST", `${path}/${step}`)).status).toBe(200)
 					}
 					const rotated = yield* call("POST", `${path}/rotate_secret`)
 					expect(rotated.status).toBe(200)
+					expect((yield* call("GET", path)).body).toMatchObject({
+						url: "https://hooks.example.com/other?key=third",
+					})
 					expect((yield* call("DELETE", path)).status).toBe(200)
 					expect((yield* call("DELETE", path)).status).toBe(200)
 
@@ -1022,18 +1031,23 @@ describe("Webhooks HTTP API", () => {
 							}>
 						}
 					).data.filter((record) => record.resource_id === created.body.id)
+					const all = "https://hooks.example.com/all"
 					const other = { url: "https://hooks.example.com/other", event_types: ["*"] }
 					expect(records.map(({ action, detail }) => ({ action, detail })).toReversed()).toEqual([
 						{
 							action: "webhook.created",
-							detail: { url: create.url, event_types: ["*"], status: "active" },
+							detail: { url: all, event_types: ["*"], status: "active" },
 						},
 						{
 							action: "webhook.updated",
 							detail: {
-								from: { url: create.url, event_types: ["*"], status: "active" },
+								from: { url: all, event_types: ["*"], status: "active" },
 								to: { ...other, status: "active" },
 							},
+						},
+						{
+							action: "webhook.updated",
+							detail: { from: { ...other, status: "active" }, to: { ...other, status: "active" } },
 						},
 						{
 							action: "webhook.updated",
@@ -1046,6 +1060,7 @@ describe("Webhooks HTTP API", () => {
 						{ action: "webhook.secret_rotated", detail: { secret_revision: 2 } },
 						{ action: "webhook.deleted", detail: { url: "https://hooks.example.com/other" } },
 					])
+					expect(text).not.toContain("key=")
 					expect(text).not.toContain(created.body.signing_secret ?? "no secret")
 					expect(text).not.toContain(rotated.body.signing_secret ?? "no secret")
 				}).pipe(Effect.scoped, Effect.provide(harness.layer)),

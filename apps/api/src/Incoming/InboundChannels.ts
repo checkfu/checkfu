@@ -1499,6 +1499,36 @@ const channelObject = Effect.gen(function* () {
 				return null
 			})
 
+			/** Sends a message; `reads` names the statuses whose answer says whether it was taken. */
+			const sendRequest = Effect.fnUntraced(function* (
+				request: Request,
+				reads: (status: number) => boolean,
+				read: (response: Response) => Promise<boolean>,
+			): Effect.fn.Return<ChannelSendOutcome> {
+				const response = yield* Effect.promise(() =>
+					fetchWithoutRedirect(
+						network,
+						new Request(request, { signal: AbortSignal.timeout(30_000) }),
+					),
+				)
+				if (response === null) {
+					return { status: "uncertain" }
+				}
+				if (reads(response.status)) {
+					return (yield* Effect.promise(() => read(response)))
+						? { status: "sent" }
+						: { status: "refused" }
+				}
+				yield* Effect.promise(
+					() => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
+				)
+				return channelSendFailure(
+					response.status,
+					response.headers.get("retry-after"),
+					yield* Clock.currentTimeMillis,
+				)
+			})
+
 			const sendWithBearer = Effect.fnUntraced(function* (
 				owned: Binding,
 				source: string,
@@ -1521,31 +1551,15 @@ const channelObject = Effect.gen(function* () {
 				})) {
 					headers.set(name, value)
 				}
-				const response = yield* Effect.promise(() =>
-					fetchWithoutRedirect(
-						network,
-						new Request(request, { headers, signal: AbortSignal.timeout(30_000) }),
-					),
+				const outcome = yield* sendRequest(
+					new Request(request, { headers }),
+					(status) => status !== 401 && status !== 429 && status < 500,
+					read,
 				)
-				if (response === null) {
-					return { status: "uncertain" }
-				}
-				if (response.status === 401) {
+				if (outcome.status === "credential") {
 					bearer = undefined
 				}
-				if (response.status === 401 || response.status === 429 || response.status >= 500) {
-					yield* Effect.promise(
-						() => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
-					)
-					return channelSendFailure(
-						response.status,
-						response.headers.get("retry-after"),
-						yield* Clock.currentTimeMillis,
-					)
-				}
-				return (yield* Effect.promise(() => read(response)))
-					? { status: "sent" }
-					: { status: "refused" }
+				return outcome
 			})
 			// An identity naming a vault that is no longer active links nobody.
 			const identityFor = Effect.fnUntraced(function* (
@@ -2004,33 +2018,9 @@ const channelObject = Effect.gen(function* () {
 							...scope,
 						])
 
-			const sendUnsigned = Effect.fnUntraced(function* (
-				request: Request,
-				read: (response: Response) => Promise<boolean>,
-			): Effect.fn.Return<ChannelSendOutcome> {
-				const response = yield* Effect.promise(() =>
-					fetchWithoutRedirect(
-						network,
-						new Request(request, { signal: AbortSignal.timeout(30_000) }),
-					),
-				)
-				if (response === null) {
-					return { status: "uncertain" }
-				}
-				if (response.status === 200) {
-					return (yield* Effect.promise(() => read(response)))
-						? { status: "sent" }
-						: { status: "refused" }
-				}
-				yield* Effect.promise(
-					() => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
-				)
-				return channelSendFailure(
-					response.status,
-					response.headers.get("retry-after"),
-					yield* Clock.currentTimeMillis,
-				)
-			})
+			// Discord's interaction requests are allowed by the token in their URL.
+			const sendUnsigned = (request: Request, read: (response: Response) => Promise<boolean>) =>
+				sendRequest(request, (status) => status === 200, read)
 
 			const buttonLimits = (owned: Binding, route: NonNullable<ReturnType<typeof replyRoute>>) =>
 				route.form !== null || owned.resource !== undefined
