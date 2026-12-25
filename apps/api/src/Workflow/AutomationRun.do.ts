@@ -30,6 +30,7 @@ import type {
 	RunForkBranchRecord,
 	RunBudgetAnswer,
 	RunBudgetReport,
+	RunBudgetUse,
 	RecordedModelRequest,
 	RunModelSpend,
 	RunModelUsage,
@@ -221,6 +222,8 @@ export type AutomationRunObjectShape = {
 	readonly getModelSpend: () => Effect.Effect<RunModelSpend>
 	/** Records what a Session or a child run has spent, when given, and answers whether this run's own budget allows another model request. */
 	readonly reportBudgetSpend: (report?: RunBudgetReport) => Effect.Effect<RunBudgetAnswer>
+	/** What the run has spent of its own budget; null when it has none. */
+	readonly getBudgetUse: () => Effect.Effect<RunBudgetUse | null>
 	/**
 	 * Ends the run; false when it had already ended. Its settlement is delivered again from the alarm
 	 * until `settled` clears it. Not `finishRun`, which v0.0.9 has with other arguments.
@@ -611,6 +614,7 @@ export const makeAutomationRunObjectController = (
 			),
 		getModelSpend: () => Effect.sync(() => store().getModelSpend()),
 		reportBudgetSpend: (report) => Effect.sync(() => store().reportBudgetSpend(report)),
+		getBudgetUse: () => Effect.sync(() => store().getBudgetUse()),
 		endRun: ({ settlement, ...finish }) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -737,6 +741,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					recordModelUsage: controller.recordModelUsage,
 					getModelSpend: controller.getModelSpend,
 					reportBudgetSpend: controller.reportBudgetSpend,
+					getBudgetUse: controller.getBudgetUse,
 					endRun: controller.endRun,
 					settled: controller.settled,
 					getDetails: controller.getDetails,

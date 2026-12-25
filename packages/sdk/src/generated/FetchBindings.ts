@@ -11917,6 +11917,11 @@ export interface PromiseOperationTypes {
 				}
 				readonly agent: { readonly id: string; readonly version: number } | null
 				readonly session_id: string | null
+				readonly budget?: {
+					readonly limit_micro_usd: number
+					readonly spent_micro_usd: number
+					readonly unpriced_requests: number
+				}
 				readonly rerun_of?: string
 				readonly parent_run_id?: string
 				readonly result?: string
@@ -12059,6 +12064,11 @@ export interface PromiseOperationTypes {
 			}
 			readonly agent: { readonly id: string; readonly version: number } | null
 			readonly session_id: string | null
+			readonly budget?: {
+				readonly limit_micro_usd: number
+				readonly spent_micro_usd: number
+				readonly unpriced_requests: number
+			}
 			readonly rerun_of?: string
 			readonly parent_run_id?: string
 			readonly result?: string
@@ -12969,6 +12979,11 @@ export interface PromiseOperationTypes {
 				}
 				readonly agent: { readonly id: string; readonly version: number } | null
 				readonly session_id: string | null
+				readonly budget?: {
+					readonly limit_micro_usd: number
+					readonly spent_micro_usd: number
+					readonly unpriced_requests: number
+				}
 				readonly rerun_of?: string
 				readonly parent_run_id?: string
 				readonly result?: string
@@ -13077,6 +13092,11 @@ export interface PromiseOperationTypes {
 			}
 			readonly agent: { readonly id: string; readonly version: number } | null
 			readonly session_id: string | null
+			readonly budget?: {
+				readonly limit_micro_usd: number
+				readonly spent_micro_usd: number
+				readonly unpriced_requests: number
+			}
 			readonly rerun_of?: string
 			readonly parent_run_id?: string
 			readonly result?: string

@@ -16,6 +16,7 @@ import {
 	calibrateDecision,
 	criteriaArtifactRead,
 	decodeAutomationPolling,
+	decodeGraph,
 	encodeAutomationPolling,
 	encodePlatformAutomationConfig,
 	hasAutomationSessionInputs,
@@ -913,7 +914,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const { meta, details } = record
 			const base = yield* expandRun(record)
 			const withRec = yield* withRecoveryCandidate(base, meta, details)
-			const run = yield* withOutputPreviews(withRec)
+			const limited = Option.exists(
+				decodeGraph(meta.graphJson || undefined),
+				(graph) => graph.run_budget_micro_usd !== undefined,
+			)
+			const budget = limited ? yield* automations.forRun(meta.runId).getBudgetUse() : null
+			const run = yield* withOutputPreviews(budget === null ? withRec : { ...withRec, budget })
 			if (branch_id === undefined) {
 				const outcome = parseRunOutcome(meta.outputsJson)
 				const hasStored =
