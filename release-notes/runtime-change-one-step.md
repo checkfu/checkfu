@@ -4,4 +4,6 @@
 
 The model is checked first: a model the Session cannot use is answered with 400 whatever the Session is doing.
 
+A first turn that starts just after another model was chosen streams its live text from the model it runs on.
+
 Config changes: none.
