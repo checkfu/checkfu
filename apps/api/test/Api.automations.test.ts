@@ -27,6 +27,7 @@ import {
 	AutomationRunDeadline,
 	PAUSED_MANUALLY,
 	SessionAutomationCustody,
+	SCHEDULE_EXHAUSTED,
 } from "@checkfu/domain/Automation"
 import type { SessionAutomationOwner } from "@checkfu/domain/Automation"
 import { AgentId } from "@checkfu/domain/Agent"
@@ -5916,6 +5917,90 @@ it("validates one-time schedules and records scheduled runs", () => {
 				expect(movedBack.status).toBe(400)
 				expect(movedBack.body.error.message).toContain("is in the past")
 				expect((yield* call(apiFetch, "POST", path, { name: "Once, renamed" })).status).toBe(200)
+			}),
+		() => now,
+	)
+})
+
+it("unpauses with no body once a one-time run has started, whatever paused the automation", () => {
+	let now = Date.parse(NOW)
+	const at = new Date(now + 60_000).toISOString()
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Once",
+					start: "end",
+					nodes: { end: { type: "end", result: "once" } },
+					schedule: { type: "once", at },
+				})
+				const id = AutomationId.make(created.body.id)
+				const path = `/v1/automations/${id}`
+				now += 60_000
+				const started = yield* (yield* AutomationRunExecutor).startRun({
+					automation_id: id,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					trigger_type: "schedule",
+					scheduled_at: Date.parse(at),
+				})
+				expect(started).toMatchObject({ status: "started" })
+				yield* call(apiFetch, "POST", `${path}/pause`)
+				expect(
+					(yield* call<AutomationBody>(apiFetch, "POST", `${path}/unpause`)).body,
+				).toMatchObject({ status: "active", pause_reason: null })
+				yield* (yield* AutomationClient).forAutomation(id).setPauseReason(SCHEDULE_EXHAUSTED)
+				expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({
+					status: "paused",
+					pause_reason: "schedule_exhausted",
+				})
+				expect(
+					(yield* call<AutomationBody>(apiFetch, "POST", `${path}/unpause`)).body,
+				).toMatchObject({ status: "active", pause_reason: null })
+			}),
+		() => now,
+	)
+})
+
+it("unpauses past a one-time run that came due only with a new schedule or none", () => {
+	let now = Date.parse(NOW)
+	const at = new Date(now + 60_000).toISOString()
+	const later = new Date(now + 3_600_000).toISOString()
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Once",
+					start: "end",
+					nodes: { end: { type: "end", result: "once" } },
+					schedule: { type: "once", at },
+				})
+				expect(created.status).toBe(201)
+				const path = `/v1/automations/${created.body.id}`
+				const unpause = (body?: unknown) =>
+					call<AutomationBody & ErrorBody>(apiFetch, "POST", `${path}/unpause`, body)
+				const pause = call(apiFetch, "POST", `${path}/pause`)
+				yield* pause
+				expect((yield* unpause()).body).toMatchObject({ status: "active", upcoming_runs_at: [at] })
+				yield* pause
+				now += 120_000
+
+				const refused = yield* unpause()
+				expect(refused.status).toBe(400)
+				expect(refused.body.error.message).toBe(
+					`A one-time schedule's at, ${at}, is in the past. Pick a later UTC time. Send schedule: null to unpause without one.`,
+				)
+				expect((yield* unpause({ schedule: { type: "once", at } })).status).toBe(400)
+				expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ status: "paused" })
+				expect((yield* unpause({ schedule: { type: "once", at: later } })).body).toMatchObject({
+					status: "active",
+					upcoming_runs_at: [later],
+				})
+				yield* pause
+				now += 7_200_000
+				expect((yield* unpause({ schedule: null })).body).toMatchObject({
+					status: "active",
+					schedule: null,
+				})
 			}),
 		() => now,
 	)

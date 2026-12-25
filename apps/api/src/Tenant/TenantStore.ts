@@ -968,11 +968,13 @@ ORDER BY 1 LIMIT ?`,
 
 	/**
 	 * Lists the rows; false when the workspace is being deleted and refused a session. From the start
-	 * of a deletion no new session is listed, and once the records are erased nothing is.
+	 * of a deletion no new session is listed, and once the records are erased nothing is. With
+	 * `allMemoryStores` the links name every memory store of the listed sessions, and any other is unlinked.
 	 */
 	const recordListingRows = (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		links: ReadonlyArray<TenantListingSessionLink>,
+		allMemoryStores = false,
 	): boolean => {
 		if (rows.length === 0 && links.length === 0) {
 			return true
@@ -980,6 +982,27 @@ ORDER BY 1 LIMIT ?`,
 		const ts = now()
 		return sql.transaction(() => {
 			let listed = true
+			for (const { id } of allMemoryStores ? rows : []) {
+				const kept = new Set(
+					links.flatMap((link) =>
+						link.session_id === id && "memory_store_id" in link ? [link.memory_store_id] : [],
+					),
+				)
+				for (const row of sqlAll(
+					sql,
+					"SELECT memory_store_id FROM session_listing_memory WHERE session_id = ?",
+					id,
+				)) {
+					const store = rowString(row, "memory_store_id")
+					if (!kept.has(store)) {
+						sql.exec(
+							"DELETE FROM session_listing_memory WHERE memory_store_id = ? AND session_id = ?",
+							store,
+							id,
+						)
+					}
+				}
+			}
 			for (const link of links) {
 				if ("memory_store_id" in link) {
 					sql.exec(

@@ -4445,7 +4445,7 @@ it(
 	installationFixture(({ create, post, api, sessions, settle, replies }) =>
 		Effect.gen(function* () {
 			const binding = yield* create(signedNumberInput)
-			const { read, channel, publish, version, moves } = followedChannel(api, binding.id)
+			const { read, channel, change, publish, version, moves } = followedChannel(api, binding.id)
 			const { agent_id: agentId } = yield* read<{ readonly agent_id: string }>(
 				"GET",
 				`/v1/inbound_channels/${binding.id}`,
@@ -4475,6 +4475,9 @@ it(
 			yield* post(binding.path, yield* signedNumberText("wamid.dGhyZWU=", "Three"))
 			yield* settle(3)
 			expect((yield* channel).refused_agent_update).toEqual(refused)
+			expect((yield* change({ agent_updates: "follow" })).refused_agent_update).toEqual(refused)
+			expect(yield* change({ agent_updates: "keep" })).not.toHaveProperty("refused_agent_update")
+			expect(yield* change({ agent_updates: "follow" })).not.toHaveProperty("refused_agent_update")
 
 			yield* publish(agentId, { memory_stores: [] })
 			yield* post(binding.path, yield* signedNumberText("wamid.Zm91cg==", "Four"))

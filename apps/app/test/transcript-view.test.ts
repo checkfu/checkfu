@@ -91,7 +91,7 @@ describe("transcript view", () => {
 			},
 		])
 		expect(html).toContain(
-			"Waiting for a running session of this workspace to finish. Place in line: 3.",
+			"Waiting for a running session of this workspace to finish. Place in line when sent: 3.",
 		)
 	})
 	it("says which turn took a waiting message, and which mounts left with an agent version", async () => {

@@ -832,6 +832,7 @@ export type DomainSessionEvent = {
 	readonly mcp_server_name?: unknown
 	readonly cancelled_event_id?: unknown
 	readonly steered_event_id?: unknown
+	readonly requeued_event_id?: unknown
 	readonly name?: unknown
 	readonly tool_kind?: unknown
 	readonly input?: unknown
@@ -985,6 +986,14 @@ export const serializeSessionEvent = (
 				...base,
 				type,
 				steered_event_id: typeof event.steered_event_id === "string" ? event.steered_event_id : "",
+				turn: typeof event.turn === "number" ? event.turn : 1,
+			}
+		case "user.message_requeued":
+			return {
+				...base,
+				type,
+				requeued_event_id:
+					typeof event.requeued_event_id === "string" ? event.requeued_event_id : "",
 				turn: typeof event.turn === "number" ? event.turn : 1,
 			}
 		case "agent.message":
@@ -1219,6 +1228,14 @@ const storedEventOf = (
 				steered_event_id:
 					typeof parsed.steered_event_id === "string" ? parsed.steered_event_id : "",
 				turn: typeof parsed.turn === "number" ? parsed.turn : Math.max(1, row.turn),
+			}
+		case "user.message_requeued":
+			return {
+				...base,
+				type,
+				requeued_event_id:
+					typeof parsed.requeued_event_id === "string" ? parsed.requeued_event_id : "",
+				turn: typeof parsed.turn === "number" ? parsed.turn : row.turn + 1,
 			}
 		case "user.tool_confirmation": {
 			const rawToolUseId = typeof parsed.tool_use_id === "string" ? parsed.tool_use_id : ""
@@ -3858,15 +3875,21 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								? {}
 								: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd },
 					}
-					const moved =
+					const outcome =
 						movesTo === undefined
 							? undefined
-							: yield* requireMoved(
-									current,
-									yield* moveToVersion(current, movesTo, payload, settings),
-								)
+							: yield* moveToVersion(current, movesTo, payload, settings)
+					const latest =
+						outcome?.type === "superseded" || outcome?.type === "busy"
+							? yield* existing(sessionId)
+							: current
+					// Another request can have made the same move first. Then only the settings are left to change.
+					const moved =
+						outcome === undefined || latest.agent_version === movesTo
+							? undefined
+							: yield* requireMoved(current, outcome)
 					if (moved === undefined) {
-						const configuration = yield* reconfigure(current, payload)
+						const configuration = yield* reconfigure(latest, payload)
 						const { patch, context } =
 							configuration === undefined ? settings : withConfiguration(settings, configuration)
 						yield* Object.keys(context).length === 0
@@ -3899,11 +3922,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										LISTED,
 										{
 											agent_id: current.agent_id,
-											session_agent_version: moved?.version ?? current.agent_version,
+											session_agent_version: moved?.version ?? latest.agent_version,
 											session_title_search: listingSearchKey(payload.title ?? ""),
-											session_status: current.status,
+											session_status: latest.status,
 											session_status_seq: nowMs,
-											session_requires_action: current.requires_action ? 1 : 0,
+											session_requires_action: latest.requires_action ? 1 : 0,
 										},
 									),
 								],
