@@ -23,7 +23,7 @@
 		"./testing/pi": "./src/Testing/Pi.ts"
 	},
 	"scripts": {
-		"catalog": "bun scripts/sync-catalog-index.ts && oxfmt src/Providers/*.generated.ts",
+		"catalog": "bun scripts/sync-catalog-index.ts",
 		"typecheck": "effect-tsgo tsc --noEmit",
 		"test": "vitest run --pool=threads --no-allowOnly && go -C container/workspace-agent vet ./... && go -C container/workspace-agent test -count=1 ./..."
 	},
