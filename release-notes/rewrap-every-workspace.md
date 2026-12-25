@@ -4,6 +4,6 @@
 
 If you rotated `CHECKFU_VAULT_ENCRYPTION_KEYS` before, keep or restore the old key after the new one and sweep again with this version. A `--cursor` from an earlier version's vault pages answers 400: start the sweep again without it.
 
-Do not remove the old key yet: the headers of trace exporters are not re-encrypted.
+Remove the old key once a whole sweep reports `0` updated and `0` locked.
 
 Config changes: none

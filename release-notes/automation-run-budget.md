@@ -4,4 +4,6 @@ Set `run_budget_micro_usd` on an Automation to limit what one run may spend on m
 
 An Automation without the field has no such limit, as before. Send `null` in an update to remove it.
 
-Config changes: none. The run object gains a `run_budget_spend` table (migration 9).
+The run object gains a `run_budget_spend` table (migration 9).
+
+Config changes: none
