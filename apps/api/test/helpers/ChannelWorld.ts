@@ -18,6 +18,8 @@ import { InboundChannels, InboundChannelsLive } from "../../src/Incoming/Inbound
 import { InboundChannelVault } from "../../src/Incoming/InboundChannelVault.ts"
 import { InboundSecrets } from "../../src/Incoming/InboundSecrets.ts"
 import { makeMemoryObjectStorage } from "../../src/MemoryObjectStorage.ts"
+import { ProviderCredentialRegistry } from "../../src/Connection/ProviderCredentialRegistry.ts"
+import type { ProviderCredentialAdminCalls } from "../../src/Connection/ProviderCredentialRegistry.ts"
 import type { WorkspaceDeletionServices } from "../../src/Workspaces/WorkspaceDeletion.ts"
 import {
 	AUTH_HEADERS,
@@ -130,6 +132,8 @@ export const inWorld = async (
 		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
 		readonly deliver: (path: string, secret: string, raw: string) => Effect.Effect<number>
 	}) => Effect.Effect<void, never, WorkspaceDeletionServices>,
+	/** The model keys and provider addresses that workspaces save. */
+	saved: ProviderCredentialAdminCalls | null = null,
 ) => {
 	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "ok", 1, 1),
@@ -145,6 +149,7 @@ export const inWorld = async (
 					InboundChannelsLive.pipe(
 						Layer.provide([
 							host.layer,
+							Layer.succeed(ProviderCredentialRegistry, saved),
 							Layer.succeed(InboundSecrets, {
 								seal: (id, value) => Effect.succeed(`${id}/${value}`),
 								open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
@@ -184,6 +189,7 @@ export const inWorld = async (
 				}
 				const { fetch } = yield* makeApiHandler.pipe(
 					Effect.provideService(InboundChannels, channels),
+					Effect.provideService(ProviderCredentialRegistry, saved),
 				)
 				yield* body({
 					host,
