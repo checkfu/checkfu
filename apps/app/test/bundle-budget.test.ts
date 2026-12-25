@@ -317,6 +317,12 @@ describe("first view", () => {
 		expect(Object.keys(manifest).filter(importsItself)).toEqual([])
 	})
 
+	it("starts the built page and shows the sign-in form", async () => {
+		const script = join(import.meta.dirname, "helpers/StartBuild.mjs")
+		const { stdout } = await promisify(execFile)("node", [script, outDir], { timeout: 30_000 })
+		expect(stdout).toContain("Sign in to Checkfu")
+	}, 30_000)
+
 	it("measures every screen in the production manifest", () => {
 		expect(ROUTES).toEqual([...NATIVE_PAGES.keys()].sort())
 		expect(Object.keys(manifest).filter((key) => key.startsWith("src/routes/"))).toEqual([])
