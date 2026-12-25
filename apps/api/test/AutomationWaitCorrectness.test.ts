@@ -5,13 +5,15 @@ import {
 	AutomationId,
 	Judgment,
 	SessionInputsUnresolved,
+	WorkflowCode,
 	WorkflowHttp,
+	WorkflowResources,
 	WorkflowHttpRefused,
 	WorkflowOutputs,
 	automationRunId,
 	sessionIdOfNextRun,
 } from "@checkfu/domain/Automation"
-import { Harness } from "@checkfu/domain/Session"
+import { Harness, submittedSessionEventId } from "@checkfu/domain/Session"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
@@ -57,6 +59,7 @@ import {
 	parseRunPosition,
 	parseRunProgress,
 	readAutomationStats,
+	readAutomationUserState,
 } from "../src/Workflow/AutomationRunRecords.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
 import type {
@@ -268,6 +271,10 @@ const makeIsolatedExecutor = (
 	judgment?: Judgment["Service"],
 	/** where step outputs over the inline limit are stored */
 	outputs?: WorkflowOutputs["Service"],
+	/** what answers the run's script steps */
+	code?: WorkflowCode["Service"],
+	/** what answers the run's resource steps */
+	resources?: WorkflowResources["Service"],
 ) =>
 	Effect.gen(function* () {
 		const scope = yield* Scope.make()
@@ -292,6 +299,8 @@ const makeIsolatedExecutor = (
 				...(http === undefined ? [] : [Layer.succeed(WorkflowHttp, http)]),
 				...(judgment === undefined ? [] : [Layer.succeed(Judgment, judgment)]),
 				...(outputs === undefined ? [] : [Layer.succeed(WorkflowOutputs, outputs)]),
+				...(code === undefined ? [] : [Layer.succeed(WorkflowCode, code)]),
+				...(resources === undefined ? [] : [Layer.succeed(WorkflowResources, resources)]),
 				SecureRandom.layerWebCrypto,
 			]),
 		)
@@ -320,6 +329,8 @@ const withExecutor = (
 		readonly http?: WorkflowHttp["Service"]
 		readonly judgment?: Judgment["Service"]
 		readonly outputs?: WorkflowOutputs["Service"]
+		readonly code?: WorkflowCode["Service"]
+		readonly resources?: WorkflowResources["Service"]
 	} = {},
 ): Promise<void> =>
 	Effect.runPromise(
@@ -332,6 +343,8 @@ const withExecutor = (
 					options.http,
 					options.judgment,
 					options.outputs,
+					options.code,
+					options.resources,
 				)
 				cluster.setDriver(iso.executor)
 				yield* body(iso).pipe(
@@ -347,6 +360,7 @@ const startByHand = (
 	executor: AutomationRunExecutor["Service"],
 	automationId: AutomationId,
 	body = "{}",
+	trigger_payload?: Schema.Json,
 ) =>
 	executor
 		.startRun({
@@ -354,6 +368,7 @@ const startByHand = (
 			workspace_id: WORKSPACE_ID,
 			trigger_type: "manual",
 			delivery: { source: "manual", body },
+			...(trigger_payload === undefined ? {} : { trigger_payload }),
 		})
 		.pipe(
 			Effect.map((started) => {
@@ -1329,6 +1344,9 @@ describe("Automation run recovery after its driver goes silent", () => {
 		["after it sent its message", undefined, 1],
 		["after it sent the first message of a session to reuse", "triage", 1],
 		["after it sent its message to a session it reuses", "triage", 2],
+		["after v0.0.9 sent the first message of a session to reuse", "triage", 1],
+		["after v0.0.9 sent an incoming event and the first message", "triage", 1],
+		["between an incoming event and the first message", "triage", 1],
 		["and the session it opened is archived before it goes on", "triage", 1],
 		["and the session it reused is archived before it goes on", "triage", 2],
 	] as const)(
@@ -1399,11 +1417,15 @@ describe("Automation run recovery after its driver goes silent", () => {
 			}
 			const last = cluster.getRunEntry(automationRunId(automationId, runs)).controller
 			let messages = (): ReadonlyArray<string> => []
+			const event = when.includes("incoming event")
+				? { source: "linear", event: "Issue.create", issue_id: "issue-1" }
+				: undefined
+			const sent = event === undefined ? runs : 2
 			const cut = silencingClient(cluster.client, (method) =>
 				when === "before it opens its session"
 					? method === "patchDetails" &&
 						parseRunProgress(last.store.getDetails().progress_json).steps.at(-1)?.node === "ask"
-					: method === "getDetails" && messages().length === runs,
+					: method === "getDetails" && messages().length === sent,
 			)
 			cluster.setRunWrapper(cut.hold)
 			await withExecutor(
@@ -1428,13 +1450,34 @@ describe("Automation run recovery after its driver goes silent", () => {
 								"the earlier run's turn to end",
 							)
 						}
-						yield* startByHand(executor, automationId)
+						yield* startByHand(executor, automationId, "{}", event)
 						void last.fireAlarm(clockMs)
 						yield* waitUntil(cut.silenced, "the piece to be cut in its last step")
 						expect(last.store.getRun()?.status).toBe("running")
 						if (when.includes("archived")) {
 							yield* waitUntil(() => session.getState().status === "idle", "the turn to end")
 							session.patchDetails({ archived: true })
+						}
+						if (when.includes("v0.0.9")) {
+							const db = sessionMem.dbFor(session_id)
+							db.prepare(
+								"UPDATE events SET event_id = ? WHERE event_id LIKE 'workflow-message/%'",
+							).run(
+								submittedSessionEventId(session_id, `evt_initial_${event === undefined ? 0 : 1}`),
+							)
+							db.exec("DELETE FROM session_idempotency")
+							const { keyed_session: _, ...position } = parseRunPosition(
+								last.store.getDetails().position_json,
+							)
+							last.store.patchDetails({ position_json: JSON.stringify(position) })
+						}
+						const lostPrompt = when.startsWith("between")
+						const expectedTurns = lostPrompt ? 2 : runs
+						if (lostPrompt) {
+							yield* waitUntil(() => session.getState().status === "idle", "the turn to end")
+							const db = sessionMem.dbFor(session_id)
+							db.exec("DELETE FROM events WHERE event_id LIKE 'workflow-message/%'")
+							db.exec("DELETE FROM session_idempotency")
 						}
 						cut.speak()
 						clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
@@ -1445,11 +1488,11 @@ describe("Automation run recovery after its driver goes silent", () => {
 							session_id,
 						})
 						yield* waitUntil(
-							() => turns >= runs && session.getState().status === "idle",
+							() => turns >= expectedTurns && session.getState().status === "idle",
 							"the turn to end",
 						)
-						expect(turns).toBe(runs)
-						expect(messages()).toHaveLength(runs)
+						expect(turns).toBe(expectedTurns)
+						expect(messages()).toHaveLength(sent)
 						expect(messages().at(-1)).toContain(body)
 					}),
 				{ harness, http, outputs },
@@ -1457,82 +1500,94 @@ describe("Automation run recovery after its driver goes silent", () => {
 		},
 	)
 
-	it("fails the run when the session it reuses is archived before it takes the message", async () => {
-		const clockMs = 1_700_008_600_000
-		const cluster = makeSharedAutomationCluster(() => clockMs)
-		const automationId = AutomationId.make("auto_archived_reuse")
-		registerAutomation(
-			cluster.getAutomationStore(automationId),
-			automationId,
-			"Archived reuse",
-			{
-				start: "ask",
-				nodes: {
-					ask: {
-						type: "agent",
-						agent: { type: "agent", id: "agnt_reuse", version: 1 },
-						environment_id: "env_reuse",
-						prompt: "Look again.",
+	it.each([
+		["archived", 1],
+		["deleted", 0],
+	] as const)(
+		"fails the run when the session it reuses is %s before it takes the message",
+		async (gone, kept) => {
+			const clockMs = 1_700_008_600_000
+			const cluster = makeSharedAutomationCluster(() => clockMs)
+			const automationId = AutomationId.make("auto_archived_reuse")
+			registerAutomation(
+				cluster.getAutomationStore(automationId),
+				automationId,
+				"Archived reuse",
+				{
+					start: "ask",
+					nodes: {
+						ask: {
+							type: "agent",
+							agent: { type: "agent", id: "agnt_reuse", version: 1 },
+							environment_id: "env_reuse",
+							prompt: "Look again.",
+						},
 					},
 				},
-			},
-			"triage",
-		)
-		let turns = 0
-		const harness: Harness["Service"] = {
-			...noopHarness,
-			runTurn: () =>
-				Effect.sync(() => {
-					turns += 1
-					return {
-						thinking: null,
-						text: "Done.",
-						stop_reason: { type: "end_turn" as const },
-						input_tokens: 1,
-						output_tokens: 1,
-					}
-				}),
-		}
-		let archive: (() => void) | undefined
-		const { client } = silencingClient(cluster.client, (method, args) => {
-			if (
-				method === "patchDetails" &&
-				JSON.stringify(args[0] ?? null).includes(String.raw`\"keyed_session\":{`)
-			) {
-				archive?.()
+				"triage",
+			)
+			let turns = 0
+			const harness: Harness["Service"] = {
+				...noopHarness,
+				runTurn: () =>
+					Effect.sync(() => {
+						turns += 1
+						return {
+							thinking: null,
+							text: "Done.",
+							stop_reason: { type: "end_turn" as const },
+							input_tokens: 1,
+							output_tokens: 1,
+						}
+					}),
 			}
-			return false
-		})
-		await withExecutor(
-			cluster,
-			() => clockMs,
-			({ executor, sessionMem, tenantMem }) =>
-				Effect.gen(function* () {
-					seedAgent(tenantMem, clockMs, "agnt_reuse", "env_reuse")
-					const session = sessionMem.storeFor(yield* keyedSessionId("triage", WORKSPACE_ID))
-					const outcomeOf = (run_id: string) =>
-						Effect.gen(function* () {
-							const { store } = cluster.getRunEntry(run_id).controller
-							yield* waitUntil(() => store.getRun()?.status !== "running", "the run to end")
-							return parseRunOutcome(store.getRun()?.outputsJson ?? "")
+			let end: (() => void) | undefined
+			const { client } = silencingClient(cluster.client, (method, args) => {
+				if (
+					method === "patchDetails" &&
+					JSON.stringify(args[0] ?? null).includes(String.raw`\"keyed_session\":{`)
+				) {
+					end?.()
+				}
+				return false
+			})
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor, sessionMem, tenantMem }) =>
+					Effect.gen(function* () {
+						seedAgent(tenantMem, clockMs, "agnt_reuse", "env_reuse")
+						const session = sessionMem.storeFor(yield* keyedSessionId("triage", WORKSPACE_ID))
+						const outcomeOf = (run_id: string) =>
+							Effect.gen(function* () {
+								const { store } = cluster.getRunEntry(run_id).controller
+								yield* waitUntil(() => store.getRun()?.status !== "running", "the run to end")
+								return parseRunOutcome(store.getRun()?.outputsJson ?? "")
+							})
+						const first = yield* startByHand(executor, automationId)
+						expect(yield* outcomeOf(first.run_id)).toMatchObject({ public_status: "started" })
+						yield* waitUntil(
+							() => turns === 1 && session.getState().status === "idle",
+							"the first run's turn to end",
+						)
+						end = () => {
+							if (gone === "archived") {
+								session.patchDetails({ archived: true })
+							} else {
+								session.beginDeletion({ retireId: true })
+							}
+						}
+						const second = yield* startByHand(executor, automationId)
+						expect(yield* outcomeOf(second.run_id)).toMatchObject({
+							public_status: "failed",
+							error: { message: expect.stringContaining("was archived or deleted") },
 						})
-					const first = yield* startByHand(executor, automationId)
-					expect(yield* outcomeOf(first.run_id)).toMatchObject({ public_status: "started" })
-					yield* waitUntil(
-						() => turns === 1 && session.getState().status === "idle",
-						"the first run's turn to end",
-					)
-					archive = () => session.patchDetails({ archived: true })
-					const second = yield* startByHand(executor, automationId)
-					expect(yield* outcomeOf(second.run_id)).toMatchObject({
-						public_status: "failed",
-						error: { message: expect.stringContaining("was archived or deleted") },
-					})
-					expect(session.listEvents({ types: ["user.message"] }).data).toHaveLength(1)
-				}),
-			{ client, harness },
-		)
-	})
+						expect(session.listEvents({ types: ["user.message"] }).data).toHaveLength(kept)
+					}),
+				{ client, harness },
+			)
+		},
+	)
 
 	it("sends a branch's last agent step its own message each time the branch runs, in one reused session", async () => {
 		const clockMs = 1_700_008_700_000
@@ -1607,6 +1662,131 @@ describe("Automation run recovery after its driver goes silent", () => {
 			{ harness },
 		)
 	}, 15_000)
+
+	it.each([
+		["before it writes the state", "patchDetails", "script_result"],
+		["as it writes the state", "resetStateValues|replaceState", ""],
+		["before its step is recorded", "recordStep", ""],
+	])(
+		"runs a script once and applies its state once when it is cut %s",
+		async (_when, on, saved) => {
+			let clockMs = 1_700_009_500_000
+			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+			const automationId = AutomationId.make("auto_cut_script")
+			const store = cluster.getAutomationStore(automationId)
+			registerAutomation(store, automationId, "Cut script", {
+				start: "count",
+				nodes: {
+					count: { type: "code", script: "count", then: { out: "done", error: null } },
+					done: { type: "end", result: "{{nodes.count.output}}" },
+				},
+			})
+			for (const [key, value] of Object.entries({ count: 1, kept: "yes", old: "x" })) {
+				store.setStateValue(key, JSON.stringify(value))
+			}
+			let scripts = 0
+			const code: WorkflowCode["Service"] = {
+				run: ({ request }) =>
+					Effect.sync(() => {
+						scripts += 1
+						const count = Number(request.state?.["count"] ?? 0) + 1
+						return { output: `count ${count}`, state_writes: { set: { count }, delete: ["old"] } }
+					}),
+			}
+			const cut = silencingClient(
+				cluster.client,
+				(method, args) =>
+					on.split("|").includes(method) && JSON.stringify(args[0] ?? null).includes(saved),
+			)
+			cluster.setRunWrapper(cut.hold)
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor }) =>
+					Effect.gen(function* () {
+						const { run_id } = yield* startByHand(executor, automationId)
+						const { controller } = cluster.getRunEntry(run_id)
+						void controller.fireAlarm(clockMs)
+						yield* waitUntil(cut.silenced, "the piece to be cut")
+						cut.speak()
+						clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject({
+							public_status: "succeeded",
+							result: "count 2",
+						})
+						expect(
+							yield* readAutomationUserState(cluster.client.forAutomation(automationId)),
+						).toEqual({ revision: 1, values: { count: 2, kept: "yes" } })
+						expect(scripts).toBe(1)
+					}),
+				{ client: cut.client, code },
+			)
+		},
+	)
+
+	it.each([
+		["at the start", null],
+		["where the last run stopped", { after: "s1", pending: [] }],
+	])("reads the same sessions again, from %s, when it is cut", async (_where, before) => {
+		let clockMs = 1_700_009_600_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_cut_sessions")
+		const store = cluster.getAutomationStore(automationId)
+		registerAutomation(store, automationId, "Cut sessions", {
+			start: "recent",
+			nodes: {
+				recent: {
+					type: "sessions",
+					agent_id: "agent_1",
+					limit: 10,
+					then: { out: "done", none: "nothing", error: null },
+				},
+				nothing: { type: "end", result: "none" },
+				done: { type: "end", result: "{{nodes.recent.output.ids}}" },
+			},
+		})
+		const cursorKey = JSON.stringify(["recent", "agent_1", null])
+		if (before !== null) {
+			store.setSessionCursor(cursorKey, JSON.stringify(before))
+		}
+		const resources: WorkflowResources["Service"] = {
+			execute: ({ position }) =>
+				Effect.sync(() => {
+					const ids = ["s1", "s2", "s3"].filter((id) => id > (position?.after ?? ""))
+					return {
+						exit: ids.length === 0 ? ("none" as const) : ("out" as const),
+						output: { ids: ids.join(" ") },
+						position: { after: "s3", pending: [] },
+					}
+				}),
+		}
+		const cut = silencingClient(cluster.client, (method) => method === "recordStep")
+		cluster.setRunWrapper(cut.hold)
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { controller } = cluster.getRunEntry(run_id)
+					void controller.fireAlarm(clockMs)
+					yield* waitUntil(cut.silenced, "the piece to be cut")
+					cut.speak()
+					clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
+					yield* Effect.promise(() => controller.fireAlarm(clockMs))
+					expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject({
+						public_status: "succeeded",
+						result: before === null ? "s1 s2 s3" : "s2 s3",
+					})
+					expect(JSON.parse(store.getSessionCursor(cursorKey) ?? "null")).toEqual({
+						after: "s3",
+						pending: [],
+					})
+				}),
+			{ client: cut.client, resources },
+		)
+	})
 
 	it("leaves an action a cut piece had in flight to the recovery tick, which takes it up with a strike", async () => {
 		let clockMs = 1_700_009_000_000

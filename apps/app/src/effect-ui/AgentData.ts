@@ -1,6 +1,9 @@
+import { workspacesRetrieve } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
-import { listModels } from "../model-search-api.ts"
+import { apiRequest } from "../api.ts"
+import { getActiveWorkspaceId } from "../workspace-selection.ts"
+import { listModels, readModel } from "../model-search-api.ts"
 import { Credential, listProviderCredentials } from "../model-provider-credentials.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
@@ -140,6 +143,22 @@ export class RefreshModels extends Command.Service<RefreshModels>()(
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
+/** When the model's provider stops serving it, for the models the provider named a day for. */
+export class ModelRetirement extends Query.Service<ModelRetirement>()("dashboard/ModelRetirement", {
+	args: { id: Schema.String },
+	success: Schema.Struct({
+		unusable_reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		retires_on: Schema.optionalKey(Schema.String),
+		replaced_by: Schema.optionalKey(Schema.String),
+	}),
+	error: CollectionError,
+	staleTime: 300_000,
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({ try: (signal) => readModel(id, signal), catch: collectionError }),
+	)
+}
+
 export class AgentCredentials extends Query.Service<AgentCredentials>()(
 	"dashboard/AgentCredentials",
 	{
@@ -151,6 +170,31 @@ export class AgentCredentials extends Query.Service<AgentCredentials>()(
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({
 			try: listProviderCredentials,
+			catch: collectionError,
+		}),
+	)
+}
+
+/** The models that agents on "workspace-default" and "workspace-fast" run on now, null when none is set. */
+export class WorkspaceModels extends Query.Service<WorkspaceModels>()("dashboard/WorkspaceModels", {
+	success: Schema.Struct({
+		"workspace-default": Schema.NullOr(Schema.String),
+		"workspace-fast": Schema.NullOr(Schema.String),
+	}),
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.tryPromise({
+			try: async () => {
+				const { default_model, default_fast_model } = await apiRequest(workspacesRetrieve, {
+					path: { workspace_id: getActiveWorkspaceId() },
+				})
+				return {
+					"workspace-default": default_model?.id ?? null,
+					"workspace-fast": default_fast_model?.id ?? null,
+				}
+			},
 			catch: collectionError,
 		}),
 	)

@@ -746,7 +746,7 @@ const serializeSession = (
 		metadata,
 		overrides,
 		workspace_model,
-		refused_agent_version: _refusedAgentVersion,
+		refused_agent_update: _refusedAgentUpdate,
 		...snapshot
 	}: SessionViewSnapshot,
 	agent: AgentVersionSnapshot,
@@ -6059,6 +6059,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					// A message can wait for a running slot while its session moves, so the version is the one at the start.
 					const started = turnEvents.find(({ type }) => type === "session.status_running")
 					const forkAt = yield* onVersionAt(source, started?.seq ?? cut)
+					if (yield* tenants.workspacePaused(workspaceId)) {
+						return yield* rejectWorkspacePaused(workspaceId)
+					}
 					const identity = yield* createIdentity(digest, random, {
 						resource: "session",
 						key: undefined,

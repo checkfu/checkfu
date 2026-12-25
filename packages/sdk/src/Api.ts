@@ -3507,7 +3507,7 @@ export const SendSessionEventsBody = Schema.Struct({
 				repeat: Schema.optionalKey(
 					MessageRepeat.annotate({
 						description:
-							"Sends the message again and again, first at the next time that matches. It waits in the session's inputs under one ID with the time it is sent next, and cancelling that input ends it, as archiving or deleting the session does. Each message sent has an ID of its own. Times missed while the service could not run are sent once, and a time is skipped while the message before it still waits for its turn. It counts as one scheduled message. Not with scheduled_for, and not with a session token.",
+							"Sends the message again and again, first at the next time that matches. It waits in the session's inputs under one ID with the time it is sent next, and cancelling that input ends it, as archiving or deleting the session does. Each message sent has an ID of its own. Times missed while the service could not run are sent once, and a time is skipped while the message before it still waits for its turn. A message that comes due while a turn waits for an approval or another answer ends that turn, as any message sent then does. It counts as one scheduled message. Not with scheduled_for, and not with a session token.",
 					}),
 				),
 			}),
@@ -6937,7 +6937,7 @@ export const InboundChannel = Schema.Struct({
 		}),
 	).annotate({
 		description:
-			"The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again.",
+			"The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has. The move is tried again before a message that comes an hour later or more, or once the agent has a newer version.",
 	}),
 	bot_user_id: Schema.optionalKey(channelResource).annotate({
 		description: "The bot the credential answers for. Absent while the channel is pending.",
@@ -8211,6 +8211,15 @@ const experimentView = Schema.Struct({
 	baseline: experimentArm,
 	candidate: experimentArm,
 })
+const experimentChanged = Schema.Struct({
+	id: Schema.String,
+	experiment: Schema.optionalKey(
+		experimentView.annotate({
+			description:
+				"The experiment after this change, with the confirmation token the next change takes. It is missing when the API key has no `agents:read` scope, when another change came right after this one, when the experiment could not be read back, and on older servers: the change is saved all the same, so read the experiment before the next one.",
+		}),
+	),
+})
 const experimentCommand = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("plan").annotate({ description: "Experiment action" }),
@@ -8223,7 +8232,8 @@ const experimentCommand = Schema.Union([
 			description: "Experiment action",
 		}),
 		confirmation: Schema.String.annotate({
-			description: "Current confirmation token from reading this experiment",
+			description:
+				"The confirmation token from the last answer about this experiment: a read, or the change before",
 		}),
 	}),
 ])
@@ -8351,13 +8361,13 @@ const Agents = HttpApiGroup.make("agents")
 		HttpApiEndpoint.post("changeExperiment", "/v1/agents/:agent_id/experiment", {
 			params: agentParams,
 			payload: experimentCommand,
-			success: Schema.Struct({ id: Schema.String }),
+			success: experimentChanged,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Plan or change an agent experiment")
 			.annotate(
 				OpenApi.Description,
-				"Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion.",
+				"Plan a split for the saved draft, then apply, promote, discard or undo it. Each of these takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -8860,6 +8870,12 @@ export const WorkHeartbeatBody = Schema.Struct({
 	leased: Schema.Array(Schema.String).check(Schema.isMaxLength(256)).annotate({
 		description: "IDs of the items this runner is still working on",
 	}),
+	stopping: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Whether this runner is stopping: a lease request it left waiting then takes no more work (default false)",
+		}),
+	),
 })
 
 /** Response schema listing leased work items that a runner must cancel or treat as expired. */

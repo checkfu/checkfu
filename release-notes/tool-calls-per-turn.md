@@ -4,4 +4,6 @@ A turn stopped with an error after 64 tool calls, and the next message started w
 
 A turn also stopped after 10 minutes however much it was getting done. It now has an hour, or the Agent's `turn_timeout_seconds`, which goes up to 12 hours (from one). A model stream that sends nothing for 10 minutes now ends the turn by itself, so a hung request does not use the hour. `stream_idle_timeout_seconds` still sets another time.
 
-Config changes: none. Set `turn_timeout_seconds` to 600 to keep the old deadline. Code that lists every `stop_reason` needs `tool_limit`.
+Breaking: a turn can run six times as long and make almost eight times as many tool calls as on 0.0.9, so it can also cost more. Set an Agent's `turn_timeout_seconds` to 600 to keep the old deadline and `max_tool_calls_per_turn` to 64 to keep the old limit. Code that lists every `stop_reason` needs `tool_limit`.
+
+Config changes: none

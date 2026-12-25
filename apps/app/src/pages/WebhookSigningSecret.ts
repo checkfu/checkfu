@@ -10,6 +10,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { DASHBOARD_SCOPE_CHANGED, DASHBOARD_SCOPE_HEADER } from "../../session-scope.ts"
 import { ApiError, errorMessage, isSignedOut, newIdempotencyKey } from "../api.ts"
+import { dashboardFetch } from "../dashboard-fetch.ts"
 
 const styles = stylex.create({
 	section: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: space.md },
@@ -51,7 +52,10 @@ class RotateSecret extends Command.Service<RotateSecret>()("dashboard/RotateWebh
 }) {
 	static readonly layer = this.toLayer(({ endpoint, key, scope, replay }) =>
 		Effect.promise(async (signal) => {
-			const request = createFetchClient({ headers: { [DASHBOARD_SCOPE_HEADER]: scope } })
+			const request = createFetchClient({
+				fetch: dashboardFetch,
+				headers: { [DASHBOARD_SCOPE_HEADER]: scope },
+			})
 			try {
 				const rotated = await request(webhooksRotateSecret, {
 					path: { webhook_id: endpoint },

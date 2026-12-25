@@ -17,8 +17,10 @@ import { toolStyles } from "../agent-tool-styles.ts"
 import {
 	Agent,
 	AgentCredentials,
+	WorkspaceModels,
 	AgentKey,
 	GetAgent,
+	ModelRetirement,
 	RefreshAgent,
 } from "../effect-ui/AgentData.ts"
 import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
@@ -298,6 +300,77 @@ const PinnedCredential = Html.component({
 		},
 	})
 	.pipe(Component.provide(AgentCredentials.layer))
+
+const dayLabel = (day: string) =>
+	new Date(day).toLocaleDateString(undefined, { timeZone: "UTC", dateStyle: "long" })
+
+/** Says when an agent's model stops being served and which one to use instead; nothing for any other model. */
+const RetirementNote = Html.component({
+	name: "RetirementNote",
+	props: Schema.Struct({ id: Schema.String }),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+	queries: {
+		model: {
+			query: ModelRetirement,
+			args: ({ props }) => ({ id: props.id }),
+			dropPrevious: true,
+		},
+	},
+})
+	.make({
+		init: () => null,
+		update: {},
+		view: (h) => {
+			const found = valueOf(h.queries.model)
+			if (found?.retires_on === undefined) {
+				return h.span.attr("hidden", "").children()
+			}
+			const instead = found.replaced_by === undefined ? "" : ` Use ${found.replaced_by} instead.`
+			return h.p
+				.attrs(sx(ui.controlHint))
+				.children(
+					found.unusable_reason === "model_retired"
+						? `Retired on ${dayLabel(found.retires_on)}. No session can run on it.${instead}`
+						: `Retires on ${dayLabel(found.retires_on)}.${instead}`,
+				)
+		},
+	})
+	.pipe(Component.provide(ModelRetirement.layer))
+
+// The SDK's own check brings its whole schema module into this page's code.
+const WorkspaceModelAlias = Schema.Literals(["workspace-default", "workspace-fast"])
+const isWorkspaceModelAlias = Schema.is(WorkspaceModelAlias)
+
+const WorkspaceModel = Html.component({
+	name: "WorkspaceModel",
+	props: Schema.Struct({ alias: WorkspaceModelAlias }),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+	queries: { models: { query: WorkspaceModels, args: () => ({}) } },
+})
+	.make({
+		init: () => null,
+		update: {},
+		view: (h) => {
+			const models = valueOf(h.queries.models)
+			if (models === undefined) {
+				return h.span.children(
+					errorOf(h.queries.models) === undefined ? "…" : "Could not read the workspace.",
+				)
+			}
+			const now = models[h.props.alias]
+			return now === null
+				? h.span.children("Not set.")
+				: h.div.children(
+						h.span.attrs(sx(ui.code)).children(now),
+						RetirementNote(h, { props: { id: now } }),
+					)
+		},
+	})
+	.pipe(Component.provide(WorkspaceModels.layer))
 
 const AgentDetail = Html.component({
 	name: "AgentDetail",
@@ -963,7 +1036,17 @@ function configuration(
 					.children(
 						h.h2.attrs(sx(styles.sectionTitle)).children("Runtime"),
 						DescriptionList(h, [
-							...Description(h, "Model", [h.span.attrs(sx(ui.code)).children(agent.model.id)]),
+							...Description(h, "Model", [
+								h.span.attrs(sx(ui.code)).children(agent.model.id),
+								isWorkspaceModelAlias(agent.model.id)
+									? null
+									: RetirementNote(h, { props: { id: agent.model.id } }),
+							]),
+							...(isWorkspaceModelAlias(agent.model.id)
+								? Description(h, "New sessions run on", [
+										WorkspaceModel(h, { props: { alias: agent.model.id } }),
+									])
+								: []),
 							...(agent.model.provider_credential_id
 								? Description(h, "Model credential", [
 										PinnedCredential(h, { props: { id: agent.model.provider_credential_id } }),

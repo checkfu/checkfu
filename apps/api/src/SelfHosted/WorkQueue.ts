@@ -89,7 +89,12 @@ export interface WorkQueue {
 	) => Effect.Effect<ReadonlyArray<WorkItem>>
 	/** The runner that has the session's machine, else the one heard from last. */
 	readonly runner: (session?: string) => Effect.Effect<ConnectedRunner | null>
-	readonly heartbeat: (runner: string, leased: ReadonlyArray<string>) => Effect.Effect<Heartbeat>
+	/** `stopping` ends the runner's part in new work: the lease it left waiting takes nothing. */
+	readonly heartbeat: (
+		runner: string,
+		leased: ReadonlyArray<string>,
+		stopping?: boolean,
+	) => Effect.Effect<Heartbeat>
 	readonly leased: (item: string) => Effect.Effect<WorkItem | null>
 	readonly result: (
 		runner: string,
@@ -268,10 +273,13 @@ export const makeWorkQueue = (
 				}
 			})
 
-		const heartbeat = (runner: string, leased: ReadonlyArray<string>) =>
+		const heartbeat = (runner: string, leased: ReadonlyArray<string>, stopping = false) =>
 			Effect.map(now, (at): Heartbeat => {
 				runners.set(runner, at)
 				sweep(at)
+				if (stopping) {
+					polls.set(runner, (polls.get(runner) ?? 0) + 1)
+				}
 				const cancel: Array<string> = []
 				const expired: Array<string> = []
 				for (const id of leased) {

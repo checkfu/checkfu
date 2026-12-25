@@ -35,6 +35,7 @@ import {
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { editorOf, rebaseOnto } from "../memory-edit.ts"
 import { signInSearch } from "../return-to.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 
 const memoryEntries = {
 	memories: (
@@ -645,7 +646,7 @@ const Memory = Html.component({
 								: "Sign in again to continue here.",
 						},
 						onEmit: { Authenticated: () => MemoryMessage.Authenticated() },
-						fallback: () => h.p.attr("role", "status").children("Loading sign-in…"),
+						fallback: (result) => loadingPart(h, result, "sign-in"),
 					}),
 				)
 			}

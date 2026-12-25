@@ -45,7 +45,16 @@ export const loadModelTables = async (providers: Iterable<string>): Promise<void
 		[...new Set(providers)].map(async (provider) => {
 			const load = ownProperty(TABLES, provider)
 			if (load !== undefined && !loaded.has(provider)) {
-				loaded.set(provider, await load())
+				const listed: ModelTable = await load()
+				const { DELISTED_TABLES } = await import("./DelistedModels.generated.ts")
+				const baseUrl = Object.values(listed)[0]?.baseUrl ?? ""
+				const delisted = Object.entries(
+					ownProperty<Readonly<Record<string, Omit<Model<Api>, "baseUrl">>>>(
+						DELISTED_TABLES,
+						provider,
+					) ?? {},
+				).map(([id, model]) => [id, { ...model, baseUrl }] as const)
+				loaded.set(provider, { ...Object.fromEntries(delisted), ...listed })
 			}
 		}),
 	)

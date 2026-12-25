@@ -50,6 +50,9 @@ export const nextScheduledAt = (scheduleJson: string | null, nowMs: number): num
 	return upcomingOccurrences(schedule.expression, schedule.timezone, nowMs, 1)[0]
 }
 
+const MIN_RESUME_WAIT_MS = 60_000
+const MAX_RESUME_WAIT_MS = 15 * 60_000
+
 /** Where the schedule alarm goes after it came due. */
 export type ScheduleRearm =
 	/** Arm the alarm at `dueAt` for the slot `scheduledAt`. */
@@ -65,15 +68,17 @@ export type ScheduleRearm =
  * Chooses the next schedule alarm from how starting the run for `scheduledAt` ended, where
  * `"failed"` means the start itself failed. A slot refused for capacity is tried again until the
  * next occurrence is due. A cron slot that failed or was refused is skipped, so the next
- * occurrence still fires. An Automation paused, archived or deleted meanwhile is not armed again.
- * A slot that had its run with no occurrence after it exhausts the schedule.
+ * occurrence still fires. A one-time slot refused by a paused workspace waits for the resume, each
+ * wait as long as the slot is late. An Automation paused, archived or deleted meanwhile is not
+ * armed again. A slot that had its run with no occurrence after it exhausts the schedule.
  */
 export const scheduleRearm = (input: {
 	readonly started: StartAutomationRunResult | "failed"
 	readonly scheduledAt: number
 	readonly following: number | null
+	readonly nowMs: number
 }): ScheduleRearm => {
-	const { started, scheduledAt, following } = input
+	const { started, scheduledAt, following, nowMs } = input
 	const next: ScheduleRearm =
 		following === null
 			? { type: "stop" }
@@ -95,7 +100,15 @@ export const scheduleRearm = (input: {
 		case "duplicate":
 			return following === null ? { type: "exhausted" } : next
 		case "workspace_paused":
-			return next
+			return following === null && !started.deleting
+				? {
+						type: "arm",
+						dueAt:
+							nowMs +
+							Math.min(MAX_RESUME_WAIT_MS, Math.max(MIN_RESUME_WAIT_MS, nowMs - scheduledAt)),
+						scheduledAt,
+					}
+				: next
 	}
 }
 
@@ -135,5 +148,10 @@ export const fireScheduleTick =
 					),
 				),
 			)
-			return scheduleRearm({ started, scheduledAt: input.scheduledAt, following: tick.following })
+			return scheduleRearm({
+				started,
+				scheduledAt: input.scheduledAt,
+				following: tick.following,
+				nowMs: yield* Clock.currentTimeMillis,
+			})
 		})

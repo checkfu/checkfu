@@ -1,9 +1,10 @@
 import { expect, it } from "vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { UpdateAutomationBody } from "../src/Api.ts"
 import { fieldPath } from "../src/FieldPath.ts"
 import { requestSchemaMessage } from "../src/RequestFields.ts"
-import { AutomationNode } from "../src/Schemas.ts"
+import { ArtifactFilesInput, AutomationNode } from "../src/Schemas.ts"
 
 it("lists the fields when no single correction fits, without exposing the value", () => {
 	const decode = Schema.decodeUnknownEffect(
@@ -59,6 +60,39 @@ it("lists the values that select a union member when none matches", () => {
 		)
 	}
 	expect(message({ type: "rubric" })).toBe('Missing field "prompt".\n  at graders[0].prompt')
+})
+
+it("describes only the union member that has every field that was sent", () => {
+	const decode = Schema.decodeUnknownEffect(ArtifactFilesInput, {
+		onExcessProperty: "error",
+		errors: "all",
+	})
+	const message = (file: unknown) =>
+		requestSchemaMessage(Effect.runSync(Effect.flip(decode([file]))))
+	expect(message({ path: "../up.txt", content: "x" })).toBe(
+		"Expected a relative path without a leading /, empty segments, . or ..\n  at [0].path",
+	)
+	expect(message({ path: "a.txt", content: "x", encoding: "hex" })).toBe(
+		'Expected "utf8" | "base64"\n  at [0].encoding',
+	)
+	const both = message({ path: "a.txt", content: "x", file_id: "file_1" })
+	expect(both).toContain("[0].content")
+	expect(both).toContain("[0].file_id")
+})
+
+it("describes the union member whose type was sent, whatever its other fields", () => {
+	const decode = Schema.decodeUnknownEffect(UpdateAutomationBody, {
+		onExcessProperty: "error",
+		errors: "all",
+	})
+	const message = (schedule: unknown) =>
+		requestSchemaMessage(Effect.runSync(Effect.flip(decode({ schedule }))))
+	expect(message({ type: "once", timezone: "UTC" })).toBe(
+		"Expected no excess property\n  at schedule.timezone\nMissing key\n  at schedule.at",
+	)
+	expect(message({ type: "cron", at: "2026-01-01T00:00:00Z" })).toBe(
+		'Unknown field "at". Expected one of "type", "expression", "timezone".\n  at schedule.at',
+	)
 })
 
 it("lists each step type once when a workflow action has none of them", () => {

@@ -1,3 +1,4 @@
+import { getCloudflareAiGatewayCatalogIndex, getOpenRouterCatalogIndex } from "./CatalogIndex.ts"
 import type { BuiltinProviderId } from "./Providers.ts"
 
 /** A model whose provider named the day it stops serving it, and the catalog model of the same tier to move to. */
@@ -127,6 +128,31 @@ export const modelRetirement = (
 	return found === undefined || provider === null
 		? found
 		: { ...found, replacedBy: `${provider}/${found.replacedBy}` }
+}
+
+/** Whether the gateway or OpenRouter still lists the model. OpenRouter writes only OpenAI's names as the vendor does. */
+const isListedByRouter = (router: string, { provider, model }: ModelRetirement): boolean =>
+	router === "openrouter"
+		? provider !== "openai" || getOpenRouterCatalogIndex().has(`openai/${model}`)
+		: getCloudflareAiGatewayCatalogIndex().has(model)
+
+/**
+ * The retirement a new agent is refused with: the model's own, or, for a model that the gateway's or OpenRouter's list
+ * does not have, the one its vendor published. Sessions already on such a model go on, because neither names a day.
+ */
+export const modelRetirementForNewAgents = (
+	requestedModelId: string,
+	listed: ReadonlyArray<ModelRetirement> = MODEL_RETIREMENTS,
+): ModelRetirement | undefined => {
+	const [router = "", routed] =
+		/^(cloudflare-ai-gateway|openrouter)\/(.+)$/u.exec(requestedModelId)?.slice(1) ?? []
+	if (routed === undefined) {
+		return modelRetirement(requestedModelId, listed)
+	}
+	const found = modelRetirement(routed, listed)
+	return found === undefined || isListedByRouter(router, found)
+		? undefined
+		: { ...found, replacedBy: `${router}/${found.replacedBy}` }
 }
 
 /** The sentence a refusal and a failed run give for a retired model. */

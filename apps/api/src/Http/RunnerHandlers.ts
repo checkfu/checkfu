@@ -158,7 +158,7 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 			.handle("heartbeatWork", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const beat = yield* work
-						.heartbeat(params.environment_id, payload.runner_id, payload.leased)
+						.heartbeat(params.environment_id, payload.runner_id, payload.leased, payload.stopping)
 						.pipe(Effect.catchTag("HarnessCallFailed", unavailable))
 					return { type: "work_heartbeat" as const, ...beat }
 				}).pipe(handled, guarded(params.environment_id)),

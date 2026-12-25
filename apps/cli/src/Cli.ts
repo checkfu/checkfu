@@ -174,6 +174,15 @@ const secretFlagHint = (errors: ReadonlyArray<CliError.CliError>): string | unde
 	return undefined
 }
 
+/** Whether a command got `--version 3`, which would print the version of checkfu and do nothing else. */
+const givesVersionValue = (args: ReadonlyArray<string>): boolean =>
+	args.some(
+		(arg, at) =>
+			at > 0 &&
+			(arg.startsWith("--version=") ||
+				(arg === "--version" && args[at + 1]?.startsWith("-") === false)),
+	)
+
 export const runCli = (
 	args?: ReadonlyArray<string>,
 ): Effect.Effect<
@@ -181,12 +190,16 @@ export const runCli = (
 	CliFailure,
 	Command.Environment | HttpClient.HttpClient | SecureRandom.SecureRandom
 > => {
-	const runner =
-		args === undefined
-			? Command.run(CheckfuCli, { version: CLI_VERSION })
-			: Command.runWith(CheckfuCli, { version: CLI_VERSION })(args)
-
-	return runner.pipe(
+	return Effect.gen(function* () {
+		const given = args ?? (yield* (yield* Stdio.Stdio).args)
+		if (givesVersionValue(given)) {
+			const message =
+				"--version prints the version of checkfu and takes no value. The command's --help lists the flag for a version, such as --current-version."
+			yield* writeStderrLine(`Error: ${message}`)
+			return yield* usageError(message)
+		}
+		return yield* Command.runWith(CheckfuCli, { version: CLI_VERSION })(given)
+	}).pipe(
 		Effect.provide(StdioPresenterLive),
 		Effect.catch((error) =>
 			Effect.gen(function* () {

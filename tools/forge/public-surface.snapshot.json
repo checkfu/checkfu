@@ -11165,9 +11165,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["id"],
+						"fields": ["experiment", "id"],
 						"requiredFields": ["id"],
-						"schemaHash": "920e2c3cfcdf4079f43b4292724753ce2b1e113cab8c5d8644fd2836ecf9e1b1"
+						"schemaHash": "cf61a33a7ad47eb226c02a08e80b3c6b8b2c102a309d03560ecc1e414586aac1"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14864,9 +14864,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["leased", "runner_id"],
+					"fields": ["leased", "runner_id", "stopping"],
 					"requiredFields": ["leased", "runner_id"],
-					"schemaHash": "350ecc15f854e3cddbfc193d820cec5fe0c6cac4bbb3a3d382f2289f8d9ce6fa"
+					"schemaHash": "dd5516e64abe74c03cbc8f61982bcbb2e9adc52bfe335d76c797775324dee892"
 				},
 				"responses": {
 					"200": {
@@ -38438,6 +38438,7 @@
 			"fields": [
 				"$schema",
 				"agent",
+				"agent_updates",
 				"application_id",
 				"channel",
 				"connection_requests",
@@ -38456,7 +38457,7 @@
 			],
 			"required": ["agent", "channel", "token_env"],
 			"defs": [],
-			"schemaHash": "f4d232ac160df6d805950bf155332de973e3812a80eaf7fb1110f0ed32b2ff40"
+			"schemaHash": "99e0f709b471709244565b41dcfe9c084e96c2d8124cc270984e98fc78403246"
 		},
 		"environment": {
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],

@@ -467,7 +467,7 @@ export interface SessionContextChange {
 	readonly mcp_server_credentials?: SessionExtendedContext["mcp_server_credentials"]
 	readonly model_spend_limit_micro_usd?: number | null
 	readonly workspace_model?: NonNullable<SessionExtendedContext["workspace_model"]> | null
-	readonly refused_agent_version?: number
+	readonly refused_agent_update?: NonNullable<SessionExtendedContext["refused_agent_update"]>
 }
 
 /** The stored details a request changes beside the extended context. */
@@ -823,6 +823,8 @@ export interface SessionOutboxItem {
 	readonly queuedAt: number
 	readonly dueAt: number
 	readonly attempts: number
+	/** What a summary's goals are measured on, read as the row is claimed. Missing once the run is erased. */
+	readonly run?: { readonly events: ReadonlySet<string>; readonly output: TurnOutput | undefined }
 }
 
 /** Pagination options for exporting a bounded page of events when forking a session. */
@@ -1715,6 +1717,27 @@ export const makeSessionStore = (
 		return row === undefined ? null : rowNumber(row, "scheduled_for")
 	}
 
+	/** The message a scheduled one was sent as, while it still waits for its turn. */
+	const waitingFromSchedule = (inputId: string) => {
+		const sentAs = `${inputId}_`
+		const waiting = listPendingInputs().find(
+			(pending) =>
+				pending.inputId === inputId ||
+				(pending.inputId.startsWith(sentAs) && !pending.inputId.slice(sentAs.length).includes("_")),
+		)
+		const event =
+			waiting === undefined
+				? undefined
+				: sqlOne(
+						sql,
+						"SELECT event_id, payload_json FROM events WHERE event_id = ?",
+						waiting.inputId,
+					)
+		return event === undefined
+			? null
+			: { eventId: rowString(event, "event_id"), payloadJson: rowString(event, "payload_json") }
+	}
+
 	/**
 	 * Takes a due message out of the schedule, or moves one that repeats to its next time, and answers
 	 * the ID it is sent under. Null when it is not due, or when the one sent before it still waits.
@@ -1750,16 +1773,10 @@ export const makeSessionStore = (
 				encodeMessageRepeat(repeat),
 			)
 		}
-		const sentAs = `${inputId}_`
-		if (
-			listPendingInputs().some(
-				(waiting) =>
-					waiting.inputId.startsWith(sentAs) && !waiting.inputId.slice(sentAs.length).includes("_"),
-			)
-		) {
+		if (waitingFromSchedule(inputId) !== null) {
 			return null
 		}
-		const eventId = `${sentAs}${rowNumber(row, "scheduled_for")}`
+		const eventId = `${inputId}_${rowNumber(row, "scheduled_for")}`
 		return { ...due, eventId, payload: { ...due.payload, event_id: eventId } }
 	}
 
@@ -2059,7 +2076,7 @@ export const makeSessionStore = (
 			mcp_server_credentials,
 			model_spend_limit_micro_usd,
 			workspace_model,
-			refused_agent_version,
+			refused_agent_update,
 		} = change
 		runtimeStore.patchDetails({
 			...patch,
@@ -2070,7 +2087,7 @@ export const makeSessionStore = (
 					? {}
 					: { model_spend_limit_micro_usd: model_spend_limit_micro_usd ?? undefined }),
 				...(workspace_model === undefined ? {} : { workspace_model: workspace_model ?? undefined }),
-				...(refused_agent_version === undefined ? {} : { refused_agent_version }),
+				...(refused_agent_update === undefined ? {} : { refused_agent_update }),
 			}),
 		})
 	}
@@ -3435,6 +3452,18 @@ FROM session_meta WHERE id=1`,
 			return [{ kind: "session", state: "unknown", failure: "persistence", ageMs: 0, overdueMs: 0 }]
 		}
 	}
+	const runEventTypes = (turn: number): ReadonlySet<string> =>
+		new Set(
+			sqlAll(sql, "SELECT DISTINCT type FROM events WHERE turn=?", turn).map((row) =>
+				rowString(row, "type"),
+			),
+		)
+
+	const claimedRun = (turn: number | null): Pick<SessionOutboxItem, "run"> => {
+		const run = turn === null ? null : getRun(turn)
+		return run === null ? {} : { run: { events: runEventTypes(run.turn), output: run.output } }
+	}
+
 	const flushTenantOutbox = (
 		deliver: (item: SessionOutboxItem) => Promise<void>,
 		nowMs: number = now(),
@@ -3450,7 +3479,7 @@ FROM session_meta WHERE id=1`,
 			selectDue: (ts, limit) =>
 				sqlAll(
 					sql,
-					"SELECT seq, kind, payload_json, queued_at, attempts, next_attempt_at FROM tenant_outbox WHERE next_attempt_at <= ? ORDER BY seq ASC LIMIT ?",
+					"SELECT seq, kind, payload_json, queued_at, attempts, next_attempt_at, CASE kind WHEN 'run_summary' THEN json_extract(payload_json, '$.turn') END AS run_turn FROM tenant_outbox WHERE next_attempt_at <= ? ORDER BY seq ASC LIMIT ?",
 					ts,
 					limit,
 				).map((row) => {
@@ -3462,6 +3491,7 @@ FROM session_meta WHERE id=1`,
 						queuedAt: rowNumber(row, "queued_at"),
 						dueAt: rowNumber(row, "next_attempt_at"),
 						attempts: rowNumber(row, "attempts"),
+						...claimedRun(rowNullableNumber(row, "run_turn")),
 					}
 				}),
 			claimRow: (item, claimUntilMs, claimId) => {
@@ -4652,6 +4682,7 @@ FROM session_meta WHERE id=1`,
 		scheduleUserMessage,
 		scheduledTime,
 		releaseScheduledInput,
+		waitingFromSchedule,
 		countPendingInputs,
 		importHistory,
 		clearPendingInputs,
@@ -4677,12 +4708,6 @@ FROM session_meta WHERE id=1`,
 			return searchHistory(sql, input, state.status === "running" ? state.turn : undefined)
 		},
 		readHistory: (input: Parameters<typeof readHistory>[1]) => readHistory(sql, input),
-		runEventTypes: (turn: number) =>
-			new Set(
-				sqlAll(sql, "SELECT DISTINCT type FROM events WHERE turn=?", turn).map((row) =>
-					rowString(row, "type"),
-				),
-			),
 		getRun,
 		getRunForEvent,
 		getTurnActor,

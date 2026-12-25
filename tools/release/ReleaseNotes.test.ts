@@ -39,6 +39,7 @@ it("reads a note's title, text and config changes", () => {
 		"set `ROTATE_AFTER_DAYS`",
 	)
 	expect(parseNote("template.md", TEMPLATE).config).toBeUndefined()
+	expect(parseNote("usage.md", note("Usage by day", "none.")).config).toBeUndefined()
 })
 
 it("rejects a note without a title, text or config changes line", () => {
@@ -74,6 +75,27 @@ it("gathers notes into one text with the config changes together", () => {
 		"## Config changes\n\nNone.\n",
 	)
 	expect(gather([])).toBe("No user-visible changes were noted for this release.\n")
+})
+
+it("puts what a caller must change before the changes", () => {
+	const breaking =
+		"# Key rotation\n\nKeys rotate.\n\nBreaking: send `key_id`.\n\nConfig changes: none\n"
+	expect(
+		gather([parseNote("a.md", note("Usage by day", "none")), parseNote("b.md", breaking)]),
+	).toMatch(
+		/^## Breaking changes\n\n- \*\*Key rotation\*\*: send `key_id`\.\n\n## Changes\n\n### Usage by day/u,
+	)
+})
+
+it("puts a note whose file name starts with 0- before everything else", () => {
+	const text = gather([
+		parseNote("0-upgrade.md", note("Upgrade in this order", "none")),
+		parseNote("a.md", note("Usage by day", "none")),
+	])
+	expect(text).toMatch(
+		/^## Read first\n\n### Upgrade in this order\n[^#]+## Changes\n\n### Usage by day/u,
+	)
+	expect(text.match(/### Upgrade in this order/gu)).toHaveLength(1)
 })
 
 it("asks for a note when a pull request changes the public surface", () => {

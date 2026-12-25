@@ -119,6 +119,37 @@ describe("EnvironmentWork queue", () => {
 		}),
 	)
 
+	it.effect("keeps work for the next runner when one stopped with a lease still waiting", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const left = yield* Effect.forkChild(queue.lease("runner-a", 1, "25 seconds"))
+			yield* Effect.yieldNow
+			yield* queue.heartbeat("runner-a", [], true)
+			const waiting = yield* Effect.forkChild(queue.submit(request("s1", "start")))
+			yield* TestClock.adjust("3 seconds")
+			const leased = yield* queue.lease("runner-a", 1, "25 seconds")
+			expect(leased.map(({ op }) => op)).toEqual(["start"])
+			yield* queue.result("runner-a", leased[0]!.id, ok)
+			expect((yield* Fiber.join(waiting))._tag).toBe("completed")
+			yield* TestClock.adjust("26 seconds")
+			expect(yield* Fiber.join(left)).toEqual([])
+		}),
+	)
+
+	it.effect("loses work that reaches the lease a killed runner left waiting", () =>
+		Effect.gen(function* () {
+			const queue = yield* makeWorkQueue(undefined, counter())
+			const left = yield* Effect.forkChild(queue.lease("runner-a", 1, "25 seconds"))
+			yield* Effect.yieldNow
+			const waiting = yield* Effect.forkChild(queue.submit(request("s1", "start")))
+			yield* TestClock.adjust("3 seconds")
+			expect((yield* Fiber.join(left)).map(({ op }) => op)).toEqual(["start"])
+			expect(yield* queue.lease("runner-a", 1, 0)).toEqual([])
+			yield* TestClock.adjust("31 seconds")
+			expect(yield* Fiber.join(waiting)).toEqual({ _tag: "failed", message: LEASE_LOST })
+		}),
+	)
+
 	it.effect(
 		"names the runner of a session's machine, else the one heard from last, until it falls silent",
 		() =>

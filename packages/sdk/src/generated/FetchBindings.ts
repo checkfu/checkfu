@@ -120,7 +120,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion. */
+	/** Plan a split for the saved draft, then apply, promote, discard or undo it. Each of these takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one. */
 	changeExperiment(
 		agentId: PromiseOperationTypes["agents.changeExperiment"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.changeExperiment"]["body"],
@@ -10936,7 +10936,53 @@ export interface PromiseOperationTypes {
 		readonly body:
 			| { readonly type: "plan"; readonly share: number }
 			| { readonly type: "apply" | "promote" | "discard" | "undo"; readonly confirmation: string }
-		readonly result: { readonly id: string }
+		readonly result: {
+			readonly id: string
+			readonly experiment?: {
+				readonly id: string
+				readonly state: "draft" | "running" | "promoted" | "discarded"
+				readonly share: number
+				readonly confirmation: string
+				readonly baseline: {
+					readonly version: number
+					readonly runs: number
+					readonly completed: number
+					readonly failed: number
+					readonly completion_95: { readonly low: number; readonly high: number } | null
+					readonly failure_95: { readonly low: number; readonly high: number } | null
+					readonly p50_duration_ms: number | null
+					readonly p90_duration_ms: number | null
+					readonly cost_micro_usd: number
+					readonly unpriced_requests: number
+					readonly goals: ReadonlyArray<{
+						readonly goal_id: string
+						readonly runs: number
+						readonly hits: number
+						readonly rate: number
+						readonly rate_95: { readonly low: number; readonly high: number } | null
+					}>
+				}
+				readonly candidate: {
+					readonly version: number
+					readonly runs: number
+					readonly completed: number
+					readonly failed: number
+					readonly completion_95: { readonly low: number; readonly high: number } | null
+					readonly failure_95: { readonly low: number; readonly high: number } | null
+					readonly p50_duration_ms: number | null
+					readonly p90_duration_ms: number | null
+					readonly cost_micro_usd: number
+					readonly unpriced_requests: number
+					readonly goals: ReadonlyArray<{
+						readonly goal_id: string
+						readonly runs: number
+						readonly hits: number
+						readonly rate: number
+						readonly rate_95: { readonly low: number; readonly high: number } | null
+					}>
+				}
+			}
+		}
 	}
 	"agents.create": {
 		readonly path: never

@@ -4,10 +4,10 @@ import type {
 	AutomationId,
 	PlatformAutomationOrigin,
 } from "@checkfu/domain/Automation"
-import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { AutomationRunStep, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
-import type { BatchDoneItems } from "./AutomationRunRecords.ts"
+import type { BatchDoneItems, StoredRunRecoverySource } from "./AutomationRunRecords.ts"
 import type { AutomationRunMeta, AutomationRunSettlement } from "./AutomationStore.ts"
 import * as Effect from "effect/Effect"
 
@@ -29,6 +29,23 @@ export interface StartAutomationRunInput {
 	readonly done_items?: BatchDoneItems
 	readonly platformAttempt?: string
 	readonly platform_origin?: PlatformAutomationOrigin
+}
+
+/** What a run started by another run, or in place of one, carries beside its input. */
+export interface StartRunInternalExtra {
+	readonly rerun_of?: number
+	readonly parent_run_id?: string
+	readonly parent_wait_id?: string
+	readonly parent_fork_node?: string
+	readonly parent_branch_name?: string
+	readonly parent_join_kind?: "child" | "parallel" | "each_child"
+	readonly ancestors?: ReadonlyArray<string>
+	readonly parent_budget_run_id?: string
+	readonly recovery?: StoredRunRecoverySource
+	readonly priorSteps?: ReadonlyArray<AutomationRunStep>
+	readonly overrideGraphJson?: string
+	readonly overrideRevision?: number
+	readonly scheduled_at?: number | null
 }
 
 /** Named by the published type of `makeAutomationRunExecutor`. @public */
@@ -58,7 +75,8 @@ export type StartAutomationRunResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "archived" }
 	| { readonly status: "paused" }
-	| { readonly status: "workspace_paused" }
+	/** `deleting` tells a workspace that never starts new work again from one that can be resumed. */
+	| { readonly status: "workspace_paused"; readonly deleting: boolean }
 	| { readonly status: "at_capacity"; readonly retry_at_ms: number }
 	/** Another request holds the slot, and its run does not exist yet. */
 	| { readonly status: "starting"; readonly retry_at_ms: number }
