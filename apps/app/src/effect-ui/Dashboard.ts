@@ -8,7 +8,7 @@ import { STORAGE_KEY } from "@checkfu/ui/theme-script"
 import { Command, Component, Head, Mount, Query, Router, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Option, Schema, Stream } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { errorMessage } from "../api.ts"
 import { signedIn } from "../session-early.ts"
@@ -48,11 +48,7 @@ const KeepFocus = Mount.make(
 		Effect.gen(function* () {
 			const rule = yield* Effect.promise(() => import("./KeepFocus.ts").catch(() => null))
 			if (rule !== null) {
-				yield* Effect.acquireUseRelease(
-					Effect.sync(() => rule.keepFocus(main)),
-					({ forget }) => Stream.runForEach(changes, () => Effect.sync(forget)),
-					({ stop }) => Effect.sync(stop),
-				)
+				yield* rule.keepFocusWhileDrawn(main, changes)
 			}
 			return Component.noop
 		}),
