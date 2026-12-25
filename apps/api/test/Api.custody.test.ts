@@ -163,7 +163,14 @@ describe("Custody rewrap", () => {
 					const delivers = (id: string, key: string, owner = workspaceId) =>
 						Effect.gen(function* () {
 							const [row] = yield* (yield* TenantClient).forTenant(owner).listExporters(owner, id)
-							const sent = sealedBy(key).sendTrace(owner, id, collector, row?.sealed ?? "", "{}")
+							const sent = sealedBy(key).sendTrace(
+								owner,
+								id,
+								collector,
+								row?.sealed ?? "",
+								"{}",
+								"otlp_http_json",
+							)
 							return (yield* sent) === 200
 						})
 					expect(yield* delivers("otel_older", "test-collector-key")).toBe(true)
