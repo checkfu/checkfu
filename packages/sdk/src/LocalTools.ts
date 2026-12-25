@@ -348,6 +348,9 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
  * is not in `tools` and may belong to another client. It then returns
  * with `stopReason: "requires_action"`, unless `onRequiresAction` is given: that is told the waiting
  * calls once each, and the turn is followed until someone answers them.
+ *
+ * When an earlier turn ends with a refusal or at a spend limit, the message keeps waiting for the
+ * session's next message. It then returns with that turn's `stopReason` and no `text`.
  */
 export const runWithLocalTools = async (
 	client: LocalToolSessionClient,
@@ -395,6 +398,7 @@ export const runWithLocalTools = async (
 	let answeringTurn = receipt?.turn
 	let activeTurn: number | undefined
 	let requeuedTurn: number | undefined
+	let messageLogged = false
 
 	const answer = async (outstanding: ReadonlyArray<string> | undefined) => {
 		if (receipt !== undefined && outstanding === undefined) {
@@ -523,6 +527,9 @@ export const runWithLocalTools = async (
 				) {
 					requeuedTurn = event.turn
 				}
+				if (event.type === "user.message" && receipt.id !== undefined && event.id === receipt.id) {
+					messageLogged = true
+				}
 				// Text and tool events inherit the turn from the running status on the wire.
 				if (event.type === "session.status_running" || event.type === "session.status_idle") {
 					activeTurn = event.turn
@@ -530,7 +537,15 @@ export const runWithLocalTools = async (
 						throw new Error("The session advanced past the submitted turn.")
 					}
 				}
+				const stopReason = event.stop_reason?.type ?? "end_turn"
+				// An earlier turn that ended before the message was sent does not hold it back.
+				const holdsMessage =
+					messageLogged &&
+					event.type === "session.status_idle" &&
+					stopReason !== "requires_action" &&
+					!startsQueuedTurn(stopReason)
 				if (
+					!holdsMessage &&
 					event.type !== "session.status_terminated" &&
 					event.type !== "session.archived" &&
 					(event.turn ?? activeTurn) !== answeringTurn
