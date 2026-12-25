@@ -3,6 +3,7 @@ export {
 	AutomationId,
 	automationRunId,
 	automationRunPosition,
+	runOfWorkflowMessage,
 	sessionIdOfNextRun,
 } from "./Automation/Automation.id.ts"
 export type { AutomationRunPosition } from "./Automation/Automation.id.ts"

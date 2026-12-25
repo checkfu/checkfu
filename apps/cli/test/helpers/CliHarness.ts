@@ -17,6 +17,7 @@ import { makeFileStoreMemory } from "@checkfu/api/Files/FileStoreMemory"
 import { ModelImageSupport } from "@checkfu/api/Http/ModelImageSupport"
 import { makeApiHandler } from "@checkfu/api/Http/Router"
 import { SessionInputsLive } from "@checkfu/api/Http/SessionInputs"
+import { ResourceEventsNoop } from "@checkfu/api/ResourceEvents"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
 import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
@@ -343,6 +344,7 @@ export const makeTestServer = (
 				skillReaderLayer,
 				fileStore.layer,
 				artifactStore.layer,
+				ResourceEventsNoop,
 			]),
 		)
 		const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
@@ -399,6 +401,7 @@ export const makeTestServer = (
 			auditStore.layer,
 			webhooksTest.layer,
 			WebhookEventsNoop,
+			ResourceEventsNoop,
 			OutputsUnsaved,
 			SessionInputsRuntimeLive,
 			SystemOneJudgmentLive,

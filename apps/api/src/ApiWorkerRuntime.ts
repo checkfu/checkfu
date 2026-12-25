@@ -58,6 +58,7 @@ import { OAuthClientRegistry } from "./Connection/OAuthClientRegistry.ts"
 import { VaultCustodySettlerLive } from "./Connection/VaultCustodySettler.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
 import { InboundChannelsLive } from "./Incoming/InboundChannels.ts"
+import { ResourceEventsLive } from "./ResourceEvents.ts"
 import { sessionChannelMessage } from "./Incoming/SessionChannelMessages.ts"
 import { sessionConnectionRequest } from "./Incoming/SessionConnectionRequests.ts"
 import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
@@ -202,6 +203,8 @@ const WebhookEventsRuntimeLive = WebhookEventsLive.pipe(
 	Layer.provide(Digest.layerWebCrypto),
 )
 
+const ResourceEventsRuntimeLive = ResourceEventsLive.pipe(Layer.provide(WebhookEventsRuntimeLive))
+
 const SessionWebhookEventsLive = Layer.effect(
 	WebhookEvents,
 	Effect.gen(function* () {
@@ -258,6 +261,7 @@ const SessionClientRuntimeLive = SessionClientLive.pipe(
 				RepoClientLive,
 				FileStoreLive,
 				SessionWebhookEventsLive,
+				ResourceEventsRuntimeLive,
 				AutomationClientRuntimeLive,
 				SessionWorkspacesLive,
 				TraceTransportLive,
@@ -296,6 +300,7 @@ const SessionInputsRuntimeLive = SessionInputsLive.pipe(
 		SkillReaderLive,
 		FileStoreLive,
 		ArtifactStoreLive,
+		ResourceEventsRuntimeLive,
 	]),
 )
 
@@ -460,6 +465,7 @@ const apiWorkerGraph = Layer.mergeAll(
 					ArtifactStoreLive,
 					FileStoreLive,
 					AuditStoreLive,
+					ResourceEventsRuntimeLive,
 				]),
 			),
 			ArtifactStoreLive,
@@ -471,6 +477,7 @@ const apiWorkerGraph = Layer.mergeAll(
 			AuditStoreLive,
 			InboundSubscriptionLive.pipe(Layer.provide(TenantClientLive)),
 			WebhookEventsRuntimeLive,
+			ResourceEventsRuntimeLive,
 		]),
 	),
 	WebhookFanoutRuntimeLive,
@@ -481,6 +488,7 @@ const apiWorkerGraph = Layer.mergeAll(
 	Alchemy.Telemetry.layer(ApiTracerDisabledWhen),
 	Mac.layerWebCrypto,
 ).pipe(
+	Layer.provideMerge(ResourceEventsRuntimeLive),
 	Layer.provideMerge(SessionRunnerRuntimeLive),
 	Layer.provideMerge(SessionClientRuntimeLive),
 	Layer.provideMerge(SessionWorkspacesLive),

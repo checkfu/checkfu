@@ -64,6 +64,7 @@ import { MemoryStoreId } from "@checkfu/domain/Memory"
 import { decodeCredentialAuth, decodeStoredCredentialAuth } from "@checkfu/domain/Vault"
 import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
 import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
+import { ProducingRun } from "../ResourceEvents.ts"
 import { SessionRunner } from "./SessionRunner.ts"
 import { TenantClient, keepUsableFile } from "../Tenant/TenantClient.ts"
 import type { WorkspaceModelUnset } from "../Workspaces/WorkspaceModels.ts"
@@ -893,6 +894,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 					})
 				}).pipe(
 					Effect.catch(refusalOf),
+					Effect.provideService(ProducingRun, args.automation_run),
 					Effect.annotateLogs("request_id", `automation_run_${args.session_id}`),
 				),
 		}
