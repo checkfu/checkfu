@@ -139,6 +139,24 @@ const adding = (event: LocalToolOutgoingEvent, push: Push) => {
 }
 
 describe("runWithLocalTools", () => {
+	it("leaves undefined schema fields out of the tool it returns", () => {
+		const limit: number | undefined = undefined
+		const tool = defineTool({
+			name: "search",
+			description: "Searches",
+			inputSchema: {
+				type: "object",
+				required: undefined,
+				properties: { query: { type: "string", maxLength: limit } },
+			},
+			execute: () => "found",
+		})
+		expect(tool.inputSchema).toStrictEqual({
+			type: "object",
+			properties: { query: { type: "string" } },
+		})
+	})
+
 	const queued = { data: [{ type: "user.message", id: "msg_2", turn: 2, queued: true }] }
 	const running = (turn: number): LocalToolEvent => ({ type: "session.status_running", turn })
 	const paused = (turn: number, ...ids: Array<string>): LocalToolEvent => ({

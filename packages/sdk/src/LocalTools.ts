@@ -6,6 +6,7 @@ import type {
 	JsonStopReason,
 	JsonValue,
 } from "./generated/FetchBindings.ts"
+import { parseJsonAs } from "./JsonParse.ts"
 import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
 import { generateIdempotencyKey } from "./PromiseTransport.ts"
 import { startsQueuedTurn } from "./SessionFold.ts"
@@ -34,7 +35,7 @@ export interface LocalToolDefinition<
 > {
 	readonly name: string
 	readonly description: string
-	readonly inputSchema: { readonly [key: string]: JsonValue }
+	readonly inputSchema: LocalToolJsonObject
 	readonly parse?: (input: LocalToolJsonValue) => TInput
 	readonly execute: (input: TInput, ctx: LocalToolContext) => Promise<TResult> | TResult
 }
@@ -45,7 +46,7 @@ export interface ParsedLocalToolDefinition<
 > {
 	readonly name: string
 	readonly description: string
-	readonly inputSchema: { readonly [key: string]: JsonValue }
+	readonly inputSchema: LocalToolJsonObject
 	readonly parse: (input: LocalToolJsonValue) => TInput
 	readonly execute: (input: TInput, ctx: LocalToolContext) => Promise<TResult> | TResult
 }
@@ -53,7 +54,7 @@ export interface ParsedLocalToolDefinition<
 export interface RawLocalToolDefinition<TResult extends LocalToolJsonValue = LocalToolJsonValue> {
 	readonly name: string
 	readonly description: string
-	readonly inputSchema: { readonly [key: string]: JsonValue }
+	readonly inputSchema: LocalToolJsonObject
 	readonly parse?: undefined
 	readonly execute: (input: LocalToolJsonValue, ctx: LocalToolContext) => Promise<TResult> | TResult
 }
@@ -68,9 +69,14 @@ export interface ErasedLocalToolDefinition {
 	) => Promise<LocalToolJsonValue> | LocalToolJsonValue
 }
 
+type RunnableLocalTool = Omit<ErasedLocalToolDefinition, "inputSchema"> & {
+	readonly inputSchema: LocalToolJsonObject
+}
+
 /**
  * A tool that runs in this process. The model sees it only when the session's agent declares it, so
  * give the agent the same name, description and schema as a `custom` tool.
+ * Fields of the schema that are `undefined` are left out.
  */
 export const defineTool = <
 	TInput = LocalToolJsonValue,
@@ -81,12 +87,15 @@ export const defineTool = <
 	if (definition.name.trim().length === 0) {
 		throw new Error("defineTool requires a non-empty tool name.")
 	}
+	const inputSchema = parseJsonAs<ErasedLocalToolDefinition["inputSchema"]>(
+		JSON.stringify(definition.inputSchema),
+	)
 	if (definition.parse !== undefined) {
 		const { parse, execute } = definition
 		return {
 			name: definition.name,
 			description: definition.description,
-			inputSchema: definition.inputSchema,
+			inputSchema,
 			execute: (input, ctx) => execute(parse(input), ctx),
 		}
 	}
@@ -94,7 +103,7 @@ export const defineTool = <
 	return {
 		name: definition.name,
 		description: definition.description,
-		inputSchema: definition.inputSchema,
+		inputSchema,
 		execute: (input, ctx) => execute(input, ctx),
 	}
 }
@@ -373,7 +382,7 @@ export const runWithLocalTools = async (
 		readonly sessionId: string
 		readonly transport?: "sse" | "websocket"
 		readonly prompt: string
-		readonly tools: ReadonlyArray<ErasedLocalToolDefinition>
+		readonly tools: ReadonlyArray<RunnableLocalTool>
 		readonly onRequiresAction?: (pendingIds: ReadonlyArray<string>) => Promise<void> | void
 		readonly signal?: AbortSignal
 	},
@@ -389,7 +398,7 @@ export const runWithLocalTools = async (
 	const pendingCalls: Array<{
 		readonly callId: string
 		readonly eventId: string | undefined
-		readonly tool: ErasedLocalToolDefinition
+		readonly tool: RunnableLocalTool
 		readonly input: LocalToolJsonValue
 	}> = []
 	let channel: SessionToolChannel | undefined

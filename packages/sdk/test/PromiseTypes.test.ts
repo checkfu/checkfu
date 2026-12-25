@@ -73,6 +73,12 @@ describe("plain Promise types", () => {
 		expectTypeOf<
 			ReturnType<typeof Root.defineTool>
 		>().toEqualTypeOf<Root.ErasedLocalToolDefinition>()
+		expectTypeOf<{ readonly type: string; readonly title: string | undefined }>().toExtend<
+			Root.LocalToolDefinition["inputSchema"]
+		>()
+		expectTypeOf<{ readonly type: string; readonly title: string | undefined }>().toExtend<
+			Parameters<typeof Root.runWithLocalTools>[1]["tools"][number]["inputSchema"]
+		>()
 	})
 
 	it("name the stop reasons of a local tool run and accept one from a newer server", () => {
