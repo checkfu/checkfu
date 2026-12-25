@@ -2668,7 +2668,7 @@ export const makeSessionObjectController = (
 						: { max_cost_micro_usd: input.max_cost_micro_usd }),
 				})
 				if (outcome.allowed) {
-					return { ok: true as const }
+					return { ok: true as const, capped: outcome.capped === true }
 				}
 				if (outcome.reason === "turn_ended") {
 					return { ok: false as const, turn_ended: true as const }

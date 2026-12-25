@@ -1,6 +1,6 @@
 import { MAX_MODEL_ID_LENGTH } from "./Types.ts"
 
-const hasControlOrWhitespace = (value: string): boolean => {
+export const hasControlOrWhitespace = (value: string): boolean => {
 	for (let i = 0; i < value.length; i += 1) {
 		const code = value.charCodeAt(i)
 		if (code <= 0x20 || code === 0x7f) {

@@ -96,11 +96,6 @@ export const WebhookFirstPageUsed = Context.Reference<
 	defaultValue: () => undefined,
 })
 
-export type ReadWebhookFanoutPage = (
-	workspaceId: WorkspaceId,
-	page: { readonly take: number; readonly after: string | undefined },
-) => Effect.Effect<WebhookFanoutPage>
-
 export interface FanoutWebhookPageDeps {
 	readonly tenants: TenantClientService
 	readonly deliveries: WebhookDeliveryStore["Service"]
@@ -248,67 +243,57 @@ export const fanoutWebhookPage = (
 	)
 }
 
-export const makeInlineWebhookFanoutContinuation = (
-	readPage?: ReadWebhookFanoutPage,
-	pageSize: number = WEBHOOK_FANOUT_PAGE_SIZE,
-) =>
-	Layer.effect(
-		WebhookFanoutContinuation,
-		Effect.gen(function* () {
-			const tenants = yield* TenantClient
-			const deliveries = yield* WebhookDeliveryStore
-			const digest = yield* Digest.Digest
-			const deps: FanoutWebhookPageDeps = { tenants, deliveries, digest }
-			const pageReader: ReadWebhookFanoutPage =
-				readPage ?? ((wsId, page) => readTenantWebhookPage(tenants, wsId, page))
-			return {
-				continueFanout: (event, work) =>
-					Effect.gen(function* () {
-						const failed = new Set<WebhookId>(work.retryWebhookIds)
-						let after: string | null = work.afterCursor
-						const workspaceId = event.workspace_id ?? DEFAULT_WORKSPACE_ID
-						while (after !== null) {
-							const page = yield* pageReader(workspaceId, {
-								take: pageSize,
-								after,
-							})
-							const result = yield* fanoutWebhookPage(event, page.entries, deps)
-							for (const id of result.failedWebhookIds) {
-								failed.add(id)
-							}
-							after = result.reachedEventTimeBound ? null : page.cursor
+export const InlineWebhookFanoutContinuationLive = Layer.effect(
+	WebhookFanoutContinuation,
+	Effect.gen(function* () {
+		const tenants = yield* TenantClient
+		const deliveries = yield* WebhookDeliveryStore
+		const digest = yield* Digest.Digest
+		const deps: FanoutWebhookPageDeps = { tenants, deliveries, digest }
+		return {
+			continueFanout: (event, work) =>
+				Effect.gen(function* () {
+					const failed = new Set<WebhookId>(work.retryWebhookIds)
+					let after: string | null = work.afterCursor
+					const workspaceId = event.workspace_id ?? DEFAULT_WORKSPACE_ID
+					while (after !== null) {
+						const page = yield* readTenantWebhookPage(tenants, workspaceId, {
+							take: WEBHOOK_FANOUT_PAGE_SIZE,
+							after,
+						})
+						const result = yield* fanoutWebhookPage(event, page.entries, deps)
+						for (const id of result.failedWebhookIds) {
+							failed.add(id)
 						}
-						if (failed.size > 0) {
-							const payloadJson = buildWebhookEventEnvelopeJson(event)
-							let firstError: WebhookDeliveryStoreError | undefined
-							for (const webhookId of failed) {
-								const retryExit = yield* Effect.exit(
-									enqueueWebhookSubscriber(event, webhookId, payloadJson, deps),
-								)
-								if (Exit.isFailure(retryExit) && firstError === undefined) {
-									if (Cause.hasInterruptsOnly(retryExit.cause)) {
-										return yield* Effect.interrupt
-									}
-									firstError = new WebhookDeliveryStoreError({
-										cause: Cause.squash(retryExit.cause),
-									})
+						after = result.reachedEventTimeBound ? null : page.cursor
+					}
+					if (failed.size > 0) {
+						const payloadJson = buildWebhookEventEnvelopeJson(event)
+						let firstError: WebhookDeliveryStoreError | undefined
+						for (const webhookId of failed) {
+							const retryExit = yield* Effect.exit(
+								enqueueWebhookSubscriber(event, webhookId, payloadJson, deps),
+							)
+							if (Exit.isFailure(retryExit) && firstError === undefined) {
+								if (Cause.hasInterruptsOnly(retryExit.cause)) {
+									return yield* Effect.interrupt
 								}
-							}
-							if (firstError !== undefined) {
-								return yield* firstError
+								firstError = new WebhookDeliveryStoreError({
+									cause: Cause.squash(retryExit.cause),
+								})
 							}
 						}
-					}),
-			}
-		}),
-	)
+						if (firstError !== undefined) {
+							return yield* firstError
+						}
+					}
+				}),
+		}
+	}),
+)
 
-export const makeWebhookEventsLive = (
-	readPage?: ReadWebhookFanoutPage,
-	options?: { readonly pageSize?: number },
-) => {
-	const pageSize = options?.pageSize ?? WEBHOOK_FANOUT_PAGE_SIZE
-	return Layer.effect(
+export const makeWebhookEventsLive = (pageSize: number = WEBHOOK_FANOUT_PAGE_SIZE) =>
+	Layer.effect(
 		WebhookEvents,
 		Effect.gen(function* () {
 			const tenants = yield* TenantClient
@@ -317,21 +302,19 @@ export const makeWebhookEventsLive = (
 			const continuation = yield* WebhookFanoutContinuation
 			const dispatchGuard = yield* WebhookDispatchGuard
 			const deps: FanoutWebhookPageDeps = { tenants, deliveries, digest }
-			const pageReader: ReadWebhookFanoutPage =
-				readPage ?? ((wsId, page) => readTenantWebhookPage(tenants, wsId, page))
 			const publishAny = (event: AnyWebhookEventPublication) =>
 				Effect.gen(function* () {
 					const workspaceId = event.workspace_id ?? DEFAULT_WORKSPACE_ID
 					if (!(yield* dispatchGuard(workspaceId))) {
 						return
 					}
-					const preloaded = readPage === undefined ? yield* PreloadedWebhookFirstPage : undefined
+					const preloaded = yield* PreloadedWebhookFirstPage
 					const firstPage =
 						preloaded !== undefined &&
 						preloaded.workspaceId === workspaceId &&
 						preloaded.pageSize === pageSize
 							? preloaded.page
-							: yield* pageReader(workspaceId, {
+							: yield* readTenantWebhookPage(tenants, workspaceId, {
 									take: pageSize,
 									after: undefined,
 								})
@@ -355,6 +338,5 @@ export const makeWebhookEventsLive = (
 			}
 		}),
 	)
-}
 
 export const WebhookEventsLive = makeWebhookEventsLive()
