@@ -91,6 +91,7 @@
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/README.md",
+				"$TURBO_ROOT$/examples/**/README.md",
 				"$TURBO_ROOT$/apps/docs/**",
 				"$TURBO_ROOT$/openapi.json",
 				"$TURBO_ROOT$/apps/api/src/Http/HttpHelpers.ts",
