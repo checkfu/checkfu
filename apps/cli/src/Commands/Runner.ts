@@ -249,6 +249,7 @@ export const runnerCommand = Command.make(
 					environmentId,
 					runnerId,
 					key,
+					mounts: hostMounts.map(({ name, access }) => ({ name, access })),
 				})
 				const machines = yield* dockerMachines({
 					image,

@@ -91,6 +91,7 @@ const probes: Record<
 	newWorkPaused: (api, session) => probe(api.newWorkPaused(session)),
 	wakeSession: (api, session) =>
 		probe(api.wakeSession(session, { process_id: "p1", turn: 1, text: "It ended." })),
+	resultTakenBy: (api, session) => probe(api.resultTakenBy(session, 1)),
 	reportMachineTime: (api, session) =>
 		probe(
 			api.reportMachineTime(session, {
@@ -137,6 +138,10 @@ const probes: Record<
 				"",
 			),
 		),
+	sessionArtifactUpdateCheck: (api, session) =>
+		probe(api.sessionArtifactUpdateCheck(session, 1, mount, [], ["probe.md"])),
+	sessionArtifactUpdate: (api, session) =>
+		probe(api.sessionArtifactUpdate(session, 1, mount, [], ["probe.md"])),
 	sessionChannelMessage: (api, session) =>
 		probe(api.sessionChannelMessage(session, 1, "", "Probe", [])),
 	sessionSubagent: (api, session) => probe(api.sessionSubagent(session, 1, 0, '{"op":"list"}')),

@@ -70,6 +70,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			listScheduledInputs: () => call("listScheduledInputs", (s) => s.listScheduledInputs()),
 			scheduleUserMessage: (input) =>
 				call("scheduleUserMessage", (s) => s.scheduleUserMessage(input)),
+			wakeForProcess: (input) => call("wakeForProcess", (s) => s.wakeForProcess(input)),
+			resultTakenBy: (turn) => call("resultTakenBy", (s) => s.resultTakenBy(turn)),
 			countPendingInputs: () => call("countPendingInputs", (s) => s.countPendingInputs()),
 			recordSubagentSession: (sessionId, turn) =>
 				call("recordSubagentSession", (s) => s.recordSubagentSession(sessionId, turn)),
@@ -234,6 +236,8 @@ export const makeSessionClientFromStores = (
 						atMs: nowMs,
 					}),
 				),
+			wakeForProcess: ({ turn }) => Effect.sync(() => s().nextProcessWake(turn) === null),
+			resultTakenBy: (turn) => Effect.sync(() => s().resultTakenBy(turn)),
 			countPendingInputs: () => Effect.sync(() => s().countPendingInputs()),
 			recordSubagentSession: (sessionId, turn) =>
 				Effect.sync(() => s().recordSubagentSession(sessionId, turn)),

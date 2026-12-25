@@ -539,6 +539,12 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		}
 		if (resource.type === "artifact") {
+			if (resource.access === "read_write" && resource.version !== undefined) {
+				return yield* refuseInput(
+					"invalid",
+					`Artifact ${resource.artifact_id} is mounted read_write, which starts from its current version. Leave out version, or mount it read_only.`,
+				)
+			}
 			const pinned = yield* artifactVersion(
 				{
 					...resource,
@@ -553,6 +559,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 					resource.mount_path === undefined
 						? artifactMountPath(pinned.name, pinned.artifact_id)
 						: `${ARTIFACT_MOUNT_ROOT}/${resource.mount_path}`,
+				...(resource.access === "read_write" ? { access: resource.access } : {}),
 			}
 		}
 		if (resource.type === "file") {

@@ -2561,6 +2561,41 @@ describe("@checkfu/sdk", () => {
 			}
 		})
 
+		it("keeps what a list answers beside its items on each page", async () => {
+			const totals = (requests: number) => ({
+				requests,
+				unpriced_requests: 0,
+				cost_micro_usd: requests * 10,
+			})
+			await using client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseURL: "http://localhost:1337",
+				fetch: async (input, init) => {
+					const next = new URL(toWebRequest(input, init).url).searchParams.get("page") === null
+					return jsonResponse({
+						workspace_id: "ws_1",
+						totals: totals(next ? 1 : 2),
+						groups: [{ key: "model-a" }],
+						data: [],
+						next_page: next ? "2" : null,
+					})
+				},
+			})
+			const page = await client.usage.list({ group_by: "model" })
+			expect(page).toMatchObject({
+				workspace_id: "ws_1",
+				totals: totals(1),
+				groups: [{ key: "model-a" }],
+			})
+			const second = await page.getNextPage()
+			expect(second.totals).toEqual(totals(2))
+			const seen: Array<unknown> = []
+			for await (const each of page.iterPages()) {
+				seen.push(each.totals)
+			}
+			expect(seen).toEqual([totals(1), totals(2)])
+		})
+
 		it("supports EventStream eager 404 rejection, direct for-await, tee(), controller.abort, and toReadableStream", async () => {
 			const encoder = new TextEncoder()
 			let okStreamFetches = 0

@@ -1747,6 +1747,11 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					expect(events.at(-1)?.stop_reason).toEqual({ type: "end_turn" })
 					expect(aborted).toBe(1)
 					expect(workspaceCalls).toContain(`interrupt ${interrupted.id} 1`)
+					expect(
+						(yield* post(interrupted.id, "/events", { events: [{ type: "user.interrupt" }] }))
+							.status,
+					).toBe(200)
+					expect(yield* statusOf(interrupted.id)).toBe("idle")
 
 					const archived = yield* createIdleSession(apiFetch)
 					yield* post(archived.id, "/events", message)

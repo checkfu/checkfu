@@ -590,6 +590,16 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"sender_vaults gives every new sender an identity, so senders.linked would admit everyone. Choose one of them.",
 							)
 						}
+						if (
+							rest.resources?.some(
+								(resource) => resource.type === "artifact" && resource.access === "read_write",
+							)
+						) {
+							return yield* reject(
+								400,
+								"A channel's sessions answer people who cannot save artifacts, so mount the artifact read_only.",
+							)
+						}
 						const origin = yield* publicOrigin
 						if (credential === undefined) {
 							if (channelCreation(rest.type)?.create_without_credential !== true) {
