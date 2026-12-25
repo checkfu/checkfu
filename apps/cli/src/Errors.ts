@@ -147,6 +147,23 @@ export const isGatewayError = (error: unknown): boolean =>
 
 const REPEAT_WITH_KEY = "try again with the same --idempotency-key."
 
+/** The failure for an error status whose body says nothing the CLI can read, as a gateway or another site sends. */
+const unexplainedStatus = (method: string, status: number, ownKey: boolean): CliFailure => {
+	if (!isTransientHttpStatus(status)) {
+		return aboutServer(
+			httpFailure(status, `The server did not answer like a Checkfu API (HTTP ${status}).`),
+			"address",
+		)
+	}
+	const name = GATEWAY_STATUS_TEXT.get(status)
+	const mayBeDone = method !== "GET" && method !== "HEAD" && status !== 429
+	const next = !mayBeDone ? "; try again." : ownKey ? `; ${REPEAT_WITH_KEY}` : `. ${MAY_BE_DONE}`
+	return httpFailure(
+		status,
+		`The API answered HTTP ${status}${name === undefined ? "" : ` ${name}`}${next}`,
+	)
+}
+
 /** Turns a failed request into the CLI's failure. `ownKey` says that the user gave the write its Idempotency-Key. */
 export const formatClientError = (
 	error:
@@ -164,15 +181,6 @@ export const formatClientError = (
 	}
 	if (HttpClientError.isHttpClientError(error)) {
 		const reason = error.reason
-		if (reason._tag === "StatusCodeError") {
-			const { status } = reason.response
-			return status < 500
-				? aboutServer(
-						httpFailure(status, `The server did not answer like a Checkfu API (HTTP ${status}).`),
-						"address",
-					)
-				: httpFailure(status, `HTTP ${status}: ${error.message}`)
-		}
 		if (reason._tag === "TransportError") {
 			return new CliFailure({
 				message: `${connectionFailureMessage(reason.cause, reason.methodAndUrl, ownKey)}${ownKey ? ` Then ${REPEAT_WITH_KEY}` : ""}`,
@@ -180,26 +188,8 @@ export const formatClientError = (
 				server: "address",
 			})
 		}
-		if (
-			(reason._tag === "DecodeError" || reason._tag === "EmptyBodyError") &&
-			reason.response.status >= 400
-		) {
-			const status = reason.response.status
-			const uncertain =
-				reason.request.method !== "GET" &&
-				reason.request.method !== "HEAD" &&
-				(status === 408 || status >= 500)
-			const next = !uncertain
-				? "; try again."
-				: ownKey
-					? `; ${REPEAT_WITH_KEY}`
-					: `. ${MAY_BE_DONE}`
-			return httpFailure(
-				status,
-				reason._tag === "DecodeError" && reason.description === "undeclared status code"
-					? `The API answered HTTP ${status}${GATEWAY_STATUS_TEXT.has(status) ? ` ${GATEWAY_STATUS_TEXT.get(status)}` : ""}${next}`
-					: error.message,
-			)
+		if ("response" in reason && reason.response.status >= 400) {
+			return unexplainedStatus(reason.request.method, reason.response.status, ownKey)
 		}
 		return failure(error.message)
 	}

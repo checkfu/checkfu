@@ -44,13 +44,32 @@ describe("formatClientError", () => {
 describe("formatClientError after a gateway's answer", () => {
 	const answered = (method: "GET" | "POST", status: number, ownKey?: boolean) => {
 		const request = HttpClientRequest.make(method)("http://127.0.0.1:9/v1/runs")
-		const reason = new HttpClientError.DecodeError({
-			request,
-			response: HttpClientResponse.fromWeb(request, new Response("", { status })),
-			description: "undeclared status code",
-		})
-		return formatClientError(new HttpClientError.HttpClientError({ reason }), undefined, ownKey)
+		const response = HttpClientResponse.fromWeb(request, new Response("", { status }))
+		const [message, ...others] = [
+			new HttpClientError.StatusCodeError({ request, response }),
+			new HttpClientError.DecodeError({
+				request,
+				response,
+				description: "undeclared status code",
+			}),
+		].map((reason) =>
+			formatClientError(new HttpClientError.HttpClientError({ reason }), undefined, ownKey),
+		)
+		expect(others.map((other) => other.message)).toEqual([message?.message])
+		return message ?? expect.unreachable()
 	}
+
+	it("keeps where a redirect points", () => {
+		const request = HttpClientRequest.get("http://127.0.0.1:9/v1/runs")
+		const reason = new HttpClientError.StatusCodeError({
+			request,
+			response: HttpClientResponse.fromWeb(request, new Response("", { status: 302 })),
+			description: "Moved to https://new.example.",
+		})
+		expect(formatClientError(new HttpClientError.HttpClientError({ reason })).message).toContain(
+			"Moved to https://new.example.",
+		)
+	})
 
 	it.each([
 		["POST", 502, "HTTP 502 Bad Gateway. It may have been done: look before you repeat it."],
