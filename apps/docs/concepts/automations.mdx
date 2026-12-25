@@ -434,6 +434,8 @@ Set `platform_triggers` in the automation definition to run when a session idles
 | Memory Store   | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                   |
 | File           | `file.created`, `file.deleted`                                                                            |
 
+`artifact.published` and `artifact.unpublished` are accepted for older files and never start a run.
+
 ```yaml
 platform_triggers:
   - event: memory_store.created

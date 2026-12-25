@@ -1830,7 +1830,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return null
 					}
 					const snapshot = yield* stub.getSnapshot()
-					if (snapshot === null) {
+					// A running session holds a slot already, and claiming another would give that one back.
+					if (snapshot === null || snapshot.state.status !== "idle") {
 						return null
 					}
 					const turnCtx = yield* readTurnStartContext(

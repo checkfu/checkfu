@@ -716,6 +716,19 @@ describe("agent revision navigation", () => {
 		)
 		await gone.unmount()
 
+		const routed = await openWith({
+			...dated,
+			id: "cloudflare-ai-gateway/gpt-5.4",
+			usable: false,
+			unusable_reason: "model_retired",
+		})
+		await routed.findByText(
+			/New agents cannot use it\. Use gpt-6 instead\./u,
+			undefined,
+			routeRenderWait,
+		)
+		await routed.unmount()
+
 		const follows = { ...agent, model: { id: "workspace-default" } }
 		const models = { default_model: { id: dated.id }, default_fast_model: null }
 		const behind = await openRoute(agentPath, follows, [], undefined, [], models, dated)

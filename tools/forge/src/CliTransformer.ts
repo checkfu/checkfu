@@ -4,6 +4,7 @@ import {
 	cleanGeneratedHeader,
 	buildSurfaceCatalog,
 	collectFieldsFromType,
+	entryOf,
 	extractArrayMaxItems,
 	extractStringLiterals,
 	isBooleanScalar,
@@ -16,6 +17,7 @@ import {
 	requiredFieldNames,
 } from "./SurfaceCatalog.ts"
 import type { GeneratedFile } from "./SurfaceCatalog.ts"
+import { shapesHelp } from "./JsonShapes.ts"
 
 export type { GeneratedFile }
 
@@ -246,6 +248,20 @@ const defaultMetavar = (flag: FlagSpec): string | undefined => {
 	return undefined
 }
 
+const JSON_KINDS: ReadonlySet<FlagSpec["kind"]> = new Set([
+	"structured",
+	"repeat-structured",
+	"text-or-object",
+])
+
+/** A repeatable flag takes one entry of its list at a time. */
+const withShapes = (help: string, kind: FlagSpec["kind"], type: Type): string => {
+	const shapes = JSON_KINDS.has(kind)
+		? shapesHelp(kind === "repeat-structured" ? entryOf(type) : type)
+		: undefined
+	return shapes === undefined ? help : `${help.replace(/\.$/u, "")}. ${shapes}`
+}
+
 const formatCliFlagDescription = (base: string, kind: FlagSpec["kind"]): string => {
 	switch (kind) {
 		case "file-text":
@@ -460,7 +476,11 @@ const collectMethodFlags = (
 				location: "body",
 				kind: "repeat-structured",
 				required: field.required,
-				description: repeat.description ?? field.description ?? `Repeatable ${repeat.flag}`,
+				description: withShapes(
+					repeat.description ?? field.description ?? `Repeatable ${repeat.flag}`,
+					"repeat-structured",
+					field.type,
+				),
 				min: 0,
 				...(repeatMax !== undefined ? { max: repeatMax } : {}),
 			})
@@ -499,7 +519,11 @@ const collectMethodFlags = (
 			location: "body",
 			kind,
 			required: false,
-			description: formatCliFlagDescription(field.description ?? "", kind),
+			description: withShapes(
+				formatCliFlagDescription(field.description ?? "", kind),
+				kind,
+				field.type,
+			),
 			...(kind === "literals" && literals !== undefined ? { literals } : {}),
 		})
 	}

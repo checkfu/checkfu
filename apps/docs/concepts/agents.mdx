@@ -222,8 +222,11 @@ Publishing saves the draft as the next version and clears it. It answers `409` w
 An experiment sends a share of new Sessions to a draft before you publish it for everyone.
 
 1. Save a [draft](#drafts), then plan the split: `checkfu agents change-experiment --agent-id "$AGENT_ID" --type plan --share 10` prepares 10% (`1` to `99`).
-2. Read it with `checkfu agents experiment --agent-id "$AGENT_ID"`. The answer holds a `confirmation` token, and every change below takes the current one, so read again before each change.
-3. Start it with `--type apply --confirmation TOKEN`. This publishes the draft as the candidate version and starts the split. A draft changed after the plan needs a new plan.
+2. Take `experiment.confirmation` from the answer and start the split: `checkfu agents change-experiment --agent-id "$AGENT_ID" --type apply --confirmation TOKEN`. This publishes the draft as the candidate version. A draft changed after the plan needs a new plan.
+
+Every change answers with the `experiment` it left, with the `confirmation` token the next change takes. A token stands for the state it came with: once someone else changes the experiment, yours is refused with `409`. Then read the current state and token with `checkfu agents experiment --agent-id "$AGENT_ID"`.
+
+An answer with only an `id` still means the change is saved. The `experiment` is missing when the API key has no `agents:read` scope, when another change came right after yours, or when it could not be read back. Read the experiment before the next change then. The CLI does this read for you and says so on stderr.
 
 While the split runs, a Session created with only the Agent ID gets the baseline or the candidate version. The choice follows the `actor` of its first message, or the Session ID when there is none, so one person stays on one version. A Session that names a `version` or a `profile` is not part of the split, and existing Sessions keep their version. An Agent has one plan or split at a time.
 

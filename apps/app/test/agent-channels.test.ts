@@ -987,28 +987,28 @@ describe("a channel set up by hand", () => {
 
 	it("says what open conversations run, changes it, and names one that could not move", async () => {
 		let saved: "follow" | "keep" = "keep"
+		let failing = false
 		const refused =
 			"Session sess_bridge cannot run on version 2 of its Agent: the store is archived."
 		const sent = stubApi((request) => {
 			const path = pathOf(request)
 			if (path === `/v1/inbound_channels/${channelId}`) {
 				if (request.method === "POST") {
-					saved = "follow"
+					if (failing) {
+						return { status: 503, body: { error: { type: "api_error", message: "Try later" } } }
+					}
+					saved = saved === "keep" ? "follow" : "keep"
 				}
 				return {
 					body: {
 						...custom,
 						agent_updates: saved,
-						...(saved === "keep"
-							? {}
-							: {
-									refused_agent_update: {
-										session_id: "sess_bridge",
-										agent_version: 2,
-										message: refused,
-										refused_at: at,
-									},
-								}),
+						refused_agent_update: {
+							session_id: "sess_bridge",
+							agent_version: 2,
+							message: refused,
+							refused_at: at,
+						},
 					},
 				}
 			}
@@ -1024,6 +1024,7 @@ describe("a channel set up by hand", () => {
 				),
 		)
 		await view.findByText(/Open conversations stay on the version/u, undefined, wait)
+		expect(view.container.textContent).not.toContain(refused)
 		await click(view.getByRole("button", { name: "Follow the agent" }))
 		await view.findByText(/move to the agent's current version/u, undefined, wait)
 		expect(posts(sent, `/v1/inbound_channels/${channelId}`).map(({ body }) => body)).toEqual([
@@ -1040,6 +1041,16 @@ describe("a channel set up by hand", () => {
 				),
 			wait,
 		)
+		const keep = button(view.container, "Keep open conversations on their version")
+		await waitFor(() => expect(document.activeElement).toBe(keep), wait)
+		failing = true
+		await click(keep)
+		await view.findByText("Try later", undefined, wait)
+		await waitFor(() => expect(document.activeElement).toBe(keep), wait)
+		failing = false
+		await click(keep)
+		await view.findByText(/Open conversations stay on the version/u, undefined, wait)
+		expect(view.container.textContent).not.toContain(refused)
 	})
 
 	it("shows no failure once a later reply went through", async () => {

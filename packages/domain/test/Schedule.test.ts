@@ -5,6 +5,7 @@ import type { AutomationNode } from "@checkfu/sdk/Schemas"
 import {
 	automationScheduleProblem,
 	isUsableAutomationSchedule,
+	messageRepeatProblem,
 	upcomingOccurrences,
 } from "../src/Automation/Schedule.ts"
 
@@ -155,5 +156,16 @@ describe("schedule firings", () => {
 		expect(automationScheduleProblem({ type: "once", at })).toBeNull()
 		expect(cron("0 9 * * 1-5", "America/New_York")).toBeNull()
 		expect(automationScheduleProblem(null)).toBeNull()
+	})
+
+	it("lets a message repeat at most once per clock hour", () => {
+		expect(messageRepeatProblem("0 9 * * 1-5", "America/New_York")).toBeNull()
+		expect(messageRepeatProblem("30 * * * *", "UTC")).toBeNull()
+		expect(messageRepeatProblem("*/30 * * * *", "UTC")).toBe(
+			'A repeating message is sent at most once per clock hour; "*/30 * * * *" matches more than one minute.',
+		)
+		expect(messageRepeatProblem("0 9 * * *", "+05:00")).toBe(
+			"+05:00 is not an IANA time zone name such as America/New_York.",
+		)
 	})
 })
