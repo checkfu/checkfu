@@ -1653,34 +1653,29 @@ export type InputBlock = typeof InputBlock.Type
  * responses only; a request keeps the strict list, so a typo is refused.
  */
 export const mayGrow = <const L extends ReadonlyArray<string>>(known: Schema.Literals<L>) =>
-	Object.assign(
-		Schema.String.pipe(
-			Schema.refine((_value): _value is L[number] => true, {
-				...known.ast.annotations,
-				toJsonSchema: () => ({ enum: known.literals }),
-				knownValues: known.ast,
-			}),
-		),
-		{ literals: known.literals },
-	)
+	Schema.String.check(
+		Schema.makeFilter(() => true, {
+			...known.ast.annotations,
+			toJsonSchema: () => ({ enum: known.literals }),
+			knownValues: known.ast,
+		}),
+	) as Schema.Codec<L[number], string>
 
-export const StopReason = Schema.Struct({
-	type: mayGrow(
-		Schema.Literals([
-			"end_turn",
-			"interrupted",
-			"retries_exhausted",
-			"budget_reached",
-			"budget_unavailable",
-			"refusal",
-			"tool_limit",
-		]),
-	),
-})
+const StopReasonType = Schema.Literals([
+	"end_turn",
+	"interrupted",
+	"retries_exhausted",
+	"budget_reached",
+	"budget_unavailable",
+	"refusal",
+	"tool_limit",
+])
+
+export const StopReason = Schema.Struct({ type: mayGrow(StopReasonType) })
 export type StopReason = typeof StopReason.Type
 
 export const IdleStopReason = Schema.Struct({
-	type: mayGrow(Schema.Literals([...StopReason.fields.type.literals, "requires_action"])),
+	type: mayGrow(Schema.Literals([...StopReasonType.literals, "requires_action"])),
 })
 export type IdleStopReason = typeof IdleStopReason.Type
 

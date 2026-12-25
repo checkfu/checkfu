@@ -4871,23 +4871,22 @@ describe("@checkfu/sdk", () => {
 
 		it.live("passes on a stop reason and a status this release does not know", () =>
 			Effect.gen(function* () {
-				const idle = (seq: number, stop_reason?: Schema.Json) => ({
-					id: `sevt_${seq}`,
-					seq,
-					created_at: "2026-12-24T00:00:00.000Z",
-					processed_at: "2026-12-24T00:00:00.000Z",
-					type: "session.status_idle",
-					turn: seq,
-					stop_reason,
-				})
+				const frame = (seq: number, type: string, fields: Readonly<Record<string, Schema.Json>>) =>
+					sseFrame({
+						id: `sevt_${seq}`,
+						seq,
+						created_at: "2026-12-24T00:00:00.000Z",
+						processed_at: "2026-12-24T00:00:00.000Z",
+						type,
+						turn: seq,
+						...fields,
+					})
 				const waiting = { type: "requires_action", event_ids: ["sevt_call"] }
 				const fetch = async () =>
 					new Response(
-						sseFrame(idle(1, { type: "sleeping" })) +
-							sseFrame(idle(2, waiting)) +
-							sseFrame({
-								...idle(3),
-								type: "session.error",
+						frame(1, "session.status_idle", { stop_reason: { type: "sleeping" } }) +
+							frame(2, "session.status_idle", { stop_reason: waiting }) +
+							frame(3, "session.error", {
 								error: { type: "new_error", message: "m", retry_status: { type: "paused" } },
 							}) +
 							sseFrame(sampleArchivedEvent(4)),
