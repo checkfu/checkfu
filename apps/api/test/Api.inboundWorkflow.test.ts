@@ -5716,6 +5716,8 @@ const pendingSlackFixture =
 				readonly running: () => boolean
 				readonly release: () => void
 			}
+			/** The next message a session takes loses its receipt, and the channel tries again after the time to send it. */
+			readonly loseNextReceipt: () => { readonly lost: () => boolean }
 			readonly turnActor: (session: string, turn: number) => Effect.Effect<string | null>
 			readonly posts: ReadonlyArray<{
 				readonly space: string
@@ -5768,13 +5770,27 @@ const pendingSlackFixture =
 		const unnamed = new Set<string>()
 		const unanswered = new Set<string>()
 		let credentialChecks = 0
+		let receipt: "kept" | "losing" | "lost" = "kept"
 		const secret = "slack-pending-signing-secret"
 		const test = Effect.gen(function* () {
 			const host = yield* enrollmentHost
+			const runner = yield* SessionRunner
 			const context = yield* Layer.build(
 				InboundChannelsLive.pipe(
 					Layer.provide([
 						host.layer,
+						Layer.succeed(SessionRunner, {
+							...runner,
+							sendUserMessage: (input) =>
+								Effect.flatMap(runner.sendUserMessage(input), (sent) => {
+									if (receipt !== "losing") {
+										return Effect.succeed(sent)
+									}
+									receipt = "lost"
+									now += 11 * 60 * 1000
+									return Effect.die(new Error("The receipt was lost."))
+								}),
+						}),
 						Layer.succeed(InboundSecrets, {
 							seal: (id, value) => Effect.succeed(`${id}/${value}`),
 							open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
@@ -5907,6 +5923,10 @@ const pendingSlackFixture =
 							released.resolve()
 						},
 					}
+				},
+				loseNextReceipt: () => {
+					receipt = "losing"
+					return { lost: () => receipt === "lost" }
 				},
 				turnActor: (session, turn) => sessions.forSession(session).getTurnActor(turn),
 				sendFromTurn: (session, { prompt, actor, text, conversation, takeReplies }) =>
@@ -6469,6 +6489,74 @@ it(
 			})
 			expect(finished).toMatchObject({ registration: { status: "manual" }, ...vaults })
 			expect(finished).not.toHaveProperty("connection_requests")
+		}),
+	),
+)
+
+it(
+	"answers a reply in a thread a session took when its receipt was lost until the time to send it had passed",
+	{ timeout: 90_000 },
+	pendingSlackFixture(({ api, created, signed, advance, posts, sendFromTurn, loseNextReceipt }) =>
+		Effect.gen(function* () {
+			const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>)
+			const allowed = yield* api("POST", `/v1/agents/${created.agent_id}`, {
+				version: 1,
+				tools: [
+					{
+						type: "agent_toolset",
+						configs: [{ name: "send_channel_message", take_replies: true }],
+					},
+				],
+			})
+			expect(allowed.status).toBe(200)
+			const finished = yield* api("POST", `/v1/inbound_channels/${created.id}`, {
+				credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+				signing_secret: "slack-pending-signing-secret",
+			})
+			expect(finished.status, yield* Effect.promise(() => finished.clone().text())).toBe(200)
+			const ask = (body: string) =>
+				Effect.gen(function* () {
+					const before = posts.length
+					expect(yield* json(yield* signed(body))).toEqual({ status: "accepted" })
+					yield* advance(3001).pipe(
+						Effect.repeat({
+							times: 40,
+							schedule: Schedule.spaced("75 millis"),
+							until: () => posts.length > before,
+						}),
+					)
+					expect(posts).toHaveLength(before + 1)
+					return posts.at(-1)
+				})
+			yield* ask(mention("1750000000.000001", "Hello"))
+			const rooms = yield* json<{ data: ReadonlyArray<{ id: string }> }>(
+				yield* api("GET", `/v1/inbound_channels/${created.id}/conversations`),
+			)
+			const opened = yield* api("POST", "/v1/sessions", {
+				agent: created.agent_id,
+				environment_id: created.environment_id,
+			})
+			expect(opened.status).toBe(201)
+			const session = yield* json<{ id: string }>(opened)
+			const report = yield* sendFromTurn(session.id, {
+				prompt: "Send Monday report",
+				text: "Monday report",
+				conversation: rooms.data[0]?.id ?? "",
+				takeReplies: true,
+			})
+			expect(report).toMatchObject({ ok: true, takes_replies: true })
+			const thread = posts.find(({ text }) => text === "Monday report")?.ts ?? ""
+			const listed = yield* api("POST", `/v1/inbound_channels/${created.id}`, {
+				senders: { type: "listed", ids: ["UHUMAN"] },
+			})
+			expect(listed.status).toBe(200)
+			// The session that took the thread has the message; the sender's own conversation does not.
+			const receipt = loseNextReceipt()
+			expect(yield* ask(mention("1770000000.000001", "Why Monday?", { thread }))).toMatchObject({
+				thread,
+				text: "Reply to <@UBOT> Why Monday?",
+			})
+			expect(receipt.lost()).toBe(true)
 		}),
 	),
 )
