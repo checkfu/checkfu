@@ -30,6 +30,7 @@ const safeName = (value: string) => value.replaceAll(/[^a-zA-Z0-9_.-]/gu, "-")
 
 export interface EgressNetworkOptions {
 	readonly runnerId: string
+	readonly environmentId: string
 	readonly image: string
 	readonly platform?: string
 	/** The host name the forwarder reaches the runner's host by. */
@@ -91,9 +92,9 @@ export const scopedEgressNetwork = (options: EgressNetworkOptions) =>
 					? Effect.void
 					: Effect.fail(new EgressNetworkFailed({ message: `${step}: ${ran.stderr}` })),
 			)
-		const prefix = `checkfu-runner-${safeName(options.runnerId)}`
+		const prefix = `checkfu-runner-${safeName(options.runnerId)}-${safeName(options.environmentId)}`
 		const forwarder = `${prefix}-egress`
-		const label = `checkfu.runner-egress=${options.runnerId}`
+		const label = `checkfu.runner-egress=${options.runnerId}/${options.environmentId}`
 		const networkOf = (session: string) => `${prefix}-session-${safeName(session)}`
 		const removeNetwork = (network: string) =>
 			Effect.andThen(
