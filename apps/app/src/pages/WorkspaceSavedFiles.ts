@@ -7,6 +7,7 @@ import { Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
+import { byteSize } from "../artifact-view.ts"
 import { hrefWith } from "../effect-ui/Navigation.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -80,7 +81,7 @@ export const WorkspaceSavedFiles = Html.component({
 			}
 			const options = namedOptions(
 				items.map(({ id, name, size, origin, created_at }) => {
-					const label = `${name} · ${size} bytes · ${origin}`
+					const label = `${name} · ${byteSize(size)} · ${origin}`
 					if ((names.get(name) ?? 0) <= 1) {
 						return { id, label }
 					}

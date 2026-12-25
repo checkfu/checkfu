@@ -1838,8 +1838,8 @@ it.each([undefined, "choices"])(
 			await click(button(container, "Choose a saved File"))
 			await click(await screen.findByRole("button", { name: "Load more Files" }))
 			const picker = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Saved File" })
-			expect(picker.options[1]?.textContent).toContain("19 bytes · Upload · file_upload")
-			expect(picker.options[2]?.textContent).toContain("11 bytes · Session output · file_output")
+			expect(picker.options[1]?.textContent).toContain("19 B · Upload · file_upload")
+			expect(picker.options[2]?.textContent).toContain("11 B · Session output · file_output")
 			expect(button(container, "Use file").disabled).toBe(true)
 			await choose(picker, "file_output")
 			const candidate = await screen.findByRole("link", {
