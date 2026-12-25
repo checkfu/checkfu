@@ -12,7 +12,11 @@ import {
 	MemoryVersionNotFound,
 	makeVersionedMemoryStoreFromStub,
 } from "./Memory/VersionedMemoryStore.ts"
-import type { MemoryVersionPage, MemoryVersionSummary } from "./Memory/VersionedMemoryStore.ts"
+import type {
+	MemoryStoreBusy,
+	MemoryVersionPage,
+	MemoryVersionSummary,
+} from "./Memory/VersionedMemoryStore.ts"
 import { RepoClient } from "./Repo/RepoClient.ts"
 import { TenantClient } from "./Tenant/TenantClient.ts"
 import type { TenantStub } from "./Tenant/TenantClient.ts"
@@ -482,7 +486,7 @@ export const MemoryAccess = Effect.gen(function* () {
 			readonly author: string
 			readonly workspaceId?: WorkspaceId
 		},
-	): Effect.Effect<void, MemoryStoreNotFoundError | MemoryVersionNotFound> =>
+	): Effect.Effect<void, MemoryStoreNotFoundError | MemoryVersionNotFound | MemoryStoreBusy> =>
 		Effect.gen(function* () {
 			const store = yield* resolveStore(storeId, input.workspaceId)
 			if (store === null || store.status === "deleted") {
