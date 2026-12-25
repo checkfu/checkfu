@@ -635,16 +635,19 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 })
 
 describe("a session's context", () => {
-	/** Follows each read with a write to the context that is due as soon as the reader pauses. */
-	const writesAfterEachRead = (store: ReturnType<typeof makeSessionStore>) => {
+	/** Follows each read and each stored event with a write to the context, due as soon as the runner pauses. */
+	const writesAlongside = (store: ReturnType<typeof makeSessionStore>) => {
 		const client = makeSessionClientFromStores(() => store)
 		const written: Record<string, number> = {}
+		/** Whether each write found the system message in the context. */
+		const foundMessage: Array<boolean> = []
 		const contextNow = () => decodeSessionExtendedContext(store.getDetails().system_context_json)
 		const write = Effect.sync(() => {
 			const turn = String(Object.keys(written).length + 1)
 			written[turn] = 1
 			queueMicrotask(() => {
 				const context = contextNow()
+				foundMessage.push(context.system_messages !== undefined)
 				store.patchDetails({
 					system_context_json: JSON.stringify({
 						...context,
@@ -657,15 +660,21 @@ describe("a session's context", () => {
 			...client,
 			forSession: (id) => {
 				const stub = client.forSession(id)
-				return { ...stub, getSnapshot: () => Effect.tap(stub.getSnapshot(), () => write) }
+				return {
+					...stub,
+					getSnapshot: () => Effect.tap(stub.getSnapshot(), () => write),
+					appendEvent: (input) => Effect.tap(stub.appendEvent(input), () => write),
+				}
 			},
 		})
-		return { layer, written, contextNow }
+		return { layer, written, foundMessage, contextNow }
 	}
 
 	it("keeps what another fiber writes to it while a system message is added", async () => {
 		using db = new DatabaseSync(":memory:")
-		const { layer, written, contextNow } = writesAfterEachRead(makeSessionStore(makeNodeDoSql(db)))
+		const { layer, written, foundMessage, contextNow } = writesAlongside(
+			makeSessionStore(makeNodeDoSql(db)),
+		)
 		const tenants = makeTenantClientMemory()
 		const sessionId = SessionId.make("sesn_context_write")
 		await Effect.runPromise(
@@ -676,6 +685,8 @@ describe("a session's context", () => {
 					makeStubHarness(() => Effect.never),
 				)
 				yield* openTestSession(runner, sessionId)
+				yield* Effect.promise(() => Promise.resolve())
+				foundMessage.length = 0
 				const added = yield* runner
 					.sendSystemMessage({
 						session_id: sessionId,
@@ -689,6 +700,8 @@ describe("a session's context", () => {
 			}),
 		).finally(() => tenants.close())
 		expect(Object.keys(written).length).toBeGreaterThan(0)
+		expect(foundMessage).toContain(false)
+		expect(foundMessage).toContain(true)
 		expect(contextNow()).toMatchObject({
 			system_messages: ["Answer in French."],
 			turn_completed_at: written,
@@ -697,7 +710,7 @@ describe("a session's context", () => {
 
 	it("keeps what another fiber writes to it while a turn asks the model", async () => {
 		using db = new DatabaseSync(":memory:")
-		const { layer, written, contextNow } = writesAfterEachRead(makeSessionStore(makeNodeDoSql(db)))
+		const { layer, written, contextNow } = writesAlongside(makeSessionStore(makeNodeDoSql(db)))
 		const tenants = makeTenantClientMemory()
 		const sessionId = SessionId.make("sesn_context_turn")
 		await Effect.runPromise(

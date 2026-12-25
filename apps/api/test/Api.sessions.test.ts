@@ -359,14 +359,14 @@ describe("Session agent overrides", () => {
 						const stub = client.forSession(id)
 						return {
 							...stub,
-							applyAction: (action) => {
-								if (!change || action.type !== "start_turn") {
-									return stub.applyAction(action)
+							submitUserInput: (input) => {
+								if (!change) {
+									return stub.submitUserInput(input)
 								}
 								change = false
 								return Effect.andThen(
 									stub.selectRuntime({ harness: "pi", model: { id: "claude-sonnet-5-5" } }),
-									stub.applyAction(action),
+									stub.submitUserInput(input),
 								)
 							},
 						}

@@ -1152,16 +1152,124 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			)
 			for (const { before, cut, after } of runs) {
 				expect(after).toEqual(whole)
-				if (kind === "first messages" && cut.turn === 0) {
-					// Messages may be stored before the turn that reads them starts, never after.
-					expect(cut.status).toBe("idle")
-				} else {
-					expect([before, whole]).toContainEqual(cut)
-				}
+				expect([before, whole]).toContainEqual(cut)
 			}
 		},
 		60_000,
 	)
+
+	it("reads the first messages once when another person writes before they are sent again", async () => {
+		const runKilledAt = async (at: number) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_700_970_000_000
+			let armedAt: number | null = null
+			const now = () => clockMs
+			const tenantMem = makeTenantClientMemory(now)
+			const repoMem = makeRepoClientMemory(now)
+			const sessionId = SessionId.make("sesn_first_again")
+			const killed = killedAtWrite(db, at)
+			const read = new Map<number, ReadonlyArray<string>>()
+			const open = (sql: DoSql) =>
+				makeSessionObjectController({
+					sql,
+					alarmPlatform: {
+						getAlarm: () => armedAt,
+						setAlarm: (dueAt) => {
+							armedAt = dueAt
+						},
+						deleteAlarm: () => {
+							armedAt = null
+						},
+					},
+					now,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					harness: makeStubHarness(({ turn, input }) =>
+						Effect.sync(() => {
+							read.set(turn, input)
+							return makeReply("Answer")
+						}),
+					),
+				})
+			let object = open(killed.sql)
+			const rpc = makeSimulatedDoRpcClient(() => object)
+			try {
+				return await Effect.runPromise(
+					Effect.gen(function* () {
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+						const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
+						const sendFirst = Effect.suspend(() =>
+							runner.sendInitialMessages({
+								...ids,
+								messages: [
+									{ text: "one", actor: "ann" },
+									{ text: "two", actor: "ann", event_id: "evt_two" },
+								],
+							}),
+						)
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						killed.arm()
+						yield* Effect.exit(sendFirst)
+						// The step is over when the object has died or writes nothing more.
+						for (let quiet = 0, seen = -1; quiet < 15; quiet += 1) {
+							if (seen !== killed.writes()) {
+								seen = killed.writes()
+								quiet = 0
+							}
+							yield* Effect.sleep("2 millis")
+						}
+						const died = killed.disarm()
+						if (died) {
+							object = open(makeNodeDoSql(db))
+						}
+						// An object stores a started turn and its alarm as one write, which this storage counts as two.
+						if (died && armedAt === null && object.store.getState().status === "running") {
+							return null
+						}
+						yield* runner.sendUserMessage({ ...ids, text: "three", actor: "bob" })
+						const again = yield* sendFirst
+						const settled = () =>
+							object.store.getState().status === "idle" && object.store.countPendingInputs() === 0
+						for (let tick = 0; tick < 12 && !settled(); tick += 1) {
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							if (armedAt !== null) {
+								armedAt = null
+								yield* Effect.promise(() => object.fireAlarm(clockMs))
+							}
+							yield* Effect.sleep("5 millis")
+						}
+						const turns = [...read]
+							.toSorted(([a], [b]) => a - b)
+							.map(([turn, texts]) => `${object.store.getTurnActor(turn)}: ${texts.join(", ")}`)
+						const answered = `${object.store.getTurnActor(again.turn)}: ${read.get(again.turn)?.join(", ")}`
+						return { died, answered, turns: turns.toSorted() }
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		}
+		const wrong: Array<unknown> = []
+		let split = 0
+		let at = 1
+		for (let died = true; died; at += 1) {
+			const run = await runKilledAt(at)
+			if (run === null) {
+				split += 1
+				continue
+			}
+			died = run.died
+			const expected = { answered: "ann: one, two", turns: ["ann: one, two", "bob: three"] }
+			if (JSON.stringify(run) !== JSON.stringify({ died, ...expected })) {
+				wrong.push({ at, ...run })
+			}
+		}
+		expect(at).toBeGreaterThan(3)
+		expect(split).toBeLessThan(2)
+		expect(wrong).toEqual([])
+	}, 60_000)
 
 	it.each(["reply", "stop", "pause"] as const)(
 		"announces the end of a %s once wherever the object dies",
