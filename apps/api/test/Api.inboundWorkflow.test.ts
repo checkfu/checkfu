@@ -44,11 +44,10 @@ import type { InboundChannel } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { SessionId } from "@checkfu/domain/Session"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
-import * as Mac from "effect/crypto/Mac"
 import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
 import { CatalogCredentialNetwork } from "../src/Http/VaultsHandlers.ts"
 import { sessionConnectionRequest } from "../src/Incoming/SessionConnectionRequests.ts"
-import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
+import { TokenSigningTest } from "../src/Session/TokenSigning.ts"
 import type { ConnectionLink } from "../src/Workspace/ConnectionRequestTool.ts"
 import { makeVaultsTestLayer } from "./helpers/VaultsHarness.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -4643,7 +4642,7 @@ it(
 						run(
 							sessionConnectionRequest(session, turn, service).pipe(
 								Effect.provideService(InboundChannels, channels),
-								Effect.provide([WebhookSigningMasterKeyTest, Mac.layerWebCrypto]),
+								Effect.provide(TokenSigningTest),
 							),
 						)
 					const { fetch } = yield* makeApiHandler.pipe(

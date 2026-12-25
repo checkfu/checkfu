@@ -32,14 +32,14 @@ const sha256 = async (text: string) =>
 export const connectTokenHash = sha256
 export const connectBrowserHash = sha256
 
-export const signConnectState = (state: Omit<ConnectState, "typ">, secret: string) =>
-	signToken(STATE_PREFIX, JSON.stringify({ typ: "connect_sign_in", ...state }), secret)
+export const signConnectState = (state: Omit<ConnectState, "typ">, keys: ReadonlyArray<string>) =>
+	signToken(STATE_PREFIX, JSON.stringify({ typ: "connect_sign_in", ...state }), keys)
 
 export const readConnectState = async (
 	state: string,
-	secret: string,
+	keys: ReadonlyArray<string>,
 ): Promise<ConnectState | null> => {
-	const payload = await verifyToken(STATE_PREFIX, state, secret)
+	const payload = await verifyToken(STATE_PREFIX, state, keys)
 	return payload === null ? null : Option.getOrNull(decodeState(payload))
 }
 

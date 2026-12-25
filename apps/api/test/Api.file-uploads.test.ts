@@ -20,8 +20,8 @@ import * as Stream from "effect/Stream"
 import type { ByteRange } from "../src/Files/ByteRange.ts"
 import { FileStore, FileStoreError } from "../src/Files/FileStore.ts"
 import { makeStoreFile } from "../src/Files/StoreFile.ts"
-import { SessionTokenSigningSecret } from "../src/Http/SessionTokenAuth.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { tokenSigningFor } from "../src/Session/TokenSigning.ts"
 import { DEFAULT_STORAGE_SCOPE as SCOPE } from "../src/Placement.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
@@ -117,7 +117,7 @@ const withFiles = <A>(
 						? storage.purge(id)
 						: Effect.andThen(beforePurge(id), storage.purge(id))
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-					Effect.provideService(SessionTokenSigningSecret, "test-file-links"),
+					Effect.provide(tokenSigningFor("test-file-links")),
 					Effect.provideService(FileStore, {
 						...storage,
 						put: (id, reservation, body, size) =>

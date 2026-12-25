@@ -55,30 +55,31 @@ const importHmacKey = (secret: string) =>
 		["sign", "verify"],
 	)
 
-/** Signs payload text as `<prefix><payload>.<signature>`, both base64url, with HMAC-SHA256. */
+/** Signs payload text as `<prefix><payload>.<signature>`, both base64url, with HMAC-SHA256 and the first key. */
 export const signToken = async (
 	prefix: string,
 	payload: string,
-	signingSecret: string,
+	keys: ReadonlyArray<string>,
 ): Promise<string> => {
-	if (signingSecret.length === 0) {
-		throw new Error("Token signing secret must not be empty.")
+	const [current] = keys
+	if (current === undefined) {
+		throw new Error("Signing a token needs a key.")
 	}
 	const encoded = toBase64Url(new TextEncoder().encode(payload))
-	const key = await importHmacKey(signingSecret)
+	const key = await importHmacKey(current)
 	const sigBytes = new Uint8Array(
 		await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded)),
 	)
 	return `${prefix}${encoded}.${toBase64Url(sigBytes)}`
 }
 
-/** Returns the payload text of a token with this prefix and a valid HMAC-SHA256 signature, or null. */
+/** Returns the payload text of a token with this prefix that one of the keys signed, or null. */
 export const verifyToken = async (
 	prefix: string,
 	token: string,
-	signingSecret: string,
+	keys: ReadonlyArray<string>,
 ): Promise<string | null> => {
-	if (signingSecret.length === 0 || !token.startsWith(prefix)) {
+	if (!token.startsWith(prefix)) {
 		return null
 	}
 	const rest = token.slice(prefix.length)
@@ -93,14 +94,13 @@ export const verifyToken = async (
 	}
 	const sigCopy = new Uint8Array(sigBytes.byteLength)
 	sigCopy.set(sigBytes)
-	const key = await importHmacKey(signingSecret)
-	const valid = await crypto.subtle.verify(
-		"HMAC",
-		key,
-		sigCopy,
-		new TextEncoder().encode(payloadB64),
+	const signed = new TextEncoder().encode(payloadB64)
+	const matches = await Promise.all(
+		keys.map(async (key) =>
+			crypto.subtle.verify("HMAC", await importHmacKey(key), sigCopy, signed),
+		),
 	)
-	const payloadBytes = valid ? fromBase64Url(payloadB64) : null
+	const payloadBytes = matches.includes(true) ? fromBase64Url(payloadB64) : null
 	return payloadBytes === null ? null : new TextDecoder().decode(payloadBytes)
 }
 
@@ -110,16 +110,16 @@ export const verifyToken = async (
  */
 export const mintSessionToken = (
 	claims: SessionTokenClaims,
-	signingSecret: string,
-): Promise<string> => signToken(SESSION_TOKEN_PREFIX, JSON.stringify(claims), signingSecret)
+	keys: ReadonlyArray<string>,
+): Promise<string> => signToken(SESSION_TOKEN_PREFIX, JSON.stringify(claims), keys)
 
 /** Verifies a session token's HMAC-SHA256 signature and expiry, returning its claims or null. */
 export const verifySessionToken = async (
 	token: string,
-	signingSecret: string,
+	keys: ReadonlyArray<string>,
 	nowSec: number = Math.floor(Date.now() / 1000),
 ): Promise<SessionTokenClaims | null> => {
-	const payload = await verifyToken(SESSION_TOKEN_PREFIX, token, signingSecret)
+	const payload = await verifyToken(SESSION_TOKEN_PREFIX, token, keys)
 	if (payload === null) {
 		return null
 	}
