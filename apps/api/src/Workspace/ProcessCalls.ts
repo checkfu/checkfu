@@ -56,9 +56,7 @@ export const answerProcessCall = async (
 				},
 				signal,
 			)
-			return refused === undefined
-				? { type: "started", id }
-				: { type: "refused", message: `The process did not start: ${refused}` }
+			return refused === undefined ? { type: "started", id } : { type: "refused", message: refused }
 		}
 		case "read": {
 			const read = await readProcess(run, call.id, call.offset, signal)

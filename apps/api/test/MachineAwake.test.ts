@@ -383,6 +383,16 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		using lost = await awakeSession("sess_lost_answer")
 		lost.machine.startAnswer = ""
 		await expect(lost.process(start)).rejects.toThrow("may be running")
+
+		using cutOff = await awakeSession("sess_paused_meanwhile")
+		cutOff.machine.during = () => {
+			cutOff.machine.incarnation = 2
+			cutOff.api.paused = true
+			throw new Error("Network connection lost.")
+		}
+		await expect(cutOff.process(start)).rejects.toThrow(
+			/^This call may not have finished: .* workspace_paused: /u,
+		)
 	})
 
 	it("gives up on a report that fails three times, so that an archive can end", async () => {

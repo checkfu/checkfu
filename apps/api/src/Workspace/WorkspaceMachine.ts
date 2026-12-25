@@ -1093,7 +1093,7 @@ export const makeWorkspaceMachine = (options: {
 					throw new MachineReplaced({ restored: error.restored, call: "stopped" })
 				}
 				if (isMachineStartPaused(error)) {
-					throw error
+					throw new Error(`${REPLACED_CALL.stopped} ${MACHINE_START_PAUSED}`, { cause: error })
 				}
 				failure = error
 			}
