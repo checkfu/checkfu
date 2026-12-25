@@ -13,7 +13,6 @@ import {
 	submittedSessionEventId,
 	addModelUsage,
 	HARNESS_UNAVAILABLE,
-	HARNESS_UNAVAILABLE_MESSAGE,
 } from "@checkfu/domain/Session"
 import type { RunBudgetReport } from "../Workflow/AutomationStore.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
@@ -3651,7 +3650,12 @@ FROM session_meta WHERE id=1`,
 				return { type: "needs_budget_stop", agentId: meta.agentId, reason: spendStop }
 			}
 			const replied = ending.type === "replied" ? ending : undefined
-			const failed = ending.type === "failed" && spendStop === null ? ending : undefined
+			const failed =
+				ending.type === "failed" &&
+				spendStop === null &&
+				!(interrupted && ending.error.type === HARNESS_UNAVAILABLE)
+					? ending
+					: undefined
 			const stopReason: StopReason = {
 				type:
 					spendStop ??
@@ -3759,29 +3763,35 @@ FROM session_meta WHERE id=1`,
 					return null
 				}
 				applyActionInTx(
-					{ type: "complete_turn", stopReason: stopped ? "budget_reached" : "error" },
+					{ type: "complete_turn", stopReason: stopped ? "budget_reached" : "interrupted" },
 					atMs,
 				)
 			}
 			const cancelledIds = cancelPendingCalls(turn)
-			const failure =
-				cause === "recovery_strike"
-					? {
-							type: "recovery_exhausted",
-							message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
-						}
-					: { type: HARNESS_UNAVAILABLE, message: HARNESS_UNAVAILABLE_MESSAGE }
+			const failed = cause === "recovery_strike" && !stopped
+			const interrupted = !failed && !stopped
 			const closed = closeSegmentInTx(
 				snapshot,
 				{ turn, segment: Math.max(1, fence.segment), openRequestId },
 				{
 					usage: EMPTY_MODEL_USAGE,
 					isError: !stopped,
-					...(stopped ? {} : { error: { ...failure, retry: "exhausted" } }),
+					...(failed
+						? {
+								error: {
+									type: "recovery_exhausted",
+									message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
+									retry: "exhausted",
+								},
+							}
+						: {}),
 					status: {
 						type: "idle",
 						payload: {
-							stop_reason: { type: stopped ? "budget_reached" : "retries_exhausted" },
+							stop_reason: {
+								type: stopped ? "budget_reached" : failed ? "retries_exhausted" : "interrupted",
+							},
+							...(interrupted ? { interrupted_by_user: true } : {}),
 							...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
 						},
 					},
