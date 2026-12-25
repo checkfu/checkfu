@@ -215,6 +215,7 @@ export const saveArtifact = async (
 		}
 	}
 	let toSave: ReadonlyArray<string> = orderedPaths
+	let outdated: ReadonlyArray<string> = []
 	if (saveTo !== "") {
 		const files: Array<SessionArtifactContent> = []
 		for (const path of orderedPaths) {
@@ -241,6 +242,7 @@ export const saveArtifact = async (
 			return refused(checked.message)
 		}
 		toSave = checked.changed
+		outdated = checked.outdated
 	}
 	const entries: Array<{ readonly path: string; readonly file_id: string }> = []
 	let total = 0
@@ -287,7 +289,11 @@ export const saveArtifact = async (
 			artifact.changed
 				? `Saved ${saved} as artifact ${artifact.artifact_id}, version ${artifact.version}, with ${files}.`
 				: `${saved} is unchanged: artifact ${artifact.artifact_id} is still at version ${artifact.version}, with ${files}.`
-		}${saveTo === "" ? "" : ` That version is now mounted at ${saveTo}.`}`,
+		}${saveTo === "" ? "" : ` That version is now mounted at ${saveTo}.`}${
+			outdated.length === 0
+				? ""
+				: ` Another session replaced or removed these files after your copy was made, and its change was kept: ${outdated.join(", ")}. Read them at ${saveTo} before you change them.`
+		}`,
 		false,
 	)
 }

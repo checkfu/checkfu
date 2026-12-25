@@ -24,7 +24,11 @@ const CheckedSessionArtifactSource = Schema.Union([
 export type CheckedSessionArtifactSource = typeof CheckedSessionArtifactSource.Type
 
 const CheckedSessionArtifactUpdate = Schema.Union([
-	Schema.Struct({ ok: Schema.Literal(true), changed: Schema.Array(Schema.String) }),
+	Schema.Struct({
+		ok: Schema.Literal(true),
+		changed: Schema.Array(Schema.String),
+		outdated: Schema.Array(Schema.String),
+	}),
 	Refused,
 ])
 export type CheckedSessionArtifactUpdate = typeof CheckedSessionArtifactUpdate.Type

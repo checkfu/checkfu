@@ -73,6 +73,7 @@ const workspace = (
 		checkUpdate: async (_saveTo, entries) => ({
 			ok: true,
 			changed: entries.map(({ path }) => path),
+			outdated: [],
 		}),
 		updateArtifact: async (_saveTo, entries) => ({
 			ok: true,
@@ -157,7 +158,7 @@ describe("the save_artifact tool", () => {
 			{
 				checkUpdate: async (saveTo, files, remove) => {
 					checks.push({ saveTo, paths: files.map(({ path, size }) => [path, size]), remove })
-					return { ok: true, changed: ["new.md"] }
+					return { ok: true, changed: ["new.md"], outdated: ["same.md"] }
 				},
 			},
 		)
@@ -166,7 +167,7 @@ describe("the save_artifact tool", () => {
 			ports,
 		)
 		expect(textOf(result)).toBe(
-			"Saved /mnt/artifacts/notes as artifact art_1, version 2, with 1 file. That version is now mounted at /mnt/artifacts/notes.",
+			"Saved /mnt/artifacts/notes as artifact art_1, version 2, with 1 file. That version is now mounted at /mnt/artifacts/notes. Another session replaced or removed these files after your copy was made, and its change was kept: same.md. Read them at /mnt/artifacts/notes before you change them.",
 		)
 		expect(checks).toEqual([
 			{

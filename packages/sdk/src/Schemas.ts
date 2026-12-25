@@ -2344,10 +2344,16 @@ const GitHubRepositoryMount = GitHubRepositoryResource.mapFields((fields) => ({
 	...fields,
 	requires_token: Schema.optionalKey(Schema.Literal(true)),
 }))
+const StoredArtifactMount = ArtifactMount.mapFields((fields) => ({
+	...fields,
+	older_copies: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ path: Schema.String, sha256: Schema.String })),
+	),
+}))
 export const SessionMount = Schema.Union([
 	GitHubRepositoryMount,
 	MemoryStoreResource,
-	ArtifactMount,
+	StoredArtifactMount,
 	SkillMount,
 	FileMount,
 ])
@@ -2363,7 +2369,9 @@ export const memoryStoresOf = (
 ): ReadonlyArray<MemoryStoreResource> =>
 	resources.filter((resource) => resource.type === "memory_store")
 
-export const artifactsOf = (resources: ReadonlyArray<SessionMount>): ReadonlyArray<ArtifactMount> =>
+export const artifactsOf = (
+	resources: ReadonlyArray<SessionMount>,
+): ReadonlyArray<typeof StoredArtifactMount.Type> =>
 	resources.filter((resource) => resource.type === "artifact")
 
 export const skillsOf = (resources: ReadonlyArray<SessionMount>): ReadonlyArray<SkillMount> =>

@@ -88,7 +88,9 @@ The mount starts from the current version, so it takes no `version`. The files u
 
 Every other file is kept. The mount then shows the version the agent saved, and the next Session that mounts the Artifact starts from it. Nothing is saved without this call.
 
-If another Session saved a version in between, files that only one side changed are all kept. If both changed the same file, the call names it and saves nothing. The agent can leave that file out and save again, which mounts the newest files, and then add its own change to them.
+If another Session saved a version in between, files that only one side changed are all kept. If both changed the same file, the call names it and saves nothing. The agent can leave that file out and save again, which mounts the newest files, and then add its own change to them. A directory that still holds an older copy of a file another Session replaced or removed doesn't bring that copy back: the call keeps the newer state and names the file.
+
+Every Session that mounts the Artifact with `read_write` can replace its files, because the call refuses only changes made at the same time. If your product serves named users, mount one Artifact per user. Every earlier version stays, so you can read or mount it again.
 
 Opening an Artifact this way needs the `artifacts:write` scope, when you create, fork or replay a Session and when you set an Automation's resources. An inbound channel refuses it. Anyone who may send messages to the Session can lead its agent to save, and subagents can save too.
 

@@ -522,6 +522,8 @@ const serializeResources = (
 		switch (resource.type) {
 			case "github_repository":
 				return { ...Struct.omit(resource, ["requires_token"]), ...times }
+			case "artifact":
+				return { ...Struct.omit(resource, ["older_copies"]), ...times }
 			case "file":
 				return {
 					...resource,

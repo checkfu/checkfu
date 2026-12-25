@@ -1461,6 +1461,50 @@ describe("saving the next version of a mounted artifact", () => {
 			}),
 		))
 
+	it("does not put back an older copy that is still in the session's directory", () =>
+		withSessions((apiFetch, { createSessionWith, workspaceFiles, artifactFiles, saveTo }) =>
+			Effect.gen(function* () {
+				const { id } = yield* createFolder(apiFetch, [
+					{ path: "a.md", content: "a0" },
+					{ path: "b.md", content: "b0" },
+					{ path: "c.md", content: "c0" },
+				])
+				const mine = yield* createSessionWith([writable(id)])
+				const theirs = yield* createSessionWith([writable(id)])
+				const files = workspaceFiles(mine.id)
+				files.set("/workspace/out/a.md", "a1")
+				files.set("/workspace/out/b.md", "b0")
+				files.set("/workspace/out/c.md", "c0")
+				workspaceFiles(theirs.id).set("/workspace/out/b.md", "b2")
+				expect(yield* saveTo(theirs.id, "/workspace/out", ["c.md"])).toContain("version 2")
+				expect(yield* saveTo(mine.id, "/workspace/out")).toContain("version 3")
+
+				const read = (path: string) =>
+					Effect.promise(() => artifactFiles(mine.id).read(`${FOLDER}/${path}`))
+				files.set("/workspace/out/a.md", "a2")
+				const second = yield* saveTo(mine.id, "/workspace/out")
+				expect(second).toContain("version 4, with 2 files.")
+				expect(second).toContain("its change was kept: b.md, c.md.")
+				expect(yield* read("a.md")).toBe("a2")
+				expect(yield* read("b.md")).toBe("b2")
+				expect((yield* readFolder(apiFetch, id)).files).toEqual([
+					["a.md", 2],
+					["b.md", 2],
+				])
+				const session = yield* Effect.flatMap(
+					request(apiFetch, "GET", `/v1/sessions/${mine.id}`),
+					json<{ readonly resources: ReadonlyArray<object> }>,
+				)
+				expect(session.resources[0]).not.toHaveProperty("older_copies")
+
+				files.set("/workspace/out/b.md", "b3")
+				expect(yield* saveTo(mine.id, "/workspace/out")).toContain("version 5")
+				files.set("/workspace/out/b.md", "b0")
+				expect(yield* saveTo(mine.id, "/workspace/out")).toContain("version 6")
+				expect(yield* read("b.md")).toBe("b0")
+			}),
+		))
+
 	it("looks at the newest version again when one is added while the files are being stored", () =>
 		withSessions(
 			(apiFetch, { createSessionWith, workspaceFiles, artifactFiles, fileStore, saveTo }) =>
