@@ -257,6 +257,10 @@ The endpoints are under `/v1/history_stores/{history_store_id}`.
 
 `POST /v1/runs` takes an agent, a `prompt` and an optional `output_schema`. It runs the prompt on a Session made for the request, waits up to `timeout_ms` for the run to settle, and returns the run with its reply and parsed output. The Session is deleted when the request ends. An agent with `replies_only` set runs without a machine or file tools.
 
+A run still going at `timeout_ms` is stopped: it answers `status: "stopped"` with an `error` of type `timeout` and its usage so far.
+
+Send an `Idempotency-Key` to retry a lost answer without paying for a second run. A repeat with the same key and body gets the first request's answer, and waits for its run if that is still going. For this, Checkfu keeps the answer, with its reply and parsed output, for about 24 hours. An answer above 128 KiB is not kept, and its repeat gets `409`. Without a key nothing is kept. The TypeScript SDK sends a key by itself; create the client with `autoIdempotencyKey: false` to keep nothing.
+
 Runs that keep failing the same way are grouped into [failure issues](#failure-issues).
 
 ### A turn as a trace
