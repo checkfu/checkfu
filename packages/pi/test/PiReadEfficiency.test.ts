@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite"
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
 import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript"
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
@@ -215,7 +214,11 @@ import { makePiSession } from "../src/Pi/Session.ts"
 import type { PiSessionOptions } from "../src/Pi/Session.ts"
 import { SqliteTurnFence } from "../src/Pi/TurnFence.ts"
 import type { SqlExecutor } from "../src/Pi/TurnFence.ts"
-import { bindSqliteValue, makeTestObjectState } from "./helpers/DurableObjectState.ts"
+import {
+	bindSqliteValue,
+	makeTestObjectState,
+	openObjectDatabase,
+} from "./helpers/DurableObjectState.ts"
 import type { WorkerObjectState } from "../src/Protocol/Cloudflare.ts"
 import type { StoredProviderAddress } from "../src/Providers/Credentials.ts"
 import { MAX_TOOL_CALLS_PER_TURN } from "../src/Protocol/SessionFields.ts"
@@ -1134,7 +1137,7 @@ describe("PiDurableEngine single-pass turnEntries scans", () => {
 })
 
 const createCountingSqlExecutor = () => {
-	const db = new DatabaseSync(":memory:")
+	const db = openObjectDatabase()
 	const queries: Array<string> = []
 	const sql: SqlExecutor = {
 		exec: (query, ...bindings) => {
