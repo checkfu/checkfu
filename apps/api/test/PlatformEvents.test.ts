@@ -716,3 +716,57 @@ it("lists as many of a turn's files as a delivery can hold, and counts them all"
 	expect(new TextEncoder().encode(JSON.stringify(long)).byteLength).toBeLessThan(40 * 1024)
 	expect(long.files.length).toBeGreaterThan(5)
 })
+
+it(
+	"starts an Automation when a person archives a Session after its message's turn",
+	{ timeout: 60_000 },
+	() =>
+		inWorld((world, { published }) =>
+			Effect.gen(function* () {
+				const { id } = yield* world.session
+				const messenger = yield* world.automation(
+					"Messenger",
+					{
+						first: {
+							type: "if",
+							cases: [
+								{
+									when: {
+										all: [
+											{
+												value: "{{trigger.body.type}}",
+												op: "equals",
+												to: "session.status_terminated",
+											},
+										],
+									},
+									then: "end",
+								},
+							],
+							else: "send",
+						},
+						send: {
+							type: "message",
+							session_id: id,
+							text: "Anything left?",
+							then: { out: "end", error: null },
+						},
+						end: { type: "end", result: "{{trigger.body.type}}" },
+					},
+					[{ event: "session.status_idled" }, { event: "session.status_terminated" }],
+				)
+				yield* world.turn(id)
+				yield* announce(published)
+				yield* Effect.sleep("500 millis")
+				const announced = published.length
+				yield* world.call("POST", `/v1/sessions/${id}/archive`)
+				yield* announce(published.slice(announced))
+				yield* Effect.sleep("500 millis")
+				const { data } = yield* world.call<Listed>("GET", `/v1/automations/${messenger.id}/runs`)
+				expect(data.map(({ result }) => result)).toEqual([
+					"session.status_terminated",
+					"session.status_idled",
+				])
+			}),
+		),
+)

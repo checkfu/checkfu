@@ -108,11 +108,7 @@ export const sessionSpilloverPrefix = (tenantId: string, sessionId: string): str
 	`session-spillover/${tenantId}/${sessionId}/`
 
 /** The `session.status_terminated` event a terminated session's webhook announces. */
-export const SessionTerminatedEvent = Schema.Struct({
-	seq: Schema.Int,
-	occurred_at: Schema.Int,
-	turn: Schema.optionalKey(Schema.Int),
-})
+export const SessionTerminatedEvent = Schema.Struct({ seq: Schema.Int, occurred_at: Schema.Int })
 
 /** Decoded `SessionTerminatedEvent`. */
 export type SessionTerminatedEvent = typeof SessionTerminatedEvent.Type
@@ -4748,15 +4744,11 @@ FROM session_meta WHERE id=1`,
 	const latestTerminatedEvent = (): SessionTerminatedEvent | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT seq, created_at, turn FROM events WHERE type = 'session.status_terminated' ORDER BY seq DESC LIMIT 1",
+			"SELECT seq, created_at FROM events WHERE type = 'session.status_terminated' ORDER BY seq DESC LIMIT 1",
 		)
 		return row === undefined
 			? null
-			: {
-					seq: rowNumber(row, "seq"),
-					occurred_at: rowNumber(row, "created_at"),
-					turn: rowNumber(row, "turn"),
-				}
+			: { seq: rowNumber(row, "seq"), occurred_at: rowNumber(row, "created_at") }
 	}
 
 	const beginDeletion = (
