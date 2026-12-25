@@ -4606,6 +4606,12 @@ export const AutomationTestResult = Schema.Struct({
 		description: "The rendered prompt in a successful selected Model step Preview.",
 	}),
 	result: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH))),
+	absent_references: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ node: AutomationNodeId, path: Schema.String })),
+	).annotate({
+		description:
+			"References in the previewed steps that name no field of the sample, such as a misspelled one, with the step and the path as written. Each renders as empty text. A field that is present with null or an empty value is not listed, nor is one that an exists condition asks about. A field of trigger.item is listed when no item has it. Left out when there are none.",
+	}),
 	error: Schema.NullOr(AutomationRunError),
 }).annotate({ identifier: "AutomationTestResult" })
 

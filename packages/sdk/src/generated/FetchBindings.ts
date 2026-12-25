@@ -8861,6 +8861,7 @@ export type JsonAutomationTestResult = {
 	readonly text: string | null
 	readonly model_prompt?: string
 	readonly result?: string
+	readonly absent_references?: ReadonlyArray<{ readonly node: string; readonly path: string }>
 	readonly error: JsonAutomationRunError | null
 }
 export type JsonAutomationToolReadiness = {
