@@ -36,6 +36,7 @@ import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import {
+	CONTEXT_CHANGE_REQUEST_PREFIX,
 	isContextChangeRequest,
 	ASK_USER_TOOL,
 	conversationName,
@@ -116,6 +117,7 @@ import { SessionEventBus } from "./SessionEventBus.ts"
 import {
 	SessionRecoveryTickMs,
 	acceptsModelRequest,
+	budgetReportTurn,
 	checkSpendAdmission,
 	isStoppedBySpend,
 	isAutoDrainableStopReason,
@@ -639,14 +641,9 @@ const resolveAutomationUnattended = (
  */
 const noopEnsureTurnActive: SessionRunnerService["ensureTurnActive"] = () => Effect.void
 
-/** `turn` is left out for a context change: only a run that is still going counts it. */
-const runSpendReport = (
-	sessionId: string,
-	spend: SessionCoreState["spend"],
-	turn: number | undefined,
-) => ({
+const runSpendReport = (sessionId: string, spend: SessionCoreState["spend"], turn: number) => ({
 	payer_id: sessionId,
-	...(turn === undefined ? {} : { turn }),
+	turn,
 	spent_micro_usd: spend.settledMicroUsd,
 	unpriced_requests: spend.unpricedRequests,
 })
@@ -656,7 +653,7 @@ const reportToRun = (
 	runId: string | undefined,
 	sessionId: string,
 	spend: SessionCoreState["spend"],
-	turn: number | undefined,
+	turn: number,
 ): Effect.Effect<RunBudgetStanding> =>
 	runId === undefined
 		? Effect.succeed("open")
@@ -732,7 +729,11 @@ const summaryRefusal = (
 			const run = yield* runBudgetStanding(
 				automations,
 				runId,
-				runSpendReport(sessionId, state.spend, undefined),
+				runSpendReport(
+					sessionId,
+					state.spend,
+					budgetReportTurn(CONTEXT_CHANGE_REQUEST_PREFIX, state.turn),
+				),
 			)
 			if (run === "budget_reached" || run === "budget_unavailable") {
 				return {
@@ -3348,7 +3349,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
 				input.session_id,
 				snapshot.state.spend,
-				isContextChangeRequest(input.request_id) ? undefined : snapshot.state.turn,
+				budgetReportTurn(input.request_id, snapshot.state.turn),
 			)
 			if (run === "budget_reached" || run === "budget_unavailable") {
 				return yield* refuse(run)
@@ -3402,7 +3403,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.budget_run_id,
 				input.session_id,
 				stateAfter.spend,
-				isContextChangeRequest(input.request_id) ? undefined : stateAfter.turn,
+				budgetReportTurn(input.request_id, stateAfter.turn),
 			)
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)

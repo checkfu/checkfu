@@ -65,6 +65,7 @@ import { changeMounts } from "./SessionMountChange.ts"
 import type { SessionMountChange } from "./SessionMountChange.ts"
 import {
 	acceptsModelRequest,
+	budgetReportTurn,
 	CURRENT_STEP_SCHEMA_VERSION,
 	buildContainerRebuildSeed,
 	checkRunSpendAdmission,
@@ -1352,12 +1353,11 @@ export const makeSessionStore = (
 	/**
 	 * What to report to the Automation run whose budget holds this session, once a request settled: the
 	 * spend of every turn up to the request's own, because a run that has ended still counts the first.
-	 * A context change is counted only by a run still going, so its report names no turn and the first turn's leaves it out.
+	 * A context change is counted only by a run still going, so the first turn's report leaves it out.
 	 * Null when no budget holds the session.
 	 */
 	const getRunBudgetReport = (requestId: string): SessionRunBudgetReport | null => {
-		const contextChange = isContextChangeRequest(requestId)
-		const counted = contextChange
+		const counted = isContextChangeRequest(requestId)
 			? "turn <= r.turn"
 			: `turn <= r.turn AND (r.turn > 1 OR ${MADE_BY_ITS_TURN})`
 		const row = sqlOne(
@@ -1371,7 +1371,7 @@ export const makeSessionStore = (
 					runId: rowString(row, "run_id"),
 					report: {
 						payer_id: rowString(row, "session_id"),
-						...(contextChange ? {} : { turn: rowNumber(row, "turn") }),
+						turn: budgetReportTurn(requestId, rowNumber(row, "turn")),
 						spent_micro_usd: rowNumber(row, "spent"),
 						unpriced_requests: rowNumber(row, "unpriced"),
 					},
