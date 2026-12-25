@@ -3079,7 +3079,8 @@ export type RestoreSessionWorkspaceBody = typeof RestoreSessionWorkspaceBody.Typ
 export const ForkSessionBody = Schema.Struct({
 	at_seq: Schema.optionalKey(
 		Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-			description: "Optional event sequence number at which to branch the forked session.",
+			description:
+				"Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork.",
 		}),
 	),
 	title: Schema.optionalKey(
@@ -10137,7 +10138,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Fork a session")
 			.annotate(
 				OpenApi.Description,
-				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence.",
+				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",

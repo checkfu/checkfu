@@ -559,6 +559,12 @@ export const SessionHarnessLive = boundedHarness(
 					...buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details),
 					connect_vault: decodeSessionExtendedContext(snapshot.details.system_context_json)
 						.connect_vault,
+					storage: {
+						tenantId: snapshot.meta.tenantId,
+						lineageId: snapshot.meta.lineageId,
+						refName: snapshot.meta.refName,
+						headCommitId: snapshot.state.headCommitId,
+					},
 				}
 			}).pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
@@ -1366,6 +1372,12 @@ export const SessionHarnessLive = boundedHarness(
 										environmentConfig,
 										args.environment_id,
 										gitIdentity,
+										sessionView === null
+											? undefined
+											: {
+													storage: sessionView.storage,
+													machine_credentials: sessionView.machine_credentials.length > 0,
+												},
 									)
 									.pipe(Effect.filterOrFail(machineStarted, machineUnavailable)),
 							).pipe(
