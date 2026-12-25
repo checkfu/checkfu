@@ -10,6 +10,7 @@ import {
 } from "../src/Pi/PiDurableEngine.ts"
 import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
 import { endAtLimitExtension } from "../src/Pi/PiRepeatedCalls.ts"
+import { getOpenRouterCatalogIndex } from "../src/Providers/CatalogIndex.ts"
 import { createProviderModels } from "../src/Providers/ProviderRegistry.ts"
 import type { ProviderSpec } from "../src/Providers/Types.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
@@ -254,6 +255,58 @@ describe("the thinking of finished turns", () => {
 			thoughts: ["first", "second"],
 			calls: ["read"],
 		})
+	})
+
+	it.each(["opus", "sonnet"])("of Claude %s 5.6 follows the route's rule", async (family) => {
+		const dropped = '"prefix_mismatch_behavior":"drop_block"'
+		const direct = await send("anthropic", `claude-${family}-5-6`, [tool("lookup")], finished)
+		const named = await send(
+			"openrouter",
+			`anthropic/claude-${family}-5.6`,
+			[tool("lookup")],
+			finished,
+		)
+		for (const body of [direct, named]) {
+			expect(body).toContain(dropped)
+			expect(body).toContain("signed first")
+		}
+		const gateway = await send(
+			"cloudflare-ai-gateway",
+			`claude-${family}-5-6`,
+			[tool("lookup")],
+			finished,
+		)
+		expect(gateway).not.toContain(dropped)
+		expect(gateway).not.toContain("signed first")
+	})
+
+	it("is sent without the drop setting only to these named models of OpenRouter", async () => {
+		const models = createProviderModels({ env: { OPENROUTER_API_KEY: "sk-or-fixture" } })
+		const without = [...getOpenRouterCatalogIndex().values()].flatMap(({ id, api }) => {
+			if (api !== "anthropic-messages" || !id.startsWith("anthropic/claude-")) {
+				return []
+			}
+			const compat = models.getModel("openrouter", id)?.compat
+			return compat !== undefined &&
+				"supportsMidConvoEffort" in compat &&
+				compat.supportsMidConvoEffort === true
+				? []
+				: [id]
+		})
+		expect(without).toEqual([
+			"anthropic/claude-fable-5",
+			"anthropic/claude-haiku-4.5",
+			"anthropic/claude-mythos-5",
+			"anthropic/claude-opus-4.1",
+			"anthropic/claude-opus-4.5",
+			"anthropic/claude-opus-4.6",
+			"anthropic/claude-opus-4.7",
+			"anthropic/claude-opus-4.8",
+			"anthropic/claude-opus-5",
+			"anthropic/claude-sonnet-4.5",
+			"anthropic/claude-sonnet-4.6",
+			"anthropic/claude-sonnet-5",
+		])
 	})
 })
 
