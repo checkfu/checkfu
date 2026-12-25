@@ -42,6 +42,7 @@ const makePlatform = () => {
 		onWrite: (): void => {},
 		answer: (): Promise<ExecResult> => Promise.resolve({ exitCode: 0, stdout: "", stderr: "0" }),
 		failOpen: false,
+		gone: (): Promise<boolean> => Promise.resolve(false),
 		openAttempts: 0,
 		openDelayMs: 0,
 		failRemove: false,
@@ -127,6 +128,7 @@ const makePlatform = () => {
 			state.disk = undefined
 		},
 		sandboxes: {
+			gone: () => Effect.promise(() => state.gone()),
 			open: (key: string) =>
 				Effect.andThen(
 					Effect.andThen(
@@ -1234,6 +1236,22 @@ describe("workspace machine", () => {
 			"workspace and outputs were restored from the last save",
 		)
 		expect(await content(machine)).toBe("saved")
+	})
+
+	it("starts no machine to put one to sleep that is gone, and keeps one that cannot be asked", async () => {
+		const { machine, state, content, kill, savedContent } = makeMachine()
+		state.gone = async () => true
+		await content(machine)
+		kill()
+		expect(await machine.shouldStayAwake()).toBe(false)
+		expect(await machine.sleep()).toBe(true)
+		expect([state.openAttempts, savedContent()]).toEqual([1, undefined])
+		await expect(content(machine)).rejects.toThrow("The session's machine was replaced")
+
+		state.gone = () => Promise.reject(new Error("no answer"))
+		state.disk!.content = "later work"
+		await machine.sleep()
+		expect(savedContent()).toBe("later work")
 	})
 
 	it("records a lost machine as asleep after a replacement cannot restore its disk", async () => {

@@ -342,6 +342,7 @@ export interface WorkspaceMachineEvent {
 		| "workspace.machine.started"
 		| "workspace.machine.restored"
 		| "workspace.machine.replaced"
+		| "workspace.machine.gone"
 		| "workspace.machine.set_up"
 		| "workspace.save.succeeded"
 		| "workspace.save.failed"
@@ -952,6 +953,16 @@ export const makeWorkspaceMachine = (options: {
 		}
 	}
 
+	/** Whether the machine stopped by itself. One that cannot be asked is taken to run. */
+	const gone = async (): Promise<boolean> => {
+		const { phase, incarnation } = record()
+		return (
+			phase === "awake" &&
+			options.sandboxes.gone !== undefined &&
+			(await run(options.sandboxes.gone(options.key, incarnation)).catch(() => false))
+		)
+	}
+
 	const rest = async (): Promise<void> => {
 		const now = record()
 		if (now.phase === "starting") {
@@ -959,6 +970,21 @@ export const makeWorkspaceMachine = (options: {
 			return
 		}
 		if (now.incarnation === "") {
+			return
+		}
+		if (await gone()) {
+			attached = undefined
+			options.store.delete(SLEEP_FAILURES)
+			write({ ...machineSlept(now), notice: true })
+			emit({
+				level: "warning",
+				event: "workspace.machine.gone",
+				fields: {
+					session_id: options.key,
+					incarnation: now.incarnation,
+					last_saved_at: storedSave()?.lastSavedAt ?? null,
+				},
+			})
 			return
 		}
 		try {
@@ -1271,7 +1297,7 @@ export const makeWorkspaceMachine = (options: {
 				return true
 			}
 			const before = record()
-			if (before.phase !== "awake" || before.incarnation === "") {
+			if (before.phase !== "awake" || before.incarnation === "" || (await gone())) {
 				return false
 			}
 			const { PROCESS_TIMES_SCRIPT, readProcessTimes } = await import("./ProcessTools.ts")
@@ -1330,6 +1356,7 @@ export const makeWorkspaceMachine = (options: {
 			return phase === "asleep" && notice !== true
 		},
 		busy,
+		gone,
 		awake: (): boolean => record().phase === "awake" && record().incarnation !== "",
 		command: async (
 			argv: ReadonlyArray<string>,

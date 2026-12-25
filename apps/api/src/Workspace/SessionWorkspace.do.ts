@@ -638,6 +638,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							return yield* chosen.open(key, machineSize(), boot)
 						}),
 					remove: (key) => Effect.flatMap(machines, (chosen) => chosen.remove(key)),
+					gone: (key, incarnation) =>
+						Effect.flatMap(
+							machines,
+							(chosen) => chosen.gone?.(key, incarnation) ?? Effect.succeed(false),
+						),
 				}
 				const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
 					storage.kv.get<ReadonlyArray<MachineCredentialBinding>>(MACHINE_CREDENTIALS) ?? []
@@ -1920,12 +1925,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					holdForMemory: boolean,
 					then?: () => Promise<void>,
 				): Promise<boolean> => {
-					const { notSaved, unanswered } = await machineMounts.save().catch((error: unknown) => {
-						void runPromise(
-							Effect.logWarning("Memory mount sync failed before sleep", sessionId, error),
-						)
-						return { notSaved: [MEMORY_UNREAD], unanswered: true }
-					})
+					const { notSaved, unanswered } = (await machine.gone())
+						? machineMounts.lost()
+						: await machineMounts.save().catch((error: unknown) => {
+								void runPromise(
+									Effect.logWarning("Memory mount sync failed before sleep", sessionId, error),
+								)
+								return { notSaved: [MEMORY_UNREAD], unanswered: true }
+							})
 					if (unanswered && holdForMemory) {
 						const failures = failedMemorySaves() + 1
 						if (failures < MEMORY_SAVE_ATTEMPTS) {
