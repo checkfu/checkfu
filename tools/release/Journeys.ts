@@ -59,7 +59,7 @@ const workerdGroups = {
 		"ConnectSignInChannels",
 		"ConnectSignInChannelLinks",
 	]),
-	"tool-contract": workerd(undefined, ["ToolContract"]),
+	"tool-contract": workerd(undefined, ["ToolContract", "SessionStreamApprovals"]),
 	"provider-turns": workerd(undefined, [
 		"ProviderCredentials",
 		"VaultKeyRotation",
