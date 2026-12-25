@@ -1508,6 +1508,12 @@ type ParallelFailure = JudgmentFailure & {
 	readonly completed?: Pick<WorkflowActionResult, "output" | "stored_output">
 }
 
+/** A branch that finished in the run this one resumes. */
+interface SettledBranch {
+	readonly output: Json
+	readonly branch_id?: string
+}
+
 export interface AutomationEffects<R> {
 	readonly priorSteps?: ReadonlyArray<AutomationRunStep>
 	/** The last prior step was the run's last, so only its outcome is left to answer. */
@@ -1625,7 +1631,7 @@ export interface AutomationEffects<R> {
 			readonly name: string
 			readonly index: number
 			readonly spec: Extract<AutomationNode, { readonly type: "parallel" }>["branches"][string]
-			readonly reused?: Json
+			readonly reused?: SettledBranch
 			readonly childRequest?: RenderedAutomationChild
 			readonly childError?: JudgmentFailure
 		}>
@@ -1639,7 +1645,9 @@ export interface AutomationEffects<R> {
 		never,
 		R
 	>
-	readonly settledParallelBranches?: (node: string) => Readonly<Record<string, Json>> | undefined
+	readonly settledParallelBranches?: (
+		node: string,
+	) => Readonly<Record<string, SettledBranch>> | undefined
 	readonly finishInlineFork?: (
 		position: number,
 		exits: ReadonlyArray<BranchExit>,
@@ -2203,7 +2211,10 @@ const runParallelBranches = <R>(
 				const reused = Object.hasOwn(settled, name) ? settled[name] : undefined
 				const start: WorkflowBranchJoin<R> =
 					reused !== undefined
-						? Effect.succeed({ join: Effect.succeed(reused) })
+						? Effect.succeed({
+								join: Effect.succeed(reused.output),
+								...(reused.branch_id === undefined ? {} : { branch_id: reused.branch_id }),
+							})
 						: "start" in branch
 							? (effects.inlineBranch?.({
 									activity: id,
@@ -2482,7 +2493,7 @@ export const walkGraph = <R>(
 		const steps: Array<AutomationRunStep> = []
 		const priorSteps = effects?.priorSteps ?? []
 		const positionOffset = effects?.stepPositionOffset ?? 0
-		const inputs: Array<AutomationRunStep> = [...priorSteps, ...(inherited?.inputs ?? [])]
+		const inputs: Array<AutomationRunStep> = [...(inherited?.inputs ?? []), ...priorSteps]
 		let at: string | null = previewNode ?? graph.start
 		let spent = priorSteps.length
 		let startedAt = 0
