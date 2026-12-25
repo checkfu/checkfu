@@ -57,7 +57,7 @@ const FocusWhenLost = Command.make(
  *
  * The control that sent the request has to stay, disabled, until the answer.
  */
-export const focusWhenLost = (ref: Renderer.Ref<HTMLElement>) =>
+export const focusWhenLost = <N extends HTMLElement>(ref: Renderer.Ref<N>) =>
 	FocusWhenLost.make({ ref }).pipe(Command.asNoop)
 
 export const FocusFragmentTarget = Mount.make(
