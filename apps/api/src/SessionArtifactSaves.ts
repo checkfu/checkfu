@@ -288,7 +288,10 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 			const base = yield* loadManifest(id, mount.manifest)
 			const newest =
 				current.manifest === mount.manifest ? base : yield* loadManifest(id, current.manifest)
-			const merged = mergeArtifactChanges(base.files, newest.files, { files, remove })
+			const merged = mergeArtifactChanges(
+				{ base: base.files, current: newest.files, older: mount.older_copies ?? [] },
+				{ files, remove },
+			)
 			if (merged.conflicts.length > 0) {
 				return yield* reject(
 					409,
@@ -311,13 +314,13 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 			) {
 				return yield* reject(400, ARTIFACT_SIZE_LIMITS)
 			}
-			return { mount, id, current, files: all, changed: merged.changed }
+			return { mount, id, current, files: all, merged }
 		})
 
 	const moveMount = (
 		sessionId: string,
 		mountId: string,
-		to: { readonly version: number; readonly manifest: string },
+		to: Pick<ReturnType<typeof artifactsOf>[number], "version" | "manifest" | "older_copies">,
 	) =>
 		Effect.gen(function* () {
 			const resources = yield* resourcesOf(sessionId)
@@ -351,14 +354,18 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 					if (ended !== undefined) {
 						return ended
 					}
-					const { changed } = yield* mergedUpdate(
+					const { merged } = yield* mergedUpdate(
 						sessionId,
 						yield* workspaceOf(sessionId),
 						saveTo,
 						files,
 						remove,
 					)
-					return { ok: true as const, changed: changed.map(({ path }) => path) }
+					return {
+						ok: true as const,
+						changed: merged.changed.map(({ path }) => path),
+						outdated: merged.outdated,
+					}
 				}),
 			),
 
@@ -384,12 +391,16 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 							return before
 						}
 						// Each try merges again, so a version another session adds in between is kept.
-						const merged = yield* mergedUpdate(sessionId, workspaceId, saveTo, files, remove)
-						const { mount, id, current } = merged
-						const built = yield* build(merged.files)
+						const update = yield* mergedUpdate(sessionId, workspaceId, saveTo, files, remove)
+						const { mount, id, current } = update
+						const built = yield* build(update.files)
 						const saved = (version: number, changed: boolean) =>
 							Effect.as(
-								moveMount(sessionId, mount.id, { version, manifest: built.manifest_hash }),
+								moveMount(sessionId, mount.id, {
+									version,
+									manifest: built.manifest_hash,
+									older_copies: update.merged.older,
+								}),
 								{
 									ok: true as const,
 									artifact_id: id,
