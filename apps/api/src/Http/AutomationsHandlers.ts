@@ -639,19 +639,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					continue
 				}
 				seen.add(branchId)
-				const stub = automations.forRun(branchId)
-				const meta = yield* stub.getRun()
+				const { meta, details } = yield* automations.forRun(branchId).getRecord()
 				if (
 					meta === null ||
 					meta.tenantId !== ws ||
 					meta.status === "completed" ||
 					meta.status === "failed" ||
-					meta.status === "cancelled"
+					meta.status === "cancelled" ||
+					details.cancel_requested
 				) {
-					continue
-				}
-				const details = yield* stub.getDetails()
-				if (details.cancel_requested) {
 					continue
 				}
 				const pos = parseRunPosition(details.position_json)
@@ -679,12 +675,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (position === undefined) {
 				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
 			}
-			const stub = automations.forRun(raw)
-			const meta = yield* stub.getRun()
+			const { meta, details } = yield* automations.forRun(raw).getRecord()
 			if (meta === null || meta.tenantId !== ws || meta.automationId !== position.id) {
 				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
 			}
-			const details = yield* stub.getDetails()
 			return { position, meta, details }
 		})
 

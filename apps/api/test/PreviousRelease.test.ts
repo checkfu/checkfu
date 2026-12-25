@@ -149,6 +149,7 @@ const liveAutomations = (
 									}),
 								)
 							: object.patchDetails(patch),
+					...lacking(["getRecord"]),
 					...lacking(["endRun", "settled", "eraseWithBranches", "announced"], refused),
 				}
 	}

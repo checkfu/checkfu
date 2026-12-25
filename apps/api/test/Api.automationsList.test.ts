@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
-import type { AutomationStub } from "../src/Workflow/AutomationClient.ts"
+import type { AutomationRunStub, AutomationStub } from "../src/Workflow/AutomationClient.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -13,15 +13,18 @@ import {
 
 const Automation = Schema.Struct({ id: Schema.String, run_count: Schema.Int })
 const AutomationPage = Schema.Struct({ data: Schema.Array(Automation) })
+const Queued = Schema.Struct({ id: Schema.String })
+const Run = Schema.Struct({ id: Schema.String })
+const RunPage = Schema.Struct({ data: Schema.Array(Run) })
 
-it("lists Automations with one object call for each", async () => {
+it("lists Automations and their runs with one object call for each", async () => {
 	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "Done", 1, 1),
 	)
 	const calls: Array<string> = []
-	const counted = (id: string, stub: AutomationStub): AutomationStub =>
+	const counted = <Stub extends AutomationStub | AutomationRunStub>(id: string, stub: Stub): Stub =>
 		new Proxy(stub, {
-			get: (target, method: keyof AutomationStub) => {
+			get: (target, method: Extract<keyof Stub, string>) => {
 				calls.push(id)
 				return target[method]
 			},
@@ -34,6 +37,7 @@ it("lists Automations with one object call for each", async () => {
 					Effect.provideService(AutomationClient, {
 						...client,
 						forAutomation: (id) => counted(id, client.forAutomation(id)),
+						forRun: (id) => counted(id, client.forRun(id)),
 					}),
 				)
 				const send = (method: string, path: string, body?: unknown) =>
@@ -57,6 +61,17 @@ it("lists Automations with one object call for each", async () => {
 				const { data } = yield* Schema.decodeUnknownEffect(AutomationPage)(listed)
 				expect(data.map(({ id }) => id).toSorted()).toEqual(ids.toSorted())
 				expect(calls.toSorted()).toEqual(ids.toSorted())
+
+				const runs: Array<string> = []
+				for (const id of ids) {
+					const started = yield* send("POST", `/v1/automations/${id}/run`)
+					runs.push((yield* Schema.decodeUnknownEffect(Queued)(started)).id)
+				}
+				calls.length = 0
+				const history = yield* send("GET", "/v1/automation_runs")
+				const listedRuns = yield* Schema.decodeUnknownEffect(RunPage)(history)
+				expect(listedRuns.data.map(({ id }) => id).toSorted()).toEqual(runs.toSorted())
+				expect(calls.filter((id) => runs.includes(id)).toSorted()).toEqual(runs.toSorted())
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {

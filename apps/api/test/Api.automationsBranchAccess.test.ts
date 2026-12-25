@@ -90,7 +90,7 @@ const pollUntil = <A>(
 
 const run = async <A>(
 	body: (
-		api: ReturnType<typeof makeClient> & { reads: { id: string; meta: number; details: number } },
+		api: ReturnType<typeof makeClient> & { reads: { id: string; count: number } },
 	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
 	outputs?: WorkflowOutputs["Service"],
 ): Promise<A> => {
@@ -101,7 +101,7 @@ const run = async <A>(
 		return await Effect.runPromise(
 			Effect.gen(function* () {
 				const client = yield* AutomationClient
-				const reads = { id: "", meta: 0, details: 0 }
+				const reads = { id: "", count: 0 }
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 					outputs === undefined ? identity : Effect.provideService(WorkflowOutputs, outputs),
 					Effect.provideService(AutomationClient, {
@@ -110,19 +110,12 @@ const run = async <A>(
 							const stub = client.forRun(id)
 							return {
 								...stub,
-								getRun: () =>
+								getRecord: () =>
 									Effect.suspend(() => {
 										if (id === reads.id) {
-											reads.meta++
+											reads.count++
 										}
-										return stub.getRun()
-									}),
-								getDetails: () =>
-									Effect.suspend(() => {
-										if (id === reads.id) {
-											reads.details++
-										}
-										return stub.getDetails()
+										return stub.getRecord()
 									}),
 							}
 						},
@@ -342,9 +335,9 @@ describe("Automation branch access and top-level run node validation", () => {
 					}
 
 					const readOnce = Effect.fnUntraced(function* (path: string) {
-						Object.assign(api.reads, { id: runAStart.body.id, meta: 0, details: 0 })
+						Object.assign(api.reads, { id: runAStart.body.id, count: 0 })
 						const response = yield* api.get<RunBody>(path)
-						expect(api.reads).toMatchObject({ meta: 1, details: 1 })
+						expect(api.reads).toMatchObject({ count: 1 })
 						return response
 					})
 					const alias = `/v1/automations/${wsANestedAuto.body.id}/runs/1`
