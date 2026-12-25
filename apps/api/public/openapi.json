@@ -31801,6 +31801,12 @@
 					"409": {
 						"$ref": "#/components/responses/ConflictError"
 					},
+					"413": {
+						"$ref": "#/components/responses/PayloadTooLarge"
+					},
+					"415": {
+						"$ref": "#/components/responses/UnsupportedMediaType"
+					},
 					"429": {
 						"$ref": "#/components/responses/RateLimitError"
 					},
@@ -31811,8 +31817,18 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Resume scheduled runs, HTTP polling, and platform-event triggers from now.",
+				"description": "Resume scheduled runs, HTTP polling, and platform-event triggers from now. A one-time schedule whose time passed without a run is refused with 400: send a later one, or schedule: null, in this request.",
 				"summary": "Unpause an automation",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/UnpauseAutomationBody"
+							}
+						}
+					},
+					"required": false
+				},
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "unpause",
 				"x-checkfu-endpoint": {
@@ -68916,6 +68932,61 @@
 					}
 				},
 				"required": ["micro_usd", "unpriced_requests", "settled"],
+				"additionalProperties": false
+			},
+			"UnpauseAutomationBody": {
+				"type": "object",
+				"properties": {
+					"schedule": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["cron"]
+									},
+									"expression": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256
+									},
+									"timezone": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								},
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["once"]
+									},
+									"at": {
+										"type": "string",
+										"minLength": 1,
+										"allOf": [
+											{
+												"maxLength": 35,
+												"format": "date-time"
+											}
+										]
+									}
+								},
+								"required": ["type", "at"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "New schedule to unpause with, or null to unpause without one. An omitted schedule stays as it is."
+					}
+				},
 				"additionalProperties": false
 			},
 			"UpdateAgentBody": {
