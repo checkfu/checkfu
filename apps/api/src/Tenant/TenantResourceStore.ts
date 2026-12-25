@@ -45,6 +45,33 @@ const decodeRowCursor = (
 	return { createdAt, rowid }
 }
 
+/** Limits a list to the asked dates and to the rows after its cursor. */
+const addPageConditions = (
+	conditions: Array<string>,
+	params: Array<string | number | null>,
+	options: {
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly cursor?: string
+	},
+	order: "asc" | "desc",
+) => {
+	if (options.created_from !== undefined) {
+		conditions.push("created_at >= ?")
+		params.push(options.created_from)
+	}
+	if (options.created_through !== undefined) {
+		conditions.push("created_at <= ?")
+		params.push(options.created_through)
+	}
+	const decoded = decodeRowCursor(options.cursor)
+	if (decoded !== null) {
+		const past = order === "desc" ? "<" : ">"
+		conditions.push(`(created_at ${past} ? OR (created_at = ? AND rowid ${past} ?))`)
+		params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
+	}
+}
+
 const holdsOrIsHeldBy = (a: string, b: string): boolean =>
 	a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
 
@@ -981,23 +1008,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push(containsText("filename_search"))
 			params.push(normalizeSearch(options.filename_contains))
 		}
-		if (options.created_from !== undefined) {
-			conditions.push("created_at >= ?")
-			params.push(options.created_from)
-		}
-		if (options.created_through !== undefined) {
-			conditions.push("created_at <= ?")
-			params.push(options.created_through)
-		}
-		const decoded = decodeRowCursor(options.cursor)
-		if (decoded !== null) {
-			if (order === "desc") {
-				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			} else {
-				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			}
-			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
-		}
+		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
 		const rows = sqlAll(
 			sql,
@@ -1284,23 +1295,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push(containsText("name_search"))
 			params.push(normalizeSearch(options.name_contains))
 		}
-		if (options.created_from !== undefined) {
-			conditions.push("created_at >= ?")
-			params.push(options.created_from)
-		}
-		if (options.created_through !== undefined) {
-			conditions.push("created_at <= ?")
-			params.push(options.created_through)
-		}
-		const decoded = decodeRowCursor(options.cursor)
-		if (decoded !== null) {
-			if (order === "desc") {
-				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			} else {
-				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			}
-			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
-		}
+		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
 		const rows = sqlAll(
 			sql,
@@ -1663,23 +1658,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push(containsText("name_search"))
 			params.push(normalizeSearch(options.name_contains))
 		}
-		if (options.created_from !== undefined) {
-			conditions.push("created_at >= ?")
-			params.push(options.created_from)
-		}
-		if (options.created_through !== undefined) {
-			conditions.push("created_at <= ?")
-			params.push(options.created_through)
-		}
-		const decoded = decodeRowCursor(options.cursor)
-		if (decoded !== null) {
-			if (order === "desc") {
-				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			} else {
-				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			}
-			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
-		}
+		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
 		const rows = sqlAll(
 			sql,
@@ -2001,23 +1980,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push(containsText("name_search"))
 			params.push(normalizeSearch(options.name_contains))
 		}
-		if (options.created_from !== undefined) {
-			conditions.push("created_at >= ?")
-			params.push(options.created_from)
-		}
-		if (options.created_through !== undefined) {
-			conditions.push("created_at <= ?")
-			params.push(options.created_through)
-		}
-		const decoded = decodeRowCursor(options.cursor)
-		if (decoded !== null) {
-			if (order === "desc") {
-				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			} else {
-				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			}
-			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
-		}
+		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
 		const rows = sqlAll(
 			sql,
@@ -2272,23 +2235,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push(containsText("name_search"))
 			params.push(normalizeSearch(options.name_contains))
 		}
-		if (options.created_from !== undefined) {
-			conditions.push("created_at >= ?")
-			params.push(options.created_from)
-		}
-		if (options.created_through !== undefined) {
-			conditions.push("created_at <= ?")
-			params.push(options.created_through)
-		}
-		const decoded = decodeRowCursor(options.cursor)
-		if (decoded !== null) {
-			if (order === "desc") {
-				conditions.push("(created_at < ? OR (created_at = ? AND rowid < ?))")
-			} else {
-				conditions.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
-			}
-			params.push(decoded.createdAt, decoded.createdAt, decoded.rowid)
-		}
+		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
 		const rows = sqlAll(
 			sql,

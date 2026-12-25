@@ -16,9 +16,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { SessionHostWorker } from "../src/Harness/SessionHost.ts"
 import {
-	EnvPiProviderRuntimeLive,
 	PiProviderRuntime,
-	loadEnvPiProviderRuntime,
+	loadEnvProviderConfig,
 	staticPiProviderRuntime,
 } from "../src/Pi/PiProviderRuntime.ts"
 import type { PiSessionProviders } from "../src/Pi/PiProviderRuntime.ts"
@@ -110,9 +109,9 @@ describe("PiProviderRuntime", () => {
 			}),
 	)
 
-	it.effect("loads provider credentials from environment via EnvPiProviderRuntimeLive", () =>
+	it.effect("loads provider credentials from environment", () =>
 		Effect.gen(function* () {
-			const runtime = yield* PiProviderRuntime
+			const runtime = staticPiProviderRuntime(yield* loadEnvProviderConfig)
 			const providers = yield* runtime.forSession({ sessionId: "sess_env" })
 			expect(providers.checkCredentials("openai")).toEqual({ ok: true })
 			expect(providers.checkCredentials("anthropic")).toMatchObject({ ok: false })
@@ -120,24 +119,20 @@ describe("PiProviderRuntime", () => {
 			expect(auth?.auth.apiKey).toBe("sk-from-env")
 		}).pipe(
 			Effect.provide(
-				EnvPiProviderRuntimeLive.pipe(
-					Layer.provide(
-						ConfigProvider.layer(
-							ConfigProvider.fromEnv({ env: { OPENAI_API_KEY: "sk-from-env" } }),
-						),
-					),
-				),
+				ConfigProvider.layer(ConfigProvider.fromEnv({ env: { OPENAI_API_KEY: "sk-from-env" } })),
 			),
 		),
 	)
 
-	it.effect("loadEnvPiProviderRuntime stays empty when no provider secrets are configured", () =>
-		Effect.gen(function* () {
-			const runtime = yield* loadEnvPiProviderRuntime()
-			const providers = yield* runtime.forSession({ sessionId: "sess_empty" })
-			expect(providers.checkCredentials("openai")).toMatchObject({ ok: false })
-			expect(providers.checkCredentials("anthropic")).toMatchObject({ ok: false })
-		}).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+	it.effect(
+		"the environment's provider runtime stays empty when no provider secrets are configured",
+		() =>
+			Effect.gen(function* () {
+				const runtime = staticPiProviderRuntime(yield* loadEnvProviderConfig)
+				const providers = yield* runtime.forSession({ sessionId: "sess_empty" })
+				expect(providers.checkCredentials("openai")).toMatchObject({ ok: false })
+				expect(providers.checkCredentials("anthropic")).toMatchObject({ ok: false })
+			}).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
 	)
 
 	it.effect("supports overriding PiProviderRuntime with a custom Effect layer", () =>
