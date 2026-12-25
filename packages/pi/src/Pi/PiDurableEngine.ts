@@ -774,10 +774,12 @@ const omitTurnEntries = async (
 	},
 ): Promise<void> => {
 	const record = preloaded === undefined ? await submissionOf(pi, operationId) : preloaded.record
-	if (record?.type !== "input" || record.entry === undefined) {
+	if (record?.type !== "input" || (record.status !== "unanswered" && record.status !== "done")) {
 		return
 	}
-	if (record.status !== "unanswered" && record.status !== "done") {
+	// The conversation's next input or write wakes it, and Pi would answer a steer that still waits.
+	await endSteers(pi, operationId)
+	if (record.entry === undefined) {
 		return
 	}
 	const requestId = `omit:${operationId}`
@@ -794,8 +796,6 @@ const omitTurnEntries = async (
 	if (conversation === undefined) {
 		return
 	}
-	// The write below wakes the conversation, and Pi would answer a steer that still waits.
-	await endSteers(pi, operationId)
 	const { ids, compaction } =
 		preloaded?.entries ??
 		(await readTurnEntries(conversation, record.entry, await steerEntries(pi, operationId)))
