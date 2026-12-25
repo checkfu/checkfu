@@ -2,7 +2,12 @@ import { ArtifactObjectsLive } from "../../src/Artifacts/ArtifactObjects.do.ts"
 import { artifactPrefix } from "../../src/Artifacts/ArtifactStore.ts"
 import { FileExpiredDriver, FileObjectsLive, FileStoreR2 } from "../../src/Files/FileObjects.do.ts"
 import { FileStore, fileContentKey } from "../../src/Files/FileStore.ts"
-import { FileObjects, ArtifactObjects, bindBytePurge } from "../../src/Files/ByteObjects.ts"
+import {
+	FileObjects,
+	ArtifactObjects,
+	bindBytePurge,
+	bindFileExpired,
+} from "../../src/Files/ByteObjects.ts"
 import * as Clock from "effect/Clock"
 import { storageScope, placedStub, placement } from "../../src/Placement.ts"
 import { rowString, sqlAll, wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
@@ -10,6 +15,7 @@ import type { DoSql } from "../../src/Sqlite/SqlStorage.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -32,7 +38,7 @@ import { SessionClient, SessionClientLive } from "../../src/Session/SessionClien
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
 import { decodeSessionExtendedContext } from "../../src/Session/SessionSnapshotCodec.ts"
 import { MAX_INLINE_TOOL_RESULT_BYTES } from "../../src/Session/SessionStore.ts"
-import { TenantDOLive, TenantBytePurge } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDOLive, TenantBytePurge, TenantFileExpired } from "../../src/Tenant/Tenant.do.ts"
 import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 
@@ -64,14 +70,34 @@ export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, Reco
 	"OutboxCrashWorker",
 ) {}
 
-const FileObjectsLayer = FileObjectsLive.pipe(
-	Layer.provide(Layer.succeed(FileExpiredDriver, () => Effect.void)),
-)
-const PurgeLive = Layer.effect(
-	TenantBytePurge,
+const announcedPrefix = (fileId: string) => `announced/${fileId}/`
+
+/** Keeps each deletion time announced for a file, so a test can count them after a restart. */
+const FileExpiredRecorded = Layer.effect(
+	FileExpiredDriver,
 	Effect.gen(function* () {
-		return yield* bindBytePurge(yield* FileObjects, yield* ArtifactObjects)
+		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
+		const runtime = yield* Cloudflare.Worker
+		return (fileId: string, _workspaceId: WorkspaceId, deletedAt: number) =>
+			bucket
+				.put(`${announcedPrefix(fileId)}${deletedAt}`, "x")
+				.pipe(Effect.orDie, Effect.asVoid, Effect.provideService(RuntimeContext, runtime))
 	}),
+)
+const FileObjectsLayer = FileObjectsLive.pipe(Layer.provide(FileExpiredRecorded))
+const ByteOwnersLive = Layer.merge(
+	Layer.effect(
+		TenantBytePurge,
+		Effect.gen(function* () {
+			return yield* bindBytePurge(yield* FileObjects, yield* ArtifactObjects)
+		}),
+	),
+	Layer.effect(
+		TenantFileExpired,
+		Effect.gen(function* () {
+			return yield* bindFileExpired(yield* FileObjects)
+		}),
+	),
 ).pipe(
 	Layer.provide([FileObjectsLayer, ArtifactObjectsLive]),
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
@@ -80,7 +106,7 @@ const FileStoreLayer = FileStoreR2.pipe(
 	Layer.provide(FileObjectsLayer),
 	Layer.provide([Cloudflare.R2.ReadBucketBinding, Cloudflare.R2.ReadWriteBucketBinding]),
 )
-const TenantDoLayer = TenantDOLive.pipe(Layer.provide([PlacedObjectHost, PurgeLive]))
+const TenantDoLayer = TenantDOLive.pipe(Layer.provide([PlacedObjectHost, ByteOwnersLive]))
 const TenantLocalRuntimeLive = TenantClientLocalLive.pipe(Layer.provideMerge(TenantDoLayer))
 
 const RepoDoLayer = RepoLineageDOLive.pipe(
@@ -573,6 +599,43 @@ export default OutboxCrashWorker.make(
 					)
 					const together = yield* Effect.all([join, join], { concurrency: "unbounded" })
 					return HttpServerResponse.jsonUnsafe([...together, yield* join])
+				}
+
+				if (url.pathname === "/lifetime") {
+					const id = url.searchParams.get("id") ?? ""
+					const tenant = tenants.forTenant(WORKSPACE_ID)
+					if (request.method === "POST") {
+						const reserved = yield* tenant.reserveFile({ id, workspace_id: WORKSPACE_ID })
+						if (reserved.status !== "reserved") {
+							return HttpServerResponse.empty({ status: 409 })
+						}
+						const bytes = new TextEncoder().encode("kept for a while")
+						const stored = yield* Effect.orDie(
+							files.put(id, reserved.reservation, Stream.succeed(bytes), bytes.byteLength),
+						)
+						yield* tenant.createFile({
+							id,
+							workspace_id: WORKSPACE_ID,
+							reservation: reserved.reservation,
+							filename: "notes.txt",
+							content_type: "text/plain",
+							...stored,
+							origin_session_id: "",
+							origin_turn: 0,
+							origin_path: "",
+							expires_in_seconds: Number(url.searchParams.get("seconds")),
+							internal: false,
+						})
+					}
+					const file = yield* tenant.getFile(id)
+					const scope = yield* Effect.orDie(storageScope)
+					const object = yield* bucket.get(fileContentKey(scope, id))
+					const announced = yield* bucket.list({ prefix: announcedPrefix(id) })
+					return HttpServerResponse.jsonUnsafe({
+						status: file?.status ?? null,
+						stored: object !== null,
+						announced: announced.objects.length,
+					})
 				}
 
 				if (url.pathname.startsWith("/bytes/")) {

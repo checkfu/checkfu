@@ -94,6 +94,8 @@ const workerdGroups = {
 		"SandboxMount",
 		"EnvironmentLayers",
 		"WorkspaceAgentMachine",
+		"FileLifetime",
+		"ReplacedMachineMemory",
 	]),
 } as const
 
