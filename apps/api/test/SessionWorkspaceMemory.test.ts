@@ -3,7 +3,8 @@ import { setTimeout } from "node:timers/promises"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { afterEach, vi } from "vitest"
-import type { Sandboxes } from "../src/Sandbox/Sandboxes.ts"
+import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
+import type { Sandbox, Sandboxes } from "../src/Sandbox/Sandboxes.ts"
 import type { MemoryOutcome } from "../src/Workspace/SessionMemory.ts"
 import { makeWorkspaceHarness } from "./SessionWorkspaceHarness.ts"
 
@@ -35,6 +36,8 @@ const sessionWithMemory = async (sessionId: string) => {
 		/** Whether the next look at the memory folder never answers. */
 		hangs: false,
 		up: true,
+		/** Another number is another machine: calls to the one before it fail. */
+		incarnation: 1,
 		/** What each command does, by its text. */
 		commands: new Map<string, () => Promise<void>>(),
 	}
@@ -88,15 +91,20 @@ const sessionWithMemory = async (sessionId: string) => {
 	}
 	const sandboxes: (typeof Sandboxes)["Service"] = {
 		open: () =>
-			Effect.succeed({
-				incarnation: "1",
-				exec: (command, options) =>
-					Effect.promise(() =>
-						exec(typeof command === "string" ? [command] : command, options?.stdin),
-					),
-				readFile: () => Effect.succeed(new Uint8Array([1])),
-				readTextFile: () => Effect.succeed(""),
-				writeFile: () => Effect.void,
+			Effect.sync((): Sandbox => {
+				const { incarnation } = machine
+				return {
+					incarnation: String(incarnation),
+					exec: (command, options) =>
+						incarnation === machine.incarnation
+							? Effect.promise(() =>
+									exec(typeof command === "string" ? [command] : command, options?.stdin),
+								)
+							: Effect.fail(new SandboxError({ message: "The machine was replaced." })),
+					readFile: () => Effect.succeed(new Uint8Array([1])),
+					readTextFile: () => Effect.succeed(""),
+					writeFile: () => Effect.void,
+				}
 			}),
 		remove: () =>
 			Effect.sync(() => {
@@ -268,6 +276,24 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect(next).toMatchObject({ isError: false })
 		expect(JSON.stringify(next.content)).toContain("left as they are for this command")
 		expect(session.store.get("/a.md")).toBe("written later")
+	})
+
+	it("are written to a machine that replaced the one before, and take nothing from it", async () => {
+		using session = await sessionWithMemory("sess_memory_replaced")
+		await session.bash("true")
+		session.machine.incarnation = 2
+		session.folder.clear()
+		const next = await session.bash("true")
+		expect(JSON.stringify(next.content)).not.toContain("left as they are for this command")
+		expect([...session.folder.keys()]).toEqual([`${FOLDER}a.md`, `${FOLDER}b.md`])
+		session.machine.commands.set("replaced", async () => {
+			session.machine.incarnation = 3
+			session.folder.clear()
+			session.folder.set(`${FOLDER}new.md`, "new")
+		})
+		await session.bash("replaced")
+		await session.endTurn()
+		expect([...session.store.keys()]).toEqual(["/a.md", "/b.md"])
 	})
 
 	it("are refreshed by the second command when they can never be read", async () => {

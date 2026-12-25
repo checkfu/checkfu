@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect"
 import {
 	decodePersistedMountState,
 	encodePersistedMountState,
@@ -42,9 +43,13 @@ export const makeMachineMounts = (options: {
 }) => {
 	const { kv } = options
 	const state = () => decodePersistedMountState(kv.get<unknown>(MOUNT_STATE))
-	const write = (materialized: boolean, snapshot?: SandboxMountSnapshot): void => {
+	const write = (
+		materialized: boolean,
+		snapshot?: SandboxMountSnapshot,
+		machine?: string,
+	): void => {
 		if (materialized || (snapshot?.memoryStores.length ?? 0) > 0) {
-			kv.put(MOUNT_STATE, encodePersistedMountState(materialized, snapshot))
+			kv.put(MOUNT_STATE, encodePersistedMountState(materialized, snapshot, machine))
 		} else {
 			kv.delete(MOUNT_STATE)
 		}
@@ -65,7 +70,7 @@ export const makeMachineMounts = (options: {
 	}
 
 	const saveMemory = async (signal: AbortSignal | undefined): Promise<MemorySaved> => {
-		const { snapshot } = state()
+		const { snapshot, machine } = state()
 		if (
 			snapshot?.memoryStores.some((store) => store.access === "read_write") !== true ||
 			!options.engaged()
@@ -73,15 +78,35 @@ export const makeMachineMounts = (options: {
 			return { notSaved: [], unanswered: false }
 		}
 		const report = await options.inMachine(
-			(sandbox) => syncMemoryMountsBack(sandbox, snapshot, options.memory),
+			(sandbox) =>
+				machine === undefined || machine === sandbox.incarnation
+					? syncMemoryMountsBack(sandbox, snapshot, options.memory)
+					: Effect.succeed(null),
 			signal,
 			{ internal: true, passive: true },
 		)
-		write(state().materialized, report.nextSnapshot)
+		if (report === null) {
+			// The machine that had these files is gone. What the new one lacks was not removed.
+			kv.delete(MOUNT_STATE)
+			return { notSaved: [], unanswered: false }
+		}
+		write(state().materialized, report.nextSnapshot, machine)
 		if (!report.unanswered) {
 			keptOnce = false
 		}
 		return report
+	}
+
+	const sameMachine = async (signal: AbortSignal): Promise<boolean> => {
+		const { machine } = state()
+		return (
+			machine === undefined ||
+			machine ===
+				(await options.inMachine(({ incarnation }) => Effect.succeed(incarnation), signal, {
+					internal: true,
+					passive: true,
+				}))
+		)
 	}
 
 	const place = async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
@@ -94,7 +119,7 @@ export const makeMachineMounts = (options: {
 		const unsaved = notTold(notSaved)
 		// Once only: a folder that can never be read, as when the agent took its own access away, is
 		// put right by a refresh.
-		if (unanswered && !keptOnce) {
+		if (unanswered && !keptOnce && (await sameMachine(signal))) {
 			keptOnce = true
 			return [...unsaved, KEPT]
 		}
@@ -108,16 +133,19 @@ export const makeMachineMounts = (options: {
 		signal.throwIfAborted()
 		// Until every file is written again, a missing one is not a memory someone removed.
 		write(true)
-		const snapshot = await options.inMachine(
+		const placed = await options.inMachine(
 			(sandbox) =>
-				materializeSandboxMounts(sandbox, {
-					...plan,
-					...(materialized ? { cleanMissing: true } : {}),
-				}),
+				Effect.map(
+					materializeSandboxMounts(sandbox, {
+						...plan,
+						...(materialized ? { cleanMissing: true } : {}),
+					}),
+					(snapshot) => ({ snapshot, machine: sandbox.incarnation }),
+				),
 			signal,
 			{ internal: true },
 		)
-		write(hasAny, snapshot)
+		write(hasAny, placed.snapshot, placed.machine)
 		return unsaved
 	}
 

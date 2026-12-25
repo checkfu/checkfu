@@ -283,6 +283,8 @@ export interface SessionRunnerService {
 			readonly actor?: string
 			readonly traceparent?: string
 		}>
+		/** The JSON Schema the first turn's reply must match. */
+		readonly output?: TurnOutputContract
 	}) => Effect.Effect<{
 		readonly started: boolean
 		readonly turn: number
@@ -1798,7 +1800,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						error: {
 							type: ERROR_CODES.admissionTimeout,
 							message: `${dropped.length} message(s) waited ${ADMISSION_WAIT_MS / 60_000} minutes for a running slot and were dropped: ${dropped.join(", ")}.`,
-							retry_status: { type: "terminal" },
+							retry_status: { type: "exhausted" },
 						},
 					},
 				})
@@ -2026,6 +2028,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}
 					if (turnCtx.limited !== null) {
 						return { limited: turnCtx.limited }
+					}
+					const { output } = input
+					if (output !== undefined) {
+						yield* updateExtendedContext(input.session_id, (cur) => ({
+							...cur,
+							output_contracts: { [String(state.turn + 1)]: output },
+						}))
 					}
 					const transition = yield* stub.applyAction({
 						type: "start_turn",

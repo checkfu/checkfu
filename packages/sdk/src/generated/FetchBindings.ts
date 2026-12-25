@@ -1001,7 +1001,7 @@ export class AutomationRunsResource {
 				path: "/v1/automation_runs/{automation_run_id}/rerun",
 				safety: "idempotency-key-gated",
 				key: "optional",
-				query: ["start"],
+				query: ["start", "items"],
 			},
 			{ path: { automation_run_id: automationRunId }, query: params },
 			options,
@@ -3782,7 +3782,7 @@ export class OtelExportersResource {
 		this.#runtime = runtime
 	}
 
-	/** Create a trace exporter for this workspace. Delivery credentials are never returned. */
+	/** Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned. */
 	create(
 		params: PromiseOperationTypes["otelExporters.create"]["body"],
 		options?: PromiseRequestOptions<never>,
@@ -4006,6 +4006,25 @@ export class RunsResource {
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Set run_budget_micro_usd to hold the whole run to one limit, or item_spend_limit_micro_usd to hold each item to one. Without them only the Agent's own limit for each Session and the workspace's budgets hold it. Retrying with the same Idempotency-Key returns the same run. */
+	batch(
+		params: PromiseOperationTypes["runs.batch"]["body"],
+		options?: PromiseRequestOptions,
+	): APIPromise<WithRequestId<PromiseOperationTypes["runs.batch"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "runs.batch",
+				method: "POST",
+				path: "/v1/runs/batch",
+				safety: "idempotency-key-gated",
+				key: "optional",
+			},
+			{ body: params },
+			options,
+		)
 	}
 
 	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
@@ -7458,6 +7477,7 @@ export type JsonAutomationBatchNode = {
 	readonly concurrency?: number
 	readonly timeout?: number
 	readonly item_spend_limit_micro_usd?: number
+	readonly output_schema?: { readonly [key: string]: JsonValue }
 	readonly then: { readonly out: JsonAutomationTarget; readonly error: JsonAutomationTarget }
 }
 export type JsonAutomationComparison = {
@@ -8084,6 +8104,7 @@ export type JsonAutomationBatchNodeInput = {
 	readonly concurrency?: number | undefined
 	readonly timeout?: number | undefined
 	readonly item_spend_limit_micro_usd?: number | undefined
+	readonly output_schema?: { readonly [key: string]: JsonValue } | undefined
 	readonly then: {
 		readonly out: JsonAutomationTargetInput
 		readonly error: JsonAutomationTargetInput
@@ -9557,6 +9578,25 @@ export type JsonProviderCredential = {
 export type JsonListProviderCredentialsResponse = {
 	readonly data: ReadonlyArray<JsonProviderCredential>
 	readonly next_page: string | null
+}
+export type JsonCreateBatchRunBodyInput = {
+	readonly name?: string | undefined
+	readonly agent:
+		| string
+		| {
+				readonly profile?: string | undefined
+				readonly type: "agent"
+				readonly id: string
+				readonly version?: number | undefined
+		  }
+	readonly environment_id: string
+	readonly prompt: string
+	readonly items: ReadonlyArray<JsonValue>
+	readonly output_schema?: { readonly [key: string]: JsonValue } | undefined
+	readonly concurrency?: number | undefined
+	readonly timeout?: number | undefined
+	readonly item_spend_limit_micro_usd?: number | undefined
+	readonly run_budget_micro_usd?: number | undefined
 }
 export type JsonAgentModelWithFallbacksInput = {
 	readonly id: string
@@ -11748,7 +11788,7 @@ export interface PromiseOperationTypes {
 	}
 	"automationRuns.rerun": {
 		readonly path: { readonly automation_run_id: string }
-		readonly query: { readonly start?: string | undefined }
+		readonly query: { readonly start?: string | undefined; readonly items?: "failed" | undefined }
 		readonly body: never
 		readonly result: JsonAutomationRunQueued
 	}
@@ -15048,7 +15088,7 @@ export interface PromiseOperationTypes {
 		readonly body: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly headers?: { readonly [key: string]: string } | undefined
@@ -15056,7 +15096,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly id: string
@@ -15083,7 +15123,7 @@ export interface PromiseOperationTypes {
 			readonly data: ReadonlyArray<{
 				readonly name: string
 				readonly endpoint: string
-				readonly protocol: "otlp_http_json"
+				readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 				readonly enabled: boolean
 				readonly sample_rate: number
 				readonly id: string
@@ -15104,7 +15144,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly name: string
 			readonly endpoint: string
-			readonly protocol: "otlp_http_json"
+			readonly protocol: "otlp_http_json" | "otlp_http_protobuf"
 			readonly enabled: boolean
 			readonly sample_rate: number
 			readonly id: string
@@ -15202,6 +15242,12 @@ export interface PromiseOperationTypes {
 			readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 		}
 		readonly result: JsonProviderCredential
+	}
+	"runs.batch": {
+		readonly path: never
+		readonly query: never
+		readonly body: JsonCreateBatchRunBodyInput
+		readonly result: JsonAutomationRunQueued
 	}
 	"runs.create": {
 		readonly path: never

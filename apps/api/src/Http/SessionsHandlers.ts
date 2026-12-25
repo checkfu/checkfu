@@ -182,6 +182,7 @@ import {
 	suggestEvalCases,
 	turnExchange,
 } from "../Evals/EvalSuggestions.ts"
+import { makeBudgetedJudgment } from "../Judgment/BudgetedJudgment.ts"
 import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
 import {
 	decodeEvalCaseLaunches,
@@ -208,6 +209,7 @@ import {
 import { diffOfCommits } from "../Repo/CommitDiff.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import {
+	checkOutputSchema,
 	declaredMcpServers,
 	declaredTools,
 	toolsetsNameServers,
@@ -1760,24 +1762,6 @@ const storedEvalSet = (body: EvalSetBody) =>
 		body_json: encodeEvalSetBody(body),
 	})
 
-const checkOutputSchema = (outputSchema: Schema.JsonObject) =>
-	Effect.gen(function* () {
-		const [fault] = yield* (yield* CustomToolFaults)(
-			[{ name: "output_schema", input_schema: outputSchema }],
-			[],
-		).pipe(
-			Effect.catchTag("CustomToolsUncheckable", () =>
-				reject(503, "The output_schema could not be checked. Try again."),
-			),
-		)
-		if (fault !== null && fault !== undefined) {
-			return yield* reject(
-				400,
-				`output_schema is not a usable JSON Schema: ${fault.slice(fault.indexOf(": ") + 2)}`,
-			)
-		}
-	})
-
 export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -1851,6 +1835,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const budgeted = makeBudgetedJudgment({ tenants, random, webhookEvents })
 		const usageStore = yield* UsageStore
 		const intake = {
 			digest,
@@ -3389,7 +3374,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					{ group_by: "session", limit: 1 },
 				)
 				const spendOf = (sessionId: string | null) => caseSpend(usage.groups, sessionId)
-				const judgesFor = yield* makeEvalJudges
+				const judgesFor = yield* makeEvalJudges(budgeted)
 				const launches =
 					row.results_json === null
 						? yield* decodeEvalCaseLaunches(row.cases_json).pipe(Effect.catch(unreadable))

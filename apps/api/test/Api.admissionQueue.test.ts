@@ -29,7 +29,13 @@ const Events = Schema.Struct({
 	data: Schema.Array(
 		Schema.Struct({
 			type: Schema.String,
-			error: Schema.optionalKey(Schema.Struct({ type: Schema.String, message: Schema.String })),
+			error: Schema.optionalKey(
+				Schema.Struct({
+					type: Schema.String,
+					message: Schema.String,
+					retry_status: Schema.Struct({ type: Schema.String }),
+				}),
+			),
 		}),
 	),
 })
@@ -288,6 +294,13 @@ it(
 				expect(
 					events.data.flatMap((event) => (event.error === undefined ? [] : [event.error.type])),
 				).toEqual(["admission_timeout"])
+				// The session stays open, so the error must not say that it ended.
+				expect(events.data.flatMap(({ error }) => error?.retry_status.type ?? [])).toEqual([
+					"exhausted",
+				])
+				expect((yield* call("GET", `/v1/sessions/${second}`)).body).toMatchObject({
+					status: "idle",
+				})
 				expect((yield* call("GET", `/v1/sessions/${second}/inputs`)).body).toMatchObject({
 					data: [],
 				})
