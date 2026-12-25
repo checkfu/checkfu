@@ -59069,9 +59069,10 @@
 							"reply_unconfirmed",
 							"credential_unavailable",
 							"message_expired",
+							"message_too_long",
 							"session_unavailable"
 						],
-						"description": "Why a message was ignored or failed."
+						"description": "Why a message was ignored or failed. `message_too_long` is a message over 16384 characters."
 					},
 					"conversation_id": {
 						"type": "string",

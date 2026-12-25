@@ -7105,8 +7105,11 @@ export const ChannelEvent = Schema.Struct({
 			"reply_unconfirmed",
 			"credential_unavailable",
 			"message_expired",
+			"message_too_long",
 			"session_unavailable",
-		]).annotate({ description: "Why a message was ignored or failed." }),
+		]).annotate({
+			description: `Why a message was ignored or failed. \`message_too_long\` is a message over ${MAX_MESSAGE_TEXT_LENGTH} characters.`,
+		}),
 	),
 	conversation_id: Schema.optionalKey(ChannelConversationId),
 	sender: Schema.optionalKey(channelSender),

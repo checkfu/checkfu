@@ -44,7 +44,7 @@ import type { JsonObject } from "effect/Schema"
 import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
-import { Harness, SessionId } from "@checkfu/domain/Session"
+import { Harness, MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
@@ -2403,6 +2403,7 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 					const team = "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b"
 					const space = "19:fixture@thread.tacv2"
 					const root = "1765285500000"
+					const long = "1765285500100"
 					const replies: Array<string> = []
 					const subscriptionId = "9f9d1ed0-c9cc-42e7-8d80-a7fc4b0cda3c"
 					const replacementId = "c321cedd-0440-44e2-b813-00212bfe0100"
@@ -2494,16 +2495,22 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 													})
 												}
 												if (request.method === "GET") {
+													const over = request.url.includes(long)
 													return request.url.endsWith("/me")
 														? answer({ id: author })
 														: answer({
-																id: root,
+																id: over ? long : root,
 																channelIdentity: { teamId: team, channelId: space },
 																messageType: "message",
 																deletedDateTime: null,
 																replyToId: null,
 																from: { user: { id: "88cf3ed2-2038-4446-ac92-14a306a153bd" } },
-																body: { content: "canonical channel message", contentType: "text" },
+																body: {
+																	content: over
+																		? "x".repeat(MAX_MESSAGE_TEXT_LENGTH + 1)
+																		: "canonical channel message",
+																	contentType: "text",
+																},
 																createdDateTime: "2026-12-09T12:00:00Z",
 															})
 												}
@@ -2600,7 +2607,7 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 						}),
 					)
 					const { pathname } = new URL(plan.notificationUrl)
-					const channelId = pathname.split("/")[3]
+					const channelId = pathname.split("/")[3] ?? ""
 					const channelPath = `/v1/inbound_channels/${channelId}`
 					const pending = yield* api("GET", channelPath)
 					expect(yield* Effect.promise(() => pending.json())).toMatchObject({
@@ -2743,6 +2750,19 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 						expect(providerCalls).toEqual(["GET", "POST", "GET", "GET", "POST"])
 						expect((yield* post(notification)).status).toBe(202)
 						yield* advance
+						const tooLong = {
+							...notification,
+							resource: notification.resource.replace(root, long),
+							resourceData: { ...notification.resourceData, id: long },
+						}
+						expect((yield* post(tooLong)).status).toBe(202)
+						yield* advance
+						expect((yield* post(tooLong)).status).toBe(202)
+						yield* advance
+						expect(providerCalls.splice(5)).toEqual(["GET"])
+						expect((yield* channelEvents(api, channelId))[0]).toBe("failed message_too_long")
+						expect(host.storage.peek("resource-pending")).toBe(0)
+						expect(turns).toHaveLength(1)
 						const lifecycle = (secret: string) =>
 							callback(
 								plan.lifecycleNotificationUrl,
@@ -3359,33 +3379,53 @@ it(
 						credential: { vault_id: "vault-fixture", credential_id: "discord-bot-fixture" },
 					})
 					expect(binding).toMatchObject({ space: appId })
-					const body = JSON.stringify({
-						type: 2,
-						id: "1400000000000000001",
-						application_id: appId,
-						guild_id: "1200000000000000001",
-						channel_id: channelId,
-						context: 0,
-						token: "interaction-token",
-						data: {
-							type: 1,
-							name: "ask",
-							options: [{ name: "text", type: 3, value: "Long task" }],
-						},
+					const ask = Effect.fnUntraced(function* (id: string, value: string) {
+						const body = JSON.stringify({
+							type: 2,
+							id,
+							application_id: appId,
+							guild_id: "1200000000000000001",
+							channel_id: channelId,
+							context: 0,
+							token: "interaction-token",
+							data: {
+								type: 1,
+								name: "ask",
+								options: [{ name: "text", type: 3, value }],
+							},
+						})
+						const timestamp = String(Math.floor(now / 1000))
+						const response = yield* sendRequest(fetch, {
+							method: "POST",
+							path: binding.path,
+							rawBody: body,
+							headers: {
+								"x-signature-timestamp": timestamp,
+								"x-signature-ed25519": sign(
+									null,
+									Buffer.from(timestamp + body),
+									privateKey,
+								).toString("hex"),
+							},
+						})
+						const reply: unknown = yield* Effect.promise(() => response.json())
+						return reply
 					})
-					const timestamp = String(Math.floor(now / 1000))
-					const response = yield* sendRequest(fetch, {
-						method: "POST",
-						path: binding.path,
-						rawBody: body,
-						headers: {
-							"x-signature-timestamp": timestamp,
-							"x-signature-ed25519": sign(null, Buffer.from(timestamp + body), privateKey).toString(
-								"hex",
-							),
-						},
-					})
-					expect(yield* Effect.promise(() => response.json())).toEqual({ type: 5 })
+					expect(
+						yield* ask("1400000000000000002", "x".repeat(MAX_MESSAGE_TEXT_LENGTH + 1)),
+					).toMatchObject({ data: { content: "This interaction is not supported." } })
+					expect(
+						yield* channelEvents(
+							(method, path) =>
+								sendRequest(fetch, {
+									method,
+									path,
+									headers: { authorization: `Bearer ${TEST_API_KEY}` },
+								}),
+							binding.id,
+						),
+					).toEqual(["failed message_too_long"])
+					expect(yield* ask("1400000000000000001", "Long task")).toEqual({ type: 5 })
 					for (let step = 0; step < 60 && messages.length === 0; step += 1) {
 						now += 1000
 						yield* host.fire
@@ -4209,6 +4249,47 @@ it(
 )
 
 it(
+	"says once that an admitted sender's message was over the text limit, and takes one at the limit",
+	{ timeout: 90_000 },
+	installationFixture(({ api, create, post, until, settle, events, inputs, replies, sessions }) =>
+		Effect.gen(function* () {
+			const binding = yield* create({
+				...signedNumberInput,
+				senders: { type: "listed", ids: ["US.1"] },
+			})
+			const send = (id: string, text: string, sender?: string) =>
+				Effect.gen(function* () {
+					const answer = yield* post(binding.path, yield* signedNumberText(id, text, sender))
+					expect(answer.status).toBe(200)
+					const body: unknown = yield* Effect.promise(() => answer.json())
+					return body
+				})
+			const long = "x".repeat(MAX_MESSAGE_TEXT_LENGTH + 1)
+			expect(yield* send("wamid.c3RyYW5nZXI=", long, "US.2")).toEqual({ status: "ignored" })
+			expect(events).toEqual([])
+			for (const _ of [1, 2]) {
+				expect(yield* send("wamid.bG9uZw==", long)).toEqual({ status: "ignored" })
+			}
+			yield* until(() => events.length > 0)
+			expect(yield* channelEvents(api, binding.id)).toEqual([
+				"deduplicated",
+				"failed message_too_long",
+				"ignored sender_not_admitted",
+			])
+			expect(events).toMatchObject([
+				{ event_type: "inbound_channel.delivery_failed", data: { reason: "message_too_long" } },
+			])
+			expect([...inputs, ...replies, ...(yield* sessions(binding.id))]).toEqual([])
+
+			expect(yield* send("wamid.bGltaXQ=", long.slice(1))).toEqual({ status: "accepted" })
+			yield* settle(1)
+			expect(inputs).toEqual([long.slice(1)])
+			expect(events).toHaveLength(1)
+		}),
+	),
+)
+
+it(
 	"accepts a message for a paused workspace, starts nothing and says why",
 	{ timeout: 90_000 },
 	installationFixture(({ api, create, post, until, events, inputs, replies }) =>
@@ -4631,7 +4712,7 @@ it(
 	"gives each listed sender to a text message number its own session and reply",
 	{ timeout: 90_000 },
 	installationFixture(
-		({ create, refused, post, sessions, settle, inputs, replies }) =>
+		({ api, create, refused, post, sessions, settle, events, inputs, replies }) =>
 			Effect.gen(function* () {
 				const recipient = "+15550001111"
 				const secret = "fixture-text-message-auth-token0"
@@ -4653,10 +4734,14 @@ it(
 						),
 						(delivery) => post(binding.path, delivery),
 					)
-				for (const index of [1, 1, 2, 3]) {
+				for (const index of [1, 1, 2, 3, 4, 4]) {
 					expect((yield* deliver(index)).status).toBe(200)
 				}
 				yield* settle(2)
+				expect(
+					(yield* channelEvents(api, binding.id)).filter((event) => event.startsWith("failed")),
+				).toEqual(["failed message_too_long"])
+				expect(events).toMatchObject([{ data: { reason: "message_too_long" } }])
 				expect(inputs.toSorted()).toEqual(["First sender", "Second sender"])
 				expect(replies.toSorted()).toEqual([
 					`${recipient} +15550002222 Reply to First sender`,
@@ -4668,6 +4753,10 @@ it(
 			[textMessage(1)]: { sender: "+15550002222", text: "First sender" },
 			[textMessage(2)]: { sender: "+15550003333", text: "Second sender" },
 			[textMessage(3)]: { sender: "+15550004444", text: "Unlisted sender" },
+			[textMessage(4)]: {
+				sender: "+15550002222",
+				text: "x".repeat(MAX_MESSAGE_TEXT_LENGTH + 1),
+			},
 		},
 	),
 )

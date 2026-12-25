@@ -636,6 +636,7 @@ type DeliveryFailure =
 	| "reply_unconfirmed"
 	| "credential_unavailable"
 	| "message_expired"
+	| "message_too_long"
 	| "session_unavailable"
 const REPLY_FAILURES = {
 	refused: "reply_refused",
@@ -1346,8 +1347,9 @@ const channelObject = Effect.gen(function* () {
 				thread: string,
 				job: string,
 				reason: DeliveryFailure,
+				sender?: string,
 			) {
-				yield* record(channel.id, "failed", thread, { reason })
+				yield* record(channel.id, "failed", thread, { reason, ...senderOf(sender) })
 				if (webhookEvents === undefined) {
 					return
 				}
@@ -4070,6 +4072,24 @@ const channelObject = Effect.gen(function* () {
 					}),
 				)
 			})
+			/** Reports a message over the text limit, once however often its platform delivers it. */
+			const refuseLong = Effect.fnUntraced(function* (
+				owned: Binding,
+				{ deliveryId, thread, sender }: Pick<DeliveryJob, "deliveryId" | "thread" | "sender">,
+				retrySeconds?: number,
+			) {
+				const key = seenKey(deliveryId)
+				if ((yield* storage.get(key)) !== undefined) {
+					yield* record(owned.channel.id, "deduplicated", thread, senderOf(sender))
+					return
+				}
+				yield* reportFailure(owned, thread, deliveryId, "message_too_long", sender)
+				yield* storage.put(key, true)
+				yield* forget.schedule(key, {
+					after: retrySeconds === undefined ? "1 day" : Duration.seconds(retrySeconds),
+					payload: key,
+				})
+			})
 			const releaseResource = (key: string) =>
 				storage.transaction(
 					Effect.gen(function* () {
@@ -4121,17 +4141,18 @@ const channelObject = Effect.gen(function* () {
 				if (
 					result.status === "ok" &&
 					result.message !== null &&
-					result.message.content.length <= MAX_MESSAGE_TEXT_LENGTH &&
 					(yield* admitsSender(owned, result.message.sender))
 				) {
-					const admitted = yield* enqueue({
+					const message = {
 						deliveryId,
 						thread: job.resourceId,
 						text: result.message.content,
 						receivedAt: job.receivedAt,
 						...senderOf(result.message.sender),
-					})
-					if (admitted.status === 429) {
+					}
+					if (message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
+						yield* refuseLong(owned, message)
+					} else if ((yield* enqueue(message)).status === 429) {
 						yield* reschedule(fetchResource, deliveryId, deliveryId)
 						return
 					}
@@ -4429,9 +4450,16 @@ const channelObject = Effect.gen(function* () {
 					if (
 						interaction.kind === "unsupported" ||
 						interaction.applicationId !== owned.channel.space ||
-						interaction.text.length > MAX_MESSAGE_TEXT_LENGTH ||
 						!(yield* admitsSender(owned, interaction.sender))
 					) {
+						return discordRefusal("This interaction is not supported.")
+					}
+					if (interaction.text.length > MAX_MESSAGE_TEXT_LENGTH) {
+						yield* refuseLong(owned, {
+							deliveryId: interaction.id,
+							thread: interaction.channelId,
+							...senderOf(interaction.sender),
+						})
 						return discordRefusal("This interaction is not supported.")
 					}
 					const admitted = yield* enqueue({
@@ -4490,11 +4518,15 @@ const channelObject = Effect.gen(function* () {
 						} satisfies ChannelReply
 					}
 					const { message } = result
-					if (
-						message === null ||
-						message.text.length > MAX_MESSAGE_TEXT_LENGTH ||
-						!(yield* admitsSender(owned, message.sender))
-					) {
+					if (message === null || !(yield* admitsSender(owned, message.sender))) {
+						return transport.acknowledgement
+					}
+					if (message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
+						yield* refuseLong(owned, {
+							deliveryId,
+							thread: message.sender,
+							...senderOf(message.sender),
+						})
 						return transport.acknowledgement
 					}
 					const admitted = yield* enqueue({
@@ -4561,9 +4593,6 @@ const channelObject = Effect.gen(function* () {
 						}
 					}
 					for (const message of event.messages) {
-						if (message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
-							continue
-						}
 						const admits = yield* admitsSender(owned, message.sender)
 						const proven = deliveryRoute(owned.channel, source, event, message)
 						const code = message.kind === "direct" ? typedPairingCode(message.text) : null
@@ -4603,6 +4632,18 @@ const channelObject = Effect.gen(function* () {
 								...senderOf(message.sender),
 								reason: admits ? "not_covered" : "sender_not_admitted",
 							})
+							continue
+						}
+						if (message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
+							yield* refuseLong(
+								owned,
+								{
+									deliveryId: yield* messageDeliveryId(owned, route),
+									thread: route.thread,
+									...senderOf(message.sender),
+								},
+								route.retrySeconds,
+							)
 							continue
 						}
 						const file =
