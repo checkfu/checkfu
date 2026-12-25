@@ -172,7 +172,11 @@ it(
 
 					expect(yield* call("POST", WORKSPACE, { default_model: null })).toMatchObject({
 						status: 409,
-						body: { error: { message: expect.stringContaining(idOf(agent.body)) } },
+						body: {
+							error: {
+								message: expect.stringContaining(`Agent "A" (${idOf(agent.body)}) runs on`),
+							},
+						},
 					})
 					expect(
 						(yield* call("POST", `/v1/agents/${idOf(agent.body)}`, { model: "gpt-6-luna" })).status,

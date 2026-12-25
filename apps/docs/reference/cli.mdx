@@ -70,7 +70,7 @@ The timeout includes submitting the prompt and waiting for a reply. Exit code `7
 
 | Interactive input                         | Action                                                                                                                                   |
 | :---------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
-| Line of text                              | Send `user.message`.                                                                                                                     |
+| Line of text                              | Send `user.message`. While a call waits for an answer, this cancels it.                                                                  |
 | `/allow [ID]`, `/deny [ID] [REASON]`      | Answer an MCP tool call that waits for approval.                                                                                         |
 | `/answer [ID] TEXT`                       | Answer a question (an option's value, or text) or a custom tool. A tool server that asks for input takes a JSON result for each request. |
 | `/show [ID]`                              | Print all arguments of a waiting call.                                                                                                   |

@@ -1,3 +1,4 @@
+import { CONTEXT_CHANGE_REQUEST_PREFIX } from "@checkfu/pi/session-protocol"
 import {
 	DEFAULT_EXTENDED_CONTEXT,
 	decodeSessionExtendedContext,
@@ -244,6 +245,58 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 		} finally {
 			db.close()
 			tenantMem.close()
+		}
+	})
+
+	it("holds the summary of an idle session to its spend limit and counts it in no run", () => {
+		const db = new DatabaseSync(":memory:")
+		const store: SessionStore = makeSessionStore(makeNodeDoSql(db), {
+			now: () => 1_700_000_000_000,
+		})
+		const begin = (request_id: string) =>
+			store.admitModelRequest({ request_id, turn: 1, provider: "openai", model: "gpt-4o-mini" })
+		const settle = (request_id: string, cost_micro_usd: number) =>
+			store.settleModelRequest({
+				request_id,
+				status: "settled",
+				input_tokens: 10,
+				output_tokens: 5,
+				total_tokens: 15,
+				cost_micro_usd,
+				priced: true,
+			})
+		const summary = (n: number) => `${CONTEXT_CHANGE_REQUEST_PREFIX}${n}`
+		try {
+			store.initSession({
+				sessionId: "sesn_summary",
+				tenantId: "wksp_summary",
+				agentId: "agnt_summary",
+				agentVersion: 1,
+				environmentId: "env_summary",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			store.applyAction({ type: "set_spend_limit", limitMicroUsd: 100 })
+			store.applyAction({ type: "start_turn", runId: "run_1" })
+			expect(begin("req_turn")).toEqual({ allowed: true })
+			settle("req_turn", 40)
+			// What stopped a turn that is over does not stop a summary once there is room.
+			store.applyAction({ type: "tenant_budget_stop" })
+			store.applyAction({ type: "complete_turn", stopReason: "budget_reached" })
+
+			expect(begin("req_late")).toEqual({ allowed: false, reason: "turn_ended" })
+			expect(begin(summary(1))).toEqual({ allowed: true })
+			expect(begin(summary(1))).toEqual({ allowed: true })
+			settle(summary(1), 60)
+			expect(settle(summary(1), 60)).toBeNull()
+			expect(store.getState()).toMatchObject({
+				status: "idle",
+				spend: { settledMicroUsd: 100, requestsStarted: 2, requestsSettled: 2 },
+			})
+			expect(store.turnModelSpend(1)).toBe(40)
+			expect(begin(summary(2))).toEqual({ allowed: false, reason: "budget_reached" })
+		} finally {
+			db.close()
 		}
 	})
 

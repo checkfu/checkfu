@@ -1,3 +1,4 @@
+import { API_CALL_TIMEOUT_MS } from "@checkfu/pi/openapi"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -23,18 +24,16 @@ const report = { ...image, name: "report.pdf", mimetype: "application/pdf", file
 const withFile = (
 	ts: string,
 	text: string,
-	file: typeof image,
+	file: typeof image | null,
 	more: { readonly subtype?: string; readonly thread_ts?: string } = {},
 ) => {
 	const delivery = JSON.parse(message(ts, "UONE", text))
-	delivery.event.files = [
-		{
-			...file,
-			mode: "hosted",
-			is_external: false,
-			url_private_download: `https://files.slack.com/files-pri/${file.id}/${file.name}`,
-		},
-	]
+	delivery.event.files = (file === null ? [] : [file]).map((each) => ({
+		...each,
+		mode: "hosted",
+		is_external: false,
+		url_private_download: `https://files.slack.com/files-pri/${each.id}/${each.name}`,
+	}))
 	return JSON.stringify({ ...delivery, event: { ...delivery.event, ...more } })
 }
 
@@ -117,6 +116,7 @@ it.each([
 		inWorld((world) =>
 			Effect.gen(function* () {
 				const { heard, replied, deliver } = yield* openChannel(world)
+				const log = vi.spyOn(console, "log")
 				let reads = 0
 				world.attachments.read = Effect.suspend(() => {
 					reads += 1
@@ -136,6 +136,11 @@ it.each([
 				expect(yield* heard).toEqual([])
 				forward(2 * 60_000)
 				yield* replied(1)
+				expect(
+					log.mock.calls.filter((line) =>
+						line.join(" ").includes("An attachment could not be prepared"),
+					),
+				).toHaveLength(fails === "breaks" ? 1 : 0)
 				expect(yield* heard).toEqual([
 					`Please read this\n[Attachment not delivered: ${facts}, 100 B. ${late}`,
 				])
@@ -202,6 +207,53 @@ it(
 				yield* replied(1)
 				expect(yield* heard).toEqual([
 					`Waited\n[Attachment not delivered: chart.png, image/png, 100 B. ${late}`,
+				])
+			}),
+		),
+)
+
+it(
+	"delivers six messages whose image cannot be read, and the text after them, before any expires",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { heard, deliver } = yield* openChannel(world)
+				const now = Date.now
+				let passed = 0
+				vi.spyOn(Date, "now").mockImplementation(() => now() + passed)
+				// A file host that never answers takes each read to its time limit.
+				world.attachments.read = Effect.sync(() => {
+					passed += API_CALL_TIMEOUT_MS
+					return { status: "retry" }
+				})
+				const thread = { thread_ts: "1760000001.000001" }
+				const pictures = [1, 2, 3, 4, 5, 6]
+				for (const index of pictures) {
+					yield* deliver(
+						withFile(
+							`1760000001.00000${index}`,
+							`Picture ${index}`,
+							image,
+							index === 1 ? {} : thread,
+						),
+					)
+				}
+				yield* deliver(withFile("1760000001.000007", "Only text", null, thread))
+				yield* world.host.fire.pipe(
+					Effect.tap(() =>
+						Effect.sync(() => {
+							passed += 2000
+						}),
+					),
+					Effect.repeat({ times: 120, schedule: Schedule.spaced("50 millis") }),
+				)
+				expect(yield* heard).toEqual([
+					...pictures.map(
+						(index) =>
+							`Picture ${index}\n[Attachment not delivered: chart.png, image/png, 100 B. ${late}`,
+					),
+					"Only text",
 				])
 			}),
 		),

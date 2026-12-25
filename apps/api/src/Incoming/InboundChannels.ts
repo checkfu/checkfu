@@ -2,7 +2,7 @@ import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
 import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
-import { MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
+import { MAX_MESSAGE_TEXT_LENGTH, SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { MessageImage } from "@checkfu/domain/Session"
 import {
@@ -415,6 +415,8 @@ interface DeliveryJob {
 	readonly documentLines?: ReadonlyArray<string>
 	/** When an attachment first could not be read for now. */
 	readonly unreadSince?: number
+	/** A defect while an attachment was prepared is in the log, which later tries do not repeat. */
+	readonly defectLogged?: true
 	readonly address?: ChannelAddress
 	readonly kind?: "direct" | "shared"
 	readonly sender?: string
@@ -615,8 +617,12 @@ const RESOURCE_RENEWAL_DEDUP_MS = 60_000
 const RESOURCE_RECOVERY_INTERVAL_MS = 15_000
 const resourceCreationKey = (nonce: string) => `resource-creation:${nonce}`
 const resourceCleanupKey = (subscriptionId: string) => `resource-cleanup:${subscriptionId}`
-const MAX_PENDING = 32
-const MAX_THREAD_PENDING = 8
+/** The most messages waiting for a session, in the channel and in one conversation. Past it a delivery is refused, and not every platform sends it again. */
+const MAX_PENDING = 128
+const MAX_THREAD_PENDING = 32
+const MAX_RESOURCE_PENDING = 32
+/** How long a message waits for each one ahead of it before it looks at its queue again. */
+const QUEUE_POLL_MS = 2000
 interface ThreadQueue {
 	readonly head: number
 	readonly tail: number
@@ -626,8 +632,9 @@ const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 /** How long a message waits for its session to take it. */
 const ADMIT_MS = 10 * 60 * 1000
-/** How long a message waits, from the first failed read, for an attachment that cannot be read for now. */
+/** How long after its arrival a message waits for an attachment that cannot be read for now. The messages behind it wait too, so the time is not counted from its turn; one whose turn comes later still gets a second try, unless the first was slow. */
 const ATTACHMENT_MS = 2 * 60 * 1000
+const SLOW_READ_MS = 5000
 /** A message this close to its own limit waits for no attachment, so that at least its text arrives. */
 const ADMIT_MARGIN_MS = 60 * 1000
 const LATE_ATTACHMENT = "It could not be prepared in time."
@@ -671,18 +678,21 @@ type ApprovalAsk = Pick<
 >
 const decodeInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const inputOf = (json: string): Schema.Json => Option.getOrNull(decodeInput(json))
+/** A message ends a waiting turn, so a typed answer cancels the calls it means to approve. */
+const TYPED_ANSWER_CANCELS = 'A message to me here, even "yes", cancels this request.'
 const actionPrompt = (pending: ApprovalAsk) => {
 	const summary = approvalSummary({
 		name: pending.tool_name,
 		server: pending.server_name,
 		input: inputOf(pending.input_json),
 	})
-	const asked = `I need approval to use ${pending.tool_name} before I can continue.`
+	const asked = `I need approval to use ${pending.tool_name} before I can continue. ${TYPED_ANSWER_CANCELS}`
 	return summary === null ? asked : `${asked}\n${summary}`
 }
 const APPROVED_TEXT = "Approved."
 const DENIED_TEXT = "Denied."
 const ANSWERED_TEXT = "This request was already answered."
+const UNANSWERED_TEXT = "This request ended before anyone answered it. The call did not run."
 const CLOSED_TEXT = "This request can no longer be answered."
 const promptKey = (token: string) => `approval:${token}`
 const pressKey = (id: string) => `press:${id}`
@@ -705,7 +715,7 @@ const pressAddress = ({ space, thread, route, base }: ChannelAction): ChannelAdd
 })
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength
 const approvalNotice = (tools: ReadonlyArray<string>, only?: ApprovalAsk) => {
-	const notice = `I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it.`
+	const notice = `I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it. ${TYPED_ANSWER_CANCELS}`
 	const summary =
 		only === undefined
 			? null
@@ -2382,6 +2392,7 @@ const channelObject = Effect.gen(function* () {
 											action: "channel_identity.created",
 											actor_id: linked.createdBy,
 											resource_id: linked.identityId,
+											change: key,
 											detail: {
 												channel_id: linked.channelId,
 												sender: linked.sender,
@@ -2670,6 +2681,18 @@ const channelObject = Effect.gen(function* () {
 								} satisfies ReplyJob)
 								yield* reschedule(reply, waiting, waiting)
 							}
+						} else {
+							const call = yield* sessionClient
+								.forSession(prompt.session)
+								.getToolConfirmation(toolConfirmationId(prompt.session, prompt.toolUseId))
+								.pipe(Effect.catchDefect(() => Effect.succeed("unread" as const)))
+							if (call === "unread") {
+								yield* reschedule(press, id, id)
+								return
+							}
+							if (call !== null && call.status !== "approved" && call.status !== "denied") {
+								decision = UNANSWERED_TEXT
+							}
 						}
 					}
 					yield* storage.put(key, { ...job, decision } satisfies PressJob)
@@ -2881,14 +2904,38 @@ const channelObject = Effect.gen(function* () {
 						),
 					)
 				}
+				let defectLogged = job.defectLogged === true
+				const orRetry = Effect.catchDefect((defect) => {
+					if (defectLogged) {
+						return Effect.succeed("retry" as const)
+					}
+					defectLogged = true
+					return Effect.as(
+						Effect.logWarning("An attachment could not be prepared", {
+							channel: owned.channel.id,
+							delivery: job.deliveryId,
+							defect,
+						}),
+						"retry" as const,
+					)
+				})
+				const triedAt = yield* Clock.currentTimeMillis
 				const waitsForAttachment = Effect.fnUntraced(function* (latest: DeliveryJob) {
 					const now = yield* Clock.currentTimeMillis
-					const since = job.unreadSince ?? now
-					if (now - since >= ATTACHMENT_MS || now - job.receivedAt >= ADMIT_MS - ADMIT_MARGIN_MS) {
+					const waited = now - job.receivedAt
+					if (
+						(waited >= ATTACHMENT_MS &&
+							(job.unreadSince !== undefined || now - triedAt >= SLOW_READ_MS)) ||
+						waited >= ADMIT_MS - ADMIT_MARGIN_MS
+					) {
 						return false
 					}
-					if (job.unreadSince === undefined) {
-						yield* storage.put(jobKey(job.deliveryId), { ...latest, unreadSince: since })
+					if (job.unreadSince === undefined || defectLogged !== (job.defectLogged === true)) {
+						yield* storage.put(jobKey(job.deliveryId), {
+							...latest,
+							unreadSince: job.unreadSince ?? now,
+							...(defectLogged ? { defectLogged } : {}),
+						})
 					}
 					return true
 				})
@@ -2901,7 +2948,7 @@ const channelObject = Effect.gen(function* () {
 					}
 					const prepared = yield* images
 						.prepare(owned, owned.channel.type, job.file, view, job.deliveryId)
-						.pipe(Effect.catchDefect(() => Effect.succeed("retry" as const)))
+						.pipe(orRetry)
 					if (prepared === "retry" && (yield* waitsForAttachment(job))) {
 						return "retry"
 					}
@@ -2939,7 +2986,7 @@ const channelObject = Effect.gen(function* () {
 								job.deliveryId,
 								index,
 							)
-							.pipe(Effect.catchDefect(() => Effect.succeed("retry" as const)))
+							.pipe(orRetry)
 						if (prepared === "retry") {
 							if (yield* waitsForAttachment(withImage)) {
 								return "retry"
@@ -3029,7 +3076,12 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				if (job.position > queue.head) {
-					yield* reschedule(deliver, id, id)
+					yield* reschedule(
+						deliver,
+						id,
+						id,
+						Duration.millis((job.position - queue.head) * QUEUE_POLL_MS),
+					)
 					return
 				}
 				const admitted = yield* admitMessage(job).pipe(
@@ -4255,7 +4307,7 @@ const channelObject = Effect.gen(function* () {
 							return resourceAccepted
 						}
 						const pending = (yield* storage.get<number>(RESOURCE_PENDING)) ?? 0
-						if (pending >= MAX_PENDING) {
+						if (pending >= MAX_RESOURCE_PENDING) {
 							return resourceUnavailable
 						}
 						yield* storage.put(RESOURCE_PENDING, pending + 1)

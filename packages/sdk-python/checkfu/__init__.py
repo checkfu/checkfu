@@ -190,16 +190,20 @@ def _query(params):
     return {k: v for k, v in params.items() if v is not None} if isinstance(params, Mapping) else params
 
 
-def _request(route, *ids, body=None, params=None, idempotency_key=None):
+def _request(route, *ids, body=None, params=None, idempotency_key=None, **fields):
     method, path, kind, supports_key, _ = route
+    if fields:
+        place, name = "body" if kind == "body" else "params", next(iter(fields))
+        raise TypeError(f'Pass {", ".join(fields)} in {place}={{"{name}": ...}}')
     if body is not None and kind != "body":
         raise TypeError("This operation does not accept a body")
     names = re.findall(r"\{(\w+)\}", path)
     if len(ids) != len(names):
-        raise TypeError(f"Expected path arguments: {', '.join(names)}")
+        expected = f"Expected path arguments: {', '.join(names) or 'none'}"
+        raise TypeError(f"{expected}. Pass a request as body={{...}}" if kind == "body" else expected)
     for name, value in zip(names, ids):
         if value is None or str(value) in ("", ".", ".."):
-            raise ValueError(f"Invalid {name}")
+            raise ValueError(f"Invalid {name}: {value!r}")
         path = path.replace("{" + name + "}", quote(str(value), safe=""))
     headers = {}
     if idempotency_key is not None and not supports_key:
@@ -631,6 +635,9 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         `tools` maps the name of a custom tool of the agent to a function that takes the call's input. An
         exception it raises is sent to the agent as the call's error. A call without a function here, such as
         one that waits for an approval, ends the wait with the stop reason `requires_action`.
+
+        A prompt never answers a waiting call. Sent while the session waits, even "yes" ends that wait and the
+        waiting calls never run: approve one with a `user.tool_confirmation` event instead.
 
         When an earlier turn ends with a refusal or at a spend limit, the message keeps waiting for the
         session's next message. The result then has that turn's stop reason and an empty `text`.

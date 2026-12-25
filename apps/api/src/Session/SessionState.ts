@@ -1,3 +1,4 @@
+import { isContextChangeRequest } from "@checkfu/pi/session-protocol"
 import type { McpServerCredential } from "@checkfu/domain/Mcp"
 import type {
 	MachineCredential,
@@ -120,6 +121,18 @@ export const initialSessionCoreState = (options?: {
 	steered: 0,
 })
 
+/**
+ * Whether the session makes a model request now: one of its running turn, or the summary of a context change, which
+ * belongs to no turn. A late request of a turn that is over is neither.
+ */
+export const acceptsModelRequest = (
+	state: SessionCoreState,
+	request: { readonly request_id: string; readonly turn: number },
+): boolean =>
+	isContextChangeRequest(request.request_id)
+		? state.status !== "terminated"
+		: state.status === "running" && state.turn === request.turn
+
 /** Admission decision returned when evaluating whether a new model request may start. */
 export type SpendAdmissionDecision =
 	| { readonly ok: true }
@@ -221,7 +234,11 @@ export type SessionAction =
 	| { readonly type: "step_recorded"; readonly commitId: string | null }
 	| { readonly type: "pause_for_action"; readonly callIds: ReadonlyArray<string> }
 	| { readonly type: "resume_action"; readonly callId: string }
-	| { readonly type: "model_started" }
+	| {
+			readonly type: "model_started"
+			/** The request belongs to a context change, which needs no running turn. */
+			readonly contextChange?: boolean
+	  }
 	| { readonly type: "model_settled"; readonly costMicroUsd: number | null }
 	| { readonly type: "set_spend_limit"; readonly limitMicroUsd: number | undefined }
 	| { readonly type: "tenant_budget_stop" }
@@ -374,7 +391,10 @@ export const reduceSession = (
 
 		case "model_started": {
 			// A refused request ends the turn through its own failure; requests already sent finish.
-			if (state.status !== "running" || !checkSpendAdmission(state.spend).ok) {
+			if (
+				action.contextChange !== true &&
+				(state.status !== "running" || !checkSpendAdmission(state.spend).ok)
+			) {
 				return unchanged(state)
 			}
 			return unchanged({

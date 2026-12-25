@@ -4931,7 +4931,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
+	/** Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
 	compact(
 		sessionId: PromiseOperationTypes["sessions.compact"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.compact"]["body"],
@@ -7026,6 +7026,12 @@ export type JsonAgentMessageResource = {
 	readonly run_id: string
 	readonly status: JsonSessionRunStatus
 	readonly text: string | null
+	readonly error?: { readonly type: string; readonly message: string } | null
+	readonly warning?: {
+		readonly type: string
+		readonly message: string
+		readonly mcp_server_name?: string
+	} | null
 }
 export type JsonPublishAgentBodyInput = { readonly version?: number | undefined }
 export type JsonRollbackAgentBodyInput = { readonly version: number; readonly to_version: number }
@@ -14811,6 +14817,11 @@ export interface PromiseOperationTypes {
 			readonly tool_call_count: number
 			readonly handed_off: boolean
 			readonly error: { readonly type: string; readonly message: string } | null
+			readonly warning?: {
+				readonly type: string
+				readonly message: string
+				readonly mcp_server_name?: string
+			} | null
 			readonly first_event_seq: number | null
 			readonly last_event_seq: number | null
 			readonly started_at: string | null
@@ -15605,6 +15616,11 @@ export interface PromiseOperationTypes {
 			readonly tool_call_count: number
 			readonly handed_off: boolean
 			readonly error: { readonly type: string; readonly message: string } | null
+			readonly warning?: {
+				readonly type: string
+				readonly message: string
+				readonly mcp_server_name?: string
+			} | null
 			readonly first_event_seq: number | null
 			readonly last_event_seq: number | null
 			readonly started_at: string | null
@@ -17689,6 +17705,11 @@ export interface PromiseOperationTypes {
 			readonly tool_call_count: number
 			readonly handed_off: boolean
 			readonly error: { readonly type: string; readonly message: string } | null
+			readonly warning?: {
+				readonly type: string
+				readonly message: string
+				readonly mcp_server_name?: string
+			} | null
 			readonly first_event_seq: number | null
 			readonly last_event_seq: number | null
 			readonly started_at: string | null
@@ -17739,6 +17760,11 @@ export interface PromiseOperationTypes {
 				readonly tool_call_count: number
 				readonly handed_off: boolean
 				readonly error: { readonly type: string; readonly message: string } | null
+				readonly warning?: {
+					readonly type: string
+					readonly message: string
+					readonly mcp_server_name?: string
+				} | null
 				readonly first_event_seq: number | null
 				readonly last_event_seq: number | null
 				readonly started_at: string | null
@@ -17779,6 +17805,11 @@ export interface PromiseOperationTypes {
 			readonly tool_call_count: number
 			readonly handed_off: boolean
 			readonly error: { readonly type: string; readonly message: string } | null
+			readonly warning?: {
+				readonly type: string
+				readonly message: string
+				readonly mcp_server_name?: string
+			} | null
 			readonly first_event_seq: number | null
 			readonly last_event_seq: number | null
 			readonly started_at: string | null

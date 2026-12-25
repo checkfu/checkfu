@@ -1637,6 +1637,9 @@ describe("CLI sessions:events and sessions connect", () => {
 				expect(result.exitCode).toBe(0)
 				expect(result.stderr).toContain("Name the call to answer:")
 				expect(result.stderr).toContain(`Answer sent for ${notify}.`)
+				expect(result.stderr).toContain(
+					`/deny ${notify} [REASON]\n  Any other message, even "yes", cancels the calls.\n`,
+				)
 				const history = JSON.parse(
 					(yield* cli.run(["sessions:events", "list", "--session-id", sessionId, "--limit", "100"]))
 						.stdout,

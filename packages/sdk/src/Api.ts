@@ -2031,6 +2031,20 @@ export const CreateStatelessRunBody = Schema.Struct({
 /** Decoded request body type for a run that needs no session kept after it. */
 export type CreateStatelessRunBody = typeof CreateStatelessRunBody.Type
 
+const SessionRunError = Schema.Struct({ type: Schema.String, message: Schema.String })
+
+const SessionRunWarning = Schema.optionalKey(
+	Schema.NullOr(
+		Schema.Struct({
+			...SessionRunError.fields,
+			mcp_server_name: Schema.optionalKey(Schema.String),
+		}),
+	).annotate({
+		description:
+			"The last error the run went on after, such as an MCP server that did not answer, so that its tools were missing. Null when there was none, and for a failed run, whose error says what ended it. The run's session.error events list them all.",
+	}),
+)
+
 /** Schema for one tool call in a session run's summary. */
 export const SessionRunToolCall = Schema.Struct({
 	id: Schema.String.annotate({ description: "The ID of the tool call's event." }),
@@ -2104,15 +2118,11 @@ export const SessionRunResource = Schema.Struct({
 		description:
 			"Whether the run completed with its last successful tool call to one of the agent's handoff_tools, handing the work to a person.",
 	}),
-	error: Schema.NullOr(
-		Schema.Struct({
-			type: Schema.String,
-			message: Schema.String,
-		}),
-	).annotate({
+	error: Schema.NullOr(SessionRunError).annotate({
 		description:
 			"The error that ended a failed run, as on its session.error event. A POST /v1/runs run that was stopped at its timeout_ms has type timeout.",
 	}),
+	warning: SessionRunWarning,
 	first_event_seq: Schema.NullOr(PositiveInt).annotate({
 		description: "The sequence number of the run's first event.",
 	}),
@@ -2376,6 +2386,10 @@ export const AgentMessageResource = Schema.Struct({
 	text: Schema.NullOr(Schema.String).annotate({
 		description: "The last message the agent wrote in the run, or null when it wrote none.",
 	}),
+	error: Schema.optionalKey(
+		Schema.NullOr(SessionRunError).annotate({ description: "The error that ended a failed run." }),
+	),
+	warning: SessionRunWarning,
 }).annotate({ identifier: "AgentMessageResource" })
 /** Decoded response type for one message sent to an agent. */
 export type AgentMessageResource = typeof AgentMessageResource.Type
@@ -3721,7 +3735,7 @@ export const SessionContextChanged = Schema.Struct({
 	change: Schema.Literals(["compact", "reset"]),
 	changed: Schema.Boolean.annotate({
 		description:
-			"False when a compaction found nothing old enough to summarize, so the context is as it was.",
+			"False when a compaction changed nothing: nothing was old enough to summarize, or the context was reset while the summary was being written.",
 	}),
 })
 /** Decoded response type confirming a change to a session's context. */
@@ -10492,7 +10506,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Compact a session's context")
 			.annotate(
 				OpenApi.Description,
-				"Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
+				"Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",

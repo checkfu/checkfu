@@ -1054,9 +1054,13 @@ export const changePiContext = (
 				throw new Error(`The compaction ended ${outcome.status}.`)
 			}
 			if (outcome.result.submissionId !== undefined) {
-				await (
+				const placed = await (
 					await admitted.pi.submission(outcome.result.submissionId, BACKGROUND_CONTEXT)
 				)?.wait(BACKGROUND_CONTEXT)
+				// A reset during the summary dropped it.
+				if (placed?.status === "unanswered") {
+					return "unchanged" as const
+				}
 			}
 			return outcome.result.submissionId === undefined && outcome.result.entryId === undefined
 				? ("unchanged" as const)
