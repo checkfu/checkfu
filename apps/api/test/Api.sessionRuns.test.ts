@@ -482,6 +482,8 @@ describe("Session runs", () => {
 						{ prompt: "idem b" },
 						{ prompt: "idem a", while_running: "steer" as const },
 						{ prompt: "idem a", output_schema: { type: "object" } },
+						{ prompt: "idem a", verify: { command: "true" } },
+						{ prompt: "idem a", model_spend_limit_micro_usd: 1_000_000 },
 					]) {
 						const res = yield* sendRequest(apiFetch, {
 							method: "POST",

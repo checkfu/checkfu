@@ -6,7 +6,7 @@ import {
 import { makeDashboardStore } from "./TenantDashboard.ts"
 import { makeMembership } from "./TenantMembers.ts"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
-import { WorkspaceModel } from "@checkfu/sdk/Schemas"
+import { WorkspaceModel } from "@checkfu/sdk/WorkspaceModel"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import {

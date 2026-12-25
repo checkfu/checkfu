@@ -74,7 +74,7 @@ it.live(
 			{
 				mcpTools: [
 					{ server: "docs", name: "deploy", run: () => "deployed" },
-					{ server: "docs", name: "search", readOnly: true, run: () => "found" },
+					{ server: "docs", name: "search", run: () => "found" },
 				],
 			},
 		)
@@ -97,6 +97,13 @@ it.live(
 				name: "Operator",
 				model: "gpt-4o-mini",
 				mcp_servers: [{ type: "url", name: "docs", url: "https://docs.mcp.example/mcp" }],
+				tools: [
+					{
+						type: "mcp_toolset",
+						mcp_server_name: "docs",
+						configs: [{ name: "search", permission_policy: { type: "always_allow" } }],
+					},
+				],
 			})
 			const environment = yield* call<{ readonly id: string }>("POST", "/v1/environments", {
 				name: "Env",

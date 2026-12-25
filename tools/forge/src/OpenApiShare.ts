@@ -2,6 +2,7 @@ import * as Api from "@checkfu/sdk/Api"
 import * as Schemas from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { withListedValues } from "./OpenApiExport.ts"
 
 const MIN_SHARED_CHARACTERS = 300
 const SCHEMAS = "#/components/schemas/"
@@ -76,19 +77,24 @@ const makeShapeOf = () => {
 	return shapeOf
 }
 
-/** A schema read on its own allows unknown keys and names its definitions `$defs`; the API's does neither. */
-const asInDocument = (schema: Schema.Json): Schema.Json =>
-	isList(schema)
-		? schema.map(asInDocument)
-		: isObject(schema)
-			? mapObject(schema, (value, key) =>
-					key === "additionalProperties" && value === true && schema["properties"] !== undefined
+/**
+ * A schema read on its own allows unknown keys, names its definitions `$defs` and keeps a growing field's
+ * values inside `allOf`; the API's does none of these.
+ */
+const asInDocument = (schema: Schema.Json): Schema.Json => {
+	const read = withListedValues(schema)
+	return isList(read)
+		? read.map(asInDocument)
+		: isObject(read)
+			? mapObject(read, (value, key) =>
+					key === "additionalProperties" && value === true && read["properties"] !== undefined
 						? false
 						: key === "$ref" && typeof value === "string"
 							? value.replace("#/$defs/", SCHEMAS)
 							: asInDocument(value),
 				)
-			: schema
+			: read
+}
 
 /**
  * Writes each large schema the SDK exports by name, and each error response, once under

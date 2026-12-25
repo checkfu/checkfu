@@ -302,6 +302,19 @@ function entry<M>(
 				.children(
 					`Waiting for a running session of this workspace to finish. Place in line: ${event.position}.`,
 				)
+		case "user.message_steered":
+			return h.p
+				.attrs(sx(ui.controlHint))
+				.children(`A waiting message was handed to turn ${event.turn}.`)
+		case "session.agent_updated": {
+			const left = event.removed_resources.map(({ name }) => name)
+			return h.p
+				.attrs(sx(ui.controlHint))
+				.children(
+					`Moved from version ${event.from_version} to version ${event.to_version} of the agent.`,
+					left.length === 0 ? null : ` No longer mounted: ${left.join(", ")}.`,
+				)
+		}
 		case "session.status_terminated":
 			return h.p.attrs(sx(ui.controlHint)).children("Session terminated.")
 		case "agent.tool_use":

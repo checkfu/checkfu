@@ -10,6 +10,8 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
+import { ARCHIVED, LISTED } from "./ListingStatus.ts"
+import type { ListingStatus } from "./ListingStatus.ts"
 
 export const LIST_PAGE_MAX = 100
 
@@ -46,11 +48,6 @@ export type ListingKind = typeof ListingKind.Type
 
 export const ListingOrder = Schema.Literals(["asc", "desc"])
 export type ListingOrder = typeof ListingOrder.Type
-
-export const LISTED = 0
-export const ARCHIVED = 1
-export const DELETED = 2
-export type ListingStatus = typeof LISTED | typeof ARCHIVED | typeof DELETED
 
 export interface ListingChange {
 	readonly kind: ListingKind

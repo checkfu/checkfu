@@ -358,6 +358,8 @@ it.each(["{}", "# not a record", null])(
 					const head = yield* repo.getRef(main)
 					expect(yield* versions).toEqual(expected)
 					expect(yield* repo.getRef(main)).toEqual(head)
+					yield* overwrite
+					expect(yield* versions).toEqual(expected)
 					expect(
 						yield* call<Version>("GET", `${base}/${id}/versions/${one?.commitId}`),
 					).toMatchObject({ redacted: true, content: null })

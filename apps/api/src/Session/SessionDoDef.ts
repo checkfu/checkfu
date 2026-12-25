@@ -54,6 +54,8 @@ import type {
 	ScheduleUserMessageResult,
 	AgentVersionMove,
 	AgentVersionMoveResult,
+	SessionContextChange,
+	SessionSettingsPatch,
 	PendingInputCancellation,
 	RuntimeSelection,
 	ScheduledInputRow,
@@ -435,6 +437,11 @@ export type SessionObjectShape = {
 	readonly patchDetails: (
 		patch: Partial<SessionDetailsRecord>,
 	) => Effect.Effect<SessionDetailsRecord>
+	/** Stores settings a request changed, with those of the extended context merged into it as it is now. */
+	readonly patchSettings: (
+		patch: SessionSettingsPatch,
+		context: SessionContextChange,
+	) => Effect.Effect<void>
 	readonly selectRuntime: (
 		next: Pick<SessionRuntime, "harness" | "model">,
 	) => Effect.Effect<RuntimeSelection>
@@ -567,7 +574,10 @@ export type SessionObjectShape = {
 	 */
 	readonly driveArchiveTeardown: () => Effect.Effect<boolean>
 	readonly erase: () => Effect.Effect<void>
-	readonly runnerOpenSession: (input: OpenSessionInput) => Effect.Effect<SessionSnapshot>
+	/** The opened session, or why none opens. */
+	readonly runnerOpenSession: (
+		input: OpenSessionInput,
+	) => Effect.Effect<SessionSnapshot | { readonly refused: string }>
 	readonly runnerSendInitialMessages: (
 		input: RunnerSendInitialMessagesInput,
 	) => Effect.Effect<RunnerSendInitialMessagesResult>

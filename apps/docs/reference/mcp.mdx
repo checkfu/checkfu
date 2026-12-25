@@ -171,6 +171,7 @@ A pull request or a private repository needs a repository token, and no MCP tool
 - Unknown argument keys are rejected.
 - A call that holds its request for a run gets that wait on top of the `60s` every call has: `POST /v1/runs`, `POST /v1/sessions/{session_id}/runs` with `wait: true`, and an Agent message, each for its `timeout_ms` (up to `120s`).
 - A failed call returns `isError: true` with the [API error envelope](/reference/errors). Responses larger than `200,000` characters fail with `invalid_request_error` on reads or `response_too_large` on writes (the write itself was accepted—read the resource before retrying).
+- The results of one batch share that `200,000`-character limit. A batch stops at the call whose result passes it, with the same `results`, `failed_call` and `not_run` fields as a failed call; the first call's result is always returned. Run that call and the ones after it in another batch. On `execute_write` the API accepted the stopped call, so read the resource and do not send it again.
 
 ### Read what an endpoint takes
 

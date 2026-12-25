@@ -18,6 +18,7 @@ import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./Sess
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
 import { subagentsSettledSpend } from "./SubagentSpend.ts"
+import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 import {
 	DEFAULT_SUBAGENT_WAIT_SECONDS,
 	MAX_SUBAGENT_SESSIONS,
@@ -264,13 +265,18 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						spendLimit = left
 					}
 				}
-				yield* parent.recordSubagentSession(childId, turn)
 				const existing = yield* runner.getSession(childId, workspaceId)
+				const ext = decodeSessionExtendedContext(parentSnapshot.details.system_context_json)
+				const inherited = request.agent === undefined ? ext.workspace_model : undefined
+				const workspaceModel =
+					inherited !== undefined || existing !== null || tenants === undefined
+						? inherited
+						: yield* workspaceModelToOpen(tenants, workspaceId, agent.model)
+				yield* parent.recordSubagentSession(childId, turn)
 				let startedWith = COPIED_WORKSPACE
 				let headCommitId: string | undefined
 				if (existing === null) {
 					const { details } = parentSnapshot
-					const ext = decodeSessionExtendedContext(details.system_context_json)
 					const refName = `refs/heads/subagent/${childId}`
 					const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
 					// What the parent last saved, read as a fork of its whole log reads it.
@@ -311,11 +317,9 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 							? {
 									overrides_json: details.overrides_json,
 									mcp_server_credentials: ext.mcp_server_credentials,
-									...(ext.workspace_model === undefined
-										? {}
-										: { workspace_model: ext.workspace_model }),
 								}
 							: { mcp_server_credentials: [] }),
+						...(workspaceModel === undefined ? {} : { workspace_model: workspaceModel }),
 						...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),
 						...(ext.budget_run_id === undefined ? {} : { budget_run_id: ext.budget_run_id }),
 						machine_credentials: ext.machine_credentials,
@@ -451,4 +455,4 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 				return answered(results.join("\n\n"))
 			}
 		}
-	})
+	}).pipe(Effect.catchTag("WorkspaceModelUnset", ({ message }) => Effect.succeed(failed(message))))

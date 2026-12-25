@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
+import { archiveUsedAgent } from "../../api/test/helpers/ArchiveUsedAgent.ts"
 import { startToolPauseFixture, toolPauseExample } from "../../api/test/workerd/ToolPauseFixture.ts"
 import { TEST_API_KEY as WORKERD_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
@@ -859,7 +860,7 @@ it.skipIf(!required && !chrome)(
 		assert.ok(chrome, "Set CHROME_PATH to verify automation run history in Chrome")
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				const { apiFetch } = yield* makeTestServer
+				const { apiFetch, runWithApi } = yield* makeTestServer
 				yield* Effect.promise(async () => {
 					const owner = new Checkfu({
 						dangerouslyAllowBrowser: true,
@@ -911,7 +912,7 @@ it.skipIf(!required && !chrome)(
 						const sessionReads: Array<string> = []
 						let signedOutProbe = false
 						const pendingStatus = Promise.withResolvers<void>()
-						await owner.agents.archive(agent.id)
+						await runWithApi(archiveUsedAgent(agent.id, [automation.id, other.id]))
 						const failed = await run(automation.id)
 						expect(failed).toMatchObject({
 							status: "failed",
@@ -1458,7 +1459,7 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(runKeys).toHaveLength(3)
 
-								await owner.agents.archive(replacement.id)
+								await runWithApi(archiveUsedAgent(replacement.id, [automation.id]))
 								await send("Page.navigate", { url: `${origin}/automations/${automation.id}` })
 								await seeRuns(receipt.run)
 								await click("Run now")

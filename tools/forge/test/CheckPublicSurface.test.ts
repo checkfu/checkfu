@@ -56,10 +56,12 @@ describe("public surface freeze", () => {
 			"webhook",
 		])
 		expect(Object.keys(snapshot.mcp.codeModeTools).sort()).toEqual([
+			"delegate_task",
 			"execute_read",
 			"execute_write",
 			"message",
 			"search",
+			"task_status",
 		])
 		expect(Object.keys(snapshot.mcp.generatedTools).length).toBeGreaterThan(50)
 	})

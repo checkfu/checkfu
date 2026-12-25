@@ -2,6 +2,7 @@ import {
 	createAutomation,
 	publishRevision,
 	reconcileRevision,
+	repairRevision,
 	REVISION_JOB,
 } from "../src/Workflow/PlatformDispatch.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
@@ -759,7 +760,94 @@ it("rolls back a partial publication and repairs Agent references from the commi
 			}),
 		).toMatchObject({ succeeded: 1 })
 		expect(archive("agnt_new")).toBe("in_use")
+		expect(owner.archiveAgentV2({ id: "agnt_new" }).status).toBe("in_use")
 		expect(archive("agnt_old")).toBe("ok")
+	} finally {
+		tenants.close()
+		close()
+	}
+})
+
+it("gives the references of a create back when it was cut before the automation was written", async () => {
+	const { sql, close } = makeTestDoSql()
+	const tenants = makeTenantClientMemory()
+	try {
+		const workspace = "ws_cut_create"
+		const agent = "agnt_claimed"
+		const owner = tenants.storeFor(workspace)
+		owner.createAgentV2({
+			id: agent,
+			harness: "pi",
+			replies_only: false,
+			model_id: "anthropic/claude-sonnet-4-5",
+			provider_credential_id: "",
+			model_effort: "",
+			has_system: true,
+			has_description: false,
+			description: "",
+			mcp_servers: "[]",
+			tools: "[]",
+			skills: "[]",
+			skill_history: "[]",
+			subagents: "[]",
+			metadata_json: "{}",
+			workspace_id: workspace,
+			version_id: "agver_claimed",
+			name: "Claimed",
+			system: "v1",
+		})
+		const jobs = makeAlarmJobs(sql, { setAlarm: () => {} })
+		const store = makeAutomationStore(sql)
+		const cut = {
+			...tenants.service,
+			directory: {
+				...tenants.service.directory,
+				registerAutomationDirectory: () => Effect.die(new Error("Directory offline")),
+			},
+		}
+		const create = createAutomation(
+			store,
+			cut,
+			{
+				automationId: "auto_never_written",
+				workspace,
+				parentSessionId: null,
+				scheduleCron: null,
+				metadata: "{}",
+				marks: {},
+				definition: {
+					name: "Cut",
+					agent_id: agent,
+					agent_version: 1,
+					environment_id: "",
+					text: "",
+					description: null,
+					schedule_json: null,
+					polling_json: null,
+					platform_config_json: null,
+					session_inputs_json: "{}",
+					graph_json: "",
+				},
+			},
+			jobs,
+		)
+		expect(Exit.isFailure(await Effect.runPromiseExit(create))).toBe(true)
+		expect(store.getConfig()).toBeNull()
+		const claims = () =>
+			tenants
+				.dbFor(workspace)
+				.prepare("SELECT automation_id, resource_id FROM automation_resource_refs")
+				.all()
+		expect(claims()).toEqual([{ automation_id: "auto_never_written", resource_id: agent }])
+		const pending = jobs.list()[0]
+		if (pending === undefined) {
+			throw new Error("missing repair job")
+		}
+		await jobs.runDue(pending.dueAt, {
+			[REVISION_JOB]: (job) => Effect.runPromise(repairRevision(store, tenants.service, job)),
+		})
+		expect(jobs.list()).toEqual([])
+		expect(claims()).toEqual([])
 	} finally {
 		tenants.close()
 		close()

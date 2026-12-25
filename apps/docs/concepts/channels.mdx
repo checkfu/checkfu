@@ -94,7 +94,7 @@ Turn either on or off for a live channel with `POST /v1/inbound_channels/{id}`; 
 
 ## Conversations, proactive sends, typing, and approvals
 
-- **Typing & refusals**: Supported channels refresh a typing indicator roughly every 4 seconds for the first 10 minutes of a turn. A model refusal, or a turn that fails or reaches a limit before it answers, replies with a short notice so the user is not left waiting. A turn that someone interrupts through the API or the dashboard posts no notice.
+- **Typing & refusals**: Supported channels refresh a typing indicator roughly every 4 seconds for the first 10 minutes of a turn. A model refusal, or a turn that fails, reaches a limit or is stopped by a restart of its runtime before it answers, replies with a short notice so the user is not left waiting. A turn that someone interrupts through the API or the dashboard posts no notice.
 - **Long turns**: A reply is sent when its turn ends, up to 24 hours after the message, waits for approval included. A turn that has run for more than 10 minutes is looked at less often, so its reply can come up to 5 minutes after it ends. After a press of **Approve** or **Deny** it is looked at every 2 seconds again. After that the reply is dropped and the event log records `message_expired`.
 - **In-chat approvals**: When a turn pauses on `requires_action`, channels that support interactive buttons post **Approve** and **Deny** buttons for up to 24 hours after the message (honoring `senders` rules; Discord buttons work within the 15-minute interaction token window). Other channels post a text notice answerable via `user.tool_confirmation` on the Session.
 - **Stored conversations**: Every verified delivery records a conversation (`chc_...`, `kind`, `session_id`, `sender`, `space`). List with `GET /v1/inbound_channels/{id}/conversations` (`?sender=...`) and post proactively with `POST /v1/inbound_channels/{id}/conversations/{conversation_id}/messages` (5 messages/minute per conversation; `429` above). Agents can do the same via the `send_channel_message` [built-in tool](/concepts/tools#built-in-tools) (`always_ask` by default).
@@ -154,5 +154,3 @@ export async function readReply(request: Request, space: string, secret: string)
 	return readChannelBridgeReply(request, { secret, space })
 }
 ```
-
-`@checkfu/sdk/ChannelBridge` imports `effect`, which the SDK does not install: add `effect` to your app beside `@checkfu/sdk` to use these helpers.

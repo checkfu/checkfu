@@ -263,7 +263,9 @@ export class Files extends FilesResource {
 						readUploadResult,
 					).withResponse()
 				}
-				const { idempotencyKey: _key, ...callOptions } = rawOptions ?? {}
+				// A file sent in parts takes no key, as an option or a header: each part is retried on its own.
+				const { idempotencyKey: _key, ...keyless } = rawOptions ?? {}
+				const callOptions = { ...keyless, headers: withKeyHeader(keyless.headers, undefined) }
 				const partOptions = snapshotRequestOptions(callOptions)
 				const upload = await this.createUpload(
 					{

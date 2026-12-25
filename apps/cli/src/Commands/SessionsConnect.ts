@@ -492,6 +492,25 @@ const renderConnectEvent = (
 				}
 				break
 			}
+			case "user.message_steered": {
+				if (!rawStructuredMode) {
+					yield* writeStderrLine(
+						`[user message handed to turn ${event.turn}] ${event.steered_event_id}`,
+					)
+				}
+				break
+			}
+			case "session.agent_updated": {
+				if (!rawStructuredMode) {
+					yield* writeStderrLine(`[agent version: ${event.from_version} to ${event.to_version}]`)
+					for (const { type, name } of event.removed_resources) {
+						yield* writeStderrLine(
+							`[no longer mounted] ${type} ${escapeTerminalControlCharacters(name)}`,
+						)
+					}
+				}
+				break
+			}
 			case "session.error": {
 				if (!rawStructuredMode) {
 					yield* writeStderrLine(`[error] ${event.error.type}: ${event.error.message}`)

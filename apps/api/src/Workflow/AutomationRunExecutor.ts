@@ -1086,34 +1086,44 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		if (sessionInputs !== undefined && defaultInputs !== undefined) {
 			return yield* openWithInputs(sessionInputs, defaultInputs)
 		}
-		yield* sessionRunner.openSession({
-			session_id: sessionId,
-			workspace_id: params.workspaceId,
-			agent_id: agentId,
-			agent_version: agentVersion,
-			environment_id: environmentId,
-			harness: agentVer?.harness ?? agentHead.harness,
-			model: agentVer?.model_id ?? agentHead.model_id,
-			agent_default_model_spend_limit_micro_usd: (agentVer ?? agentHead)
-				.default_model_spend_limit_micro_usd,
-			...(params.itemSpendLimit === undefined
-				? {}
-				: { model_spend_limit_micro_usd: params.itemSpendLimit }),
-			title: params.automationName,
-			metadata_json: "{}",
-			resources: [],
-			mcp_server_credentials: [],
-			machine_credentials: [],
-			vault_ids: [],
-			...(sessionKey === undefined ? {} : { key: sessionKey }),
-			automation_run: {
-				automation_id: params.automationId,
-				run_id: params.rootRunId,
-				...(params.branchId === undefined ? {} : { branch_id: params.branchId }),
-				node: params.nodeId,
-			},
-			...budgetedRun,
-		})
+		const opened = yield* sessionRunner
+			.openSession({
+				session_id: sessionId,
+				workspace_id: params.workspaceId,
+				agent_id: agentId,
+				agent_version: agentVersion,
+				environment_id: environmentId,
+				harness: agentVer?.harness ?? agentHead.harness,
+				model: agentVer?.model_id ?? agentHead.model_id,
+				agent_default_model_spend_limit_micro_usd: (agentVer ?? agentHead)
+					.default_model_spend_limit_micro_usd,
+				...(params.itemSpendLimit === undefined
+					? {}
+					: { model_spend_limit_micro_usd: params.itemSpendLimit }),
+				title: params.automationName,
+				metadata_json: "{}",
+				resources: [],
+				mcp_server_credentials: [],
+				machine_credentials: [],
+				vault_ids: [],
+				...(sessionKey === undefined ? {} : { key: sessionKey }),
+				automation_run: {
+					automation_id: params.automationId,
+					run_id: params.rootRunId,
+					...(params.branchId === undefined ? {} : { branch_id: params.branchId }),
+					node: params.nodeId,
+				},
+				...budgetedRun,
+			})
+			.pipe(Effect.result)
+		if (Result.isFailure(opened)) {
+			return {
+				opened: false as const,
+				error_type: RESOURCE_UNAVAILABLE,
+				message: opened.failure.message,
+				unrecoverable: true,
+			}
+		}
 		return yield* startFirstTurn()
 	})
 

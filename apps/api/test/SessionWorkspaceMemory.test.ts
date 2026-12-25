@@ -248,6 +248,8 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		using session = await sessionWithMemory("sess_memory_unmounted")
 		await session.bash("true")
 		session.mounts.length = 0
+		// A session's object lists its mounts again after ten seconds, and a new one at once.
+		await session.restart()
 		await session.bash("true")
 		expect(session.folder.size).toBe(0)
 		await session.endTurn()
