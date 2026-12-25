@@ -109,6 +109,10 @@ it("shows failures by error type and lists the runs one of them names", async ()
 			.getAttribute("href"),
 	).toContain("/sessions/sesn_beta")
 	expect(asked).toContain("?status=failed&error_type=model_overloaded_error")
+	expect(page.getByRole("heading", { name: "Failures in the last 30 days" })).toBeDefined()
+	const grouped = new URLSearchParams(asked.find((query) => query.includes("group_by")))
+	const covered = Date.now() - Date.parse(grouped.get("from") ?? "")
+	expect(Math.round(covered / 86_400_000)).toBe(30)
 })
 
 it("keeps failure rows and counts scoped to the selected Agent version", async () => {

@@ -1,13 +1,14 @@
 import { afterAll, describe, expect, it } from "vitest"
 import { processEnd, wakeMessage } from "../src/Workspace/ProcessWakes.ts"
 import { runProcessTool } from "../src/Workspace/ProcessTools.ts"
+import type { WakeHold } from "../src/Workspace/ProcessTools.ts"
 import { makeLocalMachine } from "./helpers/LocalMachine.ts"
 
 const machine = makeLocalMachine()
 const { signal } = new AbortController()
 const ID = "p0123456789ab"
 
-const tools = (id: string, wake: (id: string, command: string) => boolean = () => true) => {
+const tools = (id: string, asked: Array<string> = [], hold: WakeHold = "held") => {
 	const seen: Array<string> = []
 	const call = (name: Parameters<typeof runProcessTool>[0], args: unknown) =>
 		runProcessTool(
@@ -21,7 +22,10 @@ const tools = (id: string, wake: (id: string, command: string) => boolean = () =
 					new Promise((resolve) => {
 						setTimeout(resolve, ms / 100)
 					}),
-				wake,
+				wake: async (waiting) => {
+					asked.push(waiting)
+					return hold
+				},
 				sawEnd: (ended) => seen.push(ended),
 			},
 			signal,
@@ -38,7 +42,7 @@ describe("waking a session when a process ends", () => {
 		expect(await processEnd(ID, machine.run, signal)).toBe("running")
 		await expect.poll(() => processEnd(ID, machine.run, signal)).toBe("exited with code 3")
 		expect(wakeMessage({ id: ID, command: "npm test", turn: 1 }, "exited with code 3")).toBe(
-			`Background process ${ID} exited with code 3. You asked to be woken when it did. Read its output with process_read.\nCommand: npm test`,
+			`Background process ${ID} exited with code 3. Read its output with process_read.\nCommand: npm test`,
 		)
 		expect(await processEnd(ID, undefined, signal)).toBe("ended when the machine stopped")
 
@@ -52,11 +56,9 @@ describe("waking a session when a process ends", () => {
 	it("asks for a wake only when told to, and takes it back once the agent has seen the end", async () => {
 		const watched = "p000000000003"
 		const asked: Array<string> = []
-		await tools("p000000000001", (id) => asked.push(id) > 0).call("process_start", {
-			command: "true",
-		})
+		await tools("p000000000001", asked).call("process_start", { command: "true" })
 		expect(asked).toEqual([])
-		const { call, seen } = tools(watched, (id) => asked.push(id) > 0)
+		const { call, seen } = tools(watched, asked)
 		await call("process_start", { command: "sleep 0.3", wake_on_exit: true })
 		expect(asked).toEqual([watched])
 		await call("process_watch", { process_id: watched, pattern: "never", timeout_seconds: 10 })
@@ -65,7 +67,7 @@ describe("waking a session when a process ends", () => {
 
 	it("does not start a command whose end it cannot wait for", async () => {
 		const refused = "p000000000002"
-		const { call } = tools(refused, () => false)
+		const { call } = tools(refused, [], "full")
 		expect(await call("process_start", { command: "true", wake_on_exit: true })).toMatchObject({
 			isError: true,
 		})

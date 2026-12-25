@@ -82,11 +82,8 @@ import { ProviderCredentialsLive } from "./ProviderCredentialsHandlers.ts"
 import { OAuthClientsLive } from "./OAuthClientsHandlers.ts"
 import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
 import { SessionsLive } from "./SessionsHandlers.ts"
-import {
-	sessionTokenMethods,
-	sessionTokenPreflight,
-	withSessionTokenCors,
-} from "./SessionTokenCors.ts"
+import { routeMethods, sessionTokenMethods } from "./RouteMethods.ts"
+import { sessionTokenPreflight, withSessionTokenCors } from "./SessionTokenCors.ts"
 import { VaultsLive } from "./VaultsHandlers.ts"
 import { WebhooksLive } from "./WebhooksHandlers.ts"
 import { WorkspaceScopeLive } from "./WorkspaceContext.ts"
@@ -302,8 +299,10 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 				const error = Cause.squash(cause)
 				const reason = HttpServerError.isHttpServerError(error) ? error.reason : undefined
 				if (reason?._tag === "RouteNotFound") {
+					const methods = routeMethods(path)
+					const hint = methods.length === 0 ? "" : ` This path takes ${methods.join(", ")}.`
 					return errorResponse(
-						apiError(404, `Route ${request.method} ${path} not found.`, requestId, {
+						apiError(404, `Route ${request.method} ${path} not found.${hint}`, requestId, {
 							code: ERROR_CODES.routeNotFound,
 						}),
 					)

@@ -6699,7 +6699,7 @@ const custodyRewrapCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(custodyRewrapCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again. (accepts flags and/or JSON/YAML on stdin)",
+		"Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -6898,7 +6898,7 @@ const environmentsCreateCommand = CommandMake(
 	CommandWithExamples([
 		{
 			command:
-				'checkfu environments create --name "default" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
+				'checkfu environments create --name "Open network" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
 			description: "Create a cloud environment",
 		},
 	]),
@@ -9956,6 +9956,22 @@ const inboundChannelsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "senderVaults",
+			flagName: "sender-vaults",
+			wireName: "sender_vaults",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "connectionRequests",
+			flagName: "connection-requests",
+			wireName: "connection_requests",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "credential",
 			flagName: "credential",
 			wireName: "credential",
@@ -10008,6 +10024,20 @@ const inboundChannelsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		senderVaults: FlagString("sender-vaults").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		connectionRequests: FlagString("connection-requests").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		credential: FlagString("credential").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
@@ -10033,7 +10063,7 @@ const inboundChannelsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
+		"Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
 	),
 )
 
@@ -13045,7 +13075,7 @@ const sessionsCreateTokenCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCreateTokenCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
+		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14193,8 +14223,8 @@ const sessionsEventsStreamCommand = CommandMake(
 		},
 		{
 			command:
-				"checkfu sessions:events stream --session-id sess_123 --after 5 --transform content.0.text -r",
-			description: "Resume after sequence 5 and extract message text",
+				"checkfu sessions:events stream --session-id sess_123 --after 5 --transform '{seq,type}'",
+			description: "Resume after sequence 5 and print each event's number and type",
 		},
 	]),
 )

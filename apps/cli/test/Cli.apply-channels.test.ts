@@ -5,7 +5,7 @@ import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
-import { USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { NOT_FOUND_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunOptions, CliRunResult } from "./helpers/CliHarness.ts"
 
@@ -399,6 +399,34 @@ describe("checkfu apply with channel files", () => {
 					expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(2)
 				}).pipe(Effect.provide(layer)),
 			),
+	)
+	it.live("shows the API's refusal and removes the stored token when the agent is gone", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				const result = yield* cli.run(
+					["apply", "--lock-file", files.lockFile, "--yes", files.root],
+					{
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: (next, request) =>
+							request.method === "POST" && new URL(request.url).pathname === "/v1/inbound_channels"
+								? Promise.resolve(
+										errorEnvelope("not_found_error", "Active agent or environment not found.", 404),
+									)
+								: fake.intercept(next, request),
+					},
+				)
+				expect(result.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expectNoSecrets(result.stdout, result.stderr)
+				expect(result.stderr).toContain("Active agent or environment not found.")
+				expect(result.stderr).toContain("fix the field named above and apply again.")
+				expect(result.stderr).not.toContain("Check inbound channels for credential")
+				expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(1)
+			}).pipe(Effect.provide(layer)),
+		),
 	)
 	it.live("creates, keeps, updates, replaces and revokes a channel from its file", () =>
 		Effect.scoped(

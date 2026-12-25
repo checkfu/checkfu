@@ -1508,6 +1508,28 @@ export const EnvironmentRunnerKey = Schema.Struct({
 })
 export type EnvironmentRunnerKey = typeof EnvironmentRunnerKey.Type
 
+/** A folder of a runner's machine that its sessions see. */
+export const RunnerMount = Schema.Struct({
+	name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/u)).annotate({
+		description: "The folder is at /mnt/host/<name> in the machine",
+	}),
+	access: MemoryAccess,
+})
+export type RunnerMount = typeof RunnerMount.Type
+/** The folders a runner gives its sessions. */
+export const RunnerMounts = Schema.Array(RunnerMount).check(Schema.isMaxLength(8))
+export type RunnerMounts = typeof RunnerMounts.Type
+
+/** The runner that serves a self_hosted environment now. */
+export const EnvironmentRunner = Schema.Struct({
+	mounts: RunnerMounts.annotate({
+		description:
+			"Folders of its machine the runner was started with. Every session of the environment sees them.",
+	}),
+	seen_at: Schema.DateTimeUtc.annotate({ description: "When the runner last called" }),
+})
+export type EnvironmentRunner = typeof EnvironmentRunner.Type
+
 export const RunnerWorkItem = Schema.Struct({
 	id: Schema.String.annotate({ description: "Work item ID" }),
 	session_id: Schema.String.annotate({
@@ -1592,6 +1614,12 @@ export const EnvironmentSnapshot = Schema.Struct({
 	build: Schema.optionalKey(EnvironmentBuild).pipe(
 		Schema.annotateKey({
 			description: "Latest setup build, included when retrieving a cloud environment with setup.",
+		}),
+	),
+	runner: Schema.optionalKey(Schema.NullOr(EnvironmentRunner)).pipe(
+		Schema.annotateKey({
+			description:
+				"The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last.",
 		}),
 	),
 	id: EnvironmentId,
@@ -1923,7 +1951,7 @@ export const SessionEventFields = {
 			}),
 		),
 	},
-	"user.interrupt": {},
+	"user.interrupt": { actor: Schema.optionalKey(Actor) },
 	"user.message_cancelled": {
 		cancelled_event_id: ResourceId.annotate({
 			description: "The id of the queued user.message that was taken back.",

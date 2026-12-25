@@ -255,6 +255,10 @@ const MODEL_BUDGETS_UNREADABLE = {
 	error_type: "budget_unavailable",
 	message: "The workspace's budgets could not be read, so the model call was refused.",
 }
+const RUN_BUDGET_UNREADABLE = {
+	error_type: "budget_unavailable",
+	message: "The run's budget could not be read, so the model call was refused.",
+}
 const RUN_BUDGET_REACHED = {
 	error_type: "budget_reached",
 	message: "The run has spent its budget, so the model call was refused.",
@@ -764,12 +768,21 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	}
 
 	const refusedByRunBudget = (rootRunId: string) =>
-		Effect.map(runBudgetStanding(automations, rootRunId), (standing) =>
-			standing === "budget_reached"
-				? RUN_BUDGET_REACHED
-				: standing === "budget_unavailable"
-					? MODEL_PRICE_UNKNOWN
-					: undefined,
+		runBudgetStanding(automations, rootRunId).pipe(
+			Effect.map((standing) =>
+				standing === "budget_reached"
+					? RUN_BUDGET_REACHED
+					: standing === "budget_unavailable"
+						? MODEL_PRICE_UNKNOWN
+						: undefined,
+			),
+			// A run that cannot be reached refuses the call as an unread budget, not as a failed step.
+			Effect.catchDefect((defect) =>
+				Effect.as(
+					Effect.logWarning("Run budget not read", rootRunId, defect),
+					RUN_BUDGET_UNREADABLE,
+				),
+			),
 		)
 
 	const openAgentSession = Effect.fnUntraced(function* (params: {
@@ -1546,7 +1559,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						priced,
 					)
 					if (budgetAbove !== undefined) {
-						yield* runBudgetStanding(automations, params.rootRunId)
+						// The next report carries the whole spend, so one that fails does not fail a paid step.
+						yield* runBudgetStanding(automations, params.rootRunId).pipe(
+							Effect.catchDefect((defect) =>
+								Effect.logWarning("Run spend not reported", params.rootRunId, defect),
+							),
+						)
 					}
 					if (admission === "open") {
 						return

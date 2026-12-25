@@ -1,5 +1,6 @@
 import { sha256Hex } from "../Sha256Hex.ts"
 import { MetricWriter } from "../MetricWriter.ts"
+import { LAST_WAKE, MAX_PROCESS_WAKES, isProcessWake } from "./ProcessWakeLimit.ts"
 import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
 import { deliverTrace, queueTraces } from "./TraceOutbox.ts"
 import { scoreRunGoals } from "./RunGoals.ts"
@@ -1018,6 +1019,39 @@ export const makeSessionObjectController = (
 		await alarms().cancel(RECOVERY_JOB_ID)
 	}
 
+	const holdUserMessage = async (
+		input: Parameters<SessionObjectShape["scheduleUserMessage"]>[0],
+		nowMs: number,
+		processWakes?: number,
+	) => {
+		const result = store().scheduleUserMessage({
+			inputId: input.input_id,
+			text: input.text,
+			images: input.images,
+			eventPayload: {
+				type: "user.message",
+				content: input.blocks,
+				...(input.images.length === 0 ? {} : { images: input.images }),
+				...(input.actor === undefined ? {} : { actor: input.actor }),
+				...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
+				...(processWakes === undefined ? {} : { process_wakes: processWakes }),
+			},
+			scheduledFor: input.scheduled_for_ms,
+			maxScheduled: MAX_SCHEDULED_USER_MESSAGES,
+			atMs: nowMs,
+		})
+		if (result.status === "scheduled") {
+			await alarms().schedule({
+				jobId: scheduledInputJobId(input.input_id),
+				kind: SCHEDULED_INPUT_JOB_KIND,
+				dueAt: input.scheduled_for_ms,
+				payload: { input_id: input.input_id },
+				policy: "retry",
+			})
+		}
+		return result
+	}
+
 	const syncRecoveryAlarm = async (nowMs: number, state: SessionCoreState) => {
 		if (state.status === "running") {
 			return
@@ -1728,8 +1762,13 @@ export const makeSessionObjectController = (
 					return
 				}
 				await runEffect(publishCommittedEventEffect(snapshot.meta.sessionId, released))
-				// A message that comes due while the turn waits for answers ends that turn, as a sent one does.
-				if (snapshot.state.status === "paused" && canBuildInDoRunner()) {
+				// A message that comes due while the turn waits for answers ends that turn, as a sent one does. Word
+				// that a process ended waits for the turn: nobody chose to give up what it asks for.
+				if (
+					snapshot.state.status === "paused" &&
+					!isProcessWake(released.payloadJson) &&
+					canBuildInDoRunner()
+				) {
 					localSessionId = snapshot.meta.sessionId
 					await runEffect(
 						withInDoRunner((runner) =>
@@ -1999,34 +2038,33 @@ export const makeSessionObjectController = (
 		listScheduledInputs: () => Effect.sync(() => store().listScheduledInputs()),
 		scheduleUserMessage: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(() => holdUserMessage(input, nowMs)),
+			),
+		wakeForProcess: ({ input_id, turn, text }) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
-					const result = store().scheduleUserMessage({
-						inputId: input.input_id,
-						text: input.text,
-						images: input.images,
-						eventPayload: {
-							type: "user.message",
-							content: input.blocks,
-							...(input.images.length === 0 ? {} : { images: input.images }),
-							...(input.actor === undefined ? {} : { actor: input.actor }),
-							...(input.traceparent === undefined ? {} : { traceparent: input.traceparent }),
-						},
-						scheduledFor: input.scheduled_for_ms,
-						maxScheduled: MAX_SCHEDULED_USER_MESSAGES,
-						atMs: nowMs,
-					})
-					if (result.status === "scheduled") {
-						await alarms().schedule({
-							jobId: scheduledInputJobId(input.input_id),
-							kind: SCHEDULED_INPUT_JOB_KIND,
-							dueAt: input.scheduled_for_ms,
-							payload: { input_id: input.input_id },
-							policy: "retry",
-						})
+					const wakes = store().nextProcessWake(turn)
+					if (wakes === null) {
+						return true
 					}
-					return result
+					const said = wakes === MAX_PROCESS_WAKES ? `${text}\n${LAST_WAKE}` : text
+					const actor = store().getTurnActor(turn)
+					const { status } = await holdUserMessage(
+						{
+							input_id,
+							text: said,
+							blocks: [{ type: "text", text: said }],
+							images: [],
+							scheduled_for_ms: nowMs,
+							...(actor === null ? {} : { actor }),
+						},
+						nowMs,
+						wakes,
+					)
+					return status !== "full"
 				}),
 			),
+		resultTakenBy: (turn) => Effect.sync(() => store().resultTakenBy(turn)),
 		countPendingInputs: () => Effect.sync(() => store().countPendingInputs()),
 		recordSubagentSession: (sessionId, turn) =>
 			Effect.sync(() => store().recordSubagentSession(sessionId, turn)),
@@ -2151,6 +2189,7 @@ export const makeSessionObjectController = (
 			),
 		getDetails: () => Effect.sync(() => store().getDetails()),
 		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
+		selectRuntime: (next) => Effect.sync(() => store().selectRuntime(next)),
 		putToolConfirmation: (input) =>
 			Effect.promise(async () => {
 				const stored = store().putToolConfirmation(input)
@@ -2638,6 +2677,8 @@ export const SessionDOLive = SessionDO.make(
 					cancelPendingInput: controller.cancelPendingInput,
 					listScheduledInputs: controller.listScheduledInputs,
 					scheduleUserMessage: controller.scheduleUserMessage,
+					wakeForProcess: controller.wakeForProcess,
+					resultTakenBy: controller.resultTakenBy,
 					countPendingInputs: controller.countPendingInputs,
 					recordSubagentSession: controller.recordSubagentSession,
 					listSubagentSessions: controller.listSubagentSessions,
@@ -2667,6 +2708,7 @@ export const SessionDOLive = SessionDO.make(
 					receiveTenantBudgetStop: controller.receiveTenantBudgetStop,
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,
+					selectRuntime: controller.selectRuntime,
 					putToolConfirmation: controller.putToolConfirmation,
 					getToolConfirmation: controller.getToolConfirmation,
 					callToolUrl: controller.callToolUrl,
