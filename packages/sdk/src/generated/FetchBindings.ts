@@ -6539,6 +6539,7 @@ export type JsonAgentDraft = {
 		readonly turn_timeout_seconds?: number | null
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
+		readonly max_tool_calls_per_turn?: number | null
 		readonly handoff_tools?: ReadonlyArray<string>
 	}
 }
@@ -6883,6 +6884,7 @@ export type JsonCreateAgentBodyInput = {
 	readonly turn_timeout_seconds?: number | undefined
 	readonly stream_idle_timeout_seconds?: number | undefined
 	readonly max_identical_tool_calls?: number | undefined
+	readonly max_tool_calls_per_turn?: number | undefined
 	readonly handoff_tools?: ReadonlyArray<string> | undefined
 }
 export type JsonMessageAgentBodyInput = {
@@ -7032,6 +7034,7 @@ export type JsonUpdateAgentBodyInput = {
 	readonly turn_timeout_seconds?: number | null | undefined
 	readonly stream_idle_timeout_seconds?: number | null | undefined
 	readonly max_identical_tool_calls?: number | null | undefined
+	readonly max_tool_calls_per_turn?: number | null | undefined
 	readonly handoff_tools?: ReadonlyArray<string> | undefined
 }
 export type JsonApiKeyStatus = "active" | "archived"
@@ -10691,6 +10694,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -10732,6 +10736,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -10829,6 +10834,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -10880,6 +10886,7 @@ export interface PromiseOperationTypes {
 				readonly turn_timeout_seconds?: number
 				readonly stream_idle_timeout_seconds?: number
 				readonly max_identical_tool_calls?: number
+				readonly max_tool_calls_per_turn?: number
 				readonly handoff_tools?: ReadonlyArray<string>
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
@@ -10949,6 +10956,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -10982,6 +10990,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -11015,6 +11024,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -11048,6 +11058,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -11106,6 +11117,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -11140,6 +11152,7 @@ export interface PromiseOperationTypes {
 				readonly turn_timeout_seconds?: number
 				readonly stream_idle_timeout_seconds?: number
 				readonly max_identical_tool_calls?: number
+				readonly max_tool_calls_per_turn?: number
 				readonly handoff_tools?: ReadonlyArray<string>
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string

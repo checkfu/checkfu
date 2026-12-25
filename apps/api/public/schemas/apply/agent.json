@@ -1456,6 +1456,12 @@
 			"maximum": 100,
 			"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 		},
+		"max_tool_calls_per_turn": {
+			"type": "integer",
+			"minimum": 1,
+			"maximum": 1000,
+			"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+		},
 		"handoff_tools": {
 			"type": "array",
 			"items": {

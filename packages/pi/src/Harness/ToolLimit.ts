@@ -1,8 +1,8 @@
 import type { DurableObjectStorage } from "@cloudflare/workers-types"
-import { MAX_TOOL_CALLS_PER_TURN } from "../Protocol/SessionFields.ts"
 
 /** The reply of a turn ended at its tool call limit. */
-export const TOOL_LIMIT_MESSAGE = `I stopped: this turn reached its limit of ${MAX_TOOL_CALLS_PER_TURN} tool calls. Send another message and I will continue from here.`
+export const toolLimitMessage = (limit: number) =>
+	`I stopped: this turn reached its limit of ${limit} tool calls. Send another message and I will continue from here.`
 
 /** The reply of a turn ended for making the same tool call with the same result too many times in a row. */
 export const REPEATED_CALLS_MESSAGE =

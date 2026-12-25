@@ -55,7 +55,7 @@ import type { SessionBrowserLiveView } from "../Protocol/BrowserTools.ts"
 import { builtinToolOf, canPrewarm } from "../Protocol/BuiltinTools.ts"
 import { decodeAgentTools } from "../Protocol/Connectors.ts"
 import type { AgentTool, CustomTool } from "../Protocol/Connectors.ts"
-import { Unattended } from "../Protocol/SessionFields.ts"
+import { MAX_TOOL_CALLS_PER_TURN, Unattended } from "../Protocol/SessionFields.ts"
 import type { ProviderCredentialCheck } from "../Providers/Catalog.ts"
 import { piWorkspaceExtension } from "../Workspace/PiWorkspace.ts"
 import { MCP_TURN_KEY, PiAdmittedExecution } from "./Admission.ts"
@@ -461,9 +461,15 @@ export const makePiSession = (
 		const turnTiming = turnTimingLog(rawCtx.storage.kv)
 		const replay = replayLog(rawCtx.storage.kv)
 		const previews = yield* PubSub.sliding<PreviewPacket>(128)
-		const turnCalls = turnCallLog({
-			exec: (query, ...bindings) => rawCtx.storage.sql.exec(query, ...bindings),
-		})
+		const turnCalls = turnCallLog(
+			{ exec: (query, ...bindings) => rawCtx.storage.sql.exec(query, ...bindings) },
+			(turn) => {
+				const execution = admittedExecution()
+				return (
+					(execution?.turn === turn ? execution.maxToolCalls : undefined) ?? MAX_TOOL_CALLS_PER_TURN
+				)
+			},
+		)
 		const fence = new SqliteTurnFence({
 			exec: (query, ...bindings) => rawCtx.storage.sql.exec(query, ...bindings),
 		})
@@ -696,7 +702,12 @@ export const makePiSession = (
 			registry.install(
 				actionsExtension(
 					gatedToolOf,
-					{ admit: (taskId) => turnCalls(admittedTurn()).admit(taskId) },
+					{
+						get limit() {
+							return turnCalls(admittedTurn()).limit
+						},
+						admit: (taskId) => turnCalls(admittedTurn()).admit(taskId),
+					},
 					(name) =>
 						name === ASK_USER_TOOL ||
 						agentTools().some((tool) => tool.type === "custom" && tool.name === name),
@@ -926,6 +937,7 @@ export const makePiSession = (
 						request.streamIdleTimeoutSeconds !== undefined ||
 						request.fallbacks !== undefined ||
 						request.maxIdenticalToolCalls !== undefined ||
+						request.maxToolCalls !== undefined ||
 						request.scriptsEndAtMs !== undefined ||
 						(request.networking !== undefined && request.networking !== null))
 				) {
@@ -955,6 +967,7 @@ export const makePiSession = (
 						...(request.maxIdenticalToolCalls === undefined
 							? {}
 							: { maxIdenticalToolCalls: request.maxIdenticalToolCalls }),
+						...(request.maxToolCalls === undefined ? {} : { maxToolCalls: request.maxToolCalls }),
 						...(request.scriptsEndAtMs === undefined
 							? {}
 							: { scriptsEndAtMs: request.scriptsEndAtMs }),

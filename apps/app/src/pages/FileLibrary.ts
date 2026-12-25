@@ -26,6 +26,7 @@ import {
 	DownloadSavedFile,
 } from "../effect-ui/SavedFileDownload.ts"
 import { ListSavedFiles, ReloadSavedFiles } from "../effect-ui/SavedFilesData.ts"
+import { byteSize } from "../artifact-view.ts"
 import { previewKind } from "../file-preview-kind.ts"
 import { automationRunOrigin } from "../automation-run-origin.ts"
 import { signInSearch } from "../return-to.ts"
@@ -552,7 +553,7 @@ export const FileLibrary = Html.component({
 									cell: (row) =>
 										session === undefined || row.turn === undefined ? row.origin : String(row.turn),
 								},
-								{ key: "size", heading: "Size", cell: (row) => `${row.size.toLocaleString()} B` },
+								{ key: "size", heading: "Size", cell: (row) => byteSize(row.size) },
 								{
 									key: "saved",
 									heading: "Saved",
@@ -669,7 +670,7 @@ export const FileLibrary = Html.component({
 															),
 													]),
 													...Description(h, "Saved", [savedAt(file.created_at)]),
-													...Description(h, "Size", [`${file.size.toLocaleString()} bytes`]),
+													...Description(h, "Size", [byteSize(file.size)]),
 													...Description(
 														h,
 														"Source",
@@ -704,18 +705,20 @@ export const FileLibrary = Html.component({
 																		alt: file.filename,
 																		...sx(styles.image),
 																	})
-																: h.div
-																		.attrs(sx(styles.stack))
-																		.children(
-																			h.pre.attrs(sx(styles.preview)).children(preview.text),
-																			preview.truncated
-																				? h.p
-																						.attrs(sx(ui.caption))
-																						.children(
-																							"Showing the first 64 KiB. Download to see the complete file.",
-																						)
-																				: null,
-																		),
+																: preview.text === ""
+																	? h.p.attrs(sx(ui.caption)).children("This file is empty.")
+																	: h.div
+																			.attrs(sx(styles.stack))
+																			.children(
+																				h.pre.attrs(sx(styles.preview)).children(preview.text),
+																				preview.truncated
+																					? h.p
+																							.attrs(sx(ui.caption))
+																							.children(
+																								"Showing the first 64 KiB. Download to see the complete file.",
+																							)
+																					: null,
+																			),
 											],
 							)
 			return h.div.attrs(sx(styles.stack)).children(

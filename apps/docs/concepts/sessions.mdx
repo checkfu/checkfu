@@ -193,7 +193,7 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs
   -d '{"prompt": "Refund my last order.", "actor": "user_42", "wait": true}'
 ```
 
-- **A run is its opening message's person**: `run.actor` is the actor of the first message of the run's turn, or `null` when that message named no one.
+- **A run is its opening message's person**: `run.actor` is the actor of the first message of the run's turn, or `null` when that message named no one. Messages waiting from different people never share a turn, and turns keep the order the messages came in. The messages in `initial_events` open one turn, which belongs to the first message's `actor`.
 - **Only that person answers**: a `user.tool_confirmation`, `user.custom_tool_result` or `user.answer` that names a different `actor` from the one the waiting turn was started for is refused with `403 permission_error`. An answer that names no one is taken when it is sent with an API key.
 - **Session tokens**: a [session token](#session-tokens) names its person when you mint it, so a browser does not send `actor`.
 - **Per person**: `GET /v1/runs?actor=user_42` lists one person's runs, and `GET /v1/runs?group_by=actor` gives each person's runs and model cost.
