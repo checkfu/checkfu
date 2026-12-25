@@ -51,7 +51,7 @@ import type {
 	PromiseWithResponse,
 	RequestQuery,
 } from "./PromiseRuntime.ts"
-import { makePromiseSdkRuntime, timerDelay } from "./PromiseTransport.ts"
+import { makePromiseSdkRuntime, resolveMaxRetries, timerDelay } from "./PromiseTransport.ts"
 import type { PromiseSdkRuntime } from "./PromiseTransport.ts"
 import { secret } from "./SecretValue.ts"
 import { durationMillis } from "./TimeoutInput.ts"
@@ -215,12 +215,7 @@ const resolveConstructorOptions = (
 		})
 	}
 
-	const maxRetries = options?.maxRetries ?? DEFAULT_MAX_RETRIES
-	if (!Number.isInteger(maxRetries) || maxRetries < 0) {
-		throw new CheckfuConfigError({
-			message: `Invalid maxRetries (${String(maxRetries)}). Expected a non-negative integer.`,
-		})
-	}
+	const maxRetries = resolveMaxRetries(options?.maxRetries, DEFAULT_MAX_RETRIES)
 
 	const timeoutInput = options?.timeout
 	let timeout: number | null = null

@@ -46,7 +46,7 @@ import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { WebhookDeliveryStore, WebhookDispatchGuard } from "../src/Webhooks/WebhookDeliveryStore.ts"
 import { makeWebhookDeliveryStoreMemory } from "../src/Webhooks/WebhookDeliveryStoreMemory.ts"
 import {
-	makeInlineWebhookFanoutContinuation,
+	InlineWebhookFanoutContinuationLive,
 	makeWebhookEventsLive,
 } from "../src/Webhooks/WebhookEventsLive.ts"
 import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
@@ -321,7 +321,7 @@ const runDoFixture = async <E>(
 					const delLayer = makeWebhookDeliveryStoreMemory().layer.pipe(
 						Layer.provide([tLayer, WebhookSigningMasterKeyTest, macLayer]),
 					)
-					const contLayer = makeInlineWebhookFanoutContinuation().pipe(
+					const contLayer = InlineWebhookFanoutContinuationLive.pipe(
 						Layer.provide([tLayer, delLayer, Digest.layerWebCrypto]),
 					)
 					const guardLayer = Layer.succeed(WebhookDispatchGuard, () => Effect.sync(allowDispatch))

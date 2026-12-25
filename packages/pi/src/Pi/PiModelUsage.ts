@@ -7,6 +7,7 @@ import {
 	retryAfterMs,
 	withProviderFailure,
 	withProviderStatus,
+	withSpendCap,
 } from "../Providers/ProviderFailures.ts"
 import { observeProviderRequests } from "../Providers/Runtime.ts"
 import type { ModelPriceEvidence, ProviderRequestObserver } from "../Providers/Runtime.ts"
@@ -29,6 +30,7 @@ import {
 } from "./ModelUsageCalls.ts"
 import { possibleRequestCost, requestCost, snapshotRequestPricing } from "./PiRequestPricing.ts"
 import type { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
+import { CONTEXT_CHANGE_REQUEST_PREFIX } from "../Protocol/UsageRpc.ts"
 import { estimateContextTokens, estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
 import { cancelledRequest, unknownRequest } from "../Harness/ProviderUsageReceipts.ts"
 import type { ProviderUsageRecorder } from "../Harness/ProviderUsageReceipts.ts"
@@ -134,8 +136,13 @@ export const recordModelRequests = (
 	) => {
 		const signal = options?.signal
 		const output = createAssistantMessageEventStream()
+		const betweenTurns = compactionRequest in context && context[compactionRequest] === "idle"
 		const request_id =
-			compactionRequest in context ? "compact_" + crypto.randomUUID() : crypto.randomUUID()
+			(betweenTurns
+				? CONTEXT_CHANGE_REQUEST_PREFIX
+				: compactionRequest in context
+					? "compact_"
+					: "") + crypto.randomUUID()
 		const admittedModel: Model<TApi> = {
 			...model,
 			cost: {
@@ -150,13 +157,14 @@ export const recordModelRequests = (
 		const input = {
 			session_id,
 			request_id,
-			turn: turn(),
+			// A forked conversation has a context before its first turn.
+			turn: betweenTurns ? Math.max(1, turn()) : turn(),
 			provider: model.provider,
 			model: model.id,
 			pricing_json: JSON.stringify(pricing),
 			...possibleCost(pricing, context, options?.maxTokens ?? model.maxTokens),
 		}
-		const turnOver = () => signal?.aborted === true || turn() !== input.turn
+		const turnOver = () => signal?.aborted === true || (!betweenTurns && turn() !== input.turn)
 		const ensureActive = () => {
 			if (turnOver()) {
 				throw new ModelTurnEnded()
@@ -222,7 +230,7 @@ export const recordModelRequests = (
 			}
 			try {
 				ensureActive()
-				await recorder.begin(input, signal)
+				const capped = (await recorder.begin(input, signal)) === "capped"
 				admitted = true
 				ensureActive()
 				const source = start(admittedModel, observe)
@@ -242,6 +250,9 @@ export const recordModelRequests = (
 								event.error.errorMessage = `${status} ${failure.message}`
 							}
 							withProviderStatus(event.error, status, retryAfter, failure?.errorType)
+						}
+						if (event.type === "error" && capped) {
+							withSpendCap(event.error)
 						}
 						const counts = countsOf(message)
 						settling = true

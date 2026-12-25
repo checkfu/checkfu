@@ -105,7 +105,7 @@ import { SessionRunner, SessionRunnerLive } from "../../src/Session/SessionRunne
 import type { WebhookHttpSender } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
 import { makeWebhooksTestSupport } from "./WebhookTestLayer.ts"
 import {
-	makeInlineWebhookFanoutContinuation,
+	InlineWebhookFanoutContinuationLive,
 	makeWebhookEventsLive,
 } from "../../src/Webhooks/WebhookEventsLive.ts"
 import { makeAuditStoreMemory } from "../../src/Audit/AuditStore.ts"
@@ -1313,7 +1313,7 @@ export const makePiDurableTestLayer = (
 		...(webhookSender === undefined ? {} : { sender: webhookSender }),
 		...(webhookAutoDrain === undefined ? {} : { autoDrain: webhookAutoDrain }),
 	})
-	const WebhookFanoutRuntimeLive = makeInlineWebhookFanoutContinuation().pipe(
+	const WebhookFanoutRuntimeLive = InlineWebhookFanoutContinuationLive.pipe(
 		Layer.provide(tenantClient.layer),
 		Layer.provide(webhookSupport.deliveriesLayer),
 		Layer.provide(Digest.layerWebCrypto),

@@ -80,6 +80,7 @@ import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
 import { decodeSessionExtendedContext, decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
 import {
+	acceptsModelRequest,
 	RECOVERY_TICK_INTERVAL_MS,
 	SessionRecoveryTickMs,
 	isAutoDrainableStopReason,
@@ -1937,7 +1938,7 @@ export const makeSessionObjectController = (
 					return { allowed: false as const, reason: "not_found" as const }
 				}
 				localSessionId = input.session_id
-				if (snapshot.state.status !== "running" || snapshot.state.turn !== input.turn) {
+				if (!acceptsModelRequest(snapshot.state, input)) {
 					return { allowed: false as const, reason: "turn_ended" as const }
 				}
 				const workspaceId = input.workspace_id ?? WorkspaceId.make(snapshot.meta.tenantId)
@@ -2667,7 +2668,7 @@ export const makeSessionObjectController = (
 						: { max_cost_micro_usd: input.max_cost_micro_usd }),
 				})
 				if (outcome.allowed) {
-					return { ok: true as const }
+					return { ok: true as const, capped: outcome.capped === true }
 				}
 				if (outcome.reason === "turn_ended") {
 					return { ok: false as const, turn_ended: true as const }

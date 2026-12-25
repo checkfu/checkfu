@@ -13,7 +13,7 @@ import {
 	isWaitResolution,
 	makeOpenDrive,
 } from "./AutomationRunDrive.ts"
-import { RuntimeContext } from "alchemy/RuntimeContext"
+import { providedRuntime } from "../ProvidedRuntime.ts"
 import {
 	AutomationId,
 	AutomationRunDeadline,
@@ -142,13 +142,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const sessionRunner = yield* SessionRunner
 	const scope = yield* Effect.scope
 
-	const runtimeOpt = yield* Effect.serviceOption(RuntimeContext)
+	const withRuntime = yield* providedRuntime
 	const randomOpt = yield* Effect.serviceOption(SecureRandom.SecureRandom)
-	const withRuntime = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Effect.Effect<A, E> =>
-		Option.match(runtimeOpt, {
-			onNone: () => effect.pipe(Effect.provide(RuntimeContext.phantom)),
-			onSome: (ctx) => effect.pipe(Effect.provideService(RuntimeContext, ctx)),
-		})
 	const nextUuid = (): Effect.Effect<string> =>
 		Option.match(randomOpt, {
 			onNone: () =>

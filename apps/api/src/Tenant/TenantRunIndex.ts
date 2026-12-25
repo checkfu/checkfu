@@ -71,6 +71,10 @@ export interface TenantRunIndexFilter {
 	readonly experiment_id?: string
 }
 
+/** Leaves out the runs of the sessions an eval run started; binds the workspace. */
+export const NOT_AN_EVAL_CASE =
+	"session_id NOT IN (SELECT json_extract(launch.value, '$.session_id') FROM eval_runs, json_each(eval_runs.cases_json) AS launch WHERE eval_runs.workspace_id = ? AND json_extract(launch.value, '$.session_id') IS NOT NULL)"
+
 /** What runs are grouped by. */
 export type TenantRunIndexGroupBy = "agent" | "version" | "status" | "error_type" | "actor" | "day"
 
@@ -168,9 +172,7 @@ const whereOf = (filter: TenantRunIndexFilter) => {
 		bindings.push(filter.finished_before_ms)
 	}
 	if (filter.without_eval_cases === true) {
-		clauses.push(
-			"session_id NOT IN (SELECT json_extract(launch.value, '$.session_id') FROM eval_runs, json_each(eval_runs.cases_json) AS launch WHERE eval_runs.workspace_id = ? AND json_extract(launch.value, '$.session_id') IS NOT NULL)",
-		)
+		clauses.push(NOT_AN_EVAL_CASE)
 		bindings.push(filter.workspace_id)
 	}
 	return { clauses, bindings }
