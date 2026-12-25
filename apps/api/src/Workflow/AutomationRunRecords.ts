@@ -714,3 +714,7 @@ export const resetAutomationUserState = (stub: AutomationStub): Effect.Effect<nu
 
 /** The id of the run an inline branch of a `parallel` step is stored under. */
 export const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`
+
+/** The key a run stores one visit of a node under. */
+export const nodeVisitKey = (node: string, visit: number): string =>
+	visit === 1 ? node : `${node}/${visit}`

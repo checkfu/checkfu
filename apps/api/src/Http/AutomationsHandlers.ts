@@ -68,7 +68,6 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
-import { nodeVisitKey } from "../Workflow/AutomationRunExecutor.ts"
 import {
 	encodeAutomationScheduleJson,
 	parseAutomationScheduleJson,
@@ -84,6 +83,7 @@ import {
 	readAutomationUserState,
 	resetAutomationUserState,
 	toDomainTrigger,
+	nodeVisitKey,
 } from "../Workflow/AutomationRunRecords.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import {
