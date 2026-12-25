@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { JsonReplyGrader } from "../Http/ToolSchemas.ts"
+import { JUDGMENT_REQUEST_REFUSED } from "../Judgment/SystemOne.ts"
 import type { EvalJudges, GradedReply, Judged } from "./EvalGrading.ts"
 
 /** How long a code grader's script runs when its grader names no timeout. */
@@ -58,7 +59,11 @@ export const makeEvalJudges = Effect.gen(function* () {
 						)
 					}),
 					Effect.catch((error) =>
-						Effect.succeed(error.unrecoverable ? graded("rubric", false, error.message) : later),
+						Effect.succeed(
+							error.unrecoverable || error.error_type === JUDGMENT_REQUEST_REFUSED
+								? graded("rubric", false, error.message)
+								: later,
+						),
 					),
 				),
 		json: (grader, reply: GradedReply) =>

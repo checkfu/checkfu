@@ -17,7 +17,7 @@ import {
 	partCount,
 	uploadLapsed,
 } from "./FileStore.ts"
-import type { PartUpload, PartUploadPlan } from "./FileStore.ts"
+import type { PartUpload, PartUploadPlan, StoredBytes } from "./FileStore.ts"
 
 const offline = () => new FileStoreError({ cause: new Error("store offline") })
 
@@ -52,6 +52,7 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 			readonly plan: PartUploadPlan
 			readonly reservation: number
 			readonly parts: Map<number, Uint8Array>
+			readonly joined?: StoredBytes
 		}
 	>()
 	const live = (fileId: string) =>
@@ -71,6 +72,7 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 					...held.plan,
 					reservation: held.reservation,
 					uploaded: [...held.parts.keys()].toSorted((a, b) => a - b),
+					...(held.joined === undefined ? {} : { joined: held.joined }),
 				}
 	}
 	let failing = false
@@ -154,6 +156,9 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 				if (held === undefined || upload === null) {
 					return { _tag: "Gone" as const }
 				}
+				if (held.joined !== undefined) {
+					return { _tag: "Joined" as const, bytes: held.joined, upload }
+				}
 				const count = partCount(held.plan)
 				const missing = Array.from({ length: count }, (_, index) => index + 1).filter(
 					(part) => !held.parts.has(part),
@@ -170,8 +175,9 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 					),
 				)
 				objects.set(fileContentKey(scope, fileId), bytes)
-				uploads.delete(fileId)
-				return { _tag: "Joined" as const, bytes: { sha256, size: bytes.byteLength }, upload }
+				const joined = { sha256, size: bytes.byteLength }
+				uploads.set(fileId, { ...held, joined })
+				return { _tag: "Joined" as const, bytes: joined, upload: { ...upload, joined } }
 			}),
 		put: (fileId, reservation, body, size) => {
 			const key = fileContentKey(scope, fileId)
@@ -221,7 +227,13 @@ export const makeFileStoreMemory = (options?: { readonly scope?: string }) => {
 				Effect.sync(() => uploads.delete(fileId)),
 				owning(fileId).purge,
 			),
-		release: (fileId, reservation) => owning(fileId).release(reservation),
+		release: (fileId, reservation) =>
+			Effect.suspend(() => {
+				if (uploads.get(fileId)?.reservation === reservation) {
+					uploads.delete(fileId)
+				}
+				return owning(fileId).release(reservation)
+			}),
 	})
 
 	return {

@@ -26,7 +26,7 @@ import { SessionRunner } from "../Session/SessionRunner.ts"
 import { WorkspaceRelay } from "../SelfHosted/WorkspaceRelay.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
-import { handled, reject } from "./HttpHelpers.ts"
+import { handled, reject, rejectEnded } from "./HttpHelpers.ts"
 import { RunnerKeyVerifier } from "../RunnerKey.ts"
 import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
 import { INLINE_WORK_BYTES } from "../SelfHosted/WorkQueue.ts"
@@ -272,7 +272,7 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 						)
 					}
 					if (session.status === "terminated") {
-						return yield* reject(409, `Session ${params.session_id} is terminated.`)
+						return yield* rejectEnded(params.session_id, session)
 					}
 					const headers = new Headers()
 					for (const [name, value] of Object.entries(request.headers)) {

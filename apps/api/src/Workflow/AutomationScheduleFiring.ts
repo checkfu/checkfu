@@ -38,6 +38,18 @@ export const scheduleTick = (input: {
 	}
 }
 
+/** The first time after `nowMs` a schedule fires, if any. */
+export const nextScheduledAt = (scheduleJson: string | null, nowMs: number): number | undefined => {
+	const schedule = parseAutomationScheduleJson(scheduleJson)
+	if (schedule === null) {
+		return undefined
+	}
+	if (schedule.type === "once") {
+		return schedule.at > nowMs ? schedule.at : undefined
+	}
+	return upcomingOccurrences(schedule.expression, schedule.timezone, nowMs, 1)[0]
+}
+
 /** Where the schedule alarm goes after it came due. */
 export type ScheduleRearm =
 	/** Arm the alarm at `dueAt` for the slot `scheduledAt`. */

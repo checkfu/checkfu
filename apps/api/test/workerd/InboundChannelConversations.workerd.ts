@@ -11,6 +11,7 @@ import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
 import { AUTH_HEADERS, startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 interface Conversation {
 	readonly type: string
@@ -135,7 +136,7 @@ it(
 			const [agent, outsider, environment, vault] = await Promise.all([
 				api.createResource("/v1/agents", {
 					name: "Teams agent",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					tools: [
 						{
 							type: "agent_toolset",
@@ -145,7 +146,7 @@ it(
 						},
 					],
 				}),
-				api.createResource("/v1/agents", { name: "Unrelated agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Unrelated agent", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Teams environment" }),
 				api.createResource("/v1/vaults", { display_name: "Teams vault" }),
 			])

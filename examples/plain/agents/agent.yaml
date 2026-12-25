@@ -1,4 +1,4 @@
 name: Plain assistant
-model: o3
+model: gpt-6.2-sol
 system: "Answer the question directly. Ask for missing context when needed and explain uncertainty. Work only with information supplied in the conversation."
 replies_only: true

@@ -5,7 +5,8 @@ import { TraceTransport } from "../../src/Webhooks/TraceTransport.ts"
 import { traceCustody } from "../../src/Webhooks/TraceCustody.ts"
 export const traceTestLayer = Layer.succeed(
 	TraceTransport,
-	traceCustody(makeAesGcmCustodyCipher({ keys: ["test-collector-key"] }), () =>
-		Effect.succeed(200),
+	traceCustody(
+		makeAesGcmCustodyCipher({ keys: ["test-collector-key", "older-collector-key"] }),
+		() => Effect.succeed(200),
 	),
 )

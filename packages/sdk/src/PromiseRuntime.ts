@@ -18,6 +18,7 @@ import type { SseStreamOptions, StreamSessionEventsParams } from "./SseStream.ts
 import { durationMillis } from "./TimeoutInput.ts"
 import {
 	abortedError,
+	checkedKey,
 	forbidIdempotencyKey,
 	INVALID_TIMEOUT,
 	linkSignals,
@@ -1039,7 +1040,7 @@ export const requestOperation = (
 				contentType: body === undefined ? undefined : "application/json",
 				accept: "application/json",
 				headers: keyed
-					? withKeyHeader(options.headers, options.idempotencyKey)
+					? withKeyHeader(options.headers, checkedKey(options.idempotencyKey))
 					: snapshotHeaders(options?.headers),
 				label: `${request.method} ${request.path}`,
 				safety:
