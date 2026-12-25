@@ -5,6 +5,7 @@ import {
 	AutomationId,
 	Judgment,
 	SessionInputsUnresolved,
+	WorkflowCode,
 	WorkflowHttp,
 	WorkflowHttpRefused,
 	WorkflowOutputs,
@@ -57,6 +58,7 @@ import {
 	parseRunPosition,
 	parseRunProgress,
 	readAutomationStats,
+	readAutomationUserState,
 } from "../src/Workflow/AutomationRunRecords.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
 import type {
@@ -268,6 +270,8 @@ const makeIsolatedExecutor = (
 	judgment?: Judgment["Service"],
 	/** where step outputs over the inline limit are stored */
 	outputs?: WorkflowOutputs["Service"],
+	/** what answers the run's script steps */
+	code?: WorkflowCode["Service"],
 ) =>
 	Effect.gen(function* () {
 		const scope = yield* Scope.make()
@@ -292,6 +296,7 @@ const makeIsolatedExecutor = (
 				...(http === undefined ? [] : [Layer.succeed(WorkflowHttp, http)]),
 				...(judgment === undefined ? [] : [Layer.succeed(Judgment, judgment)]),
 				...(outputs === undefined ? [] : [Layer.succeed(WorkflowOutputs, outputs)]),
+				...(code === undefined ? [] : [Layer.succeed(WorkflowCode, code)]),
 				SecureRandom.layerWebCrypto,
 			]),
 		)
@@ -320,6 +325,7 @@ const withExecutor = (
 		readonly http?: WorkflowHttp["Service"]
 		readonly judgment?: Judgment["Service"]
 		readonly outputs?: WorkflowOutputs["Service"]
+		readonly code?: WorkflowCode["Service"]
 	} = {},
 ): Promise<void> =>
 	Effect.runPromise(
@@ -332,6 +338,7 @@ const withExecutor = (
 					options.http,
 					options.judgment,
 					options.outputs,
+					options.code,
 				)
 				cluster.setDriver(iso.executor)
 				yield* body(iso).pipe(
@@ -1649,6 +1656,68 @@ describe("Automation run recovery after its driver goes silent", () => {
 			{ harness },
 		)
 	}, 15_000)
+
+	it.each([
+		["before it writes the state", "patchDetails", "script_result"],
+		["as it writes the state", "resetStateValues|replaceState", ""],
+		["before its step is recorded", "recordStep", ""],
+	])(
+		"runs a script once and applies its state once when it is cut %s",
+		async (_when, on, saved) => {
+			let clockMs = 1_700_009_500_000
+			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+			const automationId = AutomationId.make("auto_cut_script")
+			const store = cluster.getAutomationStore(automationId)
+			registerAutomation(store, automationId, "Cut script", {
+				start: "count",
+				nodes: {
+					count: { type: "code", script: "count", then: { out: "done", error: null } },
+					done: { type: "end", result: "{{nodes.count.output}}" },
+				},
+			})
+			for (const [key, value] of Object.entries({ count: 1, kept: "yes", old: "x" })) {
+				store.setStateValue(key, JSON.stringify(value))
+			}
+			let scripts = 0
+			const code: WorkflowCode["Service"] = {
+				run: ({ request }) =>
+					Effect.sync(() => {
+						scripts += 1
+						const count = Number(request.state?.["count"] ?? 0) + 1
+						return { output: `count ${count}`, state_writes: { set: { count }, delete: ["old"] } }
+					}),
+			}
+			const cut = silencingClient(
+				cluster.client,
+				(method, args) =>
+					on.split("|").includes(method) && JSON.stringify(args[0] ?? null).includes(saved),
+			)
+			cluster.setRunWrapper(cut.hold)
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor }) =>
+					Effect.gen(function* () {
+						const { run_id } = yield* startByHand(executor, automationId)
+						const { controller } = cluster.getRunEntry(run_id)
+						void controller.fireAlarm(clockMs)
+						yield* waitUntil(cut.silenced, "the piece to be cut")
+						cut.speak()
+						clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject({
+							public_status: "succeeded",
+							result: "count 2",
+						})
+						expect(
+							yield* readAutomationUserState(cluster.client.forAutomation(automationId)),
+						).toEqual({ revision: 1, values: { count: 2, kept: "yes" } })
+						expect(scripts).toBe(1)
+					}),
+				{ client: cut.client, code },
+			)
+		},
+	)
 
 	it("leaves an action a cut piece had in flight to the recovery tick, which takes it up with a strike", async () => {
 		let clockMs = 1_700_009_000_000
