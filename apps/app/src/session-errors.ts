@@ -1,5 +1,4 @@
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { MAX_DENY_MESSAGE_LENGTH } from "@checkfu/sdk/Limits"
 import { ApiError, errorMessage } from "./api.ts"
 
 export const WAITING_REFUSES_MESSAGES =
@@ -21,16 +20,6 @@ export const answerFailure = (error: unknown): Error =>
 		: error instanceof Error
 			? error
 			: new Error(errorMessage(error))
-
-export const MAX_RESULT_LENGTH = 16_384
-
-export const lengthError = (value: string | null | undefined, limit: number): string | undefined =>
-	(value?.length ?? 0) > limit
-		? `Enter up to ${limit.toLocaleString("en-US")} UTF-16 code units.`
-		: undefined
-
-export const denialLengthError = (value: string): string | undefined =>
-	lengthError(value.trim(), MAX_DENY_MESSAGE_LENGTH)
 
 export const credentialErrorFor = (
 	message: string | null | undefined,

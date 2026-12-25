@@ -50,24 +50,24 @@ const tokensFirst: Plugin = {
 	},
 }
 
-// Consolidate the browser libraries and dashboard bootstrap. Credential helpers,
-// authoring codecs, and document shortcuts load with the features that use them.
+// Consolidate the browser libraries and dashboard bootstrap. Credential helpers, authoring
+// codecs, address checks, and document shortcuts load with the features that use them.
 const browserRuntime = (id: string) => {
 	const path = id.replaceAll("\\", "/")
 	return (
 		path === "\0vite/preload-helper.js" ||
 		/\/src\/(?:checkfu-logo|dashboard-navigation)\.svg\?no-inline$/u.test(path) ||
 		(/node_modules\/(?:effect|@stylexjs\/stylex)\//u.test(path) &&
-			!/node_modules\/effect\/dist\/(?:http-api\/|http\/Http|ui\/html\/Html(?:Files|Subscription)\.js$)/u.test(
+			!/node_modules\/effect\/dist\/(?:http-api\/|http\/Http|net\/|ui\/html\/Html(?:Files|Subscription)\.js$)/u.test(
 				path,
 			)) ||
 		/\/src\/(?:api|return-to|effect-ui\/(?:Collection|Navigation|Dashboard|CoreDashboard|entry|query-result|routes|Logo))\.[tj]s$/u.test(
 			path,
 		) ||
-		/\/(?:src\/(?:Boundary|ErrorCodes|Fetch|IdempotencyKey|JsonParse|Limits|PathSegment)|generated\/(?:FetchBindings|OperationBindings))\.[tj]s$/u.test(
+		/\/(?:src\/(?:Boundary|ErrorBodyLimit|ErrorCodes|Fetch|IdempotencyKey|JsonParse|Limits|PathSegment)|generated\/(?:FetchBindings|OperationBindings))\.[tj]s$/u.test(
 			path,
 		) ||
-		/\/compact-dashboard\/(?:app-frame|controls|control-styles|header-styles|layout-styles|page-header|shell-styles|tokens\.stylex|sx)\.ts$/u.test(
+		/\/compact-dashboard\/(?:app-frame|controls|control-styles|header-styles|layout-styles|page-header|shell-styles|short-id|tokens\.stylex|sx)\.ts$/u.test(
 			path,
 		)
 	)
@@ -100,11 +100,16 @@ export default defineConfig({
 		client: {
 			build: {
 				minify: "terser",
-				terserOptions: { compress: { passes: 4 } },
+				// No browser that runs this build has the Safari 10 bugs that Vite works around.
+				terserOptions: { compress: { passes: 4 }, safari10: false },
 				modulePreload: { polyfill: false },
 				rolldownOptions: {
 					// Inline shared browser constants before measuring the production chunks.
 					optimization: { inlineConst: { mode: "all", pass: 3 } },
+					// Effect's schemas read properties while their module loads. With those reads kept, every
+					// network and cookie schema stays in the first load. This also drops a statement such as
+					// `void element.offsetWidth`, so the bundle test refuses a module that forces layout by one.
+					treeshake: { propertyReadSideEffects: false },
 					output: {
 						// Chunk URLs also appear in the route preload table.
 						chunkFileNames: "assets/[hash].js",
@@ -118,6 +123,11 @@ export default defineConfig({
 								{
 									name: "automation-reads",
 									test: /[/\\](?:AutomationReads|AutomationRuns|AutomationTriggers|automation-run-filter|automation-run-label|workflow-overview)\.ts$/u,
+									includeDependenciesRecursively: false,
+								},
+								{
+									name: "session-page",
+									test: /[/\\](?:SessionDetail|SessionTranscript|SessionActions|SessionImages|SessionFold|session-origin|session-timing|tool-calls)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{
