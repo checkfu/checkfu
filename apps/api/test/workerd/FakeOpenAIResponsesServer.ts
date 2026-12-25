@@ -123,17 +123,31 @@ const extractToolNames = (tools: unknown): ReadonlyArray<string> =>
 		? tools.flatMap((tool) => (isRecord(tool) && typeof tool.name === "string" ? [tool.name] : []))
 		: []
 
-/** Newer models take their tools in `additional_tools` input items instead of the top-level list. */
+const REMOVED_TOOLS = "The following tools are no longer available. Do not call them:\n"
+
+/**
+ * Newer models take their tools in `additional_tools` input items instead of the top-level list. Such an item cannot
+ * be taken back, so a later message names the tools that are gone.
+ */
 const extractOfferedToolNames = (body: JsonObject): ReadonlyArray<string> => {
 	const input: ReadonlyArray<unknown> = Array.isArray(body.input) ? body.input : []
-	return [
-		...new Set([
-			...extractToolNames(body.tools),
-			...input.flatMap((item) =>
-				isRecord(item) && item.type === "additional_tools" ? extractToolNames(item.tools) : [],
-			),
-		]),
-	]
+	const offered = new Set(extractToolNames(body.tools))
+	for (const item of input) {
+		if (!isRecord(item)) {
+			continue
+		}
+		if (item.type === "additional_tools") {
+			for (const name of extractToolNames(item.tools)) {
+				offered.add(name)
+			}
+		}
+		if (item.role === "developer" && typeof item.content === "string") {
+			for (const line of item.content.split(REMOVED_TOOLS)[1]?.split("\n") ?? []) {
+				offered.delete(line.replace("- ", ""))
+			}
+		}
+	}
+	return [...offered]
 }
 
 /** The result of a tool with a grammar, such as codemode, has its own type for models that take one. */
