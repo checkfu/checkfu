@@ -158,6 +158,7 @@ import {
 } from "./HttpHelpers.ts"
 import { byResourceName, creationTimeRange, hydratePage, listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
+import { requireMountScopes } from "./ApiKeyAuth.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -507,6 +508,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			purpose?: "automation-create",
 		) {
 			const nodes = Object.entries(graph.nodes)
+			yield* requireMountScopes([
+				...inputs.resources,
+				...nodes.flatMap(([, node]) => (node.type === "agent" ? (node.resources ?? []) : [])),
+			])
 			if (
 				!isDefaultSessionInputs(inputs) &&
 				(defaults.agent_id === null || defaults.environment_id === null) &&
