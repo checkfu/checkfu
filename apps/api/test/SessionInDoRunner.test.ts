@@ -2706,7 +2706,7 @@ describe("Messages scheduled for later", () => {
 		}
 	})
 
-	it("lets word of an ended process wait for a paused turn, and refuses its model calls over the spend limit", async () => {
+	it("lets word of an ended process wait for a paused turn, and ends the turn it starts over the spend limit before the agent runs", async () => {
 		const db = new DatabaseSync(":memory:")
 		let clockMs = 1_700_960_000_000
 		const tenantMem = makeTenantClientMemory(() => clockMs)
@@ -2805,6 +2805,11 @@ describe("Messages scheduled for later", () => {
 					yield* settled(3)
 					yield* ended("fourth", 3)
 					yield* settled(4)
+					expect(yield* controller.getState()).toMatchObject({
+						status: "idle",
+						turn: 4,
+						lastStopReason: "budget_reached",
+					})
 
 					// Between turns an interrupt takes back what waits and silences what still runs.
 					yield* controller.wakeForProcess({ input_id: "fifth", turn: 4, text: "fifth ended." })
@@ -2813,13 +2818,8 @@ describe("Messages scheduled for later", () => {
 					expect(yield* controller.listScheduledInputs()).toEqual([])
 					yield* ended("sixth", 4)
 					expect(yield* controller.getState()).toMatchObject({ status: "idle", turn: 4 })
-					expect(heard).toEqual(["build", "first ended.", "build again", "fourth ended."])
-					expect(answers).toEqual([
-						{ allowed: true },
-						{ allowed: true },
-						{ allowed: true },
-						{ allowed: false, reason: "budget_reached" },
-					])
+					expect(heard).toEqual(["build", "first ended.", "build again"])
+					expect(answers).toEqual([{ allowed: true }, { allowed: true }, { allowed: true }])
 				}).pipe(Effect.scoped),
 			)
 		} finally {

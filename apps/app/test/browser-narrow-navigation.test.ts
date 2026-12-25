@@ -1205,7 +1205,6 @@ it.skipIf(!required && !chrome)(
 						from: expect.any(String) as unknown,
 						group_by: "error_type",
 						limit: "1",
-						from: expect.any(String),
 					})
 					const now = await evaluate<number>("Date.now()")
 					const covered = now - Date.parse(grouped?.get("from") ?? "")

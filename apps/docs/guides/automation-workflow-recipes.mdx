@@ -209,8 +209,9 @@ nodes:
       const lessons = nodes.current.output?.content ?? "";
       const { sessions } = nodes.recent.output;
       const share = Math.floor((15000 - lessons.length) / sessions.length) - 100;
+      if (share < 100) throw new Error("The lessons leave no room for the Sessions. Shorten /lessons.md or lower limit.");
       return sessions
-        .map(({ id, transcript }) => `Session ${id}\n${transcript.slice(Math.max(0, transcript.length - Math.max(0, share)))}`)
+        .map(({ id, transcript }) => `Session ${id}\n${transcript.slice(-share)}`)
         .join("\n\n");
     then:
       out: curate

@@ -20,10 +20,7 @@ it("publishes the same complete workflow recipes in the Dashboard and the YAML g
 	expect(documented).toEqual(creationRecipeIds.map((id) => doc(creationRecipes[id].document)))
 })
 
-it.each([
-	["no lessons yet", ""],
-	["the longest lessons a run may write", "l".repeat(12_000)],
-])("fits ten full transcripts and %s into the curator's message", (_, content) => {
+const fitTranscripts = (content: string) => {
 	const nodes = Schema.decodeSync(CreateAutomationBody)(creationRecipes.lessons.document).nodes
 	const { recent, fit, curate } = nodes ?? {}
 	if (recent?.type !== "sessions" || fit?.type !== "code" || curate?.type !== "agent") {
@@ -37,6 +34,18 @@ it.each([
 	const output: unknown = runInNewContext(`(() => {${fit.script}\n})()`, {
 		nodes: { recent: { output: { sessions } }, current: { output: current } },
 	})
+	return { curate, current, output, sessions }
+}
+
+it("stops with what to do when the lessons leave no room for the Sessions", () => {
+	expect(() => fitTranscripts("l".repeat(13_001))).toThrow("Shorten /lessons.md or lower limit.")
+})
+
+it.each([
+	["no lessons yet", ""],
+	["lessons over the length asked for", "l".repeat(13_000)],
+])("fits ten full transcripts and %s into the curator's message", (_, content) => {
+	const { curate, current, output, sessions } = fitTranscripts(content)
 	const message = renderStartingMessage(
 		curate.prompt ?? "",
 		() => ({ type: "schedule", scheduled_at: null, source: null, event: null, body: null }),

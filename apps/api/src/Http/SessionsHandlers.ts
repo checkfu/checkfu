@@ -194,7 +194,6 @@ import { diffOfCommits } from "../Repo/CommitDiff.ts"
 import { checkOutputSchema } from "./AgentToolInputs.ts"
 import { fileResource } from "./FileResources.ts"
 import { isObjectUpdating } from "../Placement.ts"
-import { publishSessionTo } from "../Session/SessionPublication.ts"
 import { makeSessionInputs, repositoryName, withAgentMounts } from "../Session/SessionInputs.ts"
 import {
 	CheckfuApi,
@@ -730,6 +729,7 @@ const serializeSession = (
 		metadata,
 		overrides,
 		workspace_model,
+		refused_agent_version: _refusedAgentVersion,
 		...snapshot
 	}: SessionViewSnapshot,
 	agent: AgentVersionSnapshot,
@@ -1937,6 +1937,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			checkOverrideModel,
 			checkRuntime,
 			declareSessionTools,
+			listVersion,
 			mergeOverrides,
 			moveToVersion,
 			onAgentVersion,
@@ -2235,6 +2236,33 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 				}
 				return yield* mergeOverrides(session, asked)
+			})
+
+		/** Answers a move that found the session taken with the refusal a caller reads. */
+		const requireMoved = (
+			session: SessionViewSnapshot,
+			outcome: Effect.Success<ReturnType<typeof moveToVersion>>,
+		) =>
+			Effect.gen(function* () {
+				switch (outcome.type) {
+					case "moved":
+						return outcome
+					case "ended":
+						return yield* rejectEnded(
+							session.id,
+							yield* runner.getSession(session.id, session.workspace_id),
+						)
+					case "busy":
+						return yield* reject(
+							409,
+							`Session ${session.id} cannot change its Agent version while a turn runs or waits for an answer.`,
+						)
+					case "superseded":
+						return yield* reject(
+							409,
+							`Another request changed session ${session.id}'s Agent version or resources. Read the session and try again.`,
+						)
+				}
 			})
 
 		const forkedConfiguration = (
@@ -3813,7 +3841,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const moved =
 						movesTo === undefined
 							? undefined
-							: yield* moveToVersion(current, movesTo, payload, settings)
+							: yield* requireMoved(
+									current,
+									yield* moveToVersion(current, movesTo, payload, settings),
+								)
 					if (moved === undefined) {
 						const configuration = yield* reconfigure(current, payload)
 						const { patch, context } =
@@ -3822,12 +3853,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							? stub.patchDetails(patch)
 							: stub.patchSettings(patch, context)
 					}
-					if (payload.agent_version !== undefined) {
-						// A retry lists the session under its version again, in case the first request stopped before this.
-						const snapshot = yield* stub.getSnapshot()
-						if (snapshot !== null) {
-							yield* publishSessionTo(tenants, snapshot).pipe(Effect.ignore)
-						}
+					if (moved === undefined && payload.agent_version !== undefined) {
+						yield* listVersion(sessionId)
 					}
 					if (payload.model_spend_limit_micro_usd !== undefined) {
 						yield* stub.applyAction({
