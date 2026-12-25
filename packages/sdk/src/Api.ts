@@ -6830,6 +6830,12 @@ export const ChannelEvent = Schema.Struct({
 	id: ChannelEventId,
 	channel_id: InboundChannelId,
 	outcome: Schema.Literals(["received", "deduplicated", "ignored", "replied", "failed"]),
+	paired: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"True when the message was a pairing code that linked its sender to vaults. The agent does not see it.",
+		}),
+	),
 	reason: Schema.optionalKey(
 		Schema.Literals([
 			"sender_not_admitted",
@@ -6927,6 +6933,29 @@ export const CreateChannelIdentity = Schema.Struct({
 })
 /** Decoded request body type for linking a channel sender to vaults. */
 export type CreateChannelIdentity = typeof CreateChannelIdentity.Type
+/** Request body schema for making a code that links whoever types it to vaults. */
+export const CreateChannelPairingCode = Schema.Struct({
+	vault_ids: CreateChannelIdentity.fields.vault_ids,
+	expires_in_seconds: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 60, maximum: 3600 })).annotate({
+			description: "How long the code can be typed: 60 to 3,600 seconds. 600 when left out.",
+		}),
+	),
+})
+/** Decoded request body type for making a channel pairing code. */
+export type CreateChannelPairingCode = typeof CreateChannelPairingCode.Type
+/** A code that links the channel sender who types it, answered once. */
+export const ChannelPairingCode = Schema.Struct({
+	type: Schema.Literal("channel_pairing_code"),
+	channel_id: InboundChannelId,
+	code: Schema.String.annotate({
+		description:
+			"What the person types to the bot in a direct message. It is in this answer only and works once.",
+	}),
+	expires_at: Schema.DateTimeUtc,
+})
+/** Decoded type of a channel pairing code. */
+export type ChannelPairingCode = typeof ChannelPairingCode.Type
 /** A channel sender linked to the vaults their direct conversations use. */
 export const ChannelIdentity = Schema.Struct({
 	type: Schema.Literal("channel_identity"),
@@ -7233,6 +7262,28 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-method-name": "delete",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "delete_identity" },
 				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("create_pairing_code", "/v1/inbound_channels/:channel_id/pairing_codes", {
+			params: InboundChannelParams,
+			payload: CreateChannelPairingCode,
+			success: ChannelPairingCode.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Make a pairing code for a channel")
+			.annotate(
+				OpenApi.Description,
+				"Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels.pairingCodes",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "create_pairing_code" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Make codes people type to link themselves to vaults",
+				},
 			}),
 	)
 	.middleware(WorkspaceScope)

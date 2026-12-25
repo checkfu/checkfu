@@ -222,6 +222,9 @@ export type InboundChannelIdentitiesCreateParams =
 /** Parameters for `inboundChannels.identities.list`. */
 export type InboundChannelIdentitiesListParams =
 	PromiseOperationTypes["inboundChannels.identities.list"]["query"]
+/** Parameters for `inboundChannels.pairingCodes.create`. */
+export type InboundChannelPairingCodesCreateParams =
+	PromiseOperationTypes["inboundChannels.pairingCodes.create"]["body"]
 /** Parameters for `issues.list`. */
 export type IssueListParams = PromiseOperationTypes["issues.list"]["query"]
 /** Parameters for `issues.update`. */
@@ -533,6 +536,7 @@ export interface ParamsByOperation {
 	readonly "inboundChannels.update": InboundChannelUpdateParams
 	readonly "inboundChannels.identities.create": InboundChannelIdentitiesCreateParams
 	readonly "inboundChannels.identities.list": InboundChannelIdentitiesListParams
+	readonly "inboundChannels.pairingCodes.create": InboundChannelPairingCodesCreateParams
 	readonly "issues.list": IssueListParams
 	readonly "issues.update": IssueUpdateParams
 	readonly "memoryStores.archive": MemoryStoreArchiveParams

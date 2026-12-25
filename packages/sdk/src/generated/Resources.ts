@@ -1302,6 +1302,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_channels", "get_identity">,
 		EndpointJsonBody<"inbound_channels", "get_identity">
 	>
+	readonly "inboundChannels.pairingCodes.create": OperationShape<
+		EndpointParams<"inbound_channels", "create_pairing_code">,
+		EndpointQuery<"inbound_channels", "create_pairing_code">,
+		RequestBody<"inbound_channels", "create_pairing_code">,
+		EndpointSuccess<"inbound_channels", "create_pairing_code">,
+		EndpointJsonSuccess<"inbound_channels", "create_pairing_code">,
+		EndpointJsonBody<"inbound_channels", "create_pairing_code">
+	>
 	readonly "issues.list": OperationShape<
 		EndpointParams<"sessions", "listIssues">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listIssues">>,
@@ -9299,13 +9307,74 @@ export class EffectInboundChannelsIdentitiesResource {
 	}
 }
 
+export class EffectInboundChannelsPairingCodesResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code. */
+	create(
+		channelId: PathParam<"inbound_channels", "create_pairing_code", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_pairing_code">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_channels", "create_pairing_code">>,
+		CheckfuSdkError
+	>
+	create(
+		channelId: PathParam<"inbound_channels", "create_pairing_code", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_pairing_code">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "create_pairing_code">, CheckfuSdkError>
+	create(
+		channelId: PathParam<"inbound_channels", "create_pairing_code", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_pairing_code">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "create_pairing_code">
+		| WithResponse<EndpointSuccess<"inbound_channels", "create_pairing_code">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "create_pairing_code", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.pairingCodes.create", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.pairingCodes.create",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.create_pairing_code({
+									params: pathParams,
+									payload: requestPayload("inbound_channels", "create_pairing_code", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, {
+								group: "inbound_channels",
+								endpoint: "create_pairing_code",
+							}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectInboundChannelsResource {
 	readonly #runtime: EffectSdkRuntime
 	readonly identities: EffectInboundChannelsIdentitiesResource
+	readonly pairingCodes: EffectInboundChannelsPairingCodesResource
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
 		this.identities = new EffectInboundChannelsIdentitiesResource(runtime)
+		this.pairingCodes = new EffectInboundChannelsPairingCodesResource(runtime)
 	}
 
 	/** Bind an agent to an incoming channel */

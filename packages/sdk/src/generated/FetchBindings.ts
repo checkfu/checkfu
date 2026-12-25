@@ -3049,13 +3049,44 @@ export class InboundChannelsIdentitiesResource {
 	}
 }
 
+export class InboundChannelsPairingCodesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code. */
+	create(
+		channelId: PromiseOperationTypes["inboundChannels.pairingCodes.create"]["path"]["channel_id"],
+		params: PromiseOperationTypes["inboundChannels.pairingCodes.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<
+		WithRequestId<PromiseOperationTypes["inboundChannels.pairingCodes.create"]["result"]>
+	> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "inboundChannels.pairingCodes.create",
+				method: "POST",
+				path: "/v1/inbound_channels/{channel_id}/pairing_codes",
+				safety: "pre-commit-only",
+			},
+			{ path: { channel_id: channelId }, body: params },
+			options,
+		)
+	}
+}
+
 export class InboundChannelsResource {
 	readonly #runtime: PromiseSdkRuntime
 	readonly identities: InboundChannelsIdentitiesResource
+	readonly pairingCodes: InboundChannelsPairingCodesResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
 		this.identities = new InboundChannelsIdentitiesResource(runtime)
+		this.pairingCodes = new InboundChannelsPairingCodesResource(runtime)
 	}
 
 	/** Bind an agent to an incoming channel */
@@ -9510,6 +9541,10 @@ export type JsonCreateChannelIdentityInput = {
 	readonly sender: string
 	readonly vault_ids: ReadonlyArray<string>
 }
+export type JsonCreateChannelPairingCodeInput = {
+	readonly vault_ids: ReadonlyArray<string>
+	readonly expires_in_seconds?: number | undefined
+}
 export type JsonIssueStatus = "open" | "resolved" | "ignored"
 export type JsonIssueStatusInput = "open" | "resolved" | "ignored"
 export type JsonUpdateIssueBodyInput = {
@@ -14467,6 +14502,7 @@ export interface PromiseOperationTypes {
 				readonly id: string
 				readonly channel_id: string
 				readonly outcome: "received" | "deduplicated" | "ignored" | "replied" | "failed"
+				readonly paired?: boolean
 				readonly reason?:
 					| "sender_not_admitted"
 					| "not_covered"
@@ -14615,6 +14651,17 @@ export interface PromiseOperationTypes {
 			readonly sender: string
 			readonly vault_ids: ReadonlyArray<string>
 			readonly created_at: string
+		}
+	}
+	"inboundChannels.pairingCodes.create": {
+		readonly path: { readonly channel_id: string }
+		readonly query: never
+		readonly body: JsonCreateChannelPairingCodeInput
+		readonly result: {
+			readonly type: "channel_pairing_code"
+			readonly channel_id: string
+			readonly code: string
+			readonly expires_at: string
 		}
 	}
 	"issues.list": {

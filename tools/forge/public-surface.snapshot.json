@@ -6605,7 +6605,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "1b601394c9495feab6f02e5a42f02da7b939b594e94b733dd0376345ef763e5d"
+						"schemaHash": "ab02085894b40f28b4c4b2383e3df9c89cc1ad97d4a82518bf906d07c420b801"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16635,6 +16635,72 @@
 					}
 				}
 			},
+			"POST /v1/inbound_channels/{channel_id}/pairing_codes": {
+				"operationId": "inbound_channels.create_pairing_code",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "channel_id",
+						"required": true,
+						"schemaHash": "e7a1f70b7c1f4a78f255fed1b3744010d18d303cc3f67d8f05ecc4009d582e42"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["expires_in_seconds", "vault_ids"],
+					"requiredFields": ["vault_ids"],
+					"schemaHash": "3349cba6ad6519106210864a4ae6ca33fb76b37e8218b700809a5cc301853848"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": ["channel_id", "code", "expires_at", "type"],
+						"requiredFields": ["channel_id", "code", "expires_at", "type"],
+						"schemaHash": "2642239159bfad1a431fdc6f4a5d4b20871d44e3cf891d447f5afd180a06de78"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/inbound_channels/{channel_id}/test": {
 				"operationId": "inbound_channels.test",
 				"parameters": [
@@ -24061,6 +24127,7 @@
 					"InboundChannelListConversationsParams",
 					"InboundChannelListEventsParams",
 					"InboundChannelListParams",
+					"InboundChannelPairingCodesCreateParams",
 					"InboundChannelSendMessageParams",
 					"InboundChannelTestParams",
 					"InboundChannelUpdateParams",
@@ -24297,6 +24364,7 @@
 					"ChannelIdentity",
 					"ChannelIdentityId",
 					"ChannelMessage",
+					"ChannelPairingCode",
 					"CheckfuApi",
 					"ClientEventId",
 					"CodingTaskInput",
@@ -24311,6 +24379,7 @@
 					"CreateBudgetBody",
 					"CreateCatalogCredentialBody",
 					"CreateChannelIdentity",
+					"CreateChannelPairingCode",
 					"CreateCredentialBody",
 					"CreateDecisionsBody",
 					"CreateEnvironmentBody",
@@ -24603,6 +24672,7 @@
 					"ChannelEvent",
 					"ChannelIdentity",
 					"ChannelMessage",
+					"ChannelPairingCode",
 					"CheckfuHttpApiClient",
 					"ClientEventId",
 					"CompactSessionBody",
@@ -24616,6 +24686,7 @@
 					"CreateBudgetBody",
 					"CreateCatalogCredentialBody",
 					"CreateChannelIdentity",
+					"CreateChannelPairingCode",
 					"CreateCredentialBody",
 					"CreateDecisionsBody",
 					"CreateEnvironmentBody",
@@ -24852,6 +24923,7 @@
 					"ChannelIdentity",
 					"ChannelIdentityId",
 					"ChannelMessage",
+					"ChannelPairingCode",
 					"CheckfuApi",
 					"ClientEventId",
 					"CodingTaskInput",
@@ -24866,6 +24938,7 @@
 					"CreateBudgetBody",
 					"CreateCatalogCredentialBody",
 					"CreateChannelIdentity",
+					"CreateChannelPairingCode",
 					"CreateCredentialBody",
 					"CreateDecisionsBody",
 					"CreateEnvironmentBody",
@@ -25158,6 +25231,7 @@
 					"ChannelEvent",
 					"ChannelIdentity",
 					"ChannelMessage",
+					"ChannelPairingCode",
 					"CheckfuHttpApiClient",
 					"ClientEventId",
 					"CompactSessionBody",
@@ -25171,6 +25245,7 @@
 					"CreateBudgetBody",
 					"CreateCatalogCredentialBody",
 					"CreateChannelIdentity",
+					"CreateChannelPairingCode",
 					"CreateCredentialBody",
 					"CreateDecisionsBody",
 					"CreateEnvironmentBody",
@@ -26330,6 +26405,7 @@
 					"InboundChannelListConversationsParams",
 					"InboundChannelListEventsParams",
 					"InboundChannelListParams",
+					"InboundChannelPairingCodesCreateParams",
 					"InboundChannelSendMessageParams",
 					"InboundChannelTestParams",
 					"InboundChannelUpdateParams",
@@ -26764,6 +26840,7 @@
 					"inboundChannelsList",
 					"inboundChannelsListConversations",
 					"inboundChannelsListEvents",
+					"inboundChannelsPairingCodesCreate",
 					"inboundChannelsRetrieve",
 					"inboundChannelsRevoke",
 					"inboundChannelsSendMessage",
@@ -28738,6 +28815,11 @@
 				"httpMethod": "GET",
 				"path": "/v1/inbound_channels/{channel_id}/events",
 				"kind": "paginated"
+			},
+			"inboundChannels.pairingCodes.create": {
+				"httpMethod": "POST",
+				"path": "/v1/inbound_channels/{channel_id}/pairing_codes",
+				"kind": "unary"
 			},
 			"inboundChannels.retrieve": {
 				"httpMethod": "GET",
@@ -34152,6 +34234,35 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
+				}
+			]
+		},
+		"checkfu inbound-channels:pairing-codes": {
+			"command": "checkfu inbound-channels:pairing-codes",
+			"args": [],
+			"flags": []
+		},
+		"checkfu inbound-channels:pairing-codes create": {
+			"command": "checkfu inbound-channels:pairing-codes create",
+			"args": [],
+			"flags": [
+				{
+					"name": "channel-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "expires-in-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "vault-ids",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				}
 			]
 		},
