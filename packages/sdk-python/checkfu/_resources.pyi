@@ -528,7 +528,7 @@ class Automations[Result, Stream, Content]:
         "Clear the saved state of an Automation"
     def pause(self, automation_id: str | int, /) -> Result:
         "Pause an automation"
-    def unpause(self, automation_id: str | int, /) -> Result:
+    def unpause(self, automation_id: str | int, /, *, body: Mapping[str, Any] = ...) -> Result:
         "Unpause an automation"
     def archive(self, automation_id: str | int, /, *, params: Mapping[str, Any] | None = ...) -> Result:
         "Archive an automation"

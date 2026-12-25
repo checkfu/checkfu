@@ -13385,6 +13385,13 @@
 						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
 					}
 				],
+				"requestBody": {
+					"required": false,
+					"contentTypes": ["application/json"],
+					"fields": ["schedule"],
+					"requiredFields": [],
+					"schemaHash": "206b7fe8ea90127ed3a405308259826b34e14a804dfb1f9288d24368f65cceac"
+				},
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
@@ -13473,6 +13480,14 @@
 					"409": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
 					},
 					"429": {
 						"contentTypes": ["application/json"],
@@ -24213,6 +24228,7 @@
 					"AutomationSaveDraftParams",
 					"AutomationTestParams",
 					"AutomationTestToolsParams",
+					"AutomationUnpauseParams",
 					"AutomationUpdateParams",
 					"AutomationUpdateSampleParams",
 					"BudgetCreateParams",
@@ -24744,6 +24760,7 @@
 					"TestInboundChannel",
 					"TestInstructionSuggestionsBody",
 					"UnknownSessionEvent",
+					"UnpauseAutomationBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -24985,6 +25002,7 @@
 					"TestAutomationBody",
 					"TestInboundChannel",
 					"UnknownSessionEvent",
+					"UnpauseAutomationBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -25313,6 +25331,7 @@
 					"TestInboundChannel",
 					"TestInstructionSuggestionsBody",
 					"UnknownSessionEvent",
+					"UnpauseAutomationBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -25554,6 +25573,7 @@
 					"TestAutomationBody",
 					"TestInboundChannel",
 					"UnknownSessionEvent",
+					"UnpauseAutomationBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -26450,6 +26470,7 @@
 					"AutomationToolNode",
 					"AutomationToolPreview",
 					"AutomationTrigger",
+					"AutomationUnpauseParams",
 					"AutomationUpdateParams",
 					"AutomationUpdateSampleParams",
 					"AutomationWorkflowUsage",
@@ -32027,6 +32048,12 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
+				},
+				{
+					"name": "schedule",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				}
 			]
 		},

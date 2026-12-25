@@ -1545,9 +1545,10 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Resume scheduled runs, HTTP polling, and platform-event triggers from now. */
+	/** Resume scheduled runs, HTTP polling, and platform-event triggers from now. A one-time schedule whose time passed without a run is refused with 400: send a later one, or schedule: null, in this request. */
 	unpause(
 		automationId: PromiseOperationTypes["automations.unpause"]["path"]["automation_id"],
+		params?: PromiseOperationTypes["automations.unpause"]["body"],
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<WithRequestId<PromiseOperationTypes["automations.unpause"]["result"]>> {
 		return callOperation(
@@ -1558,7 +1559,7 @@ export class AutomationsResource {
 				path: "/v1/automations/{automation_id}/unpause",
 				safety: "pre-commit-only",
 			},
-			{ path: { automation_id: automationId } },
+			{ path: { automation_id: automationId }, body: params },
 			options,
 		)
 	}
@@ -8860,6 +8861,17 @@ export type JsonAutomationToolReadiness = {
 	readonly checked: number
 	readonly problems: ReadonlyArray<{ readonly node: string; readonly problem: string }>
 }
+export type JsonUnpauseAutomationBodyInput = {
+	readonly schedule?:
+		| {
+				readonly type?: "cron" | undefined
+				readonly expression?: string | undefined
+				readonly timezone?: string | undefined
+		  }
+		| JsonAutomationOnceScheduleInput
+		| null
+		| undefined
+}
 export type JsonUpdateAutomationBodyInput = {
 	readonly revision?: number | undefined
 	readonly name?: string | undefined
@@ -12677,7 +12689,7 @@ export interface PromiseOperationTypes {
 	"automations.unpause": {
 		readonly path: { readonly automation_id: string }
 		readonly query: never
-		readonly body: never
+		readonly body: JsonUnpauseAutomationBodyInput
 		readonly result: {
 			readonly id: string
 			readonly type: "automation"

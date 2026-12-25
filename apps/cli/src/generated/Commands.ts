@@ -5283,7 +5283,7 @@ const automationsUnpauseCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automations unpause",
 	apiGroup: "automations",
 	apiEndpoint: "unpause",
-	hasBody: false,
+	hasBody: true,
 	flags: [
 		{
 			propName: "automationId",
@@ -5292,6 +5292,14 @@ const automationsUnpauseCommandSpec: GeneratedOperationDescriptor = {
 			location: "path",
 			kind: "string",
 			required: true,
+		},
+		{
+			propName: "schedule",
+			flagName: "schedule",
+			wireName: "schedule",
+			location: "body",
+			kind: "structured",
+			required: false,
 		},
 	],
 }
@@ -5303,11 +5311,18 @@ const automationsUnpauseCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Automation ID"),
 		),
+		schedule: FlagString("schedule").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"New schedule to unpause with, or null to unpause without one. An omitted schedule stays as it is. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(automationsUnpauseCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Resume scheduled runs, HTTP polling, and platform-event triggers from now.",
+		"Resume scheduled runs, HTTP polling, and platform-event triggers from now. A one-time schedule whose time passed without a run is refused with 400: send a later one, or schedule: null, in this request. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

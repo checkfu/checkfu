@@ -751,10 +751,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "automations_unpauseAutomation",
 		title: "Unpause an automation",
-		description: "Resume scheduled runs, HTTP polling, and platform-event triggers from now.",
+		description:
+			"Resume scheduled runs, HTTP polling, and platform-event triggers from now. A one-time schedule whose time passed without a run is refused with 400: send a later one, or schedule: null, in this request.",
 		method: "POST",
 		path: "/v1/automations/{automation_id}/unpause",
 		readOnly: false,
+		body: '{ schedule?: { type?: "cron", expression?: string, timezone?: string } | { type: "once", at: string } | null }',
 		idempotent: false,
 		destructive: true,
 	},
