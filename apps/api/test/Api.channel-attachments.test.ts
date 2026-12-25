@@ -1,0 +1,131 @@
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import { afterEach, expect, it, vi } from "vitest"
+import { channelIn, inWorld, message, openWorkspace } from "./helpers/ChannelWorld.ts"
+import type { World } from "./helpers/ChannelWorld.ts"
+
+const Conversations = Schema.Struct({
+	data: Schema.Array(Schema.Struct({ session_id: Schema.String })),
+})
+const Events = Schema.Struct({ data: Schema.Array(Schema.Unknown) })
+const isUserMessage = Schema.is(
+	Schema.Struct({
+		type: Schema.Literal("user.message"),
+		content: Schema.Array(Schema.Struct({ text: Schema.optionalKey(Schema.String) })),
+	}),
+)
+
+const secret = "signing-secret-of-attachments"
+const image = { id: "F1", name: "chart.png", mimetype: "image/png", filetype: "png", size: 100 }
+const report = { ...image, name: "report.pdf", mimetype: "application/pdf", filetype: "pdf" }
+
+const withFile = (ts: string, text: string, file: typeof image) => {
+	const delivery = JSON.parse(message(ts, "UONE", text))
+	delivery.event.files = [
+		{
+			...file,
+			mode: "hosted",
+			is_external: false,
+			url_private_download: `https://files.slack.com/files-pri/${file.id}/${file.name}`,
+		},
+	]
+	return JSON.stringify(delivery)
+}
+
+const openChannel = (world: World) =>
+	Effect.gen(function* () {
+		const { workspace, make, target } = yield* openWorkspace(world, "Attachments")
+		const channel = channelIn(
+			yield* make("/v1/inbound_channels", { ...target, signing_secret: secret }),
+		)
+		const read = <A, I>(path: string, schema: Schema.Codec<A, I>) =>
+			Effect.map(world.call("GET", path, undefined, workspace), ({ body }) =>
+				Schema.decodeUnknownSync(schema)(body),
+			)
+		/** What the agent was sent, in every conversation of the channel. */
+		const heard = Effect.gen(function* () {
+			const { data } = yield* read(
+				`/v1/inbound_channels/${channel.id}/conversations`,
+				Conversations,
+			)
+			const sessions = yield* Effect.forEach(data, ({ session_id }) =>
+				read(`/v1/sessions/${session_id}/events`, Events),
+			)
+			return sessions.flatMap((events) =>
+				events.data
+					.filter(isUserMessage)
+					.map(({ content }) => content.map(({ text }) => text).join("")),
+			)
+		})
+		const replied = (count: number) =>
+			world.host.fire.pipe(
+				Effect.repeat({
+					times: 100,
+					schedule: Schedule.spaced("100 millis"),
+					until: () => world.replies.length >= count,
+				}),
+			)
+		const deliver = (raw: string) =>
+			Effect.map(world.deliver(channel.path, secret, raw), (status) => {
+				expect(status).toBe(200)
+			})
+		return { heard, replied, deliver }
+	})
+
+afterEach(() => vi.restoreAllMocks())
+
+const unread = "It could not be read from the channel.]"
+
+it(
+	"tells the agent of an image it cannot read, with or without a text beside it",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { heard, replied, deliver } = yield* openChannel(world)
+				const line = `[Attachment not delivered: chart.png, image/png, 100 B. ${unread}`
+				yield* deliver(withFile("1760000001.000001", "Look at this", image))
+				yield* replied(1)
+				expect(yield* heard).toEqual([`Look at this\n${line}`])
+				yield* deliver(withFile("1760000001.000002", "", image))
+				yield* replied(2)
+				expect((yield* heard).toSorted()).toEqual([`Look at this\n${line}`, line])
+			}),
+		),
+)
+
+it.each([
+	{ kind: "image", file: image, facts: "chart.png, image/png" },
+	{ kind: "document", file: report, facts: "report.pdf, application/pdf" },
+])(
+	"delivers a message without its $kind once that could not be read for two minutes",
+	{ timeout: 90_000 },
+	({ file, facts }) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { heard, replied, deliver } = yield* openChannel(world)
+				let reads = 0
+				world.attachments.read = Effect.sync(() => {
+					reads += 1
+					return { status: "retry" }
+				})
+				yield* deliver(withFile("1760000001.000001", "Please read this", file))
+				yield* world.host.fire.pipe(
+					Effect.repeat({
+						times: 100,
+						schedule: Schedule.spaced("100 millis"),
+						until: () => reads > 1,
+					}),
+				)
+				expect(reads).toBeGreaterThan(1)
+				expect(yield* heard).toEqual([])
+				const now = Date.now
+				vi.spyOn(Date, "now").mockImplementation(() => now() + 2 * 60_000)
+				yield* replied(1)
+				expect(yield* heard).toEqual([
+					`Please read this\n[Attachment not delivered: ${facts}, 100 B. ${unread}`,
+				])
+			}),
+		),
+)

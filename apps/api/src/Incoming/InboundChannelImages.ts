@@ -16,6 +16,7 @@ import {
 } from "../Connection/VaultChannelFile.ts"
 import type {
 	ChannelDocumentRequest,
+	ChannelFileRequest,
 	ChannelImageRequest,
 	ChannelImageSource,
 } from "../Connection/VaultChannelFile.ts"
@@ -52,7 +53,7 @@ export const channelImage = (
 			request.method === "GET" &&
 			request.redirect === "manual"
 		) {
-			return { url: request.url, mediaType: type, size }
+			return { url: request.url, mediaType: type, size, name: file.name }
 		}
 	}
 	return undefined
@@ -135,11 +136,11 @@ const facts = (name: string | null, mediaType: string | null, size: number | nul
 export const mountedAttachment = (mountPath: string, file: ChannelDocumentRequest) =>
 	`[Attachment: ${mountPath}, ${file.mediaType}, ${sizeText(file.size)}]`
 
-/** The line for an attachment chosen to be mounted that could not be read, kept or mounted. */
-const unreadAttachment = (
-	file: ChannelDocumentRequest,
+/** The line for a chosen attachment that could not be read, kept, mounted or shown to the model. */
+export const unreadAttachment = (
+	file: ChannelFileRequest,
 	reason = "It could not be read from the channel.",
-) => `[Attachment not delivered: ${facts(file.name, file.mediaType, file.size)}. ${reason}]`
+) => `[Attachment not delivered: ${facts(file.name ?? null, file.mediaType, file.size)}. ${reason}]`
 
 /**
  * One line for each attachment of a message that does not reach the agent, naming it and why, so
@@ -165,6 +166,9 @@ export const undeliveredAttachments = (
 		return [`[Attachment not delivered: ${facts(file.name, file.mediaType, file.size)}. ${reason}]`]
 	})
 }
+
+/** The image a message carries, or the line that says why it does not. */
+type PreparedImage = { readonly image: MessageImage } | { readonly line: string }
 
 interface ChannelImageScope {
 	readonly workspaceId: WorkspaceId
@@ -212,10 +216,12 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 		file: ChannelImageRequest,
 		session: SessionViewSnapshot,
 		delivery: string,
-	): Effect.fn.Return<MessageImage | "retry" | null> {
+	): Effect.fn.Return<PreparedImage | "retry"> {
 		const compatible = yield* supported(session)
 		if (compatible !== true) {
-			return compatible === null ? "retry" : null
+			return compatible === null
+				? "retry"
+				: { line: unreadAttachment(file, "The model does not take images.") }
 		}
 		const id = FileId.make(
 			(yield* idempotentId(digest, "file", [
@@ -225,28 +231,29 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 				delivery,
 			])).slice(0, "file_".length + 32),
 		)
-		const image = { file_id: id, media_type: file.mediaType }
+		const image = { image: { file_id: id, media_type: file.mediaType } }
+		const unread = { line: unreadAttachment(file) }
 		const old = yield* tenants.forTenant(scope.workspaceId).getFile(id)
 		if (old !== null && old.status === "ready") {
 			return old.workspace_id === scope.workspaceId &&
 				old.content_type === file.mediaType &&
 				old.size === file.size
 				? image
-				: null
+				: unread
 		}
 		if (old !== null && old.status === "deleted") {
-			return null
+			return unread
 		}
 		const downloaded = yield* vault.file(scope, source, file, `channel-file:${id}`)
 		if (downloaded.status !== "downloaded") {
-			return downloaded.status === "retry" ? "retry" : null
+			return downloaded.status === "retry" ? "retry" : unread
 		}
 		const stillActive = Effect.flatMap(vault.active(scope), (access) =>
 			access === "active" ? Effect.void : Effect.fail(access),
 		)
 		const access = yield* vault.active(scope)
 		if (access !== "active") {
-			return access === "unavailable" ? "retry" : null
+			return access === "unavailable" ? "retry" : unread
 		}
 		const outcome = yield* store(
 			{
@@ -261,12 +268,12 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 			{ beforeCommit: stillActive },
 		).pipe(Effect.result)
 		if (Result.isFailure(outcome)) {
-			return outcome.failure === "ended" ? null : "retry"
+			return outcome.failure === "ended" ? unread : "retry"
 		}
 		if (outcome.success._tag === "Stored") {
 			return image
 		}
-		return outcome.success._tag === "Busy" ? "retry" : null
+		return outcome.success._tag === "Busy" ? "retry" : unread
 	})
 	/**
 	 * Keeps one chat attachment as a File and mounts it for the session, answering the line the

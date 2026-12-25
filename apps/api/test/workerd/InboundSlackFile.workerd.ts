@@ -194,7 +194,7 @@ async function startSlackImageEmulator() {
 }
 
 it(
-	"delivers a scoped Slack file as a native Session image and safely omits failed downloads",
+	"delivers a scoped Slack file as a native Session image and names each one it could not download",
 	{
 		timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 180_000,
 		tags: ["acceptance"],
@@ -323,15 +323,18 @@ it(
 					id,
 					url_private_download: `${filesOrigin}/files-pri/${id}/image.png`,
 				})
-			for (const [id, file, caption] of [
-				["Ev000002", denied, "Denied image"],
-				["Ev000003", synthetic("FREDIRECT"), "Redirected image"],
-				["Ev000004", synthetic("FOVERSIZE"), "Oversize image"],
+			for (const [id, file, caption, name] of [
+				["Ev000002", denied, "Denied image", "private.png"],
+				["Ev000003", synthetic("FREDIRECT"), "Redirected image", "image.png"],
+				["Ev000004", synthetic("FOVERSIZE"), "Oversize image", "image.png"],
 			] as const) {
 				await deliver(id, file, caption)
 				const response = await provider.waitForRequest(
-					(request) => request.lastUserText === caption,
+					(request) => request.lastUserText.startsWith(caption),
 					45_000,
+				)
+				expect(response.lastUserText).toBe(
+					`${caption}\n[Attachment not delivered: ${name}, image/png, ${png.byteLength} B. It could not be read from the channel.]`,
 				)
 				expect(JSON.stringify(response.body)).not.toContain("input_image")
 			}
