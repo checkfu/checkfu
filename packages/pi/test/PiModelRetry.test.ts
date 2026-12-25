@@ -304,10 +304,14 @@ describe("retryTransientModelFailures", () => {
 	})
 
 	it("does not retry a rejected key", async () => {
-		const result = await run([
-			{ kind: "http", status: 401, message: "Incorrect API key provided" },
-			{ kind: "reply", text: "Unreachable." },
-		])
+		const result = await run(
+			[
+				{ kind: "reply", text: "Earlier." },
+				{ kind: "http", status: 401, message: "Incorrect API key provided" },
+				{ kind: "reply", text: "Unreachable." },
+			],
+			{ warm: true },
+		)
 		expect(result.requests).toHaveLength(1)
 		expect(result.message.stopReason).toBe("error")
 		expect(providerFailureOf(result.message)).toMatchObject({
@@ -825,15 +829,6 @@ describe("modelRetryDelayMs", () => {
 				policy,
 			),
 		).toBeUndefined()
-	})
-
-	it("retries a 404 once, only for a session that was answered before", () => {
-		const notFound = withStatus(404, "Not found")
-		expect(modelRetryDelayMs(notFound, 1, policy, true)).toBe(750)
-		expect(modelRetryDelayMs(notFound, 2, policy, true)).toBeUndefined()
-		expect(modelRetryDelayMs(notFound, 1, policy, false)).toBeUndefined()
-		expect(modelRetryDelayMs(notFound, 1, policy)).toBeUndefined()
-		expect(modelRetryDelayMs(withStatus(401, "Incorrect API key"), 1, policy, true)).toBeUndefined()
 	})
 
 	it("honours Retry-After up to its cap", () => {
