@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
+import { DOCKER_WAITING, waitForDocker } from "./DockerWait.ts"
+import type { DockerWaiting } from "./DockerWait.ts"
 
 /** The name session containers reach the runner's egress proxy by, on each session's own network. */
 export const EGRESS_ALIAS = "checkfu-egress"
@@ -42,6 +44,7 @@ export interface EgressNetworkOptions {
 	/** The host name the forwarder reaches the runner's host by. */
 	readonly proxyHost: string
 	readonly proxyPort: number
+	readonly waiting?: DockerWaiting
 }
 
 /**
@@ -67,28 +70,32 @@ interface EgressNetwork {
 export const scopedEgressNetwork = (options: EgressNetworkOptions) =>
 	Effect.gen(function* () {
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+		const waiting = options.waiting ?? DOCKER_WAITING
 		const docker = (args: ReadonlyArray<string>) =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const handle = yield* spawner.spawn(
-						ChildProcess.make("docker", [...args], {
-							extendEnv: true,
-							env: { CHECKFU_RUNNER_KEY: undefined, CHECKFU_API_KEY: undefined },
-							stdin: "ignore",
-							stdout: "pipe",
-							stderr: "pipe",
-						}),
-					)
-					const [stdout, stderr, exitCode] = yield* Effect.all(
-						[
-							Stream.mkString(Stream.decodeText(handle.stdout)),
-							Stream.mkString(Stream.decodeText(handle.stderr)),
-							handle.exitCode,
-						],
-						{ concurrency: "unbounded" },
-					)
-					return { exitCode: Number(exitCode), stdout, stderr: stderr.trim() }
-				}),
+			waitForDocker(waiting, args, (heard) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const handle = yield* spawner.spawn(
+							ChildProcess.make("docker", [...args], {
+								extendEnv: true,
+								env: { CHECKFU_RUNNER_KEY: undefined, CHECKFU_API_KEY: undefined },
+								stdin: "ignore",
+								stdout: "pipe",
+								stderr: "pipe",
+								forceKillAfter: waiting.stop,
+							}),
+						)
+						const [stdout, stderr, exitCode] = yield* Effect.all(
+							[
+								Stream.mkString(Stream.decodeText(handle.stdout)),
+								Stream.mkString(Stream.decodeText(Stream.tap(handle.stderr, heard))),
+								handle.exitCode,
+							],
+							{ concurrency: "unbounded" },
+						)
+						return { exitCode: Number(exitCode), stdout, stderr: stderr.trim() }
+					}),
+				),
 			).pipe(
 				Effect.catch((error) =>
 					Effect.succeed({ exitCode: -1, stdout: "", stderr: error.message }),

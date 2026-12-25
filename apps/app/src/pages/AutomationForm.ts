@@ -910,6 +910,7 @@ export const AutomationForm = Html.component({
 			const blocked = model.pending || model.recovery !== null
 			const creating = model.base === null
 			const choosesType = creating && h.props.seed === null && h.props.recipe === undefined
+			const newWorkflow = choosesType && draft.workflow === true
 			const pendingCreation = creating && model.attempt !== null && model.attempt.scope !== null
 			const needsSignIn = model.recovery === "signed-out"
 			const attachmentSignIn = !needsSignIn && model.attachmentRecovery?.phase === "sign-in"
@@ -1105,7 +1106,7 @@ export const AutomationForm = Html.component({
 												.children("Runs when the connected endpoint receives an event.")
 										: recipeEvents.length > 0
 											? h.p.attrs(sx(ui.hint)).children(platformEventsSentence(recipeEvents))
-											: choosesType && draft.workflow === true
+											: newWorkflow
 												? h.p
 														.attrs(sx(ui.hint))
 														.children(
@@ -1164,7 +1165,7 @@ export const AutomationForm = Html.component({
 													required: true,
 													description: "UTC timestamp such as 2027-01-05T14:00:00Z.",
 												})
-											: eventDriven || recipeEvents.length > 0
+											: eventDriven || recipeEvents.length > 0 || newWorkflow
 												? null
 												: h.p
 														.attrs(sx(ui.hint))

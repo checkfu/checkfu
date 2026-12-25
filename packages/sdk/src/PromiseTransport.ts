@@ -3,7 +3,6 @@ import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
 	APIUserAbortError,
-	BadRequestError,
 	CheckfuConfigError,
 	fromApiErrorEnvelope,
 	isAPIStatusError,
@@ -24,6 +23,7 @@ import {
 	connectionFailureMessage,
 	hasRequestKey,
 	idempotencyKeyRefusal,
+	invalidRequest,
 	isRedirectStatus,
 	keyFunctionAnswerError,
 	lookupHeader,
@@ -206,9 +206,6 @@ export const resolveTimeoutMs = (
 	return timerDelay(millis)
 }
 
-const invalidRequest = (message: string) =>
-	new BadRequestError({ status: 400, errorType: "invalid_request_error", message })
-
 export const checkedKey = (key: string): string => {
 	const error = idempotencyHeaderError(key)
 	if (error !== undefined) {
@@ -265,7 +262,7 @@ export const withKeyHeader = (
 	key: string | undefined,
 ): HeaderMap | undefined => mergeHeaderMaps(headers, { "idempotency-key": key ?? null })
 
-const cancelBody = (response: Response): void => {
+export const cancelBody = (response: Response): void => {
 	if (response.body !== null && !response.bodyUsed) {
 		void response.body.cancel().catch(() => undefined)
 	}

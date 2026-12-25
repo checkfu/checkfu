@@ -153,7 +153,8 @@ export const isStoppedBySpend = (state: SessionCoreState): boolean =>
 
 /** Outcome of admitting one model request into the running turn. */
 export type ModelAdmission =
-	| { readonly allowed: true }
+	/** `capped`: a run cap, Session limit or blocking budget holds the turn's spend, which an unknown price could pass. */
+	| { readonly allowed: true; readonly capped?: true }
 	| {
 			readonly allowed: false
 			readonly reason: "budget_reached" | "budget_unavailable" | "turn_ended"

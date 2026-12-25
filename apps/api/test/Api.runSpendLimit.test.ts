@@ -92,8 +92,10 @@ it("holds a run's model requests under its own cap, counting requests in flight 
 				)
 				yield* Effect.promise(() => entered[0]!.promise)
 
-				expect(yield* begin(1, "r1", 400)).toEqual({ allowed: true })
-				expect(yield* begin(1, "r2", 400)).toEqual({ allowed: true })
+				expect(yield* begin(1, "r1", 400)).toEqual({ allowed: true, capped: true })
+				expect(yield* begin(1, "r2", 400)).toEqual({ allowed: true, capped: true })
+				// Asked again after a lost answer, the session still names the cap.
+				expect(yield* begin(1, "r1", 400)).toEqual({ allowed: true, capped: true })
 				// 400 + 400 in flight leaves 200: a request that may cost 400 is not sent.
 				expect(yield* begin(1, "r3", 400)).toEqual({ allowed: false, reason: "budget_reached" })
 				expect(yield* begin(1, "unpriced")).toEqual({
@@ -102,7 +104,7 @@ it("holds a run's model requests under its own cap, counting requests in flight 
 				})
 				yield* settle("r1", 100)
 				// 100 spent and 400 in flight leave 500.
-				expect(yield* begin(1, "r4", 500)).toEqual({ allowed: true })
+				expect(yield* begin(1, "r4", 500)).toEqual({ allowed: true, capped: true })
 				expect(yield* begin(1, "r5", 1)).toEqual({ allowed: false, reason: "budget_reached" })
 				expect((yield* sessions.forSession(session_id).getState())?.spend.turnSpendStop).toBe(
 					"budget_reached",
@@ -287,7 +289,7 @@ it("holds a stateless run's model requests under its spend limit as the run's ca
 						pricing_json: '{"type":"unknown"}',
 						max_cost_micro_usd,
 					})
-				expect(yield* begin("r1", 400)).toEqual({ allowed: true })
+				expect(yield* begin("r1", 400)).toEqual({ allowed: true, capped: true })
 				// 400 in flight leaves 600: a request that may cost 700 is not sent.
 				expect(yield* begin("r2", 700)).toEqual({ allowed: false, reason: "budget_reached" })
 				resume.resolve()

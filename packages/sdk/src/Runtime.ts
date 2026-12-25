@@ -37,14 +37,13 @@ import type {
 import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
-	BadRequestError,
 	CheckfuConfigError,
 	makeApiStatusError,
 	PaginationCursorCycleError,
 	isAPIStatusError,
 	mapRawClientError,
 } from "./Errors.ts"
-import type { CheckfuSdkError } from "./Errors.ts"
+import type { BadRequestError, CheckfuSdkError } from "./Errors.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { snapshotSessionStreamOptions, streamApiSse, streamSessionEvents } from "./Sse.ts"
 import type { StreamSessionEventsOptions } from "./Sse.ts"
@@ -61,7 +60,12 @@ import {
 	validatePathSegment,
 } from "./Transport.ts"
 import type { HeaderMap, HeadersLike, Logger, ReplayRequest, RetrySafety } from "./Transport.ts"
-import { afterUncertainAttempt, attemptMayBeDone, timeoutMessage } from "./TransportCore.ts"
+import {
+	afterUncertainAttempt,
+	attemptMayBeDone,
+	invalidRequest,
+	timeoutMessage,
+} from "./TransportCore.ts"
 
 export { dropUndefinedKeys, forbidIdempotencyKey }
 
@@ -313,9 +317,6 @@ export const resolveTimeout = (
 	return Effect.succeed(parsed.value)
 }
 
-const invalidPath = (message: string) =>
-	new BadRequestError({ status: 400, errorType: "invalid_request_error", message })
-
 export const decodeEndpointParams = <G extends ApiGroupName, E extends ApiEndpointName<G>>(
 	group: G,
 	endpoint: E,
@@ -324,20 +325,22 @@ export const decodeEndpointParams = <G extends ApiGroupName, E extends ApiEndpoi
 	for (const [label, value] of Object.entries(pathArgs)) {
 		const pathErr = typeof value === "string" ? validatePathSegment(value, label) : undefined
 		if (pathErr !== undefined) {
-			return Effect.fail(invalidPath(pathErr))
+			return Effect.fail(invalidRequest(pathErr))
 		}
 	}
 	const endpointDef = lookupCheckfuEndpoint(String(group), String(endpoint))
 	const paramsSchema = endpointDef?.params
 	if (paramsSchema === undefined) {
 		return Effect.fail(
-			invalidPath(`Endpoint ${String(group)}.${String(endpoint)} does not accept path parameters.`),
+			invalidRequest(
+				`Endpoint ${String(group)}.${String(endpoint)} does not accept path parameters.`,
+			),
 		)
 	}
 	const params = endpointParamsCodec<G, E>(paramsSchema)
 	return Schema.encodeUnknownEffect(params)(pathArgs).pipe(
 		Effect.flatMap(Schema.decodeUnknownEffect(params)),
-		Effect.mapError((err) => invalidPath(`Invalid path parameters: ${err.message}`)),
+		Effect.mapError((err) => invalidRequest(`Invalid path parameters: ${err.message}`)),
 	)
 }
 
@@ -348,13 +351,7 @@ const validateClientIdempotencyKey = (
 	if (error === undefined) {
 		return Effect.succeed(key)
 	}
-	return Effect.fail(
-		new BadRequestError({
-			status: 400,
-			errorType: "invalid_request_error",
-			message: `Invalid idempotencyKey: ${error}.`,
-		}),
-	)
+	return Effect.fail(invalidRequest(`Invalid idempotencyKey: ${error}.`))
 }
 
 export const resolveCallIdempotencyKey = (
@@ -385,12 +382,9 @@ export const resolveRequiredIdempotencyKey = (
 		resolveCallIdempotencyKey({ ...runtime, autoIdempotencyKey: false }, options),
 		(key): key is ClientEventId => key !== undefined,
 		() =>
-			new BadRequestError({
-				status: 400,
-				errorType: "invalid_request_error",
-				message:
-					"This operation needs an idempotencyKey you keep: resending the request with the same key returns what the first request created.",
-			}),
+			invalidRequest(
+				"This operation needs an idempotencyKey you keep: resending the request with the same key returns what the first request created.",
+			),
 	)
 
 export const withResolvedIdempotencyKey = (
@@ -490,11 +484,9 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 					Effect.catch((error) => {
 						if (Schema.isSchemaError(error) && lastResponse === undefined) {
 							return Effect.fail(
-								new BadRequestError({
-									status: 400,
-									errorType: "invalid_request_error",
-									message: `Invalid request parameters (checked before sending): ${requestSchemaMessage(error)}`,
-								}),
+								invalidRequest(
+									`Invalid request parameters (checked before sending): ${requestSchemaMessage(error)}`,
+								),
 							)
 						}
 						const mapped = mapRawClientError(error, lastResponse?.headers, callerKeyed)
@@ -661,11 +653,7 @@ export const executeEndpointSseEffect = <G extends ApiGroupName, E extends ApiEn
 			const method = lookupRawSseMethod(runtime.raw, String(group), String(endpoint))
 			if (method === undefined) {
 				return yield* Effect.fail(
-					new BadRequestError({
-						status: 400,
-						errorType: "invalid_request_error",
-						message: `Unknown endpoint ${String(group)}.${String(endpoint)}.`,
-					}),
+					invalidRequest(`Unknown endpoint ${String(group)}.${String(endpoint)}.`),
 				)
 			}
 			return streamApiSse<EndpointSseEvent<G, E>>({
@@ -728,11 +716,9 @@ export const executeRequestEffect = (
 	Effect.suspend(() => {
 		if (!request.path.startsWith("/") || request.path.startsWith("//")) {
 			return Effect.fail(
-				new BadRequestError({
-					status: 400,
-					errorType: "invalid_request_error",
-					message: `Request paths start with one slash, such as /v1/agents; got ${JSON.stringify(request.path)}.`,
-				}),
+				invalidRequest(
+					`Request paths start with one slash, such as /v1/agents; got ${JSON.stringify(request.path)}.`,
+				),
 			)
 		}
 		const base = HttpClientRequest.make(request.method)(runtime.baseUrl + request.path, {

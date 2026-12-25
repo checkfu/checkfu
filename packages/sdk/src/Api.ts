@@ -2031,6 +2031,20 @@ export const CreateStatelessRunBody = Schema.Struct({
 /** Decoded request body type for a run that needs no session kept after it. */
 export type CreateStatelessRunBody = typeof CreateStatelessRunBody.Type
 
+const SessionRunError = Schema.Struct({ type: Schema.String, message: Schema.String })
+
+const SessionRunWarning = Schema.optionalKey(
+	Schema.NullOr(
+		Schema.Struct({
+			...SessionRunError.fields,
+			mcp_server_name: Schema.optionalKey(Schema.String),
+		}),
+	).annotate({
+		description:
+			"The last error the run went on after, such as an MCP server that did not answer, so that its tools were missing. Null when there was none, and for a failed run, whose error says what ended it. The run's session.error events list them all.",
+	}),
+)
+
 /** Schema for one tool call in a session run's summary. */
 export const SessionRunToolCall = Schema.Struct({
 	id: Schema.String.annotate({ description: "The ID of the tool call's event." }),
@@ -2104,15 +2118,11 @@ export const SessionRunResource = Schema.Struct({
 		description:
 			"Whether the run completed with its last successful tool call to one of the agent's handoff_tools, handing the work to a person.",
 	}),
-	error: Schema.NullOr(
-		Schema.Struct({
-			type: Schema.String,
-			message: Schema.String,
-		}),
-	).annotate({
+	error: Schema.NullOr(SessionRunError).annotate({
 		description:
 			"The error that ended a failed run, as on its session.error event. A POST /v1/runs run that was stopped at its timeout_ms has type timeout.",
 	}),
+	warning: SessionRunWarning,
 	first_event_seq: Schema.NullOr(PositiveInt).annotate({
 		description: "The sequence number of the run's first event.",
 	}),
@@ -2376,6 +2386,10 @@ export const AgentMessageResource = Schema.Struct({
 	text: Schema.NullOr(Schema.String).annotate({
 		description: "The last message the agent wrote in the run, or null when it wrote none.",
 	}),
+	error: Schema.optionalKey(
+		Schema.NullOr(SessionRunError).annotate({ description: "The error that ended a failed run." }),
+	),
+	warning: SessionRunWarning,
 }).annotate({ identifier: "AgentMessageResource" })
 /** Decoded response type for one message sent to an agent. */
 export type AgentMessageResource = typeof AgentMessageResource.Type
@@ -2652,11 +2666,12 @@ export const EvalCaseResult = Schema.Struct({
 	}),
 	usage: Schema.NullOr(ModelUsage),
 	cost_micro_usd: Schema.NullOr(NonNegativeInt).annotate({
-		description: "What the case's session spent on model requests, in micro US dollars.",
+		description:
+			"What the case's session spent on model requests, in micro US dollars. Null when the case could not start, or when its run used a model and the workspace's usage holds no request of it.",
 	}),
 	unpriced_requests: NonNegativeInt.annotate({
 		description:
-			"The case's model requests with no known price. When it is above 0, cost_micro_usd is not the case's whole cost.",
+			"The case's model requests with no known price, at least 1 when the case's cost is not known. When it is above 0, cost_micro_usd is not the case's whole cost.",
 	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 })
 /** One case's result in an eval run. */

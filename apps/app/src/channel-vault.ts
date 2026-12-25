@@ -1,5 +1,6 @@
-import { vaultsCreate, vaultsList } from "@checkfu/sdk/fetch"
-import { apiRequest, newIdempotencyKey } from "./api.ts"
+import { isTransientHttpStatus } from "@checkfu/sdk/Errors"
+import { vaultsCreate, vaultsCredentialsDelete, vaultsList } from "@checkfu/sdk/fetch"
+import { ApiError, apiRequest, newIdempotencyKey } from "./api.ts"
 import { CHANNEL_VAULT_NAME } from "./channel-setup.ts"
 
 /** The vault named for channel credentials, made when the workspace has none. */
@@ -28,4 +29,20 @@ export const findOrCreateChannelVault = async (signal: AbortSignal) => {
 		signal,
 	})
 	return created.id
+}
+
+/**
+ * Removes the token stored for a channel that Checkfu refused, and says whether it did refuse.
+ * Without an answer, or once the page is left, the channel may already use the token, so it stays.
+ */
+export const removeRefusedToken = async (
+	error: unknown,
+	path: { readonly vault_id: string; readonly credential_id: string },
+): Promise<boolean> => {
+	const refused =
+		error instanceof ApiError && error.status >= 400 && !isTransientHttpStatus(error.status)
+	if (refused) {
+		await apiRequest(vaultsCredentialsDelete, { path }).catch(() => undefined)
+	}
+	return refused
 }
