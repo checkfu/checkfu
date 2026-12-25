@@ -10,6 +10,7 @@ import {
 	mountRoute,
 	mountView,
 	refreshFromVisibility,
+	settle,
 	stubApi,
 	submit,
 	type,
@@ -182,7 +183,7 @@ it.each([
 		"no list has it and its provider has no saved key",
 		{ id: "openai/gpt-6", provider_credential_id: null },
 		undefined,
-		/not in the model list\. It can still run/u,
+		/not in the model list\. It may still run\. Check its ID, and that its provider has a credential\./u,
 	],
 	[
 		"its saved key was revoked",
@@ -292,18 +293,42 @@ it.each([
 	await waitFor(() => expect(view.location().url).toBe("/usage"))
 })
 
-it("offers to save a default model again after it was changed back elsewhere", async () => {
-	const { form, change, reads } = await open()
+it("takes over a default model that was changed elsewhere, and asks nothing on leaving", async () => {
+	const { form, view, change, reads } = await open()
 	const main = await form("Default model")
 	const input = main.getByLabelText<HTMLInputElement>("Default model")
+	change({ id: "groq/quick", provider_credential_id: key })
+	await refreshFromVisibility()
+	await waitFor(() => expect(input.value).toBe("groq/quick"))
+	expect(main.getByLabelText("Model credential")).toHaveProperty("value", key)
+	expect(main.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true)
+
 	const before = reads()
 	await type(input, "openai/gpt-7")
 	await submit(main.element)
 	await main.findByText("Saved.")
 	await waitFor(() => expect(reads()).toBeGreaterThan(before))
-	change({ id: "openai/gpt-6", provider_credential_id: null })
+	change({ id: "groq/quick", provider_credential_id: key })
 	await refreshFromVisibility()
-	await waitFor(() =>
-		expect(main.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false),
-	)
+	await waitFor(() => expect(input.value).toBe("groq/quick"))
+	expect(main.queryByText("Saved.")).toBeNull()
+	void view.navigate("/usage")
+	await waitFor(() => expect(view.location().url).toBe("/usage"))
+})
+
+it("keeps what was typed when the default model is changed elsewhere", async () => {
+	const { form, view, change, reads } = await open()
+	const main = await form("Default model")
+	const input = main.getByLabelText<HTMLInputElement>("Default model")
+	await type(input, "openai/gpt-7")
+	const before = reads()
+	change({ id: "groq/quick", provider_credential_id: null })
+	await refreshFromVisibility()
+	await waitFor(() => expect(reads()).toBeGreaterThan(before))
+	await settle()
+	expect(input.value).toBe("openai/gpt-7")
+	expect(main.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false)
+	void view.navigate("/usage")
+	await view.findByRole("button", { name: "Keep editing", hidden: true })
+	expect(view.location().url).toBe("/models")
 })

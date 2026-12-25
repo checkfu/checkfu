@@ -113,8 +113,8 @@ const DefaultModelForm = Html.component({
 		credential: Schema.String,
 		saving: Schema.Boolean,
 		saved: Schema.Boolean,
-		/** The choice saved here, until the workspace is read again. */
-		last: Schema.NullOr(WorkspaceModelChoice),
+		/** The choice the workspace has, as last read or saved here. */
+		stored: WorkspaceModelChoice,
 		error: Schema.NullOr(Schema.String),
 		navigation: Schema.NullOr(Router.Attempt),
 		leaving: Schema.Boolean,
@@ -137,8 +137,8 @@ const DefaultModelForm = Html.component({
 		},
 		saved: {
 			query: ModelRetirement,
-			args: ({ model, props }) => {
-				const { id } = model.last ?? props.current
+			args: ({ model }) => {
+				const { id } = model.stored
 				return id === "" ? undefined : { id }
 			},
 			dropPrevious: true,
@@ -150,14 +150,14 @@ const DefaultModelForm = Html.component({
 			...props.current,
 			saving: false,
 			saved: false,
-			last: null,
+			stored: props.current,
 			error: null,
 			navigation: null,
 			leaving: false,
 		}),
-		subscriptions: ({ model, props: { alias, current } }) => [
+		subscriptions: ({ model, props: { alias } }) => [
 			!model.leaving &&
-				!isStored(model, model.last ?? current) &&
+				!isStored(model, model.stored) &&
 				blockDraftNavigation(alias, (attempt) => Message.ReviewedNavigation({ attempt })),
 		],
 		update: {
@@ -179,7 +179,7 @@ const DefaultModelForm = Html.component({
 					...choice,
 					saving: false,
 					saved: true,
-					last: choice,
+					stored: choice,
 					navigation: null,
 				}),
 			SaveFailed: ($, { message }) => $.evolve({ saving: false, error: message }),
@@ -198,11 +198,20 @@ const DefaultModelForm = Html.component({
 						)
 			},
 			RetryBlocked: ($) => $.evolve({ leaving: false }),
-			WorkspaceRead: ($) => $.evolve({ last: null }),
+			// A form nobody changed follows the workspace; typed text stays.
+			WorkspaceRead: ($) => {
+				const { stored, saved } = $.model
+				const choice = valueOf($.queries.workspace)?.[$.props.alias]
+				if (choice === undefined) {
+					return $.model
+				}
+				return isStored($.model, stored)
+					? $.evolve({ ...choice, stored: choice, saved: saved && isStored(choice, stored) })
+					: $.evolve({ stored: choice })
+			},
 		},
-		view: (h, { id, credential, saving, saved, last, error, navigation }) => {
+		view: (h, { id, credential, saving, saved, stored, error, navigation }) => {
 			const { alias } = h.props
-			const stored = last ?? h.props.current
 			const keys = valueOf(h.queries.keys) ?? []
 			const labelFor = credentialLabels(keys)
 			const list = h.id("models")
@@ -277,7 +286,7 @@ const DefaultModelForm = Html.component({
 					problem === null ? null : Callout(h, "error", [problem]),
 					unlisted
 						? Callout(h, "info", [
-								"This model is not in the model list. It can still run. Check its ID.",
+								"This model is not in the model list. It may still run. Check its ID, and that its provider has a credential.",
 							])
 						: null,
 					unchanged && id !== "" ? RetirementNote(h, { props: { id: stored.id } }) : null,
