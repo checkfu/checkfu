@@ -301,7 +301,7 @@ function entry<M>(
 			return h.p
 				.attrs(sx(ui.controlHint))
 				.children(
-					`Waiting for a running session of this workspace to finish. Place in line: ${event.position}.`,
+					`Waiting for a running session of this workspace to finish. Place in line when sent: ${event.position}.`,
 				)
 		case "user.message_steered":
 			return h.p

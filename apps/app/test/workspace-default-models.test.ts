@@ -90,6 +90,20 @@ it("changes one default model with its key, and clears the other", async () => {
 	])
 })
 
+it("shows a default the model list no longer has, and leaves it alone when the other one changes", async () => {
+	const { form, changes } = await open()
+	const main = await form("Default model")
+	expect(main.getByLabelText("Default model")).toHaveProperty("value", "openai/gpt-6")
+	main.getByText(/every agent whose model is workspace-default/u)
+	const fast = await form("Fast model")
+	await type(fast.getByLabelText<HTMLInputElement>("Fast model"), "groq/quick")
+	await submit(fast.element)
+	await fast.findByText("Saved.")
+	expect(changes()).toEqual([{ default_fast_model: { id: "groq/quick" } }])
+	expect(main.getByLabelText("Default model")).toHaveProperty("value", "openai/gpt-6")
+	expect(main.queryByRole("alert")).toBeNull()
+})
+
 it("shows why a change was refused and keeps what was typed", async () => {
 	const refusal = "Only the deployment's root API key can change a workspace's default models."
 	const { form } = await open(refusal)
