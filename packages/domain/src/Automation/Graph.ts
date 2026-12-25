@@ -269,6 +269,43 @@ export const renderTemplate = (
 	steps: ReadonlyArray<AutomationRunStep> = [],
 ): string => textOf(resolveTemplate(template, context, steps))
 
+/** Why a step cannot run: these templates read an output that was erased. A step kept without its output still has the reference. */
+export const erasedOutputRead = (
+	templates: ReadonlyArray<string>,
+	steps: ReadonlyArray<AutomationRunStep>,
+) => {
+	const read = new Set(
+		templates
+			.flatMap((template) => parseTemplate(template, true) ?? [])
+			.flatMap((part) =>
+				part.kind === "reference" && part.path[0] === NODES_ROOT && part.path[2] === "output"
+					? [part.path[1]]
+					: [],
+			),
+	)
+	return erasedOutput(steps, (node) => read.has(node))
+}
+
+const erasedOutput = (
+	steps: ReadonlyArray<AutomationRunStep>,
+	reads: (node: string) => boolean,
+) => {
+	const erased = steps.find(
+		(step, index) =>
+			step.stored_output !== undefined &&
+			step.output === undefined &&
+			reads(step.node) &&
+			!steps.slice(index + 1).some(({ node }) => node === step.node),
+	)
+	return erased === undefined
+		? undefined
+		: {
+				error_type: "workflow_output_erased",
+				message: `The stored output of step "${erased.node}" was erased or is no longer kept.`,
+				unrecoverable: false,
+			}
+}
+
 const utf8 = new TextEncoder()
 
 export const renderStartingMessage = (
@@ -1508,6 +1545,12 @@ type ParallelFailure = JudgmentFailure & {
 	readonly completed?: Pick<WorkflowActionResult, "output" | "stored_output">
 }
 
+/** A branch that finished in the run this one resumes. */
+interface SettledBranch {
+	readonly output: Json
+	readonly branch_id?: string
+}
+
 export interface AutomationEffects<R> {
 	readonly priorSteps?: ReadonlyArray<AutomationRunStep>
 	/** The last prior step was the run's last, so only its outcome is left to answer. */
@@ -1625,7 +1668,7 @@ export interface AutomationEffects<R> {
 			readonly name: string
 			readonly index: number
 			readonly spec: Extract<AutomationNode, { readonly type: "parallel" }>["branches"][string]
-			readonly reused?: Json
+			readonly reused?: SettledBranch
 			readonly childRequest?: RenderedAutomationChild
 			readonly childError?: JudgmentFailure
 		}>
@@ -1639,7 +1682,9 @@ export interface AutomationEffects<R> {
 		never,
 		R
 	>
-	readonly settledParallelBranches?: (node: string) => Readonly<Record<string, Json>> | undefined
+	readonly settledParallelBranches?: (
+		node: string,
+	) => Readonly<Record<string, SettledBranch>> | undefined
 	readonly finishInlineFork?: (
 		position: number,
 		exits: ReadonlyArray<BranchExit>,
@@ -2203,7 +2248,10 @@ const runParallelBranches = <R>(
 				const reused = Object.hasOwn(settled, name) ? settled[name] : undefined
 				const start: WorkflowBranchJoin<R> =
 					reused !== undefined
-						? Effect.succeed({ join: Effect.succeed(reused) })
+						? Effect.succeed({
+								join: Effect.succeed(reused.output),
+								...(reused.branch_id === undefined ? {} : { branch_id: reused.branch_id }),
+							})
 						: "start" in branch
 							? (effects.inlineBranch?.({
 									activity: id,
@@ -2482,7 +2530,7 @@ export const walkGraph = <R>(
 		const steps: Array<AutomationRunStep> = []
 		const priorSteps = effects?.priorSteps ?? []
 		const positionOffset = effects?.stepPositionOffset ?? 0
-		const inputs: Array<AutomationRunStep> = [...priorSteps, ...(inherited?.inputs ?? [])]
+		const inputs: Array<AutomationRunStep> = [...(inherited?.inputs ?? []), ...priorSteps]
 		let at: string | null = previewNode ?? graph.start
 		let spent = priorSteps.length
 		let startedAt = 0
@@ -2614,9 +2662,23 @@ export const walkGraph = <R>(
 					...(preview === undefined ? {} : { action: { node: id, ...preview } }),
 				} satisfies GraphOutcome
 			})
+		// A script is given every output, so it reads them all.
+		const erasedInput = (node: AutomationNode | undefined) =>
+			effects === undefined || node === undefined
+				? undefined
+				: node.type === "code"
+					? erasedOutput(inputs, () => true)
+					: erasedOutputRead(templatesOf(node), inputs)
 		const last = priorSteps.at(-1)
 		if (effects?.ended === true && last !== undefined) {
-			return outcomeAfter(last)
+			const node = graph.nodes[last.node]
+			const erased =
+				node?.type === "end" || (node?.type === "agent" && last.exit === null)
+					? erasedInput(node)
+					: node?.type === "agent" && waitForTerminalAgent
+						? erasedOutput([last], () => true)
+						: undefined
+			return erased === undefined ? outcomeAfter(last) : { kind: "failed", steps, ...erased }
 		}
 		while (
 			at !== null &&
@@ -2659,6 +2721,10 @@ export const walkGraph = <R>(
 				}
 				if (started.stop === "budget_exceeded") {
 					return { kind: "failed", steps, ...WORKFLOW_BUDGET_EXCEEDED } satisfies GraphOutcome
+				}
+				const erased = erasedInput(node)
+				if (erased !== undefined) {
+					return { kind: "failed", steps, ...erased } satisfies GraphOutcome
 				}
 				if (!(yield* reserveSteps(activity, 1))) {
 					return { kind: "failed", steps, ...stepLimit } satisfies GraphOutcome

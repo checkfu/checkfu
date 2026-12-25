@@ -2,6 +2,7 @@ import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
 import { admitPublication } from "./TenantExperiments.ts"
 import {
+	containsText,
 	rowNullableNumber,
 	rowNullableString,
 	rowNumber,
@@ -23,12 +24,6 @@ export const FILE_EXPIRY_JOB_KIND = "file_expiry"
 
 const normalizeSearch = (raw: string): string =>
 	raw.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toLowerCase()
-
-const escapeLike = (raw: string): string =>
-	raw
-		.replaceAll("\\", String.raw`\\`)
-		.replaceAll("%", String.raw`\%`)
-		.replaceAll("_", String.raw`\_`)
 
 const encodeRowCursor = (createdAt: number, rowid: number): string => `${createdAt}:${rowid}`
 
@@ -983,8 +978,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			params.push(options.session_id)
 		}
 		if (options.filename_contains !== undefined && options.filename_contains !== "") {
-			conditions.push(String.raw`filename_search LIKE ? ESCAPE '\'`)
-			params.push(`%${escapeLike(normalizeSearch(options.filename_contains))}%`)
+			conditions.push(containsText("filename_search"))
+			params.push(normalizeSearch(options.filename_contains))
 		}
 		if (options.created_from !== undefined) {
 			conditions.push("created_at >= ?")
@@ -1177,7 +1172,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			if (existing === null || existing.status === "deleted") {
 				return { status: "not_found" as const }
 			}
-			if (existing.status === "archived") {
+			// An empty digest revokes the key, which an archived environment's runners still use.
+			if (existing.status === "archived" && input.digest !== "") {
 				return { status: "archived" as const }
 			}
 			if (!input.is_self_hosted) {
@@ -1285,8 +1281,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push("status = 'active'")
 		}
 		if (options.name_contains !== undefined && options.name_contains !== "") {
-			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
-			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+			conditions.push(containsText("name_search"))
+			params.push(normalizeSearch(options.name_contains))
 		}
 		if (options.created_from !== undefined) {
 			conditions.push("created_at >= ?")
@@ -1664,8 +1660,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			params.push(options.model_id)
 		}
 		if (options.name_contains !== undefined && options.name_contains !== "") {
-			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
-			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+			conditions.push(containsText("name_search"))
+			params.push(normalizeSearch(options.name_contains))
 		}
 		if (options.created_from !== undefined) {
 			conditions.push("created_at >= ?")
@@ -2002,8 +1998,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		const conditions = ["workspace_id = ?", "status = 'active'"]
 		const params: Array<string | number | null> = [options.workspace_id]
 		if (options.name_contains !== undefined && options.name_contains !== "") {
-			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
-			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+			conditions.push(containsText("name_search"))
+			params.push(normalizeSearch(options.name_contains))
 		}
 		if (options.created_from !== undefined) {
 			conditions.push("created_at >= ?")
@@ -2273,8 +2269,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			conditions.push("status = 'active'")
 		}
 		if (options.name_contains !== undefined && options.name_contains !== "") {
-			conditions.push(String.raw`name_search LIKE ? ESCAPE '\'`)
-			params.push(`%${escapeLike(normalizeSearch(options.name_contains))}%`)
+			conditions.push(containsText("name_search"))
+			params.push(normalizeSearch(options.name_contains))
 		}
 		if (options.created_from !== undefined) {
 			conditions.push("created_at >= ?")

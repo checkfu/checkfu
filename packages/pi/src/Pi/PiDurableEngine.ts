@@ -161,6 +161,8 @@ export interface PiDurableBackend {
 	readonly mcpErrors?: (turn: number) => ReadonlyArray<McpServerError>
 	/** The moves to a backup model the operation made in its current segment. */
 	readonly modelFallbacks?: (operationId: string) => ReadonlyArray<ModelFallback>
+	/** The saved credential the operation's requests to `provider` use, or null for the deployment's own key. */
+	readonly savedCredential?: (operationId: string, provider: string) => string | null | undefined
 }
 
 type InputSubmission = Extract<SubmissionRecord, { readonly type: "input" }>
@@ -1646,6 +1648,7 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 				providerForLog,
 				limit,
 				snapshot,
+				(provider) => backend.savedCredential?.(operationId, provider),
 			)
 			return outcome.ok === true && late.length > 0
 				? { ...outcome, ...reports, reply: { ...outcome.reply, late_steers: late } }
@@ -1686,6 +1689,7 @@ const settledOutcome = (
 	providerForLog: string,
 	limit: TurnLimit | undefined,
 	snapshot: TurnSnapshot,
+	savedCredential: (provider: string) => string | null | undefined,
 ): Effect.Effect<HarnessTurnOutcome> =>
 	Effect.gen(function* () {
 		const restoredLimit = yield* RestoredHistoryLimit
@@ -1719,7 +1723,7 @@ const settledOutcome = (
 			}
 			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
-			const error = mapUnansweredToError(settled.reason, failed)
+			const error = mapUnansweredToError(settled.reason, failed, savedCredential)
 			const status = failed === undefined ? undefined : providerFailureStatus(failed)
 			yield* Effect.logWarning("pi turn unanswered").pipe(
 				Effect.annotateLogs({

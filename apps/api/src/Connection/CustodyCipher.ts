@@ -65,26 +65,6 @@ export const canSealCustody = (cipher: CustodyCipherService): boolean => {
 		: cipher !== unconfiguredCustodyCipher && cipher !== plaintextCustodyCipher
 }
 
-export const parseVaultEncryptionKeys = (raw: string | null | undefined): ReadonlyArray<string> => {
-	if (raw === null || raw === undefined) {
-		return []
-	}
-	const seen = new Set<string>()
-	const keys: Array<string> = []
-	for (const part of raw.split(",")) {
-		const trimmed = part.trim()
-		if (trimmed.length === 0 || seen.has(trimmed)) {
-			continue
-		}
-		seen.add(trimmed)
-		keys.push(trimmed)
-	}
-	return keys
-}
-
-const deriveCustodyKey = (secret: string): Buffer =>
-	createHash("sha256").update(`checkfu.custody.v1:${secret}`, "utf8").digest()
-
 const cleanVaultEncryptionKeys = (keys: ReadonlyArray<string>): ReadonlyArray<string> => {
 	const seen = new Set<string>()
 	const cleaned: Array<string> = []
@@ -98,6 +78,12 @@ const cleanVaultEncryptionKeys = (keys: ReadonlyArray<string>): ReadonlyArray<st
 	}
 	return cleaned
 }
+
+export const parseVaultEncryptionKeys = (raw: string | null | undefined): ReadonlyArray<string> =>
+	cleanVaultEncryptionKeys(raw?.split(",") ?? [])
+
+const deriveCustodyKey = (secret: string): Buffer =>
+	createHash("sha256").update(`checkfu.custody.v1:${secret}`, "utf8").digest()
 
 const isAesGcmSealed = (stored: string): boolean =>
 	stored.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)

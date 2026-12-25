@@ -62,6 +62,43 @@ describe("plain Promise types", () => {
 		expectTypeOf<Drift<"query">>().toEqualTypeOf<never>()
 	})
 
+	it("let one local tool definition also declare the tool on an agent", () => {
+		type CustomTool = Extract<
+			NonNullable<Root.AgentCreateParams["tools"]>[number],
+			{ readonly type: "custom" }
+		>
+		expectTypeOf<Root.ErasedLocalToolDefinition["inputSchema"]>().toExtend<
+			CustomTool["input_schema"]
+		>()
+		expectTypeOf<
+			ReturnType<typeof Root.defineTool>
+		>().toEqualTypeOf<Root.ErasedLocalToolDefinition>()
+		expectTypeOf<{ readonly type: string; readonly title: string | undefined }>().toExtend<
+			Root.LocalToolDefinition["inputSchema"]
+		>()
+		expectTypeOf<{ readonly type: string; readonly title: string | undefined }>().toExtend<
+			Parameters<typeof Root.runWithLocalTools>[1]["tools"][number]["inputSchema"]
+		>()
+	})
+
+	it("name the stop reasons of a local tool run and accept one from a newer server", () => {
+		type StopReason = Root.RunWithLocalToolsResult["stopReason"]
+		type Named<T extends string> = T extends string
+			? Record<never, never> extends Record<T, true>
+				? never
+				: T
+			: never
+		expectTypeOf<Named<StopReason>>().toEqualTypeOf<
+			| Extract<
+					Client.JsonSessionEvent,
+					{ readonly type: "session.status_idle" }
+			  >["stop_reason"]["type"]
+			| "terminated"
+			| "archived"
+		>()
+		expectTypeOf<string>().toExtend<StopReason>()
+	})
+
 	it("match the schema-derived event and resource types", () => {
 		expectTypeOf<
 			Same<Client.JsonSessionEvent, IsoDateTimes<Api.SessionEvent>>

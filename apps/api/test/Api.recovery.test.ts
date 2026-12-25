@@ -412,7 +412,7 @@ describe("one Pi conversation per session", () => {
 	it.live("gives a turn the pinned agent version's time limit in place of the deployment's", () => {
 		const { layer } = makePiDurableTestLayer(
 			async (model, context) => {
-				await Effect.runPromise(Effect.sleep("1500 millis"))
+				await Effect.runPromise(Effect.sleep("600 millis"))
 				return makeAssistantReply(model, null, `Echo: ${extractLastUserText(context)}`, 1, 1)
 			},
 			{ abortGrace: "30 millis" },

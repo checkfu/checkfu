@@ -456,10 +456,11 @@ describe("a created channel", () => {
 	})
 
 	it("waits for the first message, then links its session", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
 		let conversations: ReadonlyArray<object> = []
 		const sent = stubChannel(() => conversations)
 		const view = await mountDetail()
-		await view.findByText("Waiting for the first message…", undefined, wait)
+		await vi.waitFor(() => view.getByText("Waiting for the first message…"), wait)
 		conversations = [
 			{
 				type: "channel_conversation",
@@ -471,14 +472,12 @@ describe("a created channel", () => {
 			},
 		]
 		await click(button(view.container, "Check now"))
-		await view.findByText("Connected — first message received", undefined, wait)
+		await vi.waitFor(() => view.getByText("Connected — first message received"), wait)
 		expect(view.getByRole("link", { name: "Open session" }).getAttribute("href")).toBe(
 			"/sessions/ses_first",
 		)
 		const reads = sent.filter((request) => pathOf(request).endsWith("/conversations")).length
-		await new Promise((resolve) => {
-			setTimeout(resolve, 3500)
-		})
+		await vi.advanceTimersByTimeAsync(30_000)
 		expect(sent.filter((request) => pathOf(request).endsWith("/conversations")).length).toBe(reads)
 	})
 
@@ -565,6 +564,7 @@ describe("a created channel", () => {
 		const view = await mountDetail()
 		await click(await view.findByRole("button", { name: "Make a pairing code" }, wait))
 		await click(await view.findByRole("checkbox", { name: "Ada" }, wait))
+		button(view.container, "Make code").focus()
 		await submit(view.getByRole("form", { name: "Make a pairing code" }))
 		await view.findByText(message, undefined, wait)
 		expect(view.getByRole<HTMLInputElement>("checkbox", { name: "Ada" }).checked).toBe(true)

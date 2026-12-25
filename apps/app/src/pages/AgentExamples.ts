@@ -8,6 +8,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Option, Schema } from "effect"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { checkfu } from "../api.ts"
 import { deploymentApiUrl } from "../deployment-api-url.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
@@ -214,7 +215,7 @@ export const AgentExamples = Html.component({
 					creatingEnvironment: false,
 					createdEnvironment: id,
 					environment: id,
-				}).run(HtmlCommand.focus(ExampleEnvironment, () => Component.noop)),
+				}).run(focusWhenLost(ExampleEnvironment)),
 		},
 		view: (h, { environment, creatingEnvironment, createdEnvironment, language, task }) => {
 			const { id, version } = h.props

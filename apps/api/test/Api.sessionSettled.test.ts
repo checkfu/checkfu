@@ -100,6 +100,7 @@ it("says when nothing more happens in a session, its subagents and its machine",
 
 it("is not settled when a turn starts while the session is read", async () => {
 	let meanwhile = () => {}
+	let afterTurn = Promise.withResolvers<void>()
 	const { layer, closeAll, sessionClient } = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
 		{
@@ -107,6 +108,18 @@ it("is not settled when a turn starts while the session is read", async () => {
 				meanwhile()
 				return { services: [], machine: null, working: false }
 			},
+			wrapSessionClient: (client) => ({
+				forSession: (id) => {
+					const stub = client.forSession(id)
+					return {
+						...stub,
+						countPendingInputs: () =>
+							stub
+								.countPendingInputs()
+								.pipe(Effect.tap(() => Effect.sync(() => afterTurn.resolve()))),
+					}
+				},
+			}),
 		},
 	)
 	try {
@@ -125,8 +138,11 @@ it("is not settled when a turn starts while the session is read", async () => {
 							...(body === undefined ? {} : { body }),
 						}).pipe(Effect.flatMap((response) => Effect.promise(() => response.json())))
 					const content = [{ type: "text", text: "one" }]
+					afterTurn = Promise.withResolvers<void>()
 					yield* call("POST", "/events", { events: [{ type: "user.message", content }] })
 					yield* waitForSession(fetch, id, ({ status, turn }) => status === "idle" && turn === 1)
+					// The session looks for waiting messages once more after a turn, and would start this one itself.
+					yield* Effect.promise(() => afterTurn.promise)
 					const { store } = sessionClient.controllerFor(id)
 					store.scheduleUserMessage({
 						inputId: "evt_next",

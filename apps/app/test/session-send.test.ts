@@ -828,6 +828,29 @@ describe("sending a message from a session's page", () => {
 		}
 	})
 
+	it("closes the page of a session that ends elsewhere, though it can no longer be read", async () => {
+		let deleted = false
+		const page = await open(settled, undefined, {
+			reply: ({ path }) =>
+				deleted && path === `/v1/sessions/${session.id}`
+					? { status: 404, body: { error: { type: "not_found_error", message: "Not found." } } }
+					: undefined,
+		})
+		try {
+			const view = within(page.container)
+			await view.findByRole("textbox", { name: "Message" })
+			await page.sendEvent({ ...envelope(3), type: "user.interrupt" })
+			await view.findByText("The turn was interrupted.")
+			deleted = true
+			await page.sendEvent({ ...envelope(4), type: "session.status_terminated" })
+			await view.findByText("Terminated")
+			expect(view.queryByRole("textbox", { name: "Message" })).toBeNull()
+			expect(view.queryByRole("button", { name: "Send" })).toBeNull()
+		} finally {
+			await page.unmount()
+		}
+	})
+
 	it("lists the messages that wait behind a turn and takes one back", async () => {
 		const input = (id: string, text: string) => ({
 			type: "session_input",

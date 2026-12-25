@@ -4,7 +4,7 @@ sidebarTitle: "Configuration"
 description: "Environment variables, key rotation, jurisdiction, custom hostnames, and workspace operator controls."
 ---
 
-Export deployment settings in your shell before running `checkfu deploy`. Model provider keys can also be added anytime under **Vaults → Provider credentials** without redeploying. Updating an existing stage reuses its saved API key and refuses plans that would delete or replace resources.
+Export deployment settings in your shell before running `checkfu deploy`. Model provider keys can also be added anytime under **Models → Model provider credentials** without redeploying. Updating an existing stage reuses its saved API key and refuses plans that would delete or replace resources.
 
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-...
@@ -18,6 +18,7 @@ checkfu deploy
 | :----------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHECKFU_API_KEY`                                            | Root API key. Generated on first deploy if unset (interactive or managed CLI). See [Rotate the API key](#rotate-the-api-key).                                                                                              |
 | `CHECKFU_VAULT_ENCRYPTION_KEYS`                              | Optional comma-separated vault encryption keys (newest first) layered ahead of the stage's `VaultEncryptionSecret` for explicit rotation. See [Vault encryption keys](#vault-encryption-keys).                             |
+| `CHECKFU_TOKEN_SIGNING_KEYS`                                 | Optional comma-separated keys for Session tokens, download links and connect links. The first signs, every one verifies. See [Token signing keys](#token-signing-keys).                                                    |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`  | Default credentials for built-in model providers.                                                                                                                                                                          |
 | `TYPESAFE_API_KEY`                                           | Optional deployment key for typed `decide` and `criteria` steps in Automation workflows.                                                                                                                                   |
 | `CLOUDFLARE_GATEWAY_ID`                                      | Cloudflare AI Gateway ID. Without `CLOUDFLARE_AI_API_KEY`, also binds Workers AI (needed for [web tools](/concepts/tools#web-tools); searches bill to this gateway).                                                       |
@@ -29,13 +30,13 @@ checkfu deploy
 | `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`                   | Custom hostnames for `ApiWorker` and `McpWorker`. Must be distinct hostnames.                                                                                                                                              |
 | `CHECKFU_BROWSER_ENABLED`                                    | Set to `true` to bind Browser Run for [`browser_toolset`](/concepts/tools#browser-tools) (requires Workers Paid).                                                                                                          |
 | `CHECKFU_MACHINE_IDLE`                                       | Idle timeout before a Session's cloud Linux machine sleeps (default `10 minutes`). Overridden per Environment by `config.machine.idle_timeout_seconds`.                                                                    |
-| `CHECKFU_WORKSPACE_AGENT_SAVES`                              | Default `true`. Set to `false` to save cloud machine workspaces as archives instead of through the workspace agent.                                                                                                        |
+| `CHECKFU_WORKSPACE_AGENT_SAVES`                              | Default `true`. Set to `false` to save workspaces as archives instead of through the workspace agent.                                                                                                                      |
 | `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN` | Optional public-only egress proxy URL and bearer token for outbound webhook deliveries and trace exports. The proxy must pass a binary body on unchanged: an `otlp_http_protobuf` exporter sends `application/x-protobuf`. |
 | `CHECKFU_PRICE_REFRESH`                                      | Default `off`. Set to `openrouter` to refresh [model prices](/concepts/models-and-providers) once a day from OpenRouter's published list.                                                                                  |
 | `CHECKFU_CONFIG_DIR`                                         | Override the local CLI state directory (see [where the CLI keeps it](/reference/cli) otherwise).                                                                                                                           |
 | `ALCHEMY_PROFILE`                                            | Cloudflare credential profile used by `checkfu deploy` across multiple accounts.                                                                                                                                           |
 
-**Saved vs. per-deploy variables:** The CLI saves `CHECKFU_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `CLOUDFLARE_GATEWAY_ID`, `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` (when `CLOUDFLARE_AI_API_KEY` is set), `CHECKFU_PROVIDERS`, and `CHECKFU_PROVIDER_SECRET_*` in the stage's private `.env`. It does **not** save `TYPESAFE_API_KEY`, `CHECKFU_BROWSER_ENABLED`, `CHECKFU_WORKSPACE_AGENT_SAVES`, `CHECKFU_JURISDICTION`, `CHECKFU_LOCATION_HINT`, `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`, `CHECKFU_MACHINE_IDLE`, `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN`, `CHECKFU_PRICE_REFRESH`, or `CHECKFU_VAULT_ENCRYPTION_KEYS`—export those on every deploy.
+**Saved vs. per-deploy variables:** The CLI saves `CHECKFU_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `CLOUDFLARE_GATEWAY_ID`, `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` (when `CLOUDFLARE_AI_API_KEY` is set), `CHECKFU_PROVIDERS`, and `CHECKFU_PROVIDER_SECRET_*` in the stage's private `.env`. It does **not** save `TYPESAFE_API_KEY`, `CHECKFU_BROWSER_ENABLED`, `CHECKFU_WORKSPACE_AGENT_SAVES`, `CHECKFU_JURISDICTION`, `CHECKFU_LOCATION_HINT`, `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`, `CHECKFU_MACHINE_IDLE`, `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN`, `CHECKFU_PRICE_REFRESH`, `CHECKFU_TOKEN_SIGNING_KEYS`, or `CHECKFU_VAULT_ENCRYPTION_KEYS`—export those on every deploy.
 
 If your shell exports a `CHECKFU_API_KEY` that differs from the stage's saved key, `checkfu deploy` stops before applying. Unset it or match the saved key.
 
@@ -91,6 +92,26 @@ To rotate keys explicitly:
 	exposing or overwriting locked secrets until the missing key is restored.
 </Warning>
 
+## Token signing keys
+
+Session tokens, download links and connect links are signed with the stage's own secrets. To sign them with a key you choose, set `CHECKFU_TOKEN_SIGNING_KEYS` to a comma-separated list: the first key signs and every key verifies. Each key needs at least 32 characters without spaces or semicolons (for example from `openssl rand -hex 32`). The word `generated` stands for the stage's own secrets. Webhook signing secrets do not change with this list.
+
+To replace the key while tokens are in use, deploy three times:
+
+1. Add the new key last, so every running copy of the Worker accepts it:
+
+   ```sh
+   export CHECKFU_TOKEN_SIGNING_KEYS="generated,new-key"
+   checkfu deploy --stage live
+   ```
+
+2. Once that deploy is fully rolled out, put the new key first, so it signs: `new-key,generated`.
+3. 24 hours after the second deploy is fully rolled out, when the last token or link signed with the old key has expired, leave only `new-key`.
+
+If a key leaked, deploy with a new key alone. Tokens and links in use are then refused, so create new ones.
+
+Export the list on every later deploy. A deploy without it goes back to the stage's own secrets, and tokens signed with your key are refused.
+
 ## Jurisdiction
 
 <Warning>
@@ -130,7 +151,7 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
 
 ### Delete a workspace
 
-`DELETE /v1/workspaces/{workspace_id}` permanently purges any non-default workspace: its Sessions, files, Artifacts, Memory Stores with their version history, Automations with their runs and stored outputs, Channels with their conversations, linked accounts and secrets, Vaults and secrets, Agents, Environments, usage, and audit logs. Only the ids of deleted files, sessions and channels stay, so a late write is refused. For each Channel, Checkfu asks the chat service once to remove the webhook or subscription it registered there; an app or bot you set up at the service stays until you remove it. Environment layers built for its machines expire after 30 days. Requests in the workspace fail immediately; reading the workspace returns `"status": "erasing"` until the asynchronous purge finishes (`404`) and logs `workspace.deleted` in the default workspace's audit log.
+`DELETE /v1/workspaces/{workspace_id}` permanently purges any non-default workspace: its Sessions, files, Artifacts, Memory Stores with their version history, Automations with their runs and stored outputs, Channels with their conversations, linked accounts and secrets, Vaults and secrets, Agents, Environments, usage, and audit logs. Only the ids of deleted files, sessions and channels stay, so a late write is refused. For each Channel, Checkfu asks the chat service once to remove the webhook or subscription it registered there; an app or bot you set up at the service stays until you remove it. The deletion does not find a live Channel that `GET /v1/inbound_channels` does not list, or one revoked on release 0.0.9 or older: delete each of those with `DELETE /v1/inbound_channels/{channel_id}` first. Environment layers built for its machines expire after 30 days. Requests in the workspace fail immediately; reading the workspace returns `"status": "erasing"` until the asynchronous purge finishes (`404`) and logs `workspace.deleted` in the default workspace's audit log.
 
 ### Workspace rate and concurrency limits
 

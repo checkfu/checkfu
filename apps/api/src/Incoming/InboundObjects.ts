@@ -59,7 +59,7 @@ import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
-import { callPlacedObject } from "../Placement.ts"
+import { placedObjectCalls } from "../Placement.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { AutomationRunExecutor, startEventRun } from "../Workflow/AutomationRunExecutorService.ts"
 import { catalogWebhookSetupOptions, catalogWebhookTiming } from "./CatalogWebhookPolicy.ts"
@@ -2044,80 +2044,25 @@ export const InboundObjectsLive = Layer.effect(
 	Inbound,
 	Effect.gen(function* () {
 		const host = yield* ObjectHost
-		const objects = yield* host.declare("InboundIntegrations", yield* inboundObject)
+		const call = placedObjectCalls<Effect.Success<Effect.Success<typeof inboundObject>>>(
+			yield* host.declare("InboundIntegrations", yield* inboundObject),
+		)
 		return {
-			list: (cursor, workspaceId) =>
-				callPlacedObject<InboundBindingRecordPage>(objects, objectId, "list", cursor, workspaceId),
-			get: (id, workspaceId) =>
-				callPlacedObject<InboundBindingRecord | null>(objects, objectId, "get", id, workspaceId),
-			create: (id, input, workspaceId) =>
-				callPlacedObject<(InboundBindingRecord & { readonly signing_secret?: string }) | null>(
-					objects,
-					objectId,
-					"create",
-					id,
-					input,
-					workspaceId,
-				),
-			update: (id, patch, workspaceId) =>
-				callPlacedObject<InboundBindingRecord | null | "invalid">(
-					objects,
-					objectId,
-					"update",
-					id,
-					patch,
-					workspaceId,
-				),
-			setup: (id, workspaceId) =>
-				callPlacedObject<InboundSetup | null>(objects, objectId, "setup", id, workspaceId),
-			confirm: (id, token, workspaceId) =>
-				callPlacedObject<InboundBindingRecord | null>(
-					objects,
-					objectId,
-					"confirm",
-					id,
-					token,
-					workspaceId,
-				),
+			list: (cursor, workspaceId) => call(objectId, "list", cursor, workspaceId),
+			get: (id, workspaceId) => call(objectId, "get", id, workspaceId),
+			create: (id, input, workspaceId) => call(objectId, "create", id, input, workspaceId),
+			update: (id, patch, workspaceId) => call(objectId, "update", id, patch, workspaceId),
+			setup: (id, workspaceId) => call(objectId, "setup", id, workspaceId),
+			confirm: (id, token, workspaceId) => call(objectId, "confirm", id, token, workspaceId),
 			setSigningSecret: (id, secret, workspaceId) =>
-				callPlacedObject<InboundBindingRecord | null | "invalid" | "managed">(
-					objects,
-					objectId,
-					"setSigningSecret",
-					id,
-					secret,
-					workspaceId,
-				),
+				call(objectId, "setSigningSecret", id, secret, workspaceId),
 			registerSubscription: (id, input, workspaceId) =>
-				callPlacedObject<InboundRegistrationResult>(
-					objects,
-					objectId,
-					"registerSubscription",
-					id,
-					input,
-					workspaceId,
-				),
-			revoke: (id, workspaceId) =>
-				callPlacedObject<InboundRevocation | null>(objects, objectId, "revoke", id, workspaceId),
+				call(objectId, "registerSubscription", id, input, workspaceId),
+			revoke: (id, workspaceId) => call(objectId, "revoke", id, workspaceId),
 			customVerificationHeaders: (id, method = "POST") =>
-				callPlacedObject<ReadonlyArray<string>>(
-					objects,
-					objectId,
-					"customVerificationHeaders",
-					id,
-					method,
-				),
-			challengeActivation: (id, headers) =>
-				callPlacedObject<InboundReply>(objects, objectId, "challengeActivation", id, headers),
-			receive: (id, headers, bytes) =>
-				callPlacedObject<InboundReply>(
-					objects,
-					objectId,
-					"receive",
-					id,
-					headers,
-					Base64.encode(bytes),
-				),
+				call(objectId, "customVerificationHeaders", id, method),
+			challengeActivation: (id, headers) => call(objectId, "challengeActivation", id, headers),
+			receive: (id, headers, bytes) => call(objectId, "receive", id, headers, Base64.encode(bytes)),
 		}
 	}),
 )

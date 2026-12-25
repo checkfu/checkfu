@@ -20,6 +20,7 @@ import { parse } from "@cloudflare/forge"
 import * as Schema from "effect/Schema"
 import { generateApplySchemas } from "./ApplySchemas.ts"
 import { generateCliFiles } from "./CliTransformer.ts"
+import { numberMinimums } from "./JsonShapes.ts"
 import { generateDocsTables } from "./DocsTables.ts"
 import { generateMcpFiles } from "./McpTransformer.ts"
 import { exportDeterministicOpenApiJson } from "./OpenApiExport.ts"
@@ -194,7 +195,7 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 	const openApiJson = exportDeterministicOpenApiJson()
 	const published = shareOpenApiSchemas(openApiJson)
 	const forge = parse(openApiJson)
-	const cliFiles = generateCliFiles(forge)
+	const cliFiles = generateCliFiles(forge, numberMinimums(openApiJson))
 	const sdkFiles = generateSdkFiles(forge)
 	const mcpFiles = generateMcpFiles(forge, openApiJson)
 

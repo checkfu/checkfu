@@ -335,8 +335,8 @@ it.skipIf(!required && !chrome)(
 					await fill("#integration-search", "anthropic")
 					await click("Add Anthropic key")
 					await selected("#provider-credential-provider", "anthropic")
-					const newestVaults = "/vaults?provider=anthropic#provider-credentials"
-					const olderVaults = `/vaults?page=${vaultPage}&provider=anthropic#provider-credentials`
+					const addKey = "/models?provider=anthropic#provider-credentials"
+					const olderVaults = `/vaults?page=${vaultPage}`
 					const at = (path: string) =>
 						until(
 							() =>
@@ -345,34 +345,14 @@ it.skipIf(!required && !chrome)(
 								),
 							path,
 						)
-					await at(newestVaults)
+					await at(addKey)
 					await evaluate<void>(`history.back()`)
 					await filters("anthropic", "Providers", true)
 					const providerCatalog = await evaluate<string>(`location.pathname + location.search`)
 					await evaluate<void>(`history.forward()`)
-					await at(newestVaults)
+					await at(addKey)
 					await selected("#provider-credential-provider", "anthropic")
 					expect(writes).toBe(0)
-					await click("Older", "a")
-					await at(olderVaults)
-					await selected("#provider-credential-provider", "anthropic")
-					await click("Newest", "a")
-					await at(newestVaults)
-					await selected("#provider-credential-provider", "anthropic")
-					refuseVaultList = true
-					await send("Page.navigate", { url: origin + olderVaults })
-					await until(
-						() =>
-							evaluate<boolean>(
-								`location.pathname === "/sign-in" && new URLSearchParams(location.search).get("redirect") === ${JSON.stringify(olderVaults)}`,
-							),
-						"the sign-in link retains the provider, page and section",
-					)
-					refuseVaultList = false
-					await fill('input[name="key"]', apiKey)
-					await click("Sign in", "button")
-					await at(olderVaults)
-					await selected("#provider-credential-provider", "anthropic")
 					await until(
 						() =>
 							evaluate<boolean>(
@@ -380,11 +360,29 @@ it.skipIf(!required && !chrome)(
 							),
 						"provider key usage guidance",
 					)
-					await send("Page.navigate", { url: origin + "/vaults?provider=other" })
+					await send("Page.navigate", { url: origin + "/models?provider=other" })
 					await selected("#provider-credential-provider", "openai")
+					await send("Page.navigate", {
+						url: origin + "/vaults?provider=anthropic#provider-credentials",
+					})
+					await at(addKey)
+					await selected("#provider-credential-provider", "anthropic")
+					await send("Page.navigate", { url: origin + "/vaults" })
 					await click("Older", "a")
-					await at(`/vaults?page=${vaultPage}`)
-					await selected("#provider-credential-provider", "openai")
+					await at(olderVaults)
+					refuseVaultList = true
+					await send("Page.navigate", { url: origin + olderVaults })
+					await until(
+						() =>
+							evaluate<boolean>(
+								`location.pathname === "/sign-in" && new URLSearchParams(location.search).get("redirect") === ${JSON.stringify(olderVaults)}`,
+							),
+						"the sign-in link retains the page",
+					)
+					refuseVaultList = false
+					await fill('input[name="key"]', apiKey)
+					await click("Sign in", "button")
+					await at(olderVaults)
 
 					await send("Page.navigate", { url: origin + providerCatalog })
 					await filters("anthropic", "Providers", true)

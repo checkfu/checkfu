@@ -1,4 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
+import * as HttpClientError from "effect/http/HttpClientError"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import {
 	AUTH_EXIT_CODE,
 	CONFLICT_EXIT_CODE,
@@ -7,7 +9,26 @@ import {
 	RETRY_EXIT_CODE,
 	apiFailure,
 	formatApiErrorEnvelope,
+	formatClientError,
 } from "../src/Errors.ts"
+
+describe("formatClientError", () => {
+	it.each([
+		[{ code: "ConnectionRefused" }, "The connection failed with ConnectionRefused"],
+		[{}, "The connection failed"],
+	])("says why a request got no answer and what to check", (extra, start) => {
+		const request = HttpClientRequest.get("http://127.0.0.1:9/v1/agents")
+		const reason = new HttpClientError.TransportError({
+			request,
+			cause: Object.assign(new TypeError("fetch failed"), extra),
+		})
+		const failure = formatClientError(new HttpClientError.HttpClientError({ reason }))
+		expect(failure.exitCode).toBe(RETRY_EXIT_CODE)
+		expect(failure.message).toBe(
+			`${start} (GET http://127.0.0.1:9/v1/agents). Check the address and your network.`,
+		)
+	})
+})
 
 describe("formatApiErrorEnvelope", () => {
 	it("appends the request id when present", () => {

@@ -82,10 +82,7 @@ const reachesLimitAt = (budget: BudgetResource, daily: number, nowMs: number) =>
 		: null
 }
 
-const rejectBudgetMutation = (
-	id: BudgetId,
-	error: "not_found" | "archived" | "already_exists" | "invalid",
-) => {
+const rejectBudgetMutation = (id: BudgetId, error: "not_found" | "archived" | "already_exists") => {
 	switch (error) {
 		case "not_found":
 			return reject(404, `Budget ${id} not found.`, { resource_id: id })
@@ -93,8 +90,6 @@ const rejectBudgetMutation = (
 			return rejectArchived(`Budget ${id} is archived and cannot be modified.`, id)
 		case "already_exists":
 			return reject(409, `Budget ${id} already exists.`)
-		case "invalid":
-			return reject(400, "Invalid budget configuration.")
 	}
 }
 

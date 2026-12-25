@@ -100,6 +100,11 @@ const rejectWorkspaceMutation = (id: WorkspaceId, error: TenantWorkspaceMutation
 			return reject(409, "The default workspace cannot be archived or deleted.")
 		case "not_paused":
 			return reject(409, `Workspace ${id} is not paused.`)
+		case "metadata_changed":
+			return reject(
+				409,
+				`Workspace ${id}: the metadata changed during this request. Read it and try again.`,
+			)
 	}
 }
 
@@ -390,48 +395,59 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 					}
 					return yield* handled(
 						Effect.gen(function* () {
-							const state = yield* requireLive(params.workspace_id)
-							const nextName =
-								payload.name === undefined || payload.name === null ? null : payload.name.trim()
-							const nextDescription =
-								payload.description === undefined ? null : (payload.description ?? "")
-							const nextMetadata =
-								payload.metadata === undefined
-									? null
-									: yield* applyMetadataPatch(state.metadata_json, payload.metadata)
+							const { state, updated } = yield* Effect.gen(function* () {
+								const state = yield* requireLive(params.workspace_id)
+								const nextName =
+									payload.name === undefined || payload.name === null ? null : payload.name.trim()
+								const nextDescription =
+									payload.description === undefined ? null : (payload.description ?? "")
+								const nextMetadata =
+									payload.metadata === undefined
+										? null
+										: yield* applyMetadataPatch(state.metadata_json, payload.metadata)
 
-							const defaultModel = yield* checkedModel(
-								WORKSPACE_DEFAULT_MODEL,
-								payload.default_model,
-								state.default_model,
-								params.workspace_id,
+								const defaultModel = yield* checkedModel(
+									WORKSPACE_DEFAULT_MODEL,
+									payload.default_model,
+									state.default_model,
+									params.workspace_id,
+								)
+								const defaultFastModel = yield* checkedModel(
+									WORKSPACE_FAST_MODEL,
+									payload.default_fast_model,
+									state.default_fast_model,
+									params.workspace_id,
+								)
+								const updated = yield* directory.updateWorkspace({
+									id: params.workspace_id,
+									name: nextName,
+									description: nextDescription,
+									metadata_json: nextMetadata,
+									...(nextMetadata === null ? {} : { expected_metadata_json: state.metadata_json }),
+									...(payload.admission === undefined
+										? {}
+										: {
+												admission: {
+													paused: payload.admission.new_work === "paused",
+													reason: payload.admission.reason ?? "",
+												},
+											}),
+									...(payload.limits === undefined ? {} : { limits: payload.limits }),
+									...(payload.event_archive_after_turns === undefined
+										? {}
+										: { event_archive_after_turns: payload.event_archive_after_turns }),
+									...(defaultModel === undefined ? {} : { default_model: defaultModel }),
+									...(defaultFastModel === undefined
+										? {}
+										: { default_fast_model: defaultFastModel }),
+								})
+								return { state, updated }
+							}).pipe(
+								Effect.repeat({
+									times: 3,
+									while: ({ updated }) => !updated.ok && updated.error === "metadata_changed",
+								}),
 							)
-							const defaultFastModel = yield* checkedModel(
-								WORKSPACE_FAST_MODEL,
-								payload.default_fast_model,
-								state.default_fast_model,
-								params.workspace_id,
-							)
-							const updated = yield* directory.updateWorkspace({
-								id: params.workspace_id,
-								name: nextName,
-								description: nextDescription,
-								metadata_json: nextMetadata,
-								...(payload.admission === undefined
-									? {}
-									: {
-											admission: {
-												paused: payload.admission.new_work === "paused",
-												reason: payload.admission.reason ?? "",
-											},
-										}),
-								...(payload.limits === undefined ? {} : { limits: payload.limits }),
-								...(payload.event_archive_after_turns === undefined
-									? {}
-									: { event_archive_after_turns: payload.event_archive_after_turns }),
-								...(defaultModel === undefined ? {} : { default_model: defaultModel }),
-								...(defaultFastModel === undefined ? {} : { default_fast_model: defaultFastModel }),
-							})
 							if (!updated.ok) {
 								return yield* rejectWorkspaceMutation(params.workspace_id, updated.error)
 							}

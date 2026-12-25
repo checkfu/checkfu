@@ -952,7 +952,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const { position, meta, details } = record
 			const run = yield* expandRun(record)
 			const trigger = parseRunTrigger(meta.triggerJson)
-			const outcome = parseRunOutcome(meta.outputsJson)
 			const progress = parseRunProgress(details.progress_json)
 			const hasStoredBranchOutput = Object.values(progress.branch_steps ?? {}).some((steps) =>
 				steps.some((step) => step.stored_output !== undefined),
@@ -961,7 +960,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				trigger?.delivery === undefined &&
 				!details.delivery_erased &&
 				!run.steps.some((step) => step.stored_output !== undefined) &&
-				!hasStoredBranchOutput
+				!hasStoredBranchOutput &&
+				// what an unjoined branch stored is in the branch's own steps
+				(parseRunPosition(details.position_json).branch_ids ?? []).length === 0
 			) {
 				return yield* reject(
 					404,
@@ -981,7 +982,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return yield* recoveryInProgress()
 				}
 			}
-			if (outcome?.stored_outputs === true && outputs !== undefined) {
+			if (outputs !== undefined) {
 				yield* outputs
 					.eraseRun({
 						workspace_id: WorkspaceId.make(meta.tenantId),

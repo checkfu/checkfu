@@ -640,9 +640,6 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (updated.status === "not_found") {
 						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
-					if (updated.status === "archived") {
-						return yield* rejectArchived("Environment is archived and cannot be modified.", id)
-					}
 					if (updated.status === "runner_key_needs_self_hosted") {
 						return yield* reject(400, "Only a self_hosted environment has a runner key.")
 					}

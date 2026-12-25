@@ -11,7 +11,7 @@ import { DASHBOARD_SCOPE_HEADER, DASHBOARD_SCOPE_REQUEST } from "../session-scop
 import { listProviderCredentials } from "../src/model-provider-credentials.ts"
 import { providerNames } from "../src/model-provider-names.ts"
 import { AgentForm } from "../src/pages/AgentForm.ts"
-import { ProviderCredentialsPanel } from "../src/pages/VaultsIndex.ts"
+import { ProviderCredentialsPanel } from "../src/pages/Models.ts"
 import { choose, click, mountView, stubApi, submit, type } from "./native-dom.ts"
 
 beforeAll(() => import("../src/pages/ProviderCredentialForm.ts"))
@@ -105,7 +105,7 @@ const useSavedCredential = async ({
 			},
 		}
 	})
-	const vault = await mountView("/vaults", (container) =>
+	const vault = await mountView("/models", (container) =>
 		BrowserHost.mountEffect(ProviderCredentialsPanel, Effect.succeed({}), container),
 	)
 	const name = await vault.findByLabelText<HTMLInputElement>("Credential name")
@@ -185,7 +185,7 @@ it("keeps the current provider and ID visible and blocks stale confirmations", a
 		expect(method).toBe("POST")
 		return { status: 201, body: router }
 	})
-	const vault = await mountView("/vaults", (container) =>
+	const vault = await mountView("/models", (container) =>
 		BrowserHost.mountEffect(ProviderCredentialsPanel, Effect.succeed({}), container),
 	)
 	const revoke = await vault.findByRole("button", { name: "Revoke Research · OpenRouter" })
@@ -305,7 +305,7 @@ it("lists curated, indexed, described and unknown credentials together", async (
 		}
 		throw new Error(`Unexpected request ${method} ${path}`)
 	})
-	const vault = await mountView("/vaults", (container) =>
+	const vault = await mountView("/models", (container) =>
 		BrowserHost.mountEffect(ProviderCredentialsPanel, Effect.succeed({}), container),
 	)
 	for (const name of [
@@ -386,7 +386,7 @@ it("describes a provider of the workspace's own", async () => {
 		}
 		throw new Error(`Unexpected request ${method} ${path}`)
 	})
-	const vault = await mountView("/vaults", (container) =>
+	const vault = await mountView("/models", (container) =>
 		BrowserHost.mountEffect(ProviderCredentialsPanel, Effect.succeed({}), container),
 	)
 	await type(await vault.findByLabelText<HTMLInputElement>("Credential name"), "Own")

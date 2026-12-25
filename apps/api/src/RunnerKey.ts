@@ -8,6 +8,7 @@ import * as Base64Url from "effect/encoding/Base64Url"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { TenantClient } from "./Tenant/TenantClient.ts"
+import type { TenantEnvironmentRecord } from "./Tenant/TenantResourceStore.ts"
 
 const RUNNER_KEY_PREFIX = "ckr_"
 
@@ -19,6 +20,13 @@ export const newRunnerKey = (random: SecureRandom.SecureRandom["Service"]) =>
 
 export const runnerKeyDigest = (digest: Digest.Digest["Service"], key: string) =>
 	digest.digestHex(Digest.sha256, utf8.encode(key))
+
+/** Whether a runner can connect to the environment, now or with a new key. An archived one gets no new key. */
+export const takesRunner = (
+	environment: Pick<TenantEnvironmentRecord, "status" | "runner_key_digest"> | null,
+): boolean =>
+	environment?.status === "active" ||
+	(environment?.status === "archived" && environment.runner_key_digest !== "")
 
 export const RunnerKeyVerifier = Effect.gen(function* () {
 	const tenants = yield* TenantClient

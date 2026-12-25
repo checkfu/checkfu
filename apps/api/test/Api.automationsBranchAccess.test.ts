@@ -3,12 +3,14 @@ import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
+import { identity } from "effect/Function"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import type * as Scope from "effect/Scope"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { WorkflowOutputs } from "@checkfu/domain/Automation"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import { parseRunPosition } from "../src/Workflow/AutomationRunRecords.ts"
 import {
@@ -70,6 +72,7 @@ const makeClient = (apiFetch: ApiFetch) => {
 			req<A>("POST", path, body, headers),
 		put: <A>(path: string, body?: unknown, headers?: Record<string, string>) =>
 			req<A>("PUT", path, body, headers),
+		delete: <A>(path: string) => req<A>("DELETE", path),
 	}
 }
 
@@ -89,6 +92,7 @@ const run = async <A>(
 	body: (
 		api: ReturnType<typeof makeClient> & { reads: { id: string; meta: number; details: number } },
 	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
+	outputs?: WorkflowOutputs["Service"],
 ): Promise<A> => {
 	const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
 		makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
@@ -99,6 +103,7 @@ const run = async <A>(
 				const client = yield* AutomationClient
 				const reads = { id: "", meta: 0, details: 0 }
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+					outputs === undefined ? identity : Effect.provideService(WorkflowOutputs, outputs),
 					Effect.provideService(AutomationClient, {
 						...client,
 						forRun: (id) => {
@@ -146,6 +151,81 @@ const transformWorkflow = (name: string) => ({
 })
 
 describe("Automation branch access and top-level run node validation", () => {
+	it.each([
+		["its own step", "workflow_output_unavailable"],
+		["an unjoined branch", "recovery_exhausted"],
+	])("erases the output %s stored when the run failed with %s", (where, type) => {
+		const inBranch = where === "an unjoined branch"
+		let kept = true
+		return run(
+			(api) =>
+				Effect.gen(function* () {
+					const hold = {
+						type: "approve",
+						message: "Go on?",
+						then: { approved: null, declined: null, timed_out: null },
+					}
+					const fork = {
+						type: "parallel",
+						branches: {
+							left: { type: "inline", start: "hold" },
+							right: { type: "inline", start: "end" },
+						},
+						then: { out: null, error: null },
+					}
+					const automation = yield* api.post<{ readonly id: string }>("/v1/automations", {
+						name: "Erased outputs",
+						...(inBranch
+							? { start: "fork", nodes: { fork, hold, end: { type: "end" } } }
+							: { start: "hold", nodes: { hold } }),
+					})
+					const started = yield* api.post<RunBody>(`/v1/automations/${automation.body.id}/run`)
+					const path = `/v1/automation_runs/${started.body.id}`
+					const waiting = yield* pollUntil(
+						api.get<RunBody>(path),
+						({ body }) =>
+							body.status === "waiting" && (!inBranch || body.branch_waits?.length === 1),
+					)
+					const branch = waiting.body.branch_waits?.[0]?.branch_id
+					expect(branch !== undefined).toBe(inBranch)
+					const client = yield* AutomationClient
+					const error = { type, message: "The run failed." }
+					yield* client.forRun(started.body.id).endRun({
+						status: "failed",
+						outputsJson: JSON.stringify({ public_status: "failed", error }),
+						error: error.message,
+						positionJson: JSON.stringify(branch === undefined ? {} : { branch_ids: [branch] }),
+						settlement: { public_status: "failed" },
+					})
+					const stored_output = { size_bytes: 3000, sha256: "0".repeat(64) }
+					yield* client.forRun(branch ?? started.body.id).patchDetails({
+						progress_json: JSON.stringify({
+							steps: [{ node: "hold", type: "approve", exit: "approved", stored_output }],
+						}),
+					})
+					const output = `${path}/steps/1/output${branch === undefined ? "" : `?branch_id=${branch}`}`
+					expect(yield* api.get(output)).toEqual({ status: 200, body: { output: "kept" } })
+					expect(yield* api.delete(`${path}/delivery`)).toEqual({
+						status: 200,
+						body: { deleted: true },
+					})
+					expect((yield* api.get(output)).status).toBe(404)
+				}),
+			{
+				put: () => Effect.die("no output is stored here"),
+				find: () => Effect.succeed({ reference: null }),
+				get: () => Effect.sync(() => ({ stored: kept ? { output: "kept" } : null })),
+				preview: () => Effect.succeed({}),
+				eraseRun: () =>
+					Effect.sync(() => {
+						kept = false
+						return {}
+					}),
+				eraseAutomation: () => Effect.succeed({}),
+			},
+		)
+	})
+
 	it(
 		"blocks cross-tenant and unrelated branch_id reads while allowing reachable inline branches",
 		{ timeout: 25_000 },
