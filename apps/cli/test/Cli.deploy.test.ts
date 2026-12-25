@@ -2334,6 +2334,7 @@ describe("saved connection", () => {
 			)
 			expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
 			expect(result.errorMessage).toContain("is not sent to https://elsewhere.example")
+			expect(result.errorMessage).toContain("--base-url https://elsewhere.example login`")
 			expect(requests).toBe(0)
 		}),
 	)
