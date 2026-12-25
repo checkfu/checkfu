@@ -121,6 +121,40 @@ it.each(["listed", "linked"] as const)(
 )
 
 it(
+	"answers a removed person whose message had already started a turn, though the channel lost the receipt",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, update, pass, log, turns } = yield* openChannel(world, {
+					senders: { type: "listed", ids: ["UONE", "UTWO"] },
+				})
+				let lost = 0
+				world.platform.taken = Effect.suspend(() => {
+					lost += 1
+					return Effect.die(new Error("The receipt was lost."))
+				})
+				yield* say("1", "UONE")
+				yield* world.host.fire.pipe(
+					Effect.repeat({
+						times: 100,
+						schedule: Schedule.spaced("30 millis"),
+						until: () => lost === 1,
+					}),
+				)
+				yield* update({ senders: { type: "listed", ids: ["UTWO"] } })
+				yield* pass(1)
+				expect({
+					lost,
+					log: (yield* log).toSorted(),
+					replies: world.replies.length,
+					turns: yield* turns,
+				}).toEqual({ lost: 1, log: ["received", "replied"], replies: 1, turns: 1 })
+			}),
+		),
+)
+
+it(
 	"keeps a message while its credential cannot be checked, and answers again once an ended one is back",
 	{ timeout: 90_000 },
 	() =>
