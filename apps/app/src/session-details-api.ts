@@ -7,6 +7,7 @@ import {
 } from "@checkfu/sdk/fetch"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import { apiRequest as request, withSignal } from "./api.ts"
+import { dashboardFetch } from "./dashboard-fetch.ts"
 
 export type JsonSessionOutputs = FetchResult<"sessions.outputs.retrieve">
 
@@ -38,7 +39,7 @@ const isSkippedFile = (file: unknown): boolean =>
 	typeof file.reason === "string"
 
 const probeSession = async (session_id: string, signal: AbortSignal) => {
-	const response = await fetch(operationUrl(sessionsRetrieve, { path: { session_id } }), {
+	const response = await dashboardFetch(operationUrl(sessionsRetrieve, { path: { session_id } }), {
 		mode: "same-origin",
 		signal,
 	})

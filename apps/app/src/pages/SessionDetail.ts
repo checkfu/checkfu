@@ -263,6 +263,7 @@ const Message = UiSchema.TaggedEnum({
 	RetrySession: {},
 	RetryHistory: {},
 	LoadEarlier: {},
+	ActedOnWaitingMessage: {},
 	InspectTurn: { turn: Schema.Int },
 	ShowFiles: {},
 	ReviewRepositories: {},
@@ -647,6 +648,8 @@ export const SessionDetail = Html.component({
 						: $.run(RestartSessionHistory.make({ sessionId }))
 				case "LoadEarlier":
 					return $.loadMore("history")
+				case "ActedOnWaitingMessage":
+					return $.run(HtmlCommand.focus(Composer, () => Component.noop))
 				case "InspectTurn": {
 					const inspected = model.inspectedTurn === undefined ? turn : model.inspectedTurn
 					const closing = inspected === message.turn
@@ -1354,6 +1357,7 @@ export const SessionDetail = Html.component({
 											),
 										),
 									},
+									onEmit: { Acted: () => Message.ActedOnWaitingMessage() },
 									fallback: (result) =>
 										h.p
 											.attr("role", "status")

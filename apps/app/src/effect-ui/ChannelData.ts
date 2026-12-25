@@ -25,6 +25,8 @@ export const AgentChannel = Schema.Struct({
 	id: Schema.String,
 	type: Schema.String,
 	agent_id: Schema.String,
+	/** Whether each sender gets a vault of their own, so there is none to link them to. */
+	own_vaults: Schema.Boolean,
 	receiver_url: Schema.optionalKey(Schema.String),
 	registration: Schema.optionalKey(Registration),
 	setup: Schema.optionalKey(
@@ -43,6 +45,7 @@ const agentChannel = ({
 	id,
 	type,
 	agent_id,
+	sender_vaults,
 	receiver_url,
 	registration,
 	setup,
@@ -50,6 +53,7 @@ const agentChannel = ({
 	id,
 	type,
 	agent_id,
+	own_vaults: sender_vaults !== undefined,
 	...(receiver_url === undefined ? {} : { receiver_url }),
 	...(registration === undefined ? {} : { registration }),
 	...(setup === undefined

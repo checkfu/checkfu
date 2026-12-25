@@ -23004,7 +23004,7 @@
 					"type"
 				],
 				"required": ["categories", "domain", "id", "kinds", "name", "tier", "type"],
-				"schemaHash": "6bb1b723d0885a1d985caa6c0f6503420299d689aa8ffc4d38057d632ea4c0c6"
+				"schemaHash": "c0bfaf40dd6e17cc457a27be7a679c6ce67b7f0d95919f2025e5b591264a35c9"
 			},
 			"CatalogOpenApiToolset": {
 				"fields": ["base_url", "document", "document_url", "include", "name", "type"],

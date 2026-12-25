@@ -1677,8 +1677,8 @@ describe("Vault MCP event transport", () => {
 					}
 				}
 				expect(yield* tenant.revokeMcpEventSubscription(id)).toMatchObject({ revoked: true })
-				// The process that claims the cleanup stops before it removes the remote lease, and its timers go with it.
-				yield* runner.cancelSubscription(id)
+				// The process that claims the cleanup stops before it removes the remote lease. This one still
+				// holds the timer of the lease's renewal, which must not keep it from taking the cleanup over.
 				expect(
 					yield* tenant.claimMcpEventCleanup({ id, remote_id: "remote-lease-1" }),
 				).toMatchObject({ claimed: true })

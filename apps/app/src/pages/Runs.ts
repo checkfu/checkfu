@@ -104,7 +104,8 @@ export const Runs = Html.component({
 			const filtering =
 				search.status !== undefined ||
 				search.agent_id !== undefined ||
-				search.error_type !== undefined
+				search.error_type !== undefined ||
+				search.within !== undefined
 			return h.div.attrs(sx(styles.page)).children(
 				PageHeader(h, {
 					title: "Runs",
@@ -119,13 +120,18 @@ export const Runs = Html.component({
 							...(status === undefined ? {} : { status }),
 							...agent,
 						})
-						const active = status === search.status && search.error_type === undefined
+						const active =
+							status === search.status &&
+							search.error_type === undefined &&
+							search.within === undefined
 						return actionLink(h, href, message, active ? "default" : "outline")
 							.attr("aria-current", active ? "page" : undefined)
 							.children(label)
 					}),
 				),
-				search.agent_id === undefined && search.error_type === undefined
+				search.agent_id === undefined &&
+					search.error_type === undefined &&
+					search.within === undefined
 					? null
 					: h.div
 							.attrs(sx(styles.filters))
@@ -138,6 +144,7 @@ export const Runs = Html.component({
 											"neutral",
 										),
 								search.error_type === undefined ? null : Chip(h, search.error_type, "red"),
+								search.within === undefined ? null : Chip(h, "Last 30 days", "neutral"),
 								actionLink(h, "/runs", link("/runs"), "outline").children("Clear filters"),
 							),
 				h.section.attrs({ ...sx(styles.section), "aria-labelledby": "run-failures" }).children(
@@ -164,6 +171,7 @@ export const Runs = Html.component({
 												status: "failed",
 												...agent,
 												...(key === null ? {} : { error_type: key }),
+												within: "30d",
 											})
 											return routeLink(h, href, message)
 												.attrs(sx(ui.underlined, ui.medium))
@@ -186,7 +194,9 @@ export const Runs = Html.component({
 							}),
 				),
 				h.section.attrs({ ...sx(styles.section), "aria-labelledby": "run-list" }).children(
-					h.h2.attrs({ id: "run-list", ...sx(ui.medium) }).children("Recent runs"),
+					h.h2
+						.attrs({ id: "run-list", ...sx(ui.medium) })
+						.children(`Runs in the last ${search.within === undefined ? 90 : 30} days`),
 					error === undefined ? null : Callout(h, "error", [error.message]),
 					result === undefined
 						? error === undefined

@@ -44,6 +44,17 @@ const containers = () =>
 		.stdout.split(/\s+/u)
 		.filter((id) => id !== "")
 
+const docker = (...args: ReadonlyArray<string>) => {
+	const ran = spawnSync("docker", args, { encoding: "utf8" })
+	expect(ran.status, ran.stderr).toBe(0)
+}
+
+const bash = (command: string): FakeOpenAIAction => ({
+	kind: "tool_call",
+	name: "bash",
+	arguments: { command },
+})
+
 describe("a self_hosted environment runs its sessions' machines on `checkfu runner`", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
@@ -239,6 +250,52 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			expect(await exited(stopping)).toBe(0)
 			expect(containers()).toEqual([])
 			expect(runnerLogs.join("")).not.toContain(key)
+		},
+	)
+
+	it(
+		"keeps memory saved after the runner's image was made from the session's own machine",
+		{
+			timeout: 600_000,
+			tags: ["acceptance"],
+		},
+		async () => {
+			const used = `checkfu-used-machine:${randomUUID()}`
+			docker("tag", image, used)
+			try {
+				const running = startRunner(used)
+				const store = await helpers.createResource<{ readonly id: string }>("/v1/memory_stores", {
+					name: "Journal",
+				})
+				const session = await helpers.createResource<{ readonly id: string }>("/v1/sessions", {
+					agent: agentId,
+					environment_id: environmentId,
+					resources: [{ type: "memory_store", memory_store_id: store.id }],
+				})
+				await turn(session.id, 1, "Write before the image.", [
+					bash("echo before > /mnt/memory/journal/before.md"),
+				])
+				const [machine = ""] = containers()
+				docker("commit", machine, used)
+				await turn(session.id, 2, "Write after the image.", [
+					bash("echo after > /mnt/memory/journal/after.md"),
+				])
+				const saved = { "/before.md": "before\n", "/after.md": "after\n" }
+				expect(await helpers.storedMemories(store.id)).toEqual(saved)
+
+				docker("rm", "-f", machine)
+				const read = bash("cat /mnt/memory/journal/before.md /mnt/memory/journal/after.md")
+				const replaced = await turn(session.id, 3, "Read the journal.", [read, read])
+				expect(replaced[0]).toContain("machine was replaced")
+				expect(replaced[1]).toBe("before\nafter")
+				expect(await helpers.storedMemories(store.id)).toEqual(saved)
+
+				running.kill("SIGINT")
+				running.kill("SIGINT")
+				expect(await exited(running)).toBe(0)
+			} finally {
+				spawnSync("docker", ["rmi", "-f", used])
+			}
 		},
 	)
 

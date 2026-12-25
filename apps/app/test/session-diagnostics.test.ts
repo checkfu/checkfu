@@ -8,7 +8,7 @@ import { SessionTurnInspector } from "../src/pages/SessionTurnInspector.ts"
 import { loadSessionTrace } from "../src/session-diagnostics.ts"
 import { modelRequestsOf } from "../src/session-model-requests.ts"
 import { toolElapsedOf, turnElapsedOf } from "../src/session-timing.ts"
-import { button, mountView, stubApi } from "./native-dom.ts"
+import { button, choose, mountView, stubApi } from "./native-dom.ts"
 
 const at = "2026-11-28T12:00:00.000Z"
 const session: JsonSession = {
@@ -404,6 +404,67 @@ it("selects a new runtime for future turns from Session details", async () => {
 	await withDiagnostics({ session: next, canChange: false }, async (container) => {
 		expect(container.querySelector("dd")?.textContent).toBe("gpt-5.4")
 		expect(container.querySelector("fieldset")?.disabled).toBe(true)
+	})
+})
+
+it("moves an idle session to another version of its agent, and shows what left it or why it stayed", async () => {
+	const refusal = `Session ${session.id} belongs to Automation run run_1 and keeps its Agent version. Fork the session and move the fork.`
+	const moved = {
+		...session,
+		agent: { ...session.agent, version: 3 },
+		removed_resources: [
+			{ type: "skill", id: "sesrsc_1", artifact_id: "art_1", version: 1, name: "Release notes" },
+		],
+	}
+	const sent = stubApi(({ path, method, body }) =>
+		path.includes("/versions")
+			? {
+					body: {
+						data: [3, 2, 1].map((version) => ({ version, updated_at: at })),
+						next_page: null,
+					},
+				}
+			: path.includes("/events")
+				? { body: { data: [], next_page: null } }
+				: method !== "POST"
+					? { body: session }
+					: (body as { readonly agent_version: number }).agent_version === 3
+						? { body: moved }
+						: {
+								status: 409,
+								body: { type: "error", error: { type: "conflict_error", message: refusal } },
+							},
+	)
+	await withDiagnostics({ session, canChange: true }, async (container, setProps) => {
+		const view = within(container)
+		const versionsRead = () => sent.filter(({ path }) => path.includes("/versions")).length
+		expect(versionsRead()).toBe(0)
+		view.getByText("Change agent version").click()
+		const versions = await view.findByLabelText<HTMLSelectElement>("Agent version")
+		await view.findByRole("option", { name: "Version 3" })
+		const move = button(container, "Use from the next turn")
+		expect(move.disabled).toBe(true)
+		await choose(versions, "2")
+		expect(move.disabled).toBe(true)
+
+		await choose(versions, "3")
+		move.click()
+		await view.findByText("Moved to version 3. No longer mounted: Release notes.")
+		setProps({ session: moved, canChange: true })
+		expect(view.getByText(/Moved to version 3/u)).toBeDefined()
+
+		await choose(versions, "1")
+		expect(view.queryByText(/Moved to version 3/u)).toBeNull()
+		button(container, "Use from the next turn").click()
+		await view.findByText(refusal)
+		expect(sent.filter(({ method }) => method === "POST")).toMatchObject([
+			{ path: `/v1/sessions/${session.id}`, body: { agent_version: 3 } },
+			{ path: `/v1/sessions/${session.id}`, body: { agent_version: 1 } },
+		])
+
+		setProps({ session: moved, canChange: false })
+		await view.findByText("Finish the current turn before changing the agent version.")
+		expect(versions.closest("fieldset")?.disabled).toBe(true)
 	})
 })
 

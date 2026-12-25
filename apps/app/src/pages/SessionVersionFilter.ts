@@ -27,7 +27,12 @@ const Message = UiSchema.TaggedEnum({
 
 export const SessionVersionFilter = Html.component({
 	name: "SessionVersionFilter",
-	props: Schema.Struct({ id: Schema.String, version: Schema.optionalKey(Schema.Int) }),
+	props: Schema.Struct({
+		id: Schema.String,
+		version: Schema.optionalKey(Schema.Int),
+		/** What the choice of no version says. */
+		unset: Schema.String,
+	}),
 	model: Schema.Null,
 	message: Message,
 	events: Events,
@@ -79,7 +84,7 @@ export const SessionVersionFilter = Html.component({
 							.value(selected === undefined ? "" : String(selected))
 							.on("change", ({ value }) => Message.Select({ value }))
 							.children(
-								h.option.attr("value", "").children("All versions"),
+								h.option.attr("value", "").children(h.props.unset),
 								selected === undefined || options.includes(selected)
 									? null
 									: h.option.attr("value", String(selected)).children(`Version ${selected}`),

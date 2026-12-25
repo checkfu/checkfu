@@ -66,7 +66,7 @@ const identity = await client.inboundChannels.identities.create(channel.id, {
 
 ```sh CLI
 checkfu inbound-channels:identities create \
-  --channel-id "$CHANNEL_ID" --sender U0123456789 --vault-ids "$VAULT_ID"
+  --channel-id "$CHANNEL_ID" --sender U0123456789 --vault-ids "[\"$VAULT_ID\"]"
 ```
 
 </CodeGroup>
@@ -74,6 +74,34 @@ checkfu inbound-channels:identities create \
 - One identity per sender per channel (`409` on duplicate; delete and recreate to change Vaults).
 - Creating or deleting an identity opens a fresh Session on the sender's next message so prior context never leaks.
 - Identities apply to direct conversations only; shared rooms always use the channel's `vault_ids`.
+
+### Pairing codes
+
+When you do not know a person's ID on the platform, make a code for their Vaults and show it to them where they are signed in. Whoever sends it to the bot as a direct message is linked to those Vaults:
+
+<CodeGroup>
+
+```ts TypeScript
+const { code, expires_at } = await client.inboundChannels.pairingCodes.create(channel.id, {
+	vault_ids: [vault.id],
+})
+```
+
+```sh CLI
+checkfu inbound-channels:pairing-codes create \
+  --channel-id "$CHANNEL_ID" --vault-ids "[\"$VAULT_ID\"]"
+```
+
+</CodeGroup>
+
+In the Dashboard, open the channel and choose **Make a pairing code**.
+
+- The code is in that answer only, such as `7KQM-3XWR`. It works once, for 10 minutes or for `expires_in_seconds` (60 to 3,600). A channel holds at most 100 unused codes.
+- The code must be the whole message. The bot confirms the link, the Agent never sees the message, and its event has `paired: true`. A code written in a shared conversation, or within a longer message, stops working.
+- With `senders: { "type": "linked" }`, a code is how a new person gets in. With `listed`, only the listed senders can use one.
+- Someone who already has an identity is told so, and the code stays usable. Delete the identity first to change their Vaults.
+- After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of that hour. A valid code from someone who already has an identity counts as one of their five. Other messages go on as before.
+- Offered on Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp, whose deliveries prove who wrote a direct message; a catalog entry's `channel.pairing_codes` says so. A channel with `sender_vaults` takes none.
 
 ## Per-sender Vaults and connect links
 

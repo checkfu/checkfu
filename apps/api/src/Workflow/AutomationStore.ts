@@ -625,6 +625,16 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			}
 		})
 
+	/** The run that took a slot, unless that run never started. */
+	const runOfSlot = (slotId: string): string | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT run_id FROM admission_runs WHERE slot_id = ? AND status != 'unstarted' ORDER BY admitted_at ASC LIMIT 1",
+			slotId,
+		)
+		return row === undefined ? null : rowString(row, "run_id")
+	}
+
 	/**
 	 * Gives a run's slot back. False when an earlier call already did. An `unstarted` run is started
 	 * by the next start of its slot.
@@ -704,6 +714,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		getPollingCursor,
 		setPollingCursor,
 		admitRun,
+		runOfSlot,
 		releaseRun,
 		pauseAfterRun,
 		activeRunCount,

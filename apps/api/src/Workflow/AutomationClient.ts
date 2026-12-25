@@ -1,4 +1,9 @@
-import { createAutomation, publishRevision, patchAutomationDetails } from "./PlatformDispatch.ts"
+import {
+	createAutomation,
+	patchAutomationDetails,
+	publishRevision,
+	releaseUnsavedClaim,
+} from "./PlatformDispatch.ts"
 import { reconcileArchive } from "./AutomationArchive.ts"
 import * as Option from "effect/Option"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -105,6 +110,8 @@ export const AutomationClientLive = Layer.effect(
 				changeDraft: (input) => call("changeDraft", (s) => s.changeDraft(input)),
 				create: (input) => call("create", (s) => s.create(input)),
 				publishRevision: (input) => call("publishRevision", (s) => s.publishRevision(input)),
+				releaseUnsavedClaim: (input) =>
+					call("releaseUnsavedClaim", (s) => s.releaseUnsavedClaim(input)),
 				archive: (input) => call("archive", (s) => s.archive(input)),
 				upsertConfig: (input) => call("upsertConfig", (s) => s.upsertConfig(input)),
 				setPauseReason: (reason) => call("setPauseReason", (s) => s.setPauseReason(reason)),
@@ -117,6 +124,8 @@ export const AutomationClientLive = Layer.effect(
 				setPollingCursor: (cursorKey, cursorValue) =>
 					call("setPollingCursor", (s) => s.setPollingCursor(cursorKey, cursorValue)),
 				admitRun: (input) => call("admitRun", (s) => s.admitRun(input)),
+				runOfSlot: (slotId) =>
+					call("runOfSlot", (s) => s.runOfSlot(slotId)).pipe(whenUpdating(Effect.succeed(null))),
 				releaseRun: (runId, status) => call("releaseRun", (s) => s.releaseRun(runId, status)),
 				pauseAfterRun: (runId, reason) =>
 					call("pauseAfterRun", (s) => s.pauseAfterRun(runId, reason)),
@@ -144,6 +153,14 @@ export const AutomationClientLive = Layer.effect(
 					call("setSessionCursor", (s) => s.setSessionCursor(cursorKey, cursorJson)),
 				recordMcpEventFiring: (input) =>
 					call("recordMcpEventFiring", (s) => s.recordMcpEventFiring(input)),
+				getMcpEventFiring: (firingId) =>
+					call("getMcpEventFiring", (s) => s.getMcpEventFiring(firingId)).pipe(
+						whenUpdating(
+							call("listMcpEventFirings", (s) => s.listMcpEventFirings(undefined, 500)).pipe(
+								Effect.map((firings) => firings.find((f) => f.firing_id === firingId) ?? null),
+							),
+						),
+					),
 				redactMcpEventFiring: (firingId) =>
 					call("redactMcpEventFiring", (s) => s.redactMcpEventFiring(firingId)),
 				eraseMcpEventFiring: (firingId) =>
@@ -263,6 +280,10 @@ export const makeAutomationClientFromStores = (
 				Effect.flatMap(tenantClient, (client) =>
 					Effect.flatMap(runSync(s), (store) => publishRevision(store, client, input)),
 				),
+			releaseUnsavedClaim: (input) =>
+				Effect.flatMap(tenantClient, (client) =>
+					Effect.flatMap(runSync(s), (store) => releaseUnsavedClaim(store, client, input)),
+				),
 			archive: (input) =>
 				s().serializeRevision(
 					Effect.gen(function* () {
@@ -285,6 +306,7 @@ export const makeAutomationClientFromStores = (
 			setPollingCursor: (cursorKey, cursorValue) =>
 				runSync(() => s().setPollingCursor(cursorKey, cursorValue)),
 			admitRun: (input) => runSync(() => s().admitRun(input)),
+			runOfSlot: (slotId) => runSync(() => s().runOfSlot(slotId)),
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
 			pauseAfterRun: (runId, reason) => runSync(() => s().pauseAfterRun(runId, reason)),
 			getDetails: () => runSync(() => s().getDetails()),
@@ -309,6 +331,7 @@ export const makeAutomationClientFromStores = (
 			setSessionCursor: (cursorKey, cursorJson) =>
 				runSync(() => s().setSessionCursor(cursorKey, cursorJson)),
 			recordMcpEventFiring: (input) => runSync(() => s().recordMcpEventFiring(input)),
+			getMcpEventFiring: (firingId) => runSync(() => s().getMcpEventFiring(firingId)),
 			redactMcpEventFiring: (firingId) => runSync(() => s().redactMcpEventFiring(firingId)),
 			eraseMcpEventFiring: (firingId) => runSync(() => s().eraseMcpEventFiring(firingId)),
 			listMcpEventFirings: (subscriptionId, limit) =>

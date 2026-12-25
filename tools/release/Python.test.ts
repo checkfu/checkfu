@@ -72,7 +72,11 @@ with Checkfu() as api:
     file = {"file": "bytes.bin"}
     assert api.artifacts.versions.download(made["id"], made["version"], params=file) == content[:999]
     for number in range(3):
-        api.agents.create(body={"name": f"Paged {number}", "model": "gpt-4o-mini"})
+        made_agent = api.agents.create(body={"name": f"Paged {number}", "model": "gpt-4o-mini"})
+    session = api.sessions.create(body={"agent": made_agent["id"]})
+    for prompt in ("First", "Second"):
+        answered = api.run_with_local_tools(session["id"], prompt, {})
+        assert (answered.text, answered.stop_reason) == (f"Echo: {prompt}", "end_turn"), answered
     listed = [agent["id"] for agent in api.pages(api.agents.list, params={"limit": 1})]
     assert len(listed) == len(set(listed)) >= 3
 
@@ -80,6 +84,7 @@ async def same():
     async with AsyncCheckfu() as api:
         small = await api.files.upload(b"hi", filename="hi.txt")
         assert await api.files.download(small["id"]) == b"hi"
+        assert (await api.run_with_local_tools(session["id"], "Third", {})).text == "Echo: Third"
         assert [agent["id"] async for agent in api.pages(api.agents.list, params={"limit": 1})] == listed
 
 asyncio.run(same())
