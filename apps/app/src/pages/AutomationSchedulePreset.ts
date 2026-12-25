@@ -65,7 +65,8 @@ export const ScheduleTimezone = Html.component({
 				{
 					id: "automation-timezone",
 					label: "Timezone",
-					description: "Search by city or enter an IANA time zone.",
+					description:
+						"Search by city or enter an IANA time zone. Choose UTC if clock changes must not affect the interval.",
 				},
 				(attrs) => [
 					Input(h)

@@ -83,7 +83,7 @@ It answers `409`, and the message goes on waiting, when no running turn can stil
 
 A `user.message` with `scheduled_for` (an RFC 3339 time up to 30 days ahead, such as `2026-12-20T09:00:00Z`) waits instead of starting a turn. At that time it is sent as if it had just arrived. Its receipt carries `scheduled_for`. `GET /v1/sessions/{id}/inputs` lists the scheduled messages, soonest first, after any messages waiting behind the running turn. `DELETE /v1/sessions/{id}/inputs/{input_id}` cancels one before it is sent. A Session holds at most 32 scheduled messages; a repeating one counts as one.
 
-To send a message again and again, give `repeat` instead: a cron `expression` with one minute, so at most once per clock hour, and an IANA `timezone`.
+To send a message again and again, give `repeat` instead: a cron `expression` with one minute, so at most once per clock hour, and an IANA `timezone`. In a time zone that changes its clocks, a time that the change skips is sent once, an hour later, and the hour that the clocks repeat counts once. Use `UTC` when the interval between messages must hold.
 
 ```bash
 curl -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events" \
@@ -191,6 +191,8 @@ The Session logs [`session.agent_updated`](/reference/events#session-and-span-ev
 ## Runs and structured output
 
 `POST /v1/sessions/{session_id}/runs` submits a prompt and tracks one turn as a Run object. Pass `wait: true` to hold the request until the run settles or `timeout_ms` elapses (default `30,000`, max `120,000`). Pass `Idempotency-Key` for safe retries.
+
+The run is the record of a turn; events are for display. Show progress from the [event stream](/reference/events), but take the outcome from the run: `GET /v1/sessions/{session_id}/runs/{run_id}` has its `status`, `text`, `output` and `error`, also when your stream dropped or missed an event.
 
 <CodeGroup>
 
