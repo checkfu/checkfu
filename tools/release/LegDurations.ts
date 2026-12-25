@@ -85,7 +85,7 @@ export const measure = (
 export const closeToLimit = (measured: Measured): boolean =>
 	measured.samples > 0 && measured.p95Minutes > (measured.timeout * 2) / 3
 
-const VERIFY_STEP = "Run bun run verify"
+export const VERIFY_STEP = "Verify the group"
 const LEG_PREFIX = "workerd ("
 
 const gh = (path: string): string =>
@@ -110,7 +110,7 @@ const collect = (repository: string, runCount: number, perLeg: number) => {
 				job.name.startsWith(LEG_PREFIX) && job.name.endsWith(")")
 					? job.name.slice(LEG_PREFIX.length, -1)
 					: undefined
-			const step = job.steps.find((candidate) => candidate.name.startsWith(VERIFY_STEP))
+			const step = job.steps.find((candidate) => candidate.name === VERIFY_STEP)
 			if (leg === undefined || step?.conclusion !== "success") {
 				continue
 			}

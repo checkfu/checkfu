@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs"
+import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
+import { parse } from "yaml"
 import {
 	closeToLimit,
 	DEFAULT_JOB_TIMEOUT,
@@ -7,6 +9,7 @@ import {
 	legLimits,
 	measure,
 	percentile,
+	VERIFY_STEP,
 } from "./LegDurations.ts"
 
 const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8")
@@ -23,6 +26,26 @@ it("reads a step limit and a job limit for every workerd leg in ci.yml", () => {
 it("uses the same default limits as ci.yml", () => {
 	expect(ci).toContain(`timeout-minutes: \${{ matrix.leg.timeout || ${DEFAULT_STEP_TIMEOUT} }}`)
 	expect(ci).toContain(`timeout-minutes: \${{ matrix.leg.jobTimeout || ${DEFAULT_JOB_TIMEOUT} }}`)
+})
+
+const WorkerdSteps = Schema.Struct({
+	jobs: Schema.Struct({
+		"workerd-tests": Schema.Struct({
+			steps: Schema.Array(
+				Schema.Struct({
+					name: Schema.optionalKey(Schema.String),
+					run: Schema.optionalKey(Schema.String),
+				}),
+			),
+		}),
+	}),
+})
+
+it("measures the step that runs a leg's tests, by the name ci.yml gives it", () => {
+	const { steps } = Schema.decodeUnknownSync(WorkerdSteps)(parse(ci)).jobs["workerd-tests"]
+	const running = steps.filter(({ run }) => run?.includes("bun run verify"))
+	expect(running.map(({ name }) => name)).toEqual([VERIFY_STEP])
+	expect(steps.filter(({ name }) => name === VERIFY_STEP)).toHaveLength(1)
 })
 
 it("takes the nearest-rank percentile", () => {
