@@ -1,6 +1,16 @@
 import type { RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { spawn } from "node:child_process"
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import * as Clock from "effect/Clock"
@@ -17,6 +27,7 @@ import { INLINE_WORK_BYTES, STOPPED, serve } from "../src/SelfHosted/Serve.ts"
 import type { Heartbeat, WorkClient } from "../src/SelfHosted/Work.ts"
 import { makeSigintController } from "../src/Signals.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
+import { cliProcessEnv, PINNED_BUN_FLAGS } from "./helpers/ProcessEnv.ts"
 
 const utf8 = new TextEncoder()
 
@@ -725,4 +736,85 @@ describe("checkfu runner", () => {
 			}),
 		),
 	)
+})
+
+// Docker as the runner sees it after an earlier one was killed: the machine it left has other
+// folders, so it is removed at the start, and `docker rm` returns a while after it is gone.
+const LEFT_BY_A_KILLED_RUNNER = `#!/bin/sh
+printf '%s\n' "$*" >> "$FAKE_DOCKER/calls"
+case "$1" in
+	ps) [ ! -e "$FAKE_DOCKER/machine" ] || echo "m1 other-folders" ;;
+	rm) case "$*" in *m1*) rm -f "$FAKE_DOCKER/machine"; sleep 1 ;; esac ;;
+	run) sleep 1 ;;
+esac
+exit 0
+`
+
+describe("Ctrl-C while the runner starts", () => {
+	const start = async (reached: (state: { calls: string; machine: boolean }) => boolean) => {
+		const folder = mkdtempSync(join(tmpdir(), "checkfu-fake-docker-"))
+		const calls = () =>
+			existsSync(join(folder, "calls")) ? readFileSync(join(folder, "calls"), "utf8") : ""
+		const machine = () => existsSync(join(folder, "machine"))
+		writeFileSync(join(folder, "docker"), LEFT_BY_A_KILLED_RUNNER, { mode: 0o755 })
+		writeFileSync(join(folder, "machine"), "")
+		const child = spawn(
+			"bun",
+			[
+				...PINNED_BUN_FLAGS,
+				join(import.meta.dirname, "../src/main.ts"),
+				"runner",
+				"--environment",
+				"env_0123456789abcdef01234567",
+				"--image",
+				"fake",
+				"--base-url",
+				"http://127.0.0.1:9",
+			],
+			{
+				env: cliProcessEnv({
+					PATH: `${folder}:${process.env.PATH}`,
+					FAKE_DOCKER: folder,
+					CHECKFU_RUNNER_KEY: "ckr_test",
+				}),
+				stdio: ["ignore", "ignore", "pipe"],
+			},
+		)
+		let stderr = ""
+		child.stderr.on("data", (chunk) => {
+			stderr += String(chunk)
+		})
+		const ended = new Promise<number | null>((resolve) => {
+			child.once("exit", (code) => resolve(code))
+		})
+		try {
+			await expect
+				.poll(() => reached({ calls: calls(), machine: machine() }), {
+					timeout: 20_000,
+					interval: 10,
+				})
+				.toBe(true)
+			child.kill("SIGINT")
+			child.kill("SIGINT")
+			return { code: await ended, stderr, calls: calls().trim().split("\n"), machine: machine() }
+		} finally {
+			child.kill("SIGKILL")
+			rmSync(folder, { recursive: true, force: true })
+		}
+	}
+
+	it("stops as it does later, when an earlier runner's machine is being removed", async () => {
+		const stopped = await start(({ machine }) => !machine)
+		expect(stopped.stderr).toContain("Runner stopped; its machines were removed.")
+		expect(stopped.stderr).not.toContain("Could not lease work")
+		expect(stopped.code).toBe(0)
+		expect(stopped.calls.filter((call) => call.startsWith("rm -f")).at(-1)).toMatch(/-egress$/u)
+	}, 40_000)
+
+	it("removes the forwarder that was being started", async () => {
+		const stopped = await start(({ calls }) => /^run /mu.test(calls))
+		expect(stopped.code).toBe(130)
+		const made = stopped.calls.findIndex((call) => call.startsWith("run "))
+		expect(stopped.calls.slice(made + 1).join("\n")).toMatch(/^rm -f \S+-egress$/mu)
+	}, 40_000)
 })
