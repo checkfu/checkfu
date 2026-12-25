@@ -70,6 +70,30 @@ Mount an existing Artifact read-only at `/mnt/artifacts/<slug>` (`Status page` â
 { "type": "artifact", "artifact_id": "art_...", "version": 2 }
 ```
 
+### Keep a folder between Sessions
+
+Mount the Artifact with `access: "read_write"` to let the agent save the next version of it:
+
+```json
+{ "type": "artifact", "artifact_id": "art_...", "access": "read_write" }
+```
+
+The mount starts from the current version, so it takes no `version`. The files under `/mnt/artifacts` stay read-only: the agent puts new and changed files in a directory under `/workspace` and calls `save_artifact` with these arguments.
+
+| Argument    | Meaning                                                                      |
+| ----------- | ---------------------------------------------------------------------------- |
+| `directory` | Its files are added to the Artifact, or replace the files with the same path |
+| `save_to`   | The mount path, such as `/mnt/artifacts/notes`. Takes the place of `name`    |
+| `remove`    | Paths to take out of the Artifact                                            |
+
+Every other file is kept. The mount then shows the version the agent saved, and the next Session that mounts the Artifact starts from it. Nothing is saved without this call.
+
+If another Session saved a version in between, files that only one side changed are all kept. If both changed the same file, the call names it and saves nothing. The agent can leave that file out and save again, which mounts the newest files, and then add its own change to them.
+
+Opening an Artifact this way needs the `artifacts:write` scope, when you create, fork or replay a Session and when you set an Automation's resources. An inbound channel refuses it. Anyone who may send messages to the Session can lead its agent to save, and subagents can save too.
+
+A download link keeps serving the version it was made for.
+
 ## Skills
 
 A Skill is an Artifact with a `SKILL.md` file at its root (plus any supporting files). Inspect a Skill's parsed metadata via `GET /v1/artifacts/{artifact_id}/skill`. Attach Skills to an [Agent](/concepts/agents#skills) or [Session](/concepts/sessions#resources) to mount them read-only at `/mnt/skills/<name>`. `DELETE /v1/artifacts/{artifact_id}` answers `409` while an active Agent lists the Artifact among its Skills, and names those Agents. Remove it from their Skills, or archive them, first.
