@@ -220,6 +220,7 @@ export type TenantObjectShape = {
 	readonly recordListingRows: (
 		rows: ReadonlyArray<TenantListingUpsertRow>,
 		links: ReadonlyArray<TenantListingSessionLink>,
+		allMemoryStores?: boolean,
 	) => Effect.Effect<boolean>
 	readonly pageListingRows: (
 		filter: TenantListingFilter,
@@ -1361,9 +1362,9 @@ export const TenantDOLive = TenantDO.make(
 				editingPlatform: (...args) => Effect.sync(() => store().editingPlatform(...args)),
 				indexPlatform: (...args) => Effect.sync(() => store().indexPlatform(...args)),
 				platformPage: (...args) => Effect.sync(() => store().platformPage(...args)),
-				recordListingRows: (rows, links) =>
+				recordListingRows: (rows, links, allMemoryStores) =>
 					withRetentionAlarm(
-						() => store().recordListingRows(rows, links),
+						() => store().recordListingRows(rows, links, allMemoryStores),
 						() => rows.some((row) => row.status === 2),
 					),
 				pageListingRows: (filter, after, limit) =>
