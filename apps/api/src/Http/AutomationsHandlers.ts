@@ -68,7 +68,7 @@ import { budgetRefusalStatus, makeBudgetedJudgment } from "../Judgment/BudgetedJ
 import { SystemOneJudgmentLive } from "../Judgment/SystemOne.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { profileVersion } from "./AgentProfiles.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import {
 	RUN_IDEM_KEY,
@@ -507,10 +507,19 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			purpose?: "automation-create",
 		) {
 			const nodes = Object.entries(graph.nodes)
-			yield* requireMountScopes([
+			const resources = [
 				...inputs.resources,
 				...nodes.flatMap(([, node]) => (node.type === "agent" ? (node.resources ?? []) : [])),
-			])
+			]
+			yield* requireMountScopes(resources)
+			yield* Effect.forEach(
+				resources,
+				(resource) =>
+					resource.type === "file"
+						? keepFile(tenants.forTenant(workspaceId), resource.file_id)
+						: Effect.void,
+				{ discard: true },
+			)
 			if (
 				!isDefaultSessionInputs(inputs) &&
 				(defaults.agent_id === null || defaults.environment_id === null) &&

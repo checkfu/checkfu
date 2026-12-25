@@ -76,7 +76,7 @@ const withoutImages = (context: Context, drop: (image: ImageContent) => boolean)
  * with its images replaced by text. Those images are remembered and left out of later requests, so the refusal costs
  * one request, not one per turn.
  */
-export const dropRejectedImages = (models: MutableModels): MutableModels => {
+export const dropRejectedImages = (models: MutableModels, sessionId: string): MutableModels => {
 	const quarantined = new Set<string>()
 	const remember = (images: ReadonlyArray<ImageContent>) => {
 		for (const image of images) {
@@ -127,6 +127,7 @@ export const dropRejectedImages = (models: MutableModels): MutableModels => {
 				if (refused) {
 					remember(images)
 					logWarning("pi model request retried without images", {
+						session_id: sessionId,
 						provider: model.provider,
 						model: model.id,
 						images: images.length,

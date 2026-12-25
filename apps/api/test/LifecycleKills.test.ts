@@ -266,6 +266,8 @@ const openInput = (sessionId: SessionId) => ({
 	vault_ids: [],
 })
 
+const imageOf = (sessionId: SessionId) => `file_image_${sessionId}`
+
 const seedRunningSession = async (world: World, process: Process, sessionId: SessionId) => {
 	await run(process.runner.openSession(openInput(sessionId)))
 	const stub = process.sessions.forSession(sessionId)
@@ -457,7 +459,29 @@ const operations: ReadonlyArray<Operation> = [
 	},
 	{
 		name: "delete",
-		prepare: async (world, process, sessionId) => seedRunningSession(world, process, sessionId),
+		prepare: async (world, process, sessionId) => {
+			const tenant = world.tenants.service.forTenant(WORKSPACE_ID)
+			const id = imageOf(sessionId)
+			const reserved = await run(tenant.reserveFile({ id, workspace_id: WORKSPACE_ID }))
+			await run(
+				tenant.createFile({
+					id,
+					workspace_id: WORKSPACE_ID,
+					reservation: reserved.status === "reserved" ? reserved.reservation : 0,
+					filename: "image-1.png",
+					content_type: "image/png",
+					size: 1,
+					sha256: "0".repeat(64),
+					origin_session_id: "",
+					origin_turn: 0,
+					origin_path: "",
+					expires_in_seconds: 0,
+					internal: false,
+					image_of_session: sessionId,
+				}),
+			)
+			return seedRunningSession(world, process, sessionId)
+		},
 		act: (process, sessionId) => process.runner.deleteSession(sessionId, WORKSPACE_ID),
 		assertConverged: async (world, process, sessionId, prepared, killedAt) => {
 			// A deleted session leaves only the tombstone that keeps its ID from being used again.
@@ -466,6 +490,10 @@ const operations: ReadonlyArray<Operation> = [
 			})
 			// Killed before it archived, the session never terminated, so there is nothing to announce.
 			expect(terminatedWebhooksOf(world, sessionId)).toBe(killedAt === "delete.archive" ? 0 : 1)
+			const image = await run(
+				world.tenants.service.forTenant(WORKSPACE_ID).getFile(imageOf(sessionId)),
+			)
+			expect(image?.status).toBe("deleted")
 			expect(await run(process.sessions.forSession(sessionId).getSnapshot())).toBeNull()
 			expect(listingStatus(world, sessionId)).toBe(DELETED)
 			expect(await directoryOf(world, sessionId)).toBeNull()
@@ -523,6 +551,7 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 			"delete.erase_runtime",
 			"delete.automations",
 			"delete.tenant_listing",
+			"delete.tenant_images",
 			"delete.tenant_directory",
 			"delete.repo_refs",
 			"delete.r2",

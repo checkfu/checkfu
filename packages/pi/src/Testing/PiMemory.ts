@@ -204,7 +204,7 @@ export const createInMemoryPiDurableBackend = async (
 		},
 		BACKGROUND_CONTEXT,
 	)
-	await interruptPiRequestsOnOpen(pi, BACKGROUND_CONTEXT)
+	await interruptPiRequestsOnOpen(pi, BACKGROUND_CONTEXT, "sess_memory")
 	pi.resume()
 
 	return {

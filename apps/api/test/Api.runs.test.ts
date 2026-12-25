@@ -453,24 +453,63 @@ describe("Batch runs", () => {
 							sendRequest(apiFetch, { method: "GET", path, headers: AUTH_HEADERS }),
 							(res) => Effect.promise(() => res.json() as Promise<A>),
 						)
-					const ended = (run: QueuedRun) =>
+					const settled = (run: QueuedRun) =>
 						read<{ readonly status: string }>(`/v1/automation_runs/${run.id}`).pipe(
 							Effect.repeat({
 								until: ({ status }) => status !== "queued" && status !== "running",
 								schedule: Schedule.spaced("50 millis"),
 								times: 200,
 							}),
-							Effect.andThen(
-								read<unknown>(`/v1/automation_runs/${run.id}/steps/batch/batch_items`),
-							),
+							Effect.map(({ status }) => status),
 						)
-					const retry = (run: QueuedRun) =>
-						post<QueuedRun>(apiFetch, `/v1/automation_runs/${run.id}/rerun?items=failed`, undefined)
+					const ended = (run: QueuedRun) =>
+						Effect.gen(function* () {
+							const status = yield* settled(run)
+							const items = yield* read<{
+								readonly data: ReadonlyArray<{ readonly index: number }>
+								readonly summary: { readonly done: number; readonly failed: number }
+							}>(`/v1/automation_runs/${run.id}/steps/batch/batch_items`)
+							return { ...items, status }
+						})
+					const retry = (run: QueuedRun, key?: string) =>
+						post<QueuedRun>(
+							apiFetch,
+							`/v1/automation_runs/${run.id}/rerun?items=failed`,
+							undefined,
+							key,
+						)
+					const hook = yield* post<{ readonly id: string }>(apiFetch, "/v1/webhooks", {
+						url: "https://hooks.example.com/batches",
+						event_types: [
+							"automation_run.succeeded",
+							"automation_run.skipped",
+							"automation_run.failed",
+						],
+					})
+					const announced = (run: QueuedRun) =>
+						read<{
+							readonly data: ReadonlyArray<{
+								readonly event_type: string
+								readonly event_id: string
+							}>
+						}>(`/v1/webhooks/${hook.body.id}/deliveries`).pipe(
+							Effect.map(({ data }) =>
+								data
+									.filter(({ event_id }) => event_id.startsWith(`evt_${run.id}_`))
+									.map(({ event_type }) => event_type),
+							),
+							Effect.repeat({
+								until: (types) => types.length > 0,
+								schedule: Schedule.spaced("50 millis"),
+								times: 100,
+							}),
+						)
 
 					expect((yield* batch(["first"], { $ref: "#/missing" })).status).toBe(400)
 					const first = yield* batch(["first", "second", "third"], schema)
 					expect(first.status).toBe(201)
 					expect(yield* ended(first.body)).toMatchObject({
+						status: "succeeded",
 						data: [
 							{ index: 0, status: "done", output: '{"label":"spam"}' },
 							{ index: 1, status: "done", output: '{"label":"spam"}' },
@@ -483,16 +522,29 @@ describe("Batch runs", () => {
 						summary: { started: 3, running: 0, done: 2, failed: 1 },
 					})
 					expect(asked).toBe(4)
+					expect(yield* announced(first.body)).toEqual(["automation_run.succeeded"])
 
 					isBroken = false
-					const second = yield* retry(first.body)
+					const second = yield* retry(first.body, "failed-once")
 					expect(second.status).toBe(201)
 					expect(yield* ended(second.body)).toMatchObject({
+						status: "succeeded",
 						data: [{ index: 2, status: "done", output: '{"label":"spam"}' }],
 						summary: { started: 1, running: 0, done: 1, failed: 0 },
 					})
 					expect(asked).toBe(5)
+					expect(yield* announced(second.body)).toEqual(["automation_run.succeeded"])
+					expect((yield* retry(first.body, "failed-once")).body.id).toBe(second.body.id)
+					expect(asked).toBe(5)
 					expect((yield* retry(second.body)).status).toBe(409)
+
+					const unlisted = yield* post<QueuedRun>(
+						apiFetch,
+						`/v1/automations/${first.body.automation_id}/run_with_input`,
+						{ input: { items: "none" } },
+					)
+					expect(yield* settled(unlisted.body)).toBe("failed")
+					expect(yield* announced(unlisted.body)).toEqual(["automation_run.failed"])
 
 					const again = yield* batch(["fourth"], schema, "fourth-once")
 					expect(again.body.automation_id).toBe(first.body.automation_id)

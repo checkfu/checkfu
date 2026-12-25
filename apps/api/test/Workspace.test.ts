@@ -380,6 +380,8 @@ describe("session workspace", () => {
 			query: "a.b",
 			regex: true,
 		})
+		const read = { id: "r", name: "read", arguments: { path: "/workspace/a", regex: true } }
+		expect(asLiteral(read)).toBe(read)
 		expect(
 			grepPatternRefusal(grep({ query: String.raw`^fn [a-z]+\(`, regex: true })),
 		).toBeUndefined()
