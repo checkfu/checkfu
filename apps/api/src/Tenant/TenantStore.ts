@@ -39,6 +39,7 @@ import type {
 import { makeTenantFailureIssues } from "./TenantFailureIssues.ts"
 import { makeTenantRunIndex } from "./TenantRunIndex.ts"
 import type { TenantRunIndexRecord } from "./TenantRunIndex.ts"
+import { addAfterPosition } from "./TenantPages.ts"
 import { makeTenantVaultStore } from "./TenantVaultStore.ts"
 
 export * from "./TenantControlPlaneStore.ts"
@@ -1232,11 +1233,7 @@ ORDER BY 1 LIMIT ?`,
 			clauses.push("created_at <= ?")
 			bindings.push(filter.created_through)
 		}
-		if (after !== undefined) {
-			const op = filter.order === "asc" ? ">" : "<"
-			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
-			bindings.push(after.created_at, after.created_at, after.id)
-		}
+		addAfterPosition(clauses, bindings, filter.order, after)
 		const order = filter.order === "asc" ? "ASC" : "DESC"
 		bindings.push(limit)
 		return sqlAll(

@@ -183,6 +183,23 @@ describe("Code Mode MCP", () => {
 		expect(whole).toContain('type: "agent"')
 	})
 
+	it("says what each body field means when an endpoint is searched by name, and not in a list", async () => {
+		const bodyFields = async (query: string, name: string) => {
+			const { result } = await callServedTool("search", { query, limit: 25 })
+			const { endpoints } = result.structuredContent as {
+				endpoints: Array<{ name: string; bodyFields?: string }>
+			}
+			return endpoints.find((endpoint) => endpoint.name === name)?.bodyFields
+		}
+		const automation = await bodyFields(
+			"automations_createAutomation",
+			"automations_createAutomation",
+		)
+		expect(automation).toMatch(/^nodes: .*\{\{nodes\.review\.output\}\}/mu)
+		expect(await bodyFields("create automation", "automations_createAutomation")).toBeUndefined()
+		expect(await bodyFields("agents_archiveAgent", "agents_archiveAgent")).toBeUndefined()
+	})
+
 	it("finds endpoints under a prefix that names a resource or leaves out /v1", async () => {
 		const names = async (path_prefix: string) => {
 			const { result } = await callServedTool("search", { path_prefix, limit: 25 })
@@ -276,11 +293,41 @@ describe("Code Mode MCP", () => {
 		["set the default model of a workspace", "workspaces_updateWorkspace"],
 		["move a session to another agent version", "sessions_updateSession"],
 		["run a prompt for each item in a list", "runs_batch"],
+		["store an API credential for an agent", "vaults_createConnectSession"],
+		["add a credential to a vault", "vaults_createConnectSession"],
+		["build a workflow", "automations_createAutomation"],
+		["create a workflow with parallel steps", "automations_createAutomation"],
+		["why did the last run fail", "automationRuns_list"],
+		["find failed automation runs", "automationRuns_list"],
+		["give an agent a file", "artifacts_createArtifact"],
+		["how much did a run cost", "runs_list"],
 	])("lists the endpoint for %s among the first three", async (query, name) => {
 		const { result } = await callServedTool("search", { query, limit: 3 })
 		expect(result.structuredContent).toMatchObject({
 			endpoints: expect.arrayContaining([expect.objectContaining({ name })]),
 		})
+	})
+
+	it.each([
+		["vaults_createCredential", {}, "vaults_createConnectSession"],
+		["automation_runs_list", {}, "automationRuns_list"],
+		["agents_createAgent", { method: "GET" }, "agents_getAgent"],
+	])(
+		"says there is no endpoint named %s with %o and lists the nearest",
+		async (query, filters, near) => {
+			const { result } = await callServedTool("search", { query, ...filters, limit: 5 })
+			expect(result.structuredContent).toMatchObject({
+				note: `This search has no endpoint named ${query}. The nearest are listed. Some endpoints exist only in the dashboard, CLI or HTTP API.`,
+				endpoints: expect.arrayContaining([expect.objectContaining({ name: near })]),
+			})
+		},
+	)
+
+	it("adds no note when a search names no endpoint or finds the one it names", async () => {
+		for (const query of ["agents_createAgent", "agents_create", "inbound_bindings", "zzznoentry"]) {
+			const { result } = await callServedTool("search", { query, limit: 1 })
+			expect(result.structuredContent, query).not.toHaveProperty("note")
+		}
 	})
 
 	it("keeps an endpoint that matches only some of a plain request's words, best first", async () => {

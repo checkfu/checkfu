@@ -1,7 +1,6 @@
 import {
 	nodeVisitKey,
 	openWaitOf,
-	decodeLightweightGraphJson,
 	decodeResolveWaitPayload,
 	toDomainTrigger,
 	parseRunTrigger,
@@ -51,7 +50,6 @@ import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "./AutomationClient.ts"
 import { makeActionSteps } from "./AutomationRunActions.ts"
 import type { ExecuteGraphRunParams, WaitResolution } from "./AutomationRunDrive.ts"
-import { makeLightweightRun } from "./AutomationRunLightweight.ts"
 import { makeParkingSteps } from "./AutomationRunParking.ts"
 import { makeRunResume } from "./AutomationRunResume.ts"
 import { makeRunSettlement } from "./AutomationRunSettlement.ts"
@@ -501,24 +499,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const { judgment } = usage
 
 			if (Option.isNone(decodedGraph)) {
-				// Fallback for lightweight custom graphs containing set_state / fork / wait / end
-				const rawGraph = Option.getOrUndefined(decodeLightweightGraphJson(params.graphJson))
-				if (rawGraph !== undefined) {
-					yield* executeLightweightGraph(params, rawGraph, executionDeadline)
-					return
-				}
+				const message =
+					"This version of Checkfu cannot read the steps of this workflow, so the run stopped. A newer version may have saved the workflow."
 				yield* settleRunOutcome(
 					params,
 					"failed",
 					"failed",
 					{
 						public_status: "failed",
-						error: {
-							type: "graph_unusable",
-							message: "The automation's nodes cannot be followed.",
-						},
+						error: { type: "graph_unusable", message },
 					},
-					"The automation's nodes cannot be followed.",
+					message,
 				)
 				return
 			}
@@ -782,7 +773,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				subscription_id: input.subscription_id,
 				event_id: input.delivery_digest,
 				run_id: started.run_id,
-				payload_json: JSON.stringify(input.delivery),
+				payload_json: "{}",
 				status: "fired",
 			})
 			return { status: "fired" as const, run_id: started.run_id }
@@ -1027,12 +1018,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const settleGraphOutcome = makeGraphOutcome({
 		automations,
 		openAgentSession,
-		settleRunOutcome,
-	})
-
-	const executeLightweightGraph = makeLightweightRun({
-		automations,
-		tellWait,
 		settleRunOutcome,
 	})
 

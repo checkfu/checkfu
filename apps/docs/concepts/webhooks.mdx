@@ -71,7 +71,7 @@ The event stream's names for a Session's moments are accepted too: `session.stat
 | **Automation**       | `automation.created`, `automation.updated`, `automation.paused`, `automation.unpaused`, `automation.archived`                                                                 |
 | **Automation run**   | `automation_run.started`, `automation_run.waiting`, `automation_run.succeeded`, `automation_run.skipped`, `automation_run.failed`, `automation_run.cancelled`                 |
 | **Eval run**         | `eval_run.completed`                                                                                                                                                          |
-| **Inbound channel**  | `inbound_channel.delivery_failed` (includes `reason` and optional `conversation_id`)                                                                                          |
+| **Inbound channel**  | `inbound_channel.delivery_failed` (includes `reason` and optional `conversation_id`), `inbound_channel.identity_created` (includes `identity_id`)                             |
 | **Artifact**         | `artifact.created`, `artifact.version_added`, `artifact.deleted`                                                                                                              |
 | **Agent**            | `agent.created`, `agent.updated`, `agent.archived`                                                                                                                            |
 | **Environment**      | `environment.created`, `environment.updated`, `environment.archived`, `environment.deleted`                                                                                   |

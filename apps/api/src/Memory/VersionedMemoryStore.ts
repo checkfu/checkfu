@@ -103,6 +103,8 @@ const commitTouches = (commit: CommitRecord, path: string): boolean => {
 		: withoutSlashes(recorded) === wanted
 }
 
+const isDeletion = (commit: CommitRecord): boolean => commit.message.startsWith("delete ")
+
 /**
  * Effect-native Versioned Memory Store backed directly by a `RepoLineageDO` stub (`RepoClient`).
  * Supports immutable commits per memory write/delete, full version history, historical reads,
@@ -342,15 +344,33 @@ export const makeVersionedMemoryStoreFromStub = (
 			})
 		})
 
-	/** The versions saved for the memory at `path`, newest first, after `before` when given. */
+	/**
+	 * The versions of the memory at `path` created at `since`, newest first, after `before` when given.
+	 * A save is written before the memory it creates, so the history goes back to the deletion before
+	 * the last save made by `since`. A later deletion was refused or cut short: the memory is there.
+	 */
 	const listVersionsOf = (
 		path: string,
+		since: number,
 		limit: number,
 		before?: string,
 	): Effect.Effect<MemoryVersionPage> =>
 		Effect.gen(function* () {
 			const redactions = yield* readRedactions()
 			const found: Array<CommitRecord> = []
+			const pageOf = (next: string | null): MemoryVersionPage => ({
+				versions: found.map((saved) => summaryOf(saved, redactions)),
+				next,
+			})
+			const start = before === undefined ? null : yield* stub.getCommit(before)
+			const place =
+				start === null || start.createdAt > since
+					? "newer"
+					: yield* stub.placeInMemoryHistory(path, since, start.commitId)
+			if (place === "ended") {
+				return pageOf(null)
+			}
+			let opened = place === "within"
 			let from = before
 			for (let scanned = 0; scanned < VERSION_SCAN_PAGES; scanned += 1) {
 				const commits = yield* stub.listCommitHistory(MEMORY_MAIN_REF, VERSION_SCAN_PAGE, from)
@@ -358,21 +378,25 @@ export const makeVersionedMemoryStoreFromStub = (
 					if (!commitTouches(commit, path)) {
 						continue
 					}
-					if (found.length === limit) {
-						return {
-							versions: found.map((saved) => summaryOf(saved, redactions)),
-							next: found.at(-1)?.commitId ?? null,
+					if (isDeletion(commit)) {
+						if (opened) {
+							return pageOf(null)
 						}
+						continue
+					}
+					if (found.length === limit) {
+						return pageOf(found.at(-1)?.commitId ?? null)
 					}
 					found.push(commit)
+					opened ||= commit.createdAt <= since
 				}
 				const last = commits.at(-1)
 				if (last === undefined || commits.length < VERSION_SCAN_PAGE) {
-					return { versions: found.map((saved) => summaryOf(saved, redactions)), next: null }
+					return pageOf(null)
 				}
 				from = last.commitId
 			}
-			return { versions: found.map((saved) => summaryOf(saved, redactions)), next: from ?? null }
+			return pageOf(from ?? null)
 		})
 
 	const contentAt = (commit: CommitRecord, path: string): Effect.Effect<string | null> =>
@@ -384,10 +408,14 @@ export const makeVersionedMemoryStoreFromStub = (
 			return bytes === null ? null : textDecoder.decode(bytes)
 		})
 
-	/** One saved version of the memory at `path` with its content; null when that commit did not touch it. */
+	/**
+	 * One version saved at `path` with its content; null when that commit saved none. With `since`, only
+	 * a version of the memory created then.
+	 */
 	const readVersionOf = (
 		commitId: string,
 		path: string,
+		since?: number,
 	): Effect.Effect<{
 		readonly summary: MemoryVersionSummary
 		readonly content: string | null
@@ -395,6 +423,14 @@ export const makeVersionedMemoryStoreFromStub = (
 		Effect.gen(function* () {
 			const commit = yield* stub.getCommit(commitId)
 			if (commit === null || !commitTouches(commit, path)) {
+				return null
+			}
+			if (
+				since !== undefined &&
+				(isDeletion(commit) ||
+					(commit.createdAt <= since &&
+						(yield* stub.placeInMemoryHistory(path, since, commitId)) === "ended"))
+			) {
 				return null
 			}
 			const redactions = yield* readRedactions()

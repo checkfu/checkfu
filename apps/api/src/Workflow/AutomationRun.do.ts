@@ -236,6 +236,8 @@ export type AutomationRunObjectShape = {
 	readonly settled: () => Effect.Effect<void>
 	readonly getDetails: () => Effect.Effect<AutomationRunDetailsRecord>
 	readonly patchDetails: (patch: RunDetailsPatch) => Effect.Effect<AutomationRunDetailsRecord>
+	/** Deletes the run's contents and keeps its history; answers its inline branches. */
+	readonly eraseContents: () => Effect.Effect<ReadonlyArray<string>>
 	/**
 	 * Erases the run, stops any drive of it, and returns the inline branches to erase with it. Not
 	 * named `erase`: an object still on the release before has one that drops the branches unnamed.
@@ -638,6 +640,7 @@ export const makeAutomationRunObjectController = (
 		settled: () => Effect.promise(async () => void (await alarms().cancel(RUN_SETTLE_JOB_ID))),
 		getDetails: () => Effect.sync(() => store().getDetails()),
 		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
+		eraseContents: () => Effect.sync(() => store().eraseContents()),
 		eraseWithBranches: () =>
 			Effect.promise(async () => {
 				const branches = store().eraseAll()
@@ -747,6 +750,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					settled: controller.settled,
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,
+					eraseContents: controller.eraseContents,
 					eraseWithBranches: controller.eraseWithBranches,
 				} satisfies AutomationRunObjectShape & Cloudflare.DurableObjectShape
 			}).pipe(withObjectLogs(() => ({ automation_run_id: state.raw.id.name }))),
