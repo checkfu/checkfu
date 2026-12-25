@@ -234,7 +234,14 @@ def _retry_wait(attempt, outcome, repeatable=True):
     return min(0.5 * 2**attempt, 8) * random.uniform(0.75, 1)
 
 
-def _settle(outcome, request, repeatable):
+def _uncertain(outcome):
+    """Whether a failed attempt may have made its change."""
+    if isinstance(outcome, Exception):
+        return not isinstance(outcome, _UNSENT)
+    return outcome.status_code == 408 or outcome.status_code >= 500
+
+
+def _settle(outcome, request, repeatable, unknown):
     """The successful response, or the failure with what to do about a change that may have been made."""
     try:
         if isinstance(outcome, Exception):
@@ -242,10 +249,6 @@ def _settle(outcome, request, repeatable):
         _check(outcome)
         return outcome
     except (APIError, httpx.TransportError) as error:
-        if isinstance(error, APIError):
-            unknown = error.status == 408 or error.status >= 500
-        else:
-            unknown = not isinstance(error, _UNSENT)
         key = request.get("headers", {}).get("Idempotency-Key")
         if unknown and key is not None:
             error.add_note(f"The server may have made this change. To send it again safely, pass idempotency_key={key!r}.")
@@ -573,14 +576,16 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         self._http.close()
 
     def _send(self, request, repeatable=True):
+        unknown = False
         for attempt in count():
             try:
                 outcome = self._http.request(**request)
             except httpx.TransportError as error:
                 outcome = error
+            unknown = unknown or _uncertain(outcome)
             wait = _retry_wait(attempt, outcome, repeatable) if attempt < self._max_retries else None
             if wait is None:
-                return _settle(outcome, request, repeatable)
+                return _settle(outcome, request, repeatable, unknown)
             time.sleep(wait)
 
     def _call(self, *args, **kwargs):
@@ -678,14 +683,16 @@ class AsyncCheckfu(
         await self._http.aclose()
 
     async def _send(self, request, repeatable=True):
+        unknown = False
         for attempt in count():
             try:
                 outcome = await self._http.request(**request)
             except httpx.TransportError as error:
                 outcome = error
+            unknown = unknown or _uncertain(outcome)
             wait = _retry_wait(attempt, outcome, repeatable) if attempt < self._max_retries else None
             if wait is None:
-                return _settle(outcome, request, repeatable)
+                return _settle(outcome, request, repeatable, unknown)
             await asyncio.sleep(wait)
 
     async def _call(self, *args, **kwargs):

@@ -49,6 +49,7 @@ export {
 	DEFAULT_API_URL,
 	DEFAULT_MAX_RETRIES,
 	DEFAULT_TIMEOUT_MS,
+	MAY_BE_DONE,
 	computeRetryDelayMs,
 	connectionFailureMessage,
 	isRedirectStatus,
@@ -81,6 +82,7 @@ export interface PerRequestTransportMeta {
 	readonly scope?: Scope.Scope
 	readonly headers?: HeadersLike | undefined
 	readonly onReplay?: ((replay: ReplayRequest) => void) | undefined
+	readonly onRequest?: ((method: string) => void) | undefined
 	readonly onResponse?: ((response: HttpClientResponse.HttpClientResponse) => void) | undefined
 }
 
@@ -525,6 +527,7 @@ export const makeAuthorizedHttpClient = (
 								meta.scope,
 							)
 				logger?.debug(`checkfu: ${request.method} ${request.url}`)
+				meta?.onRequest?.(request.method)
 				const response = yield* Effect.provideService(execute, FetchHttpClient.RequestInit, {
 					...existingRequestInit,
 					redirect: "manual",
