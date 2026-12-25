@@ -134,6 +134,27 @@ const heldWait = (operation: GeneratedToolDescriptor, body: Schema.Json | undefi
 const responseBudget = (operation: GeneratedToolDescriptor, body: Schema.Json | undefined) =>
 	TOOL_RESPONSE_TIMEOUT + heldWait(operation, body)
 
+/** Refuses query parameters the endpoint does not declare, which the API would ignore. */
+const checkQueryNames = (
+	{ method, path, query: declared }: GeneratedToolDescriptor,
+	sent: ReadonlyArray<string>,
+) => {
+	const fields = `, ${declared?.slice("{ ".length) ?? ""}`
+	const unknown = sent.filter((key) => {
+		// The API reads `name[]` as `name`.
+		const name = key.endsWith("[]") ? key.slice(0, -2) : key
+		return !fields.includes(`, ${name}: `) && !fields.includes(`, ${name}?: `)
+	})
+	return unknown.length === 0
+		? Effect.void
+		: Effect.fail(
+				toolError(
+					"invalid_request_error",
+					`${method} ${path} takes no query parameter ${unknown.join(", ")}. It takes ${declared ?? "none"}. Nothing was sent.`,
+				),
+			)
+}
+
 const executeOneCall = (
 	client: HttpClient.HttpClient,
 	call: {
@@ -546,9 +567,10 @@ const makeCodeMode = (
 						readonly query?: (typeof args.calls)[number]["query"]
 					}> = []
 					for (const call of args.calls) {
-						const method = call.method
+						const method = "GET"
 						const normalizedPath = yield* parseCanonicalApiPath(call.path)
 						const operation = yield* resolveOperation(method, normalizedPath)
+						yield* checkQueryNames(operation, Object.keys(call.query ?? {}))
 						validated.push({
 							operation,
 							method,
@@ -664,6 +686,7 @@ const makeCodeMode = (
 							)
 						}
 						const operation = yield* resolveOperation(method, normalizedPath)
+						yield* checkQueryNames(operation, Object.keys(call.query ?? {}))
 						const sent = isJsonObject(call.body) ? Object.keys(call.body) : undefined
 						if (
 							operation.body === undefined &&
