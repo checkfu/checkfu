@@ -31,6 +31,10 @@ const FinishChannel = Component.lazy("FinishChannel", () =>
 	import("./FinishChannel.ts").then(({ FinishChannel }) => FinishChannel),
 )
 
+const ChannelPairing = Component.lazy("ChannelPairing", () =>
+	import("./ChannelPairing.ts").then(({ ChannelPairing }) => ChannelPairing),
+)
+
 /** How long the page waits for a first message before it stops checking. */
 const FIRST_MESSAGE_WAIT = "5 minutes"
 
@@ -295,6 +299,13 @@ export const ChannelDetail = Html.component({
 											),
 										),
 							),
+				!pending && !channel.own_vaults && valueOf(h.queries.entry)?.channel?.pairing_codes === true
+					? ChannelPairing(h, {
+							key: `pairing-${channel.id}`,
+							props: { id: channel.id, vendor },
+							fallback: () => h.p.attr("role", "status").children("Loading…"),
+						})
+					: null,
 			)
 		},
 	})

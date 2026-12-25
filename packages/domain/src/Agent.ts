@@ -32,7 +32,6 @@ export {
 	encodeAgentSkills,
 	historicalAgentSkills,
 	pinnedAgentSkills,
-	withAgentSkillMounts,
 } from "./Agent/AgentSkills.ts"
 export type { StoredAgentSkill } from "./Agent/AgentSkills.ts"
 export {

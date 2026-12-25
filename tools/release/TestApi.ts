@@ -1,6 +1,7 @@
 import { once } from "node:events"
 import { createServer } from "node:http"
 import * as Effect from "effect/Effect"
+import type * as Scope from "effect/Scope"
 import { makeTestServer } from "../../apps/mcp/test/helpers/McpHarness.ts"
 
 export const withTestApi = (
@@ -9,7 +10,11 @@ export const withTestApi = (
 		request: Request,
 		apiFetch: (request: Request) => Promise<Response>,
 	) => Promise<Response>,
-	server = makeTestServer,
+	server: Effect.Effect<
+		{ readonly apiFetch: (request: Request) => Promise<Response> },
+		Effect.Error<typeof makeTestServer>,
+		Scope.Scope
+	> = makeTestServer,
 ) =>
 	Effect.runPromise(
 		Effect.gen(function* () {

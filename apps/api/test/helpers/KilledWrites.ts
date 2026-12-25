@@ -26,11 +26,12 @@ export const killedAtWrite = (db: DatabaseSync, at: number) => {
 		transaction: (run) => {
 			step(true)
 			return inner.transaction(() => {
+				const nested = inTransaction
 				inTransaction = true
 				try {
 					return run()
 				} finally {
-					inTransaction = false
+					inTransaction = nested
 				}
 			})
 		},

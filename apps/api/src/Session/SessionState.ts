@@ -6,7 +6,7 @@ import type {
 	SessionRuntime,
 } from "@checkfu/domain/Session"
 import type { PublishedTurn, Unattended } from "@checkfu/pi/session-protocol"
-import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId, WorkspaceModel } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import {
 	MAX_RECOVERY_STRIKES,
@@ -576,6 +576,13 @@ export const sameAgentAs = (meta: {
 	model: meta.model,
 })
 
+/** When a session made for one request ends by itself, in case the request does not live to end it. */
+export interface SessionEnds {
+	/** When it is archived, which stops a run still going. */
+	readonly archive_at: number
+	readonly delete_at: number
+}
+
 /** Input payload required to initialize and open a new session. */
 export interface OpenSessionInput {
 	readonly created_by_member?: string | null
@@ -603,7 +610,10 @@ export interface OpenSessionInput {
 	/** The workspace commit the session's machine starts from: a subagent's, its parent's last save. */
 	readonly head_commit_id?: string
 	readonly automation_run?: SessionExtendedContext["automation_run"]
+	readonly budget_run_id?: string
 	readonly channel_conversation?: string
+	/** The workspace model a fork or a subagent's copy keeps; read from the workspace when the model names it. */
+	readonly workspace_model?: WorkspaceModel
 	/** The one vault where a link the person in the conversation is handed saves their account. */
 	readonly connect_vault?: string
 	/** Where such a link of a session made by API is served and returns to. A channel's session asks its channel. */
@@ -624,4 +634,5 @@ export interface OpenSessionInput {
 		readonly fingerprint: string
 		readonly result_json?: string
 	}
+	readonly ends?: SessionEnds
 }

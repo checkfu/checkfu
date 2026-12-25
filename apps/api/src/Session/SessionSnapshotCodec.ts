@@ -22,6 +22,7 @@ import {
 	SessionId as SdkSessionId,
 	VaultId,
 	WorkspaceId,
+	WorkspaceModel,
 	truncateText,
 } from "@checkfu/sdk/Schemas"
 import type { ModelUsage } from "@checkfu/sdk/Schemas"
@@ -52,8 +53,14 @@ export interface SessionExtendedContext {
 		readonly branch_id?: string
 		readonly node: string
 	}
+	/** The Automation run whose budget holds this Session, a subagent's too. */
+	readonly budget_run_id?: string
 	readonly key?: string
 	readonly channel_conversation?: string
+	/** The workspace model the session took when it opened, when its agent runs on one. */
+	readonly workspace_model?: WorkspaceModel
+	/** The newest agent version the session's channel could not move it to. */
+	readonly refused_agent_version?: number
 	/** The one vault where a link the person in the conversation is handed saves their account. */
 	readonly connect_vault?: string
 	/** Where such a link of a session made by API is served and returns to. A channel's session asks its channel. */
@@ -156,8 +163,11 @@ const StoredExtendedContextSchema = Schema.Struct({
 	machine_credentials: Schema.optionalKey(Schema.Array(StoredMachineCredentialSchema)),
 	vault_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	automation_run: Schema.optionalKey(StoredAutomationRunSchema),
+	budget_run_id: Schema.optionalKey(Schema.String),
 	key: Schema.optionalKey(Schema.String),
 	channel_conversation: Schema.optionalKey(Schema.String),
+	workspace_model: Schema.optionalKey(WorkspaceModel),
+	refused_agent_version: Schema.optionalKey(Schema.Finite),
 	connect_vault: Schema.optionalKey(Schema.String),
 	connect_link: Schema.optionalKey(
 		Schema.Struct({ origin: Schema.String, return_url: Schema.NullOr(Schema.String) }),
@@ -221,10 +231,15 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		machine_credentials: record.machine_credentials ?? [],
 		vault_ids: record.vault_ids ?? [],
 		...(automationRun === undefined ? {} : { automation_run: automationRun }),
+		...(record.budget_run_id === undefined ? {} : { budget_run_id: record.budget_run_id }),
 		...(record.key === undefined ? {} : { key: record.key }),
 		...(record.channel_conversation === undefined
 			? {}
 			: { channel_conversation: record.channel_conversation }),
+		...(record.workspace_model === undefined ? {} : { workspace_model: record.workspace_model }),
+		...(record.refused_agent_version === undefined
+			? {}
+			: { refused_agent_version: record.refused_agent_version }),
 		...(record.connect_vault === undefined ? {} : { connect_vault: record.connect_vault }),
 		...(record.connect_link === undefined ? {} : { connect_link: record.connect_link }),
 		...(record.unattended === undefined ? {} : { unattended: record.unattended }),
@@ -486,6 +501,10 @@ export const buildSessionViewSnapshot = (
 		environment_id: meta.environmentId,
 		...(automationRun === undefined ? {} : { automation_run: automationRun }),
 		...(ext.key === undefined ? {} : { key: ext.key }),
+		...(ext.workspace_model === undefined ? {} : { workspace_model: ext.workspace_model }),
+		...(ext.refused_agent_version === undefined
+			? {}
+			: { refused_agent_version: ext.refused_agent_version }),
 		...(details.overrides_json !== "" && details.overrides_json !== "{}"
 			? { overrides: details.overrides_json }
 			: {}),

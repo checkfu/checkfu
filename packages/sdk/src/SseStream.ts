@@ -43,6 +43,7 @@ import {
 	makeSseFrameHealthTracker,
 	noProgressBackoffMs,
 	retryDisconnectDelayMs,
+	serverRetryDelayMs,
 } from "./SseReconnect.ts"
 
 const MAX_SSE_EVENT_SIZE = 10 * 1024 * 1024
@@ -57,6 +58,7 @@ export const SESSION_EVENT_REQUIRED_FIELDS = {
 	"user.message": ["content"],
 	"user.interrupt": [],
 	"user.message_cancelled": ["cancelled_event_id"],
+	"user.message_steered": ["steered_event_id", "turn"],
 	"user.tool_confirmation": ["tool_use_id", "result"],
 	"user.custom_tool_result": ["custom_tool_use_id", "content"],
 	"session.status_running": ["turn"],
@@ -72,6 +74,8 @@ export const SESSION_EVENT_REQUIRED_FIELDS = {
 	"session.status_idle": ["stop_reason", "turn", "stop_details"],
 	"session.error": ["error"],
 	"session.model_fallback": ["from", "to", "error_type"],
+	"session.agent_updated": ["from_version", "to_version", "removed_resources"],
+	"session.status_queued": ["turn", "reason", "position"],
 	"session.status_terminated": [],
 	"session.archived": [],
 	"session.subagent_idle": [
@@ -508,7 +512,7 @@ export async function* streamSse<Event>(
 			let chunkEvents: Array<{ readonly data: string; readonly id: string | undefined }> = []
 			const parser = makeSseParser((parsed) => {
 				if (parsed._tag === "Retry") {
-					state.retryDelayMs = Math.max(0, Math.trunc(parsed.millis))
+					state.retryDelayMs = serverRetryDelayMs(parsed.millis)
 				} else {
 					chunkEvents.push({ data: parsed.data, id: parsed.id })
 				}

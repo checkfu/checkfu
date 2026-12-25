@@ -170,6 +170,7 @@ describe("MCP tool projection", () => {
 			"issues_update",
 			"memoryStores_createMemory",
 			"memoryStores_createMemoryStore",
+			"runs_batch",
 			"runs_create",
 			"sessions_addResource",
 			"sessions_compact",
@@ -180,6 +181,7 @@ describe("MCP tool projection", () => {
 			"sessions_forkSession",
 			"sessions_importHistory",
 			"sessions_replayTurn",
+			"sessions_steerInput",
 			"vaults_createConnectSession",
 			"vaults_createVault",
 			"webhooks_createWebhook",
@@ -208,6 +210,7 @@ describe("MCP tool projection", () => {
 			method: "GET",
 			path: "/v1/agents",
 			readOnly: true,
+			query: "{ limit?: integer }",
 			idempotent: true,
 			destructive: false,
 		})
@@ -509,7 +512,7 @@ describe("MCP tool projection", () => {
 				}),
 			),
 		).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(composed).toBeDefined()
+		expect(composed?.body).toBe("{ name: string }")
 		expect(() =>
 			project(
 				withSearchOperation(
@@ -536,7 +539,7 @@ describe("MCP tool projection", () => {
 				}),
 			),
 		).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(collected).toBeDefined()
+		expect(collected?.body).toBe("{ name: string }")
 		expect(() =>
 			project(
 				withSearchOperation(

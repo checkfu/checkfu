@@ -98,17 +98,33 @@ it("shows failures by error type and lists the runs one of them names", async ()
 
 	await click(within(failures).getByRole("link", { name: "model_overloaded_error" }))
 	await waitFor(() => {
-		expect(page.location().url).toBe("/runs?status=failed&error_type=model_overloaded_error")
+		expect(page.location().url).toBe(
+			"/runs?status=failed&error_type=model_overloaded_error&within=30d",
+		)
 	})
 	const filtered = await page.findByRole("table", { name: "Runs" })
 	await within(filtered).findByText("Failed")
 	expect(within(filtered).getByText("model_overloaded_error")).toBeDefined()
-	expect(
-		within(filtered)
-			.getByRole("link", { name: /turn 4/u })
-			.getAttribute("href"),
-	).toContain("/sessions/sesn_beta")
-	expect(asked).toContain("?status=failed&error_type=model_overloaded_error")
+	const opened = within(filtered)
+		.getByRole("link", { name: /turn 4/u })
+		.getAttribute("href")
+	expect(opened).toContain("/sessions/sesn_beta")
+	expect(opened).toContain(encodeURIComponent("&within=30d"))
+	expect(page.getByRole("heading", { name: "Runs in the last 30 days" })).toBeDefined()
+	expect(page.getByRole("heading", { name: "Failures in the last 30 days" })).toBeDefined()
+	const queries = asked.map((query) => new URLSearchParams(query))
+	const days = (query: URLSearchParams | undefined) =>
+		Math.round((Date.now() - Date.parse(query?.get("from") ?? "")) / 86_400_000)
+	expect(days(queries.find((query) => query.has("group_by")))).toBe(30)
+	const listed = queries.find((query) => !query.has("group_by") && query.has("error_type"))
+	expect(listed?.get("status")).toBe("failed")
+	expect(listed?.get("error_type")).toBe("model_overloaded_error")
+	expect(days(listed)).toBe(30)
+
+	await page.back()
+	await page.findByRole("heading", { name: "Runs in the last 90 days" })
+	expect(page.location().url).toBe("/runs")
+	expect(queries.find((query) => !query.has("group_by"))?.has("from")).toBe(false)
 })
 
 it("keeps failure rows and counts scoped to the selected Agent version", async () => {

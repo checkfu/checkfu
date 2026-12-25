@@ -322,6 +322,16 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(agentCreateHelp.stdout).toContain("@file")
 					expect(agentCreateHelp.stdout).toContain("YAML")
 
+					const oneLine = (help: string) => help.replaceAll(/\s+/gu, " ")
+					const runHelp = yield* cli.run(["run", "--help"], { env: {} })
+					expect(oneLine(runHelp.stdout)).toContain(
+						"With --session, the session keeps this model for later turns",
+					)
+					const logoutHelp = yield* cli.run(["logout", "--help"], { env: {} })
+					expect(oneLine(logoutHelp.stdout)).toContain(
+						"Revoke a saved browser grant and forget the saved deployment URL and API key",
+					)
+
 					const eventsListHelp = yield* cli.run(["sessions:events", "list", "--help"], { env: {} })
 					expect(eventsListHelp.exitCode).toBe(0)
 					expect(eventsListHelp.stdout).toContain("--page")

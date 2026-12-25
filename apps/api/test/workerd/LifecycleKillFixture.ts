@@ -13,7 +13,8 @@ import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { LIFECYCLE_KILL_URL_ENV, lifecycleKillWorkerEnv } from "../../src/LifecycleBoundary.ts"
 import { PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
 import { RepoClient, RepoClientLocalLive } from "../../src/Repo/RepoClient.ts"
-import { RepoLineageDO, RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
+import { RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
+import { RepoLineageDO } from "../../src/Repo/RepoWorkerDef.ts"
 import { SessionDO, SessionDOLive } from "../../src/Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "../../src/Session/SessionClient.ts"
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
@@ -24,9 +25,11 @@ import {
 	sessionDepCachePrefix,
 	sessionSpilloverPrefix,
 } from "../../src/Session/SessionStore.ts"
-import { TenantDO, TenantDOLive } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDOLive } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 import { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 /** Workspace every session of the lifecycle kill fixture belongs to. */
 export const KILL_WORKSPACE_ID = WorkspaceId.make("ws_lifecycle_kills")
@@ -34,7 +37,7 @@ export const KILL_WORKSPACE_ID = WorkspaceId.make("ws_lifecycle_kills")
 export const KEPT_REF = "refs/heads/kept"
 const RUNTIME_JSON = JSON.stringify({
 	harness: "pi",
-	model: { id: "openai/gpt-4o-mini" },
+	model: { id: `openai/${TEST_MODEL}` },
 	generation: 1,
 })
 
@@ -179,7 +182,7 @@ export default LifecycleKillWorker.make(
 					environment_id: "env_kills",
 					harness: "pi",
 					agent_default_model_spend_limit_micro_usd: null,
-					model: "openai/gpt-4o-mini",
+					model: `openai/${TEST_MODEL}`,
 					title: "Kill me",
 					metadata_json: "{}",
 					resources: [],
@@ -191,7 +194,7 @@ export default LifecycleKillWorker.make(
 				// A session mid-turn on its second runtime generation, with work on its branch and
 				// harness home, a spilled event and a dependency archive. `idle=1` ends the turn.
 				if (url.pathname === "/seed" && request.method === "POST") {
-					yield* runner.openSession(openInput)
+					yield* Effect.orDie(runner.openSession(openInput))
 					const stub = sessions.forSession(sessionId)
 					const meta = yield* stub.getMeta()
 					const repo = repos.forLineage(meta.lineageId)
@@ -230,7 +233,7 @@ export default LifecycleKillWorker.make(
 				if (url.pathname === "/act" && request.method === "POST") {
 					const op = url.searchParams.get("op")
 					if (op === "create") {
-						yield* runner.openSession(openInput)
+						yield* Effect.orDie(runner.openSession(openInput))
 					} else if (op === "fork") {
 						yield* runner.forkSession({
 							source_session_id: SessionId.make(url.searchParams.get("source_id") ?? ""),

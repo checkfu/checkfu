@@ -39,6 +39,8 @@ checkfu memory-stores:memories create --memory-store-id "$MEMORY_STORE_ID" --pat
 
 The Agent sees each mounted store's `name` and `description` in its prompt, so make the description concrete.
 
+Two paths are refused with `409`: one that would be both a memory and a folder of memories, such as `/users` beside `/users/ada.md`, and `/.checkfu` or anything under it, which the store keeps for itself.
+
 ## Optimistic updates (compare-and-swap)
 
 Because multiple Sessions and API callers can write concurrently, pass `precondition` with the last `content_sha256` you read:
@@ -101,6 +103,68 @@ An Agent's `memory_stores` (up to 8) are mounted by every session of it, includi
 }
 ```
 
-In `read_write` mounts, file edits sync back to the store on command exit and idle sleep. If a write-back fails, the command still returns its output, followed by a line saying which change was not saved and why: the store was archived, or someone else changed the entry after the session read it. An archived store is read-only in every session from then on. The session's resource still shows the `access` it was mounted with, so check the store itself with `GET /v1/memory_stores/{id}`. Automations can also read, write, list, and delete entries directly via `memory` workflow steps ([Automation workflows](/reference/automation-workflows)).
+In `read_write` mounts, file edits sync back to the store on command exit and idle sleep. If a write-back fails, the command still returns its output, followed by a line saying which change was not saved and why: the store was archived, or someone else changed the entry after the session read it. An archived store is read-only in every session from then on. The session's resource still shows the `access` it was mounted with, so check the store itself with `GET /v1/memory_stores/{id}`. Automations can also read, write, and delete entries directly via `memory` workflow steps ([Automation workflows](/reference/automation-workflows)).
+
+## Keep notes from an Agent's Sessions
+
+An Automation with one `consolidate` step reads what an Agent's Sessions said and folds it into a notes file. Mount the same store on the Agent, as above, and its next Session reads the notes. Each run reads only messages that no earlier run has read, and a run that finds none makes no model call.
+
+Replace the example IDs. The model runs on the provider credential you name. `max_cost_micro_usd` is optional: the step stops after the part that brings its spend to that amount, and the next run goes on from there.
+
+To update the notes every night:
+
+```yaml
+name: Keep support notes every night
+schedule:
+  type: cron
+  expression: "0 3 * * *"
+  timezone: UTC
+start: notes
+nodes:
+  notes:
+    type: consolidate
+    agent_id: agent_support
+    memory_store_id: memstore_support
+    path: /notes.md
+    model: anthropic/claude-sonnet-5-5
+    provider_credential_id: pcrd_00000000000000000000000000000000
+    max_cost_micro_usd: 500000
+    then:
+      out: null
+      none: null
+      conflict: null
+      error: null
+```
+
+To update them each time a Session goes idle:
+
+```yaml
+name: Keep support notes when a Session goes idle
+platform_triggers:
+  - event: session.status_idled
+start: notes
+nodes:
+  notes:
+    type: consolidate
+    agent_id: agent_support
+    memory_store_id: memstore_support
+    path: /notes.md
+    model: anthropic/claude-sonnet-5-5
+    provider_credential_id: pcrd_00000000000000000000000000000000
+    max_cost_micro_usd: 500000
+    then:
+      out: null
+      none: null
+      conflict: null
+      error: null
+```
+
+An idle Session of any Agent in the workspace starts the second one. The step still reads only the Agent it names, so a run started by another Agent's Session ends without a model call when the named Agent has nothing new. In a busy workspace the nightly file starts fewer runs.
+
+Save either file under `automations/` and run [`checkfu apply`](/guides/agents-as-code). To update the notes at once, start a run of the Automation yourself: `checkfu automations run --automation-id <id>`.
+
+If you or the Agent edit the notes while a run works on them, both edits are merged, by lines where that works and by the model where it does not. The step leaves by `conflict` only if the notes change again while that merge is saved, or the versions are too large for the model to merge. What the run had already saved stays, and the next run reads the rest of the messages again. To review the notes with a second Agent before they are saved, use [Write nightly lessons](/guides/write-nightly-lessons) instead.
+
+## Manage stores
 
 Manage stores with `list`, `update`, `archive`, and `delete` under `/v1/memory_stores`. See [Limits](/reference/limits#memory-stores-files-and-artifacts) for size and count caps.

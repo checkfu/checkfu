@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve, sep } from "node:path"
+import { dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 import * as Schema from "effect/Schema"
@@ -109,6 +109,34 @@ const harnessSources = (root: string): ReadonlyArray<string> =>
 		})
 		.filter((source) => HARNESS_SOURCE.test(source) && !MODEL_TABLE.test(source))
 		.toSorted()
+
+const STATIC_CHUNK_IMPORT = /\b(?:from|import)\s*["'](\.\.?\/[^"']+\.js)["']/g
+
+/** The chunks of a bundle that import each other, or that import chunks that do. */
+export const chunksInImportCycles = (dir: string): ReadonlyArray<string> => {
+	const pending = new Map(
+		bundleFiles(dir)
+			.filter((file) => file.endsWith(".js"))
+			.map((file) => [
+				file,
+				[...readFileSync(file, "utf8").matchAll(STATIC_CHUNK_IMPORT)].flatMap(([, imported]) =>
+					imported === undefined ? [] : join(dirname(file), imported),
+				),
+			]),
+	)
+	for (let before = Infinity; pending.size < before;) {
+		before = pending.size
+		for (const [name, imports] of pending) {
+			if (!imports.some((imported) => pending.has(imported))) {
+				pending.delete(name)
+			}
+		}
+	}
+	return [...pending.keys()].map((file) => file.slice(dir.length + 1)).toSorted()
+}
+
+export const CHUNK_CYCLE_HELP =
+	"These bundle files import each other, or import files that do, so a module can run before one it needs. Move what they share into a module that imports neither, or remove strictExecutionOrder: false (BUILD_OUTPUT in apps/api/src/Compatibility.ts) from this Worker's build."
 
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 

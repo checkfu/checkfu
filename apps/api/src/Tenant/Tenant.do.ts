@@ -6,6 +6,7 @@ import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
 import type { ExperimentChange } from "./TenantExperiments.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
+import type { WorkspaceModel } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -65,6 +66,7 @@ import type {
 	TenantCredentialPage,
 	TenantCredentialRecord,
 	TenantEnvironmentCreateResult,
+	TenantEnvironmentDeletion,
 	TenantEnvironmentMutationResult,
 	TenantEnvironmentPage,
 	TenantEnvironmentRecord,
@@ -120,6 +122,7 @@ import type {
 	TenantWebhookPage,
 	TenantWebhookRotateResult,
 	TenantWebhookSubscriptionEntry,
+	TenantAdmissionPlace,
 	TenantBudgetStop,
 	TenantWorkspaceBudgetAction,
 	TenantWorkspaceBudgetMetric,
@@ -134,6 +137,7 @@ import type {
 	WorkspaceBudgetAdmission,
 } from "./TenantStore.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
+import { TenantDO } from "./TenantWorkerDef.ts"
 
 /** Strict cross-object input payload schema for `TenantDO.readTurnContext`. */
 export const TenantTurnContextInputSchema = Schema.Struct({
@@ -250,12 +254,26 @@ export type TenantObjectShape = {
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	/** Keeps a settled run in the workspace's run index, replacing an older copy of it. */
 	readonly recordRunIndex: (row: TenantRunIndexRecord) => Effect.Effect<void>
+	/** Gives a run's Idempotency-Key to its first request; a repeat reads back that request's attempt. */
+	readonly claimRun: (
+		input: Parameters<TenantStore["claimRun"]>[0],
+	) => Effect.Effect<ReturnType<TenantStore["claimRun"]>>
+	readonly keyedRun: (keyHash: string) => Effect.Effect<ReturnType<TenantStore["keyedRun"]>>
+	/** Keeps the first answer of a run's Idempotency-Key and returns the one kept. */
+	readonly keepRunAnswer: (
+		input: Parameters<TenantStore["keepRunAnswer"]>[0],
+	) => Effect.Effect<ReturnType<TenantStore["keepRunAnswer"]>>
+	/** Frees the Idempotency-Key of a run that was refused. */
+	readonly releaseRun: (input: Parameters<TenantStore["releaseRun"]>[0]) => Effect.Effect<void>
 	readonly createExporter: (
 		...args: Parameters<TenantStore["createExporter"]>
 	) => Effect.Effect<ReturnType<TenantStore["createExporter"]>>
 	readonly listExporters: (
 		...args: Parameters<TenantStore["listExporters"]>
 	) => Effect.Effect<ReturnType<TenantStore["listExporters"]>>
+	readonly resealExporter: (
+		...args: Parameters<TenantStore["resealExporter"]>
+	) => Effect.Effect<ReturnType<TenantStore["resealExporter"]>>
 	readonly deleteExporter: (
 		...args: Parameters<TenantStore["deleteExporter"]>
 	) => Effect.Effect<ReturnType<TenantStore["deleteExporter"]>>
@@ -400,8 +418,11 @@ export type TenantObjectShape = {
 		readonly limits?: {
 			readonly requests_per_minute?: WorkspaceRequestsPerMinute
 			readonly max_running_sessions?: number
+			readonly when_full?: "reject" | "queue"
 		}
 		readonly event_archive_after_turns?: number | null
+		readonly default_model?: WorkspaceModel | null
+		readonly default_fast_model?: WorkspaceModel | null
 	}) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly archiveWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly restoreWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
@@ -524,6 +545,8 @@ export type TenantObjectShape = {
 		readonly session_id: string
 		readonly seq: number
 	}) => Effect.Effect<void>
+	/** Where a session waits for a running slot; null when it does not. */
+	readonly admissionPlace: (sessionId: string) => Effect.Effect<TenantAdmissionPlace | null>
 	/** Takes a session out of the admission queue; true when it was waiting there. */
 	readonly leaveAdmissionQueue: (sessionId: string) => Effect.Effect<boolean>
 	/** Eval sets and runs: see TenantEvalStore. */
@@ -542,6 +565,9 @@ export type TenantObjectShape = {
 	readonly listEvalSets: (
 		...args: Parameters<TenantEvalStore["listEvalSets"]>
 	) => Effect.Effect<ReturnType<TenantEvalStore["listEvalSets"]>>
+	readonly claimedEvalRun: (
+		...args: Parameters<TenantEvalStore["claimedEvalRun"]>
+	) => Effect.Effect<ReturnType<TenantEvalStore["claimedEvalRun"]>>
 	readonly createEvalRun: (
 		...args: Parameters<TenantEvalStore["createEvalRun"]>
 	) => Effect.Effect<ReturnType<TenantEvalStore["createEvalRun"]>>
@@ -848,6 +874,7 @@ export type TenantObjectShape = {
 	readonly deleteAutomationDirectory: (automationId: string) => Effect.Effect<void>
 	// ─── Files ───────────────────────────────────────────────────────────────
 	readonly getFile: (id: string) => Effect.Effect<TenantFileRecord | null>
+	readonly getFiles: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<TenantFileRecord>>
 	readonly reserveFile: (input: {
 		readonly id: string
 		readonly workspace_id: string
@@ -886,7 +913,6 @@ export type TenantObjectShape = {
 		readonly cursor?: string
 		readonly limit?: number
 	}) => Effect.Effect<TenantFilePage>
-	readonly listExpiredFiles: (limit?: number) => Effect.Effect<ReadonlyArray<TenantFileRecord>>
 	// ─── Environments ────────────────────────────────────────────────────────
 	readonly getEnvironmentV2: (id: string) => Effect.Effect<TenantEnvironmentRecord | null>
 	readonly createEnvironmentV2: (input: {
@@ -920,7 +946,7 @@ export type TenantObjectShape = {
 		readonly id: string
 		readonly expected_version?: number | null
 	}) => Effect.Effect<TenantEnvironmentMutationResult>
-	readonly deleteEnvironmentV2: (id: string) => Effect.Effect<TenantEnvironmentRecord | null>
+	readonly deleteEnvironmentV2: (id: string) => Effect.Effect<TenantEnvironmentDeletion>
 	readonly listEnvironmentsV2: (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
@@ -1015,6 +1041,7 @@ export type TenantObjectShape = {
 	readonly listAgentsV2: (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
+		readonly model_id?: string
 		readonly name_contains?: string
 		readonly created_from?: number
 		readonly created_through?: number
@@ -1190,13 +1217,16 @@ export type TenantObjectShape = {
 	readonly clearAutomationResourceRefs: (automationId: string) => Effect.Effect<void>
 }
 
-/** Durable Object binding for tenant metadata, resources, vaults, budgets, API keys, and audit trails. */
-export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
-
 /** Lets Tenant alarms ask the byte owner to purge a tombstoned resource and confirm completion. */
 export const TenantBytePurge = Context.Reference<(kind: ByteKind, id: string) => Promise<void>>(
 	"@checkfu/api/TenantBytePurge",
 	{ defaultValue: () => () => Promise.reject(new Error("No byte owner binding")) },
+)
+
+/** Lets Tenant alarms publish that a file reached the end of its lifetime, from the Worker that has the publishers. */
+export const TenantFileExpired = Context.Reference<(file: TenantFileRecord) => Promise<void>>(
+	"@checkfu/api/TenantFileExpired",
+	{ defaultValue: () => () => Promise.reject(new Error("No publisher binding")) },
 )
 
 /** Live `TenantDO` Durable Object implementation backed by SQLite storage and scheduled alarms. */
@@ -1207,9 +1237,10 @@ export const TenantDOLive = TenantDO.make(
 			telemetry: readTurnTelemetryReporter,
 			writer: MetricWriter,
 			purge: TenantBytePurge,
+			announceExpired: TenantFileExpired,
 			alarmPlatform: makeObjectAlarms("TenantDO"),
 		}),
-		({ state, telemetry, writer, purge, alarmPlatform }) => {
+		({ state, telemetry, writer, purge, announceExpired, alarmPlatform }) => {
 			const { storage } = state.raw
 			const sql = wrapDurableObjectSql(
 				instrumentDurableObjectSql("TenantDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
@@ -1218,8 +1249,21 @@ export const TenantDOLive = TenantDO.make(
 			let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
 			let retentionAlarmArmed = false
 
-			const store = () => (storeInstance ??= makeTenantStore(sql))
 			const alarms = () => (alarmsInstance ??= makeAlarmJobs(sql, alarmPlatform))
+			const store = () => {
+				if (storeInstance === undefined) {
+					storeInstance = makeTenantStore(sql)
+					// A migration plans jobs without setting the alarm that runs them.
+					state.raw.waitUntil(
+						Effect.runPromise(
+							Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+								Effect.promise(() => alarms().resume(nowMs)),
+							),
+						),
+					)
+				}
+				return storeInstance
+			}
 
 			const ensureRetentionAlarmArmed = async (nowMs: number): Promise<void> => {
 				if (retentionAlarmArmed) {
@@ -1270,6 +1314,7 @@ export const TenantDOLive = TenantDO.make(
 						const currentAlarms = alarms()
 						await runTenantAlarmJobs(currentStore, currentAlarms, nowMs, {
 							purge,
+							announceExpired,
 							observePurge: (kind, overdue, age, success) =>
 								state.raw.waitUntil(
 									Effect.runPromise(
@@ -1355,6 +1400,14 @@ export const TenantDOLive = TenantDO.make(
 							await ensureRetentionAlarmArmed(row.finished_at)
 						}),
 					),
+				claimRun: (input) =>
+					withRetentionAlarm(
+						(nowMs) => store().claimRun(input, nowMs),
+						() => true,
+					),
+				keyedRun: (keyHash) => Effect.sync(() => store().keyedRun(keyHash)),
+				keepRunAnswer: (input) => Effect.sync(() => store().keepRunAnswer(input)),
+				releaseRun: (input) => Effect.sync(() => store().releaseRun(input)),
 				listFailureIssues: (filter, after, limit) =>
 					Effect.sync(() => store().listFailureIssues(filter, after, limit)),
 				getFailureIssue: (workspaceId, id) =>
@@ -1365,6 +1418,7 @@ export const TenantDOLive = TenantDO.make(
 					),
 				createExporter: (...args) => Effect.sync(() => store().createExporter(...args)),
 				listExporters: (...args) => Effect.sync(() => store().listExporters(...args)),
+				resealExporter: (...args) => Effect.sync(() => store().resealExporter(...args)),
 				deleteExporter: (...args) => Effect.sync(() => store().deleteExporter(...args)),
 				recordExport: (...args) => Effect.sync(() => store().recordExport(...args)),
 				membership: (...args) => Effect.sync(() => store().membership(...args)),
@@ -1523,6 +1577,7 @@ export const TenantDOLive = TenantDO.make(
 					),
 
 				releaseRunningClaim: (input) => Effect.sync(() => store().releaseRunningClaim(input)),
+				admissionPlace: (sessionId) => Effect.sync(() => store().admissionPlace(sessionId)),
 				leaveAdmissionQueue: (sessionId) =>
 					Effect.sync(() => store().leaveAdmissionQueue(sessionId)),
 				createEvalSet: (...args) => Effect.sync(() => store().createEvalSet(...args)),
@@ -1531,7 +1586,12 @@ export const TenantDOLive = TenantDO.make(
 				deleteEvalSet: (...args) => Effect.sync(() => store().deleteEvalSet(...args)),
 				listEvalSets: (...args) => Effect.sync(() => store().listEvalSets(...args)),
 				listEvalRuns: (...args) => Effect.sync(() => store().listEvalRuns(...args)),
-				createEvalRun: (...args) => Effect.sync(() => store().createEvalRun(...args)),
+				claimedEvalRun: (...args) => Effect.sync(() => store().claimedEvalRun(...args)),
+				createEvalRun: (input, key) =>
+					withRetentionAlarm(
+						() => store().createEvalRun(input, key),
+						(result) => result.ok && key !== undefined,
+					),
 				getEvalRun: (...args) => Effect.sync(() => store().getEvalRun(...args)),
 				completeEvalRun: (...args) => Effect.sync(() => store().completeEvalRun(...args)),
 				keepEvalCaseGrades: (...args) => Effect.sync(() => store().keepEvalCaseGrades(...args)),
@@ -1762,6 +1822,7 @@ export const TenantDOLive = TenantDO.make(
 				deleteAutomationDirectory: (automationId) =>
 					Effect.sync(() => store().deleteAutomationDirectory(automationId)),
 				getFile: (id) => Effect.sync(() => store().getFile(id)),
+				getFiles: (ids) => Effect.sync(() => store().getFiles(ids)),
 				reserveFile: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().reserveFile({ ...input, now_ms: nowMs }),
@@ -1771,7 +1832,13 @@ export const TenantDOLive = TenantDO.make(
 						store().expireFileReservation(id, reservation, nowMs),
 					),
 				createFile: (input) =>
-					withStorageCount((nowMs) => store().createFile({ ...input, now_ms: nowMs })),
+					Effect.tap(
+						withStorageCount((nowMs) => store().createFile({ ...input, now_ms: nowMs })),
+						(result) =>
+							result.status === "created" && result.file.expires_at !== null
+								? Effect.promise(() => alarms().syncPlatformAlarm())
+								: Effect.void,
+					),
 				pendingSessionCleanup: (workspace) =>
 					Effect.sync(() => store().pendingSessionCleanup(workspace)),
 				confirmSessionCleanup: (workspace, id) =>
@@ -1782,9 +1849,10 @@ export const TenantDOLive = TenantDO.make(
 					withPurgeAlarm((now) => store().eraseWorkspaceBytePage(workspaceId, now)),
 				confirmBytePurge: (kind, id) => Effect.sync(() => store().confirmBytePurge(kind, id)),
 				deleteFile: (id) => withPurgeAlarm((nowMs) => store().deleteFile(id, nowMs)),
-				listFiles: (options) => Effect.sync(() => store().listFiles(options)),
-				listExpiredFiles: (limit) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().listExpiredFiles(nowMs, limit)),
+				listFiles: (options) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) =>
+						store().listFiles({ ...options, now_ms: nowMs }),
+					),
 				getEnvironmentV2: (id) => Effect.sync(() => store().getEnvironmentV2(id)),
 				createEnvironmentV2: (input) =>
 					withRetentionAlarm(

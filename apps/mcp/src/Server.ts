@@ -1,5 +1,5 @@
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
-import { MessageAgentBody } from "@checkfu/sdk/Api"
+import { CreateSessionRunBody, CreateStatelessRunBody, MessageAgentBody } from "@checkfu/sdk/Api"
 import { idempotencyHeaderError } from "@checkfu/sdk/IdempotencyKey"
 import { MAX_ARTIFACT_BODY_BYTES } from "@checkfu/sdk/Schemas"
 import * as McpProtocol from "effect/ai/McpProtocol"
@@ -22,7 +22,14 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { legacyRequest } from "./LegacyTransport.ts"
-import { CODE_MODE_TOOLS, inputs, findMatchingOperation, normalizeApiPath } from "./CodeMode.ts"
+import {
+	CODE_MODE_TOOLS,
+	inputs,
+	findMatchingOperation,
+	normalizeApiPath,
+	outlineBody,
+	pathFilter,
+} from "./CodeMode.ts"
 import type { CodeModeToolDefinition } from "./CodeMode.ts"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "./generated/Tools.ts"
 import {
@@ -46,8 +53,10 @@ import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 export const MCP_PATH = "/mcp"
 
 const INSTRUCTIONS = [
-	"Discover Checkfu API endpoints with search, execute strictly read-only GET calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
+	"Talk to an agent with message.",
+	"Discover Checkfu API endpoints and what each accepts with search, execute strictly read-only GET calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
 	"Create an agent (environment_id is optional on sessions), send user.message events or use POST /v1/sessions/{session_id}/runs, and use Automations for scheduled or event-driven workflows.",
+	"Hand off a change in a public GitHub repository with delegate_task, then collect it with task_status.",
 ].join(" ")
 
 const toCodeModeTool = (descriptor: CodeModeToolDefinition) =>
@@ -62,12 +71,28 @@ const toCodeModeTool = (descriptor: CodeModeToolDefinition) =>
 		.annotate(Tool.Idempotent, descriptor.idempotent)
 
 const isJsonObject = Schema.is(Schema.JsonObject)
+const bodyOf = Effect.map((result: Schema.JsonObject) => {
+	const answer = result["body"]
+	return isJsonObject(answer) ? answer : result
+})
 const invalidArguments = (error: Schema.SchemaError) =>
 	toolError("invalid_request_error", requestSchemaMessage(error))
 const decodeSearchInput = Schema.decodeUnknownEffect(inputs.search)
 const decodeExecuteReadInput = Schema.decodeUnknownEffect(inputs.execute_read)
 const decodeExecuteWriteInput = Schema.decodeUnknownEffect(inputs.execute_write)
 const decodeMessageInput = Schema.decodeUnknownEffect(inputs.message)
+const decodeDelegateTaskInput = Schema.decodeUnknownEffect(inputs.delegate_task)
+const decodeTaskStatusInput = Schema.decodeUnknownEffect(inputs.task_status)
+const isFileList = Schema.is(
+	Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+)
+
+const checkIdempotencyKey = (key: string | undefined) => {
+	const invalid = key === undefined ? undefined : idempotencyHeaderError(key)
+	return invalid === undefined
+		? Effect.void
+		: Effect.fail(toolError("invalid_request_error", `idempotency_key ${invalid}`))
+}
 
 const parseCanonicalApiPath = (raw: string) =>
 	Effect.try({
@@ -77,17 +102,35 @@ const parseCanonicalApiPath = (raw: string) =>
 	})
 
 const decodeMessageBody = Schema.decodeUnknownOption(MessageAgentBody)
+const decodeSessionRunBody = Schema.decodeUnknownOption(CreateSessionRunBody)
+const decodeStatelessRunBody = Schema.decodeUnknownOption(CreateStatelessRunBody)
 
-const responseBudget = (operation: GeneratedToolDescriptor, body: Schema.Json | undefined) => {
-	if (operation.name !== "agents_message") {
-		return TOOL_RESPONSE_TIMEOUT
+/** How long the API holds a request while a run goes on: only three operations do, and only for a body they accept. */
+const heldWait = (operation: GeneratedToolDescriptor, body: Schema.Json | undefined): number => {
+	const strict = { onExcessProperty: "error" } as const
+	switch (operation.name) {
+		case "agents_message":
+			return Option.match(decodeMessageBody(body, strict), {
+				onNone: () => 0,
+				onSome: (message) => (message.wait === false ? 0 : (message.timeout_ms ?? 60_000)),
+			})
+		case "sessions_createRun":
+			return Option.match(decodeSessionRunBody(body, strict), {
+				onNone: () => 0,
+				onSome: (run) => (run.wait === true ? (run.timeout_ms ?? 30_000) : 0),
+			})
+		case "runs_create":
+			return Option.match(decodeStatelessRunBody(body, strict), {
+				onNone: () => 0,
+				onSome: (run) => run.timeout_ms ?? 30_000,
+			})
+		default:
+			return 0
 	}
-	const message = decodeMessageBody(body, { onExcessProperty: "error" })
-	if (Option.isNone(message) || message.value.wait === false) {
-		return TOOL_RESPONSE_TIMEOUT
-	}
-	return TOOL_RESPONSE_TIMEOUT + (message.value.timeout_ms ?? 60_000)
 }
+
+const responseBudget = (operation: GeneratedToolDescriptor, body: Schema.Json | undefined) =>
+	TOOL_RESPONSE_TIMEOUT + heldWait(operation, body)
 
 const executeOneCall = (
 	client: HttpClient.HttpClient,
@@ -105,7 +148,7 @@ const executeOneCall = (
 	},
 	readOnly: boolean,
 	index?: number,
-): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+): Effect.Effect<Schema.JsonObject, Readonly<Record<string, Schema.Json>>> =>
 	Effect.gen(function* () {
 		const scopedClient = HttpClient.withScope(client)
 		const request = HttpClientRequest.make(call.method)(call.path).pipe(
@@ -123,7 +166,8 @@ const executeOneCall = (
 		let successful = false
 		const unknownOutcome = () =>
 			noUsableReply(
-				readOnly,
+				call.operation.readOnly ||
+					(call.operation.idempotent && call.operation.idempotencyKey === undefined),
 				call.operation.idempotencyKey !== undefined && call.idempotencyKey !== undefined,
 				successful,
 				index,
@@ -179,6 +223,36 @@ const executeOneCall = (
 		)
 	})
 
+const readFileText = (
+	client: HttpClient.HttpClient,
+	fileId: string,
+): Effect.Effect<string, Schema.Json> => {
+	const path = `/v1/files/${encodeURIComponent(fileId)}/content`
+	const unread = noUsableReply(true, false, false)
+	return Effect.gen(function* () {
+		const response = yield* HttpClient.withScope(client).execute(
+			HttpClientRequest.get(path).pipe(HttpClientRequest.setHeaders(yield* callerCredentials)),
+		)
+		const text = yield* readToolBody(response)
+		return response.status === 200 && text !== undefined ? text : yield* Effect.fail(unread)
+	}).pipe(
+		Effect.mapError((error) =>
+			error === oversizedToolResult
+				? toolError(
+						"invalid_request_error",
+						`The change exceeds the ${MAX_TOOL_RESULT_CHARACTERS}-character limit for tool results. Download it from the Checkfu API with authenticated GET ${path}.`,
+					)
+				: unread,
+		),
+		Effect.scoped,
+		Effect.timeoutOrElse({
+			duration: TOOL_RESPONSE_TIMEOUT,
+			orElse: () => Effect.fail(unread),
+		}),
+		Effect.interruptible,
+	)
+}
+
 /**
  * Runs calls in order and stops at the first that fails. The failure still carries the results of
  * the calls before it and names the calls that did not run, so a write the API accepted is seen.
@@ -190,25 +264,38 @@ const executeInOrder = (
 ): Effect.Effect<Schema.JsonObject, Schema.Json> =>
 	Effect.gen(function* () {
 		const results: Array<Schema.JsonObject> = []
+		let characters = 0
 		for (const [index, call] of calls.entries()) {
 			const outcome = yield* Effect.result(
 				executeOneCall(client, call, readOnly, calls.length > 1 ? index : undefined),
 			)
-			if (Result.isFailure(outcome)) {
-				if (calls.length === 1) {
-					return yield* Effect.fail(outcome.failure)
+			if (Result.isSuccess(outcome)) {
+				characters += JSON.stringify(outcome.success).length
+				if (results.length === 0 || characters <= MAX_TOOL_RESULT_CHARACTERS) {
+					results.push(outcome.success)
+					continue
 				}
-				const failure = outcome.failure
-				const answer: Schema.JsonObject = {
-					type: "error",
-					error: isApiError(failure) ? { ...failure.error } : failure,
-					results,
-					failed_call: { index, method: call.method, path: call.path },
-					not_run: calls.slice(index + 1).map(({ method, path }) => ({ method, path })),
-				}
-				return yield* Effect.fail(answer)
 			}
-			results.push(outcome.success)
+			const failure = Result.isFailure(outcome)
+				? outcome.failure
+				: toolError(
+						readOnly ? "invalid_request_error" : "response_too_large",
+						`The results of calls[0] to calls[${index}] together exceed the ${MAX_TOOL_RESULT_CHARACTERS}-character limit for tool results. ${
+							readOnly
+								? `Run calls[${index}] and the calls after it in another batch.`
+								: `The API accepted calls[${index}]: read the resource to see its result, and do not send that call again. Run the calls after it in another batch.`
+						}`,
+					)
+			if (calls.length === 1) {
+				return yield* Effect.fail(failure)
+			}
+			const answer: Schema.JsonObject = {
+				...failure,
+				results,
+				failed_call: { index, method: call.method, path: call.path },
+				not_run: calls.slice(index + 1).map(({ method, path }) => ({ method, path })),
+			}
+			return yield* Effect.fail(answer)
 		}
 		return { results }
 	})
@@ -260,21 +347,53 @@ const QUERY_FILLER = new Set([
 	"with",
 ])
 
-/** The words of a query that can match an endpoint. */
+/** Words people use, in the singular, and the catalog's words for the same thing. */
+const QUERY_SYNONYMS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
+	["activity", ["audit"]],
+	["add", ["create"]],
+	["changed", ["audit"]],
+	["cost", ["usage"]],
+	["cron", ["automation"]],
+	["delete", ["archive"]],
+	["edit", ["update"]],
+	["error", ["issue"]],
+	["limit", ["budget"]],
+	["log", ["event", "audit"]],
+	["remove", ["delete", "archive"]],
+	["reply", ["message"]],
+	["retry", ["rerun"]],
+	["schedule", ["automation", "create"]],
+	["secret", ["credential", "vault"]],
+	["spend", ["budget", "usage"]],
+	["spending", ["budget", "usage"]],
+	["start", ["create"]],
+	["transcript", ["event"]],
+	["undo", ["rollback", "restore"]],
+	["user", ["people"]],
+	["who", ["audit"]],
+])
+
+const synonymsOf = (term: string): ReadonlyArray<string> =>
+	QUERY_SYNONYMS.get(term) ?? QUERY_SYNONYMS.get(term.replace(/s$/u, "")) ?? []
+
+/** The words of a query that can match an endpoint, without the punctuation a sentence puts around them. */
 const queryTerms = (query: string): ReadonlyArray<string> =>
 	query
 		.toLowerCase()
 		.split(/\s+/u)
+		.map((term) => term.replaceAll(/^[^\w/{]+|[^\w/}]+$/gu, ""))
 		.filter((term) => term.length > 0 && !QUERY_FILLER.has(term))
 
 /**
  * How many of the query's terms an endpoint matches, and how well: a term in its name counts most, then in its
- * title or path, then only in its description, and a name whose operation words the terms all name comes first.
+ * title or path, then only in its description. A synonym counts one less than the word itself. A name whose
+ * operation words the terms all name, along with its group, comes first.
  */
 const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>) => {
 	const [group = "", operation = ""] = tool.name.split("_", 2)
 	const operationWords = wordsOf(operation)
-	const nameWords = [...wordsOf(group), ...operationWords]
+	const groupWords = wordsOf(group)
+	const nameWords = [...groupWords, ...operationWords]
 	const titleWords = wordsOf(`${tool.title} ${tool.path}`)
 	const haystack = `${tool.name} ${tool.title} ${tool.path} ${tool.description}`.toLowerCase()
 	const weight = (term: string) =>
@@ -285,8 +404,12 @@ const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>
 				: haystack.includes(term)
 					? 1
 					: 0
-	const weights = terms.map(weight)
-	const named = operationWords.every((word) => terms.some((term) => namesWord(term, word)))
+	const weights = terms.map((term) =>
+		Math.max(weight(term), ...synonymsOf(term).map((synonym) => weight(synonym) - 1)),
+	)
+	const spoken = terms.flatMap((term) => [term, ...synonymsOf(term)])
+	const isSpoken = (word: string) => spoken.some((term) => namesWord(term, word))
+	const named = groupWords.some(isSpoken) && operationWords.every(isSpoken)
 	return {
 		matched: weights.filter((each) => each > 0).length + (named ? 1 : 0),
 		weight: weights.reduce<number>((total, each) => total + each, 0),
@@ -338,12 +461,12 @@ const makeCodeMode = (
 					)
 					const terms = queryTerms(args.query ?? "")
 					const methodFilter = args.method?.toUpperCase()
-					const prefix = args.path_prefix
+					const inPrefix = pathFilter(searchableCatalog, args.path_prefix)
 					const offset = args.offset ?? 0
 					const limit = Math.max(1, Math.min(25, Math.floor(args.limit ?? 10)))
 					const scored = searchableCatalog.flatMap((tool, index) =>
 						(methodFilter !== undefined && tool.method.toUpperCase() !== methodFilter) ||
-						(prefix !== undefined && !tool.path.startsWith(prefix))
+						!inPrefix(tool)
 							? []
 							: [
 									{
@@ -357,25 +480,27 @@ const makeCodeMode = (
 					)
 					// An endpoint that matches some of the words is kept, ranked by how many; one that deletes ranks after its equals.
 					const matches = scored.filter(({ score }) => score.matched > 0)
-					const ranked = matches
-						.toSorted(
-							(a, b) =>
-								Number(b.exact) - Number(a.exact) ||
-								b.score.matched - a.score.matched ||
-								b.score.weight - a.score.weight ||
-								Number(a.tool.method === "DELETE") - Number(b.tool.method === "DELETE") ||
-								a.index - b.index,
-						)
-						.map(({ tool }) => tool)
+					const ranked = matches.toSorted(
+						(a, b) =>
+							Number(b.exact) - Number(a.exact) ||
+							b.score.matched - a.score.matched ||
+							b.score.weight - a.score.weight ||
+							Number(a.tool.method === "DELETE") - Number(b.tool.method === "DELETE") ||
+							a.index - b.index,
+					)
 					const endpoints: Array<Schema.JsonObject> = ranked
 						.slice(offset, offset + limit)
-						.map((tool) => ({
+						.map(({ tool, exact }) => ({
 							name: tool.name,
 							method: tool.method,
 							path: tool.path,
 							title: tool.title,
 							description: tool.description,
 							readOnly: tool.readOnly,
+							...(tool.query === undefined ? {} : { query: tool.query }),
+							...(tool.body === undefined
+								? {}
+								: { body: exact ? tool.body : outlineBody(tool.body) }),
 							...(tool.idempotencyKey === undefined ? {} : { idempotencyKey: tool.idempotencyKey }),
 						}))
 					const next = offset + endpoints.length
@@ -414,28 +539,65 @@ const makeCodeMode = (
 			message: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
 				Effect.gen(function* () {
 					yield* requireWrite
-					const args = yield* decodeMessageInput(input, { onExcessProperty: "error" }).pipe(
-						Effect.mapError(invalidArguments),
-					)
-					const path = `/v1/agents/${args.agent_id}/message`
+					const { agent_id, idempotency_key, ...body } = yield* decodeMessageInput(input, {
+						onExcessProperty: "error",
+					}).pipe(Effect.mapError(invalidArguments))
+					yield* checkIdempotencyKey(idempotency_key)
+					const path = `/v1/agents/${agent_id}/message`
 					const operation = yield* resolveOperation("POST", path)
-					const result = yield* executeOneCall(
-						client,
-						{
-							operation,
-							method: "POST",
-							path,
-							body: {
-								input: args.input,
-								...(args.key === undefined ? {} : { key: args.key }),
-								...(args.actor === undefined ? {} : { actor: args.actor }),
-								...(args.timeout_ms === undefined ? {} : { timeout_ms: args.timeout_ms }),
-							},
-						},
-						false,
+					return yield* bodyOf(
+						executeOneCall(
+							client,
+							{ operation, method: "POST", path, body, idempotencyKey: idempotency_key },
+							false,
+						),
 					)
-					const answer = result["body"]
-					return isJsonObject(answer) ? answer : result
+				}),
+
+			delegate_task: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+				Effect.gen(function* () {
+					yield* requireWrite
+					const { idempotency_key, ...task } = yield* decodeDelegateTaskInput(input, {
+						onExcessProperty: "error",
+					}).pipe(Effect.mapError(invalidArguments))
+					yield* checkIdempotencyKey(idempotency_key)
+					const path = "/v1/coding_tasks"
+					const operation = yield* resolveOperation("POST", path)
+					return yield* bodyOf(
+						executeOneCall(
+							client,
+							{
+								operation,
+								method: "POST",
+								path,
+								body: { ...task, mode: "patch" },
+								idempotencyKey: idempotency_key,
+							},
+							false,
+						),
+					)
+				}),
+
+			task_status: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+				Effect.gen(function* () {
+					const { task_id, changes } = yield* decodeTaskStatusInput(input, {
+						onExcessProperty: "error",
+					}).pipe(Effect.mapError(invalidArguments))
+					const read = (path: string, query?: { readonly kind: string }) =>
+						Effect.flatMap(resolveOperation("GET", path), (operation) =>
+							bodyOf(executeOneCall(client, { operation, method: "GET", path, query }, true)),
+						)
+					const path = `/v1/coding_tasks/${task_id}`
+					const task: Readonly<Record<string, Schema.Json>> = yield* read(path)
+					if (changes === undefined || task["artifacts"] !== "available") {
+						return task
+					}
+					const files = yield* read(`${path}/artifacts`, { kind: changes })
+					const file = isFileList(files) ? files.data[0] : undefined
+					return {
+						...task,
+						changes: file === undefined ? null : yield* readFileText(client, file.id),
+					}
 				}),
 
 			execute_write: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
@@ -480,12 +642,7 @@ const makeCodeMode = (
 									),
 								)
 							}
-							const invalid = idempotencyHeaderError(call.idempotency_key)
-							if (invalid !== undefined) {
-								return yield* Effect.fail(
-									toolError("invalid_request_error", `idempotency_key ${invalid}`),
-								)
-							}
+							yield* checkIdempotencyKey(call.idempotency_key)
 						} else if (operation.idempotencyKey === "required") {
 							return yield* Effect.fail(
 								toolError("invalid_request_error", `${manifestKey} requires idempotency_key.`),
@@ -543,12 +700,8 @@ const errorResponse = (
 		),
 	)
 
-const unauthorizedResponse = errorResponse(
-	401,
-	"authentication_error",
-	"Invalid or missing API key.",
-	{ "www-authenticate": "Bearer" },
-)
+const unauthorizedResponse = (message: string) =>
+	errorResponse(401, "authentication_error", message, { "www-authenticate": "Bearer" })
 
 const MCP_ENVELOPE_BYTES = 64 * 1024
 
@@ -656,13 +809,17 @@ const admission = <E, R>(
 			return yield* app
 		}
 		const api = yield* ApiBinding
+		if (!hasCredential(request.headers)) {
+			return yield* unauthorizedResponse(
+				"No API key was sent. Send it as Authorization: Bearer <key> or in the x-api-key header.",
+			)
+		}
 		if (
-			!hasCredential(request.headers) ||
 			Object.values(credentialHeaders(request.headers)).some((value) =>
 				/^(?:Bearer\s+)?cfoa_[rw]_/iu.test(value),
 			)
 		) {
-			return yield* unauthorizedResponse
+			return yield* unauthorizedResponse("Invalid or missing API key.")
 		}
 		const verdict = yield* Effect.tryPromise({
 			try: async (signal): Promise<CredentialVerdict> => {
@@ -694,7 +851,7 @@ const admission = <E, R>(
 			Effect.interruptible,
 		)
 		if (verdict.kind === "rejected") {
-			return yield* unauthorizedResponse
+			return yield* unauthorizedResponse("Invalid or missing API key.")
 		}
 		if (verdict.kind === "client_error") {
 			return yield* errorResponse(
@@ -725,7 +882,11 @@ const admission = <E, R>(
 			bodyLimit,
 		)
 		if (oversized) {
-			return yield* errorResponse(413, "payload_too_large", "Request body is too large.")
+			return yield* errorResponse(
+				413,
+				"payload_too_large",
+				`Request body exceeds ${MAX_MCP_BODY_BYTES} bytes.`,
+			)
 		}
 		const version = request.headers["mcp-protocol-version"]
 		const legacy =

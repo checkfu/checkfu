@@ -37,12 +37,8 @@ const program = Effect.gen(function* () {
 		system: "You are concise and helpful.",
 	})
 
-	const env = yield* client.environments.create({ name: "default" })
-
-	const session = yield* client.sessions.create({
-		agent: agent.id,
-		environment_id: env.id,
-	})
+	// Without environment_id the session uses the workspace's default environment.
+	const session = yield* client.sessions.create({ agent: agent.id })
 
 	yield* client.sessions.events.send(session.id, {
 		events: [{ type: "user.message", content: [{ type: "text", text: "Hello Checkfu!" }] }],
@@ -98,8 +94,7 @@ import Checkfu from "@checkfu/sdk"
 const client = new Checkfu()
 
 const agent = await client.agents.create({ name: "Assistant", model: "your-model-id" })
-const env = await client.environments.create({ name: "default" })
-const session = await client.sessions.create({ agent: agent.id, environment_id: env.id })
+const session = await client.sessions.create({ agent: agent.id })
 
 await client.sessions.events.send(session.id, {
 	events: [{ type: "user.message", content: [{ type: "text", text: "Hello Checkfu!" }] }],
@@ -160,7 +155,7 @@ The binding delivers each request straight to the API Worker; `baseURL` still se
 
 Secret request fields such as a vault credential's `auth.token` take a plain string. The SDK keeps
 the value out of logs and error messages. `secret()` (or `Checkfu.secret()`) is optional: it wraps a
-value you want to pass around without printing it, using the SDK's own copy of `effect`:
+value you want to pass around without printing it:
 
 ```ts
 import Checkfu, { secret } from "@checkfu/sdk"
@@ -176,7 +171,7 @@ await client.vaults.credentials.create(vault.id, {
 })
 ```
 
-A secret wrapped by another copy of `effect` is refused with `Expected a string or secret(value) from
+The Promise client refuses an Effect `Redacted` value, and the Effect client one made by another copy of `effect`, with `Expected a string or secret(value) from
 @checkfu/sdk`. On the wire the value is sent as a normal JSON string. A repository's `authorization_token` (in `sessions.create` resources and
 `sessions.resources.update`) is a plain string.
 
@@ -199,7 +194,7 @@ reading its body, so a large file can stream to disk or into another response. A
 `signal` also cancels the body. `files.bytes` and `artifacts.versions.bytes` read the whole body into a
 `Uint8Array`. The Effect client's `content` methods return bytes.
 
-`body` can be a `Uint8Array`, `ArrayBuffer` or `Blob`. Attach a file to a session with
+`body` can be a `Uint8Array`, an `ArrayBuffer`, a `Blob` or `File`, a fetch `Response`, a `ReadableStream` or an async iterable of bytes such as a Node read stream. Attach a file to a session with
 `resources: [{ type: "file", file_id: file.id }]`, or use it in an artifact version.
 
 Set `maxBytes` on `files.bytes` and `artifacts.versions.bytes` (or the Effect client's `content`
@@ -220,7 +215,7 @@ Both examples return control when the stream reports an idle or terminated sessi
 
 Other idle stop reasons settle the turn, including an interrupt. A `session.error` event reports a failure or a retry, with details in `error.retry_status`. A terminal failure emits `session.status_terminated` and may leave the stream open. For an archived session the stream closes after any remaining events. If the cursor already covers those events, it closes immediately.
 
-A newer server can send event types that this SDK version does not know. Such an event has `type: "unknown_event"`, its original `event_type`, and its full payload under `raw`. Ignore the ones you do not handle. The stream advances using the event's `seq` when reconnecting. Fields such as a stop reason can also hold values added later, so give a `switch` over one a default branch.
+A newer server can send event types that this SDK version does not know. Such an event has `type: "unknown_event"`, its original `event_type`, and its full payload under `raw`. Ignore the ones you do not handle. The Effect client's `sessions.events.list` reads such an event the same way; the Promise client's `sessions.events.list` returns every event as it was sent. The stream advances using the event's `seq` when reconnecting. Fields such as a stop reason can also hold values added later, so give a `switch` over one a default branch.
 
 ## Sending session events
 
@@ -232,7 +227,7 @@ If a batch exceeds the byte limit, combine adjacent text blocks using `blocks.ma
 
 The Promise client defaults to SSE. Use `client.sessions.events.stream(id, { after }, { transport: "websocket" })` to switch to a WebSocket. This requires a runtime with a global WebSocket and an endpoint that accepts upgrades. Custom fetch hooks still apply to ordinary HTTP requests. The socket sends the bearer credential, workspace, version and last event ID in its opening message. Use a secure origin outside local development.
 
-Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over the same connection. It reads the latest cursor and submits the initial prompt over HTTP. For side effects that must survive a restart, use `resumeToolCalls` with a durable store. Capture the latest channel with the stream option `onToolChannel(channel)` and pass it as `channel` to `resumeToolCalls`. It checks the committed pause over HTTP and submits recorded results over the socket. If an acknowledgment is lost, resume again with the same store and the new channel.
+Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over the same connection. It reads the latest cursor and submits the initial prompt over HTTP. If the socket drops while a tool runs, that tool's answer is sent over HTTP. For side effects that must survive a restart, use `resumeToolCalls` with a durable store. Capture the latest channel with the stream option `onToolChannel(channel)` and pass it as `channel` to `resumeToolCalls`. It checks the committed pause over HTTP and submits recorded results over the socket. If an acknowledgment is lost, resume again with the same store and the new channel.
 
 ## Reconnecting event streams
 
@@ -245,7 +240,7 @@ Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over t
 | `openTimeoutMs` | 60,000 | How long to wait for the stream to open |
 | `idleTimeoutMs` | 60,000 | How long the stream may go without receiving any bytes; `0` disables it |
 | `maxReconnectAttempts` | 5 | Consecutive reconnects without progress before failing |
-| `baseReconnectDelayMs` | 250 | First reconnect delay, doubled on each attempt |
+| `baseReconnectDelayMs` | 250 | First reconnect delay, doubled on each attempt up to one minute |
 | `healthyIdleDurationMs` | 5,000 | How long an open connection must last to count as progress |
 
 The API sends a `: keepalive` comment every 15 seconds, and each one resets the idle timer, so a direct stream on an idle session stays open. An `APIConnectionTimeoutError` from the idle timer means no bytes arrived at all, usually because a proxy in between buffers the response.
@@ -283,7 +278,7 @@ Deleting returns `{ id, type: "vault_deleted" }` for a vault and `{ id, type: "v
 
 ## Checking a queued run
 
-`automations.run` returns a `201` queued receipt (`status: "queued"`) with the run `id` and reserved `session_id`. Call `automationRuns.retrieve(queued.id)`, which waits briefly for the session opening to settle and returns `ServiceUnavailableError` (HTTP 503) while still starting (automatically retried by the SDK). Settled runs return `session_id` on success or `error` on admission failure.
+`automations.run` returns a `201` queued receipt (`status: "queued"`) with the run `id` and, for an automation without a workflow, the reserved `session_id` (`null` for a workflow, whose agent steps open their own sessions). Call `automationRuns.retrieve(queued.id)`, which waits briefly for the session opening to settle and returns `ServiceUnavailableError` (HTTP 503) while still starting (automatically retried by the SDK). A settled run of an automation without a workflow returns `session_id` on success or `error` on admission failure.
 
 ## Operation type helpers
 
@@ -308,7 +303,7 @@ type CreateAgentBody = BodyOf<Op<"agents.create">>
 
 ## Retries, idempotency, and errors
 
-- **Retries:** enabled by default (`maxRetries: 2`) with exponential backoff + jitter and `Retry-After` / `Retry-After-Ms` support. Safe retries automatically attach a stable `Idempotency-Key` on `agents.create`, `environments.create`, `sessions.create`, and `sessions.events.send` unless disabled (`autoIdempotencyKey: false`).
+- **Retries:** enabled by default (`maxRetries: 2`) with exponential backoff + jitter and `Retry-After` / `Retry-After-Ms` support. Safe retries automatically attach a stable `Idempotency-Key` on every write that accepts one, such as `agents.create`, `sessions.create` and `sessions.events.send`, unless disabled (`autoIdempotencyKey: false`).
 - **Security:** refuses non-loopback `http://` base URLs by default (`allowInsecureHttp: true` to opt in) and never follows 3xx redirects with credentials.
 
 ### Handling SDK errors

@@ -26,18 +26,18 @@ import { followsLink, hrefWith, Navigate } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
 
 const SignIn = Component.lazy("SignIn", () =>
-	import("../pages/SignIn.ts").then(({ SignIn }) => SignIn),
+	import("../pages/SignIn.ts").then((module) => module.SignIn),
 )
 const WorkspaceSwitcher = Component.lazy("WorkspaceSwitcher", () =>
-	import("./WorkspaceSwitcher.ts").then(({ WorkspaceSwitcher }) => WorkspaceSwitcher),
+	import("./WorkspaceSwitcher.ts").then((module) => module.WorkspaceSwitcher),
 )
 
 const ScreenPreloader = Component.lazy("ScreenPreloader", () =>
-	import("./ScreenPreloader.ts").then(({ ScreenPreloader }) => ScreenPreloader),
+	import("./ScreenPreloader.ts").then((module) => module.ScreenPreloader),
 )
 
 const DashboardPageFinder = Component.lazy("DashboardPageFinder", () =>
-	import("./DashboardPageFinder.ts").then(({ DashboardPageFinder }) => DashboardPageFinder),
+	import("./DashboardPageFinder.ts").then((module) => module.DashboardPageFinder),
 )
 
 const Theme = Schema.Literals(["light", "dark"])

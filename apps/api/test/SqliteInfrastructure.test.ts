@@ -6,8 +6,56 @@ import {
 	currentSchemaVersion,
 } from "../src/Sqlite/Migrations.ts"
 import type { DoMigration } from "../src/Sqlite/Migrations.ts"
+import type { DoSql } from "../src/Sqlite/SqlStorage.ts"
 import { TENANT_MIGRATIONS } from "../src/Tenant/TenantMigrations.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
+
+describe("a transaction within a transaction, as a Durable Object runs one", () => {
+	const stored = (work: (sql: DoSql, add: (id: string) => void) => void) => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			sql.exec("CREATE TABLE items (id TEXT PRIMARY KEY)")
+			work(sql, (id) => {
+				sql.exec("INSERT INTO items (id) VALUES (?)", id)
+			})
+			return Array.from(sql.exec("SELECT id FROM items ORDER BY id"), ({ id }) => id)
+		} finally {
+			close()
+		}
+	}
+
+	it("rolls back only the inner part when the outer one catches its failure", () => {
+		expect(
+			stored((sql, add) => {
+				sql.transaction(() => {
+					add("a-before")
+					expect(() =>
+						sql.transaction(() => {
+							add("b-inner")
+							throw new Error("inner")
+						}),
+					).toThrow("inner")
+					sql.transaction(() => add("c-second"))
+					add("d-after")
+				})
+			}),
+		).toEqual(["a-before", "c-second", "d-after"])
+	})
+
+	it("rolls back a finished inner part when the outer one fails", () => {
+		expect(
+			stored((sql, add) => {
+				expect(() =>
+					sql.transaction(() => {
+						sql.transaction(() => add("a-inner"))
+						throw new Error("outer")
+					}),
+				).toThrow("outer")
+				sql.transaction(() => add("b-later"))
+			}),
+		).toEqual(["b-later"])
+	})
+})
 
 describe("SQLite DO Migrations and AlarmJobs multiplexer", () => {
 	it("applies append-only migrations monotonically, is idempotent, and opens newer data down to its compatibility floor", () => {

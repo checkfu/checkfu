@@ -5,7 +5,7 @@ import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
-import { USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { NOT_FOUND_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunOptions, CliRunResult } from "./helpers/CliHarness.ts"
 
@@ -27,6 +27,8 @@ interface ChannelInput {
 	readonly environment_id?: string
 	readonly application_id?: string
 	readonly senders?: { readonly type: string; readonly ids?: ReadonlyArray<string> }
+	readonly sender_vaults?: { readonly type: string } | null
+	readonly connection_requests?: { readonly type: string } | null
 	readonly credential?: { readonly vault_id: string; readonly credential_id: string }
 	readonly signing_secret?: string
 }
@@ -132,7 +134,18 @@ const fakeChannels = () => {
 				return Response.json(channel)
 			}
 			if (request.method === "POST") {
-				const updated: Channel = { ...channel, ...(JSON.parse(body ?? "{}") as ChannelInput) }
+				const {
+					sender_vaults = channel.sender_vaults,
+					connection_requests = channel.connection_requests,
+					...input
+				} = JSON.parse(body ?? "{}") as ChannelInput
+				const { sender_vaults: _vaults, connection_requests: _requests, ...kept } = channel
+				const updated: Channel = {
+					...kept,
+					...input,
+					...(sender_vaults ? { sender_vaults } : {}),
+					...(connection_requests ? { connection_requests } : {}),
+				}
 				channels.set(id, updated)
 				return Response.json(updated)
 			}
@@ -400,6 +413,34 @@ describe("checkfu apply with channel files", () => {
 				}).pipe(Effect.provide(layer)),
 			),
 	)
+	it.live("shows the API's refusal and removes the stored token when the agent is gone", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				const result = yield* cli.run(
+					["apply", "--lock-file", files.lockFile, "--yes", files.root],
+					{
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: (next, request) =>
+							request.method === "POST" && new URL(request.url).pathname === "/v1/inbound_channels"
+								? Promise.resolve(
+										errorEnvelope("not_found_error", "Active agent or environment not found.", 404),
+									)
+								: fake.intercept(next, request),
+					},
+				)
+				expect(result.exitCode).toBe(NOT_FOUND_EXIT_CODE)
+				expectNoSecrets(result.stdout, result.stderr)
+				expect(result.stderr).toContain("Active agent or environment not found.")
+				expect(result.stderr).toContain("fix the field named above and apply again.")
+				expect(result.stderr).not.toContain("Check inbound channels for credential")
+				expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(1)
+			}).pipe(Effect.provide(layer)),
+		),
+	)
 	it.live("creates, keeps, updates, replaces and revokes a channel from its file", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -614,6 +655,63 @@ describe("checkfu apply with channel files", () => {
 				expect(rotated?.reason).toContain("--rotate-secrets")
 				expect(rotated?.id).not.toBe(first?.id)
 				expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(3)
+			}).pipe(Effect.provide(layer)),
+		),
+	)
+
+	it.live("turns sender vaults and connect links on and off without replacing the channel", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				const options = {
+					fileSystem: NodeFileSystem.layer,
+					env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+					interceptFetch: fake.intercept,
+				}
+				const args = ["apply", "--lock-file", files.lockFile]
+				const apply = cli.run([...args, "--yes", files.root], options)
+				const file = "./channels/support.yaml"
+				const plain =
+					"channel: telegram\nagent: ../agents/support.md\ntoken_env: TELEGRAM_BOT_TOKEN\n"
+				const created = row(yield* apply, file)
+
+				yield* files.write(
+					"channels/support.yaml",
+					`${plain}sender_vaults:\n  type: create\nconnection_requests:\n  type: reply\n`,
+				)
+				const preview = yield* cli.run([...args, "--dry-run", files.root], options)
+				expect(row(preview, file)).toMatchObject({
+					action: "update",
+					changes: {
+						sender_vaults: { from: null, to: { type: "create" } },
+						connection_requests: { from: null, to: { type: "reply" } },
+					},
+				})
+				expect(row(yield* apply, file)).toMatchObject({ action: "update", id: created?.id })
+				expect(fake.channels.get(created?.id ?? "")).toMatchObject({
+					sender_vaults: { type: "create" },
+					connection_requests: { type: "reply" },
+				})
+				expect(row(yield* apply, file)).toMatchObject({ action: "unchanged" })
+
+				yield* files.write("channels/support.yaml", plain)
+				expect(row(yield* apply, file)).toMatchObject({
+					action: "update",
+					id: created?.id,
+					fields: ["sender_vaults", "connection_requests"],
+				})
+				expect(
+					fake
+						.calls("POST", /^\/v1\/inbound_channels\/inc_/u)
+						.map(({ body }) => JSON.parse(body ?? "{}") as unknown),
+				).toEqual([
+					{ sender_vaults: { type: "create" }, connection_requests: { type: "reply" } },
+					{ sender_vaults: null, connection_requests: null },
+				])
+				expect(row(yield* apply, file)).toMatchObject({ action: "unchanged" })
+				expect(fake.calls("POST", /^\/v1\/inbound_channels$/u)).toHaveLength(1)
 			}).pipe(Effect.provide(layer)),
 		),
 	)

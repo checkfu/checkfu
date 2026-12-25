@@ -1,4 +1,4 @@
-import { channelCreateInputs } from "@checkfu/authoring/channel"
+import { channelCreateInputs, channelSenderSettings } from "@checkfu/authoring/channel"
 import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import type { LockEntry } from "@checkfu/authoring/lockfile"
 import { resourceKinds } from "@checkfu/authoring/project"
@@ -242,7 +242,19 @@ const withFileReferences = (
 			: body
 	}
 	if (kind === "agent") {
-		return withSubagentFiles(body, files)
+		const linked = withSubagentFiles(body, files)
+		const stores = linked["memory_stores"]
+		return isJsonArray(stores)
+			? withField(
+					linked,
+					"memory_stores",
+					stores.map((mount) =>
+						isJsonObject(mount) && mount["type"] === "memory_store"
+							? withField(mount, "memory_store_id", idReference(mount["memory_store_id"], files))
+							: mount,
+					),
+				)
+			: linked
 	}
 	if (kind !== "automation") {
 		return body
@@ -437,8 +449,8 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 					agent: files.get(agent_id)?.reference ?? agent_id,
 					environment: files.get(environment_id)?.reference ?? environment_id,
 					...Object.fromEntries(
-						[...channelCreateInputs, "senders" as const].flatMap((field) =>
-							channel[field] === undefined ? [] : [[field, channel[field]] as const],
+						["senders" as const, ...channelSenderSettings, ...channelCreateInputs].flatMap(
+							(field) => (channel[field] === undefined ? [] : [[field, channel[field]] as const]),
 						),
 					),
 					...sources,

@@ -42,6 +42,12 @@ it("documents every registered public error code", () => {
 	)
 })
 
+const GrowingSchema = Schema.Struct({
+	allOf: Schema.Tuple([Schema.Struct({ enum: Schema.Array(Schema.String) })]),
+})
+const knownValues = (field: Schema.Top) =>
+	Schema.decodeUnknownSync(GrowingSchema)(Schema.toJsonSchemaDocument(field).schema).allOf[0].enum
+
 it("documents every idle stop reason once in the Stop reasons table", () => {
 	const documentedReasons = (source: string) => {
 		const section = source.split("\n## Stop reasons\n")[1]?.split("\n## ")[0] ?? ""
@@ -49,7 +55,7 @@ it("documents every idle stop reason once in the Stop reasons table", () => {
 			.flatMap(([, reason]) => (reason === undefined ? [] : [reason]))
 			.sort(alphabetical)
 	}
-	const expected = [...IdleStopReason.fields.type.literals].sort(alphabetical)
+	const expected = [...knownValues(IdleStopReason.fields.type)].sort(alphabetical)
 	const events = read("apps/docs/reference/events.mdx")
 	expect(documentedReasons(events)).toEqual(expected)
 	expect(documentedReasons(events.replace(/^\|\s*`budget_unavailable`[^\n]*\n/mu, ""))).not.toEqual(
@@ -68,7 +74,7 @@ it("gives each retry_status one meaning, with retrying as non-fatal and not only
 		),
 	)
 	expect([...rows.keys()].sort(alphabetical)).toEqual(
-		[...RetryStatus.fields.type.literals].sort(alphabetical),
+		[...knownValues(RetryStatus.fields.type)].sort(alphabetical),
 	)
 	expect(rows.get("retrying")).toMatch(/^Non-fatal: the turn continues\./u)
 	expect(rows.get("retrying")).toContain("`unreadable_event`")
@@ -96,8 +102,18 @@ it("describes the raw provider route separately from endpoint management", () =>
 	})
 	const schemaAt = (operation: Schema.JsonObject, status: number) => {
 		const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
-		const response = jsonObject(jsonObject(operation["responses"])[String(status)])
-		return jsonObject(jsonObject(jsonObject(response["content"])["application/json"])["schema"])
+		const read = (value: unknown): Schema.JsonObject => {
+			const found = jsonObject(value)
+			const reference = found["$ref"]
+			return typeof reference === "string"
+				? reference
+						.split("/")
+						.slice(1)
+						.reduce((from, key) => jsonObject(from[key]), document)
+				: found
+		}
+		const response = read(jsonObject(operation["responses"])[String(status)])
+		return read(jsonObject(jsonObject(response["content"])["application/json"])["schema"])
 	}
 	const responseVariants = schemaAt(delivery, 200)["anyOf"]
 	expect(responseVariants).toHaveLength(6)

@@ -10,8 +10,16 @@ const hasControlOrWhitespace = (value: string): boolean => {
 	return /\s/.test(value)
 }
 
+const WORKSPACE_MODEL_NAMES = new Set(["workspace-default", "workspace-fast"])
+
+/** Whether a name stands for a workspace's model, so that no provider and no model may carry it. */
+export const isWorkspaceModelName = (name: string): boolean => WORKSPACE_MODEL_NAMES.has(name)
+
 export const isValidModelId = (modelId: string): boolean =>
-	modelId.length > 0 && modelId.length <= MAX_MODEL_ID_LENGTH && !hasControlOrWhitespace(modelId)
+	modelId.length > 0 &&
+	modelId.length <= MAX_MODEL_ID_LENGTH &&
+	!hasControlOrWhitespace(modelId) &&
+	!isWorkspaceModelName(modelId)
 
 export const stripVariantSuffix = (modelId: string): string => {
 	const colonIndex = modelId.indexOf(":")

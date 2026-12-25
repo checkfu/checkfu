@@ -62,6 +62,14 @@ const snapshotPaginationQuery = <Query extends object>(
 }
 
 export interface CheckfuOperations {
+	readonly "activity.list": OperationShape<
+		EndpointParams<"activity", "list">,
+		RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		RequestBody<"activity", "list">,
+		EndpointSuccess<"activity", "list">,
+		EndpointJsonSuccess<"activity", "list">,
+		EndpointJsonBody<"activity", "list">
+	>
 	readonly "agents.archive": OperationShape<
 		EndpointParams<"agents", "archive">,
 		RelaxOptionalProps<EndpointQuery<"agents", "archive">>,
@@ -1294,6 +1302,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_channels", "get_identity">,
 		EndpointJsonBody<"inbound_channels", "get_identity">
 	>
+	readonly "inboundChannels.pairingCodes.create": OperationShape<
+		EndpointParams<"inbound_channels", "create_pairing_code">,
+		EndpointQuery<"inbound_channels", "create_pairing_code">,
+		RequestBody<"inbound_channels", "create_pairing_code">,
+		EndpointSuccess<"inbound_channels", "create_pairing_code">,
+		EndpointJsonSuccess<"inbound_channels", "create_pairing_code">,
+		EndpointJsonBody<"inbound_channels", "create_pairing_code">
+	>
 	readonly "issues.list": OperationShape<
 		EndpointParams<"sessions", "listIssues">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listIssues">>,
@@ -1574,6 +1590,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"provider_credentials", "update">,
 		EndpointJsonBody<"provider_credentials", "update">
 	>
+	readonly "runs.batch": OperationShape<
+		EndpointParams<"automations", "createBatchRun">,
+		EndpointQuery<"automations", "createBatchRun">,
+		RequestBody<"automations", "createBatchRun">,
+		EndpointSuccess<"automations", "createBatchRun">,
+		EndpointJsonSuccess<"automations", "createBatchRun">,
+		EndpointJsonBody<"automations", "createBatchRun">
+	>
 	readonly "runs.create": OperationShape<
 		EndpointParams<"sessions", "createStatelessRun">,
 		EndpointQuery<"sessions", "createStatelessRun">,
@@ -1747,6 +1771,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"sessions", "listInputs">,
 		EndpointJsonSuccess<"sessions", "listInputs">,
 		EndpointJsonBody<"sessions", "listInputs">
+	>
+	readonly "sessions.inputs.steer": OperationShape<
+		EndpointParams<"sessions", "steerInput">,
+		EndpointQuery<"sessions", "steerInput">,
+		RequestBody<"sessions", "steerInput">,
+		EndpointSuccess<"sessions", "steerInput">,
+		EndpointJsonSuccess<"sessions", "steerInput">,
+		EndpointJsonBody<"sessions", "steerInput">
 	>
 	readonly "sessions.outputs.history": OperationShape<
 		EndpointParams<"sessions", "listOutputHistory">,
@@ -2313,6 +2345,83 @@ export interface CheckfuOperations {
 export type CheckfuOperationId = keyof CheckfuOperations
 export type Op<K extends CheckfuOperationId> = CheckfuOperations[K]
 
+export class EffectActivityResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"activity", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"activity", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"activity", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"activity", "list"> | WithResponse<EndpointSuccess<"activity", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("activity.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.activity.list", "idempotent", options, () =>
+					this.#runtime.raw.activity.list({
+						query: {
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
+							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
+							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
+							...(params?.["actor"] === undefined ? {} : { actor: params["actor"] }),
+							...(params?.["include"] === undefined ? {} : { include: params["include"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"activity", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"activity", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+}
+
 export class EffectAgentsVersionsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -2803,40 +2912,40 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. */
+	/** Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. With a key, that holds within the conversation: once its session is archived or deleted, a repeat sends the message again, in the new conversation. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. */
 	message(
 		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
 		params: RequestBody<"sessions", "messageAgent">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "messageAgent">>, CheckfuSdkError>
 	message(
 		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
 		params: RequestBody<"sessions", "messageAgent">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "messageAgent">, CheckfuSdkError>
 	message(
 		agentId: PathParam<"sessions", "messageAgent", "agent_id">,
 		params: RequestBody<"sessions", "messageAgent">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"sessions", "messageAgent">
 		| WithResponse<EndpointSuccess<"sessions", "messageAgent">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("sessions", "messageAgent", { agent_id: agentId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("agents.message", options), () =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.agents.message",
-							"pre-commit-only",
-							options,
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
 							() =>
 								this.#runtime.raw.sessions.messageAgent({
 									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
 									payload: requestPayload("sessions", "messageAgent", params),
 									responseMode: "decoded-and-response",
 								}),
@@ -4547,7 +4656,10 @@ export class EffectAutomationRunsResource {
 							() =>
 								this.#runtime.raw.automations.rerun({
 									params: pathParams,
-									query: params?.["start"] === undefined ? {} : { start: params?.["start"] },
+									query: {
+										...(params?.["start"] === undefined ? {} : { start: params["start"] }),
+										...(params?.["items"] === undefined ? {} : { items: params["items"] }),
+									},
 									headers: key === undefined ? {} : { "idempotency-key": key },
 									responseMode: "decoded-and-response",
 								}),
@@ -6194,7 +6306,7 @@ export class EffectBudgetsResource {
 		)
 	}
 
-	/** Update a budget's name, thresholds, or enforcement action. */
+	/** Update a budget's name, thresholds, or enforcement action. dry_run previews the change. */
 	update(
 		budgetId: PathParam<"budgets", "update", "budget_id">,
 		params: RequestBody<"budgets", "update">,
@@ -6599,7 +6711,7 @@ export class EffectCustodyResource {
 		this.#runtime = runtime
 	}
 
-	/** Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again. */
+	/** Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again. */
 	rewrap(
 		params: RequestBody<"custody", "rewrap">,
 		options: WithResponseRequestOptions<never>,
@@ -7171,33 +7283,33 @@ export class EffectEvalRunsResource {
 		)
 	}
 
-	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. */
+	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
 	create(
 		params: RequestBody<"sessions", "createEvalRun">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "createEvalRun">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createEvalRun">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "createEvalRun">, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createEvalRun">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"sessions", "createEvalRun">
 		| WithResponse<EndpointSuccess<"sessions", "createEvalRun">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("evalRuns.create", options), () =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.evalRuns.create",
-					"pre-commit-only",
-					options,
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.sessions.createEvalRun({
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: requestPayload("sessions", "createEvalRun", params),
 							responseMode: "decoded-and-response",
 						}),
@@ -9203,13 +9315,74 @@ export class EffectInboundChannelsIdentitiesResource {
 	}
 }
 
+export class EffectInboundChannelsPairingCodesResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code. */
+	create(
+		channelId: PathParam<"inbound_channels", "create_pairing_code", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_pairing_code">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_channels", "create_pairing_code">>,
+		CheckfuSdkError
+	>
+	create(
+		channelId: PathParam<"inbound_channels", "create_pairing_code", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_pairing_code">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "create_pairing_code">, CheckfuSdkError>
+	create(
+		channelId: PathParam<"inbound_channels", "create_pairing_code", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_pairing_code">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "create_pairing_code">
+		| WithResponse<EndpointSuccess<"inbound_channels", "create_pairing_code">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "create_pairing_code", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.pairingCodes.create", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.pairingCodes.create",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.create_pairing_code({
+									params: pathParams,
+									payload: requestPayload("inbound_channels", "create_pairing_code", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, {
+								group: "inbound_channels",
+								endpoint: "create_pairing_code",
+							}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectInboundChannelsResource {
 	readonly #runtime: EffectSdkRuntime
 	readonly identities: EffectInboundChannelsIdentitiesResource
+	readonly pairingCodes: EffectInboundChannelsPairingCodesResource
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
 		this.identities = new EffectInboundChannelsIdentitiesResource(runtime)
+		this.pairingCodes = new EffectInboundChannelsPairingCodesResource(runtime)
 	}
 
 	/** Bind an agent to an incoming channel */
@@ -9411,7 +9584,7 @@ export class EffectInboundChannelsResource {
 		})
 	}
 
-	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
 	listEvents(
 		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
 		params: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">> | undefined,
@@ -9458,7 +9631,7 @@ export class EffectInboundChannelsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	/** Auto-paginate pages for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
 	listEventsPages(
 		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">>,
@@ -9479,7 +9652,7 @@ export class EffectInboundChannelsResource {
 		})
 	}
 
-	/** Auto-paginate items for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	/** Auto-paginate items for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
 	listEventsStream(
 		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">>,
@@ -9676,7 +9849,7 @@ export class EffectInboundChannelsResource {
 		)
 	}
 
-	/** Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. */
+	/** Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. */
 	update(
 		channelId: PathParam<"inbound_channels", "update", "channel_id">,
 		params: RequestBody<"inbound_channels", "update">,
@@ -11043,7 +11216,7 @@ export class EffectOtelExportersResource {
 		this.#runtime = runtime
 	}
 
-	/** Create a trace exporter for this workspace. Delivery credentials are never returned. */
+	/** Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned. */
 	create(
 		params: RequestBody<"otel_exporters", "create">,
 		options: WithResponseRequestOptions<never>,
@@ -11546,33 +11719,70 @@ export class EffectRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Set run_budget_micro_usd to hold the whole run to one limit, or item_spend_limit_micro_usd to hold each item to one. Without them only the Agent's own limit for each Session and the workspace's budgets hold it. Retrying with the same Idempotency-Key returns the same run. */
+	batch(
+		params: RequestBody<"automations", "createBatchRun">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"automations", "createBatchRun">>, CheckfuSdkError>
+	batch(
+		params: RequestBody<"automations", "createBatchRun">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"automations", "createBatchRun">, CheckfuSdkError>
+	batch(
+		params: RequestBody<"automations", "createBatchRun">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"automations", "createBatchRun">
+		| WithResponse<EndpointSuccess<"automations", "createBatchRun">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.runs.batch",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.automations.createBatchRun({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: requestPayload("automations", "createBatchRun", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "automations", endpoint: "createBatchRun" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: RequestBody<"sessions", "createStatelessRun">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "createStatelessRun">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createStatelessRun">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "createStatelessRun">, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createStatelessRun">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"sessions", "createStatelessRun">
 		| WithResponse<EndpointSuccess<"sessions", "createStatelessRun">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("runs.create", options), () =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.runs.create",
-					"pre-commit-only",
-					options,
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.sessions.createStatelessRun({
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: requestPayload("sessions", "createStatelessRun", params),
 							responseMode: "decoded-and-response",
 						}),
@@ -11822,7 +12032,7 @@ export class EffectSessionsEventsResource {
 		})
 	}
 
-	/** Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. */
+	/** Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. */
 	send(
 		sessionId: PathParam<"sessions", "sendEvents", "session_id">,
 		params: RequestBody<"sessions", "sendEvents">,
@@ -11986,6 +12196,52 @@ export class EffectSessionsInputsResource {
 			options,
 		)
 	}
+
+	/** Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. No other message is given a turn number it leaves empty, and that turn's run ID reads as the run that holds the message. If the session restarts during the hand-over, the message may be read twice, never lost. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later. */
+	steer(
+		sessionId: PathParam<"sessions", "steerInput", "session_id">,
+		inputId: PathParam<"sessions", "steerInput", "input_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "steerInput">>, CheckfuSdkError>
+	steer(
+		sessionId: PathParam<"sessions", "steerInput", "session_id">,
+		inputId: PathParam<"sessions", "steerInput", "input_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "steerInput">, CheckfuSdkError>
+	steer(
+		sessionId: PathParam<"sessions", "steerInput", "session_id">,
+		inputId: PathParam<"sessions", "steerInput", "input_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "steerInput">
+		| WithResponse<EndpointSuccess<"sessions", "steerInput">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "steerInput", {
+					session_id: sessionId,
+					input_id: inputId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.inputs.steer", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.inputs.steer",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.steerInput({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
 }
 
 export class EffectSessionsOutputsResource {
@@ -12085,7 +12341,7 @@ export class EffectSessionsOutputsResource {
 		})
 	}
 
-	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id. */
+	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id. */
 	retrieve(
 		sessionId: PathParam<"sessions", "getOutputs", "session_id">,
 		options: WithResponseRequestOptions<never>,
@@ -12794,7 +13050,7 @@ export class EffectSessionsRunsResource {
 		})
 	}
 
-	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. */
+	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message. */
 	retrieve(
 		sessionId: PathParam<"sessions", "getRun", "session_id">,
 		runId: PathParam<"sessions", "getRun", "run_id">,
@@ -13652,7 +13908,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
+	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream, run and process endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, actions:respond answers tool confirmations, custom tool results and ask_user questions, and processes:write lists, starts, reads and stops processes on the session's machine. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
 	createToken(
 		sessionId: PathParam<"sessions", "createToken", "session_id">,
 		params: RequestBody<"sessions", "createToken"> | undefined,
@@ -13736,7 +13992,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. */
+	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. */
 	fork(
 		sessionId: PathParam<"sessions", "fork", "session_id">,
 		params: RequestBody<"sessions", "fork"> | undefined,
@@ -14136,7 +14392,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed. */
+	/** Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. */
 	update(
 		sessionId: PathParam<"sessions", "update", "session_id">,
 		params: RequestBody<"sessions", "update">,
@@ -16327,6 +16583,7 @@ export class EffectWorkspacesResource {
 }
 
 export class EffectResources {
+	readonly activity: EffectActivityResource
 	readonly agents: EffectAgentsResource
 	readonly apiKeys: EffectApiKeysResource
 	readonly artifacts: EffectArtifactsResource
@@ -16362,6 +16619,7 @@ export class EffectResources {
 	readonly workspaces: EffectWorkspacesResource
 
 	constructor(runtime: EffectSdkRuntime) {
+		this.activity = new EffectActivityResource(runtime)
 		this.agents = new EffectAgentsResource(runtime)
 		this.apiKeys = new EffectApiKeysResource(runtime)
 		this.artifacts = new EffectArtifactsResource(runtime)

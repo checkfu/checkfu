@@ -37,13 +37,13 @@ import * as Schema from "effect/Schema"
 import type { unhandled } from "effect/Types"
 import * as SchemaAST from "effect/SchemaAST"
 import { MAX_ARTIFACT_BODY_BYTES } from "../Artifacts/ArtifactFiles.ts"
-import { Metrics, commandRejectionOf } from "../Metrics.ts"
 import { nearMissQueryName } from "./QueryNames.ts"
 import {
 	AgentBodyLimit,
 	FileBodyLimit,
 	ArtifactBodyLimit,
 	ERROR_CODES,
+	ERRORS,
 	EventBatchBodyLimit,
 	MemoryBodyLimit,
 	OmittableBody,
@@ -190,6 +190,29 @@ export const rejectArchived = (message: string, resourceId?: string) =>
 		...(resourceId === undefined ? {} : { resource_id: resourceId }),
 	})
 
+/**
+ * Refuses a change made against another version than the current one. `current` is left out when the
+ * resource changed while the request ran, so that its version is not known here.
+ */
+export const rejectStaleVersion = (resource: "Agent" | "Environment", current?: number) => {
+	const name = resource.toLowerCase()
+	return reject(
+		409,
+		current === undefined
+			? `${resource} version does not match. The ${name} changed during this request; read it and try again.`
+			: `${resource} version does not match. The current version is ${current}; read the ${name} and send that version.`,
+	)
+}
+
+/** Refuses work on a session that takes none any more: an archived one, or one a terminal error ended. */
+export const rejectEnded = (
+	sessionId: string,
+	session: { readonly archived_at: DateTime.Utc | null } | null,
+) =>
+	session === null || session.archived_at === null
+		? reject(409, `Session ${sessionId} is terminated. Create a new session to go on.`)
+		: rejectArchived(`Session ${sessionId} is archived. Create a new session to go on.`, sessionId)
+
 export const rejectWorkspaceErasing = (workspaceId: string) =>
 	reject(409, `Workspace ${workspaceId} is being erased.`)
 
@@ -227,19 +250,16 @@ export const present = <A, S extends HandlerErrorStatus>(
 		: Effect.succeed(value)
 }
 
-export const recordCommandRejection = (error: unknown): Effect.Effect<void> => {
-	const rejected = commandRejectionOf(error)
-	return rejected === undefined
-		? Effect.void
-		: Effect.flatMap(Metrics, (metrics) => metrics.commandRejected(rejected))
-}
+type Forbidden = (typeof ERRORS)[403]["Type"]
+type Handled<E> = Exclude<E, Forbidden>
+const isForbidden = Schema.is(ERRORS[403])
 
-export const handled = <A, E, R>(
-	effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, HandlerError, R> =>
-	effect.pipe(
-		Effect.tapError(recordCommandRejection),
-		Effect.catch((error) =>
+/** Answers a handler's failures as API errors. A missing scope found while handling keeps its 403. */
+export const handled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+	Effect.catchIf(
+		effect,
+		(error): error is Handled<E> => !isForbidden(error),
+		(error) =>
 			Effect.flatMap(currentRequestId, (request_id) => {
 				const mapped = toApiError(error, request_id)
 				return statusOf(mapped) === 500
@@ -249,7 +269,6 @@ export const handled = <A, E, R>(
 						)
 					: Effect.fail(mapped)
 			}),
-		),
 	)
 
 export interface RetryHintState {
@@ -266,13 +285,21 @@ export const DEFAULT_RETRY_AFTER_SECONDS = 30
 export const retryAfterSeconds = (retryAt: number, now: number): number =>
 	Math.max(1, Math.ceil((retryAt - now) / 1000))
 
+/** Refuses with 429 and, when the wait is known, says it in the message and in `Retry-After`. */
 export const rateLimited = (message: string, retryAt?: number, code?: ErrorCode) =>
 	Effect.gen(function* () {
-		if (retryAt !== undefined) {
-			const hint = yield* RetryHint
-			hint.after = retryAfterSeconds(retryAt, yield* Clock.currentTimeMillis)
+		const extra = code === undefined ? undefined : { code }
+		if (retryAt === undefined) {
+			return yield* reject(429, message, extra)
 		}
-		return yield* reject(429, message, code === undefined ? undefined : { code })
+		const hint = yield* RetryHint
+		const seconds = retryAfterSeconds(retryAt, yield* Clock.currentTimeMillis)
+		hint.after = seconds
+		return yield* reject(
+			429,
+			`${message} Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
+			extra,
+		)
 	})
 
 export const retryAfterCommit = (message: string) =>
@@ -357,8 +384,7 @@ export const SessionBodyLimitLive = Layer.succeed(SessionBodyLimit, (httpEffect)
 	),
 )
 
-export const ARTIFACT_BODY_TOO_LARGE_MESSAGE =
-	'Request body is too large. Send large or heavily escaped file content with "encoding": "base64".'
+export const ARTIFACT_BODY_TOO_LARGE_MESSAGE = `Request body is too large: an artifact takes at most ${MAX_ARTIFACT_BODY_BYTES} bytes. Send large or heavily escaped file content with "encoding": "base64".`
 
 export const EVENTS_BODY_TOO_LARGE_MESSAGE = `Request body is too large: sending events takes at most ${MAX_EVENTS_BODY_BYTES} bytes. Upload a large image with POST /v1/files and send it as "source": {"type": "file", "file_id": ...}.`
 
@@ -443,6 +469,24 @@ export const RequestValidationLive = Layer.succeed(RequestValidation, (httpEffec
 		return httpEffect.pipe(Effect.catch(answerFailure))
 	}),
 )
+
+const decodeRejection = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			type: Schema.Literal("error"),
+			error: Schema.Struct({ type: Schema.String, code: Schema.optionalKey(Schema.String) }),
+		}),
+	),
+)
+
+/** The error a 4xx answer carries. Webhook replies and HTML pages carry none. */
+export const rejectionOf = ({ status, body }: HttpServerResponse.HttpServerResponse) =>
+	status >= 400 && status < 500 && body._tag === "Uint8Array"
+		? Option.map(decodeRejection(new TextDecoder().decode(body.body)), ({ error }) => ({
+				type: error.type,
+				code: error.code ?? "none",
+			}))
+		: Option.none()
 
 export const errorResponse = (error: ApiError) =>
 	HttpServerResponse.json(error, { status: statusOf(error) }).pipe(Effect.orDie)

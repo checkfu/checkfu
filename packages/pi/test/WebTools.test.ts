@@ -233,6 +233,25 @@ describe("web tools over the bindings", () => {
 		expect(web.converted[1]).toContain("Menu one")
 	})
 
+	it("reads a page in the charset its header or a meta tag names before cutting it to its main content", async () => {
+		const bytes = (html: string) => Uint8Array.from(html, (char) => char.charCodeAt(0))
+		const web = await tools(limited(["menu.example.com"]))
+		for (const { type, head } of [
+			{ type: "text/html; charset=ISO-8859-1", head: "" },
+			{ type: "text/html", head: '<head><meta charset="windows-1252"></head>' },
+		]) {
+			const html = `<html>${head}<body><main><p>Cr\u00e8me</p></main></body></html>`
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () => new Response(bytes(html), { headers: { "content-type": type } })),
+			)
+			const extracted = await web.extract("https://menu.example.com/")
+			expect(extracted, type).not.toMatchObject({ isError: true })
+			expect(web.converted.at(-1), type).toContain("<p>Cr\u00e8me</p>")
+		}
+		expect(web.converted).toHaveLength(2)
+	})
+
 	it("cuts a page that marks no main part to its body, less the page's header and footer", () => {
 		expect(
 			mainContentHtml(

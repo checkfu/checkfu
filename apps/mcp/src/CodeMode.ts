@@ -1,6 +1,7 @@
-import { MessageAgentBody } from "@checkfu/sdk/Api"
-import { MessageText } from "@checkfu/sdk/Schemas"
+import { CodingTaskInput, MessageAgentBody } from "@checkfu/sdk/Api"
+import { MessageText, MicroUsd } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 
 const MCP_METHODS = ["GET", "POST", "PUT", "DELETE"] as const
@@ -21,6 +22,9 @@ const query = Schema.optionalKey(QueryMapSchema)
 const endpoint = Schema.Struct({ method, path })
 const batch = <S extends Schema.Top>(item: S) =>
 	Schema.Array(item).check(Schema.isBetweenLength(1, 20))
+
+const resourceId = (expected: string) =>
+	Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/u, { expected }))
 
 export const inputs = {
 	search: Schema.Struct({
@@ -60,13 +64,46 @@ export const inputs = {
 		),
 	}),
 	message: Schema.Struct({
-		agent_id: Schema.String.check(
-			Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/u, { expected: "an agent ID (agent_...)" }),
-		),
+		agent_id: resourceId("an agent ID (agent_...)"),
 		input: MessageText.check(Schema.isPattern(/\S/u, { expected: "a message that is not blank" })),
-		key: MessageAgentBody.fields.key,
-		actor: MessageAgentBody.fields.actor,
-		timeout_ms: MessageAgentBody.fields.timeout_ms,
+		// Said shorter than in the API: every client reads the whole tool list into its model's context.
+		key: Schema.optionalKey(
+			MessageAgentBody.fields.key.schema.annotate({
+				description: "Without one, each message starts a new session",
+			}),
+		),
+		actor: Schema.optionalKey(
+			MessageAgentBody.fields.actor.schema.annotate({
+				description: "The person this is for: a user ID, an email or a name",
+			}),
+		),
+		timeout_ms: Schema.optionalKey(
+			MessageAgentBody.fields.timeout_ms.schema.annotate({
+				description: "Longest wait, 60000 by default",
+			}),
+		),
+		idempotency_key: Schema.optionalKey(
+			Schema.String.annotate({
+				description: "A new value per message; repeat it on a retry, so the message is sent once",
+			}),
+		),
+	}),
+	delegate_task: Schema.Struct({
+		// Tool arguments are kept by clients and model providers, so no tool takes a repository token.
+		...Struct.pick(CodingTaskInput.fields, ["agent", "repository", "task"]),
+		// The field's own text on how a limit is counted is longer than the other arguments together.
+		budget_micro_usd: MicroUsd.annotate({
+			description: "The most to spend on models, in millionths of a US dollar",
+		}).check(Schema.isGreaterThan(0)),
+		idempotency_key: Schema.optionalKey(Schema.String),
+	}),
+	task_status: Schema.Struct({
+		task_id: resourceId("the id delegate_task returned"),
+		changes: Schema.optionalKey(
+			Schema.Literals(["diff", "patch"]).annotate({
+				description: "Include the change, for git apply (diff) or git am (patch)",
+			}),
+		),
 	}),
 }
 
@@ -83,38 +120,56 @@ export interface CodeModeToolDefinition {
 const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = [
 	{
 		name: "search",
-		title: "Search Checkfu API endpoints",
+		title: "Search the API",
 		description:
-			"Search the Checkfu OpenAPI surface by keyword, HTTP method, or path prefix to discover exact methods, paths, and descriptions before calling execute_read or execute_write. An operation it does not list, such as adding a provider key, is not available over MCP; use the dashboard, CLI or HTTP API.",
+			"Before execute_read or execute_write, find API endpoints by keyword, HTTP method or path prefix, with their exact paths, query parameters and bodies. In a body, ? marks an optional field, and {...} an object cut short: search for the endpoint's name to see it whole. What is not listed, such as adding a provider key, needs the dashboard, CLI or HTTP API.",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
 	},
 	{
 		name: "execute_read",
-		title: "Execute read-only Checkfu API calls",
+		title: "Read from the API",
 		description:
-			"Execute one or more strictly read-only (GET) Checkfu API requests. Write methods are rejected at runtime so clients can auto-approve reads.",
+			"Make read-only (GET) Checkfu API calls. Writes are refused, so clients can approve reads automatically.",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
 	},
 	{
 		name: "execute_write",
-		title: "Execute mutating Checkfu API calls with declared endpoint manifest",
+		title: "Write to the API",
 		description:
-			"Execute Checkfu API calls that may create, update, or delete resources. Every call MUST match an explicit { method, path } entry declared in `endpoints`, which is displayed for human approval and enforced at runtime.",
+			"Make Checkfu API calls that may create, update or delete. Declare every { method, path } in `endpoints`, shown to a person for approval; a call it does not list is refused.",
 		readOnly: false,
 		idempotent: false,
 		destructive: true,
 	},
 	{
 		name: "message",
-		title: "Message a Checkfu agent",
+		title: "Message an agent",
 		description:
-			"Send one message to an agent and get its answer in the same call. Pass the same key to continue the conversation, and name the person each message is from with actor when several people share it. A status of requires_action means the agent waits for a confirmation or tool result instead of answering.",
+			"Send an agent one message and get its answer in the same call. Pass the same key to continue the conversation. requires_action means the agent waits for a confirmation or tool result.",
 		readOnly: false,
 		idempotent: false,
+		destructive: false,
+	},
+	{
+		name: "delegate_task",
+		title: "Delegate a coding task",
+		description:
+			"Hand one change in a public GitHub repository to an agent. Returns at once; follow the id with task_status. Pull requests and private repositories need the API, CLI or SDK.",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
+		name: "task_status",
+		title: "Read a coding task",
+		description:
+			"Read a delegated task's status and summary, and its change once artifacts is available.",
+		readOnly: true,
+		idempotent: true,
 		destructive: false,
 	},
 ]
@@ -165,6 +220,9 @@ export const normalizeApiPath = (raw: string): string => {
 	if (parameter !== undefined) {
 		throw new Error(`Replace ${parameter} in ${JSON.stringify(raw)} with its value.`)
 	}
+	if (raw.endsWith("/")) {
+		throw new Error(`Remove the slash at the end of ${JSON.stringify(raw)}.`)
+	}
 	if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
 		throw new Error(`Invalid or non-canonical API path: ${JSON.stringify(raw)}`)
 	}
@@ -196,6 +254,47 @@ const matchesPathTemplate = (template: string, concretePath: string): boolean =>
 		}
 		return segment === pathSegments[index]
 	})
+}
+
+const MAX_LISTED_BODY = 2000
+
+/** A body type short enough to list: its most deeply nested objects are cut until it fits. */
+export const outlineBody = (body: string): string => {
+	const cut = (depth: number) => {
+		let level = 0
+		let text = ""
+		for (const character of body) {
+			level += character === "{" ? 1 : 0
+			text += level <= depth ? character : level === depth + 1 && character === "{" ? "{...}" : ""
+			level -= character === "}" ? 1 : 0
+		}
+		return text.replaceAll(/(?:\{\.{3}\} \| )+(?=\{\.{3}\})/gu, "")
+	}
+	const depths = [6, 5, 4, 3, 2]
+	return body.length <= MAX_LISTED_BODY
+		? body
+		: (depths.map(cut).find((text) => text.length <= MAX_LISTED_BODY) ?? cut(1))
+}
+
+/**
+ * Keeps the operations under a path prefix. A prefix that names a resource by ID, such as
+ * /v1/sessions/sess_1, keeps those under its template.
+ */
+export const pathFilter = <T extends Pick<GeneratedToolDescriptor, "path">>(
+	catalog: ReadonlyArray<T>,
+	given: string | undefined,
+): ((operation: T) => boolean) => {
+	if (given === undefined) {
+		return () => true
+	}
+	const prefix = `/v1/${given.replace(/^\/?(?:v1(?:\/|$))?/u, "")}`
+	const under = ({ path }: T) => path.startsWith(prefix)
+	if (catalog.some(under)) {
+		return under
+	}
+	const concrete = prefix.replace(/\/$/u, "")
+	const depth = concrete.split("/").length
+	return ({ path }) => matchesPathTemplate(path.split("/").slice(0, depth).join("/"), concrete)
 }
 
 const compareTemplateSpecificity = (a: string, b: string): number => {

@@ -20,6 +20,7 @@ import { SessionInputsLive } from "@checkfu/api/Http/SessionInputs"
 import { CustomToolFaults, OpenApiImporter } from "@checkfu/api/Http/ToolSchemas"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "@checkfu/api/Judgment/SystemOne"
 import { importOpenApi } from "@checkfu/api/OpenApi/OpenApiImport"
+import { ModelRetirements } from "@checkfu/api/Pi/PiCatalog"
 import { makePiModelImageSupport } from "@checkfu/api/Pi/PiModelImageSupport"
 import { makeRepoClientMemory } from "@checkfu/api/Repo/RepoClientMemory"
 import { SessionClient } from "@checkfu/api/Session/SessionClient"
@@ -76,6 +77,7 @@ import * as Sink from "effect/Sink"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import * as Terminal from "effect/Terminal"
+import { traceTestLayer } from "../../../api/test/helpers/TraceTestLayer.ts"
 import { makeWebhooksTestSupport } from "../../../api/test/helpers/WebhookTestLayer.ts"
 import { runCli } from "../../src/Cli.ts"
 import { Checkout, CheckoutResolver } from "../../src/Commands/Deploy.ts"
@@ -408,6 +410,8 @@ export const makeTestServer = (
 			),
 			Layer.effect(ModelImageSupport, makePiModelImageSupport),
 			Layer.succeed(OpenApiImporter, importOpenApi),
+			// No test may start failing on the day a provider retires the model it happens to name.
+			Layer.succeed(ModelRetirements, []),
 		).pipe(
 			Layer.provideMerge(SessionRunnerRuntimeLive),
 			Layer.provideMerge(sessionClient.layer),
@@ -417,6 +421,7 @@ export const makeTestServer = (
 			Layer.provideMerge(skillReaderLayer),
 			Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, providerCredentials)),
 			Layer.provideMerge(noCustodyRewraps),
+			Layer.provideMerge(traceTestLayer),
 			Layer.provide(
 				Layer.effectDiscard(
 					Effect.addFinalizer(() =>

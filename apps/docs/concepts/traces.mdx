@@ -5,14 +5,16 @@ description: "Send sampled Session turns to a trace collector, verify delivery a
 
 A trace shows how a turn spent its time. Its root span identifies the Session and turn. Child spans cover model requests, compaction and tool calls. They include timing, status and identifiers, plus usage and cost when available. They omit prompts, replies, tool arguments and results.
 
+A turn that `subagent_start` or `subagent_message` starts belongs to the trace of the turn that called it, under that tool call's span. Each turn is sampled on its own, so with a `sample_rate` below 1 a collector can receive one without the other.
+
 To inspect one turn without setting up delivery, [read its trace](/concepts/sessions#a-turn-as-a-trace).
 
 ## Register a collector
 
-Use a workspace root key. Give the full public HTTPS ingestion URL, including the path. The collector must accept OTLP JSON over HTTP. A workspace can have five exporters.
+Use a workspace root key. Give the full public HTTPS ingestion URL, including the path. The collector must accept OTLP over HTTP: `otlp_http_json` sends JSON, and `otlp_http_protobuf` sends protobuf for a collector that takes only that. A workspace can have 20 exporters.
 
 ```sh
-checkfu otel-exporters create <<'JSON'
+EXPORTER_ID=$(checkfu otel-exporters create --transform id -r <<'JSON'
 {
   "name": "Operations",
   "endpoint": "https://collector.example.com/v1/traces",
@@ -21,6 +23,7 @@ checkfu otel-exporters create <<'JSON'
   "sample_rate": 0.25
 }
 JSON
+)
 ```
 
 This exports about one in four turns that finish after registration. Sampling applies to whole turns. Set `sample_rate` to `1` for every turn or `0` for none. Disabling automatic delivery still allows test spans.

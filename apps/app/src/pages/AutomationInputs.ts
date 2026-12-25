@@ -167,6 +167,7 @@ const AutomationInputs = Html.component({
 							metadata(
 								row.type === "skill" ? " · Skill" : " · Artifact",
 								pin(row.version ?? undefined),
+								row.type === "artifact" && row.access === "read_write" ? access(row.access) : "",
 								row.type === "artifact" ? mount(row.mount_path) : "",
 								status,
 							),

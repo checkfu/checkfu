@@ -332,11 +332,21 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			updated_at: { default: null },
 		},
 	},
-	"inboundChannels.create": { object: { credential: { default: null } } },
-	"inboundChannels.list": {
-		object: { data: { plan: { array: { object: { credential: { default: null } } } } } },
+	"inboundChannels.create": {
+		object: { credential: { default: null }, agent_updates: { default: "keep" } },
 	},
-	"inboundChannels.retrieve": { object: { credential: { default: null } } },
+	"inboundChannels.list": {
+		object: {
+			data: {
+				plan: {
+					array: { object: { credential: { default: null }, agent_updates: { default: "keep" } } },
+				},
+			},
+		},
+	},
+	"inboundChannels.retrieve": {
+		object: { credential: { default: null }, agent_updates: { default: "keep" } },
+	},
 	"inboundChannels.test": {
 		object: {
 			actor: { default: null },
@@ -344,7 +354,9 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			verification: { default: null },
 		},
 	},
-	"inboundChannels.update": { object: { credential: { default: null } } },
+	"inboundChannels.update": {
+		object: { credential: { default: null }, agent_updates: { default: "keep" } },
+	},
 	"runs.create": {
 		object: {
 			actor: { default: null },
@@ -615,16 +627,62 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"webhooks.retrieve": { object: { filters: { default: {} } } },
 	"webhooks.rotateSecret": { object: { filters: { default: {} } } },
 	"webhooks.update": { object: { filters: { default: {} } } },
-	"workspaces.archive": { object: { event_archive_after_turns: { default: null } } },
-	"workspaces.create": { object: { event_archive_after_turns: { default: null } } },
-	"workspaces.list": {
+	"workspaces.archive": {
 		object: {
-			data: { plan: { array: { object: { event_archive_after_turns: { default: null } } } } },
+			limits: { plan: { object: { when_full: { default: "reject" } } } },
+			event_archive_after_turns: { default: null },
+			default_model: { default: null },
+			default_fast_model: { default: null },
 		},
 	},
-	"workspaces.restore": { object: { event_archive_after_turns: { default: null } } },
-	"workspaces.retrieve": { object: { event_archive_after_turns: { default: null } } },
-	"workspaces.update": { object: { event_archive_after_turns: { default: null } } },
+	"workspaces.create": {
+		object: {
+			limits: { plan: { object: { when_full: { default: "reject" } } } },
+			event_archive_after_turns: { default: null },
+			default_model: { default: null },
+			default_fast_model: { default: null },
+		},
+	},
+	"workspaces.list": {
+		object: {
+			data: {
+				plan: {
+					array: {
+						object: {
+							limits: { plan: { object: { when_full: { default: "reject" } } } },
+							event_archive_after_turns: { default: null },
+							default_model: { default: null },
+							default_fast_model: { default: null },
+						},
+					},
+				},
+			},
+		},
+	},
+	"workspaces.restore": {
+		object: {
+			limits: { plan: { object: { when_full: { default: "reject" } } } },
+			event_archive_after_turns: { default: null },
+			default_model: { default: null },
+			default_fast_model: { default: null },
+		},
+	},
+	"workspaces.retrieve": {
+		object: {
+			limits: { plan: { object: { when_full: { default: "reject" } } } },
+			event_archive_after_turns: { default: null },
+			default_model: { default: null },
+			default_fast_model: { default: null },
+		},
+	},
+	"workspaces.update": {
+		object: {
+			limits: { plan: { object: { when_full: { default: "reject" } } } },
+			event_archive_after_turns: { default: null },
+			default_model: { default: null },
+			default_fast_model: { default: null },
+		},
+	},
 }
 
 /** The same for each event a session event stream sends. */

@@ -13,7 +13,12 @@ import {
 // apart by the answer's code, never by its English message.
 
 interface ErrorBody {
-	readonly error: { readonly type: string; readonly code?: string; readonly resource_id?: string }
+	readonly error: {
+		readonly type: string
+		readonly message: string
+		readonly code?: string
+		readonly resource_id?: string
+	}
 }
 
 describe("error codes a client branches on", () => {
@@ -41,6 +46,12 @@ describe("error codes a client branches on", () => {
 
 					const route = yield* call("GET", "/v1/nope")
 					expect([route.status, route.body.error.code]).toEqual([404, ERROR_CODES.routeNotFound])
+					expect(route.body.error.message).toBe("Route GET /v1/nope not found.")
+					const method = yield* call("PATCH", "/v1/agents/agent_1", {})
+					expect([method.status, method.body.error.code]).toEqual([404, ERROR_CODES.routeNotFound])
+					expect(method.body.error.message).toBe(
+						"Route PATCH /v1/agents/agent_1 not found. This path takes GET, POST.",
+					)
 
 					const missing = yield* call("GET", "/v1/agents/agent_doesnotexist")
 					expect(missing.status).toBe(404)
@@ -65,6 +76,37 @@ describe("error codes a client branches on", () => {
 						404,
 						ERROR_CODES.workspacePathNotSaved,
 					])
+
+					expect((yield* call("POST", `/v1/sessions/${session.id}/archive`)).status).toBe(200)
+					const endedSession = {
+						status: 409,
+						body: {
+							error: {
+								code: ERROR_CODES.resourceArchived,
+								resource_id: session.id,
+								message: `Session ${session.id} is archived. Create a new session to go on.`,
+							},
+						},
+					}
+					expect(
+						yield* call("POST", `/v1/sessions/${session.id}/events`, {
+							events: [{ type: "user.message", content: [{ type: "text", text: "Hello" }] }],
+						}),
+					).toMatchObject(endedSession)
+					expect(
+						yield* call("POST", `/v1/sessions/${session.id}`, { title: "Renamed" }),
+					).toMatchObject(endedSession)
+
+					const failed = (yield* call("POST", "/v1/sessions", {
+						agent: agent.id,
+						environment_id: environment.id,
+					})).body as unknown as { readonly id: string }
+					base.sessionClient.storeFor(failed.id).applyAction({ type: "archive" })
+					const terminated = yield* call("POST", `/v1/sessions/${failed.id}`, { title: "Renamed" })
+					expect(terminated.status).toBe(409)
+					expect(terminated.body.error.message).toBe(
+						`Session ${failed.id} is terminated. Create a new session to go on.`,
+					)
 
 					expect((yield* call("POST", `/v1/agents/${agent.id}/archive`)).status).toBe(200)
 					const archived = yield* call("POST", `/v1/agents/${agent.id}`, {

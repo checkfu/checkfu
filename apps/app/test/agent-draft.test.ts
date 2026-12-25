@@ -874,7 +874,11 @@ describe("agent drafts with MCP servers and tools", () => {
 				},
 			],
 		}
-		expect(problemsOf(draft).servers.get(0)).toBe("Name each tool you set a permission for.")
+		expect(problemsOf(draft).servers.get(0)).toEqual({
+			field: "rule",
+			rule: 0,
+			message: "Name each tool you set a permission for.",
+		})
 	})
 
 	it("leaves out a server's permissions when they are the API's default", () => {
@@ -894,7 +898,7 @@ describe("agent drafts with MCP servers and tools", () => {
 			}).servers
 		expect([...named("git__hub", "_github", "github_", "git hub").keys()]).toEqual([0, 1, 2, 3])
 		expect(named("git_hub", "git-hub", "GitHub2").size).toBe(0)
-		expect(named("same", "same").get(1)).toContain("already named same")
+		expect(named("same", "same").get(1)?.message).toContain("already named same")
 	})
 
 	it("says when a custom tool's input schema is not a JSON object", () => {

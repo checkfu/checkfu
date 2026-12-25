@@ -21,6 +21,7 @@ import {
 	computeRetryDelayMs,
 	idempotencyKeyRefusal,
 	isRedirectStatus,
+	keyFunctionAnswerError,
 	lookupHeader,
 	makeReadPacer,
 	mergeHeaderMaps,
@@ -203,7 +204,7 @@ export const resolveTimeoutMs = (
 const invalidRequest = (message: string) =>
 	new BadRequestError({ status: 400, errorType: "invalid_request_error", message })
 
-const checkedKey = (key: string): string => {
+export const checkedKey = (key: string): string => {
 	const error = idempotencyHeaderError(key)
 	if (error !== undefined) {
 		throw invalidRequest(`Invalid idempotencyKey: ${error}.`)
@@ -402,7 +403,7 @@ const resolveBearer = async (apiKey: () => Promise<string>, describe: string): P
 	}
 	const trimmed = typeof key === "string" ? key.trim() : ""
 	if (trimmed.length === 0) {
-		throw failure(key)
+		throw failure(keyFunctionAnswerError(key))
 	}
 	return trimmed
 }

@@ -18,7 +18,7 @@ import type * as Scope from "effect/Scope"
 import { AgentId } from "@checkfu/domain/Agent"
 import { connectors } from "@checkfu/integrations/connectors"
 import { encodeAgentTools, encodeMcpServers } from "@checkfu/domain/Mcp"
-import { SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session"
+import { Harness, SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session"
 import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
 import {
@@ -318,7 +318,7 @@ const world = async <A>(
 		make,
 	options?: Pick<
 		NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>,
-		"interruptTimeout" | "builtinTools"
+		"interruptTimeout" | "builtinTools" | "wrapSessionClient"
 	>,
 ): Promise<A> => {
 	ran.length = 0
@@ -462,6 +462,147 @@ it("records an unreachable MCP server as a retrying session.error before each tu
 	)
 })
 
+it.each(["tools", "agent_version"] as const)(
+	"applies a session's changed tools from its next turn when %s changes them",
+	async (change) => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const toolset = (type: "always_allow" | "always_ask") => ({
+					type: "mcp_toolset",
+					mcp_server_name: "docs",
+					default_config: { permission_policy: { type } },
+				})
+				const id = yield* session(call, [toolset("always_allow")])
+				const opened = yield* call("GET", `/v1/sessions/${id}`)
+				const agentId = opened.body.agent.id as string
+				let version = 1
+				const replace = (own: {
+					readonly tools: ReadonlyArray<unknown>
+					readonly mcp_servers: ReadonlyArray<unknown>
+				}) =>
+					Effect.gen(function* () {
+						if (change === "agent_version") {
+							const published = yield* call("POST", `/v1/agents/${agentId}`, own)
+							expect(published.status).toBe(200)
+							version += 1
+						}
+						const updated = yield* call(
+							"POST",
+							`/v1/sessions/${id}`,
+							change === "tools" ? own : { agent_version: version },
+						)
+						expect(updated.status).toBe(200)
+					})
+				const turnEnds = (count: number) =>
+					until(call, id, (all) => idles(all).length >= count, `turn ${count} did not end`)
+
+				yield* send(call, id, [message("deploy")])
+				yield* turnEnds(1)
+				expect(ran).toEqual(["prod"])
+
+				yield* replace({ tools: [], mcp_servers: [] })
+				yield* send(call, id, [message("deploy")])
+				yield* turnEnds(2)
+				expect(ran).toEqual(["prod"])
+
+				yield* replace({ tools: [toolset("always_ask")], mcp_servers: [DOCS] })
+				yield* send(call, id, [message("deploy")])
+				const all = yield* turnEnds(3)
+				expect(idles(all).at(-1)?.stop_reason.type).toBe("requires_action")
+				expect(ran).toEqual(["prod"])
+			}),
+		)
+	},
+	30_000,
+)
+
+it("keeps the tools of a turn that waits for an answer when the session's tools change meanwhile", async () => {
+	await world((call) =>
+		Effect.gen(function* () {
+			const id = yield* session(call)
+			yield* send(call, id, [message("custom")])
+			const paused = yield* until(call, id, waiting(1), "no pause")
+			expect((yield* call("POST", `/v1/sessions/${id}`, { tools: [] })).status).toBe(200)
+			const result = {
+				type: "user.custom_tool_result",
+				custom_tool_use_id: find(paused, "agent.custom_tool_use").id,
+				content: [{ type: "text", text: "shipped" }],
+			}
+			expect((yield* send(call, id, [result])).status).toBe(200)
+			expect(lastMessage(yield* until(call, id, ended, "turn did not end"))).toBe("saw ok:shipped")
+
+			yield* send(call, id, [message("custom")])
+			const next = yield* until(call, id, (all) => idles(all).length >= 3, "next turn did not end")
+			expect(idles(next).at(-1)?.stop_reason.type).toBe("end_turn")
+			expect(next.filter((e) => e.type === "agent.custom_tool_use")).toHaveLength(1)
+		}),
+	)
+}, 30_000)
+
+it("names no tools or servers, and turns the built-in tools off, for a turn whose session could not be read", async () => {
+	let unreadable = false
+	await world(
+		(call, harness) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const opened = (yield* call("GET", `/v1/sessions/${id}`)).body as {
+					readonly agent: { readonly id: string }
+					readonly environment_id: string
+				}
+				const provider = yield* Harness
+				const turn = (number: number) =>
+					Effect.exit(
+						provider.runTurn({
+							segment: 1,
+							session_id: SessionId.make(id),
+							agent_id: opened.agent.id,
+							agent_version: 1,
+							environment_id: opened.environment_id,
+							resources: [],
+							turn: number,
+							input: ["hello"],
+							last_reply_turn: number - 1,
+						}),
+					)
+				yield* turn(1)
+				const read = harness.requests.at(-1)
+				expect(JSON.parse(read?.tools ?? "[]")).toContainEqual(
+					expect.objectContaining({ name: LOOKUP.name }),
+				)
+				expect(read?.mcp?.servers).toMatchObject([{ name: "docs" }])
+
+				const sent = harness.requests.length
+				unreadable = true
+				yield* turn(2)
+				expect(unreadable).toBe(false)
+				expect(harness.requests.length).toBeGreaterThan(sent)
+				const unread = harness.requests.at(-1)
+				expect(unread).not.toHaveProperty("tools")
+				expect(unread).not.toHaveProperty("mcp")
+				expect(unread?.builtins).toEqual({ default: { enabled: false } })
+			}),
+		undefined,
+		{
+			wrapSessionClient: (client) => ({
+				forSession: (id) => {
+					const stub = client.forSession(id)
+					return {
+						...stub,
+						getSnapshot: () =>
+							Effect.suspend(() => {
+								if (!unreadable) {
+									return stub.getSnapshot()
+								}
+								unreadable = false
+								return Effect.die(new Error("session object is restarting"))
+							}),
+					}
+				},
+			}),
+		},
+	)
+}, 30_000)
+
 it("preserves user message blocks on send, history, and retries", async () => {
 	await world((call, _harness, apiFetch) =>
 		Effect.gen(function* () {
@@ -509,6 +650,40 @@ it("preserves user message blocks on send, history, and retries", async () => {
 		}),
 	)
 }, 30_000)
+
+it.each(["deploy", "mixed"])(
+	"sends a live stream every event of a turn that waits after %s, in order and without a gap",
+	async (prompt) => {
+		await world((call, _harness, apiFetch) =>
+			Effect.gen(function* () {
+				const id = yield* session(call, [
+					LOOKUP,
+					{
+						type: "mcp_toolset",
+						mcp_server_name: "docs",
+						default_config: { permission_policy: { type: "always_ask" } },
+					},
+				])
+				const stream = yield* sendRequest(apiFetch, {
+					method: "GET",
+					path: `/v1/sessions/${id}/events/stream`,
+					headers: AUTH_HEADERS,
+				})
+				yield* send(call, id, [message(prompt)])
+				const frames = yield* Effect.promise(() =>
+					readSseUntil(stream, (event) => event.type === "session.status_idle"),
+				)
+				const stored = yield* events(call, id)
+				expect(idles(stored).at(-1)?.stop_reason.type).toBe("requires_action")
+				expect(stored.map(({ type }) => type)).toContain("agent.mcp_tool_use")
+				expect(frames.map(({ data }) => [data.seq, data.type])).toEqual(
+					stored.map(({ seq, type }) => [seq, type]),
+				)
+			}),
+		)
+	},
+	30_000,
+)
 
 it("publishes each assistant text block through the reply size limit", async () => {
 	await world((call, _harness, apiFetch) =>
@@ -875,6 +1050,71 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
+	it("refuses another model while a call waits for its answer, and takes it once the turn has ended", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const path = `/v1/sessions/${id}`
+				expect((yield* send(call, id, [message("deploy")])).status).toBe(200)
+				const use = find(yield* until(call, id, waiting(1), "no pause"), "agent.mcp_tool_use")
+				const waitingSession = (yield* call("GET", path)).body
+				expect(waitingSession.status).toBe("idle")
+
+				expect((yield* call("POST", `${path}/runtime`, { model: "gpt-4o" })).status).toBe(409)
+				expect((yield* call("GET", path)).body.runtime).toEqual(waitingSession.runtime)
+
+				expect((yield* send(call, id, [confirm(use.id, "allow", null)])).status).toBe(200)
+				yield* until(call, id, ended, "turn did not end")
+				expect(yield* call("POST", `${path}/runtime`, { model: "gpt-4o" })).toMatchObject({
+					status: 200,
+					body: { runtime: { model: { id: "gpt-4o" } } },
+				})
+			}),
+		)
+	}, 30_000)
+
+	it("refuses another model when a turn starts after the Session was read, and the turn keeps its waiting call", async () => {
+		let between: Effect.Effect<unknown> | undefined
+		await world(
+			(call) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					const path = `/v1/sessions/${id}`
+					const before = (yield* call("GET", path)).body.runtime
+					between = Effect.andThen(
+						send(call, id, [message("deploy")]),
+						until(call, id, waiting(1), "no pause"),
+					)
+
+					expect((yield* call("POST", `${path}/runtime`, { model: "gpt-4o" })).status).toBe(409)
+					expect(between).toBeUndefined()
+					expect((yield* call("GET", path)).body.runtime).toEqual(before)
+
+					const use = find(yield* events(call, id), "agent.mcp_tool_use")
+					expect((yield* send(call, id, [confirm(use.id, "allow", null)])).status).toBe(200)
+					expect(lastMessage(yield* until(call, id, ended, "turn did not end"))).toBe(
+						"saw ok:deployed prod",
+					)
+				}),
+			undefined,
+			{
+				wrapSessionClient: (client) => ({
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							selectRuntime: (next) => {
+								const first = between ?? Effect.void
+								between = undefined
+								return Effect.andThen(first, stub.selectRuntime(next))
+							},
+						}
+					},
+				}),
+			},
+		)
+	}, 30_000)
+
 	it("tells the model a call was denied, with the person's reason, and never runs it", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
@@ -1162,7 +1402,7 @@ describe("tool calls that wait on an answer", () => {
 							prewarm: "never",
 							tools: { bash: { enabled: false }, write: { policy: "always_ask" } },
 						})
-						expect(request.tools).toBeUndefined()
+						expect(request.tools).toBe("[]")
 					}
 				}),
 			undefined,
@@ -2055,6 +2295,36 @@ describe("tool calls that wait on an answer", () => {
 })
 
 describe("custom tools", () => {
+	it("refuses another agent version until the waiting turn has its answers and ends", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const path = `/v1/sessions/${id}`
+				const opened = yield* call("GET", path)
+				const agentId = (opened.body as { readonly agent: { readonly id: string } }).agent.id
+				yield* call("POST", `/v1/agents/${agentId}`, { system: "Be brief." })
+				const move = call("POST", path, { agent_version: 2 })
+				yield* send(call, id, [message("mixed")])
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				expect((yield* move).status).toBe(409)
+				yield* send(call, id, [
+					{
+						type: "user.custom_tool_result",
+						custom_tool_use_id: find(paused, "agent.custom_tool_use").id,
+						content: [{ type: "text", text: "shipped" }],
+					},
+				])
+				yield* until(call, id, waiting(2), "no refreshed pending calls")
+				expect((yield* move).status).toBe(409)
+				yield* send(call, id, [confirm(find(paused, "agent.mcp_tool_use").tool_use_id, "allow")])
+				const ran = yield* until(call, id, ended, "turn did not end")
+				expect(ran.map(({ type }) => type)).not.toContain("session.agent_updated")
+				expect(yield* move).toMatchObject({ status: 200, body: { agent: { version: 2 } } })
+				expect((yield* events(call, id)).at(-1)?.type).toBe("session.agent_updated")
+			}),
+		)
+	}, 30_000)
+
 	it("refreshes the remaining confirmation after a custom tool result", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
@@ -2684,23 +2954,25 @@ describe("custom tools", () => {
 				expect(harness.requests.at(-1)?.subagents).toEqual({ maxConcurrent: 2 })
 
 				const childId = SessionId.make("sess_subagentchildnest")
-				yield* (yield* SessionRunner).openSession({
-					session_id: childId,
-					workspace_id: DEFAULT_WORKSPACE_ID,
-					agent_id: lead.body.id as string,
-					agent_version: 1,
-					environment_id: env.body.id as string,
-					harness: "pi",
-					model: "gpt-4o-mini",
-					agent_default_model_spend_limit_micro_usd: null,
-					title: null,
-					metadata_json: JSON.stringify({ parent_session_id: parentId }),
-					resources: [],
-					mcp_server_credentials: [],
-					machine_credentials: [],
-					vault_ids: [],
-					parent_session_id: parentId,
-				})
+				yield* (yield* SessionRunner)
+					.openSession({
+						session_id: childId,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_id: lead.body.id as string,
+						agent_version: 1,
+						environment_id: env.body.id as string,
+						harness: "pi",
+						model: "gpt-4o-mini",
+						agent_default_model_spend_limit_micro_usd: null,
+						title: null,
+						metadata_json: JSON.stringify({ parent_session_id: parentId }),
+						resources: [],
+						mcp_server_credentials: [],
+						machine_credentials: [],
+						vault_ids: [],
+						parent_session_id: parentId,
+					})
+					.pipe(Effect.orDie)
 				yield* send(call, childId, [message("child task")])
 				yield* until(call, childId, ended, "child turn did not end")
 				expect(harness.requests.at(-1)?.subagents).toBeUndefined()

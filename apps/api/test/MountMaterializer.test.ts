@@ -413,6 +413,48 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(removed[0]?.expectedSha256).toMatch(/^[0-9a-f]{64}$/u)
 	})
 
+	it("mounts folders and memories named in any script, and leaves out only names a file system cannot hold", async () => {
+		const { sandbox, files } = makeFakeSandbox()
+		const tooLong = "議".repeat(90)
+		const snapshot = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				artifacts: [
+					{ name: "Quarterly Report", files: [{ relativePath: "index.html", content: "<p>" }] },
+					{ name: tooLong, files: [{ relativePath: "index.html", content: "<p>" }] },
+				],
+				memoryStores: [
+					{
+						name: "顧客メモ",
+						access: "read_write",
+						files: [
+							{ relativePath: "方針.md", content: "First.\n" },
+							{ relativePath: `${tooLong}.md`, content: "Kept in the store.\n" },
+						],
+					},
+					{
+						name: tooLong,
+						access: "read_write",
+						files: [{ relativePath: "a.md", content: "Kept in the store.\n" }],
+					},
+				],
+			}),
+		)
+		expect(files.has("/mnt/artifacts/Quarterly Report/index.html")).toBe(true)
+		expect(files.has(`${MEMORY_MOUNT_ROOT}/顧客メモ/方針.md`)).toBe(true)
+		expect(snapshot.writtenFiles).toBe(2)
+
+		files.set(`${MEMORY_MOUNT_ROOT}/顧客メモ/方針.md`, encoder.encode("Second.\n"))
+		const report = await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, snapshot, {
+				write: () => Effect.void,
+				remove: () => Effect.void,
+			}),
+		)
+		expect(report.written).toEqual(["顧客メモ/方針.md"])
+		expect(report.deleted).toEqual([])
+		expect(report.notSaved).toEqual([])
+	})
+
 	it("rejects path traversal and unsafe mount names", () => {
 		expect(isSafeMountRelativePath("docs/guide.md")).toBe(true)
 		expect(isSafeMountRelativePath("../secret")).toBe(false)
@@ -605,6 +647,40 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(written).toHaveLength(1)
 		expect(written[0]?.content).toBe("v2\n")
 		expect(written[0]?.expected).toMatch(/^[0-9a-f]{64}$/u)
+	})
+
+	it("saves a store's edits, then takes the store out of the machine without deleting its memories", async () => {
+		const { sandbox, files } = makeFakeSandbox()
+		const store = (name: string, content: string) => ({
+			name,
+			access: "read_write" as const,
+			files: [{ relativePath: "plan.md", content }],
+		})
+		const calls: Array<string> = []
+		const writer = {
+			write: (name: string, path: string, content: string) =>
+				Effect.sync(() => void calls.push(`write ${name}/${path} ${content}`)),
+			remove: (name: string, path: string) =>
+				Effect.sync(() => void calls.push(`remove ${name}/${path}`)),
+		}
+		const mounted = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [store("leaving", "v1"), store("staying", "v1")],
+			}),
+		)
+		files.set(`${MEMORY_MOUNT_ROOT}/leaving/plan.md`, encoder.encode("v2"))
+		await Effect.runPromise(syncMemoryMountsBack(sandbox, mounted, writer))
+
+		const next = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [store("staying", "v1")],
+				cleanMissing: true,
+			}),
+		)
+		expect(files.has(`${MEMORY_MOUNT_ROOT}/leaving/plan.md`)).toBe(false)
+		const report = await Effect.runPromise(syncMemoryMountsBack(sandbox, next, writer))
+		expect(report.deleted).toEqual([])
+		expect(calls).toEqual(["write leaving/plan.md v2"])
 	})
 
 	it("drops privileges and refuses symlink, symlinked-directory, and TOCTOU swap reads", async () => {
@@ -819,6 +895,28 @@ describe("Sandbox mount materialization and memory write-back", () => {
 			"done",
 			expect.stringContaining("m.md"),
 		])
+	})
+})
+
+describe("a machine without the memory folders", () => {
+	it("removes nothing from the store", async () => {
+		const { sandbox } = makeFakeSandbox({})
+		const snapshot = await Effect.runPromise(
+			materializeSandboxMounts(sandbox, {
+				memoryStores: [
+					{ name: "notes", access: "read_write", files: [{ relativePath: "a.md", content: "a" }] },
+				],
+			}),
+		)
+		await Effect.runPromise(sandbox.exec(["rm", "-rf", "--", MEMORY_MOUNT_ROOT]))
+		const report = await Effect.runPromise(
+			syncMemoryMountsBack(sandbox, snapshot, {
+				write: () => Effect.die(new Error("Nothing changed.")),
+				remove: () => Effect.die(new Error("Nothing was removed.")),
+			}),
+		)
+		expect(report).toMatchObject({ deleted: [], notSaved: [], unanswered: false })
+		expect(report.nextSnapshot).toEqual(snapshot)
 	})
 })
 

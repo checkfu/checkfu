@@ -189,7 +189,11 @@ async function resumeCall(
 	}
 	let record = await store.read(invocationId)
 	if (record === undefined) {
-		const handler = Object.hasOwn(handlers, call.name) ? handlers[call.name] : undefined
+		// A call with a server's name asks a person for the input that MCP server needs.
+		const handler =
+			call.mcp_server_name === undefined && Object.hasOwn(handlers, call.name)
+				? handlers[call.name]
+				: undefined
 		if (handler === undefined) {
 			return { ...common, status: "unhandled" }
 		}

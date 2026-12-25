@@ -181,6 +181,7 @@ export type AuditAction =
 	| WebhookPublicationEventType
 	| `invite.${"created" | "accepted" | "revoked"}`
 	| `membership.${"create" | "update" | "delete" | "sync"}`
+	| "activity.listed"
 	| "api_key.archived"
 	| "api_key.created"
 	| "budget.archived"
@@ -188,6 +189,8 @@ export type AuditAction =
 	| "budget.paused"
 	| "budget.resumed"
 	| "budget.updated"
+	| "channel_identity.created"
+	| "channel_pairing_code.created"
 	| "custody.rewrapped"
 	| "environment.created"
 	| "environment.networking_changed"
@@ -201,6 +204,7 @@ export type AuditAction =
 	| "provider_credential.created"
 	| "provider_credential.deleted"
 	| "provider_credential.updated"
+	| "session.agent_updated"
 	| "vault.tool_called"
 	| "vault.tool_finished"
 	| "vault.updated"
@@ -211,6 +215,7 @@ export type AuditAction =
 	| "webhook.updated"
 	| "workspace.created"
 	| "workspace.deleted"
+	| "workspace.default_models_changed"
 	| "workspace.limits_changed"
 	| "workspace.paused"
 	| "workspace.resumed"

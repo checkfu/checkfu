@@ -5,6 +5,7 @@ description: "Base URLs, authentication, pagination, idempotency, and convention
 
 import ApiAccess from "/snippets/generated/api-access.mdx"
 import IdempotencyKeys from "/snippets/generated/idempotency-keys.mdx"
+import PutAndPatchRoutes from "/snippets/generated/put-and-patch-routes.mdx"
 
 ```sh
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
@@ -23,12 +24,12 @@ The SDK, CLI, MCP server, and Dashboard all talk to this API. Individual endpoin
 | `checkfu deploy` | URL printed after `Checkfu is live at`, or `CHECKFU_API_DOMAIN` |
 | `bun run dev`    | `http://localhost:1337`                                         |
 
-| Route                                                                               | Returns                                                                      |
-| :---------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
-| `GET /health`                                                                       | `{ "status": "ok", "version": "<release>" }`                                 |
-| `GET /openapi.json`                                                                 | OpenAPI 3.1 document                                                         |
-| `GET /.well-known/jwks.json`                                                        | Public JWKS for verifying caller-signed outbound requests                    |
-| `GET /schemas/apply/{agent,environment,automation,memory_store,vault,channel}.json` | JSON Schemas for [`checkfu apply`](/guides/agents-as-code#files-and-schemas) |
+| Route                                                                                              | Returns                                                                                                       |
+| :------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| `GET /health`                                                                                      | `{ "status": "ok", "version": "<release>", "browser": "enabled" }` (`browser` is `"enabled"` or `"disabled"`) |
+| `GET /openapi.json`                                                                                | OpenAPI 3.1 document                                                                                          |
+| `GET /.well-known/jwks.json`                                                                       | Public JWKS for verifying caller-signed outbound requests                                                     |
+| `GET /schemas/apply/{agent,environment,automation,memory_store,vault,channel,webhook,budget}.json` | JSON Schemas for [`checkfu apply`](/guides/agents-as-code#files-and-schemas)                                  |
 
 ## Authentication
 
@@ -50,7 +51,7 @@ Send your credential via `Authorization: Bearer <key>` or `x-api-key: <key>`. Mi
 
 Pass `X-Checkfu-Workspace: <workspace_id>` with a root key to target a non-default [Workspace](/concepts/workspaces) (defaults to `ws_default`).
 
-Provider deliveries to `POST /v1/incoming/{binding_id}` and `POST /v1/incoming/channels/{channel_id}` authenticate the exact raw delivery bytes using the vendor's signature scheme instead of an API key. See [Incoming integrations](/guides/incoming-integrations) and [Channels](/concepts/channels).
+Provider deliveries to `POST /v1/incoming/{binding_id}`, where a Channel also receives under its own ID, authenticate the exact raw delivery bytes using the vendor's signature scheme instead of an API key. See [Incoming integrations](/guides/incoming-integrations) and [Channels](/concepts/channels).
 
 ### Who may call each operation
 
@@ -62,15 +63,13 @@ Every operation declares the callers it accepts, and the OpenAPI document carrie
 
 ## Request conventions
 
-- JSON endpoints require `Content-Type: application/json` (otherwise `415`). `POST /v1/files`, `POST /v1/incoming/{binding_id}`, and `POST /v1/incoming/channels/{channel_id}` accept raw bytes; signed deliveries verify exact wire bytes regardless of `Content-Type`.
+- JSON endpoints require `Content-Type: application/json` (otherwise `415`). `POST /v1/files` and `POST /v1/incoming/{binding_id}` accept raw bytes; signed deliveries verify exact wire bytes regardless of `Content-Type`.
 - Field names are `snake_case`, timestamps are ISO 8601 UTC, and IDs are opaque strings.
-- Most updates use `POST` to the resource URL. `PUT` is used on exactly four routes:
-  - `PUT /v1/inbound_bindings/{binding_id}/signing_secret`
-  - `PUT /v1/environments/{environment_id}/work/{item_id}/output`
-  - `PUT /v1/automations/{automation_id}/sample`
-  - `PUT /v1/automations/{automation_id}/draft`
+- Most updates use `POST` to the resource URL. The few routes that use `PUT` or `PATCH` are in the table below.
 - Optimistic concurrency uses `version` (Agents, Environments), `revision` (Automations), or `precondition.content_sha256` (Memories); stale writes return `409`.
 - Size caps are listed in [Limits](/reference/limits#request-bodies).
+
+<PutAndPatchRoutes />
 
 ## Pagination
 
@@ -89,7 +88,7 @@ Pass `next_page` unchanged as `page` until `next_page` is `null`. Pages can cont
 | `order`            | `asc` or `desc`, by creation | `desc`     |
 | `include_archived` | `true` or `false`            | `false`    |
 
-Agent versions and Webhook deliveries return newest first. `GET /v1/runs` lists the workspace's settled runs across sessions, newest finished first (it takes no `order`); with `group_by` (`agent`, `version`, `status`, `error_type` or `day`) it also returns run counts, cost and p50/p90 duration per group. A run is listed within seconds of its turn's end and kept for 90 days. Memories sort by path. Session events, output captures, and model usage requests return oldest first by default.
+Agent versions and Webhook deliveries return newest first. `GET /v1/runs` lists the workspace's settled runs across sessions, newest finished first (it takes no `order`); with `group_by` (`agent`, `version`, `status`, `error_type`, `actor` or `day`) it also returns run counts, cost and p50/p90 duration per group. A run is listed within seconds of its turn's end and kept for 90 days. Memories sort by path. Session events, output captures, and model usage requests return oldest first by default.
 
 `GET /v1/sessions/{session_id}/resources` accepts `page` and a `limit` from 1 to 1000. Omit `limit` to return all remaining resources. When `next_page` has a value, pass it unchanged as `page`.
 
@@ -108,21 +107,24 @@ Send `Idempotency-Key` (`1`–`128` characters, no leading/trailing whitespace) 
 
 ## Write responses and consistency
 
-Creates return `201`; updates and archives return `200` with the saved resource. If a write commits but the read-back fails, Checkfu returns `503` with `x-should-retry: true`—retry with the same `Idempotency-Key` to fetch the committed resource. List views are eventually consistent right after a write.
+Creates return `201`; updates and archives return `200` with the saved resource. A `503` with `x-should-retry: true` is safe to retry with the same `Idempotency-Key`: either the write committed and could not be read back, and the retry returns the saved resource, or the runtime was unreachable or updating to a new release. List views are eventually consistent right after a write.
 
 ## Archive and delete
 
 Archived resources stay readable with `archived_at` set, hide from lists unless `include_archived=true`, and reject edits with `409`. Deleted resources return `404`.
 
-| Resource                                                              | Archive        | Delete |
-| :-------------------------------------------------------------------- | :------------- | :----- |
-| Agent, API key, Budget                                                | Yes            | No     |
-| Automation                                                            | Yes, stops it  | No     |
-| Environment, Vault, Credential                                        | Yes            | Yes    |
-| Session                                                               | Yes, ends it   | Yes    |
-| Memory Store                                                          | Yes, read-only | Yes    |
-| Workspace (non-default), OAuth client, Inbound channel                | No             | Yes    |
-| Memory, File, Artifact, Webhook, Provider credential, Inbound binding | No             | Yes    |
+| Resource                                                              | Archive                       | Delete |
+| :-------------------------------------------------------------------- | :---------------------------- | :----- |
+| Agent, API key, Budget                                                | Yes                           | No     |
+| Automation                                                            | Yes, stops it                 | No     |
+| Environment, Vault, Credential                                        | Yes                           | Yes    |
+| Session                                                               | Yes, ends it                  | Yes    |
+| Memory Store                                                          | Yes, read-only                | Yes    |
+| Workspace (non-default)                                               | Yes, read-only until restored | Yes    |
+| OAuth client, Inbound channel                                         | No                            | Yes    |
+| Memory, File, Artifact, Webhook, Provider credential, Inbound binding | No                            | Yes    |
+
+While an Automation that is not archived uses an Environment, deleting that Environment answers `409` with the code `automation_dependency_in_use`, and `error.automation_id` names the Automation. Archive the Automation or move it to another Environment first.
 
 Guard an archive against concurrent edits by passing `version` (Agent, Environment) or `revision` (Automation) as a query parameter (for example `POST /v1/agents/{agent_id}/archive?version=2`).
 
@@ -132,6 +134,7 @@ Servers are upgraded at different times. `GET /v1/capabilities` answers what thi
 
 | Name                    | What it means                                                   |
 | :---------------------- | :-------------------------------------------------------------- |
+| `activity`              | `GET /v1/activity`.                                             |
 | `agent_keys`            | `/v1/agents/by-key/{key}`.                                      |
 | `audit_filters`         | `from`, `to`, `actor_id` and `resource_id` on the audit log.    |
 | `browser`               | The browser tools. Set by the deployment's configuration.       |
@@ -144,6 +147,7 @@ Servers are upgraded at different times. `GET /v1/capabilities` answers what thi
 | `mcp_elicitation`       | Questions an MCP server asks a person during a call.            |
 | `mcp_events`            | Events from MCP servers. Set by the deployment's configuration. |
 | `model_fallbacks`       | `model.fallbacks` on an Agent and on Session overrides.         |
+| `runner_mounts`         | A runner's folders on its Environment and in the prompt.        |
 | `self_hosted_runners`   | Machines on your own hosts through `checkfu runner`.            |
 | `session_connect`       | `connect` when creating a Session.                              |
 | `session_effort`        | `effort` on a Session update.                                   |
@@ -153,6 +157,7 @@ Servers are upgraded at different times. `GET /v1/capabilities` answers what thi
 | `stateless_runs`        | `POST /v1/runs`.                                                |
 | `subagent_events`       | `session.subagent_idle` and `subagent_session_id`.              |
 | `thinking_text`         | `include=thinking` on event reads.                              |
+| `tool_call_limit`       | `max_tool_calls_per_turn` on an Agent.                          |
 | `turn_cost`             | `cost` on `session.status_idle` and on runs.                    |
 | `vault_tool_calls`      | `POST /v1/vaults/{vault_id}/tool_calls`.                        |
 | `workspace_edit`        | Deleting and moving workspace files, and `expected_sha256`.     |

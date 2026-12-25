@@ -4,7 +4,6 @@ import {
 	automationsRetrieve,
 	automationsRetrieveDraft,
 } from "@checkfu/sdk/fetch"
-import { DEFAULT_AUTOMATION_GRAPH } from "@checkfu/sdk/AutomationRuns"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
@@ -17,6 +16,7 @@ import { agentSelector } from "../automation-form-draft.ts"
 import { errorMessage } from "../api.ts"
 import { readAutomationScope, scopedAutomationClient } from "../automation-write-scope.ts"
 import { WorkflowDraftEditorContext } from "../workflow-draft.ts"
+import { workflowGraph } from "../workflow-overview.ts"
 import { AutomationWorkflowEditor } from "./AutomationWorkflow.ts"
 
 const styles = stylex.create({
@@ -43,6 +43,7 @@ const documentOf = (automation: JsonAutomation): Document => {
 		start,
 		nodes,
 		connections,
+		run_budget_micro_usd,
 		platform_triggers,
 		polling,
 	} = automation
@@ -61,6 +62,7 @@ const documentOf = (automation: JsonAutomation): Document => {
 		approvals,
 		...(start === undefined || nodes === undefined ? {} : { start, nodes }),
 		...(connections === undefined ? {} : { connections }),
+		...(run_budget_micro_usd === undefined ? {} : { run_budget_micro_usd }),
 		...(platform_triggers === undefined ? {} : { platform_triggers }),
 		...(polling === undefined ? {} : { polling }),
 	}
@@ -268,16 +270,11 @@ export const AutomationWorkflowDraft = Html.component({
 			const stale = context.base_revision !== live_revision
 			if (panel._tag === "Editing") {
 				const { definition } = context
+				const graph = workflowGraph(definition)
 				return AutomationWorkflowEditor(h, {
 					props: {
 						id: h.props.id,
-						definition: {
-							start: definition.start ?? DEFAULT_AUTOMATION_GRAPH.start,
-							nodes: definition.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
-							...(definition.connections === undefined
-								? {}
-								: { connections: definition.connections }),
-						},
+						definition: graph,
 						revision: context.base_revision,
 						prompt:
 							definition.initial_events
@@ -289,7 +286,7 @@ export const AutomationWorkflowDraft = Html.component({
 								: null,
 						archived: stale,
 						map: true,
-						selected: definition.start ?? DEFAULT_AUTOMATION_GRAPH.start,
+						selected: graph.start,
 						runs: h.props.runs,
 						draft: context,
 					},

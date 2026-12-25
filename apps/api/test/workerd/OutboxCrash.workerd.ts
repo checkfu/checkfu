@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import type { Deliveries, TurnRun, WaitingTurnsStep } from "./OutboxCrashFixture.ts"
 import { outboxCrashFixture, parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
 
@@ -110,6 +110,8 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 				// R2 completes an upload in parts once; the calls after that find what the first one made
 				const joined = { sha256: createHash("sha256").update("joined").digest("hex"), size: 6 }
 				expect(await readJson(worker, "/parts/join")).toEqual([joined, joined, joined])
+				// a file deleted while its parts are being joined leaves no bytes
+				expect(await readJson(worker, "/parts/purge")).toEqual({ kept: false })
 			} finally {
 				await worker.stop()
 			}
@@ -292,85 +294,6 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 		},
 	)
 
-	it("writes nothing for a stale or repeated ending", { timeout: CRASH_TEST_TIMEOUT }, async () => {
-		const worker = await startOutboxWorker()
-		try {
-			for (const [kind, result] of [
-				["replied", "ended"],
-				["parked", "paused"],
-				["aborted", "ended"],
-			]) {
-				const repeated = await readJson<{ readonly queued: ReadonlyArray<number> }>(
-					worker,
-					`/ending/repeat?kind=${kind}`,
-				)
-				expect(repeated).toMatchObject({
-					results: [null, result, null],
-					events: ["span.model_request_end", "session.status_idle"],
-					usage: { input_tokens: 5, output_tokens: 3 },
-				})
-				expect(repeated.queued[2]).toBe(repeated.queued[1])
-			}
-		} finally {
-			await worker.stop()
-		}
-	})
-
-	it(
-		"runs the next turn while the webhook of the last one hangs or fails, and delivers each once",
-		{ timeout: CRASH_TEST_TIMEOUT },
-		async () => {
-			const worker = await startOutboxWorker()
-			try {
-				const read = (kind: string) => readJson<Deliveries>(worker, `/delivery/status?kind=${kind}`)
-				expect(await readJson(worker, "/delivery/turn?kind=succeeds&turn=1")).toBe(true)
-				// The webhook goes at once; the trace waits for the outbox alarm.
-				expect(await read("succeeds")).toMatchObject({ attempts: 1, traces: [] })
-				expect((await read("succeeds")).webhooks).toHaveLength(1)
-
-				for (const kind of ["hangs", "fails"]) {
-					expect(await readJson(worker, `/delivery/turn?kind=${kind}&turn=1`)).toBe(true)
-					// By now the outbox alarm has tried the first webhook as well.
-					await expect
-						.poll(async () => (await read(kind)).attempts, { timeout: 20_000 })
-						.toBeGreaterThan(1)
-					expect(await readJson(worker, `/delivery/turn?kind=${kind}&turn=2`)).toBe(true)
-					expect((await read(kind)).webhooks).toEqual([])
-				}
-				for (const kind of ["hangs", "fails"]) {
-					// A send that hangs is given up, so the alarm comes back to both webhooks.
-					await expect
-						.poll(async () => (await read(kind)).attempts, { timeout: 60_000 })
-						.toBeGreaterThan(4)
-					await readJson(worker, `/delivery/repair?kind=${kind}`)
-					await expect.poll(async () => (await read(kind)).pending, { timeout: 60_000 }).toBe(0)
-					const { webhooks, traces } = await read(kind)
-					expect(new Set(webhooks).size).toBe(2)
-					expect(webhooks).toHaveLength(2)
-					expect(traces).toEqual(["collector", "collector"])
-				}
-			} finally {
-				await worker.stop()
-			}
-		},
-	)
-
-	it(
-		"notes a subagent's finished turn in the events of the session that started it",
-		{ timeout: CRASH_TEST_TIMEOUT },
-		async () => {
-			const worker = await startOutboxWorker()
-			try {
-				const response = await fetch(`${worker.baseUrl}/subagent/end`, { method: "POST" })
-				const raw = await response.text()
-				expect(response.status, raw).toBe(200)
-				expect(JSON.parse(raw)).toEqual(["session.subagent_idle"])
-			} finally {
-				await worker.stop()
-			}
-		},
-	)
-
 	it(
 		"delivers RepoLineageDO r2_outbox exactly once after SIGKILL between SQLite commit and R2 upload",
 		{ timeout: CRASH_TEST_TIMEOUT },
@@ -421,114 +344,182 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 			}
 		},
 	)
+})
+
+describe("outbox delivery in one Worker that stays up", () => {
+	// No two of these tests use the same session, probe object or R2 key.
+	let worker: Awaited<ReturnType<typeof startOutboxWorker>>
+	beforeAll(async () => {
+		worker = await startOutboxWorker()
+		return () => worker.stop()
+	}, CRASH_TEST_TIMEOUT)
+
+	it("writes nothing for a stale or repeated ending", { timeout: CRASH_TEST_TIMEOUT }, async () => {
+		for (const [kind, result] of [
+			["replied", "ended"],
+			["parked", "paused"],
+			["aborted", "ended"],
+		]) {
+			const repeated = await readJson<{ readonly queued: ReadonlyArray<number> }>(
+				worker,
+				`/ending/repeat?kind=${kind}`,
+			)
+			expect(repeated).toMatchObject({
+				results: [null, result, null],
+				events: ["span.model_request_end", "session.status_idle"],
+				usage: { input_tokens: 5, output_tokens: 3 },
+			})
+			expect(repeated.queued[2]).toBe(repeated.queued[1])
+		}
+	})
+
+	it(
+		"runs the next turn while the webhook of the last one hangs or fails, and delivers each once",
+		{ timeout: CRASH_TEST_TIMEOUT },
+		async () => {
+			const read = (kind: string) => readJson<Deliveries>(worker, `/delivery/status?kind=${kind}`)
+			expect(await readJson(worker, "/delivery/turn?kind=succeeds&turn=1")).toBe(true)
+			// The webhook goes at once; the trace waits for the outbox alarm.
+			expect(await read("succeeds")).toMatchObject({ attempts: 1, traces: [] })
+			expect((await read("succeeds")).webhooks).toHaveLength(1)
+
+			for (const kind of ["hangs", "fails"]) {
+				expect(await readJson(worker, `/delivery/turn?kind=${kind}&turn=1`)).toBe(true)
+				// By now the outbox alarm has tried the first webhook as well.
+				await expect
+					.poll(async () => (await read(kind)).attempts, { timeout: 20_000 })
+					.toBeGreaterThan(1)
+				expect(await readJson(worker, `/delivery/turn?kind=${kind}&turn=2`)).toBe(true)
+				expect((await read(kind)).webhooks).toEqual([])
+			}
+			for (const kind of ["hangs", "fails"]) {
+				// A send that hangs is given up, so the alarm comes back to both webhooks.
+				await expect
+					.poll(async () => (await read(kind)).attempts, { timeout: 60_000 })
+					.toBeGreaterThan(4)
+				await readJson(worker, `/delivery/repair?kind=${kind}`)
+				await expect.poll(async () => (await read(kind)).pending, { timeout: 60_000 }).toBe(0)
+				const { webhooks, traces } = await read(kind)
+				expect(new Set(webhooks).size).toBe(2)
+				expect(webhooks).toHaveLength(2)
+				expect(traces).toEqual(["collector", "collector"])
+			}
+		},
+	)
+
+	it(
+		"notes a subagent's finished turn in the events of the session that started it",
+		{ timeout: CRASH_TEST_TIMEOUT },
+		async () => {
+			const response = await fetch(`${worker.baseUrl}/subagent/end`, { method: "POST" })
+			const raw = await response.text()
+			expect(response.status, raw).toBe(200)
+			expect(JSON.parse(raw)).toEqual(["session.subagent_idle"])
+		},
+	)
 
 	it(
 		"isolates forked R2 spillover across source deletion, enforces fork idempotency, and avoids same-tick step key collisions on real SessionDO + R2",
 		{ timeout: CRASH_TEST_TIMEOUT },
 		async () => {
-			const worker = await startOutboxWorker()
-			try {
-				const setupRes = await fetch(`${worker.baseUrl}/fork/setup`, { method: "POST" })
-				const setupRaw = await setupRes.text()
-				expect(setupRes.status, setupRaw).toBe(200)
-				const setup = parseResponseJson<{
-					readonly sourceSpilloverKey: string
-					readonly commitId: string
-					readonly step1Key: string
-					readonly step2Key: string
-					readonly step1Exists: boolean
-					readonly step2Exists: boolean
-				}>("POST", "/fork/setup", setupRes.status, setupRaw)
+			const setupRes = await fetch(`${worker.baseUrl}/fork/setup`, { method: "POST" })
+			const setupRaw = await setupRes.text()
+			expect(setupRes.status, setupRaw).toBe(200)
+			const setup = parseResponseJson<{
+				readonly sourceSpilloverKey: string
+				readonly commitId: string
+				readonly step1Key: string
+				readonly step2Key: string
+				readonly step1Exists: boolean
+				readonly step2Exists: boolean
+			}>("POST", "/fork/setup", setupRes.status, setupRaw)
 
-				// Two spilled steps recorded back-to-back under workerd's frozen clock have distinct R2 keys.
-				expect(setup.step1Key).not.toBe(setup.step2Key)
-				expect(setup.step1Exists).toBe(true)
-				expect(setup.step2Exists).toBe(true)
+			// Two spilled steps recorded back-to-back under workerd's frozen clock have distinct R2 keys.
+			expect(setup.step1Key).not.toBe(setup.step2Key)
+			expect(setup.step1Exists).toBe(true)
+			expect(setup.step2Exists).toBe(true)
 
-				const runFork = async (body: {
-					readonly idempotencyKey: string
-					readonly fingerprint: string
-					readonly title: string
-				}) => {
-					const res = await fetch(`${worker.baseUrl}/fork/run`, {
-						method: "POST",
-						headers: { "content-type": "application/json" },
-						body: JSON.stringify(body),
-					})
-					const raw = await res.text()
-					expect(res.status, raw).toBe(200)
-					return parseResponseJson<{
-						readonly status: string
-						readonly turn?: number
-						readonly title?: string | null
-						readonly headCommitId?: string | null
-						readonly forkSpilloverKey?: string | null
-						readonly stubSpilloverKey?: string | null
-					}>("POST", "/fork/run", res.status, raw)
-				}
-
-				const readR2 = async (key: string) => {
-					const res = await fetch(`${worker.baseUrl}/fork/r2?key=${encodeURIComponent(key)}`)
-					const raw = await res.text()
-					expect(res.status, raw).toBe(200)
-					return parseResponseJson<{
-						readonly exists: boolean
-						readonly bytesLength: number
-						readonly toolUseId: string | null
-					}>("GET", "/fork/r2", res.status, raw)
-				}
-
-				// 1. Fork with Idempotency-Key -> returns accurate post-import turn + headCommitId and clones spillover under fork prefix.
-				const forked = await runFork({
-					idempotencyKey: "wk_fork_k1",
-					fingerprint: "fp_initial",
-					title: "Workerd Fork",
+			const runFork = async (body: {
+				readonly idempotencyKey: string
+				readonly fingerprint: string
+				readonly title: string
+			}) => {
+				const res = await fetch(`${worker.baseUrl}/fork/run`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(body),
 				})
-				expect(forked.status).toBe("ok")
-				expect(forked.turn).toBe(1)
-				expect(forked.headCommitId).toBe(setup.commitId)
-				expect(forked.forkSpilloverKey).toBe(
-					"session-spillover/ws_outbox_crash/sess_workerd_fork_dst/evt_workerd_big.json",
-				)
-				expect(forked.stubSpilloverKey).toBe(forked.forkSpilloverKey)
-
-				// 2. Delete source session -> source R2 spillover is purged, fork R2 spillover remains intact & readable!
-				const delRes = await fetch(`${worker.baseUrl}/fork/delete-source`, { method: "POST" })
-				expect(delRes.status).toBe(200)
-				expect((await readR2(setup.sourceSpilloverKey)).exists).toBe(false)
-				const forkSpilloverKey = forked.forkSpilloverKey ?? ""
-				const surviving = await readR2(forkSpilloverKey)
-				expect(surviving.exists).toBe(true)
-				expect(surviving.bytesLength).toBeGreaterThan(128 * 1024)
-				expect(surviving.toolUseId).toBe("tu_workerd")
-
-				// 3. Advance fork to turn 2 with new headCommitId & title, then retry fork with same key.
-				const advRes = await fetch(`${worker.baseUrl}/fork/advance`, { method: "POST" })
-				expect(advRes.status).toBe(200)
-
-				// Same fingerprint -> returns progressed fork WITHOUT clobbering turn/title/headCommitId.
-				const retried = await runFork({
-					idempotencyKey: "wk_fork_k1",
-					fingerprint: "fp_initial",
-					title: "Workerd Fork",
-				})
-				expect(retried).toMatchObject({
-					status: "ok",
-					turn: 2,
-					title: "Progressed Fork",
-					headCommitId: "commit_workerd_t2",
-				})
-
-				// Different fingerprint -> returns conflict WITHOUT mutating fork.
-				const conflict = await runFork({
-					idempotencyKey: "wk_fork_k1",
-					fingerprint: "fp_different_title",
-					title: "Clobber Attempt",
-				})
-				expect(conflict).toEqual({ status: "conflict" })
-			} finally {
-				await worker.stop()
+				const raw = await res.text()
+				expect(res.status, raw).toBe(200)
+				return parseResponseJson<{
+					readonly status: string
+					readonly turn?: number
+					readonly title?: string | null
+					readonly headCommitId?: string | null
+					readonly forkSpilloverKey?: string | null
+					readonly stubSpilloverKey?: string | null
+				}>("POST", "/fork/run", res.status, raw)
 			}
+
+			const readR2 = async (key: string) => {
+				const res = await fetch(`${worker.baseUrl}/fork/r2?key=${encodeURIComponent(key)}`)
+				const raw = await res.text()
+				expect(res.status, raw).toBe(200)
+				return parseResponseJson<{
+					readonly exists: boolean
+					readonly bytesLength: number
+					readonly toolUseId: string | null
+				}>("GET", "/fork/r2", res.status, raw)
+			}
+
+			// 1. Fork with Idempotency-Key -> returns accurate post-import turn + headCommitId and clones spillover under fork prefix.
+			const forked = await runFork({
+				idempotencyKey: "wk_fork_k1",
+				fingerprint: "fp_initial",
+				title: "Workerd Fork",
+			})
+			expect(forked.status).toBe("ok")
+			expect(forked.turn).toBe(1)
+			expect(forked.headCommitId).toBe(setup.commitId)
+			expect(forked.forkSpilloverKey).toBe(
+				"session-spillover/ws_outbox_crash/sess_workerd_fork_dst/evt_workerd_big.json",
+			)
+			expect(forked.stubSpilloverKey).toBe(forked.forkSpilloverKey)
+
+			// 2. Delete source session -> source R2 spillover is purged, fork R2 spillover remains intact & readable!
+			const delRes = await fetch(`${worker.baseUrl}/fork/delete-source`, { method: "POST" })
+			expect(delRes.status).toBe(200)
+			expect((await readR2(setup.sourceSpilloverKey)).exists).toBe(false)
+			const forkSpilloverKey = forked.forkSpilloverKey ?? ""
+			const surviving = await readR2(forkSpilloverKey)
+			expect(surviving.exists).toBe(true)
+			expect(surviving.bytesLength).toBeGreaterThan(128 * 1024)
+			expect(surviving.toolUseId).toBe("tu_workerd")
+
+			// 3. Advance fork to turn 2 with new headCommitId & title, then retry fork with same key.
+			const advRes = await fetch(`${worker.baseUrl}/fork/advance`, { method: "POST" })
+			expect(advRes.status).toBe(200)
+
+			// Same fingerprint -> returns progressed fork WITHOUT clobbering turn/title/headCommitId.
+			const retried = await runFork({
+				idempotencyKey: "wk_fork_k1",
+				fingerprint: "fp_initial",
+				title: "Workerd Fork",
+			})
+			expect(retried).toMatchObject({
+				status: "ok",
+				turn: 2,
+				title: "Progressed Fork",
+				headCommitId: "commit_workerd_t2",
+			})
+
+			// Different fingerprint -> returns conflict WITHOUT mutating fork.
+			const conflict = await runFork({
+				idempotencyKey: "wk_fork_k1",
+				fingerprint: "fp_different_title",
+				title: "Clobber Attempt",
+			})
+			expect(conflict).toEqual({ status: "conflict" })
 		},
 	)
 })

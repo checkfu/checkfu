@@ -23,6 +23,133 @@ import {
 import { invokeGeneratedOperation, invokeGeneratedStream } from "../GeneratedRuntime.ts"
 import type { GeneratedOperationDescriptor } from "../GeneratedRuntime.ts"
 
+const activityListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "activity list",
+	apiGroup: "activity",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "from",
+			flagName: "from",
+			wireName: "from",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "to",
+			flagName: "to",
+			wireName: "to",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "include",
+			flagName: "include",
+			wireName: "include",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const activityListCommand = CommandMake(
+	"list",
+	{
+		from: FlagString("from").pipe(
+			FlagWithDescription(
+				"Calls of runs that finished at or after this RFC 3339 UTC time or date (its start in UTC); 31 days before to when left out.",
+			),
+			FlagOptional,
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription(
+				"Calls of runs that finished before this RFC 3339 UTC time or date (its start in UTC), at most 31 days after from; now when left out.",
+			),
+			FlagOptional,
+		),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only the calls of this agent."),
+			FlagOptional,
+		),
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only the calls of this session."),
+			FlagOptional,
+		),
+		actor: FlagString("actor").pipe(
+			FlagWithDescription("Only the calls of runs for this person."),
+			FlagOptional,
+		),
+		include: FlagLiterals("include", ["inputs"]).pipe(
+			FlagWithDescription(
+				"inputs adds each call's input, as the session's events show it, and records the request in the audit log. Outputs are never included.",
+			),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("The next_page value of the previous page, to read the page after it."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(activityListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log.",
+	),
+)
+
 const agentsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "agents archive",
 	apiGroup: "agents",
@@ -811,6 +938,14 @@ const agentsMessageCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -848,11 +983,16 @@ const agentsMessageCommand = CommandMake(
 			FlagWithDescription("Maximum wait time in milliseconds (default 60000)."),
 			FlagOptional,
 		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(agentsMessageCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. (accepts flags and/or JSON/YAML on stdin)",
+		"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. With a key, that holds within the conversation: once its session is archived or deleted, a repeat sends the message again, in the new conversation. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -1822,7 +1962,9 @@ const agentsUpdateCommand = CommandMake(
 		),
 		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Replacement stream idle timeout in seconds. null turns it off."),
+			FlagWithDescription(
+				"Replacement stream idle timeout in seconds. null gives turns the usual timeout again.",
+			),
 			FlagOptional,
 		),
 		maxIdenticalToolCalls: FlagInt("max-identical-tool-calls").pipe(
@@ -2194,7 +2336,7 @@ const artifactsCreateCommand = CommandMake(
 		files: FlagString("file").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional (repeatable)",
+				"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional. Required unless --made-from is given (repeatable)",
 			),
 			FlagBetween(0, 1000),
 		),
@@ -2529,7 +2671,7 @@ const artifactsVersionsCreateCommand = CommandMake(
 		files: FlagString("file").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional (repeatable)",
+				"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional. Required unless --made-from is given (repeatable)",
 			),
 			FlagBetween(0, 1000),
 		),
@@ -2768,11 +2910,13 @@ const auditExportCommand = CommandMake(
 			FlagOptional,
 		),
 		from: FlagString("from").pipe(
-			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagWithDescription(
+				"Only records from this RFC 3339 UTC time or date (its start in UTC) on.",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagWithDescription("Only records before this RFC 3339 UTC time or date (its start in UTC)."),
 			FlagOptional,
 		),
 	},
@@ -2865,11 +3009,13 @@ const auditListCommand = CommandMake(
 			FlagOptional,
 		),
 		from: FlagString("from").pipe(
-			FlagWithDescription("Only records from this RFC 3339 UTC time on."),
+			FlagWithDescription(
+				"Only records from this RFC 3339 UTC time or date (its start in UTC) on.",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Only records before this RFC 3339 UTC time."),
+			FlagWithDescription("Only records before this RFC 3339 UTC time or date (its start in UTC)."),
 			FlagOptional,
 		),
 		limit: FlagString("limit").pipe(
@@ -3325,19 +3471,27 @@ const automationRunsListCommand = CommandMake(
 			FlagOptional,
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
-			FlagWithDescription("Only runs created after this time."),
+			FlagWithDescription(
+				"Only runs created after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtGte: FlagString("created-at-gte").pipe(
-			FlagWithDescription("Only runs created at or after this time."),
+			FlagWithDescription(
+				"Only runs created at or after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtLt: FlagString("created-at-lt").pipe(
-			FlagWithDescription("Only runs created before this time."),
+			FlagWithDescription(
+				"Only runs created before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		createdAtLte: FlagString("created-at-lte").pipe(
-			FlagWithDescription("Only runs created at or before this time."),
+			FlagWithDescription(
+				"Only runs created at or before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		hasError: FlagLiterals("has-error", ["true", "false"]).pipe(
@@ -3345,7 +3499,9 @@ const automationRunsListCommand = CommandMake(
 			FlagOptional,
 		),
 		triggerType: FlagLiterals("trigger-type", ["manual", "schedule", "platform", "poll"]).pipe(
-			FlagWithDescription("Only runs started this way: manual, schedule, platform or poll."),
+			FlagWithDescription(
+				"Only runs started this way: manual, schedule, platform or poll. manual also returns runs started by an incoming webhook, an MCP event or a rerun.",
+			),
 			FlagOptional,
 		),
 		outcome: FlagLiterals("outcome", [
@@ -3446,6 +3602,14 @@ const automationRunsRerunCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "items",
+			flagName: "items",
+			wireName: "items",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -3466,6 +3630,12 @@ const automationRunsRerunCommand = CommandMake(
 		start: FlagString("start").pipe(
 			FlagWithDescription(
 				"The node to run from; left out, the workflow's entry or its one default agent node.",
+			),
+			FlagOptional,
+		),
+		items: FlagLiterals("items", ["failed"]).pipe(
+			FlagWithDescription(
+				"Runs a batch step for only the items that failed or never started in this run, once it has ended. start names the step; left out, the workflow's one batch step. Items keep their index, so it is refused when the step's items changed since. The new run starts with its full run_budget_micro_usd.",
 			),
 			FlagOptional,
 		),
@@ -4053,6 +4223,14 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "runBudgetMicroUsd",
+			flagName: "run-budget-micro-usd",
+			wireName: "run_budget_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "platformTriggers",
 			flagName: "platform-triggers",
 			wireName: "platform_triggers",
@@ -4179,6 +4357,11 @@ const automationsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Millionths of one US dollar"),
+			FlagOptional,
+		),
 		platformTriggers: FlagString("platform-triggers").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
@@ -4247,7 +4430,9 @@ const automationsDiscardDraftCommand = CommandMake(
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
+			FlagWithDescription(
+				"Required. The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.",
+			),
 			FlagOptional,
 		),
 	},
@@ -4420,7 +4605,9 @@ const automationsPublishDraftCommand = CommandMake(
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
+			FlagWithDescription(
+				"Required. The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.",
+			),
 			FlagOptional,
 		),
 	},
@@ -4509,7 +4696,9 @@ const automationsRestoreDraftCommand = CommandMake(
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
+			FlagWithDescription(
+				"Required. The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.",
+			),
 			FlagOptional,
 		),
 		baseRevision: FlagInt("base-revision").pipe(
@@ -4850,7 +5039,9 @@ const automationsSaveDraftCommand = CommandMake(
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
+			FlagWithDescription(
+				"Required. The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.",
+			),
 			FlagOptional,
 		),
 		baseRevision: FlagInt("base-revision").pipe(
@@ -4885,6 +5076,14 @@ const automationsTestCommandSpec: GeneratedOperationDescriptor = {
 			wireName: "connections",
 			location: "body",
 			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "runBudgetMicroUsd",
+			flagName: "run-budget-micro-usd",
+			wireName: "run_budget_micro_usd",
+			location: "body",
+			kind: "int",
 			required: false,
 		},
 		{
@@ -4946,6 +5145,11 @@ const automationsTestCommand = CommandMake(
 			FlagWithDescription(
 				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Millionths of one US dollar"),
 			FlagOptional,
 		),
 		start: FlagString("start").pipe(
@@ -5011,6 +5215,14 @@ const automationsTestToolsCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "runBudgetMicroUsd",
+			flagName: "run-budget-micro-usd",
+			wireName: "run_budget_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "start",
 			flagName: "start",
 			wireName: "start",
@@ -5037,6 +5249,11 @@ const automationsTestToolsCommand = CommandMake(
 			FlagWithDescription(
 				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Millionths of one US dollar"),
 			FlagOptional,
 		),
 		start: FlagString("start").pipe(
@@ -5245,6 +5462,14 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "runBudgetMicroUsd",
+			flagName: "run-budget-micro-usd",
+			wireName: "run_budget_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "platformTriggers",
 			flagName: "platform-triggers",
 			wireName: "platform_triggers",
@@ -5370,6 +5595,13 @@ const automationsUpdateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"The most each later run may spend on models, or null to remove the budget.",
 			),
 			FlagOptional,
 		),
@@ -5991,6 +6223,22 @@ const budgetsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "dryRun",
+			flagName: "dry-run",
+			wireName: "dry_run",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "reason",
+			flagName: "reason",
+			wireName: "reason",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -6018,11 +6266,21 @@ const budgetsUpdateCommand = CommandMake(
 			FlagWithDescription('Updated hard-limit action: "alert" or "block".'),
 			FlagOptional,
 		),
+		dryRun: FlagBoolean("dry-run").pipe(
+			FlagWithDescription(
+				"Answer with the budget as it would be, and with its effect, and save nothing.",
+			),
+			FlagOptional,
+		),
+		reason: FlagString("reason").pipe(
+			FlagWithDescription("Why the budget changes, kept in the audit log."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(budgetsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Update a budget's name, thresholds, or enforcement action. (accepts flags and/or JSON/YAML on stdin)",
+		"Update a budget's name, thresholds, or enforcement action. dry_run previews the change. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -6344,7 +6602,7 @@ const codingTasksDelegateTaskCommand = CommandMake(
 		budgetMicroUsd: FlagInt("budget-micro-usd").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"Required. The most this run may spend on models, in millionths of a US dollar, beside any limit of its session. Before each model request Checkfu adds what the run has spent, its requests in flight at their most, and this request at its most (its input plus its largest output at the saved price). When that would pass the limit, the request is not sent and the run ends with stop reason budget_reached. A request with no known price is not sent under a run limit (budget_unavailable). The limit holds for this run only; the next run on the session starts afresh.",
+				"Required. Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
 			),
 			FlagOptional,
 		),
@@ -6478,7 +6736,7 @@ const custodyRewrapCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(custodyRewrapCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again. (accepts flags and/or JSON/YAML on stdin)",
+		"Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -6677,7 +6935,7 @@ const environmentsCreateCommand = CommandMake(
 	CommandWithExamples([
 		{
 			command:
-				'checkfu environments create --name "default" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
+				'checkfu environments create --name "Open network" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
 			description: "Create a cloud environment",
 		},
 	]),
@@ -7182,6 +7440,14 @@ const evalRunsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -7221,11 +7487,16 @@ const evalRunsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(evalRunsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. (accepts flags and/or JSON/YAML on stdin)",
+		"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -9140,6 +9411,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "agentUpdates",
+			flagName: "agent-updates",
+			wireName: "agent_updates",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "credential",
 			flagName: "credential",
 			wireName: "credential",
@@ -9265,6 +9544,12 @@ const inboundChannelsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Values for the catalog channel's settings, such as the tenant its sign-in address names. Used by a channel proven by the vendor's signed token. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		agentUpdates: FlagLiterals("agent-updates", ["follow", "keep"]).pipe(
+			FlagWithDescription(
+				"What an open conversation runs once its agent has a newer version. follow, the default, moves the conversation's session to the agent's current version before its next message, as agent_version does when a session is updated. A turn that runs or waits for an answer finishes first, and a later message makes the move. keep leaves the session on the version it was opened with.",
 			),
 			FlagOptional,
 		),
@@ -9491,7 +9776,7 @@ const inboundChannelsListEventsCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsListEventsCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content.",
+		"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
 	),
 )
 
@@ -9714,9 +9999,33 @@ const inboundChannelsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "agentUpdates",
+			flagName: "agent-updates",
+			wireName: "agent_updates",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "senders",
 			flagName: "senders",
 			wireName: "senders",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "senderVaults",
+			flagName: "sender-vaults",
+			wireName: "sender_vaults",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "connectionRequests",
+			flagName: "connection-requests",
+			wireName: "connection_requests",
 			location: "body",
 			kind: "structured",
 			required: false,
@@ -9767,10 +10076,30 @@ const inboundChannelsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		agentUpdates: FlagLiterals("agent-updates", ["follow", "keep"]).pipe(
+			FlagWithDescription(
+				"follow moves each open conversation to its agent's current version before its next message. keep leaves every conversation on the version it has.",
+			),
+			FlagOptional,
+		),
 		senders: FlagString("senders").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		senderVaults: FlagString("sender-vaults").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		connectionRequests: FlagString("connection-requests").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -9799,7 +10128,7 @@ const inboundChannelsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
+		"Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
 	),
 )
 
@@ -10002,6 +10331,68 @@ const inboundChannelsIdentitiesRetrieveCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a channel identity"))
+
+const inboundChannelsPairingCodesCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels:pairing-codes create",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "create_pairing_code",
+	hasBody: true,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "vaultIds",
+			flagName: "vault-ids",
+			wireName: "vault_ids",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "expiresInSeconds",
+			flagName: "expires-in-seconds",
+			wireName: "expires_in_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const inboundChannelsPairingCodesCreateCommand = CommandMake(
+	"create",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Channel ID"),
+		),
+		vaultIds: FlagString("vault-ids").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Required. The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How long the code can be typed: 60 to 3,600 seconds. 600 when left out.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsPairingCodesCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
 
 const issuesListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "issues list",
@@ -11518,8 +11909,8 @@ const otelExportersCreateCommand = CommandMake(
 			FlagWithDescription("Required. Full public HTTPS trace ingestion URL, including its path."),
 			FlagOptional,
 		),
-		protocol: FlagLiterals("protocol", ["otlp_http_json"]).pipe(
-			FlagWithDescription("Required. Send trace data as JSON over HTTPS."),
+		protocol: FlagLiterals("protocol", ["otlp_http_json", "otlp_http_protobuf"]).pipe(
+			FlagWithDescription("Required. Send trace data over HTTPS as OTLP JSON or OTLP protobuf."),
 			FlagOptional,
 		),
 		enabled: FlagBoolean("enabled").pipe(
@@ -11537,7 +11928,7 @@ const otelExportersCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(otelExportersCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a trace exporter for this workspace. Delivery credentials are never returned. (accepts flags and/or JSON/YAML on stdin; headers is read only from stdin because it carries a secret)",
+		"Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned. (accepts flags and/or JSON/YAML on stdin; headers is read only from stdin because it carries a secret)",
 	),
 )
 
@@ -11953,6 +12344,181 @@ const providerCredentialsUpdateCommand = CommandMake(
 	),
 )
 
+const runsBatchCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "runs batch",
+	apiGroup: "automations",
+	apiEndpoint: "createBatchRun",
+	hasBody: true,
+	flags: [
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agent",
+			flagName: "agent",
+			wireName: "agent",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "prompt",
+			flagName: "prompt",
+			wireName: "prompt",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "items",
+			flagName: "items",
+			wireName: "items",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "outputSchema",
+			flagName: "output-schema",
+			wireName: "output_schema",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "concurrency",
+			flagName: "concurrency",
+			wireName: "concurrency",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "timeout",
+			flagName: "timeout",
+			wireName: "timeout",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "itemSpendLimitMicroUsd",
+			flagName: "item-spend-limit-micro-usd",
+			wireName: "item_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "runBudgetMicroUsd",
+			flagName: "run-budget-micro-usd",
+			wireName: "run_budget_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const runsBatchCommand = CommandMake(
+	"batch",
+	{
+		name: FlagString("name").pipe(
+			FlagWithDescription(
+				'Name of the automation that keeps the batch, "Batch run" when left out.',
+			),
+			FlagOptional,
+		),
+		agent: FlagString("agent").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'Required. The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The Environment of each item's Session."),
+			FlagOptional,
+		),
+		prompt: FlagString("prompt").pipe(
+			FlagWithDescription(
+				"Required. The message each item's Session starts with. {{trigger.item}} and {{trigger.index}} name the item, as in an each step.",
+			),
+			FlagOptional,
+		),
+		items: FlagString("items").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Required. The items, each a JSON value. Together they take up to 64 KiB as JSON. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		outputSchema: FlagString("output-schema").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"A JSON Schema each item's reply must match. A reply that does not match is sent back once with the errors, and an item whose reply still does not match fails. The item's output is then the JSON value as text, up to 16,384 characters. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		concurrency: FlagInt("concurrency").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How many items' Sessions run at once; 10 when absent. The next item starts as one finishes.",
+			),
+			FlagOptional,
+		),
+		timeout: FlagInt("timeout").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("How many seconds an item's Session may take, 3600 when left out."),
+			FlagOptional,
+		),
+		itemSpendLimitMicroUsd: FlagInt("item-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items.",
+			),
+			FlagOptional,
+		),
+		runBudgetMicroUsd: FlagInt("run-budget-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Millionths of one US dollar"),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(runsBatchCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Set run_budget_micro_usd to hold the whole run to one limit, or item_spend_limit_micro_usd to hold each item to one. Without them only the Agent's own limit for each Session and the workspace's budgets hold it. Retrying with the same Idempotency-Key returns the same run. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const runsCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "runs create",
 	apiGroup: "sessions",
@@ -12015,6 +12581,14 @@ const runsCreateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -12067,11 +12641,16 @@ const runsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(runsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
+		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -12194,11 +12773,15 @@ const runsListCommand = CommandMake(
 	"list",
 	{
 		from: FlagString("from").pipe(
-			FlagWithDescription("Runs that finished at or after this RFC 3339 UTC time."),
+			FlagWithDescription(
+				"Runs that finished at or after this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		to: FlagString("to").pipe(
-			FlagWithDescription("Runs that finished before this RFC 3339 UTC time."),
+			FlagWithDescription(
+				"Runs that finished before this RFC 3339 UTC time or date (its start in UTC).",
+			),
 			FlagOptional,
 		),
 		sessionId: FlagString("session-id").pipe(
@@ -12477,7 +13060,7 @@ const sessionsCreateCommand = CommandMake(
 		),
 		key: FlagString("key").pipe(
 			FlagWithDescription(
-				"Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that initial_events start its first turn if it has not had one. Once the key's session is archived or deleted, the next create with the key makes a new session with a new ID. Set if_exists to fail to refuse instead. With a key, an Idempotency-Key header is not read.",
+				"Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that, before the session's first turn, a repository's authorization_token is stored if it has none yet and initial_events start that turn. Once the key's session is archived or deleted, the next create with the key makes a new session with a new ID. Set if_exists to fail to refuse instead. With a key, an Idempotency-Key header is not read.",
 			),
 			FlagOptional,
 		),
@@ -12636,7 +13219,7 @@ const sessionsCreateTokenCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCreateTokenCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
+		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream, run and process endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, actions:respond answers tool confirmations, custom tool results and ask_user questions, and processes:write lists, starts, reads and stops processes on the session's machine. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -12738,7 +13321,9 @@ const sessionsForkCommand = CommandMake(
 		),
 		atSeq: FlagInt("at-seq").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Optional event sequence number at which to branch the forked session."),
+			FlagWithDescription(
+				"Optional event sequence number at which to branch the forked session. An artifact the source saved with read_write after the turn that had ended by then is read_only in the fork.",
+			),
 			FlagOptional,
 		),
 		title: FlagString("title").pipe(
@@ -12768,7 +13353,7 @@ const sessionsForkCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsForkCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13331,6 +13916,14 @@ const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
+			propName: "agentVersion",
+			flagName: "agent-version",
+			wireName: "agent_version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "title",
 			flagName: "title",
 			wireName: "title",
@@ -13396,6 +13989,13 @@ const sessionsUpdateCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Session ID"),
 		),
+		agentVersion: FlagInt("agent-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"Version of the session's Agent to run from the next turn on, newer or older. The Agent version's own Skills and memory stores change with it; what the session was given itself stays.",
+			),
+			FlagOptional,
+		),
 		title: FlagString("title").pipe(
 			FlagWithDescription("New session title, or null to clear it"),
 			FlagOptional,
@@ -13445,7 +14045,7 @@ const sessionsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
+		"Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13601,25 +14201,25 @@ const sessionsEventsListCommand = CommandMake(
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtGte: FlagString("created-at-gte").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtLt: FlagString("created-at-lt").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
 		createdAtLte: FlagString("created-at-lte").pipe(
 			FlagWithDescription(
-				"An RFC 3339 UTC time compared against the event's processed_at timestamp.",
+				"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 			),
 			FlagOptional,
 		),
@@ -13691,7 +14291,7 @@ const sessionsEventsSendCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsEventsSendCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. (accepts flags and/or JSON/YAML on stdin)",
+		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -13784,8 +14384,8 @@ const sessionsEventsStreamCommand = CommandMake(
 		},
 		{
 			command:
-				"checkfu sessions:events stream --session-id sess_123 --after 5 --transform content.0.text -r",
-			description: "Resume after sequence 5 and extract message text",
+				"checkfu sessions:events stream --session-id sess_123 --after 5 --transform '{seq,type}'",
+			description: "Resume after sequence 5 and print each event's number and type",
 		},
 	]),
 )
@@ -13863,6 +14463,50 @@ const sessionsInputsListCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"List the messages waiting behind the session's running turn, oldest first, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most 32 wait behind a turn; one more is refused with 429 session_queue_full. At most 32 are scheduled.",
+	),
+)
+
+const sessionsInputsSteerCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:inputs steer",
+	apiGroup: "sessions",
+	apiEndpoint: "steerInput",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "inputId",
+			flagName: "input-id",
+			wireName: "input_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsInputsSteerCommand = CommandMake(
+	"steer",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		inputId: FlagString("input-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The ID of the queued message's user.message event"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsInputsSteerCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. No other message is given a turn number it leaves empty, and that turn's run ID reads as the run that holds the message. If the session restarts during the hand-over, the message may be read twice, never lost. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later.",
 	),
 )
 
@@ -13965,7 +14609,7 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsOutputsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
+		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
 	),
 	CommandWithExamples([
 		{
@@ -14589,7 +15233,7 @@ const sessionsRunsCreateCommand = CommandMake(
 		),
 		admission: FlagLiterals("admission", ["reject", "queue"]).pipe(
 			FlagWithDescription(
-				"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
+				"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
 			),
 			FlagOptional,
 		),
@@ -14803,7 +15447,7 @@ const sessionsRunsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsRunsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made.",
+		"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 	),
 )
 
@@ -16741,7 +17385,7 @@ const webhooksCreateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Required. Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
+				'Required. Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
@@ -17115,7 +17759,7 @@ const webhooksUpdateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
+				'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
@@ -17616,6 +18260,22 @@ const workspacesUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "defaultModel",
+			flagName: "default-model",
+			wireName: "default_model",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "defaultFastModel",
+			flagName: "default-fast-model",
+			wireName: "default_fast_model",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -17656,6 +18316,20 @@ const workspacesUpdateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"Settled turns each session keeps inline. When a turn ends, the tool calls, tool results and thinking of older turns move to cheaper storage, a few turns at a time; every event is still listed and read by sequence, and messages stay searchable. Null keeps every event inline.",
+			),
+			FlagOptional,
+		),
+		defaultModel: FlagString("default-model").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'The model of agents whose model is "workspace-default". Root API key only. Sessions that are open keep theirs. Null clears it, and is refused with 409 while an active agent runs on it. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		defaultFastModel: FlagString("default-fast-model").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'The model of agents whose model is "workspace-fast", under the same rules as default_model. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
@@ -18105,6 +18779,7 @@ export const stdinOnlyFields = {
 } satisfies Readonly<Record<string, ReadonlyArray<string>>>
 
 export const buildGeneratedResourceCommands = <
+	const ActivityExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AgentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AgentsVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ApiKeysExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -18131,6 +18806,7 @@ export const buildGeneratedResourceCommands = <
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsIdentitiesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const InboundChannelsPairingCodesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const IssuesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -18165,6 +18841,7 @@ export const buildGeneratedResourceCommands = <
 	const WorkspacesInvitesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WorkspacesMembersExtras extends ReadonlyArray<Command.Any> = readonly [],
 >(extras?: {
+	readonly activity?: ActivityExtras
 	readonly agents?: AgentsExtras
 	readonly "agents:versions"?: AgentsVersionsExtras
 	readonly "api-keys"?: ApiKeysExtras
@@ -18191,6 +18868,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "inbound-channels"?: InboundChannelsExtras
 	readonly "inbound-channels:identities"?: InboundChannelsIdentitiesExtras
+	readonly "inbound-channels:pairing-codes"?: InboundChannelsPairingCodesExtras
 	readonly issues?: IssuesExtras
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
@@ -18226,6 +18904,10 @@ export const buildGeneratedResourceCommands = <
 	readonly "workspaces:members"?: WorkspacesMembersExtras
 }) =>
 	[
+		CommandMake("activity").pipe(
+			CommandWithDescription("List what agents did across sessions"),
+			CommandWithSubcommands([activityListCommand, ...(extras?.["activity"] ?? ([] as const))]),
+		),
 		CommandMake("agents").pipe(
 			CommandWithDescription("Create, list, update and archive agents"),
 			CommandWithSubcommands([
@@ -18536,6 +19218,13 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["inbound-channels:identities"] ?? ([] as const)),
 			]),
 		),
+		CommandMake("inbound-channels:pairing-codes").pipe(
+			CommandWithDescription("Make codes people type to link themselves to vaults"),
+			CommandWithSubcommands([
+				inboundChannelsPairingCodesCreateCommand,
+				...(extras?.["inbound-channels:pairing-codes"] ?? ([] as const)),
+			]),
+		),
 		CommandMake("issues").pipe(
 			CommandWithDescription("List failure issues and mark them resolved or ignored"),
 			CommandWithSubcommands([
@@ -18625,6 +19314,7 @@ export const buildGeneratedResourceCommands = <
 		CommandMake("runs").pipe(
 			CommandWithDescription("List workspace runs or run a prompt without keeping a session"),
 			CommandWithSubcommands([
+				runsBatchCommand,
 				runsCreateCommand,
 				runsListCommand,
 				...(extras?.["runs"] ?? ([] as const)),
@@ -18671,6 +19361,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				sessionsInputsCancelCommand,
 				sessionsInputsListCommand,
+				sessionsInputsSteerCommand,
 				...(extras?.["sessions:inputs"] ?? ([] as const)),
 			]),
 		),

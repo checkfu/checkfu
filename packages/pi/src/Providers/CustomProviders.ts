@@ -29,6 +29,7 @@ import {
 	toObjectMap,
 } from "./CustomProviderJson.ts"
 import { parseProviderBaseUrl } from "./Fetch.ts"
+import { isWorkspaceModelName } from "./ModelFamilies.ts"
 import { isValidModelId } from "./ModelResolution.ts"
 import { isBuiltinProviderId } from "./Providers.ts"
 import {
@@ -85,6 +86,11 @@ const parseProviderEntry = (
 	if (isBuiltinProviderId(id)) {
 		throw new CustomProviderConfigError(
 			`Custom provider id "${id}" collides with a built-in provider.`,
+		)
+	}
+	if (isWorkspaceModelName(id)) {
+		throw new CustomProviderConfigError(
+			`Custom provider id "${id}" is the name of a workspace's model. Give the provider another ID.`,
 		)
 	}
 	if (options.seenIds.has(id)) {

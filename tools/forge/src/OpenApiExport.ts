@@ -106,10 +106,41 @@ export const withAccess = <Id extends string, Groups extends HttpApiGroup.Constr
 	return { ...spec, paths }
 }
 
+const GrowingField = Schema.StructWithRest(
+	Schema.Struct({ allOf: Schema.Tuple([Schema.Struct({ enum: Schema.Json })]) }),
+	[Schema.Record(Schema.String, Schema.Json)],
+)
+const isGrowingField = Schema.is(GrowingField)
+
+/** Effect puts the values a growing field has today inside `allOf`; code generators read `enum` beside `type`. */
+const listed = ({ allOf: [known], ...rest }: typeof GrowingField.Type): Schema.JsonObject => ({
+	...rest,
+	...known,
+})
+
+const EventsOrLater = Schema.Struct({
+	anyOf: Schema.Tuple([
+		Schema.Json,
+		Schema.Struct({
+			properties: Schema.Struct({
+				type: Schema.Struct({
+					allOf: Schema.Tuple([Schema.Struct({ "x-forge-later-event": Schema.Literal(true) })]),
+				}),
+			}),
+		}),
+	]),
+})
+const isEventsOrLater = Schema.is(EventsOrLater)
+
+/** The document lists what exists today: a growing field's values, and events without the place for a later type. */
+export const withListedValues = (value: Schema.Json): Schema.Json =>
+	isEventsOrLater(value) ? value.anyOf[0] : isGrowingField(value) ? listed(value) : value
+const listedValues = (_key: string, value: Schema.Json): Schema.Json => withListedValues(value)
+
 const buildOpenApiJson = <Id extends string, Groups extends HttpApiGroup.Constraint>(
 	api?: HttpApi.HttpApi<Id, Groups>,
 ): string =>
-	`${JSON.stringify(api === undefined ? withWebhooks(withAccess(CheckfuApi, OpenApi.fromApi(CheckfuApi, { includeAnnotationKey }))) : OpenApi.fromApi(api, { includeAnnotationKey }), null, 2)}\n`
+	`${JSON.stringify(api === undefined ? withWebhooks(withAccess(CheckfuApi, OpenApi.fromApi(CheckfuApi, { includeAnnotationKey }))) : OpenApi.fromApi(api, { includeAnnotationKey }), listedValues, 2)}\n`
 
 export const exportDeterministicOpenApiJson = <
 	Id extends string,

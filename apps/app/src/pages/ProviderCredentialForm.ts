@@ -17,6 +17,7 @@ import {
 	providerName,
 } from "../model-provider-credentials.ts"
 import type { CredentialChoice } from "../model-provider-credentials.ts"
+import { dashboardFetch } from "../dashboard-fetch.ts"
 
 const apiMessage = (body: unknown) =>
 	typeof body === "object" &&
@@ -43,7 +44,7 @@ async function createProviderCredential(
 	readonly credential: CredentialChoice | null
 	readonly message: string | null
 }> {
-	const response = await fetch(providerCredentialsPath, {
+	const response = await dashboardFetch(providerCredentialsPath, {
 		signal,
 		method: "POST",
 		mode: "same-origin",

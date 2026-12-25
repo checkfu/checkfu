@@ -6,10 +6,9 @@ import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { orDieObjectUpdating, placedStub, placement } from "../Placement.ts"
+import { isObjectUpdating, orDieObjectUpdating, placedStub, placement } from "../Placement.ts"
 import type { TenantRpcRole } from "../Sqlite/TurnTelemetry.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
-import { TenantDO } from "./Tenant.do.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
 import type { TenantWorkspaceRecord } from "./TenantControlPlaneStore.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
@@ -27,10 +26,45 @@ import type {
 	TenantWebhookEndpointRecord,
 	TenantWebhookOutcomeKind,
 } from "./TenantStore.ts"
-import { TenantWorker } from "./TenantWorkerDef.ts"
+import { TenantDO, TenantWorker } from "./TenantWorkerDef.ts"
 
 /** Typed RPC stub for interacting with a single `TenantDO` instance. */
 export type TenantStub = TenantObjectShape
+
+/** A file is deleted from the moment its lifetime ends, also before the tenant's alarm has run. */
+const fileAt = (file: TenantFileRecord, nowMs: number): TenantFileRecord =>
+	file.status === "ready" && file.expires_at !== null && file.expires_at <= nowMs
+		? { ...file, status: "deleted" }
+		: file
+
+const untilExpired = (file: TenantFileRecord | null) =>
+	Effect.map(Clock.currentTimeMillis, (nowMs) => (file === null ? null : fileAt(file, nowMs)))
+
+const eachUntilExpired = (files: ReadonlyArray<TenantFileRecord>) =>
+	Effect.map(Clock.currentTimeMillis, (nowMs) => files.map((file) => fileAt(file, nowMs)))
+
+/** The files the workspace has of those asked for, by id, in one call. */
+export const readFiles = (
+	tenant: TenantStub,
+	ids: ReadonlyArray<string>,
+): Effect.Effect<ReadonlyMap<string, TenantFileRecord>> => {
+	if (ids.length === 0) {
+		return Effect.succeed(new Map())
+	}
+	const asked = [...new Set(ids)]
+	return tenant.getFiles(asked).pipe(
+		// A workspace object still on the previous release reads one file at a time.
+		Effect.catchDefect((defect) =>
+			isObjectUpdating(defect)
+				? Effect.map(
+						Effect.forEach(asked, (id) => tenant.getFile(id), { concurrency: 8 }),
+						(files) => files.flatMap((file) => (file === null ? [] : [file])),
+					)
+				: Effect.die(defect),
+		),
+		Effect.map((files) => new Map(files.map((file) => [file.id, file]))),
+	)
+}
 
 /** Service interface for resolving per-tenant `TenantDO` stubs and cross-workspace directory lookups. */
 export interface TenantClientService {
@@ -95,6 +129,7 @@ export interface TenantClientService {
 export interface TenantWorkspaceAdmission {
 	readonly paused: boolean
 	readonly max_running_sessions: number
+	readonly queue_when_full: boolean
 	/** Settled turns a session keeps inline before older ones move to the archive; null keeps all. */
 	readonly event_archive_after_turns: number | null
 }
@@ -153,6 +188,7 @@ const makeClientService = (
 				paused: startsNoWork(workspace),
 				max_running_sessions:
 					workspace?.max_running_sessions ?? DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
+				queue_when_full: workspace?.queue_when_full === true,
 				event_archive_after_turns: workspace?.event_archive_after_turns ?? null,
 			})),
 		getWebhookById: (webhookId) =>
@@ -269,6 +305,10 @@ const makeTenantClientLayer = <E, R>(
 						call("recordUsageSettlement", (s) => s.recordUsageSettlement(entry)),
 					recordTimeUsage: (entry) => call("recordTimeUsage", (s) => s.recordTimeUsage(entry)),
 					recordRunIndex: (row) => call("recordRunIndex", (s) => s.recordRunIndex(row)),
+					claimRun: (input) => call("claimRun", (s) => s.claimRun(input)),
+					keyedRun: (keyHash) => call("keyedRun", (s) => s.keyedRun(keyHash)),
+					keepRunAnswer: (input) => call("keepRunAnswer", (s) => s.keepRunAnswer(input)),
+					releaseRun: (input) => call("releaseRun", (s) => s.releaseRun(input)),
 					listFailureIssues: (filter, after, limit) =>
 						call("listFailureIssues", (s) => s.listFailureIssues(filter, after, limit)),
 					getFailureIssue: (workspaceId, id) =>
@@ -277,6 +317,7 @@ const makeTenantClientLayer = <E, R>(
 						call("updateFailureIssue", (s) => s.updateFailureIssue(workspaceId, id, change)),
 					createExporter: (...args) => call("createExporter", (s) => s.createExporter(...args)),
 					listExporters: (...args) => call("listExporters", (s) => s.listExporters(...args)),
+					resealExporter: (...args) => call("resealExporter", (s) => s.resealExporter(...args)),
 					deleteExporter: (...args) => call("deleteExporter", (s) => s.deleteExporter(...args)),
 					recordExport: (...args) => call("recordExport", (s) => s.recordExport(...args)),
 					membership: (...args) => call("membership", (s) => s.membership(...args)),
@@ -374,6 +415,7 @@ const makeTenantClientLayer = <E, R>(
 					readTurnContext: (input) => call("readTurnContext", (s) => s.readTurnContext(input)),
 					releaseRunningClaim: (input) =>
 						call("releaseRunningClaim", (s) => s.releaseRunningClaim(input)),
+					admissionPlace: (sessionId) => call("admissionPlace", (s) => s.admissionPlace(sessionId)),
 					leaveAdmissionQueue: (sessionId) =>
 						call("leaveAdmissionQueue", (s) => s.leaveAdmissionQueue(sessionId)),
 					createEvalSet: (...args) => call("createEvalSet", (s) => s.createEvalSet(...args)),
@@ -382,6 +424,7 @@ const makeTenantClientLayer = <E, R>(
 					deleteEvalSet: (...args) => call("deleteEvalSet", (s) => s.deleteEvalSet(...args)),
 					listEvalSets: (...args) => call("listEvalSets", (s) => s.listEvalSets(...args)),
 					listEvalRuns: (...args) => call("listEvalRuns", (s) => s.listEvalRuns(...args)),
+					claimedEvalRun: (...args) => call("claimedEvalRun", (s) => s.claimedEvalRun(...args)),
 					createEvalRun: (...args) => call("createEvalRun", (s) => s.createEvalRun(...args)),
 					getEvalRun: (...args) => call("getEvalRun", (s) => s.getEvalRun(...args)),
 					completeEvalRun: (...args) => call("completeEvalRun", (s) => s.completeEvalRun(...args)),
@@ -535,7 +578,16 @@ const makeTenantClientLayer = <E, R>(
 						call("lookupAutomationWorkspace", (s) => s.lookupAutomationWorkspace(automationId)),
 					deleteAutomationDirectory: (automationId) =>
 						call("deleteAutomationDirectory", (s) => s.deleteAutomationDirectory(automationId)),
-					getFile: (id) => call("getFile", (s) => s.getFile(id)),
+					getFile: (id) =>
+						Effect.flatMap(
+							call("getFile", (s) => s.getFile(id)),
+							untilExpired,
+						),
+					getFiles: (ids) =>
+						Effect.flatMap(
+							call("getFiles", (s) => s.getFiles(ids)),
+							eachUntilExpired,
+						),
 					reserveFile: (input) => call("reserveFile", (s) => s.reserveFile(input)),
 					expireFileReservation: (id, reservation) =>
 						call("expireFileReservation", (s) => s.expireFileReservation(id, reservation)),
@@ -556,7 +608,6 @@ const makeTenantClientLayer = <E, R>(
 						),
 					deleteFile: (id) => call("deleteFile", (s) => s.deleteFile(id)),
 					listFiles: (options) => call("listFiles", (s) => s.listFiles(options)),
-					listExpiredFiles: (limit) => call("listExpiredFiles", (s) => s.listExpiredFiles(limit)),
 					getEnvironmentV2: (id) => call("getEnvironmentV2", (s) => s.getEnvironmentV2(id)),
 					createEnvironmentV2: (input) =>
 						call("createEnvironmentV2", (s) => s.createEnvironmentV2(input)),
@@ -693,6 +744,11 @@ export const makeTenantClientFromStores = (
 				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 					Effect.sync(() => s().recordRunIndex(row, nowMs)),
 				),
+			claimRun: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().claimRun(input, nowMs)),
+			keyedRun: (keyHash) => Effect.sync(() => s().keyedRun(keyHash)),
+			keepRunAnswer: (input) => Effect.sync(() => s().keepRunAnswer(input)),
+			releaseRun: (input) => Effect.sync(() => s().releaseRun(input)),
 			listFailureIssues: (filter, after, limit) =>
 				Effect.sync(() => s().listFailureIssues(filter, after, limit)),
 			getFailureIssue: (workspaceId, id) => Effect.sync(() => s().getFailureIssue(workspaceId, id)),
@@ -702,6 +758,7 @@ export const makeTenantClientFromStores = (
 				),
 			createExporter: (...args) => Effect.sync(() => s().createExporter(...args)),
 			listExporters: (...args) => Effect.sync(() => s().listExporters(...args)),
+			resealExporter: (...args) => Effect.sync(() => s().resealExporter(...args)),
 			deleteExporter: (...args) => Effect.sync(() => s().deleteExporter(...args)),
 			recordExport: (...args) => Effect.sync(() => s().recordExport(...args)),
 			membership: (...args) => Effect.sync(() => s().membership(...args)),
@@ -828,6 +885,7 @@ export const makeTenantClientFromStores = (
 					}),
 				),
 			releaseRunningClaim: (input) => Effect.sync(() => s().releaseRunningClaim(input)),
+			admissionPlace: (sessionId) => Effect.sync(() => s().admissionPlace(sessionId)),
 			leaveAdmissionQueue: (sessionId) => Effect.sync(() => s().leaveAdmissionQueue(sessionId)),
 			createEvalSet: (...args) => Effect.sync(() => s().createEvalSet(...args)),
 			getEvalSet: (...args) => Effect.sync(() => s().getEvalSet(...args)),
@@ -835,6 +893,7 @@ export const makeTenantClientFromStores = (
 			deleteEvalSet: (...args) => Effect.sync(() => s().deleteEvalSet(...args)),
 			listEvalSets: (...args) => Effect.sync(() => s().listEvalSets(...args)),
 			listEvalRuns: (...args) => Effect.sync(() => s().listEvalRuns(...args)),
+			claimedEvalRun: (...args) => Effect.sync(() => s().claimedEvalRun(...args)),
 			createEvalRun: (...args) => Effect.sync(() => s().createEvalRun(...args)),
 			getEvalRun: (...args) => Effect.sync(() => s().getEvalRun(...args)),
 			completeEvalRun: (...args) => Effect.sync(() => s().completeEvalRun(...args)),
@@ -1021,7 +1080,8 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().lookupAutomationWorkspace(automationId)),
 			deleteAutomationDirectory: (automationId) =>
 				Effect.sync(() => s().deleteAutomationDirectory(automationId)),
-			getFile: (id) => Effect.sync(() => s().getFile(id)),
+			getFile: (id) => Effect.suspend(() => untilExpired(s().getFile(id))),
+			getFiles: (ids) => Effect.suspend(() => eachUntilExpired(s().getFiles(ids))),
 			reserveFile: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().reserveFile({ ...input, now_ms: nowMs }),
@@ -1040,9 +1100,10 @@ export const makeTenantClientFromStores = (
 				Effect.map(Clock.currentTimeMillis, (now) => s().eraseWorkspaceBytePage(workspaceId, now)),
 			confirmBytePurge: (kind, id) => Effect.sync(() => s().confirmBytePurge(kind, id)),
 			deleteFile: (id) => Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteFile(id, nowMs)),
-			listFiles: (options) => Effect.sync(() => s().listFiles(options)),
-			listExpiredFiles: (limit) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) => s().listExpiredFiles(nowMs, limit)),
+			listFiles: (options) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().listFiles({ ...options, now_ms: nowMs }),
+				),
 			getEnvironmentV2: (id) => Effect.sync(() => s().getEnvironmentV2(id)),
 			createEnvironmentV2: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>

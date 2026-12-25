@@ -1510,6 +1510,8 @@ type ParallelFailure = JudgmentFailure & {
 
 export interface AutomationEffects<R> {
 	readonly priorSteps?: ReadonlyArray<AutomationRunStep>
+	/** The last prior step was the run's last, so only its outcome is left to answer. */
+	readonly ended?: boolean
 	readonly stepPositionOffset?: number
 	readonly reserveSteps?: (activity: string, count: number) => Effect.Effect<boolean, never, R>
 	readonly resource?: (
@@ -1547,7 +1549,8 @@ export interface AutomationEffects<R> {
 		position: number,
 		startedAt: number,
 		step: AutomationRunStep,
-		afterWait?: { readonly node: string; readonly visit: number },
+		/** The node the run goes on to, or null when this was its last. Undefined when it is neither. */
+		next: string | null | undefined,
 	) => Effect.Effect<AutomationRunStep, never, R>
 	/** Spreads items over Sessions; parked while some still run, and driven again from this step. */
 	readonly batch?: (
@@ -1607,7 +1610,8 @@ export interface AutomationEffects<R> {
 		| {
 				readonly itemIndex: number
 				readonly priorItems: ReadonlyArray<Result.Result<EachItemResult, WorkflowActionFailure>>
-				readonly currentResult: Result.Result<EachItemResult, WorkflowActionFailure>
+				/** Absent when the item it stopped at has not ended. */
+				readonly currentResult?: Result.Result<EachItemResult, WorkflowActionFailure>
 		  }
 		| undefined
 	readonly inlineBranch?: (branch: InlineWorkflowBranch) => WorkflowBranchJoin<R>
@@ -2010,7 +2014,7 @@ const runEach = <R>(
 						continue
 					}
 				}
-				if (resumed !== undefined && index === resumed.itemIndex) {
+				if (resumed?.currentResult !== undefined && index === resumed.itemIndex) {
 					collected.push(resumed.currentResult)
 					continue
 				}
@@ -2491,7 +2495,18 @@ export const walkGraph = <R>(
 				repeats.set(step.node, Math.max(repeats.get(step.node) ?? 0, step.repeat.attempt))
 			}
 		}
-		const append = (step: AutomationRunStep, hydrated?: Json, afterWait?: string | null) =>
+		const targetOf = (step: AutomationRunStep): string | null | undefined => {
+			const node = graph.nodes[step.node]
+			if (step.exit === null) {
+				return node?.type === "end" || node?.type === "agent" ? null : undefined
+			}
+			if (node === undefined || !("then" in node)) {
+				return null
+			}
+			const exits: Readonly<Partial<Record<string, string | null>>> = node.then ?? {}
+			return exits[step.exit] ?? null
+		}
+		const append = (step: AutomationRunStep, hydrated?: Json, next = targetOf(step)) =>
 			Effect.gen(function* () {
 				const calls =
 					effects?.recordToolCalls === true
@@ -2505,14 +2520,7 @@ export const walkGraph = <R>(
 				const recorded =
 					effects === undefined
 						? traced
-						: yield* effects.finishStep(
-								positionOffset + steps.length + 1,
-								startedAt,
-								traced,
-								afterWait === undefined || afterWait === null
-									? undefined
-									: { node: afterWait, visit: (visits.get(afterWait) ?? 0) + 1 },
-							)
+						: yield* effects.finishStep(positionOffset + steps.length + 1, startedAt, traced, next)
 				steps.push(recorded)
 				const { stored_output: _reference, ...input } = recorded
 				inputs.push(hydrated === undefined ? input : { ...input, output: hydrated })
@@ -2520,11 +2528,72 @@ export const walkGraph = <R>(
 		const appendOutput = (
 			step: AutomationRunStep,
 			{ output, stored_output, state_writes: _writes, ...trace }: WorkflowActionResult,
-			afterWait?: string | null,
 		) =>
 			stored_output === undefined
-				? append({ ...step, ...trace, output }, undefined, afterWait)
-				: append({ ...step, ...trace, stored_output }, output, afterWait)
+				? append({ ...step, ...trace, output })
+				: append({ ...step, ...trace, stored_output }, output)
+		/** What a run comes to with the step that leads nowhere, its output restored. */
+		const outcomeAfter = (step: AutomationRunStep): GraphOutcome => {
+			const node = graph.nodes[step.node]
+			if (node?.type === "end") {
+				const result =
+					node.result === undefined ? undefined : renderTemplate(node.result, context(), inputs)
+				if (result !== undefined && !fitsResult(result)) {
+					return {
+						kind: "failed",
+						steps,
+						error_type: "workflow_result_too_large",
+						message: "The workflow result is too long.",
+						unrecoverable: false,
+					}
+				}
+				return { kind: "completed", steps, ...(result === undefined ? {} : { result }) }
+			}
+			if (node?.type === "agent") {
+				if (step.exit === null) {
+					return { kind: "agent", steps }
+				}
+				if (step.exit === "done") {
+					const text =
+						step.output !== undefined && isRecord(step.output) ? step.output["text"] : undefined
+					return {
+						kind: "completed",
+						steps,
+						...(waitForTerminalAgent && typeof text === "string" ? { result: text } : {}),
+					}
+				}
+				if (step.exit !== "error" && node.then !== undefined) {
+					return { kind: "ended", steps }
+				}
+				return {
+					kind: "failed",
+					steps,
+					error_type: step.error?.type ?? "workflow_agent_error",
+					message:
+						step.error?.message ??
+						(step.exit === "error"
+							? "The agent did not finish the turn."
+							: "The child automation's agent did not complete its work."),
+					unrecoverable: false,
+				}
+			}
+			if (node?.type === "decide" && (step.error === undefined || node.then[ERROR_EXIT] === null)) {
+				return { kind: "ended", steps }
+			}
+			if (step.exit === "cancelled") {
+				return { kind: "cancelled", steps }
+			}
+			if (step.error !== undefined) {
+				return {
+					kind: "failed",
+					steps,
+					error_type: step.error.type,
+					message: step.error.message,
+					unrecoverable: false,
+				}
+			}
+			return { kind: "ended", steps }
+		}
 		const failPreview = (
 			id: string,
 			type: AutomationRunStep["type"],
@@ -2545,6 +2614,10 @@ export const walkGraph = <R>(
 					...(preview === undefined ? {} : { action: { node: id, ...preview } }),
 				} satisfies GraphOutcome
 			})
+		const last = priorSteps.at(-1)
+		if (effects?.ended === true && last !== undefined) {
+			return outcomeAfter(last)
+		}
 		while (
 			at !== null &&
 			spent < MAX_AUTOMATION_RUN_STEPS &&
@@ -2570,12 +2643,17 @@ export const walkGraph = <R>(
 					const resumedAt = effects.resumeStepStartedAt?.(id, visit)
 					if (resumedAt !== undefined) {
 						startedAt = resumedAt
-						yield* append({
-							node: id,
-							type: node.type,
-							exit: "error",
-							error: { type: WORKFLOW_DEADLINE.error_type, message: WORKFLOW_DEADLINE.message },
-						})
+						// A drive cut here comes back to this step, out of time again, not to its error exit.
+						yield* append(
+							{
+								node: id,
+								type: node.type,
+								exit: "error",
+								error: { type: WORKFLOW_DEADLINE.error_type, message: WORKFLOW_DEADLINE.message },
+							},
+							undefined,
+							id,
+						)
 					}
 					return { kind: "failed", steps, ...WORKFLOW_DEADLINE } satisfies GraphOutcome
 				}
@@ -2763,69 +2841,31 @@ export const walkGraph = <R>(
 					: reply
 				const output = Result.isFailure(stored) ? undefined : content
 				const reference = Result.isSuccess(stored) ? stored.success : undefined
-				yield* append(
-					{
-						node: id,
-						type: "agent",
-						exit: agent.exit,
-						...(agent.session_id === undefined ? {} : { session_id: agent.session_id }),
-						...(agent.agent === undefined ? {} : { agent: agent.agent }),
-						...(reference !== undefined
-							? { stored_output: reference }
-							: output === undefined
-								? {}
-								: { output }),
-						...(agent.error === undefined ? {} : { error: agent.error }),
-						...(agent.criteria === undefined ? {} : { criteria: agent.criteria }),
-					},
-					reference === undefined ? undefined : output,
-				)
+				const step: AutomationRunStep = {
+					node: id,
+					type: "agent",
+					exit: agent.exit,
+					...(agent.session_id === undefined ? {} : { session_id: agent.session_id }),
+					...(agent.agent === undefined ? {} : { agent: agent.agent }),
+					...(reference !== undefined
+						? { stored_output: reference }
+						: output === undefined
+							? {}
+							: { output }),
+					...(agent.error === undefined ? {} : { error: agent.error }),
+					...(agent.criteria === undefined ? {} : { criteria: agent.criteria }),
+				}
+				yield* append(step, reference === undefined ? undefined : output)
 				at = exits?.[agent.exit] ?? null
-				if (at === null && agent.exit === "error") {
-					return {
-						kind: "failed",
-						steps,
-						error_type: agent.error?.type ?? "workflow_agent_error",
-						message: agent.error?.message ?? "The agent did not finish the turn.",
-						unrecoverable: false,
-					} satisfies GraphOutcome
-				}
-				if (at === null && agent.exit === "done") {
-					return {
-						kind: "completed",
-						steps,
-						...(waitForTerminalAgent && output !== undefined ? { result: output.text } : {}),
-					} satisfies GraphOutcome
-				}
-				if (exits === undefined) {
-					return {
-						kind: "failed",
-						steps,
-						error_type: "workflow_agent_error",
-						message: "The child automation's agent did not complete its work.",
-						unrecoverable: false,
-					} satisfies GraphOutcome
+				if (at === null) {
+					return outcomeAfter({ ...step, ...(output === undefined ? {} : { output }) })
 				}
 				continue
 			}
 			if (node.type === "end") {
-				yield* append({ node: id, type: "end", exit: null })
-				const result =
-					node.result === undefined ? undefined : renderTemplate(node.result, context(), inputs)
-				if (result !== undefined && !fitsResult(result)) {
-					return {
-						kind: "failed",
-						steps,
-						error_type: "workflow_result_too_large",
-						message: "The workflow result is too long.",
-						unrecoverable: false,
-					} satisfies GraphOutcome
-				}
-				return {
-					kind: "completed",
-					steps,
-					...(result === undefined ? {} : { result }),
-				} satisfies GraphOutcome
+				const step: AutomationRunStep = { node: id, type: "end", exit: null }
+				yield* append(step)
+				return outcomeAfter(step)
 			}
 			if (node.type === "wait" || node.type === "approve") {
 				if (effects === undefined) {
@@ -2862,11 +2902,11 @@ export const walkGraph = <R>(
 				if (node.type === "wait") {
 					const exit = "until" in node && result !== "received" ? "timed_out" : "out"
 					at = exit === "timed_out" && "until" in node ? node.then.timed_out : node.then.out
-					yield* append({ node: id, type: "wait", exit }, undefined, at)
+					yield* append({ node: id, type: "wait", exit })
 				} else {
 					const exit = result === "elapsed" || result === "received" ? "timed_out" : result
 					at = node.then[exit]
-					yield* append({ node: id, type: "approve", exit }, undefined, at)
+					yield* append({ node: id, type: "approve", exit })
 				}
 				continue
 			}
@@ -3091,27 +3131,22 @@ export const walkGraph = <R>(
 									: { item_exits: output.success.item_exits }),
 							},
 							output.success,
-							node.then.out,
 						)
 						at = node.then.out
 						continue
 					}
 					failure = output.failure
 				}
-				yield* append(
-					{
-						node: id,
-						type: "each",
-						exit: "error",
-						...(toolCalls === 0 ? {} : { tool_calls: toolCalls }),
-						...(failure.script_calls === undefined ? {} : { script_calls: failure.script_calls }),
-						...(failure.attempts === undefined ? {} : { attempts: failure.attempts }),
-						...(failure.item_exits === undefined ? {} : { item_exits: failure.item_exits }),
-						error: { type: failure.error_type, message: failure.message },
-					},
-					undefined,
-					node.then.error,
-				)
+				yield* append({
+					node: id,
+					type: "each",
+					exit: "error",
+					...(toolCalls === 0 ? {} : { tool_calls: toolCalls }),
+					...(failure.script_calls === undefined ? {} : { script_calls: failure.script_calls }),
+					...(failure.attempts === undefined ? {} : { attempts: failure.attempts }),
+					...(failure.item_exits === undefined ? {} : { item_exits: failure.item_exits }),
+					error: { type: failure.error_type, message: failure.message },
+				})
 				if (node.then.error === null) {
 					return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 				}
@@ -3152,7 +3187,6 @@ export const walkGraph = <R>(
 					yield* appendOutput(
 						{ node: id, type: "parallel", exit: "out", branch_exits: result.success.branch_exits },
 						result.success,
-						node.then.out,
 					)
 					at = node.then.out
 				} else {
@@ -3167,9 +3201,7 @@ export const walkGraph = <R>(
 						...(reused_branches === undefined ? {} : { reused_branches }),
 						error: { type: failure.error_type, message: failure.message },
 					}
-					yield* completed === undefined
-						? append(step, undefined, node.then.error)
-						: appendOutput(step, completed, node.then.error)
+					yield* completed === undefined ? append(step) : appendOutput(step, completed)
 					if (node.then.error === null) {
 						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 					}
@@ -3197,24 +3229,16 @@ export const walkGraph = <R>(
 					if (isWorkflowParked(result.success)) {
 						return { kind: "waiting", steps } satisfies GraphOutcome
 					}
-					yield* append(
-						{ node: id, type: "run", exit: "out", output: result.success },
-						undefined,
-						node.then.out,
-					)
+					yield* append({ node: id, type: "run", exit: "out", output: result.success })
 					at = node.then.out
 				} else {
 					const failure = result.failure
-					yield* append(
-						{
-							node: id,
-							type: "run",
-							exit: "error",
-							error: { type: failure.error_type, message: failure.message },
-						},
-						undefined,
-						node.then.error,
-					)
+					yield* append({
+						node: id,
+						type: "run",
+						exit: "error",
+						error: { type: failure.error_type, message: failure.message },
+					})
 					if (node.then.error === null) {
 						return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 					}
@@ -3332,12 +3356,16 @@ export const walkGraph = <R>(
 					target === undefined ? node.else : target,
 					node.repeat,
 				)
-				yield* append({
-					node: id,
-					type: "if",
-					exit,
-					...(route.repeat === undefined ? {} : { repeat: route.repeat }),
-				})
+				yield* append(
+					{
+						node: id,
+						type: "if",
+						exit,
+						...(route.repeat === undefined ? {} : { repeat: route.repeat }),
+					},
+					undefined,
+					route.target,
+				)
 				at = route.target
 				continue
 			}
@@ -3351,13 +3379,17 @@ export const walkGraph = <R>(
 				const failure = judged.failure
 				const onError: string | null | undefined = node.then[ERROR_EXIT]
 				const route = followRepeat(repeats, id, ERROR_EXIT, onError ?? null, node.repeat)
-				yield* append({
-					node: id,
-					type: "decide",
-					exit: ERROR_EXIT,
-					...(route.repeat === undefined ? {} : { repeat: route.repeat }),
-					error: { type: failure.error_type, message: failure.message },
-				})
+				yield* append(
+					{
+						node: id,
+						type: "decide",
+						exit: ERROR_EXIT,
+						...(route.repeat === undefined ? {} : { repeat: route.repeat }),
+						error: { type: failure.error_type, message: failure.message },
+					},
+					undefined,
+					route.target,
+				)
 				if (onError === undefined) {
 					return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 				}
@@ -3369,15 +3401,19 @@ export const walkGraph = <R>(
 			const decided = answerDecision(node.question, probabilities)
 			const exit = decided.answer
 			const route = followRepeat(repeats, id, exit, node.then[exit] ?? null, node.repeat)
-			yield* append({
-				node: id,
-				type: "decide",
-				exit,
-				...(route.repeat === undefined ? {} : { repeat: route.repeat }),
-				probabilities: decided.probabilities,
-				probability: decided.probability,
-				...(input_tokens === undefined ? {} : { input_tokens }),
-			})
+			yield* append(
+				{
+					node: id,
+					type: "decide",
+					exit,
+					...(route.repeat === undefined ? {} : { repeat: route.repeat }),
+					probabilities: decided.probabilities,
+					probability: decided.probability,
+					...(input_tokens === undefined ? {} : { input_tokens }),
+				},
+				undefined,
+				route.target,
+			)
 			at = route.target
 		}
 		if (previewNode !== undefined && steps.length === 1) {

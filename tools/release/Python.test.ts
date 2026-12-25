@@ -3,10 +3,26 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { it, expect } from "vitest"
+import {
+	extractLastUserText,
+	makeAssistantReply,
+	TEST_API_KEY as PI_API_KEY,
+} from "../../apps/api/test/helpers/ApiHarness.ts"
+import { makePiTestServer } from "../../apps/api/test/helpers/PiTestServer.ts"
 import { TEST_API_KEY } from "../../apps/mcp/test/helpers/McpHarness.ts"
 import { withTestApi } from "./TestApi.ts"
 
 const python = process.env["CHECKFU_TEST_PYTHON"]
+const runPython = (url: string, source: string, key = TEST_API_KEY) => {
+	if (!python) {
+		throw new Error("Missing CHECKFU_TEST_PYTHON")
+	}
+	return promisify(execFile)(python, ["-I", "-c", source], {
+		timeout: 25_000,
+		env: { CHECKFU_BASE_URL: url, CHECKFU_API_KEY: key },
+	})
+}
+
 it.runIf(python)(
 	"runs the installed Python quickstart against the local API",
 	{ timeout: 60_000 },
@@ -17,15 +33,11 @@ it.runIf(python)(
 		)
 		const scripts = Array.from(docs.matchAll(/```python\n([\s\S]+?)```/gu), (match) => match[1])
 		const [sync, asyncExample] = scripts
-		if (!sync || !asyncExample || !python) {
+		if (!sync || !asyncExample) {
 			throw new Error("Missing Python quickstart")
 		}
 		await withTestApi(async (url) => {
-			const run = (source: string) =>
-				promisify(execFile)(python, ["-I", "-c", source], {
-					timeout: 25_000,
-					env: { CHECKFU_BASE_URL: url, CHECKFU_API_KEY: TEST_API_KEY },
-				})
+			const run = (source: string) => runPython(url, source)
 			const result = await run(
 				sync +
 					`
@@ -72,7 +84,11 @@ with Checkfu() as api:
     file = {"file": "bytes.bin"}
     assert api.artifacts.versions.download(made["id"], made["version"], params=file) == content[:999]
     for number in range(3):
-        api.agents.create(body={"name": f"Paged {number}", "model": "gpt-4o-mini"})
+        made_agent = api.agents.create(body={"name": f"Paged {number}", "model": "gpt-4o-mini"})
+    session = api.sessions.create(body={"agent": made_agent["id"]})
+    for prompt in ("First", "Second"):
+        answered = api.run_with_local_tools(session["id"], prompt, {})
+        assert (answered.text, answered.stop_reason) == (f"Echo: {prompt}", "end_turn"), answered
     listed = [agent["id"] for agent in api.pages(api.agents.list, params={"limit": 1})]
     assert len(listed) == len(set(listed)) >= 3
 
@@ -80,6 +96,7 @@ async def same():
     async with AsyncCheckfu() as api:
         small = await api.files.upload(b"hi", filename="hi.txt")
         assert await api.files.download(small["id"]) == b"hi"
+        assert (await api.run_with_local_tools(session["id"], "Third", {})).text == "Echo: Third"
         assert [agent["id"] async for agent in api.pages(api.agents.list, params={"limit": 1})] == listed
 
 asyncio.run(same())
@@ -116,5 +133,86 @@ os.environ["CHECKFU_WORKSPACE"] = workspace
 asyncio.run(verify_workspace())
 `)
 		})
+	},
+)
+
+it.runIf(python)(
+	"answers an agent's custom tool calls with Python functions",
+	{ timeout: 60_000 },
+	async () => {
+		const calls = {
+			Add: [
+				{ type: "toolCall" as const, id: "add", name: "add", arguments: { a: 1, b: 2 } },
+				{ type: "toolCall" as const, id: "order", name: "find_order", arguments: { id: "o_1" } },
+			],
+			Again: [{ type: "toolCall" as const, id: "again", name: "add", arguments: { a: 3, b: 4 } }],
+		}
+		await withTestApi(
+			async (url) => {
+				await runPython(
+					url,
+					`
+import asyncio
+from checkfu import AsyncCheckfu, Checkfu
+
+def tool(name, *fields):
+    schema = {"type": "object", "properties": {field: {} for field in fields}, "required": [*fields]}
+    return {"type": "custom", "name": name, "description": name, "input_schema": schema}
+
+def add(value):
+    return value["a"] + value["b"]
+
+async def add_later(value):
+    await asyncio.sleep(0)
+    return add(value)
+
+def find_order(value):
+    raise LookupError(f"No order {value['id']}")
+
+def outcomes(result):
+    return [(run.name, run.is_error, run.output) for run in result.tool_runs]
+
+with Checkfu() as api:
+    agent = api.agents.create(body={
+        "name": "Clerk", "model": "gpt-4o-mini", "tools": [tool("add", "a", "b"), tool("find_order", "id")],
+    })
+    session = api.sessions.create(body={"agent": agent["id"]})
+    first = api.run_with_local_tools(session["id"], "Add", {"add": add, "find_order": find_order})
+    assert (first.text, first.stop_reason) == ("Got 3 and error: No order o_1", "end_turn"), first
+    assert sorted(outcomes(first)) == [("add", False, "3"), ("find_order", True, "No order o_1")], first
+
+async def later():
+    async with AsyncCheckfu() as api:
+        second = await api.run_with_local_tools(session["id"], "Again", {"add": add_later})
+        assert (second.text, second.stop_reason) == ("Got 7", "end_turn"), second
+        assert outcomes(second) == [("add", False, "7")], second
+
+asyncio.run(later())
+`,
+					PI_API_KEY,
+				)
+			},
+			undefined,
+			makePiTestServer(async (model, context) => {
+				const prompt = context.messages.findLastIndex(({ role }) => role === "user")
+				const results = context.messages
+					.slice(prompt)
+					.flatMap((message) =>
+						message.role === "toolResult"
+							? message.content.flatMap((part) =>
+									part.type === "text" ? `${message.isError ? "error: " : ""}${part.text}` : [],
+								)
+							: [],
+					)
+				const reply = makeAssistantReply(model, null, `Got ${results.join(" and ")}`, 1, 1)
+				return results.length > 0
+					? reply
+					: {
+							...reply,
+							content: extractLastUserText(context) === "Add" ? calls.Add : calls.Again,
+							stopReason: "toolUse" as const,
+						}
+			}),
+		)
 	},
 )

@@ -85,6 +85,8 @@ import {
 	MAX_SESSION_RUN_DIFF_FILES,
 	MAX_SESSION_RUN_PATCH_BYTES,
 	MAX_SESSION_RUN_TOOL_CALLS,
+	MAX_ACTIVITY_DAYS,
+	MAX_ACTIVITY_INPUT_LENGTH,
 	MAX_WORKSPACE_FILE_CONTENT_BYTES,
 	MAX_CHANNEL_MESSAGE_FILES,
 	MAX_OUTPUT_SCHEMA_LENGTH,
@@ -135,6 +137,10 @@ import {
 	MAX_FILE_BYTES,
 	AutomationId,
 	AutomationConnections,
+	AutomationBatchNode,
+	AutomationRunBudget,
+	MAX_BATCH_RUN_ITEMS,
+	MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS,
 	AutomationDescription,
 	AutomationName,
 	AutomationNodeId,
@@ -185,6 +191,7 @@ import {
 	EnvironmentId,
 	EnvironmentName,
 	EnvironmentSnapshot,
+	RunnerMounts,
 	RunnerWorkItem,
 	RunnerWorkResult,
 	MAX_ARTIFACT_BODY_BYTES,
@@ -207,6 +214,7 @@ import {
 	MAX_IDENTIFIER_LENGTH,
 	MAX_SESSION_INITIAL_EVENTS,
 	CancelledEventIds,
+	mayGrow,
 	RequiresActionStopReason,
 	IdleStopReason,
 	StopReason,
@@ -251,6 +259,7 @@ import {
 	Timezone,
 	ResourceListCursor,
 	SessionEventFields,
+	SessionRemovedResources,
 	TurnContext,
 	TurnCost,
 	SessionId,
@@ -261,6 +270,7 @@ import {
 	SessionStatus,
 	SessionKey,
 	SessionTitle,
+	hasNoControlCharacters,
 	isNotBlank,
 	MAX_METADATA_KEY_LENGTH,
 	MAX_METADATA_PAIRS,
@@ -290,6 +300,7 @@ import {
 	BrowserToolset,
 	BUILTIN_TOOL_NAMES,
 	BUILTIN_TOOL_SERVER,
+	SUBAGENT_TOOL_NAMES,
 	CustomTool,
 	CustomToolName,
 	McpToolset,
@@ -333,12 +344,16 @@ import {
 	DeletedWorkspace,
 	ListApiKeysResponse,
 	ListAuditResponse,
+	EvaluatedPermission,
+	PermissionSource,
 	ListBudgetsResponse,
 	ListUsageResponse,
 	ListWorkspacesResponse,
 	UsageGroupBy,
 	UsageSeriesGranularity,
 	UsageSeriesResponse,
+	WORKSPACE_DEFAULT_MODEL,
+	WORKSPACE_FAST_MODEL,
 	Workspace,
 	WorkspaceAdmissionReason,
 	WorkspaceDescription,
@@ -569,23 +584,30 @@ export const redactApiErrorEnvelope = (error: unknown): LoggableApiFailure | nul
 
 /** A download's answers: the whole file, one requested byte range, or 304 for a matching validator. */
 const RANGED_DOWNLOAD = [
-	HttpApiSchema.StreamUint8Array().annotate({ description: "Complete file" }),
+	HttpApiSchema.StreamUint8Array(),
 	Schema.Uint8Array.pipe(
 		HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
 		HttpApiSchema.status(206),
-	).annotate({ description: "Requested byte range" }),
+	),
 	HttpApiSchema.Empty(304).annotate({
 		description: "The file matches the supplied validator",
 	}),
 ] as const
 
-/** Documents a download's 416, which the handler answers with no body. */
-const withRangeNotSatisfiable = <O extends { readonly responses?: unknown }>(operation: O) => {
+const FILE_BYTES = { "*/*": { schema: { type: "string", format: "binary" } } }
+
+/** Documents a download's bytes, which are sent as the file's own media type, and its 416, which has no body. */
+const withDownloadAnswers = <O extends { readonly responses?: unknown }>(operation: O) => {
 	const responses: unknown = operation.responses
 	return {
 		...operation,
 		responses: {
 			...(typeof responses === "object" ? responses : {}),
+			200: {
+				description: "The complete file; Content-Type names its media type",
+				content: FILE_BYTES,
+			},
+			206: { description: "The requested byte range", content: FILE_BYTES },
 			416: {
 				description: "The requested range does not overlap the file.",
 				headers: {
@@ -735,12 +757,7 @@ export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	"run_code",
 	"tool_search",
 	"subagent",
-	"subagent_start",
-	"subagent_read",
-	"subagent_message",
-	"subagent_wait",
-	"subagent_stop",
-	"subagent_list",
+	...SUBAGENT_TOOL_NAMES,
 	"request_connection",
 ]
 
@@ -1051,7 +1068,9 @@ const ModelInput = Schema.Union([
 	ModelIdInput,
 	Schema.Struct({
 		...AgentModelWithCredential.fields,
-		id: ModelIdInput,
+		id: ModelIdInput.annotate({
+			description: `Model ID. "${WORKSPACE_DEFAULT_MODEL}" and "${WORKSPACE_FAST_MODEL}" name the workspace's default_model and default_fast_model: each session takes the model set when it opens. They take no provider_credential_id or fallbacks.`,
+		}),
 		provider_credential_id: Schema.optionalKey(Schema.NullOr(ProviderCredentialId)),
 	}),
 ])
@@ -1068,7 +1087,7 @@ const REQUIRES_ACTION_TIMEOUT_DESCRIPTION = `How long a call may wait for a tool
 
 /** Request body schema for creating a new agent. */
 export const CreateAgentBody = Schema.Struct({
-	name: AgentName.check(isNotBlank("Agent name")).annotate({
+	name: AgentName.check(isNotBlank("Agent name"), hasNoControlCharacters).annotate({
 		description: "Human-readable agent name",
 	}),
 	replies_only: RepliesOnlyInput,
@@ -1144,7 +1163,9 @@ export const UpdateAgentBody = Schema.Struct({
 		}),
 	),
 	name: Schema.optionalKey(
-		AgentName.check(isNotBlank("Agent name")).annotate({ description: "Updated agent name" }),
+		AgentName.check(isNotBlank("Agent name"), hasNoControlCharacters).annotate({
+			description: "Updated agent name",
+		}),
 	),
 	replies_only: RepliesOnlyInput,
 	model: Schema.optionalKey(
@@ -1210,7 +1231,8 @@ export const UpdateAgentBody = Schema.Struct({
 	),
 	stream_idle_timeout_seconds: Schema.optionalKey(
 		Schema.NullOr(AgentStreamIdleTimeoutSeconds).annotate({
-			description: "Replacement stream idle timeout in seconds. null turns it off.",
+			description:
+				"Replacement stream idle timeout in seconds. null gives turns the usual timeout again.",
 		}),
 	),
 	max_identical_tool_calls: Schema.optionalKey(
@@ -1236,6 +1258,7 @@ export type UpdateAgentBody = typeof UpdateAgentBody.Type
 /** The fields a draft changes: what an update sends, less its version check and its target. */
 export const AgentDraftChanges = Schema.Struct({
 	...Struct.omit(UpdateAgentBody.fields, ["version", "target"]),
+	name: Schema.optionalKey(AgentName.annotate({ description: "Updated agent name" })),
 	subagents: Schema.optionalKey(
 		Schema.NullOr(AgentSubagents).annotate({ description: REPLACEMENT_SUBAGENTS_DESCRIPTION }),
 	),
@@ -1277,7 +1300,7 @@ export type PublishAgentBody = typeof PublishAgentBody.Type
 
 /** Request body schema for creating a new execution environment. */
 export const CreateEnvironmentBody = Schema.Struct({
-	name: EnvironmentName.check(isNotBlank("Environment name")).annotate({
+	name: EnvironmentName.check(isNotBlank("Environment name"), hasNoControlCharacters).annotate({
 		description: "Human-readable environment name",
 	}),
 	description: Schema.optionalKey(
@@ -1305,7 +1328,7 @@ export const UpdateEnvironmentBody = Schema.Struct({
 		}),
 	),
 	name: Schema.optionalKey(
-		EnvironmentName.check(isNotBlank("Environment name")).annotate({
+		EnvironmentName.check(isNotBlank("Environment name"), hasNoControlCharacters).annotate({
 			description: "Updated environment name",
 		}),
 	),
@@ -1350,7 +1373,9 @@ const MadeFromField = Schema.optionalKey(
 
 /** Request body schema for creating a new versioned artifact. */
 export const CreateArtifactBody = Schema.Struct({
-	name: ArtifactName.annotate({ description: "Human-readable artifact name" }),
+	name: ArtifactName.check(hasNoControlCharacters).annotate({
+		description: "Human-readable artifact name",
+	}),
 	files: Schema.optionalKey(
 		ArtifactFilesField.annotate({
 			description:
@@ -1396,7 +1421,7 @@ const AgentReference = Schema.Union([
 
 /** Request body schema for creating a new memory store. */
 export const CreateMemoryStoreBody = Schema.Struct({
-	name: MemoryStoreName.check(isNotBlank("Memory store name")).annotate({
+	name: MemoryStoreName.check(isNotBlank("Memory store name"), hasNoControlCharacters).annotate({
 		description: "Name shown to the agent",
 	}),
 	description: Schema.optionalKey(
@@ -1420,7 +1445,9 @@ const ConfigurationPrecondition = Schema.optionalKey(
 export const UpdateMemoryStoreBody = Schema.Struct({
 	precondition: ConfigurationPrecondition,
 	name: Schema.optionalKey(
-		MemoryStoreName.check(isNotBlank("Memory store name")).annotate({ description: "New name" }),
+		MemoryStoreName.check(isNotBlank("Memory store name"), hasNoControlCharacters).annotate({
+			description: "New name",
+		}),
 	),
 	description: Schema.optionalKey(
 		MemoryStoreDescription.annotate({ description: "New description" }),
@@ -1625,7 +1652,7 @@ export const CreateSessionBody = Schema.Struct({
 	key: Schema.optionalKey(
 		SessionKey.annotate({
 			description:
-				"Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that initial_events start its first turn if it has not had one. Once the key's session is archived or deleted, the next create with the key makes a new session with a new ID. Set if_exists to fail to refuse instead. With a key, an Idempotency-Key header is not read.",
+				"Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that, before the session's first turn, a repository's authorization_token is stored if it has none yet and initial_events start that turn. Once the key's session is archived or deleted, the next create with the key makes a new session with a new ID. Set if_exists to fail to refuse instead. With a key, an Idempotency-Key header is not read.",
 		}),
 	),
 	if_exists: Schema.optionalKey(
@@ -1852,7 +1879,7 @@ export type WhileRunning = typeof WhileRunning.Type
 /** Schema for what a message does when the workspace already runs as many sessions as it may. */
 export const Admission = Schema.Literals(["reject", "queue"]).annotate({
 	description:
-		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
+		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
 })
 /** Decoded choice for a message that meets the workspace's running-session limit. */
 export type Admission = typeof Admission.Type
@@ -2036,14 +2063,14 @@ export const SessionRunResource = Schema.Struct({
 	id: Schema.String,
 	session_id: SessionId,
 	turn: PositiveInt,
-	status: SessionRunStatus,
+	status: mayGrow(SessionRunStatus),
 	actor: Schema.NullOr(Actor)
 		.annotate({
 			description:
 				"The person the run is for: the actor of the message that started it. Null when that message named no one.",
 		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
-	stop_reason: Schema.NullOr(Schema.Union([StopReason, RequiresActionStopReason])).annotate({
+	stop_reason: Schema.NullOr(Schema.Union([RequiresActionStopReason, StopReason])).annotate({
 		description:
 			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated.",
 	}),
@@ -2080,7 +2107,10 @@ export const SessionRunResource = Schema.Struct({
 			type: Schema.String,
 			message: Schema.String,
 		}),
-	).annotate({ description: "The error that ended a failed run, as on its session.error event." }),
+	).annotate({
+		description:
+			"The error that ended a failed run, as on its session.error event. A POST /v1/runs run that was stopped at its timeout_ms has type timeout.",
+	}),
 	first_event_seq: Schema.NullOr(PositiveInt).annotate({
 		description: "The sequence number of the run's first event.",
 	}),
@@ -2144,7 +2174,7 @@ export const RunIndexItem = Schema.Struct({
 	agent_id: AgentId,
 	agent_version: PositiveInt,
 	turn: PositiveInt,
-	status: SessionRunStatus,
+	status: mayGrow(SessionRunStatus),
 	stop_reason: Schema.NullOr(Schema.String).annotate({
 		description: "The type of the stop reason on the run's session.status_idle event.",
 	}),
@@ -2337,7 +2367,7 @@ export const AgentMessageResource = Schema.Struct({
 	type: Schema.Literal("agent_message"),
 	session_id: SessionId,
 	run_id: Schema.String,
-	status: SessionRunStatus.annotate({
+	status: mayGrow(SessionRunStatus).annotate({
 		description:
 			"completed: text is the answer. requires_action: the agent waits for a tool confirmation or result; the run says which. queued or running: the wait ended first; follow the run by ID.",
 	}),
@@ -2465,7 +2495,11 @@ const withinEvalSetBytes = Schema.makeFilter(
 
 /** Request body schema for creating an eval set. */
 export const CreateEvalSetBody = Schema.Struct({
-	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
+	name: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(200),
+		hasNoControlCharacters,
+	).annotate({
 		description: "The set's name.",
 	}),
 	...evalCasesAndGraders,
@@ -3063,7 +3097,8 @@ export type RestoreSessionWorkspaceBody = typeof RestoreSessionWorkspaceBody.Typ
 export const ForkSessionBody = Schema.Struct({
 	at_seq: Schema.optionalKey(
 		Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-			description: "Optional event sequence number at which to branch the forked session.",
+			description:
+				"Optional event sequence number at which to branch the forked session. An artifact the source saved with read_write after the turn that had ended by then is read_only in the fork.",
 		}),
 	),
 	title: Schema.optionalKey(
@@ -3096,6 +3131,12 @@ export type ReplaySessionTurnBody = typeof ReplaySessionTurnBody.Type
 
 /** Request body schema for updating a session's configuration, metadata, or spend limit. */
 export const UpdateSessionBody = Schema.Struct({
+	agent_version: Schema.optionalKey(
+		PositiveInt.annotate({
+			description:
+				"Version of the session's Agent to run from the next turn on, newer or older. The Agent version's own Skills and memory stores change with it; what the session was given itself stays.",
+		}),
+	),
 	title: Schema.optionalKey(
 		Schema.NullOr(SessionTitle.check(isNotBlank("Session title"))).annotate({
 			description: "New session title, or null to clear it",
@@ -3154,6 +3195,7 @@ const AutomationInitialEvents = Schema.Array(AutomationInitialEvent).check(
 
 const automationGraphFields = {
 	connections: Schema.optionalKey(AutomationConnections),
+	run_budget_micro_usd: Schema.optionalKey(AutomationRunBudget),
 	start: AutomationNodeId.annotate({
 		description: "Name of the first workflow node. Supply start and nodes together.",
 	}),
@@ -3179,7 +3221,7 @@ const automationTriggerFields = {
 
 /** Request body schema for creating a new automation workflow. */
 export const CreateAutomationBody = Schema.Struct({
-	name: AutomationName.check(isNotBlank("Automation name")).annotate({
+	name: AutomationName.check(isNotBlank("Automation name"), hasNoControlCharacters).annotate({
 		description: "Human-readable automation name",
 	}),
 	description: Schema.optionalKey(
@@ -3214,15 +3256,52 @@ export const CreateAutomationBody = Schema.Struct({
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
 	connections: automationGraphFields.connections,
+	run_budget_micro_usd: automationGraphFields.run_budget_micro_usd,
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
 /** Decoded request body type for creating a new automation workflow. */
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
 
+/** Request body schema for running one prompt over a list of items. */
+export const CreateBatchRunBody = Schema.Struct({
+	name: Schema.optionalKey(
+		CreateAutomationBody.fields.name.annotate({
+			description: 'Name of the automation that keeps the batch, "Batch run" when left out.',
+		}),
+	),
+	agent: AutomationAgentReference.annotate({
+		description:
+			'The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile.',
+	}),
+	environment_id: ResourceId.annotate({ description: "The Environment of each item's Session." }),
+	prompt: AutomationBatchNode.fields.prompt,
+	items: Schema.Array(Schema.Json)
+		.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_BATCH_RUN_ITEMS))
+		.annotate({
+			description: "The items, each a JSON value. Together they take up to 64 KiB as JSON.",
+		}),
+	output_schema: AutomationBatchNode.fields.output_schema,
+	concurrency: AutomationBatchNode.fields.concurrency,
+	timeout: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS)).annotate({
+			description: "How many seconds an item's Session may take, 3600 when left out.",
+		}),
+	),
+	item_spend_limit_micro_usd: AutomationBatchNode.fields.item_spend_limit_micro_usd,
+	run_budget_micro_usd: automationGraphFields.run_budget_micro_usd,
+})
+/** Decoded request body type for running one prompt over a list of items. */
+export type CreateBatchRunBody = typeof CreateBatchRunBody.Type
+
 /** Schema for the editable automation definition stored inside a draft (without metadata). */
 export const AutomationDraftDocument = CreateAutomationBody.mapFields(
-	({ metadata: _metadata, ...definition }) => definition,
+	({ metadata: _metadata, ...definition }) => ({
+		...definition,
+		name: AutomationName.check(isNotBlank("Automation name")).annotate({
+			description: "Human-readable automation name",
+		}),
+	}),
 ).annotate({
 	identifier: "AutomationDraftDocument",
 	description: "A complete workflow document: the fields of create without metadata.",
@@ -3232,9 +3311,12 @@ export type AutomationDraftDocument = typeof AutomationDraftDocument.Type
 
 const DraftRevision = {
 	revision: NonNegativeInt.annotate({
-		description: "Current draft revision. Use zero for a new draft.",
+		description:
+			"The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.",
 	}),
 }
+
+const isPlainName = Schema.is(Schema.String.check(hasNoControlCharacters))
 
 /** Request body schema for saving an automation draft revision. */
 export const SaveAutomationDraftBody = Schema.Struct({
@@ -3243,7 +3325,16 @@ export const SaveAutomationDraftBody = Schema.Struct({
 		description: "Published revision this draft was made from.",
 	}),
 	definition: AutomationDraftDocument,
-})
+}).check(
+	Schema.makeFilter(({ definition }) =>
+		isPlainName(definition.name)
+			? undefined
+			: {
+					path: ["definition", "name"],
+					issue: "Expected a name without line breaks or other control characters",
+				},
+	),
+)
 /** Decoded request body type for saving an automation draft revision. */
 export type SaveAutomationDraftBody = typeof SaveAutomationDraftBody.Type
 
@@ -3288,7 +3379,7 @@ export const UpdateAutomationBody = Schema.Struct({
 		}),
 	),
 	name: Schema.optionalKey(
-		AutomationName.check(isNotBlank("Automation name")).annotate({
+		AutomationName.check(isNotBlank("Automation name"), hasNoControlCharacters).annotate({
 			description: "New automation name",
 		}),
 	),
@@ -3360,6 +3451,11 @@ export const UpdateAutomationBody = Schema.Struct({
 	start: Schema.optionalKey(automationGraphFields.start),
 	nodes: Schema.optionalKey(automationGraphFields.nodes),
 	connections: automationGraphFields.connections,
+	run_budget_micro_usd: Schema.optionalKey(
+		Schema.NullOr(AutomationRunBudget).annotate({
+			description: "The most each later run may spend on models, or null to remove the budget.",
+		}),
+	),
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
@@ -3411,6 +3507,12 @@ export const SendSessionEventsBody = Schema.Struct({
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("user.interrupt"),
+				actor: Schema.optionalKey(
+					Actor.annotate({
+						description:
+							"The person stopping the turn, in your own words. Anyone may stop any person's turn; the event records who did.",
+					}),
+				),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -3617,7 +3719,9 @@ export type SessionResourceDeleted = typeof SessionResourceDeleted.Type
 
 /** Request body schema for creating a new credential vault. */
 export const CreateVaultBody = Schema.Struct({
-	display_name: VaultDisplayName.annotate({ description: "Human-readable vault name" }),
+	display_name: VaultDisplayName.check(hasNoControlCharacters).annotate({
+		description: "Human-readable vault name",
+	}),
 	metadata: Schema.optionalKey(
 		ResourceMetadataInput.annotate({ description: "Key-value metadata for the vault." }),
 	),
@@ -3629,7 +3733,9 @@ export type CreateVaultBody = typeof CreateVaultBody.Type
 export const UpdateVaultBody = Schema.Struct({
 	precondition: ConfigurationPrecondition,
 	display_name: Schema.optionalKey(
-		Schema.NullOr(VaultDisplayName).annotate({ description: "Updated vault name" }),
+		Schema.NullOr(VaultDisplayName.check(hasNoControlCharacters)).annotate({
+			description: "Updated vault name",
+		}),
 	),
 	metadata: Schema.optionalKey(
 		Schema.NullOr(ResourceMetadataPatch).annotate({
@@ -3811,7 +3917,7 @@ export const CreateCredentialBody = Schema.Struct({
 		ApiOAuthCredentialAuthInput,
 	]),
 	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({
+		Schema.NullOr(CredentialDisplayName.check(hasNoControlCharacters)).annotate({
 			description: "Human-readable credential name.",
 		}),
 	),
@@ -3837,7 +3943,7 @@ export const CreateCatalogCredentialBody = Schema.Struct({
 		description: "Token checked with the service and then stored. Never returned.",
 	}),
 	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({
+		Schema.NullOr(CredentialDisplayName.check(hasNoControlCharacters)).annotate({
 			description:
 				"Human-readable credential name. Defaults to the service's name, with the checked account in parentheses when the service reports one.",
 		}),
@@ -3944,7 +4050,7 @@ export const UpdateCredentialBody = Schema.Struct({
 		}),
 	),
 	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({
+		Schema.NullOr(CredentialDisplayName.check(hasNoControlCharacters)).annotate({
 			description: "Updated credential name, or null to clear it",
 		}),
 	),
@@ -4120,6 +4226,12 @@ export const SessionResource = Schema.Struct({
 /** Decoded API resource type for a session. */
 export type Session = typeof SessionResource.Type
 
+/** Response schema for a session update: the session, and what a move to another Agent version took from it. */
+export const UpdatedSessionResource = Schema.Struct({
+	...SessionResource.fields,
+	removed_resources: Schema.optionalKey(SessionRemovedResources),
+})
+
 /** Response schema for an automation resource returned by the API. */
 export const AutomationResource = Schema.Struct({
 	...Struct.omit(AutomationSnapshot.fields, [
@@ -4147,6 +4259,7 @@ export const AutomationResource = Schema.Struct({
 		Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_AUTOMATION_GRAPH.nodes)),
 	),
 	connections: automationGraphFields.connections,
+	run_budget_micro_usd: automationGraphFields.run_budget_micro_usd,
 	platform_triggers: Schema.optionalKey(AutomationPlatformTriggers),
 	polling: Schema.optionalKey(AutomationPolling),
 	triggers: Schema.optionalKey(
@@ -4187,6 +4300,7 @@ export const AutomationVersionResource = Schema.Struct({
 		"start",
 		"nodes",
 		"connections",
+		"run_budget_micro_usd",
 		"platform_triggers",
 		"polling",
 		"created_at",
@@ -4243,7 +4357,10 @@ export const AutomationBatchItem = Schema.Union([
 		index: Schema.Int,
 		status: Schema.Literal("done"),
 		session_id: SessionId,
-		output: Schema.String.annotate({ description: "The item's reply, up to 2,048 characters." }),
+		output: Schema.String.annotate({
+			description:
+				"The item's reply, up to 2,048 characters. With an output_schema, the whole JSON value as text.",
+		}),
 	}),
 	Schema.Struct({
 		index: Schema.Int,
@@ -4696,7 +4813,7 @@ export const WebhookEventSubscriptions = Schema.Array(WebhookEventSubscription)
 	.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_WEBHOOK_EVENT_TYPES))
 	.annotate({
 		description:
-			'Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
+			'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
 	})
 
 /** Request body schema for registering a new outbound webhook endpoint. */
@@ -4839,6 +4956,13 @@ export const ArtifactVersionFromString = Schema.String.check(
 		}),
 	)
 
+const queuePosition = Schema.optionalKey(
+	Schema.NullOr(PositiveInt).annotate({
+		description:
+			"The session's place in the workspace's line for a running slot; 1 is next. Null unless queue_reason is running_session_limit.",
+	}),
+)
+
 /** Receipt schema returned when a `user.message` event is accepted by a session. */
 export const UserMessageEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.message"),
@@ -4853,6 +4977,13 @@ export const UserMessageEventReceipt = Schema.Struct({
 	scheduled_for: Schema.NullOr(Schema.DateTimeUtc)
 		.annotate({ description: "When a scheduled message is sent; null for one sent now." })
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	queue_reason: Schema.optionalKey(
+		Schema.NullOr(Schema.Literals(["running_turn", "running_session_limit"])).annotate({
+			description:
+				"What the message waits for. running_turn: the session's own turn to end. running_session_limit: a session of the workspace to go idle. Null when it started a turn, reached the running one, or is scheduled. Absent when the same message was sent before.",
+		}),
+	),
+	queue_position: queuePosition,
 })
 /** Decoded receipt type for an accepted `user.message` session event. */
 export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
@@ -4873,6 +5004,13 @@ export const SessionQueuedInput = Schema.Struct({
 				"When a scheduled message is sent; null for one waiting behind the running turn.",
 		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	queue_reason: Schema.optionalKey(
+		Schema.NullOr(Schema.Literals(["running_turn", "running_session_limit", "held"])).annotate({
+			description:
+				"What the message waits for. running_turn: the session's own turn to end. running_session_limit: a session of the workspace to go idle. held: another message, because the turn before it was stopped. Null for a scheduled message.",
+		}),
+	),
+	queue_position: queuePosition,
 })
 /** Decoded type for a message waiting behind a session's running turn. */
 export type SessionQueuedInput = typeof SessionQueuedInput.Type
@@ -4885,8 +5023,18 @@ export const SessionQueuedInputCancelled = Schema.Struct({
 /** Decoded type answered when a queued message is taken back. */
 export type SessionQueuedInputCancelled = typeof SessionQueuedInputCancelled.Type
 
+/** Wire schema answered when a queued message is handed to the running turn. */
+export const SessionQueuedInputSteered = Schema.Struct({
+	type: Schema.Literal("session_input_steered"),
+	id: Schema.String,
+	turn: PositiveInt.annotate({ description: "The running turn the message joined." }),
+})
+/** Decoded type answered when a queued message is handed to the running turn. */
+export type SessionQueuedInputSteered = typeof SessionQueuedInputSteered.Type
+
 /** Receipt schema returned when a `user.interrupt` event is accepted by a session. */
 export const UserInterruptEventReceipt = Schema.Struct({
+	actor: Schema.optionalKey(Actor),
 	type: Schema.Literal("user.interrupt"),
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -4984,6 +5132,14 @@ export const UserMessageCancelledSessionEvent = wireSessionEvent(
 	description:
 		"A queued user.message was taken back before it joined a turn. That message is no longer in the log; a client that already showed it drops it.",
 })
+/** Wire schema for a `user.message_steered` session event. */
+export const UserMessageSteeredSessionEvent = wireSessionEvent(
+	"user.message_steered",
+	SessionEventFields["user.message_steered"],
+).annotate({
+	description:
+		"A queued user.message was handed to the running turn, which reads it before its next model call. The message no longer waits for a turn of its own.",
+})
 /** Wire schema for a `user.tool_confirmation` session event. */
 export const UserToolConfirmationSessionEvent = wireSessionEvent("user.tool_confirmation", {
 	...SessionEventFields["user.tool_confirmation"],
@@ -5054,7 +5210,7 @@ export const SpanModelRequestEndEvent = wireSessionEvent("span.model_request_end
 /** Wire schema for a `session.status_idle` session event. */
 export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 	...SessionEventFields["session.status_idle"],
-	stop_reason: Schema.Union([StopReason, RequiresActionStopReason]),
+	stop_reason: Schema.Union([RequiresActionStopReason, StopReason]),
 	stop_details: Schema.NullOr(
 		Schema.Struct({
 			type: Schema.Literal("refusal"),
@@ -5099,6 +5255,14 @@ export const SessionErrorSessionEvent = wireSessionEvent(
 	description:
 		"An error occurred while processing a turn. Includes the error and its retry status.",
 })
+/** Wire schema for a `session.agent_updated` session event. */
+export const SessionAgentUpdatedEvent = wireSessionEvent(
+	"session.agent_updated",
+	SessionEventFields["session.agent_updated"],
+).annotate({
+	description:
+		"The session moved to another version of its Agent. Turns before this event ran on from_version, turns after it run on to_version.",
+})
 /** Wire schema for a `session.model_fallback` session event. */
 export const SessionModelFallbackEvent = wireSessionEvent(
 	"session.model_fallback",
@@ -5106,6 +5270,15 @@ export const SessionModelFallbackEvent = wireSessionEvent(
 ).annotate({
 	description:
 		"The provider of the turn's model stayed unavailable, so the rest of the turn runs on the next of its fallbacks.",
+})
+
+/** Wire schema for a `session.status_queued` session event. */
+export const SessionStatusQueuedEvent = wireSessionEvent(
+	"session.status_queued",
+	SessionEventFields["session.status_queued"],
+).annotate({
+	description:
+		"A message sent with admission queue waits for one of the workspace's running sessions to go idle. session.status_running follows when its turn starts, or a session.error of type admission_timeout after an hour.",
 })
 
 /** Wire schema for a `session.status_terminated` session event. */
@@ -5143,6 +5316,7 @@ export const SessionEvent = Schema.Union([
 	UserMessageSessionEvent,
 	UserInterruptSessionEvent,
 	UserMessageCancelledSessionEvent,
+	UserMessageSteeredSessionEvent,
 	UserToolConfirmationSessionEvent,
 	UserCustomToolResultSessionEvent,
 	SessionStatusRunningEvent,
@@ -5158,6 +5332,8 @@ export const SessionEvent = Schema.Union([
 	SessionStatusIdleEvent,
 	SessionErrorSessionEvent,
 	SessionModelFallbackEvent,
+	SessionAgentUpdatedEvent,
+	SessionStatusQueuedEvent,
 	SessionStatusTerminatedEvent,
 	SessionArchivedEvent,
 	SessionSubagentIdleEvent,
@@ -5166,6 +5342,62 @@ export const SessionEvent = Schema.Union([
 
 /** Decoded union type of all persisted session wire events. */
 export type SessionEvent = typeof SessionEvent.Type
+
+/** An event of a type added to the API after this client version, with the event as sent under `raw`. */
+export const UnknownSessionEvent = Schema.Struct({
+	type: Schema.Literal("unknown_event"),
+	id: NonEmptyString,
+	seq: NonNegativeInt,
+	event_type: NonEmptyString,
+	raw: Schema.JsonObject,
+})
+/** Decoded type of an event whose type this client version does not know. */
+export type UnknownSessionEvent = typeof UnknownSessionEvent.Type
+
+/**
+ * How an event of a later type is read. It refuses a type this version knows, so a known event with a broken
+ * shape fails instead of passing as unknown.
+ */
+const LaterSessionEvent = Schema.StructWithRest(
+	Schema.Struct({
+		type: NonEmptyString.check(
+			Schema.makeFilter((type: string) => !Object.hasOwn(SessionEventFields, type), {
+				expected: "an event type this version does not know",
+				toJsonSchema: () => ({ "x-forge-later-event": true }),
+			}),
+		),
+		id: NonEmptyString,
+		seq: NonNegativeInt,
+	}),
+	[Schema.Record(Schema.String, Schema.Json)],
+).pipe(
+	Schema.decodeTo(UnknownSessionEvent, {
+		decode: SchemaGetter.transform((raw) => ({
+			type: "unknown_event" as const,
+			id: raw.id,
+			seq: raw.seq,
+			event_type: raw.type,
+			raw,
+		})),
+		encode: SchemaGetter.transform((event) => ({
+			...event.raw,
+			type: event.event_type,
+			id: event.id,
+			seq: event.seq,
+		})),
+	}),
+)
+
+/**
+ * A session event as a client reads it from a page or a stream: one of the known events, or an event of a type
+ * a later release added, so a client keeps reading when the server is newer than it is. Generated types and
+ * the API document write its first member only, the events that exist.
+ */
+export const SessionEventOrLater = Schema.Union([SessionEvent, LaterSessionEvent]).annotate({
+	knownFirst: true,
+})
+/** Decoded type of a session event read by a client. */
+export type SessionEventOrLater = typeof SessionEventOrLater.Type
 
 const SessionPreviewType = Schema.Literals(["agent.message", "agent.thinking"])
 /** Union of session event types that support incremental streaming previews. */
@@ -5215,7 +5447,7 @@ const listResponse = <A extends Schema.Top>(resource: A) =>
 	})
 
 /** Paginated response schema for listing session events. */
-export const ListSessionEventsResponse = listResponse(SessionEvent)
+export const ListSessionEventsResponse = listResponse(SessionEventOrLater)
 /** Decoded paginated response type for listing session events. */
 export type ListSessionEventsResponse = typeof ListSessionEventsResponse.Type
 
@@ -5324,12 +5556,42 @@ const EventListPage = Schema.String.check(
 	description: "Opaque pagination cursor from the previous response's next_page.",
 })
 
-const EventTimestampBound = Schema.optionalKey(
-	Schema.DateTimeUtcFromString.pipe(
-		Schema.annotateEncoded({
-			description: "An RFC 3339 UTC time compared against the event's processed_at timestamp.",
-		}),
-	),
+const CALENDAR_DATE = String.raw`\d{4}-\d{2}-\d{2}`
+const timeWithZone = (fractionDigits: number) =>
+	String.raw`T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,${fractionDigits}})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)`
+
+const isCalendarDate = (value: string) => {
+	const date = value.slice(0, 10)
+	return new Date(`${date}T00:00:00Z`).toJSON()?.startsWith(date) === true
+}
+
+const timeInput = (written: Schema.String, pattern: string, expected: string) =>
+	Schema.optionalKey(
+		written
+			.check(
+				Schema.isPattern(new RegExp(`^${pattern}$`, "u"), { expected }),
+				Schema.makeFilter(isCalendarDate, { expected: `${expected}, on a day that exists` }),
+			)
+			.pipe(Schema.decodeTo(Schema.DateTimeUtcFromString)),
+	)
+
+/** A time or a day a list or a report is bounded by. A day is its first instant in UTC. */
+const timeBound = (description: string) =>
+	timeInput(
+		Schema.String.annotate({ description }),
+		`${CALENDAR_DATE}(?:${timeWithZone(9)})?`,
+		"an RFC 3339 time with a time zone, such as 2026-12-18T00:00:00Z, or a date, such as 2026-12-18",
+	)
+
+const sessionCreationBound = (description: string) =>
+	timeInput(
+		Schema.String.annotate({ description, format: "date-time" }),
+		`${CALENDAR_DATE}${timeWithZone(3)}`,
+		"an RFC 3339 time with a time zone, such as 2026-12-18T00:00:00Z",
+	)
+
+const EventTimestampBound = timeBound(
+	"An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.",
 )
 
 /** Schema for an array of session event type literals used to filter event queries. */
@@ -5409,9 +5671,6 @@ const SessionResourceLimitFromString = Schema.String.check(
 		}),
 	)
 
-const creationTimeBound = (description: string) =>
-	Schema.optionalKey(Schema.DateTimeUtcFromString.pipe(Schema.annotateEncoded({ description })))
-
 /** The cursor a list answers as next_page, sent back to read the page after it. */
 const NextPage = Schema.String.annotate({
 	description: "The next_page value of the previous page, to read the page after it.",
@@ -5481,25 +5740,6 @@ const resourceListCli = {
 		limit: { min: 1, max: 100, metavar: "N" },
 	},
 }
-
-const sessionCreationBound = (description: string) =>
-	Schema.optionalKey(
-		Schema.String.annotate({ description, format: "date-time" })
-			.check(
-				Schema.isPattern(
-					/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u,
-					{ expected: "an ISO 8601 date and time" },
-				),
-				Schema.makeFilter(
-					(value) => {
-						const date = value.slice(0, 10)
-						return new Date(`${date}T00:00:00Z`).toJSON()?.startsWith(date) === true
-					},
-					{ expected: "an ISO 8601 date and time with a valid calendar date" },
-				),
-			)
-			.pipe(Schema.decodeTo(Schema.DateTimeUtcFromString)),
-	)
 
 const agentParams = { agent_id: AgentId.annotate({ description: "Agent ID" }) }
 const agentKeyParams = {
@@ -5650,7 +5890,7 @@ const Capabilities = Schema.Struct({
 	}),
 	limits: Schema.Record(Schema.String, NonNegativeInt).annotate({
 		description:
-			"The limits a client must keep to, by name: events_per_request, file_bytes, message_images, message_text_length, queued_messages, scheduled_messages and tool_calls_per_turn.",
+			"The limits a client must keep to, by name: events_per_request, file_bytes (one upload request; an upload in parts takes a larger file), message_images, message_text_length, queued_messages, scheduled_messages and tool_calls_per_turn (for an agent that sets no limit of its own).",
 	}),
 }).annotate({ identifier: "Capabilities" })
 
@@ -5711,7 +5951,15 @@ const ModelResource = Schema.Struct({
 	),
 	replaced_by: Schema.optionalKey(
 		Schema.String.annotate({
-			description: "For a retired model, the model to use instead.",
+			description:
+				"The model to use instead, for a retired model and one whose provider named the day it retires.",
+		}),
+	),
+	retires_on: Schema.optionalKey(
+		Schema.String.annotate({
+			format: "date",
+			description:
+				"The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in every time zone. Absent when the provider published no fixed day.",
 		}),
 	),
 	context_window: Schema.optionalKey(
@@ -5925,6 +6173,10 @@ const CatalogEntry = Schema.Struct({
 			typing: Schema.Boolean.annotate({
 				description: "Whether the channel can show that the agent is typing",
 			}),
+			pairing_codes: Schema.Boolean.annotate({
+				description:
+					"Whether a person can link their account by sending the bot a code from POST /v1/inbound_channels/{channel_id}/pairing_codes",
+			}),
 			steps: Schema.Array(Schema.String).annotate({
 				description: "The vendor's setup steps, with {events_url} for the channel's receiver URL",
 			}),
@@ -6078,7 +6330,11 @@ const ProviderCredentialParams = Schema.Struct({
 
 /** Request body schema describing a provider of the workspace's own: its address, format and key placement. */
 export const ProviderCredentialDefinition = Schema.Struct({
-	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)).annotate({
+	name: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(120),
+		hasNoControlCharacters,
+	).annotate({
 		description: "Provider name",
 	}),
 	base_url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048)).annotate({
@@ -6109,7 +6365,9 @@ export const CreateProviderCredentialBody = Schema.Struct({
 		description:
 			"Model provider the key is for: a provider Checkfu defines, an active provider in the provider index, or with definition an ID of the workspace's own.",
 	}),
-	display_name: CredentialDisplayName.annotate({ description: "Human-readable credential name" }),
+	display_name: CredentialDisplayName.check(hasNoControlCharacters).annotate({
+		description: "Human-readable credential name",
+	}),
 	key: CredentialSecret.annotate({ description: "Provider API key. Never returned." }),
 	definition: Schema.optionalKey(
 		ProviderCredentialDefinition.annotate({
@@ -6127,7 +6385,9 @@ export type CreateProviderCredentialBody = typeof CreateProviderCredentialBody.T
 /** Request body schema for renaming, patching metadata on, or rotating a provider credential. */
 export const UpdateProviderCredentialBody = Schema.Struct({
 	display_name: Schema.optionalKey(
-		CredentialDisplayName.annotate({ description: "Updated credential name" }),
+		CredentialDisplayName.check(hasNoControlCharacters).annotate({
+			description: "Updated credential name",
+		}),
 	),
 	key: Schema.optionalKey(
 		CredentialSecret.annotate({ description: "Replacement provider API key. Never returned." }),
@@ -6281,7 +6541,9 @@ export const CreateOAuthClientBody = Schema.Struct({
 		}),
 	),
 	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({ description: "Human-readable name" }),
+		Schema.NullOr(CredentialDisplayName.check(hasNoControlCharacters)).annotate({
+			description: "Human-readable name",
+		}),
 	),
 	metadata: Schema.optionalKey(
 		ResourceMetadataInput.annotate({ description: "Key-value metadata for the client." }),
@@ -6308,7 +6570,9 @@ export const UpdateOAuthClientBody = Schema.Struct({
 		}),
 	),
 	display_name: Schema.optionalKey(
-		Schema.NullOr(CredentialDisplayName).annotate({ description: "Updated name" }),
+		Schema.NullOr(CredentialDisplayName.check(hasNoControlCharacters)).annotate({
+			description: "Updated name",
+		}),
 	),
 	metadata: Schema.optionalKey(
 		Schema.NullOr(ResourceMetadataPatch).annotate({
@@ -6559,6 +6823,7 @@ const inboundChannelTarget = {
 			}),
 	),
 }
+const ChannelAgentUpdates = Schema.Literals(["follow", "keep"])
 const InboundCustomChannelOptions = Schema.Record(
 	Schema.String.check(
 		Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u, { expected: "a lowercase ID: a-z, 0-9 or _" }),
@@ -6569,6 +6834,12 @@ const InboundChannelCredential = Schema.Struct({ vault_id: VaultId, credential_i
 /** Request body schema for binding an agent to an inbound channel installation. */
 export const CreateInboundChannel = Schema.Struct({
 	...inboundChannelTarget,
+	agent_updates: Schema.optionalKey(
+		ChannelAgentUpdates.annotate({
+			description:
+				"What an open conversation runs once its agent has a newer version. follow, the default, moves the conversation's session to the agent's current version before its next message, as agent_version does when a session is updated. A turn that runs or waits for an answer finishes first, and a later message makes the move. keep leaves the session on the version it was opened with.",
+		}),
+	),
 	credential: Schema.optionalKey(InboundChannelCredential).annotate({
 		description:
 			"The bot credential replies are sent with. Omitted only for a channel whose catalog entry offers channel.create_without_credential, with no signing secret or installation IDs: the channel is created pending, its setup carries an app manifest with receiver_url in it, and update finishes it with credential and signing_secret within 24 hours or it is deleted.",
@@ -6635,6 +6906,23 @@ export const InboundChannel = Schema.Struct({
 		}),
 	id: InboundChannelId,
 	...inboundChannelTarget,
+	agent_updates: ChannelAgentUpdates.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed("keep" as const)),
+	).annotate({
+		description:
+			"follow: an open conversation moves to its agent's current version before its next message. keep: it stays on the version it was opened with, as it does on a channel created before this setting existed.",
+	}),
+	refused_agent_update: Schema.optionalKey(
+		Schema.Struct({
+			session_id: SessionId,
+			agent_version: Schema.Int,
+			message: Schema.String,
+			refused_at: Schema.DateTimeUtc,
+		}),
+	).annotate({
+		description:
+			"The last time a conversation's session could not move to its agent's current version, and why. The session answers on the version it has, and is moved when the agent has a newer version again.",
+	}),
 	bot_user_id: Schema.optionalKey(channelResource).annotate({
 		description: "The bot the credential answers for. Absent while the channel is pending.",
 	}),
@@ -6685,7 +6973,25 @@ export const UpdateInboundChannel = Schema.Struct({
 			description: "New environment. Each conversation's next message opens a session in it.",
 		}),
 	),
+	agent_updates: Schema.optionalKey(
+		ChannelAgentUpdates.annotate({
+			description:
+				"follow moves each open conversation to its agent's current version before its next message. keep leaves every conversation on the version it has.",
+		}),
+	),
 	senders: inboundChannelTarget.senders,
+	sender_vaults: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ type: Schema.Literal("create") })).annotate({
+			description:
+				"Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it.",
+		}),
+	),
+	connection_requests: Schema.optionalKey(
+		Schema.NullOr(Schema.Struct({ type: Schema.Literal("reply") })).annotate({
+			description:
+				"Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it.",
+		}),
+	),
 	credential: Schema.optionalKey(InboundChannelCredential).annotate({
 		description:
 			"Finishes a pending channel, with signing_secret: the bot credential, checked with the vendor as create checks it. Refused for a channel that is not pending.",
@@ -6747,6 +7053,12 @@ export const ChannelEvent = Schema.Struct({
 	id: ChannelEventId,
 	channel_id: InboundChannelId,
 	outcome: Schema.Literals(["received", "deduplicated", "ignored", "replied", "failed"]),
+	paired: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"True when the message was a pairing code that linked its sender to vaults. The agent does not see it.",
+		}),
+	),
 	reason: Schema.optionalKey(
 		Schema.Literals([
 			"sender_not_admitted",
@@ -6844,6 +7156,29 @@ export const CreateChannelIdentity = Schema.Struct({
 })
 /** Decoded request body type for linking a channel sender to vaults. */
 export type CreateChannelIdentity = typeof CreateChannelIdentity.Type
+/** Request body schema for making a code that links whoever types it to vaults. */
+export const CreateChannelPairingCode = Schema.Struct({
+	vault_ids: CreateChannelIdentity.fields.vault_ids,
+	expires_in_seconds: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 60, maximum: 3600 })).annotate({
+			description: "How long the code can be typed: 60 to 3,600 seconds. 600 when left out.",
+		}),
+	),
+})
+/** Decoded request body type for making a channel pairing code. */
+export type CreateChannelPairingCode = typeof CreateChannelPairingCode.Type
+/** A code that links the channel sender who types it, answered once. */
+export const ChannelPairingCode = Schema.Struct({
+	type: Schema.Literal("channel_pairing_code"),
+	channel_id: InboundChannelId,
+	code: Schema.String.annotate({
+		description:
+			"What the person types to the bot in a direct message. It is in this answer only and works once.",
+	}),
+	expires_at: Schema.DateTimeUtc,
+})
+/** Decoded type of a channel pairing code. */
+export type ChannelPairingCode = typeof ChannelPairingCode.Type
 /** A channel sender linked to the vaults their direct conversations use. */
 export const ChannelIdentity = Schema.Struct({
 	type: Schema.Literal("channel_identity"),
@@ -6933,7 +7268,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Summary, "Update a bound incoming channel")
 			.annotate(
 				OpenApi.Description,
-				"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
+				"Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
@@ -7008,7 +7343,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Summary, "List a channel's events")
 			.annotate(
 				OpenApi.Description,
-				"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content.",
+				"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
@@ -7150,6 +7485,28 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-method-name": "delete",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "delete_identity" },
 				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("create_pairing_code", "/v1/inbound_channels/:channel_id/pairing_codes", {
+			params: InboundChannelParams,
+			payload: CreateChannelPairingCode,
+			success: ChannelPairingCode.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Make a pairing code for a channel")
+			.annotate(
+				OpenApi.Description,
+				"Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels.pairingCodes",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "create_pairing_code" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Make codes people type to link themselves to vaults",
+				},
 			}),
 	)
 	.middleware(WorkspaceScope)
@@ -8248,7 +8605,7 @@ const Environments = HttpApiGroup.make("environments")
 					examples: [
 						{
 							command:
-								'checkfu environments create --name "default" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
+								'checkfu environments create --name "Open network" --config \'{"type":"cloud","networking":{"type":"unrestricted"}}\'',
 							description: "Create a cloud environment",
 						},
 					],
@@ -8369,7 +8726,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.delete("delete", "/v1/environments/:environment_id", {
 			params: environmentParams,
 			success: EnvironmentDeleted,
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete an environment")
 			.annotate(OpenApi.Description, "Delete an environment")
@@ -8452,6 +8809,7 @@ const workItemParams = {
 }
 
 const RunnerErrors = [...HandlerErrors, ERRORS[401], ERRORS[413]]
+const RunnerBodyErrors = [...RunnerErrors, ERRORS[415]]
 
 /** Request body schema for leasing queued work items from an environment runner endpoint. */
 export const LeaseWorkBody = Schema.Struct({
@@ -8464,6 +8822,12 @@ export const LeaseWorkBody = Schema.Struct({
 	wait_seconds: Schema.optionalKey(
 		Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 25 })).annotate({
 			description: "Seconds to wait for work before answering with no items (default 25)",
+		}),
+	),
+	mounts: Schema.optionalKey(
+		RunnerMounts.annotate({
+			description:
+				"Folders of this machine the runner gives every session, at /mnt/host/<name> (default none)",
 		}),
 	),
 })
@@ -8565,7 +8929,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: environmentParams,
 			payload: LeaseWorkBody,
 			success: WorkLease,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Lease work")
 			.annotate(
@@ -8579,7 +8943,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: environmentParams,
 			payload: WorkHeartbeatBody,
 			success: WorkHeartbeat,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Heartbeat leased work")
 			.annotate(
@@ -8593,7 +8957,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: workItemParams,
 			payload: WorkResultBody,
 			success: WorkResultReceipt,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Report a work result")
 			.annotate(
@@ -8700,7 +9064,7 @@ export const CodingTaskInput = Schema.Struct({
 		description:
 			"Use patch for read-only repository access or pr to authorize the agent to push its branch and open a pull request",
 	}),
-	budget_micro_usd: RunModelSpendLimit.check(Schema.isGreaterThan(0)),
+	budget_micro_usd: SessionModelSpendLimit.check(Schema.isGreaterThan(0)),
 	credential: Schema.optionalKey(
 		RepositoryTokenText.annotate({
 			description: "Repository token for a private clone or pull request. Never returned.",
@@ -8713,7 +9077,7 @@ const CodingTask = Schema.Struct({
 	id: SessionId,
 	branch: Schema.String,
 	mode: CodingTaskInput.fields.mode,
-	status: SessionRunStatus,
+	status: mayGrow(SessionRunStatus),
 	artifacts: Schema.Literals(["pending", "available", "none"]).annotate({
 		description:
 			"Output capture follows the idle notification. Poll until available or none before requesting files.",
@@ -8942,13 +9306,13 @@ const Sessions = HttpApiGroup.make("sessions")
 		HttpApiEndpoint.post("update", "/v1/sessions/:session_id", {
 			params: sessionParams,
 			payload: UpdateSessionBody,
-			success: SessionResource,
+			success: UpdatedSessionResource,
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Update a session")
 			.annotate(
 				OpenApi.Description,
-				"Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed.",
+				"Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. A session of an eval run, an Automation run or a parent session keeps its Agent version and answers 409; a fork of it can change. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -8992,7 +9356,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Mint a scoped session token")
 			.annotate(
 				OpenApi.Description,
-				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
+				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream, run and process endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, actions:respond answers tool confirmations, custom tool results and ask_user questions, and processes:write lists, starts, reads and stops processes on the session's machine. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -9066,6 +9430,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	)
 	.add(
 		HttpApiEndpoint.post("createStatelessRun", "/v1/runs", {
+			headers: IdempotencyHeaders,
 			payload: CreateStatelessRunBody,
 			success: SessionRunResource,
 			error: BodyErrors,
@@ -9073,7 +9438,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run a prompt without keeping a session")
 			.annotate(
 				OpenApi.Description,
-				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools.",
+				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "runs",
@@ -9109,6 +9474,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.post("messageAgent", "/v1/agents/:agent_id/message", {
 			params: { agent_id: ResourceId },
+			headers: IdempotencyHeaders,
 			payload: MessageAgentBody,
 			success: AgentMessageResource,
 			error: BodyErrors,
@@ -9116,7 +9482,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Message an agent")
 			.annotate(
 				OpenApi.Description,
-				"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out.",
+				"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. With a key, that holds within the conversation: once its session is archived or deleted, a repeat sends the message again, in the new conversation. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -9296,6 +9662,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	)
 	.add(
 		HttpApiEndpoint.post("createEvalRun", "/v1/eval_runs", {
+			headers: IdempotencyHeaders,
 			payload: CreateEvalRunBody,
 			success: EvalRunResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
@@ -9303,7 +9670,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run an eval set")
 			.annotate(
 				OpenApi.Description,
-				"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle.",
+				"Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -9440,19 +9807,11 @@ const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.get("listRunIndex", "/v1/runs", {
 			query: {
-				from: Schema.optionalKey(
-					Schema.DateTimeUtcFromString.pipe(
-						Schema.annotateEncoded({
-							description: "Runs that finished at or after this RFC 3339 UTC time.",
-						}),
-					),
+				from: timeBound(
+					"Runs that finished at or after this RFC 3339 UTC time or date (its start in UTC).",
 				),
-				to: Schema.optionalKey(
-					Schema.DateTimeUtcFromString.pipe(
-						Schema.annotateEncoded({
-							description: "Runs that finished before this RFC 3339 UTC time.",
-						}),
-					),
+				to: timeBound(
+					"Runs that finished before this RFC 3339 UTC time or date (its start in UTC).",
 				),
 				session_id: Schema.optionalKey(
 					SessionId.annotate({ description: "Only the runs of this session." }),
@@ -9625,6 +9984,29 @@ const Sessions = HttpApiGroup.make("sessions")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.post("steerInput", "/v1/sessions/:session_id/inputs/:input_id/steer", {
+			params: {
+				...sessionParams,
+				input_id: Schema.String.annotate({
+					description: "The ID of the queued message's user.message event",
+				}),
+			},
+			success: SessionQueuedInputSteered,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Steer the running turn with a queued message")
+			.annotate(
+				OpenApi.Description,
+				"Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. No other message is given a turn number it leaves empty, and that turn's run ID reads as the run that holds the message. If the session restarts during the hand-over, the message may be read twice, never lost. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.inputs",
+				"x-forge-method-name": "steer",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "steerInput" },
+				"x-checkfu-mcp": { name: "sessions_steerInput", destructive: false },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("getRun", "/v1/sessions/:session_id/runs/:run_id", {
 			params: {
 				...sessionParams,
@@ -9636,7 +10018,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Retrieve a session run")
 			.annotate(
 				OpenApi.Description,
-				"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made.",
+				"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.runs",
@@ -9898,7 +10280,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "downloadWorkspaceFile" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.add(
 		HttpApiEndpoint.get("searchWorkspace", "/v1/sessions/:session_id/workspace/search", {
@@ -9991,7 +10373,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Fork a session")
 			.annotate(
 				OpenApi.Description,
-				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence.",
+				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -10108,7 +10490,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Send session events")
 			.annotate(
 				OpenApi.Description,
-				`Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. Each user message must contain 1 to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after joining blocks with newlines.`,
+				`Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units, and at least 1 when the message has no images.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.events",
@@ -10217,8 +10599,8 @@ const Sessions = HttpApiGroup.make("sessions")
 						},
 						{
 							command:
-								"checkfu sessions:events stream --session-id sess_123 --after 5 --transform content.0.text -r",
-							description: "Resume after sequence 5 and extract message text",
+								"checkfu sessions:events stream --session-id sess_123 --after 5 --transform '{seq,type}'",
+							description: "Resume after sequence 5 and print each event's number and type",
 						},
 					],
 				},
@@ -10234,7 +10616,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Retrieve a session's outputs")
 			.annotate(
 				OpenApi.Description,
-				"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
+				"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.outputs",
@@ -10892,6 +11274,25 @@ const Automations = HttpApiGroup.make("automations")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.post("createBatchRun", "/v1/runs/batch", {
+			headers: IdempotencyHeaders,
+			payload: CreateBatchRunBody,
+			success: AutomationRunQueued,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Run a prompt over a list of items")
+			.annotate(
+				OpenApi.Description,
+				"Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Set run_budget_micro_usd to hold the whole run to one limit, or item_spend_limit_micro_usd to hold each item to one. Without them only the Agent's own limit for each Session and the workspace's budgets hold it. Retrying with the same Idempotency-Key returns the same run.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "runs",
+				"x-forge-method-name": "batch",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "createBatchRun" },
+				"x-checkfu-mcp": { name: "runs_batch", destructive: false },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("listRuns", "/v1/automations/:automation_id/runs", {
 			params: automationParams,
 			query: {
@@ -11100,6 +11501,12 @@ const Automations = HttpApiGroup.make("automations")
 					AutomationNodeId.annotate({
 						description:
 							"The node to run from; left out, the workflow's entry or its one default agent node.",
+					}),
+				),
+				items: Schema.optionalKey(
+					Schema.Literal("failed").annotate({
+						description:
+							"Runs a batch step for only the items that failed or never started in this run, once it has ended. start names the step; left out, the workflow's one batch step. Items keep their index, so it is refused when the step's items changed since. The new run starts with its full run_budget_micro_usd.",
 					}),
 				),
 			},
@@ -11369,16 +11776,25 @@ const Automations = HttpApiGroup.make("automations")
 						Schema.isLessThanOrEqualTo(1000),
 					),
 				),
-				"created_at[gt]": creationTimeBound("Only runs created after this time."),
-				"created_at[gte]": creationTimeBound("Only runs created at or after this time."),
-				"created_at[lt]": creationTimeBound("Only runs created before this time."),
-				"created_at[lte]": creationTimeBound("Only runs created at or before this time."),
+				"created_at[gt]": timeBound(
+					"Only runs created after this RFC 3339 UTC time or date (its start in UTC).",
+				),
+				"created_at[gte]": timeBound(
+					"Only runs created at or after this RFC 3339 UTC time or date (its start in UTC).",
+				),
+				"created_at[lt]": timeBound(
+					"Only runs created before this RFC 3339 UTC time or date (its start in UTC).",
+				),
+				"created_at[lte]": timeBound(
+					"Only runs created at or before this RFC 3339 UTC time or date (its start in UTC).",
+				),
 				has_error: Schema.optionalKey(
 					booleanQuery("Only failed runs when true, or runs without errors when false."),
 				),
 				trigger_type: Schema.optionalKey(
 					Schema.Literals(["manual", "schedule", "platform", "poll"]).annotate({
-						description: "Only runs started this way: manual, schedule, platform or poll.",
+						description:
+							"Only runs started this way: manual, schedule, platform or poll. manual also returns runs started by an incoming webhook, an MCP event or a rerun.",
 					}),
 				),
 				outcome: Schema.optionalKey(AutomationRunOutcomeQuery),
@@ -11484,7 +11900,8 @@ const Files = HttpApiGroup.make("files")
 				),
 				content_type: Schema.optionalKey(
 					ArtifactContentType.annotate({
-						description: "Media type; inferred from the filename extension when omitted",
+						description:
+							"Media type. When omitted, a raw upload's Content-Type header, unless that is application/octet-stream or application/x-www-form-urlencoded, and then the filename extension",
 					}),
 				),
 				expires_in_seconds: Schema.optionalKey(FileLifetimeFromString),
@@ -11605,7 +12022,7 @@ const Files = HttpApiGroup.make("files")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "files", endpoint: "content" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.add(
 		HttpApiEndpoint.post("createUpload", "/v1/files/uploads", {
@@ -11721,7 +12138,7 @@ const Files = HttpApiGroup.make("files")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "files", endpoint: "download" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 
 const ARTIFACT_UPLOAD_LIMIT = `A version holds at most ${MAX_ARTIFACT_FILES} files, ${MAX_ARTIFACT_FILE_BYTES / 1024 / 1024} MiB each and ${MAX_ARTIFACT_TOTAL_BYTES / 1024 / 1024} MiB in total. Content sent inline in JSON is at most ${MAX_INLINE_FILE_BYTES / 1024 / 1024} MiB per file and ${MAX_INLINE_TOTAL_BYTES / 1024 / 1024} MiB per request, in a body of at most ${MAX_ARTIFACT_BODY_BYTES} bytes; upload a larger file with POST /v1/files and name it by its id.`
@@ -11775,7 +12192,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 						field: "files",
 						flag: "file",
 						description:
-							"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional (repeatable)",
+							"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional. Required unless --made-from is given (repeatable)",
 					},
 					examples: [
 						{
@@ -11890,7 +12307,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 						field: "files",
 						flag: "file",
 						description:
-							"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional (repeatable)",
+							"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional. Required unless --made-from is given (repeatable)",
 					},
 				},
 			})
@@ -11977,7 +12394,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "getFileContent" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.annotate(OpenApi.Description, "Manage artifacts")
 	.middleware(WorkspaceScope)
@@ -11996,7 +12413,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "download" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 
 const Vaults = HttpApiGroup.make("vaults")
@@ -13192,7 +13609,7 @@ const Webhooks = HttpApiGroup.make("webhooks")
 
 /** Request body schema for creating a new workspace. */
 export const CreateWorkspaceBody = Schema.Struct({
-	name: WorkspaceName.check(isNotBlank("Workspace name")).annotate({
+	name: WorkspaceName.check(isNotBlank("Workspace name"), hasNoControlCharacters).annotate({
 		description: "Human-readable workspace name.",
 	}),
 	description: Schema.optionalKey(
@@ -13207,10 +13624,20 @@ export const CreateWorkspaceBody = Schema.Struct({
 /** Decoded request body type for creating a new workspace. */
 export type CreateWorkspaceBody = typeof CreateWorkspaceBody.Type
 
+const WorkspaceModelInput = Schema.Struct({
+	id: ModelIdInput.annotate({ description: "Model ID, as an agent names one." }),
+	provider_credential_id: Schema.optionalKey(Schema.NullOr(ProviderCredentialId)).annotate({
+		description:
+			"The saved credential the model runs on. Null uses deployment credentials. Unset uses the one saved credential of the model's provider when the deployment has none.",
+	}),
+})
+
 /** Request body schema for updating a workspace's name, description, metadata, or admission. */
 export const UpdateWorkspaceBody = Schema.Struct({
 	name: Schema.optionalKey(
-		Schema.NullOr(WorkspaceName.check(isNotBlank("Workspace name"))).annotate({
+		Schema.NullOr(
+			WorkspaceName.check(isNotBlank("Workspace name"), hasNoControlCharacters),
+		).annotate({
 			description: "Updated workspace name.",
 		}),
 	),
@@ -13243,12 +13670,23 @@ export const UpdateWorkspaceBody = Schema.Struct({
 		Schema.Struct({
 			requests_per_minute: Schema.optionalKey(WorkspaceRequestsPerMinute),
 			max_running_sessions: Schema.optionalKey(WorkspaceMaxRunningSessions),
+			when_full: Schema.optionalKey(Schema.Literals(["reject", "queue"])),
 		}).annotate({
 			description:
 				"Change the workspace's request rate or concurrent running-session ceiling. Root API key only. An omitted field keeps its value. The default workspace's request rate cannot change.",
 		}),
 	),
 	event_archive_after_turns: Schema.optionalKey(WorkspaceEventArchiveAfterTurns),
+	default_model: Schema.optionalKey(
+		Schema.NullOr(WorkspaceModelInput).annotate({
+			description: `The model of agents whose model is "${WORKSPACE_DEFAULT_MODEL}". Root API key only. Sessions that are open keep theirs. Null clears it, and is refused with 409 while an active agent runs on it.`,
+		}),
+	),
+	default_fast_model: Schema.optionalKey(
+		Schema.NullOr(WorkspaceModelInput).annotate({
+			description: `The model of agents whose model is "${WORKSPACE_FAST_MODEL}", under the same rules as default_model.`,
+		}),
+	),
 })
 /** Decoded request body type for updating a workspace. */
 export type UpdateWorkspaceBody = typeof UpdateWorkspaceBody.Type
@@ -13669,7 +14107,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 /** Request body schema for creating a named API key with optional workspace scoping. */
 export const CreateApiKeyBody = Schema.Struct({
 	member_id: Schema.optionalKey(MemberId),
-	name: ApiKeyName.check(isNotBlank("API key name")).annotate({
+	name: ApiKeyName.check(isNotBlank("API key name"), hasNoControlCharacters).annotate({
 		description: "A name that says where the key is used.",
 	}),
 	workspace_id: Schema.optionalKey(
@@ -13815,7 +14253,8 @@ export const CustodyRewrap = Schema.Struct({
 		description: "Secrets that already were as the direction asks.",
 	}),
 	locked: NonNegativeInt.annotate({
-		description: "Secrets no configured key opens. Rotation leaves them as they are.",
+		description:
+			"Secrets no configured key opens, which stay as they are, and those of a part of the deployment that still runs the previous deploy, which can take up to 24 hours. A later sweep reaches the second kind.",
 	}),
 	next_cursor: Schema.NullOr(Schema.String).annotate({
 		description: "Pass it to continue the sweep; null once every vault and session is done.",
@@ -13834,7 +14273,7 @@ const Custody = HttpApiGroup.make("custody")
 			.annotate(OpenApi.Summary, "Rewrap stored secrets")
 			.annotate(
 				OpenApi.Description,
-				"Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again.",
+				"Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "custody",
@@ -13854,7 +14293,7 @@ const Custody = HttpApiGroup.make("custody")
 
 /** Request body schema for creating a spend or token usage budget. */
 export const CreateBudgetBody = Schema.Struct({
-	name: BudgetName.check(isNotBlank("Budget name")).annotate({
+	name: BudgetName.check(isNotBlank("Budget name"), hasNoControlCharacters).annotate({
 		description: "Human-readable name for the budget.",
 	}),
 	scope_kind: Schema.optionalKey(
@@ -13900,7 +14339,9 @@ export type CreateBudgetBody = typeof CreateBudgetBody.Type
 /** Request body schema for updating a budget's name, thresholds, or enforcement action. */
 export const UpdateBudgetBody = Schema.Struct({
 	name: Schema.optionalKey(
-		BudgetName.check(isNotBlank("Budget name")).annotate({ description: "Updated budget name." }),
+		BudgetName.check(isNotBlank("Budget name"), hasNoControlCharacters).annotate({
+			description: "Updated budget name.",
+		}),
 	),
 	soft_limit: Schema.optionalKey(
 		NonNegativeInt.annotate({
@@ -13913,6 +14354,16 @@ export const UpdateBudgetBody = Schema.Struct({
 	),
 	action: Schema.optionalKey(
 		BudgetAction.annotate({ description: 'Updated hard-limit action: "alert" or "block".' }),
+	),
+	dry_run: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description: "Answer with the budget as it would be, and with its effect, and save nothing.",
+		}),
+	),
+	reason: Schema.optionalKey(
+		Schema.String.check(isNotBlank("Reason"), Schema.isMaxLength(500)).annotate({
+			description: "Why the budget changes, kept in the audit log.",
+		}),
 	),
 })
 /** Decoded request body type for updating a usage budget. */
@@ -13985,7 +14436,10 @@ const Budgets = HttpApiGroup.make("budgets")
 			error: [...BodyErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Update a budget")
-			.annotate(OpenApi.Description, "Update a budget's name, thresholds, or enforcement action.")
+			.annotate(
+				OpenApi.Description,
+				"Update a budget's name, thresholds, or enforcement action. dry_run previews the change.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "budgets",
 				"x-forge-method-name": "update",
@@ -14046,21 +14500,11 @@ const Budgets = HttpApiGroup.make("budgets")
 	.middleware(Authentication)
 
 const usageRangeQuery = {
-	from: Schema.optionalKey(
-		Schema.DateTimeUtcFromString.pipe(
-			Schema.annotateEncoded({
-				description:
-					"Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
-			}),
-		),
+	from: timeBound(
+		"Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
 	),
-	to: Schema.optionalKey(
-		Schema.DateTimeUtcFromString.pipe(
-			Schema.annotateEncoded({
-				description:
-					"Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
-			}),
-		),
+	to: timeBound(
+		"Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
 	),
 	agent_id: Schema.optionalKey(AgentId.annotate({ description: "Filter to one agent ID." })),
 	session_id: Schema.optionalKey(SessionId.annotate({ description: "Filter to one session ID." })),
@@ -14167,7 +14611,7 @@ const Decisions = HttpApiGroup.make("decisions")
 		HttpApiEndpoint.post("create", "/v1/decisions", {
 			payload: CreateDecisionsBody,
 			success: DecisionsResponse,
-			error: [...HandlerErrors, ERRORS[403]],
+			error: [...BodyErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Ask the decision model")
 			.annotate(
@@ -14199,20 +14643,8 @@ export const AuditFilterQuery = Schema.Struct({
 	resource_id: Schema.optionalKey(
 		Schema.String.annotate({ description: "Only changes to this resource." }),
 	),
-	from: Schema.optionalKey(
-		Schema.DateTimeUtcFromString.pipe(
-			Schema.annotateEncoded({
-				description: "Only records from this RFC 3339 UTC time on.",
-			}),
-		),
-	),
-	to: Schema.optionalKey(
-		Schema.DateTimeUtcFromString.pipe(
-			Schema.annotateEncoded({
-				description: "Only records before this RFC 3339 UTC time.",
-			}),
-		),
-	),
+	from: timeBound("Only records from this RFC 3339 UTC time or date (its start in UTC) on."),
+	to: timeBound("Only records before this RFC 3339 UTC time or date (its start in UTC)."),
 })
 
 const Audit = HttpApiGroup.make("audit")
@@ -14278,6 +14710,114 @@ const Audit = HttpApiGroup.make("audit")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+/** One tool call an agent made. */
+export const ActivityToolCall = Schema.Struct({
+	type: Schema.Literal("tool_call"),
+	id: Schema.String.annotate({ description: "The ID of the tool call's event." }),
+	created_at: Schema.DateTimeUtc.annotate({ description: "When the agent made the call." }),
+	agent_id: AgentId,
+	agent_version: PositiveInt,
+	session_id: SessionId,
+	run_id: Schema.String,
+	actor: Schema.NullOr(Schema.String).annotate({
+		description: "The person the run is for. Null when its opening message named no one.",
+	}),
+	name: Schema.String.annotate({ description: "The tool." }),
+	mcp_server_name: Schema.NullOr(Schema.String).annotate({
+		description: "The MCP server the tool belongs to. Null for a built-in or custom tool.",
+	}),
+	permission: Schema.NullOr(EvaluatedPermission).annotate({
+		description:
+			"allow: the call ran without asking. ask: it waited for a confirmation. Null when no permission was recorded for it.",
+	}),
+	permission_source: Schema.NullOr(PermissionSource),
+	approved: Schema.NullOr(Schema.Boolean).annotate({
+		description:
+			"The answer to a call that waited for a confirmation: true when it was allowed, false when it was denied. Null when no one answered.",
+	}),
+	approved_by: Schema.NullOr(Schema.String).annotate({
+		description: "The actor that answer named. Null when it named no one.",
+	}),
+	is_error: Schema.NullOr(Schema.Boolean).annotate({
+		description: "Whether the call's result was an error. Null when the call has no result.",
+	}),
+	input: Schema.optionalKey(
+		Schema.String.annotate({
+			description: `The call's input as JSON, cut to ${MAX_ACTIVITY_INPUT_LENGTH} characters. Present only with include=inputs.`,
+		}),
+	),
+}).annotate({ identifier: "ActivityToolCall" })
+/** Decoded tool call an agent made. */
+export type ActivityToolCall = typeof ActivityToolCall.Type
+
+/** Response of GET /v1/activity. */
+export const ListActivityResponse = Schema.Struct({
+	data: Schema.Array(ActivityToolCall),
+	unreadable_calls: NonNegativeInt.annotate({
+		description:
+			"How many calls this page leaves out because their stored event can no longer be read.",
+	}),
+	next_page: Schema.NullOr(Schema.String).annotate({
+		description:
+			"Token for the next page, or null when there are no more. A page can be empty and still have a next one.",
+	}),
+}).annotate({ identifier: "ListActivityResponse" })
+/** Decoded response of GET /v1/activity. */
+export type ListActivityResponse = typeof ListActivityResponse.Type
+
+const Activity = HttpApiGroup.make("activity")
+	.add(
+		HttpApiEndpoint.get("list", "/v1/activity", {
+			query: {
+				from: timeBound(
+					`Calls of runs that finished at or after this RFC 3339 UTC time or date (its start in UTC); ${MAX_ACTIVITY_DAYS} days before to when left out.`,
+				),
+				to: timeBound(
+					`Calls of runs that finished before this RFC 3339 UTC time or date (its start in UTC), at most ${MAX_ACTIVITY_DAYS} days after from; now when left out.`,
+				),
+				agent_id: Schema.optionalKey(
+					AgentId.annotate({ description: "Only the calls of this agent." }),
+				),
+				session_id: Schema.optionalKey(
+					SessionId.annotate({ description: "Only the calls of this session." }),
+				),
+				actor: Schema.optionalKey(
+					Schema.String.annotate({
+						description: "Only the calls of runs for this person.",
+					}),
+				),
+				include: Schema.optionalKey(
+					Schema.Literal("inputs").annotate({
+						description:
+							"inputs adds each call's input, as the session's events show it, and records the request in the audit log. Outputs are never included.",
+					}),
+				),
+				limit: Schema.optionalKey(ListLimitFromString),
+				page: Schema.optionalKey(NextPage),
+			},
+			success: ListActivityResponse,
+			error: [...HandlerErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "List tool calls across sessions")
+			.annotate(
+				OpenApi.Description,
+				"List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "activity",
+				"x-forge-method-name": "list",
+				"x-checkfu-cli": {
+					groupDescription: "List what agents did across sessions",
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
+				"x-checkfu-endpoint": { group: "activity", endpoint: "list" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.annotate(OpenApi.Description, "List the tool calls agents made.")
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
 type CheckfuApiGroup =
 	| typeof Health
 	| typeof CallerKeys
@@ -14294,6 +14834,7 @@ type CheckfuApiGroup =
 	| typeof Usage
 	| typeof Decisions
 	| typeof Audit
+	| typeof Activity
 	| typeof Agents
 	| typeof Models
 	| typeof CatalogEntries
@@ -14337,6 +14878,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Usage.annotateEndpoints(ApiAccess, apiKeys),
 		Decisions.annotateEndpoints(ApiAccess, apiKeys),
 		Audit.annotateEndpoints(ApiAccess, apiKeys),
+		Activity.annotateEndpoints(ApiAccess, apiKeys),
 		Agents.annotateEndpoints(ApiAccess, apiKeys),
 		Models.annotateEndpoints(ApiAccess, apiKeys),
 		CatalogEntries.annotateEndpoints(ApiAccess, apiKeys),

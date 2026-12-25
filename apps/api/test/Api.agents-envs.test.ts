@@ -484,7 +484,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 			"    apt-get install -y --no-install-recommends git ripgrep=14.1.1-1 && \\",
 			"    rm -rf /var/lib/apt/lists/*",
 			"RUN npm install -g pnpm@9.12.0 && pip install httpie==3.2.4",
-			"WORKDIR /srv/app",
+			"WORKDIR /workspace/app",
 			"COPY --chmod=755 start.sh ./bin/",
 			"RUN pnpm config set store-dir /tmp/store",
 			'RUN ["node", "--version"]',
@@ -525,16 +525,16 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							env: { NODE_ENV: "production", PORT: "3000" },
 							files: [
 								{
-									path: "/srv/app/bin/start.sh",
+									path: "/workspace/app/bin/start.sh",
 									content: "#!/bin/sh\nexec node server.js\n",
 									executable: true,
 								},
 							],
 							setup: {
 								steps: [
-									{ command: "mkdir -p /srv/app" },
-									{ command: "pnpm config set store-dir /tmp/store", cwd: "/srv/app" },
-									{ command: "node --version", cwd: "/srv/app" },
+									{ command: "mkdir -p /workspace/app" },
+									{ command: "pnpm config set store-dir /tmp/store", cwd: "/workspace/app" },
+									{ command: "node --version", cwd: "/workspace/app" },
 								],
 							},
 						},
@@ -1996,7 +1996,9 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 
 					const stale = yield* update(env.id, { version: 1, name: "Stale" })
 					expect(stale.status).toBe(409)
-					expect((yield* errorOf(stale)).message).toBe("Environment version does not match.")
+					expect((yield* errorOf(stale)).message).toBe(
+						"Environment version does not match. The current version is 7; read the environment and send that version.",
+					)
 
 					const unversioned = yield* update(env.id, { name: "Locked Down" })
 					expect(unversioned.status).toBe(200)
@@ -2180,7 +2182,9 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 
 					const unsupported = yield* update(agent.id, { version: 8, model: "not-a-model" })
 					expect(unsupported.status).toBe(400)
-					expect((yield* errorOf(unsupported)).message).toBe('Unsupported model "not-a-model".')
+					expect((yield* errorOf(unsupported)).message).toBe(
+						'Unsupported model "not-a-model". GET /v1/models lists the models you can use.',
+					)
 
 					const oversizedModel = yield* update(agent.id, {
 						version: 8,
@@ -2195,14 +2199,16 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(missing.status).toBe(404)
 					expect(yield* errorOf(missing)).toEqual({
 						type: "not_found_error",
-						message: "Agent does not exist.",
+						message: "Agent agent_never_created does not exist.",
 						code: "resource_not_found",
 						resource_id: "agent_never_created",
 					})
 
 					const stale = yield* update(agent.id, { version: 1, name: "Stale" })
 					expect(stale.status).toBe(409)
-					expect((yield* errorOf(stale)).message).toBe("Agent version does not match.")
+					expect((yield* errorOf(stale)).message).toBe(
+						"Agent version does not match. The current version is 8; read the agent and send that version.",
+					)
 
 					const archive = `/v1/agents/${agent.id}/archive`
 					const misplaced = yield* sendRequest(apiFetch, {

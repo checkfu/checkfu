@@ -1,6 +1,6 @@
 import { runsList } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
-import { Effect, Option, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 import { RunIndexSearch } from "./routes.ts"
@@ -60,6 +60,10 @@ const filterQuery = (filters: typeof RunIndexSearch.Type) => ({
 	...(filters.error_type === undefined ? {} : { error_type: filters.error_type }),
 })
 
+const windowStart = Effect.map(DateTime.now, (now) =>
+	DateTime.formatIso(DateTime.subtract(now, { days: 30 })),
+)
+
 export class ListRunIndex extends Query.InfiniteService<ListRunIndex>()("dashboard/ListRunIndex", {
 	args: RunIndexSearch,
 	page: RunIndexPage,
@@ -75,21 +79,27 @@ export class ListRunIndex extends Query.InfiniteService<ListRunIndex>()("dashboa
 	staleTime: 0,
 }) {
 	static readonly layer = this.toLayer((filters, cursor) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				const page = Option.getOrUndefined(cursor)
-				const response = await apiRequest(runsList, {
-					query: { ...filterQuery(filters), ...(page === undefined ? {} : { page }) },
-					signal,
-				})
-				return { rows: response.data, cursor: page ?? null, next: response.next_page }
-			},
-			catch: collectionError,
-		}),
+		Effect.flatMap(windowStart, (from) =>
+			Effect.tryPromise({
+				try: async (signal) => {
+					const page = Option.getOrUndefined(cursor)
+					const response = await apiRequest(runsList, {
+						query: {
+							...filterQuery(filters),
+							...(filters.within === undefined ? {} : { from }),
+							...(page === undefined ? {} : { page }),
+						},
+						signal,
+					})
+					return { rows: response.data, cursor: page ?? null, next: response.next_page }
+				},
+				catch: collectionError,
+			}),
+		),
 	)
 }
 
-/** The failed runs that pass the agent filter, counted per error type. */
+/** The last 30 days' failed runs that pass the agent filter, counted per error type. */
 export class ListRunFailures extends Query.Service<ListRunFailures>()("dashboard/ListRunFailures", {
 	args: RunIndexSearch,
 	success: Schema.Array(RunFailureGroup),
@@ -98,21 +108,24 @@ export class ListRunFailures extends Query.Service<ListRunFailures>()("dashboard
 	tags: [RunIndexChanged],
 }) {
 	static readonly layer = this.toLayer((filters) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				const response = await apiRequest(runsList, {
-					query: {
-						...agentQuery(filters),
-						status: "failed",
-						group_by: "error_type",
-						limit: 1,
-					},
-					signal,
-				})
-				return response.groups ?? []
-			},
-			catch: collectionError,
-		}),
+		Effect.flatMap(windowStart, (from) =>
+			Effect.tryPromise({
+				try: async (signal) => {
+					const response = await apiRequest(runsList, {
+						query: {
+							...agentQuery(filters),
+							from,
+							status: "failed",
+							group_by: "error_type",
+							limit: 1,
+						},
+						signal,
+					})
+					return response.groups ?? []
+				},
+				catch: collectionError,
+			}),
+		),
 	)
 }
 

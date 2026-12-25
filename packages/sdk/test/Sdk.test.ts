@@ -28,6 +28,8 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
 import {
+	SessionRunResource,
+	SessionRunStatus,
 	AgentResource,
 	AutomationRunResource,
 	CreateSessionBody,
@@ -169,6 +171,7 @@ describe("stable JSON retry", () => {
 					idempotencyKey?: string
 					headers?: Readonly<Record<string, string>>
 				}) => Promise<void>,
+				post: (idempotencyKey: string) => Promise<void>,
 			) => {
 				for (const options of [
 					{ idempotencyKey: "business-界" },
@@ -184,6 +187,11 @@ describe("stable JSON retry", () => {
 						/^Invalid idempotencyKey: must be valid text for an HTTP header\.$/,
 					)
 				}
+				const generic = post("business\u007fkey")
+				await expect(generic).rejects.toBeInstanceOf(BadRequestError)
+				await expect(generic).rejects.toThrow(
+					/^Invalid idempotencyKey: must be valid text for an HTTP header\.$/,
+				)
 				expect(adapterCalls).toBe(0)
 				await create()
 				expect(adapterCalls).toBe(2)
@@ -194,21 +202,38 @@ describe("stable JSON retry", () => {
 			if (facade === "promise") {
 				const client = new Checkfu(config)
 				try {
-					await check(async (options) => {
-						await client.agents.create(body, options)
-					})
+					await check(
+						async (options) => {
+							await client.agents.create(body, options)
+						},
+						async (idempotencyKey) => {
+							await client.post("/v1/agents", { body, idempotencyKey })
+						},
+					)
 				} finally {
 					await client.close()
 				}
 			} else {
 				const runtime = ManagedRuntime.make(CheckfuClient.layerFetch(config))
 				try {
-					await check((options) =>
-						runtime.runPromise(
-							Effect.asVoid(
-								Effect.flatMap(CheckfuClient, (client) => client.agents.create(body, options)),
+					await check(
+						(options) =>
+							runtime.runPromise(
+								Effect.asVoid(
+									Effect.flatMap(CheckfuClient, (client) => client.agents.create(body, options)),
+								),
 							),
-						),
+						(idempotencyKey) =>
+							runtime.runPromise(
+								Effect.asVoid(
+									Effect.flatMap(CheckfuClient, (client) =>
+										client.request(
+											{ method: "POST", path: "/v1/agents", body },
+											{ idempotencyKey },
+										),
+									),
+								),
+							),
 					)
 				} finally {
 					await runtime.dispose()
@@ -673,6 +698,20 @@ const invalidateDuration = ({ value }: Duration.Duration) => {
 	} else if (value._tag === "Nanos") {
 		value.nanos = 0n
 	}
+}
+
+/** Every string reachable from a value through its own properties, the hidden ones included. */
+const reachableText = (value: unknown, seen = new Set<object>()): ReadonlyArray<string> => {
+	if (typeof value === "string") {
+		return [value]
+	}
+	if (typeof value !== "object" || value === null || seen.has(value)) {
+		return []
+	}
+	seen.add(value)
+	return Object.values(Object.getOwnPropertyDescriptors(value)).flatMap((property) =>
+		reachableText(property.value, seen),
+	)
 }
 
 const makeEffectLayer = (
@@ -2462,6 +2501,61 @@ describe("@checkfu/sdk", () => {
 			}
 		})
 
+		it.effect(
+			"lists past an event of a later type and refuses a known event with a broken shape",
+			() =>
+				Effect.gen(function* () {
+					const future = {
+						type: "agent.future_update",
+						id: "sevt_future",
+						seq: 2,
+						payload: { count: 2 },
+					}
+					const { content: _, ...broken } = sampleUserMessageEvent(2)
+					const pages: Array<string | null> = []
+					const fetch: typeof globalThis.fetch = async (input, init) => {
+						const url = new URL(toWebRequest(input, init).url)
+						if (url.pathname.includes("sess_broken")) {
+							return jsonResponse({
+								data: [sampleUserMessageEvent(1), broken, sampleUserMessageEvent(3)],
+								next_page: null,
+							})
+						}
+						const page = url.searchParams.get("page")
+						pages.push(page)
+						return page === null
+							? jsonResponse({
+									data: [sampleUserMessageEvent(1), future, sampleUserMessageEvent(3)],
+									next_page: "3",
+								})
+							: jsonResponse({ data: [sampleArchivedEvent(4)], next_page: null })
+					}
+					yield* Effect.gen(function* () {
+						const client = yield* CheckfuClient
+						const first = yield* client.sessions.events.list("sess_1")
+						expect(first.data.map(({ seq, type }) => [seq, type])).toEqual([
+							[1, "user.message"],
+							[2, "unknown_event"],
+							[3, "user.message"],
+						])
+						expect(first.data[1]).toEqual({
+							type: "unknown_event",
+							id: "sevt_future",
+							seq: 2,
+							event_type: "agent.future_update",
+							raw: future,
+						})
+						const next = yield* client.sessions.events.list("sess_1", { page: first.next_page! })
+						expect(next.data.map(({ seq }) => seq)).toEqual([4])
+						expect(pages).toEqual([null, "3"])
+
+						const refused = yield* Effect.flip(client.sessions.events.list("sess_broken"))
+						expect(refused._tag).toBe("APIConnectionError")
+						expect(refused.message).toContain("Response validation failed")
+					}).pipe(Effect.provide(makeEffectLayer(fetch)))
+				}),
+		)
+
 		it("supports PagePromise single-page await, auto-paginating for-await, and cursor cycle fencing", async () => {
 			const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = new URL(toWebRequest(input, init).url)
@@ -2520,6 +2614,41 @@ describe("@checkfu/sdk", () => {
 			} finally {
 				await client.close()
 			}
+		})
+
+		it("keeps what a list answers beside its items on each page", async () => {
+			const totals = (requests: number) => ({
+				requests,
+				unpriced_requests: 0,
+				cost_micro_usd: requests * 10,
+			})
+			await using client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseURL: "http://localhost:1337",
+				fetch: async (input, init) => {
+					const next = new URL(toWebRequest(input, init).url).searchParams.get("page") === null
+					return jsonResponse({
+						workspace_id: "ws_1",
+						totals: totals(next ? 1 : 2),
+						groups: [{ key: "model-a" }],
+						data: [],
+						next_page: next ? "2" : null,
+					})
+				},
+			})
+			const page = await client.usage.list({ group_by: "model" })
+			expect(page).toMatchObject({
+				workspace_id: "ws_1",
+				totals: totals(1),
+				groups: [{ key: "model-a" }],
+			})
+			const second = await page.getNextPage()
+			expect(second.totals).toEqual(totals(2))
+			const seen: Array<unknown> = []
+			for await (const each of page.iterPages()) {
+				seen.push(each.totals)
+			}
+			expect(seen).toEqual([totals(1), totals(2)])
 		})
 
 		it("supports EventStream eager 404 rejection, direct for-await, tee(), controller.abort, and toReadableStream", async () => {
@@ -4867,6 +4996,50 @@ describe("@checkfu/sdk", () => {
 			}),
 		)
 
+		it.live("passes on a stop reason and a status this release does not know", () =>
+			Effect.gen(function* () {
+				const frame = (
+					seq: number,
+					type: string,
+					fields: Readonly<Record<string, Schema.Json>>,
+				) => {
+					const event = {
+						id: `sevt_${seq}`,
+						seq,
+						created_at: "2026-12-24T00:00:00.000Z",
+						processed_at: "2026-12-24T00:00:00.000Z",
+						type,
+						turn: seq,
+						...fields,
+					}
+					return sseFrame(event)
+				}
+				const waiting = { type: "requires_action", event_ids: ["sevt_call"] }
+				const fetch = async () =>
+					new Response(
+						frame(1, "session.status_idle", { stop_reason: { type: "sleeping" } }) +
+							frame(2, "session.status_idle", { stop_reason: waiting }) +
+							frame(3, "session.error", {
+								error: { type: "new_error", message: "m", retry_status: { type: "paused" } },
+							}) +
+							sseFrame(sampleArchivedEvent(4)),
+						{ headers: { "content-type": "text/event-stream" } },
+					)
+				yield* Effect.gen(function* () {
+					const client = yield* CheckfuClient
+					const events = yield* Stream.runCollect(client.sessions.events.stream("sess_1"))
+					expect(events).toMatchObject([
+						{ type: "session.status_idle", stop_reason: { type: "sleeping" } },
+						{ type: "session.status_idle", stop_reason: waiting },
+						{ type: "session.error", error: { retry_status: { type: "paused" } } },
+						{ type: "session.archived" },
+					])
+				}).pipe(Effect.provide(makeEffectLayer(fetch)))
+				expect(Schema.is(SessionRunResource.fields.status)("hibernated")).toBe(true)
+				expect(Schema.is(SessionRunStatus)("hibernated")).toBe(false)
+			}),
+		)
+
 		it.live("keeps a validated header snapshot for delayed requests and streams", () =>
 			Effect.gen(function* () {
 				const requests: Array<Request> = []
@@ -6093,7 +6266,7 @@ describe("application tool recovery", () => {
 		stop_details: null,
 		usage: { input_tokens: 0, output_tokens: 0 },
 	}
-	const clientFixture = () => {
+	const clientFixture = (server?: string) => {
 		const pages: Array<string | null> = []
 		const submissions: Array<unknown> = []
 		let status: "idle" | "terminated" = "idle"
@@ -6127,7 +6300,10 @@ describe("application tool recovery", () => {
 						data: [{ ...call, seq: 11, input: { id: "after-the-pause" } }],
 						next_page: "11",
 					})
-				: jsonResponse({ data: [call], next_page: null })
+				: jsonResponse({
+						data: [server === undefined ? call : { ...call, mcp_server_name: server }],
+						next_page: null,
+					})
 		}
 		return {
 			client: new Checkfu({
@@ -6237,6 +6413,20 @@ describe("application tool recovery", () => {
 			])
 		} finally {
 			finish.resolve()
+			await client.close()
+		}
+	})
+
+	it("leaves an MCP server's request for input to a person, also when a handler has its name", async () => {
+		const { client, submissions } = clientFixture("docs")
+		const { store } = storeFixture()
+		const lookup = vi.fn(() => ({ status: "succeeded" as const, text: "done" }))
+		try {
+			const result = await resumeToolCalls(client, "sess_1", { store, handlers: { lookup } })
+			expect(result.calls).toMatchObject([{ callId: call.id, status: "unhandled" }])
+			expect(lookup).not.toHaveBeenCalled()
+			expect(submissions).toEqual([])
+		} finally {
 			await client.close()
 		}
 	})
@@ -6526,6 +6716,43 @@ describe("requests the SDK sends", () => {
 		}
 	})
 
+	it("name the type of a key function's answer and never keep the answer", async () => {
+		const secret = "ck_live_held_by_the_answer"
+		const wrongShape = (): Promise<string> =>
+			Promise.resolve({ value: secret } as unknown as string)
+		const fetch = async () => jsonResponse({ data: [], next_page: null })
+		const client = new Checkfu({ apiKey: wrongShape, maxRetries: 0, fetch })
+		const runtime = ManagedRuntime.make(
+			CheckfuClient.layerFetch({
+				apiKey: wrongShape,
+				baseURL: "http://localhost:1337",
+				maxRetries: 0,
+				fetch,
+			}),
+		)
+		const textOf = (failure: unknown): string =>
+			failure instanceof APIConnectionError
+				? reachableText(failure).join("\n")
+				: "not a connection error"
+		try {
+			for (const text of [
+				await client.agents.list().then(() => "no failure", textOf),
+				await runtime.runPromise(
+					Effect.map(
+						Effect.flip(Effect.flatMap(CheckfuClient, (sdk) => sdk.agents.list())),
+						textOf,
+					),
+				),
+			]) {
+				expect(text).toContain("The apiKey function returned a value of type object.")
+				expect(text).not.toContain(secret)
+			}
+		} finally {
+			await client.close()
+			await runtime.dispose()
+		}
+	})
+
 	it("identify the SDK and its platform", async () => {
 		const { client, requests } = recordingClient(() => jsonResponse({ data: [], next_page: null }))
 		try {
@@ -6596,6 +6823,29 @@ describe("requests the SDK sends", () => {
 			])
 		} finally {
 			await scoped.close()
+			await client.close()
+		}
+	})
+
+	it("refuse a query parameter the operation does not take, before sending", async () => {
+		const { client, requests } = recordingClient(() => jsonResponse({ data: [], next_page: null }))
+		try {
+			const failure: unknown = await client.sessions
+				.list({ limit: 5, agnet_id: "agent_1", status: "idle" } as never)
+				.then(
+					() => undefined,
+					(error: unknown) => error,
+				)
+			expect(failure).toBeInstanceOf(BadRequestError)
+			expect(failure).toMatchObject({
+				status: 400,
+				message: expect.stringMatching(
+					/^sessions\.list takes no query parameter agnet_id, status\. It takes page, limit, .*agent_id.*statuses.*\. For a parameter this SDK version does not know, call client\.request\.$/u,
+				),
+			})
+			await client.sessions.list({ limit: 5, agnet_id: undefined } as never)
+			expect(requests.map((request) => new URL(request.url).search)).toEqual(["?limit=5"])
+		} finally {
 			await client.close()
 		}
 	})

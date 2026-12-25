@@ -22,6 +22,7 @@ import {
 	sleep,
 	startAlchemyDev,
 } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const ObjectBudgetSchema = Schema.Struct({
 	rowsRead: Schema.Finite,
@@ -113,7 +114,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			"/v1/agents",
 			{
 				name: "Turn Budget Agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				system: "Follow scripted turn budget directives.",
 			},
 			{ retryTransient503: true },
@@ -291,7 +292,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			throw new Error("No key secret returned")
 		}
 		const headers = { authorization: `Bearer ${key.secret}`, ...scope }
-		const agent = await createProbeResource("/v1/agents", { name, model: "gpt-4o-mini" }, scope)
+		const agent = await createProbeResource("/v1/agents", { name, model: TEST_MODEL }, scope)
 		const environment = await createProbeResource("/v1/environments", { name }, scope)
 		const session = () =>
 			createProbeResource(
@@ -985,7 +986,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				headers: wsHeaders,
 				body: {
 					name: "Non-Default Fold Agent",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					system: "Follow scripted directives.",
 				},
 			})
@@ -1010,7 +1011,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				headers: wsHeaders,
 				body: {
 					name: "Non-Default Unrelated Agent",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					system: "Unused.",
 				},
 			})
@@ -1294,7 +1295,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				headers: wsHeaders,
 				body: {
 					name: "Runaway Fold Agent",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					system: "Follow scripted directives.",
 				},
 			})
@@ -1492,7 +1493,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				"/v1/agents",
 				{
 					name: "Spender",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					subagents: { max_concurrent: 1 },
 					tools: [
 						{
@@ -1782,7 +1783,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				readonly replies_only?: true
 			}>("/v1/agents", {
 				name: "Replies-Only Fast Path Agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				system: "Follow scripted directives.",
 				tools: [],
 				replies_only: true,
@@ -1902,7 +1903,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 
 			const repliesOnlyAgent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Replies-Only Attachments Agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				system: "Follow scripted directives.",
 				tools: [],
 				replies_only: true,
@@ -1957,7 +1958,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 		async () => {
 			const customToolAgent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Custom Tool Pause Budget Agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				system: "Follow scripted directives.",
 				tools: [
 					{

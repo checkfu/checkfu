@@ -782,7 +782,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						[
 							`/v1/sessions/${session.id}/events`,
 							{ events: [{ type: "user.interrupt", reason: "stop" }] },
-							'Unknown field "reason". Expected one of "id", "type".\n  at events[0].reason',
+							'Unknown field "reason". Expected one of "id", "type", "actor".\n  at events[0].reason',
 						],
 					]
 					for (const [path, body, diagnostic] of cases) {
@@ -870,6 +870,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/connect/callback/{issuer}",
 						"/connect/{token}",
 						"/health",
+						"/v1/activity",
 						"/v1/agents",
 						"/v1/agents/by-key/{key}",
 						"/v1/agents/{agent_id}",
@@ -996,6 +997,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/inbound_channels/{channel_id}/events",
 						"/v1/inbound_channels/{channel_id}/identities",
 						"/v1/inbound_channels/{channel_id}/identities/{identity_id}",
+						"/v1/inbound_channels/{channel_id}/pairing_codes",
 						"/v1/inbound_channels/{channel_id}/test",
 						"/v1/incoming/{binding_id}",
 						"/v1/incoming/{binding_id}/{kind}/{nonce}",
@@ -1021,6 +1023,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/provider_credentials",
 						"/v1/provider_credentials/{credential_id}",
 						"/v1/runs",
+						"/v1/runs/batch",
 						"/v1/sessions",
 						"/v1/sessions/{session_id}",
 						"/v1/sessions/{session_id}/archive",
@@ -1032,6 +1035,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/sessions/{session_id}/import-history",
 						"/v1/sessions/{session_id}/inputs",
 						"/v1/sessions/{session_id}/inputs/{input_id}",
+						"/v1/sessions/{session_id}/inputs/{input_id}/steer",
 						"/v1/sessions/{session_id}/outputs",
 						"/v1/sessions/{session_id}/outputs/history",
 						"/v1/sessions/{session_id}/processes",
@@ -1131,6 +1135,63 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		}
 	})
 
+	it("documents a refused media type and body size wherever a route reads JSON", () => {
+		const spec = openApiDocument<{
+			readonly paths: Record<
+				string,
+				Record<
+					string,
+					{
+						readonly requestBody?: {
+							readonly content: Record<string, { readonly schema?: { readonly type?: string } }>
+						}
+						readonly responses: Record<string, { readonly description: string }>
+					}
+				>
+			>
+		}>()
+		const undocumented = Object.entries(spec.paths).flatMap(([path, methods]) =>
+			Object.entries(methods).flatMap(([method, { requestBody, responses }]) =>
+				requestBody?.content["application/json"] === undefined
+					? []
+					: ["413", "415"].flatMap((status) =>
+							responses[status] === undefined ? [`${method} ${path} ${status}`] : [],
+						),
+			),
+		)
+		// A provider's delivery is read as raw bytes, whatever its media type.
+		expect(undocumented).toEqual(["post /v1/incoming/{binding_id} 415"])
+	})
+
+	it("documents a file download under any media type", () => {
+		const spec = openApiDocument<{
+			readonly paths: Record<
+				string,
+				{
+					readonly get?: {
+						readonly responses: Record<
+							string,
+							{
+								readonly content?: Record<string, { readonly schema: { readonly type: string } }>
+							}
+						>
+					}
+				}
+			>
+		}>()
+		for (const path of [
+			"/v1/files/{file_id}/content",
+			"/v1/files/{file_id}/download",
+			"/v1/artifacts/{artifact_id}/download",
+			"/v1/artifacts/{artifact_id}/versions/{version}/content",
+			"/v1/sessions/{session_id}/workspace/files/raw",
+		]) {
+			const responses = spec.paths[path]?.get?.responses
+			expect(Object.keys(responses?.["200"]?.content ?? {}), path).toEqual(["*/*"])
+			expect(Object.keys(responses?.["206"]?.content ?? {}), path).toEqual(["*/*"])
+		}
+	})
+
 	it("describes the SessionEvent union in /openapi.json for list and SSE endpoints", () => {
 		type JsonSchemaNode = {
 			readonly $ref?: string
@@ -1165,7 +1226,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				}
 			>
 			readonly components?: { readonly schemas?: Record<string, JsonSchemaNode> }
-		}>()
+		}>(["SessionEvent", "SessionEventPreview"])
 		const schemas = spec.components?.schemas ?? {}
 		const resolve = (node: JsonSchemaNode | undefined): JsonSchemaNode | undefined => {
 			if (node?.$ref === undefined) {
@@ -1212,10 +1273,12 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		expect([...byType.keys()].toSorted()).toEqual(expectedTags.toSorted())
 
 		const envelope = ["created_at", "id", "processed_at", "seq", "type"]
-		for (const [type, fields] of Object.entries({
+		const fieldsByType = {
 			"system.message": ["content"],
 			"user.message": ["content", "actor", "traceparent", "imported"],
-			"user.interrupt": [],
+			"user.interrupt": ["actor"],
+			"user.message_cancelled": ["cancelled_event_id"],
+			"user.message_steered": ["steered_event_id", "turn"],
 			"user.tool_confirmation": ["actor", "tool_use_id", "result", "deny_message"],
 			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],
 			"agent.tool_use": ["tool_use_id", "name", "tool_kind", "input", "truncated", "subagent_id"],
@@ -1286,7 +1349,11 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"session.status_terminated": ["cancelled_event_ids"],
 			"session.archived": [],
 			"session.model_fallback": ["error_type", "from", "to"],
-		})) {
+			"session.agent_updated": ["from_version", "removed_resources", "to_version"],
+			"session.status_queued": ["position", "reason", "turn"],
+		}
+		expect(Object.keys(fieldsByType).toSorted()).toEqual(expectedTags.toSorted())
+		for (const [type, fields] of Object.entries(fieldsByType)) {
 			expect(Object.keys(byType.get(type)?.properties ?? {}).toSorted()).toEqual(
 				[...envelope, ...fields].toSorted(),
 			)

@@ -1,8 +1,10 @@
 import { writeFileSync } from "node:fs"
 import { makeDatabaseSampler } from "../src/Sqlite/DatabasePressure.ts"
 import { describe, expect, it } from "vitest"
+import { MAX_PROCESS_WAKES } from "../src/Session/ProcessWakeLimit.ts"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { sessionCreateKey } from "../src/Session/SessionRuntimeStore.ts"
+import { decodeSessionRuntimeJson } from "../src/Session/SessionSnapshotCodec.ts"
 import {
 	decodeSessionTimeUsageOutboxPayload,
 	MAX_INLINE_TOOL_RESULT_BYTES,
@@ -254,6 +256,45 @@ describe("SessionDO SQLite store", () => {
 			}, 1000)
 			expect(kinds).toContain("newer_release")
 			expect(kinds.filter((kind) => kind === "status_sync").length).toBe(kinds.length - 1)
+		} finally {
+			close()
+		}
+	})
+
+	it("delivers what is queued after an item of a newer release, and keeps that item for it", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeSessionStore(sql, { now: () => 1000 })
+			store.initSession({
+				sessionId: "sess_rollback",
+				tenantId: "t_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "anthropic/claude-sonnet-4-5",
+			})
+			sql.exec("DELETE FROM tenant_outbox")
+			for (const kind of ["from_the_next_release", "run_summary", "status_sync"]) {
+				sql.exec(
+					"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES (?, '{}', 0, 0, 0, NULL)",
+					kind,
+				)
+			}
+			const delivered: Array<string> = []
+			const flush = (nowMs: number) =>
+				store.flushTenantOutbox(async (item) => {
+					if (item.kind === "newer_release") {
+						throw new Error("It waits for the release that wrote it.")
+					}
+					delivered.push(item.kind)
+				}, nowMs)
+			expect(await flush(1000)).toMatchObject({ flushed: 2, failed: 1, remaining: 1 })
+			expect(await flush(1001)).toMatchObject({ attempted: 0, remaining: 1 })
+			expect(delivered.toSorted()).toEqual(["run_summary", "status_sync"])
+			expect(sqlAll(sql, "SELECT kind, payload_json FROM tenant_outbox")).toMatchObject([
+				{ kind: "from_the_next_release", payload_json: "{}" },
+			])
 		} finally {
 			close()
 		}
@@ -1362,7 +1403,7 @@ it("takes a message an earlier release dropped out of the next turn, and leaves 
 	}
 })
 
-const waitingStore = () => {
+const waitingStore = (parentSessionId: string | null = null) => {
 	const { sql, close } = makeTestDoSql()
 	const store = makeSessionStore(sql, { now: () => 1000 })
 	store.initSession({
@@ -1373,8 +1414,13 @@ const waitingStore = () => {
 		environmentId: "env_1",
 		harness: "pi",
 		model: "provider/model",
+		parentSessionId,
 	})
-	const send = (inputId: string, actor: string, more: { readonly steeredTurn?: number } = {}) =>
+	const send = (
+		inputId: string,
+		actor: string,
+		more: { readonly steeredTurn?: number; readonly awaitingAdmission?: boolean } = {},
+	) =>
 		store.submitUserInput({
 			runId: `run_${inputId}`,
 			inputId,
@@ -1414,6 +1460,91 @@ it("queues a late steer behind the messages already waiting, in a turn of its ow
 	}
 })
 
+it("gives no message the turn number a message left when it was handed to the running turn", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("a", "alice")
+		await send("b", "bob")
+		expect(store.steerPendingInput("a", 1)).toMatchObject({ type: "user.message_steered" })
+		expect(waiting()).toEqual([["b", 3]])
+		await send("c", "alice")
+		expect(store.steerPendingInput("c", 1)).not.toBeNull()
+		await send("d", "alice")
+		expect(waiting()).toEqual([
+			["b", 3],
+			["d", 5],
+		])
+		store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		expect(store.drainPendingInputs({ runId: "run_b" })).toMatchObject({ claimed: true, turn: 3 })
+		expect(store.getRun(2)).toBeNull()
+		expect(store.getRunForEvent("a")).toMatchObject({ turn: 1 })
+	} finally {
+		close()
+	}
+})
+
+it("gives no message the turn number of a message that was taken back", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("a", "bob")
+		expect(await store.cancelPendingInput("a")).toMatchObject({ type: "taken_back" })
+		await send("b", "bob")
+		expect(waiting()).toEqual([["b", 3]])
+		expect(await store.cancelPendingInput("b")).toMatchObject({ type: "taken_back" })
+		store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		expect(await send("next", "alice")).toMatchObject({ status: "started", turn: 4 })
+		expect(store.getRun(2)).toBeNull()
+		expect(store.getRun(3)).toBeNull()
+	} finally {
+		close()
+	}
+})
+
+it("still begins a session at turn 1 after its first message was taken back before it ran", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("never", "alice", { awaitingAdmission: true })
+		expect(waiting()).toEqual([["never", 1]])
+		expect(await store.cancelPendingInput("never")).toMatchObject({ type: "taken_back" })
+		expect(await send("one", "bob")).toMatchObject({ status: "started", turn: 1 })
+	} finally {
+		close()
+	}
+})
+
+it("gives a taken-back number to nobody while an earlier message still waits for the session's first turn", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("first", "alice", { awaitingAdmission: true })
+		await send("a", "bob", { awaitingAdmission: true })
+		expect(await store.cancelPendingInput("a")).toMatchObject({ type: "taken_back" })
+		await send("b", "bob", { awaitingAdmission: true })
+		expect(waiting()).toEqual([
+			["first", 1],
+			["b", 3],
+		])
+	} finally {
+		close()
+	}
+})
+
+it("starts the next turn above the number a handed-over message left when nothing waits", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("a", "alice")
+		store.steerPendingInput("a", 1)
+		store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		expect(waiting()).toEqual([])
+		expect(await send("next", "alice")).toMatchObject({ status: "started", turn: 3 })
+		expect(store.getRun(2)).toBeNull()
+	} finally {
+		close()
+	}
+})
+
 it("gives a scheduled message that comes due a turn of its own sender", async () => {
 	const { store, send, waiting, close } = waitingStore()
 	try {
@@ -1441,6 +1572,85 @@ it("gives a scheduled message that comes due a turn of its own sender", async ()
 		])
 	} finally {
 		close()
+	}
+})
+
+it("starts turns for ended processes until too many in a row, an interrupt, or a run that took the result", async () => {
+	const { store, send, waiting, logged, close } = waitingStore()
+	const wake = (inputId: string, turn: number) => {
+		const wakes = store.nextProcessWake(turn)
+		if (wakes !== null) {
+			store.scheduleUserMessage({
+				inputId,
+				text: inputId,
+				images: [],
+				eventPayload: { type: "user.message", content: [], process_wakes: wakes },
+				scheduledFor: 1000,
+				maxScheduled: 5,
+				atMs: 1000,
+			})
+		}
+		return wakes
+	}
+	const interrupt = (turn: number) =>
+		store.appendEvent({ eventId: `stop_${turn}`, turn, type: "user.interrupt", payload: {} })
+	try {
+		await send("one", "alice")
+		// Each counts the one before it, whichever turn started its process, also while that one is still held.
+		expect(["p1", "p2", "p3"].map((id) => wake(id, 1))).toEqual([1, 2, 3])
+		store.releaseScheduledInput("p1", 1000)
+		store.releaseScheduledInput("p2", 1000)
+		expect(waiting()).toHaveLength(2)
+
+		await interrupt(1)
+		expect(waiting()).toEqual([])
+		expect(store.listScheduledInputs()).toEqual([])
+		expect(logged()).toContainEqual(["p1", 0])
+		expect(store.nextProcessWake(1)).toBeNull()
+
+		store.applyAction({ type: "complete_turn", stopReason: "interrupted" })
+		await send("two", "alice")
+		expect(store.nextProcessWake(1)).toBeNull()
+		for (let count = 1; count <= MAX_PROCESS_WAKES; count += 1) {
+			expect(wake(`again_${count}`, 2)).toBe(count)
+			store.releaseScheduledInput(`again_${count}`, 1000)
+		}
+		expect(wake("one_too_many", 2)).toBeNull()
+		await send("three", "alice", { steeredTurn: 2 })
+		expect(store.nextProcessWake(2)).toBe(1)
+	} finally {
+		close()
+	}
+
+	const step = waitingStore()
+	try {
+		await step.store.submitUserInput({
+			runId: "run_step",
+			inputId: "step",
+			automationId: "auto_1",
+			text: "step",
+			images: [],
+			maxPending: 2,
+			eventPayload: { type: "user.message", content: [] },
+		})
+		expect(step.store.nextProcessWake(1)).toBeNull()
+		step.store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		await step.send("a person goes on", "alice")
+		expect(step.store.nextProcessWake(2)).toBe(1)
+	} finally {
+		step.close()
+	}
+
+	const child = waitingStore("sess_parent")
+	try {
+		await child.send("task", "alice")
+		// A fork names its source as the parent too, and a person goes on with it.
+		expect(child.store.nextProcessWake(1)).toBe(1)
+		child.store.patchDetails({ metadata_json: '{"parent_session_id":"sess_parent"}' })
+		expect(child.store.resultTakenBy(1)).toBe("parent")
+		expect(child.store.nextProcessWake(1)).toBeNull()
+	} finally {
+		child.close()
 	}
 })
 
@@ -1629,6 +1839,47 @@ it("samples scheduled, due, claimed, empty and unreadable tenant queues separate
 		await flush
 		sql.exec("DROP TABLE tenant_outbox")
 		expect(store.sampleTenantOutbox(1150)[0]?.state).toBe("unknown")
+	} finally {
+		close()
+	}
+})
+
+it("takes another model in the step that checks no turn runs or waits on an answer", () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const store = makeSessionStore(sql)
+		store.initSession({
+			sessionId: "sess_runtime",
+			tenantId: "t_1",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "gpt-4o-mini",
+		})
+		const select = (id: string) => store.selectRuntime({ harness: "pi", model: { id } })
+		const runtime = () => decodeSessionRuntimeJson(store.getDetails().runtime_json)
+		const first = { harness: "pi", model: { id: "gpt-4o" }, generation: 1 }
+
+		expect(select("gpt-4o")).toBe("selected")
+		expect(runtime()).toEqual(first)
+		expect(select("gpt-4o")).toBe("selected")
+		expect(runtime()).toEqual(first)
+
+		store.applyAction({ type: "start_turn", runId: "run_1" })
+		expect(select("gpt-4o-mini")).toBe("running")
+		store.applyAction({ type: "pause_for_action", callIds: ["call_1"] })
+		expect(select("gpt-4o-mini")).toBe("requires_action")
+		expect(runtime()).toEqual(first)
+
+		store.applyAction({ type: "resume_action", callId: "call_1" })
+		store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		expect(select("gpt-4o-mini")).toBe("selected")
+		expect(runtime()).toEqual({ harness: "pi", model: { id: "gpt-4o-mini" }, generation: 2 })
+
+		store.applyAction({ type: "archive" })
+		expect(select("gpt-4o")).toBe("terminated")
+		expect(runtime()?.generation).toBe(2)
 	} finally {
 		close()
 	}

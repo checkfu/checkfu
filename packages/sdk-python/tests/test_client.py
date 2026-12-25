@@ -305,6 +305,10 @@ class Idempotency(unittest.IsolatedAsyncioTestCase):
                 client.automations.run("auto", idempotency_key="run")
                 client.agents.list()
                 self.assertEqual(sent, [["create"], ["run"], []])
+                client.agents.create(body={})
+                client.agents.create(body={})
+                self.assertEqual([len(keys) for keys in sent[3:]], [1, 1])
+                self.assertNotEqual(sent[3], sent[4])
         sent.clear()
         with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
             async with AsyncCheckfu(**config) as api:
@@ -367,7 +371,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                 sent.append(request)
                 answer = queue.pop(0)
                 if isinstance(answer, Exception):
-                    raise answer
+                    raise type(answer)(str(answer))
                 return httpx.Response(**answer)
 
             async def pause(seconds):
@@ -388,7 +392,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                         result = await result
                     elif hasattr(result, "__next__"):
                         result = list(result)
-                except (APIError, TypeError, httpx.TransportError) as error:
+                except (APIError, TypeError, RuntimeError, httpx.TransportError) as error:
                     result = error
                 runs.append((result, sent, waits))
         return runs
@@ -412,14 +416,44 @@ class Calls(BothClients):
         for result, sent, waits in await self.both(answers, lambda api: api.agents.list(), max_retries=1):
             self.assertEqual((result.status, len(sent), waits), (503, 2, [60]))
 
-    async def test_repeats_a_write_only_with_an_idempotency_key(self):
+    async def test_repeats_a_create_with_one_idempotency_key(self):
         created = dict(status_code=201, json={"id": "agent_1"})
-        for result, sent, _ in await self.both([dict(status_code=500), created], lambda api: api.agents.create(body={})):
-            self.assertEqual((result.status, len(sent)), (500, 1))
-        keyed = lambda api: api.agents.create(body={}, idempotency_key="k")
-        for result, sent, _ in await self.both([dict(status_code=500), created], keyed):
-            self.assertEqual(result, {"id": "agent_1"})
-            self.assertEqual([request.headers["Idempotency-Key"] for request in sent], ["k", "k"])
+        for failure in (dict(status_code=500), httpx.ReadError("reset")):
+            for result, sent, _ in await self.both([failure, created], lambda api: api.agents.create(body={})):
+                self.assertEqual(result, {"id": "agent_1"})
+                self.assertEqual(len({request.headers["Idempotency-Key"] for request in sent}), 1)
+                self.assertEqual(len(sent), 2)
+            keyed = lambda api: api.agents.create(body={}, idempotency_key="k")
+            for result, sent, _ in await self.both([failure, created], keyed):
+                self.assertEqual(result, {"id": "agent_1"})
+                self.assertEqual([request.headers["Idempotency-Key"] for request in sent], ["k", "k"])
+
+    async def test_repeats_any_write_the_server_did_not_take(self):
+        def limited(**more):
+            error = {"type": "rate_limit_error", "message": "slow down"}
+            return dict(status_code=429, headers={"Retry-After": "3"}, json={"type": "error", "error": error, **more})
+
+        done = dict(status_code=200, json={})
+        update = lambda api: api.agents.update("agent_1", body={})
+        for untaken in (limited(), httpx.ConnectError("refused"), httpx.ConnectTimeout("slow")):
+            for result, sent, _ in await self.both([untaken, done], update):
+                self.assertEqual((result, len(sent)), ({}, 2))
+        for unsure in (dict(status_code=429), limited(accepted=[{}]), limited(unconfirmed_index=0)):
+            for result, sent, _ in await self.both([unsure, done], update):
+                self.assertEqual((result.status, len(sent)), (429, 1))
+
+    async def test_a_failure_says_what_to_do_next(self):
+        limited = dict(status_code=429, headers={"Retry-After": "90"})
+        for result, _, _ in await self.both([limited], lambda api: api.agents.list(), max_retries=0):
+            self.assertEqual(result.retry_after, 90)
+            self.assertIn("retry after 90 s", str(result))
+        for failure in (dict(status_code=500), httpx.ReadError("reset")):
+            for result, sent, _ in await self.both([failure] * 3, lambda api: api.agents.create(body={})):
+                self.assertIn(repr(sent[0].headers["Idempotency-Key"]), result.__notes__[0])
+            for result, _, _ in await self.both([failure], lambda api: api.agents.update("agent_1", body={})):
+                self.assertIn("Check before you send it again", result.__notes__[0])
+            for result, _, _ in await self.both([failure] * 3, lambda api: api.agents.list()):
+                self.assertFalse(hasattr(result, "__notes__"))
 
     async def test_does_not_repeat_what_will_not_change(self):
         for status, headers in ((400, {}), (404, {}), (409, {}), (503, {"x-should-retry": "false"})):
@@ -530,6 +564,166 @@ def numbered(*seqs):
     return events(*({"seq": seq, "type": "agent.message"} for seq in seqs))
 
 
+def custom_call(call, name="add", **extra):
+    return {"type": "agent.custom_tool_use", "tool_use_id": call, "name": name, "input": {"a": 1, "b": 2}, **extra}
+
+
+def running(turn):
+    return {"type": "session.status_running", "turn": turn}
+
+
+def idle(turn, reason="end_turn", *calls):
+    stop = {"type": reason, **({"event_ids": calls} if calls else {})}
+    return {"type": "session.status_idle", "turn": turn, "stop_reason": stop}
+
+
+def says(text):
+    return {"type": "agent.message", "content": [{"type": "text", "text": text}]}
+
+
+class LocalTools(BothClients):
+    """The session has one event, and the prompt gets turn 2."""
+
+    async def follow(self, history, tools, answers=0, answer=dict(status_code=200, json={"data": []})):
+        stream = events(*({"seq": seq, **event} for seq, event in enumerate(history, 6)))
+        sent = dict(status_code=200, json={"data": [{"type": "user.message", "id": "msg_2", "turn": 2}]})
+        responses = [dict(status_code=200, json={"data": [{"seq": 5}]}), sent, stream]
+        responses += [answer] * answers
+        runs = await self.both(responses, lambda api: api.run_with_local_tools("ses_1", "Add.", tools))
+        results = []
+        for result, requests, _ in runs:
+            self.assertEqual(len(requests), len(responses))
+            prompt, stream = requests[1:3]
+            self.assertEqual(json.loads(prompt.content)["events"][0]["content"][0]["text"], "Add.")
+            self.assertEqual(stream.url.params["after"], "5")
+            results.append((result, [json.loads(r.content)["events"][0] for r in requests[3:]]))
+        return results
+
+    async def test_answers_the_calls_of_its_own_turn(self):
+        history = [
+            custom_call("other"), idle(1, "requires_action", "other"), says("Before."), idle(1),
+            running(2), custom_call("closed"), custom_call("mine"), idle(2, "requires_action", "mine"),
+            idle(2, "requires_action", "mine"), running(2), says("It is 3."), idle(2),
+        ]
+        for result, sent in await self.follow(history, {"add": lambda value: value["a"] + value["b"]}, 1):
+            self.assertEqual((result.text, result.stop_reason, result.pending_ids), ("It is 3.", "end_turn", ()))
+            self.assertEqual([(run.call_id, run.output) for run in result.tool_runs], [("mine", "3")])
+            self.assertEqual(sent, [{
+                "type": "user.custom_tool_result", "custom_tool_use_id": "mine", "is_error": False,
+                "content": [{"type": "text", "text": "3"}],
+            }])
+
+    async def test_sends_an_error_and_cuts_a_long_result(self):
+        def fail(_):
+            raise ValueError("No such order")
+
+        history = [
+            running(2), custom_call("bad", "fail"), custom_call("long", "talk"),
+            idle(2, "requires_action", "bad", "long"), running(2), idle(2),
+        ]
+        long = "\N{GRINNING FACE}" * 9000
+        for result, sent in await self.follow(history, {"fail": fail, "talk": lambda _: long}, 2):
+            self.assertEqual([run.is_error for run in result.tool_runs], [True, False])
+            self.assertEqual((sent[0]["is_error"], sent[0]["content"][0]["text"]), (True, "No such order"))
+            cut = sent[1]["content"][0]["text"]
+            self.assertLessEqual(len(cut.encode("utf-16-le")) // 2, 16_384)
+            self.assertTrue(cut.endswith("[Cut: the tool returned 9000 characters]"))
+            self.assertEqual(result.tool_runs[1].output, long)
+
+    async def test_leaves_what_a_person_must_answer(self):
+        history = [
+            running(2), custom_call("mine"), custom_call("form", mcp_server_name="docs"), custom_call("lost", "none"),
+            idle(2, "requires_action", "mine", "approval", "form", "lost"),
+        ]
+        for result, sent in await self.follow(history, {"add": lambda _: "ok"}, 1):
+            self.assertEqual([event["custom_tool_use_id"] for event in sent], ["mine"])
+            self.assertEqual((result.stop_reason, result.pending_ids), ("requires_action", ("approval", "form", "lost")))
+
+    async def test_skips_a_call_another_client_answered(self):
+        answered = {"type": "user.custom_tool_result", "custom_tool_use_id": "mine", "content": []}
+        history = [running(2), custom_call("mine"), answered, idle(2, "requires_action", "mine"), running(2), idle(2)]
+        for result, sent in await self.follow(history, {"add": lambda _: "ok"}):
+            self.assertEqual((result.stop_reason, result.tool_runs, sent), ("end_turn", (), []))
+
+    async def test_goes_on_when_another_client_answered_first(self):
+        history = [
+            running(2), custom_call("mine"), idle(2, "requires_action", "mine"),
+            {"type": "session.added_later"}, running(2), says("Theirs."), idle(2),
+        ]
+        for result, sent in await self.follow(history, {"add": lambda _: "ok"}, 1, dict(status_code=409, json={})):
+            self.assertEqual((result.text, result.stop_reason, len(sent)), ("Theirs.", "end_turn", 1))
+
+    async def test_sends_a_result_again_under_its_own_key(self):
+        history = [running(2), custom_call("mine"), idle(2, "requires_action", "mine"), running(2), idle(2)]
+        done = dict(status_code=200, json={"data": []})
+        sent = dict(status_code=200, json={"data": [{"type": "user.message", "id": "msg_2", "turn": 2}]})
+        stream = events(*({"seq": seq, **event} for seq, event in enumerate(history, 1)))
+        follow = lambda api: api.run_with_local_tools("ses_1", "Add.", {"add": lambda _: "ok"})
+        for result, requests, _ in await self.both([done, sent, stream, httpx.ReadError("reset"), done], follow):
+            self.assertEqual((result.stop_reason, len(result.tool_runs)), ("end_turn", 1))
+            prompt, first, second = (requests[at].headers["Idempotency-Key"] for at in (1, 3, 4))
+            self.assertEqual(first, second)
+            self.assertNotEqual(prompt, first)
+
+    async def test_says_why_the_message_got_no_turn(self):
+        taken_back = {"type": "user.message_cancelled", "cancelled_event_id": "msg_2"}
+        for result, _ in await self.follow([taken_back], {}):
+            self.assertIn("taken back", str(result))
+        dropped = {"type": "session.error", "error": {"type": "admission_timeout", "message": "Dropped."}}
+        for result, _ in await self.follow([dropped], {}):
+            self.assertIn("waited too long", str(result))
+        for result, _ in await self.follow([running(1), says("Busy."), {"type": "session.archived"}], {}):
+            self.assertEqual((result.text, result.stop_reason), ("", "archived"))
+
+    async def test_follows_a_message_handed_to_the_running_turn(self):
+        steered = {"type": "user.message_steered", "steered_event_id": "msg_2", "turn": 1}
+        for result, _ in await self.follow([running(1), steered, says("Both done."), idle(1)], {}):
+            self.assertEqual((result.text, result.stop_reason), ("Both done.", "end_turn"))
+
+    def test_refuses_an_async_function_on_the_sync_client(self):
+        async def add(value):
+            return value["a"] + value["b"]
+
+        receipt = {"data": [{"type": "user.message", "id": "msg_2", "turn": 2}]}
+        history = [running(2), custom_call("mine"), idle(2, "requires_action", "mine")]
+        for tool, count in ((add, 0), (lambda value: add(value), 3)):
+            sent = []
+            answers = [
+                dict(status_code=200, json={"data": []}), dict(status_code=200, json=receipt),
+                events(*({"seq": seq, **event} for seq, event in enumerate(history, 1))),
+            ]
+
+            def respond(request):
+                sent.append(request)
+                return httpx.Response(**answers.pop(0))
+
+            transport = partial(httpx.Client, transport=httpx.MockTransport(respond))
+            with patch.object(Checkfu, "_transport", staticmethod(transport)):
+                with Checkfu(base_url="https://example.test", api_key="test") as api:
+                    with self.assertRaisesRegex(TypeError, "add is async: use AsyncCheckfu"):
+                        api.run_with_local_tools("ses_1", "Add.", {"add": tool})
+            self.assertEqual(len(sent), count)
+
+    async def test_waits_for_an_async_function(self):
+        async def add(value):
+            return {"sum": value["a"] + value["b"]}
+
+        answers = [
+            dict(status_code=200, json={"data": []}),
+            dict(status_code=200, json={"data": [{"type": "user.message", "id": "msg_2", "turn": 1}]}),
+            events(
+                {"seq": 1, **running(1)}, {"seq": 2, **custom_call("mine")},
+                {"seq": 3, **idle(1, "requires_action", "mine")}, {"seq": 4, **idle(1)},
+            ),
+            dict(status_code=200, json={"data": []}),
+        ]
+        transport = partial(httpx.AsyncClient, transport=httpx.MockTransport(lambda _: httpx.Response(**answers.pop(0))))
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(transport)):
+            async with AsyncCheckfu(base_url="https://example.test", api_key="test") as api:
+                result = await api.run_with_local_tools("ses_1", "Add.", {"add": add})
+        self.assertEqual([run.output for run in result.tool_runs], ['{"sum": 3}'])
+
+
 class Reconnects(BothClients):
     ended = dict(status_code=204)
     follow = staticmethod(lambda api: api.sessions.events.stream("ses_1", params={"include": "thinking"}))
@@ -555,6 +749,11 @@ class Reconnects(BothClients):
     async def test_stops_at_the_archived_event(self):
         for result, sent, _ in await self.both([events({"seq": 1, "type": "session.archived"})], self.follow):
             self.assertEqual((self.seqs(result), len(sent)), ([1], 1))
+
+    async def test_passes_on_values_added_later(self):
+        idle = {"seq": 1, "type": "session.status_idle", "stop_reason": {"type": "sleeping"}}
+        for result, _, _ in await self.both([events(idle), self.ended], self.follow):
+            self.assertEqual(result, [idle])
 
     async def test_a_break_in_the_middle_of_an_event_reads_it_again(self):
         torn = numbered(1, 2)

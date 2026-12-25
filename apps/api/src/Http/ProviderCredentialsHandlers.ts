@@ -4,6 +4,7 @@ import {
 	DEFAULT_WORKSPACE_ID,
 	HOST_CREDENTIAL_PROVIDER,
 	ProviderCredentialId,
+	isWorkspaceModelAlias,
 } from "@checkfu/sdk/Schemas"
 import type { CreateProviderCredentialBody } from "@checkfu/sdk/Api"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -60,7 +61,10 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 						return null
 					}
 					const supported = `Supported providers: ${[...CATALOG_PROVIDERS.keys()].sort().join(", ")}, an active provider in the provider index, or one described with definition.`
-					const known = curated || findProvider(provider, customProviders) !== undefined
+					const known =
+						curated ||
+						isWorkspaceModelAlias(provider) ||
+						findProvider(provider, customProviders) !== undefined
 					if (definition === undefined && known) {
 						return yield* reject(
 							400,

@@ -32,11 +32,7 @@ import {
 } from "@checkfu/domain/ResourceMetadata"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
-import {
-	MAX_MODEL_ID_LENGTH,
-	resolveModelSpecifier,
-	retiredModelMessage,
-} from "@checkfu/pi/providers"
+import { resolveModelSpecifier } from "@checkfu/pi/providers"
 import {
 	AGENT_FIELD_DEFAULTS,
 	DEFAULT_AGENT_HARNESS,
@@ -49,32 +45,20 @@ import { keyedAgent } from "./KeyedAgent.ts"
 import type { AgentDraft, CreateAgentBody, UpdateAgentBody } from "@checkfu/sdk/Api"
 import {
 	AgentEffort,
-	AutomationId,
 	BROWSER_TOOL_NAMES,
 	ProviderCredentialId,
+	isWorkspaceModelAlias,
 } from "@checkfu/sdk/Schemas"
 import type { AgentMemoryStores, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
-import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import {
-	ProviderCredentialRegistry,
-	formatSavedProviderCredentials,
-	listWorkspaceProviderCredentials,
-} from "../Connection/ProviderCredentialRegistry.ts"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { MAX_SUBAGENT_NAME_LENGTH } from "../Harness/Subagents.ts"
-import {
-	configuredApiCustomProviders,
-	configuredProviderIds,
-	replacementForRetired,
-	resolveCatalogModel,
-} from "../Pi/PiCatalog.ts"
 import { browserEnabled, browserWarnings } from "../Pi/PiBrowserBindings.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import {
@@ -97,8 +81,9 @@ import {
 	validateBuiltinToolset,
 } from "./AgentToolInputs.ts"
 import { CheckfuApi } from "./Api.ts"
+import { LIST_MODELS, makeModelCheck } from "./ModelCheck.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
-import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
+import { checkAutomationArchiveConflict, refuseWhileClaimed } from "./ArchiveInventory.ts"
 import { makeArtifactInputs } from "../Artifacts/ArtifactInputs.ts"
 import {
 	handled,
@@ -110,6 +95,7 @@ import {
 	requireEmptyBody,
 	reusedKey,
 	rejectArchived,
+	rejectStaleVersion,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, pageBytesWith } from "./Listing.ts"
@@ -117,6 +103,9 @@ import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
+import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
+
+export { IsSupportedAgentModel } from "./ModelCheck.ts"
 
 // A toolset from an MCP server or an OpenAPI document names its tools only when it is reached.
 const refuseUnknownHandoffTools = (
@@ -147,32 +136,6 @@ const refuseUnknownHandoffTools = (
 const NO_AGENT_SKILLS = "[]"
 const NO_SKILL_HISTORY = "[]"
 const utf8 = new TextEncoder()
-
-const defaultIsSupportedModel = (modelId: string) => resolveCatalogModel(modelId) !== null
-
-export const IsSupportedAgentModel = Context.Reference<(modelId: string) => boolean>(
-	"@checkfu/api/IsSupportedAgentModel",
-	{ defaultValue: () => defaultIsSupportedModel },
-)
-
-const unsupportedModel = (model: AgentModelWithCredential, emptyCreate = false) =>
-	Effect.gen(function* () {
-		const replacement = yield* replacementForRetired(model.id)
-		return replacement === undefined
-			? yield* unavailableModel(model, emptyCreate)
-			: yield* reject(400, retiredModelMessage(model.id, replacement), {
-					code: ERROR_CODES.modelRetired,
-				})
-	})
-
-const unavailableModel = (model: AgentModelWithCredential, emptyCreate: boolean) =>
-	reject(
-		400,
-		model.id.length > MAX_MODEL_ID_LENGTH
-			? `Model id must be at most ${MAX_MODEL_ID_LENGTH} characters.`
-			: `Unsupported model "${model.id}".`,
-		emptyCreate ? { code: ERROR_CODES.agentModelUnavailable } : undefined,
-	)
 
 const versionPage = (id: AgentId, version: number): string =>
 	`page_${encodeURIComponent(id)}:${version}`
@@ -416,9 +379,8 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		const render = agentResource(browser)
 		const renderVersion = agentVersionResource(browser)
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
-		const customProviders = yield* configuredApiCustomProviders
-		const configuredProviders = new Set(yield* configuredProviderIds)
-		const providedIsSupportedModel = yield* IsSupportedAgentModel
+		const { customProviders, configuredProviders, providerForModel, validateExecution } =
+			yield* makeModelCheck
 		const documentFetch = yield* OpenApiDocumentFetch
 		const imported = (
 			tools: Parameters<typeof importedTools>[0],
@@ -610,8 +572,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				const target = resolveModelSpecifier(listed.model.id, {
 					customProviders: yield* providersForModel(listed.model.id, customProviders, workspaceId),
 				})
-				if (target === null) {
-					return yield* reject(400, `${named} uses an unsupported model "${listed.model.id}".`)
+				if (target === null && !isWorkspaceModelAlias(listed.model.id)) {
+					return yield* reject(
+						400,
+						`${named} uses an unsupported model "${listed.model.id}". ${LIST_MODELS}`,
+					)
 				}
 				names.add(listed.name)
 				pinned.push({ agent_id: entry.agent_id, version: listed.version })
@@ -629,76 +594,29 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			return text
 		})
 
-		const providerForModel = (modelId: string, workspaceId: WorkspaceId) =>
-			Effect.map(
-				providersForModel(modelId, customProviders, workspaceId),
-				(providers) => resolveModelSpecifier(modelId, { customProviders: providers })?.provider,
-			)
-
-		const validateExecution = (
+		/** An agent's own model, checked; or the workspace's, which must be set and brings its own credential. */
+		const validateAgentModel = (
 			model: AgentModelWithCredential,
 			workspaceId: WorkspaceId,
-			options?: {
-				readonly emptyCreate?: boolean
-				readonly autoResolveCredential?: boolean
-			},
+			options: Parameters<typeof validateExecution>[2],
 		) =>
 			Effect.gen(function* () {
-				const providers =
-					model.id.length > MAX_MODEL_ID_LENGTH
-						? customProviders
-						: yield* providersForModel(model.id, customProviders, workspaceId)
-				const target = resolveModelSpecifier(model.id, { customProviders: providers })
-				const supportsModel =
-					providedIsSupportedModel === defaultIsSupportedModel
-						? resolveCatalogModel(model.id, providers) !== null
-						: providedIsSupportedModel(model.id)
-				if (
-					model.id.length > MAX_MODEL_ID_LENGTH ||
-					!supportsModel ||
-					(yield* replacementForRetired(model.id)) !== undefined
-				) {
-					return yield* unsupportedModel(model, options?.emptyCreate === true)
-				}
-				const provider = target?.provider
-				const credentialId = model.provider_credential_id
-				if (credentialId !== undefined && credentialId !== null) {
-					if (provider === undefined) {
-						return yield* reject(
-							400,
-							"Select a Checkfu-managed model to use a saved model credential.",
-						)
-					}
-					const registry = yield* ProviderCredentialRegistry
-					const credential =
-						registry === null
-							? null
-							: yield* registry.getProviderCredential(credentialId, workspaceId)
-					if (credential === null || credential.provider !== provider) {
-						return yield* reject(400, "Select an active credential for the model's provider.")
-					}
-					return model
+				const { id } = model
+				if (!isWorkspaceModelAlias(id)) {
+					return yield* validateExecution(model, workspaceId, options)
 				}
 				if (
-					options?.autoResolveCredential === true &&
-					credentialId === undefined &&
-					provider !== undefined &&
-					!configuredProviders.has(provider)
+					typeof model.provider_credential_id === "string" ||
+					(model.fallbacks ?? []).length > 0
 				) {
-					const registry = yield* ProviderCredentialRegistry
-					if (registry !== null) {
-						const matches = yield* listWorkspaceProviderCredentials(registry, workspaceId, provider)
-						if (matches.length === 1 && matches[0] !== undefined) {
-							return { ...model, provider_credential_id: matches[0].id }
-						}
-						if (matches.length > 1) {
-							return yield* reject(
-								400,
-								`Multiple saved credentials exist for "${provider}" (${formatSavedProviderCredentials(matches)}). Pass model.provider_credential_id to select one, or set it to null to use deployment credentials.`,
-							)
-						}
-					}
+					return yield* reject(
+						400,
+						`"${id}" is the workspace's model and runs on its credential, so it takes no provider_credential_id and no fallbacks. Send fallbacks: [] to drop the ones the agent has.`,
+					)
 				}
+				yield* workspaceModelToOpen(tenants, workspaceId, id).pipe(
+					Effect.catchTag("WorkspaceModelUnset", ({ message }) => reject(400, message)),
+				)
 				return model
 			})
 
@@ -733,7 +651,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		) {
 			const tenant = tenants.forTenant(workspaceId)
 			if (updated.status === "not_found") {
-				return yield* reject(404, "Agent does not exist.", { resource_id: id })
+				return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 			}
 			if (updated.status === "archived") {
 				return yield* rejectArchived("Agent is archived and cannot be modified.", id)
@@ -807,13 +725,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			} = payload
 			const head = yield* tenant.getAgentV2(id)
 			if (head === null || head.workspace_id !== workspaceId) {
-				return yield* reject(404, "Agent does not exist.", { resource_id: id })
+				return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 			}
 			if (head.status !== "active") {
 				return yield* rejectArchived("Agent is archived and cannot be modified.", id)
 			}
 			if (version !== undefined && head.version !== version) {
-				return yield* reject(409, "Agent version does not match.")
+				return yield* rejectStaleVersion("Agent", head.version)
 			}
 			const declared = servers === undefined ? undefined : yield* declaredMcpServers(servers)
 			const serverNames = (declared?.servers ?? decodeMcpServers(head.mcp_servers)).map(
@@ -852,7 +770,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				if (toolsInput === undefined) {
 					yield* toolsetsNameServers(savedTools, serverNames)
 				}
-				resolvedModel = yield* validateExecution(model, workspaceId, {
+				resolvedModel = yield* validateAgentModel(model, workspaceId, {
 					autoResolveCredential:
 						modelInput !== undefined &&
 						submittedModel.provider_credential_id === undefined &&
@@ -1142,7 +1060,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				subagentsText = existing.subagents
 				memoryStoresText = existing.memory_stores
 			} else {
-				resolvedModel = yield* validateExecution(model, workspaceId, {
+				resolvedModel = yield* validateAgentModel(model, workspaceId, {
 					emptyCreate: idempotencyKey !== undefined,
 					autoResolveCredential: model.provider_credential_id === undefined,
 				})
@@ -1552,13 +1470,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						}),
 					})
 					if (saved.status === "not_found") {
-						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+						return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 					}
 					if (saved.status === "archived") {
 						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
 					}
 					if (saved.status === "version_conflict") {
-						return yield* reject(409, "Agent version does not match.")
+						return yield* rejectStaleVersion("Agent")
 					}
 					if (saved.status !== "ok") {
 						return yield* reject(500, "Failed to save the agent's draft.")
@@ -1573,13 +1491,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const tenant = tenants.forTenant(workspace)
 					const head = yield* tenant.getAgentV2(id)
 					if (head === null || head.workspace_id !== workspace) {
-						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+						return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 					}
 					if (head.status !== "active") {
 						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
 					}
 					if (head.version !== payload.version) {
-						return yield* reject(409, "Agent version does not match.")
+						return yield* rejectStaleVersion("Agent", head.version)
 					}
 					if (payload.to_version === head.version) {
 						return yield* reject(400, "Choose an earlier agent version.")
@@ -1597,7 +1515,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const id = params.agent_id
 					const head = yield* tenants.forTenant(workspaceId).getAgentV2(id)
 					if (head === null || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+						return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 					}
 					const draft = decodeAgentDraft(head.draft_json)
 					if (draft === null) {
@@ -1624,36 +1542,24 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const tenant = tenants.forTenant(workspaceId)
 					const head = yield* tenant.getAgentV2(id)
 					if (head === null || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+						return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 					}
 					if (head.status === "archived") {
 						return render(head)
 					}
 					if (version !== undefined && head.version !== version) {
-						return yield* reject(409, "Agent version does not match.")
+						return yield* rejectStaleVersion("Agent", head.version)
 					}
-					if (version !== undefined) {
-						yield* checkAutomationArchiveConflict(tenants, { field: "agent_id", id }, workspaceId)
-					}
-					const archived = yield* tenant.archiveAgentV2({
-						id,
-						expected_version: version ?? null,
-					})
+					yield* checkAutomationArchiveConflict(tenants, { field: "agent_id", id }, workspaceId)
+					const archived = yield* refuseWhileClaimed(
+						workspaceId,
+						tenant.archiveAgentV2({ id, expected_version: version ?? null }),
+					)
 					if (archived.status === "not_found") {
-						return yield* reject(404, "Agent does not exist.", { resource_id: id })
+						return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 					}
 					if (archived.status === "version_conflict") {
-						return yield* reject(409, "Agent version does not match.")
-					}
-					if (archived.status === "in_use") {
-						return yield* reject(
-							409,
-							`Automation ${archived.automation_id} still references this resource.`,
-							{
-								code: ERROR_CODES.automationDependencyInUse,
-								automation_id: AutomationId.make(archived.automation_id),
-							},
-						)
+						return yield* rejectStaleVersion("Agent")
 					}
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive agent.")

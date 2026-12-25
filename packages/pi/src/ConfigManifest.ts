@@ -84,14 +84,6 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 		description: "Cloudflare AI API key for HTTPS Cloudflare AI Gateway and Workers AI calls.",
 	},
 	{
-		name: "DEEPSEEK_API_KEY",
-		kind: "secret",
-		required: false,
-		category: "provider",
-		workers: ["ApiWorker"],
-		description: "Optional DeepSeek provider API key.",
-	},
-	{
 		name: "TYPESAFE_API_KEY",
 		kind: "secret",
 		required: false,
