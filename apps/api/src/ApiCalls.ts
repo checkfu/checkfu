@@ -41,7 +41,12 @@ export const ApiCalls = {
 					refresh: Schema.String,
 				}),
 				Schema.Struct({ type: Schema.Literal("invalidate"), token: Schema.String }),
-				Schema.Struct({ type: Schema.Literal("open"), key: Schema.String }),
+				Schema.Struct({
+					type: Schema.Literal("open"),
+					key: Schema.String,
+					/** Where the sign-in came from. */
+					address: Schema.optionalKey(Schema.String),
+				}),
 				Schema.Struct({ type: Schema.Literals(["inspect", "list"]), token: Schema.String }),
 				Schema.Struct({ type: Schema.Literal("revoke"), token: Schema.String, id: Schema.String }),
 			]),
@@ -50,6 +55,7 @@ export const ApiCalls = {
 			Schema.Union([
 				Schema.Struct({ type: Schema.Literal("granted") }),
 				Schema.Struct({ type: Schema.Literal("opened"), id: Schema.String, token: Schema.String }),
+				Schema.Struct({ type: Schema.Literal("limited"), retry_after_seconds: Schema.Int }),
 				Schema.Struct({
 					type: Schema.Literal("active"),
 					id: Schema.String,

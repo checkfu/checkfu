@@ -22,7 +22,7 @@ net.createServer((client) => {
 	client.pipe(upstream).pipe(client)
 }).listen(listen, "0.0.0.0")`
 
-export class EgressNetworkFailed extends Data.TaggedError("EgressNetworkFailed")<{
+class EgressNetworkFailed extends Data.TaggedError("EgressNetworkFailed")<{
 	readonly message: string
 }> {}
 
@@ -42,7 +42,7 @@ export interface EgressNetworkOptions {
  * The forwarder that is the only way out of each session's network, and the networks
  * themselves: one for each session, so a session reaches no other session's container.
  */
-export interface EgressNetwork {
+interface EgressNetwork {
 	readonly forwarder: string
 	/** Makes the session's own internal network with the forwarder on it, and answers its name. */
 	readonly join: (session: string) => Effect.Effect<string, EgressNetworkFailed>

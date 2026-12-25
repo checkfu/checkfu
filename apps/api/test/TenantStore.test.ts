@@ -36,9 +36,9 @@ import {
 	makeTenantStore,
 	parseTenantApiKey,
 	runTenantAlarmJobs,
-	sha256Hex,
 } from "../src/Tenant/TenantStore.ts"
 import { UsageStore } from "../src/Usage/UsageStore.ts"
+import { sha256Hex } from "../src/Sha256Hex.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("TenantDO SQLite store", () => {

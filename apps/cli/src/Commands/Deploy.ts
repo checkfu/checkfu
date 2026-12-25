@@ -87,11 +87,12 @@ import { COMMAND } from "../Invocation.ts"
 import { checkoutRoot, isStandalone } from "../Standalone.ts"
 import { writeStderrLine } from "../TerminalOutput.ts"
 
-export const STACK_NAME = "Checkfu"
+const STACK_NAME = "Checkfu"
 export const DEFAULT_STAGE = "live"
 const API_KEY_ENV = API_KEY_SECRET_NAME
+const MIN_API_KEY_LENGTH = 16
 
-export interface ModelProvider {
+interface ModelProvider {
 	readonly id?: string
 	readonly name: string
 	readonly env: string
@@ -126,7 +127,7 @@ const CLOUDFLARE_WORKERS_AI_PROVIDER: ModelProvider = {
 		"cloudflare-workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017",
 }
 
-export const MODEL_PROVIDERS: ReadonlyArray<ModelProvider> = [
+const MODEL_PROVIDERS: ReadonlyArray<ModelProvider> = [
 	singleKeyProvider("anthropic"),
 	singleKeyProvider("openai"),
 	singleKeyProvider("openrouter"),
@@ -808,6 +809,11 @@ const prepareEnvFile = (envFile: string, retry: string, managed = false) =>
 		if (!isSendableApiKey(apiKey)) {
 			return yield* configError(
 				`${API_KEY_ENV} cannot be sent in an HTTP header: it must be printable ASCII with no spaces or line breaks. Nothing was deployed.`,
+			)
+		}
+		if (apiKey.length < MIN_API_KEY_LENGTH) {
+			return yield* configError(
+				`${API_KEY_ENV} needs at least ${MIN_API_KEY_LENGTH} characters, because it opens every workspace. Set a longer one, for example from \`openssl rand -hex 32\`. Nothing was deployed.`,
 			)
 		}
 		yield* contents === original ? restrictToOwner(envFile) : writePrivate(envFile, contents)

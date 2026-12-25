@@ -7,6 +7,7 @@ import * as Base64 from "effect/encoding/Base64"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { sha256Hex } from "../Sha256Hex.ts"
 import { AGENT_UNIX_USER, SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { ExecResult, Sandbox } from "../Sandbox/Sandboxes.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
@@ -435,13 +436,6 @@ const assertSafeRelativePath = (label: string, relativePath: string): void => {
 const toBytes = (content: string | Uint8Array): Uint8Array =>
 	typeof content === "string" ? textEncoder.encode(content) : content
 
-const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
-	const copy = new Uint8Array(bytes.byteLength)
-	copy.set(bytes)
-	const digest = await crypto.subtle.digest("SHA-256", copy)
-	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
-}
-
 const parentDirectoryOf = (path: string): string => {
 	const slash = path.lastIndexOf("/")
 	return slash <= 0 ? "/" : path.slice(0, slash)
@@ -709,7 +703,7 @@ export const materializeSandboxMounts = (
 				for (const file of store.files) {
 					assertSafeRelativePath(`memory '${store.name}'`, file.relativePath)
 					const bytes = toBytes(file.content)
-					const hash = yield* Effect.promise(() => sha256Hex(bytes))
+					const hash = yield* Effect.promise(() => sha256Hex(new Uint8Array(bytes)))
 					hashes.set(file.relativePath, hash)
 					files.push({ path: `${storeRoot}/${file.relativePath}`, content: bytes })
 				}
@@ -1246,7 +1240,7 @@ export const syncMemoryMountsBack = (
 			const writeDecoded = (relativePath: string, bytes: Uint8Array) =>
 				Effect.gen(function* () {
 					currentPaths.add(relativePath)
-					const nextHash = yield* Effect.promise(() => sha256Hex(bytes))
+					const nextHash = yield* Effect.promise(() => sha256Hex(new Uint8Array(bytes)))
 					const baselineHash = store.hashes.get(relativePath) ?? null
 					if (baselineHash === nextHash) {
 						unchanged += 1

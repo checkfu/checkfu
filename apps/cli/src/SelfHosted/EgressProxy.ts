@@ -18,7 +18,7 @@ import { request as httpsRequest } from "node:https"
 import { isIP, connect as netConnect } from "node:net"
 import type { Socket } from "node:net"
 
-export const DEFAULT_MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
+const DEFAULT_MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
 /**
  * A session's machine reaches `https://<host>/<path>` through Checkfu, which adds the session's
  * credentials, by asking this proxy for `http://checkfu-relay.internal/<host>/<path>`.
@@ -95,7 +95,7 @@ export interface ResolvedEgressAddress {
 	readonly family?: number
 }
 
-export type ResolveEgressAddresses = (
+type ResolveEgressAddresses = (
 	hostname: string,
 ) => Promise<ReadonlyArray<string | ResolvedEgressAddress>>
 
@@ -156,21 +156,38 @@ const extractRawPath = (rawUrl: string | undefined): string => {
 
 const isRelayMethod = Schema.is(RelayMethod)
 
-// The machine's body goes on as it arrives, so a large push is not held in memory.
-const requestStream = (incoming: IncomingMessage): ReadableStream<Uint8Array> =>
-	new ReadableStream<Uint8Array>({
+// The machine's body goes on as it is read, so a large push is not held in memory.
+const requestStream = (incoming: IncomingMessage): ReadableStream<Uint8Array> => {
+	let stop: (() => void) | undefined
+	return new ReadableStream<Uint8Array>({
 		start(controller) {
-			incoming.on("data", (chunk: Buffer) => {
+			const onData = (chunk: Buffer) => {
 				controller.enqueue(new Uint8Array(chunk))
-			})
-			incoming.on("end", () => {
+				if ((controller.desiredSize ?? 0) <= 0) {
+					incoming.pause()
+				}
+			}
+			const onEnd = () => {
 				controller.close()
-			})
+			}
+			stop = () => {
+				incoming.off("data", onData)
+				incoming.off("end", onEnd)
+			}
+			incoming.on("data", onData)
+			incoming.on("end", onEnd)
 			incoming.on("error", (error) => {
 				controller.error(error)
 			})
 		},
+		pull() {
+			incoming.resume()
+		},
+		cancel() {
+			stop?.()
+		},
 	})
+}
 
 /** The https URL a relay request names, or null when its path does not name one plainly. */
 const isPlainPath = (rawPath: string): boolean =>
@@ -187,7 +204,7 @@ const storageDestination = (rawUrl: string | undefined, target: URL): URL | null
 		? new URL(`${target.pathname}${target.search}`, WORKSPACE_STORAGE_ORIGIN)
 		: null
 
-export const relayDestination = (rawUrl: string | undefined, target: URL): URL | null => {
+const relayDestination = (rawUrl: string | undefined, target: URL): URL | null => {
 	if (!isPlainPath(extractRawPath(rawUrl))) {
 		return null
 	}
@@ -1031,7 +1048,7 @@ export const startRunnerEgressProxy = async (
 	}
 }
 
-export class RunnerEgressProxyError extends Data.TaggedError("RunnerEgressProxyError")<{
+class RunnerEgressProxyError extends Data.TaggedError("RunnerEgressProxyError")<{
 	readonly message: string
 }> {}
 

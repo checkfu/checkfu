@@ -192,7 +192,7 @@ import {
 	encodeEvalSetBody,
 } from "../Evals/EvalStorage.ts"
 import type { EvalCaseLaunch, EvalSetBody } from "../Evals/EvalStorage.ts"
-import { sha256Of } from "../Workspace/LocalWorkspaceSave.ts"
+import { sha256Hex } from "../Sha256Hex.ts"
 import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
 import type { MachineStatus, ProcessCall } from "../Workspace/WorkspaceShapes.ts"
 import { UsageStore, workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
@@ -2346,10 +2346,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return session.status === "terminated" && session.stopping !== true
 				}
 				const stub = sessions.forSession(session.id)
-				const [next, scheduled, children] = yield* Effect.all(
-					[stub.getRun(session.turn + 1), stub.listScheduledInputs(), stub.listSubagentSessions()],
+				const [waiting, scheduled, children] = yield* Effect.all(
+					[stub.listPendingInputs(), stub.listScheduledInputs(), stub.listSubagentSessions()],
 					{ concurrency: "unbounded" },
 				)
+				const next =
+					waiting.length === 0
+						? null
+						: yield* stub.getRun(Math.min(...waiting.map(({ payload }) => payload.turn)))
 				const now = yield* Clock.currentTimeMillis
 				if (
 					(session.requires_action !== true && next !== null && next.heldBy === undefined) ||
@@ -5574,7 +5578,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						type: "session_workspace_file_written" as const,
 						path,
 						bytes: content.byteLength,
-						sha256: yield* Effect.promise(() => sha256Of(content)),
+						sha256: yield* Effect.promise(() => sha256Hex(content)),
 						commit,
 					}
 				}).pipe(handled),
@@ -5824,7 +5828,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					}
 					const recorded = recordedTurn(yield* stub.readTurnEvents(payload.turn))
-					const previous = payload.turn === 1 ? null : yield* stub.getRun(payload.turn - 1)
+					// A turn whose messages were all taken back never ran.
+					let previous: typeof run | null = null
+					for (let turn = payload.turn - 1; turn >= 1 && previous === null; turn -= 1) {
+						previous = yield* stub.getRun(turn)
+					}
 					const cut = recorded.message === null ? null : recorded.message.seq - 1
 					if (recorded.message === null || cut === null || cut < (previous?.lastSeq ?? 0)) {
 						return yield* reject(
@@ -5914,7 +5922,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									Duration.fromInputUnsafe(sseMaxConnectionDuration),
 									Duration.millis(Math.max(0, grant.exp * 1000 - (yield* Clock.currentTimeMillis))),
 								)
-					// A stream opened with an API key ends once the key no longer authenticates, checked at each keepalive.
+					// A stream ends once the key or session token that opened it no longer authenticates, checked at each keepalive.
 					const keyCheck = yield* CallerKeyCheck
 					const keyArchived =
 						keyCheck === null

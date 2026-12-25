@@ -15,7 +15,6 @@ import {
 	makeRepoStore,
 	putStreamBuffered,
 	sessionDepCacheKey,
-	sha256BytesHex,
 } from "../src/Repo/RepoStore.ts"
 import type { RepoR2Port, TreeEntry } from "../src/Repo/RepoStore.ts"
 import { makeMemoryR2 as memoryR2Port } from "../src/Repo/RepoClientMemory.ts"
@@ -24,6 +23,7 @@ import type { TreeChange } from "../src/Repo/TreeChunks.ts"
 import { REPO_MIGRATIONS } from "../src/Repo/RepoMigrations.ts"
 import { applyMigrations, assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
 import { rowNumber, sqlOne } from "../src/Sqlite/SqlStorage.ts"
+import { sha256Hex } from "../src/Sha256Hex.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const makeMemoryR2 = () => {
@@ -525,7 +525,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 
 			// A tree may be created before its blobs arrive, but it cannot become a ref's head.
 			const lateBytes = encoder.encode("uploaded after the first attempt")
-			const lateSha = await sha256BytesHex(lateBytes)
+			const lateSha = await sha256Hex(lateBytes)
 			const absent = ["e".repeat(64), "c".repeat(64), "a".repeat(64), "d".repeat(64)]
 			const treeId = await store.createTree([
 				kept,
@@ -685,7 +685,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			const blobs = await Promise.all(
 				["one", "two", "three", "four", "five"].map(async (text) => {
 					const bytes = new TextEncoder().encode(text)
-					return { bytes, sha256: await sha256BytesHex(bytes), size: bytes.byteLength }
+					return { bytes, sha256: await sha256Hex(bytes), size: bytes.byteLength }
 				}),
 			)
 			const grantAll = () =>
@@ -724,7 +724,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 				}
 				// A blob only one path holds, for a round, so that the ref stops holding it after.
 				const rareBytes = new TextEncoder().encode(`round ${round}`)
-				const rare = { path: `rare/${round}`, sha256: await sha256BytesHex(rareBytes) }
+				const rare = { path: `rare/${round}`, sha256: await sha256Hex(rareBytes) }
 				if (count > 1) {
 					await store.uploadBlob(ref, rare.sha256, rareBytes.byteLength, rareBytes)
 					touched.set(rare.path, {
@@ -825,7 +825,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			const store = makeRepoStore(sql, makeMemoryR2().port)
 			store.ensureLineage("t_acme", "lin_grants")
 			const bytes = new TextEncoder().encode("only for other")
-			const sha = await sha256BytesHex(bytes)
+			const sha = await sha256Hex(bytes)
 			const put = (path: string, size = bytes.byteLength): TreeChange => ({
 				path,
 				entry: { path, sha256: sha, size, mode: 0o10_0644 },
@@ -886,7 +886,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 
 			// A blob granted to a ref is kept until the ref commits or goes.
 			const lone = new TextEncoder().encode("sent, never committed")
-			const loneSha = await sha256BytesHex(lone)
+			const loneSha = await sha256Hex(lone)
 			await store.uploadBlob("refs/heads/lone", loneSha, lone.byteLength, lone)
 			await store.collectGarbage()
 			expect(store.hasBlobs([loneSha])).toEqual([])
@@ -905,7 +905,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		try {
 			applyMigrations(sql, REPO_MIGRATIONS.slice(0, 1), 1)
 			const bytes = new TextEncoder().encode("legacy")
-			const sha = await sha256BytesHex(bytes)
+			const sha = await sha256Hex(bytes)
 			const entries = [
 				{ path: "a.txt", sha256: sha, size: bytes.byteLength, mode: 0o644 },
 				{ path: "b/c.txt", sha256: sha, size: bytes.byteLength, mode: 0o644 },
@@ -1056,7 +1056,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			store.ensureLineage("t_acme", "lin_stream")
 			const streamOf = (bytes: Uint8Array) => new Blob([Uint8Array.from(bytes)]).stream()
 			const large = new Uint8Array(MAX_CACHED_BLOB_BYTES + 1).fill(3)
-			const sha = await sha256BytesHex(large)
+			const sha = await sha256Hex(large)
 			const key = lineageBlobKey("t_acme", "lin_stream", sha)
 
 			await expect(
@@ -1089,7 +1089,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 
 			// A small blob given as a stream is cached and queued like one given whole.
 			const small = new TextEncoder().encode("small")
-			const smallSha = await sha256BytesHex(small)
+			const smallSha = await sha256Hex(small)
 			expect(
 				await store.uploadBlob("refs/heads/main", smallSha, small.byteLength, streamOf(small)),
 			).toMatchObject({
