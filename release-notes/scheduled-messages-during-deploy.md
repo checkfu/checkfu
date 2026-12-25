@@ -1,5 +1,5 @@
-# Scheduled messages stay listed while you deploy
+# Waiting messages stay listed during an update
 
-Listing the waiting messages of a session no longer fails with a 500 while a deploy is still reaching that session. Setting a default model for a workspace during a deploy now asks you to retry instead of failing with a 500.
+The list of waiting messages also answers while a session is being updated. Setting a default model for a workspace that is being updated asks you to retry.
 
 Config changes: none
