@@ -116,7 +116,7 @@ await client.agents.create({ name: "Support", model: "workspace-default" })
 
 Only the root key can change `default_model` and `default_fast_model`, and each change is in the audit log. Both take a model `id` and, for a saved key, its `provider_credential_id`.
 
-- A Session takes the model when it opens and keeps it, and so do its forks. `agent.model.id` on the Session shows the model it runs on. A changed setting counts for new Sessions, and for a Session that you [move to another Agent version](/concepts/sessions#move-to-another-agent-version).
+- A Session takes the model when it opens and keeps it, and so do its forks. One fork does not: a fork or replay at an event from before the Session moved to another Agent version takes the setting as it is at the fork. `agent.model.id` on the Session shows the model it runs on. A changed setting counts for new Sessions, and for a Session that you [move to another Agent version](/concepts/sessions#move-to-another-agent-version).
 - Such an Agent can set `effort`. It takes no `provider_credential_id` and no `fallbacks`, because both depend on the provider.
 - While a setting is empty, no Agent that names it can be saved and no Session of one can start. A setting that an active Agent uses can be changed but not cleared: that answers `409` and names the Agent.
 

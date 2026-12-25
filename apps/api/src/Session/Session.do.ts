@@ -59,6 +59,8 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { TenantListingEntry } from "../Tenant/TenantStore.ts"
 import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
+import { PreloadedWebhookFirstPage, WebhookFirstPageUsed } from "../Webhooks/WebhookEventsLive.ts"
+import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLive.ts"
 import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
 import { TraceTransport } from "../Webhooks/TraceTransport.ts"
@@ -1365,19 +1367,36 @@ export const makeSessionObjectController = (
 			})
 		})
 
-	const publishIdleWebhook = async (event: ReturnType<typeof decodeIdleWebhook>) => {
+	// A turn's idle and outputs webhooks are sent moments apart. The second uses the first's read of the
+	// workspace's webhooks, so a turn reads them once. A send from the outbox alarm reads them itself.
+	let turnWebhooks: {
+		readonly turn: number
+		readonly page: Promise<PreloadedWebhookFirstPageValue | undefined>
+	} | null = null
+
+	const publishIdleWebhook = async (
+		event: ReturnType<typeof decodeIdleWebhook>,
+		used?: (page: PreloadedWebhookFirstPageValue) => void,
+	) => {
 		if (options.webhookEvents !== undefined) {
 			await runEffect(
 				options.webhookEvents
 					.publish(
 						sessionWebhookEvent(event.workspaceId, event.sessionId, event, "session.status_idled"),
 					)
-					.pipe(Effect.timeout(IDLE_WEBHOOK_TIMEOUT), Effect.orDie),
+					.pipe(
+						Effect.provideService(WebhookFirstPageUsed, used),
+						Effect.timeout(IDLE_WEBHOOK_TIMEOUT),
+						Effect.orDie,
+					),
 			)
 		}
 	}
 
-	const publishOutputsWebhook = async (event: ReturnType<typeof decodeOutputsWebhook>) => {
+	const publishOutputsWebhook = async (
+		event: ReturnType<typeof decodeOutputsWebhook>,
+		page?: PreloadedWebhookFirstPageValue,
+	) => {
 		if (options.webhookEvents !== undefined) {
 			await runEffect(
 				options.webhookEvents
@@ -1389,7 +1408,11 @@ export const makeSessionObjectController = (
 						occurred_at: event.occurred_at,
 						workspace_id: WorkspaceId.make(event.workspaceId),
 					})
-					.pipe(Effect.timeout(IDLE_WEBHOOK_TIMEOUT), Effect.orDie),
+					.pipe(
+						Effect.provideService(PreloadedWebhookFirstPage, page),
+						Effect.timeout(IDLE_WEBHOOK_TIMEOUT),
+						Effect.orDie,
+					),
 			)
 		}
 	}
@@ -1994,7 +2017,18 @@ export const makeSessionObjectController = (
 						syncRecoveryAlarm(nowMs, result.state),
 					])
 					if (result.webhook !== null) {
-						sendStoredWebhook(publishIdleWebhook(result.webhook), result.webhook.outboxSeq)
+						let used: PreloadedWebhookFirstPageValue | undefined
+						const publishing = publishIdleWebhook(result.webhook, (page) => {
+							used = page
+						})
+						turnWebhooks = {
+							turn: input.turn,
+							page: publishing.then(
+								() => used,
+								() => undefined,
+							),
+						}
+						sendStoredWebhook(publishing, result.webhook.outboxSeq)
 					}
 					const sessionId = localSessionId ?? currentStore.getMeta().sessionId
 					for (const row of result.events) {
@@ -2263,6 +2297,7 @@ export const makeSessionObjectController = (
 			),
 		getDetails: () => Effect.sync(() => store().getDetails()),
 		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
+		patchSettings: (patch, context) => Effect.sync(() => store().patchSettings(patch, context)),
 		selectRuntime: (next) => Effect.sync(() => store().selectRuntime(next)),
 		changeMount: (change) => Effect.sync(() => store().changeMount(change)),
 		putToolConfirmation: (input) =>
@@ -2310,7 +2345,11 @@ export const makeSessionObjectController = (
 					// Nothing may be awaited between the commit and this alarm: together they are one write.
 					await scheduleOutboxFlush(nowMs)
 					// The runner waits for the save before it starts the next queued message, so the save does not wait here.
-					sendStoredWebhook(publishOutputsWebhook(webhook), webhook.outboxSeq)
+					const read = turnWebhooks?.turn === record.turn ? turnWebhooks.page : undefined
+					sendStoredWebhook(
+						Promise.resolve(read).then((page) => publishOutputsWebhook(webhook, page)),
+						webhook.outboxSeq,
+					)
 					return record
 				}),
 			),
@@ -2432,7 +2471,11 @@ export const makeSessionObjectController = (
 						return yield* Effect.die(new Error(`Failed to read opened session ${input.session_id}`))
 					}
 					return snap
-				}),
+				}).pipe(
+					Effect.catchTag("WorkspaceModelUnset", ({ message }) =>
+						Effect.succeed({ refused: message }),
+					),
+				),
 			),
 		runnerSendInitialMessages: (input) =>
 			withInDoRunner((runner) => {
@@ -2805,6 +2848,7 @@ export const SessionDOLive = SessionDO.make(
 					receiveTenantBudgetStop: controller.receiveTenantBudgetStop,
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,
+					patchSettings: controller.patchSettings,
 					selectRuntime: controller.selectRuntime,
 					changeMount: controller.changeMount,
 					putToolConfirmation: controller.putToolConfirmation,

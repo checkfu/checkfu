@@ -124,6 +124,8 @@ Archived resources stay readable with `archived_at` set, hide from lists unless 
 | OAuth client, Inbound channel                                         | No                            | Yes    |
 | Memory, File, Artifact, Webhook, Provider credential, Inbound binding | No                            | Yes    |
 
+While an Automation that is not archived uses an Environment, deleting that Environment answers `409` with the code `automation_dependency_in_use`, and `error.automation_id` names the Automation. Archive the Automation or move it to another Environment first.
+
 Guard an archive against concurrent edits by passing `version` (Agent, Environment) or `revision` (Automation) as a query parameter (for example `POST /v1/agents/{agent_id}/archive?version=2`).
 
 ## What a server can do

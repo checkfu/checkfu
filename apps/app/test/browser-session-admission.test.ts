@@ -426,6 +426,7 @@ it.skipIf(!required && !chrome)(
 									resources: [{ type: "skill", artifact_id: skill.id, version: 1 }],
 								})
 
+								await client.automations.archive(automationId)
 								await client.environments.archive(environment.id)
 								await send("Page.navigate", { url: `${origin}/environments/${environment.id}` })
 								await contains("Archived")

@@ -901,22 +901,24 @@ export default OutboxCrashWorker.make(
 				}
 
 				if (url.pathname === "/fork/setup" && request.method === "POST") {
-					yield* runner.openSession({
-						session_id: FORK_SRC_ID,
-						workspace_id: FORK_WORKSPACE_ID,
-						agent_id: "agnt_fork_1",
-						agent_version: 1,
-						environment_id: "env_fork_1",
-						harness: "pi",
-						agent_default_model_spend_limit_micro_usd: null,
-						model: "openai/gpt-5.4-mini",
-						title: "Workerd Fork Source",
-						metadata_json: "{}",
-						resources: [],
-						mcp_server_credentials: [],
-						machine_credentials: [],
-						vault_ids: [],
-					})
+					yield* runner
+						.openSession({
+							session_id: FORK_SRC_ID,
+							workspace_id: FORK_WORKSPACE_ID,
+							agent_id: "agnt_fork_1",
+							agent_version: 1,
+							environment_id: "env_fork_1",
+							harness: "pi",
+							agent_default_model_spend_limit_micro_usd: null,
+							model: "openai/gpt-5.4-mini",
+							title: "Workerd Fork Source",
+							metadata_json: "{}",
+							resources: [],
+							mcp_server_credentials: [],
+							machine_credentials: [],
+							vault_ids: [],
+						})
+						.pipe(Effect.orDie)
 					const srcStub = sessions.forSession(FORK_SRC_ID)
 					const srcMeta = yield* srcStub.getMeta()
 					const repoStub = repos.forLineage(srcMeta.lineageId)

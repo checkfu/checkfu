@@ -78,7 +78,7 @@ const workerdGroups = {
 		"WorkflowJudgment",
 		"WorkflowModel",
 	]),
-	"workflow-restarts": workerd(undefined, ["AutomationWorkflowRestarts"]),
+	"workflow-restarts": workerd(undefined, ["AutomationWorkflowRestarts", "KeyedRunRestart"]),
 	"workflow-long-delay": workerd(undefined, ["AutomationLongDelay"]),
 	// Kills, crashes and retries, each waiting on real alarms: the slowest files that had no group.
 	"crash-recovery": workerd("acceptance", [

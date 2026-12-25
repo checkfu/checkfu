@@ -5,7 +5,7 @@ import {
 } from "@checkfu/domain/Automation"
 import type { AutomationGraph } from "@checkfu/domain/Automation"
 import * as Option from "effect/Option"
-import type { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import type { AlarmJobRecord, makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { makeAutomationListingRow } from "./AutomationArchive.ts"
 import { LISTED } from "@checkfu/domain/Listing"
 import * as Clock from "effect/Clock"
@@ -125,12 +125,23 @@ export const REVISION_JOB = "automation_revision"
 type Revision = Parameters<AutomationStore["publishRevision"]>[0]
 const graphFrom = (text: string) => Option.getOrThrow(decodeGraph(text || undefined))
 
+/** Names an Automation whose object may still be empty when its repair runs. */
+const Creating = Schema.Struct({ automation_id: Schema.String, workspace_id: Schema.String })
+const decodeCreating = Schema.decodeUnknownOption(Schema.fromJsonString(Creating))
+
 const armRepair = Effect.fnUntraced(function* (
 	alarms: ReturnType<typeof makeAlarmJobs> | undefined,
+	creating?: typeof Creating.Type,
 ) {
 	const dueAt = (yield* Clock.currentTimeMillis) + 60_000
 	yield* Effect.promise(async () =>
-		alarms?.schedule({ jobId: REVISION_JOB, kind: REVISION_JOB, dueAt, policy: "retry" }),
+		alarms?.schedule({
+			jobId: REVISION_JOB,
+			kind: REVISION_JOB,
+			dueAt,
+			payload: creating,
+			policy: "retry",
+		}),
 	)
 })
 
@@ -201,7 +212,32 @@ export const reconcileRevision = (
 		return true
 	})
 
-/** Writes a new Automation and its alarms at once, then lists it, which its object repeats after a cut. */
+/** Settles a cut create or publication. A create that wrote no Automation gives its references back. */
+export const repairRevision = (
+	store: AutomationStore,
+	tenants: TenantClientService | undefined,
+	job: AlarmJobRecord,
+) =>
+	store.serializeRevision(
+		Effect.gen(function* () {
+			const creating = Option.getOrUndefined(decodeCreating(job.payloadJson))
+			if (creating === undefined || store.getConfig() !== null) {
+				yield* reconcileRevision(store, tenants)
+				return
+			}
+			if (!tenants) {
+				return yield* Effect.die(new Error("Missing TenantClient"))
+			}
+			yield* tenants
+				.forTenant(creating.workspace_id)
+				.clearAutomationResourceRefs(creating.automation_id)
+		}),
+	)
+
+/**
+ * Claims the references of a new Automation, writes it and its alarms at once, then lists it. Its
+ * object repeats the listing, or gives the references back, after a cut.
+ */
 export const createAutomation = (
 	store: AutomationStore,
 	tenants: TenantClientService | undefined,
@@ -216,8 +252,21 @@ export const createAutomation = (
 			if (store.getConfig() !== null) {
 				return { kind: "exists" } as const
 			}
-			yield* tenants.directory.registerAutomationDirectory(input.automationId, input.workspace)
-			yield* armRepair(alarms)
+			const { automationId, workspace, definition } = input
+			yield* armRepair(alarms, { automation_id: automationId, workspace_id: workspace })
+			const claimed = yield* tenants.forTenant(workspace).claimAutomationResourceRefs({
+				automation_id: automationId,
+				workspace_id: workspace,
+				...collectAutomationResourceRefs(
+					definition.agent_id,
+					definition.environment_id,
+					graphFrom(definition.graph_json),
+				),
+			})
+			if (claimed.status !== "ok") {
+				return { kind: "unavailable", claimed } as const
+			}
+			yield* tenants.directory.registerAutomationDirectory(automationId, workspace)
 			const created = store.create(input)
 			if (!(yield* reconcileRevision(store, tenants))) {
 				return { kind: "erasing" } as const

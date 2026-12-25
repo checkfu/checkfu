@@ -1173,9 +1173,9 @@ it(
 )
 
 type Tenant = ReturnType<TenantClient["Service"]["forTenant"]>
-type Hold = <Args extends ReadonlyArray<unknown>, A>(
-	call: (...args: Args) => Effect.Effect<A>,
-) => (...args: Args) => Effect.Effect<A>
+type Hold = <Args extends ReadonlyArray<unknown>, A, E>(
+	call: (...args: Args) => Effect.Effect<A, E>,
+) => (...args: Args) => Effect.Effect<A, E>
 interface InFlight {
 	readonly kind: string
 	readonly path: string
@@ -1219,9 +1219,7 @@ const inFlight = [
 		kind: "automation",
 		path: "/v1/automations",
 		body: automationBody,
-		at: (tenant, hold) => ({
-			claimAutomationResourceRefs: hold(tenant.claimAutomationResourceRefs),
-		}),
+		at: (tenant, hold) => ({ pageListingRows: hold(tenant.pageListingRows) }),
 	},
 	{
 		kind: "written automation",

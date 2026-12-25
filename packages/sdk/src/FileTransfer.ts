@@ -20,6 +20,7 @@ import type { Uploadable, UploadFileParams } from "./UploadBody.ts"
 import { CheckfuConfigError } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
 import { MAX_PART_UPLOAD_FILE_BYTES } from "./Limits.ts"
+import { mergeHeaderMaps } from "./TransportCore.ts"
 import { EffectFilesResource } from "./generated/Resources.ts"
 import {
 	decodeEndpointParams,
@@ -88,8 +89,9 @@ const uploadInParts = (
 	start: RequestBody<"files", "createUpload">,
 ) =>
 	Effect.gen(function* () {
+		// A file sent in parts takes no key: each part is retried on its own.
 		const callOptions = {
-			headers: requestOptions?.headers,
+			headers: mergeHeaderMaps(requestOptions?.headers, { "idempotency-key": null }),
 			timeout: requestOptions?.timeout,
 			maxRetries: requestOptions?.maxRetries,
 		}
