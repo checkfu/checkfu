@@ -403,6 +403,11 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 		return decodeFiring(row)
 	}
 
+	const getMcpEventFiring = (firingId: string): McpEventFiringRecord | null => {
+		const row = sqlOne(sql, "SELECT * FROM mcp_event_firings WHERE firing_id = ?", firingId)
+		return row === undefined ? null : decodeFiring(row)
+	}
+
 	const redactMcpEventFiring = (firingId: string): boolean => {
 		const row = sqlOne(sql, "SELECT firing_id FROM mcp_event_firings WHERE firing_id = ?", firingId)
 		if (row === undefined) {
@@ -462,6 +467,7 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 		getSessionCursor,
 		setSessionCursor,
 		recordMcpEventFiring,
+		getMcpEventFiring,
 		redactMcpEventFiring,
 		eraseMcpEventFiring,
 		listMcpEventFirings,

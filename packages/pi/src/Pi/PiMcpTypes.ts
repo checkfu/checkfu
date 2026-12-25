@@ -262,6 +262,10 @@ export const CALLER_TOKEN_HEADER = "x-checkfu-caller"
 export const CALLER_TOKEN_UNAVAILABLE =
 	"This tool asks for a signed caller token, and none could be signed: the deployment has no vault encryption key."
 
+/** What the model is told when a tool that asks for a caller token gets a call in a turn that named no caller. */
+export const CALLER_NOT_NAMED =
+	"This tool asks for a signed caller token, and this turn did not name who asked, so the request was not sent. Send the message again."
+
 /** HTTP header carrying a tool call's idempotency key. */
 export const IDEMPOTENCY_KEY_HEADER = "idempotency-key"
 /** MCP `_meta` key carrying a tool call's idempotency key. */

@@ -1,7 +1,8 @@
 import { ArtifactObjectsLive } from "../../src/Artifacts/ArtifactObjects.do.ts"
 import { artifactPrefix } from "../../src/Artifacts/ArtifactStore.ts"
 import { FileExpiredDriver, FileObjectsLive, FileStoreR2 } from "../../src/Files/FileObjects.do.ts"
-import { FileStore, fileContentKey } from "../../src/Files/FileStore.ts"
+import { FileStore, FileStoreError, fileContentKey, filePrefix } from "../../src/Files/FileStore.ts"
+import { makeStoreFile } from "../../src/Files/StoreFile.ts"
 import {
 	FileObjects,
 	ArtifactObjects,
@@ -14,7 +15,7 @@ import { rowString, sqlAll, wrapDurableObjectSql } from "../../src/Sqlite/SqlSto
 import type { DoSql } from "../../src/Sqlite/SqlStorage.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { FileId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -84,7 +85,59 @@ const FileExpiredRecorded = Layer.effect(
 				.pipe(Effect.orDie, Effect.asVoid, Effect.provideService(RuntimeContext, runtime))
 	}),
 )
-const FileObjectsLayer = FileObjectsLive.pipe(Layer.provide(FileExpiredRecorded))
+const uploadOnePart = (files: FileStore["Service"], id: string) =>
+	Effect.gen(function* () {
+		const bytes = new TextEncoder().encode("joined")
+		yield* files.beginParts(id, 1, {
+			workspace_id: WORKSPACE_ID,
+			filename: "parts.txt",
+			content_type: "text/plain",
+			size: bytes.byteLength,
+			part_size: 8 * 1024 * 1024,
+			expires_in_seconds: 0,
+			started_at: yield* Clock.currentTimeMillis,
+		})
+		yield* files.putPart(id, 1, Stream.succeed(bytes))
+	}).pipe(Effect.orDie)
+
+const SLOW_JOIN_ID = "file_slow_join"
+const SLOW_JOIN_BEGUN = `begun/${SLOW_JOIN_ID}`
+
+/** The bucket, except that joining one file's parts takes a second and ending its upload does not stop that. */
+const SlowJoinBucket = Layer.effect(
+	Cloudflare.R2.ReadWriteBucket,
+	Effect.gen(function* () {
+		const bind = yield* Effect.service(Cloudflare.R2.ReadWriteBucket)
+		const joining = new Set<string>()
+		return (resource: Cloudflare.R2.Bucket) =>
+			Effect.map(bind(resource), (bucket): Cloudflare.R2.ReadWriteBucketClient => ({
+				...bucket,
+				resumeMultipartUpload: (key, uploadId) =>
+					Effect.gen(function* () {
+						const multipart = yield* bucket.resumeMultipartUpload(key, uploadId)
+						if (!key.includes(SLOW_JOIN_ID)) {
+							return multipart
+						}
+						const runtime = yield* RuntimeContext
+						return {
+							...multipart,
+							abort: () => (joining.has(uploadId) ? Effect.void : multipart.abort()),
+							complete: (parts: Array<Cloudflare.R2.UploadedPart>) =>
+								Effect.gen(function* () {
+									joining.add(uploadId)
+									yield* Effect.orDie(bucket.put(SLOW_JOIN_BEGUN, "x"))
+									yield* Effect.sleep("1 second")
+									return yield* multipart.complete(parts)
+								}).pipe(Effect.provideService(RuntimeContext, runtime)),
+						}
+					}),
+			}))
+	}),
+)
+const FileObjectsLayer = FileObjectsLive.pipe(
+	Layer.provide(FileExpiredRecorded),
+	Layer.provide(SlowJoinBucket),
+)
 const ByteOwnersLive = Layer.merge(
 	Layer.effect(
 		TenantBytePurge,
@@ -559,6 +612,7 @@ export default OutboxCrashWorker.make(
 		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 		const runner = makeSessionRunnerRemote(sessions, repos)
 		const files = yield* FileStore
+		const storeFile = yield* makeStoreFile
 
 		return {
 			fetch: Effect.gen(function* () {
@@ -579,26 +633,69 @@ export default OutboxCrashWorker.make(
 					return HttpServerResponse.jsonUnsafe(yield* probe.runs())
 				}
 
-				if (url.pathname === "/parts/join") {
-					const bytes = new TextEncoder().encode("joined")
-					yield* Effect.orDie(
-						files.beginParts("file_parts", 1, {
-							workspace_id: WORKSPACE_ID,
-							filename: "parts.txt",
-							content_type: "text/plain",
-							size: bytes.byteLength,
-							part_size: 8 * 1024 * 1024,
-							expires_in_seconds: 0,
-							started_at: yield* Clock.currentTimeMillis,
-						}),
+				if (url.pathname === "/parts/purge") {
+					yield* uploadOnePart(files, SLOW_JOIN_ID)
+					yield* Effect.all(
+						[
+							Effect.exit(files.joinParts(SLOW_JOIN_ID)),
+							bucket
+								.head(SLOW_JOIN_BEGUN)
+								.pipe(
+									Effect.delay("20 millis"),
+									Effect.repeat({ until: (begun) => begun !== null }),
+									Effect.andThen(files.purge(SLOW_JOIN_ID)),
+									Effect.orDie,
+								),
+						],
+						{ concurrency: "unbounded" },
 					)
-					yield* Effect.orDie(files.putPart("file_parts", 1, Stream.succeed(bytes)))
+					const scope = yield* Effect.orDie(storageScope)
+					const left = yield* bucket.head(fileContentKey(scope, SLOW_JOIN_ID))
+					return HttpServerResponse.jsonUnsafe({ kept: left !== null })
+				}
+
+				if (url.pathname === "/parts/join") {
+					yield* uploadOnePart(files, "file_parts")
 					const join = files.joinParts("file_parts").pipe(
 						Effect.map((joined) => (joined._tag === "Joined" ? joined.bytes : joined._tag)),
 						Effect.catch((error) => Effect.succeed(String(error.cause))),
 					)
 					const together = yield* Effect.all([join, join], { concurrency: "unbounded" })
 					return HttpServerResponse.jsonUnsafe([...together, yield* join])
+				}
+
+				if (url.pathname === "/stream" && request.method === "POST") {
+					const id = FileId.make(url.searchParams.get("id") ?? "")
+					const sent = request.stream.pipe(
+						Stream.mapError((cause) => new FileStoreError({ cause })),
+					)
+					const outcome = yield* storeFile({
+						id,
+						workspace_id: FORK_WORKSPACE_ID,
+						filename: "large.bin",
+						content_type: "application/octet-stream",
+						origin: null,
+						size: Number(url.searchParams.get("declared")),
+						body: url.searchParams.has("cut")
+							? Stream.concat(
+									sent,
+									Stream.fail(new FileStoreError({ cause: "The sender went away." })),
+								)
+							: sent,
+					}).pipe(
+						Effect.map((result) =>
+							result._tag === "Stored"
+								? { _tag: result._tag, size: result.state.size, sha256: result.state.sha256 }
+								: result,
+						),
+						Effect.orElseSucceed(() => ({ _tag: "Failed" })),
+					)
+					const scope = yield* Effect.orDie(storageScope)
+					const { objects } = yield* bucket.list({ prefix: filePrefix(scope, id) })
+					return HttpServerResponse.jsonUnsafe({
+						outcome,
+						stored: objects.map(({ size }) => size),
+					})
 				}
 
 				if (url.pathname === "/lifetime") {

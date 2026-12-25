@@ -6,7 +6,6 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { forkBackground } from "../CloudflareWaitUntil.ts"
@@ -41,11 +40,6 @@ export interface McpEventRunnerService {
 	readonly onConfigured: (workspaceId: string, subscriptionId: string) => Effect.Effect<void>
 	readonly onRevoked: (workspaceId: string, subscriptionId: string) => Effect.Effect<void>
 	readonly recoverSubscription: (workspaceId: string, subscriptionId: string) => Effect.Effect<void>
-	readonly cancelSubscription: (subscriptionId: string) => Effect.Effect<void>
-}
-
-interface FiberHolder {
-	fiber: Fiber.Fiber<void, never> | undefined
 }
 
 export class McpEventRunner extends Context.Service<McpEventRunner, McpEventRunnerService>()(
@@ -65,65 +59,15 @@ const makeMcpEventRunner = Effect.gen(function* () {
 			onSome: (ctx) => effect.pipe(Effect.provideService(RuntimeContext, ctx)),
 		})
 	const scope = yield* Effect.scope
-	const timers = new Map<string, Set<Fiber.Fiber<void, never>>>()
 
-	const trackFiber = (subscriptionId: string, fiber: Fiber.Fiber<void, never>) => {
-		let set = timers.get(subscriptionId)
-		if (set === undefined) {
-			set = new Set()
-			timers.set(subscriptionId, set)
-		}
-		set.add(fiber)
-	}
-
-	const untrackFiber = (subscriptionId: string, fiber: Fiber.Fiber<void, never>) => {
-		const set = timers.get(subscriptionId)
-		if (set !== undefined) {
-			set.delete(fiber)
-			if (set.size === 0) {
-				timers.delete(subscriptionId)
-			}
-		}
-	}
-
-	const cancelSubscription = (subscriptionId: string): Effect.Effect<void> =>
-		Effect.gen(function* () {
-			const set = timers.get(subscriptionId)
-			if (set === undefined) {
-				return
-			}
-			timers.delete(subscriptionId)
-			for (const fiber of set) {
-				yield* Fiber.interrupt(fiber).pipe(Effect.ignore)
-			}
-		})
-
-	const scheduleDelayed = (
-		subscriptionId: string,
-		delayMs: number,
-		task: Effect.Effect<void>,
-	): Effect.Effect<void> =>
-		Effect.gen(function* () {
-			const holder: FiberHolder = { fiber: undefined }
-			const work = Effect.gen(function* () {
-				if (delayMs > 0) {
-					yield* Effect.sleep(`${delayMs} millis`)
-				}
-				yield* task
-			}).pipe(
+	const scheduleDelayed = (delayMs: number, task: Effect.Effect<void>): Effect.Effect<void> =>
+		forkBackground(
+			task.pipe(
+				Effect.delay(delayMs),
 				Effect.catchDefect(() => Effect.void),
-				Effect.ensuring(
-					Effect.sync(() => {
-						if (holder.fiber !== undefined) {
-							untrackFiber(subscriptionId, holder.fiber)
-						}
-					}),
-				),
-			)
-			const fiber = yield* forkBackground(work, scope)
-			holder.fiber = fiber
-			trackFiber(subscriptionId, fiber)
-		})
+			),
+			scope,
+		).pipe(Effect.asVoid)
 
 	interface Target {
 		readonly workspaceId: string
@@ -147,7 +91,7 @@ const makeMcpEventRunner = Effect.gen(function* () {
 					Effect.logWarning("Could not arm the MCP event subscription recovery alarm.", defect),
 				),
 			)
-			yield* scheduleDelayed(target.subscriptionId, delayMs, task)
+			yield* scheduleDelayed(delayMs, task)
 		})
 
 	const runCleanup = (workspaceId: string, subscriptionId: string): Effect.Effect<void> =>
@@ -346,13 +290,7 @@ const makeMcpEventRunner = Effect.gen(function* () {
 			const nowMs = yield* Clock.currentTimeMillis
 			// The alarm that asks for this is done once it returns, so it fails unless the next one is armed.
 			const resume = (task: Effect.Effect<void>) =>
-				Effect.andThen(armRecovery(target, nowMs), scheduleDelayed(subscriptionId, 0, task))
-			const existing = timers.get(subscriptionId)
-			if (existing !== undefined && existing.size > 0) {
-				// This isolate still holds the work; look again in case it is evicted before finishing.
-				yield* armRecovery(target, nowMs + RECONCILIATION_DELAY_MS)
-				return
-			}
+				Effect.andThen(armRecovery(target, nowMs), scheduleDelayed(0, task))
 			if (binding.settle_by !== 0) {
 				if (nowMs < binding.settle_by) {
 					yield* armRecovery(target, binding.settle_by)
@@ -417,7 +355,6 @@ const makeMcpEventRunner = Effect.gen(function* () {
 		onRevoked: (workspaceId, subscriptionId) =>
 			startNow(workspaceId, subscriptionId, runCleanup(workspaceId, subscriptionId)),
 		recoverSubscription,
-		cancelSubscription,
 	} satisfies McpEventRunnerService
 })
 

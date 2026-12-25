@@ -10,22 +10,34 @@ const CHUNK_RELOAD_WINDOW_MS = 30_000
 
 // A dropped connection (a network change, a laptop switching Wi-Fi) fails a page chunk, and the
 // browser keeps that failure until the document reloads. Reload once when no unsaved edit holds
-// navigation; another failure within the window shows the page's own error instead.
+// navigation; another failure within the window shows the page's own error instead. While the
+// browser is offline a reload would put its own error page in the dashboard's place, so it waits.
 const ReloadOnFailedChunk = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const router = yield* Router.Router
-		const onPreloadError = (event: Event) => {
+		const reload = () => {
 			const reloaded = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY))
 			if (Date.now() - reloaded < CHUNK_RELOAD_WINDOW_MS || router.blocked()) {
-				return
+				return false
 			}
-			event.preventDefault()
 			sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
 			location.reload()
+			return true
+		}
+		const onPreloadError = (event: Event) => {
+			if (!navigator.onLine) {
+				window.addEventListener("online", reload, { once: true })
+			} else if (reload()) {
+				event.preventDefault()
+			}
 		}
 		yield* Effect.acquireRelease(
 			Effect.sync(() => window.addEventListener("vite:preloadError", onPreloadError)),
-			() => Effect.sync(() => window.removeEventListener("vite:preloadError", onPreloadError)),
+			() =>
+				Effect.sync(() => {
+					window.removeEventListener("vite:preloadError", onPreloadError)
+					window.removeEventListener("online", reload)
+				}),
 		)
 	}),
 )

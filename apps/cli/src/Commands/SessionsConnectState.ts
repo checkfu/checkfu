@@ -572,6 +572,12 @@ export const shouldInterruptOnCtrlC = (
 	(state.liveStatus === "running" || pausedTurnOf(state) === state.liveTurn) &&
 	interruptedLiveTurn !== state.liveTurn
 
+/** Whether an interrupt sent now has a turn to stop, as far as this connection has seen. */
+export const hasTurnToInterrupt = (state: ConnectState): boolean =>
+	shouldInterruptOnCtrlC(state, undefined) ||
+	state.sendInFlight ||
+	state.unsettledSubmittedTurns.size > 0
+
 export const evaluatePipedSettlement = (state: ConnectState): PipedSettlementAction => {
 	if (state.ended) {
 		return "ended"

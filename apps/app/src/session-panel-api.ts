@@ -15,6 +15,8 @@ import { apiRequest as request, withSignal } from "./api.ts"
 export const sessionPanels = {
 	rename: (session_id: string, title: string | null) =>
 		request(sessionsUpdate, { path: { session_id }, body: { title } }),
+	moveToVersion: (session_id: string, agent_version: number) =>
+		request(sessionsUpdate, { path: { session_id }, body: { agent_version } }),
 	archive: (session_id: string) => request(sessionsArchive, { path: { session_id } }),
 	send: (session_id: string, body: SendSessionEventsBody, idempotencyKey: string) =>
 		request(sessionsEventsSend, { path: { session_id }, body, idempotencyKey }),

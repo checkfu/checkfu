@@ -1,5 +1,6 @@
 import type { ProviderStreams } from "@earendil-works/pi-ai"
 import { hasApi } from "@earendil-works/pi-ai/models"
+import { withoutFinishedThinking } from "./FinishedTurnThinking.ts"
 import { orderedResponsesToolContent } from "./ResponsesToolContent.ts"
 import type { WireFormat } from "./Types.ts"
 import {
@@ -25,9 +26,14 @@ const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderS
 		if (endpointError !== null) {
 			return rejectedStream(model, endpointError)
 		}
+		const onPayload = withoutFinishedThinking(model, options?.onPayload)
 		return runAnthropicMessagesRefusalGuard(model, options, wireOptions, async (overrides) => {
 			const anthropicMessages = await loadAnthropicMessages()
-			return anthropicMessages.stream(model, context, { ...options, ...overrides })
+			return anthropicMessages.stream(model, context, {
+				...options,
+				...overrides,
+				...(onPayload === undefined ? {} : { onPayload }),
+			})
 		})
 	},
 	streamSimple: (model, context, options) => {
@@ -38,9 +44,14 @@ const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderS
 		if (endpointError !== null) {
 			return rejectedStream(model, endpointError)
 		}
+		const onPayload = withoutFinishedThinking(model, options?.onPayload)
 		return runAnthropicMessagesRefusalGuard(model, options, wireOptions, async (overrides) => {
 			const anthropicMessages = await loadAnthropicMessages()
-			return anthropicMessages.streamSimple(model, context, { ...options, ...overrides })
+			return anthropicMessages.streamSimple(model, context, {
+				...options,
+				...overrides,
+				...(onPayload === undefined ? {} : { onPayload }),
+			})
 		})
 	},
 })

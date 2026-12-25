@@ -4,7 +4,7 @@ import asyncio
 from contextlib import aclosing, closing
 from typing import assert_type
 
-from checkfu import APIError, AsyncCheckfu, Checkfu, verify_webhook
+from checkfu import APIError, AsyncCheckfu, Checkfu, LocalToolsResult, verify_webhook
 
 
 def sync() -> None:
@@ -16,6 +16,9 @@ def sync() -> None:
         print([item["id"] for item in client.pages(client.sessions.events.list, session["id"])])
         assert_type(client.files.download("file_1"), bytes)
         client.files.upload(bytearray(b"a"), filename="a.txt")
+        result = client.run_with_local_tools("sess_1", "Add 1 and 2.", {"add": lambda value: value["a"] + value["b"]})
+        assert_type(result, LocalToolsResult)
+        print(result.text, [run.output for run in result.tool_runs])
         try:
             client.sessions.retrieve("sess_1")
         except APIError as error:
@@ -35,6 +38,7 @@ async def main() -> None:
         )
         print(first["id"], second["data"])
         assert_type(await client.sessions.workspace.download("sess_1", params={"path": "/a"}), bytes)
+        assert_type(await client.run_with_local_tools("sess_1", "Hello.", {}), LocalToolsResult)
         async with aclosing(client.sessions.events.stream("sess_1")) as events:
             async for event in events:
                 print(event["type"])

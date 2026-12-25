@@ -24,6 +24,9 @@ const PINNED_BUN_FLAGS = [
 	`--config=${fileURLToPath(new URL("../bunfig.toml", import.meta.url))}`,
 ] as const
 
+const NO_TURN_TO_INTERRUPT =
+	"Interrupt requested. No turn is running: nothing was stopped, and a command left running in the background will not start one."
+
 const createReadySession = (cli: TestCli) =>
 	Effect.gen(function* () {
 		const agentId = (yield* cli.run([
@@ -101,6 +104,29 @@ describe("CLI sessions:events and sessions connect", () => {
 				expect(result.exitCode).toBe(FAILURE_EXIT_CODE)
 				expect(result.stderr).toContain("Unexpected error: render failed")
 				expect(interrupted).toBe(true)
+			}),
+		),
+	)
+
+	it.live("offers typed answers only where the calls are shown", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const id = yield* createReadySession(cli)
+				const banner = (...output: ReadonlyArray<string>) =>
+					Effect.map(
+						cli.run([...output, "sessions", "connect", "--session-id", id], {
+							stdinIsTerminal: true,
+							terminalReads: [Effect.succeed("/exit")],
+						}),
+						({ stderr }) => stderr,
+					)
+				expect(yield* banner()).toContain(
+					"Type a message, /allow, /deny, /answer, /show, /interrupt, or /exit.",
+				)
+				expect(yield* banner("--format", "jsonl")).toContain(
+					"Type a message, /interrupt, or /exit.",
+				)
 			}),
 		),
 	)
@@ -1929,7 +1955,17 @@ describe("CLI sessions:events and sessions connect", () => {
 						{ stdin: "/interrupt\n" },
 					)
 					expect(idleInterrupt.exitCode).toBe(0)
-					expect(idleInterrupt.stderr).toContain("Interrupt requested.")
+					expect(idleInterrupt.stderr).toContain(NO_TURN_TO_INTERRUPT)
+
+					const idleTyped = yield* idleCli.run(
+						["sessions", "connect", "--session-id", idleSessionId],
+						{
+							stdinIsTerminal: true,
+							terminalReads: [Effect.succeed("/interrupt"), Effect.succeed("/exit")],
+						},
+					)
+					expect(idleTyped.exitCode, idleTyped.stderr).toBe(0)
+					expect(idleTyped.stderr).toContain(NO_TURN_TO_INTERRUPT)
 
 					const refuseEvents = async (
 						next: (request: Request) => Promise<Response>,
@@ -2075,6 +2111,7 @@ describe("CLI sessions:events and sessions connect", () => {
 					expect(ttyRes.exitCode).toBe(0)
 					expect(firstSigintConsumed).toBe(true)
 					expect(ttyRes.stderr).toContain("Interrupt requested.")
+					expect(ttyRes.stderr).not.toContain("No turn is running")
 
 					const queuedSigintController = makeSigintController()
 					const turn1QueuedGate = yield* Deferred.make<void>()

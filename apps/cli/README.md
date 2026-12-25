@@ -32,7 +32,7 @@ To start a project from resources made in the dashboard, `checkfu export project
 
 Use `--format json` for scripts, `--transform id` to extract fields, and `--help` on any command to inspect its flags.
 
-The installed CLI runs on Node.js without Bun and ignores `.env` and Bun configuration files in the current directory. It saves connections in `CHECKFU_CONFIG_DIR` when that is set, otherwise in `checkfu` under `XDG_CONFIG_HOME`, or in `~/.config/checkfu`. Use `checkfu logout` to remove a saved connection.
+The installed CLI runs on Node.js without Bun and ignores `.env` and Bun configuration files in the current directory. It saves connections in `CHECKFU_CONFIG_DIR` when that is set, otherwise in the first of `$XDG_CONFIG_HOME/checkfu`, `%APPDATA%\checkfu` (Windows), `~/.config/checkfu` and `%USERPROFILE%\.config\checkfu` whose variable is set. Use `checkfu logout` to remove a saved connection.
 
 ## Deploying a Checkfu server
 

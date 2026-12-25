@@ -18,7 +18,7 @@ import type * as Scope from "effect/Scope"
 import { AgentId } from "@checkfu/domain/Agent"
 import { connectors } from "@checkfu/integrations/connectors"
 import { encodeAgentTools, encodeMcpServers } from "@checkfu/domain/Mcp"
-import { SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session"
+import { Harness, SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session"
 import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
 import {
@@ -461,6 +461,147 @@ it("records an unreachable MCP server as a retrying session.error before each tu
 		}),
 	)
 })
+
+it.each(["tools", "agent_version"] as const)(
+	"applies a session's changed tools from its next turn when %s changes them",
+	async (change) => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const toolset = (type: "always_allow" | "always_ask") => ({
+					type: "mcp_toolset",
+					mcp_server_name: "docs",
+					default_config: { permission_policy: { type } },
+				})
+				const id = yield* session(call, [toolset("always_allow")])
+				const opened = yield* call("GET", `/v1/sessions/${id}`)
+				const agentId = opened.body.agent.id as string
+				let version = 1
+				const replace = (own: {
+					readonly tools: ReadonlyArray<unknown>
+					readonly mcp_servers: ReadonlyArray<unknown>
+				}) =>
+					Effect.gen(function* () {
+						if (change === "agent_version") {
+							const published = yield* call("POST", `/v1/agents/${agentId}`, own)
+							expect(published.status).toBe(200)
+							version += 1
+						}
+						const updated = yield* call(
+							"POST",
+							`/v1/sessions/${id}`,
+							change === "tools" ? own : { agent_version: version },
+						)
+						expect(updated.status).toBe(200)
+					})
+				const turnEnds = (count: number) =>
+					until(call, id, (all) => idles(all).length >= count, `turn ${count} did not end`)
+
+				yield* send(call, id, [message("deploy")])
+				yield* turnEnds(1)
+				expect(ran).toEqual(["prod"])
+
+				yield* replace({ tools: [], mcp_servers: [] })
+				yield* send(call, id, [message("deploy")])
+				yield* turnEnds(2)
+				expect(ran).toEqual(["prod"])
+
+				yield* replace({ tools: [toolset("always_ask")], mcp_servers: [DOCS] })
+				yield* send(call, id, [message("deploy")])
+				const all = yield* turnEnds(3)
+				expect(idles(all).at(-1)?.stop_reason.type).toBe("requires_action")
+				expect(ran).toEqual(["prod"])
+			}),
+		)
+	},
+	30_000,
+)
+
+it("keeps the tools of a turn that waits for an answer when the session's tools change meanwhile", async () => {
+	await world((call) =>
+		Effect.gen(function* () {
+			const id = yield* session(call)
+			yield* send(call, id, [message("custom")])
+			const paused = yield* until(call, id, waiting(1), "no pause")
+			expect((yield* call("POST", `/v1/sessions/${id}`, { tools: [] })).status).toBe(200)
+			const result = {
+				type: "user.custom_tool_result",
+				custom_tool_use_id: find(paused, "agent.custom_tool_use").id,
+				content: [{ type: "text", text: "shipped" }],
+			}
+			expect((yield* send(call, id, [result])).status).toBe(200)
+			expect(lastMessage(yield* until(call, id, ended, "turn did not end"))).toBe("saw ok:shipped")
+
+			yield* send(call, id, [message("custom")])
+			const next = yield* until(call, id, (all) => idles(all).length >= 3, "next turn did not end")
+			expect(idles(next).at(-1)?.stop_reason.type).toBe("end_turn")
+			expect(next.filter((e) => e.type === "agent.custom_tool_use")).toHaveLength(1)
+		}),
+	)
+}, 30_000)
+
+it("names no tools or servers, and turns the built-in tools off, for a turn whose session could not be read", async () => {
+	let unreadable = false
+	await world(
+		(call, harness) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const opened = (yield* call("GET", `/v1/sessions/${id}`)).body as {
+					readonly agent: { readonly id: string }
+					readonly environment_id: string
+				}
+				const provider = yield* Harness
+				const turn = (number: number) =>
+					Effect.exit(
+						provider.runTurn({
+							segment: 1,
+							session_id: SessionId.make(id),
+							agent_id: opened.agent.id,
+							agent_version: 1,
+							environment_id: opened.environment_id,
+							resources: [],
+							turn: number,
+							input: ["hello"],
+							last_reply_turn: number - 1,
+						}),
+					)
+				yield* turn(1)
+				const read = harness.requests.at(-1)
+				expect(JSON.parse(read?.tools ?? "[]")).toContainEqual(
+					expect.objectContaining({ name: LOOKUP.name }),
+				)
+				expect(read?.mcp?.servers).toMatchObject([{ name: "docs" }])
+
+				const sent = harness.requests.length
+				unreadable = true
+				yield* turn(2)
+				expect(unreadable).toBe(false)
+				expect(harness.requests.length).toBeGreaterThan(sent)
+				const unread = harness.requests.at(-1)
+				expect(unread).not.toHaveProperty("tools")
+				expect(unread).not.toHaveProperty("mcp")
+				expect(unread?.builtins).toEqual({ default: { enabled: false } })
+			}),
+		undefined,
+		{
+			wrapSessionClient: (client) => ({
+				forSession: (id) => {
+					const stub = client.forSession(id)
+					return {
+						...stub,
+						getSnapshot: () =>
+							Effect.suspend(() => {
+								if (!unreadable) {
+									return stub.getSnapshot()
+								}
+								unreadable = false
+								return Effect.die(new Error("session object is restarting"))
+							}),
+					}
+				},
+			}),
+		},
+	)
+}, 30_000)
 
 it("preserves user message blocks on send, history, and retries", async () => {
 	await world((call, _harness, apiFetch) =>
@@ -1261,7 +1402,7 @@ describe("tool calls that wait on an answer", () => {
 							prewarm: "never",
 							tools: { bash: { enabled: false }, write: { policy: "always_ask" } },
 						})
-						expect(request.tools).toBeUndefined()
+						expect(request.tools).toBe("[]")
 					}
 				}),
 			undefined,

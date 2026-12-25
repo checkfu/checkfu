@@ -1273,10 +1273,12 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		expect([...byType.keys()].toSorted()).toEqual(expectedTags.toSorted())
 
 		const envelope = ["created_at", "id", "processed_at", "seq", "type"]
-		for (const [type, fields] of Object.entries({
+		const fieldsByType = {
 			"system.message": ["content"],
 			"user.message": ["content", "actor", "traceparent", "imported"],
 			"user.interrupt": ["actor"],
+			"user.message_cancelled": ["cancelled_event_id"],
+			"user.message_steered": ["steered_event_id", "turn"],
 			"user.tool_confirmation": ["actor", "tool_use_id", "result", "deny_message"],
 			"user.custom_tool_result": ["custom_tool_use_id", "content", "is_error"],
 			"agent.tool_use": ["tool_use_id", "name", "tool_kind", "input", "truncated", "subagent_id"],
@@ -1349,7 +1351,9 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"session.model_fallback": ["error_type", "from", "to"],
 			"session.agent_updated": ["from_version", "removed_resources", "to_version"],
 			"session.status_queued": ["position", "reason", "turn"],
-		})) {
+		}
+		expect(Object.keys(fieldsByType).toSorted()).toEqual(expectedTags.toSorted())
+		for (const [type, fields] of Object.entries(fieldsByType)) {
 			expect(Object.keys(byType.get(type)?.properties ?? {}).toSorted()).toEqual(
 				[...envelope, ...fields].toSorted(),
 			)

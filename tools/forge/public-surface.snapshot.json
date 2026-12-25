@@ -6401,7 +6401,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "a45b5f90396c4646712e0df7f825e9e19e88f9bb59142e87c6878df7f6d168a6"
+						"schemaHash": "c7edbab3604b07ef58abe8a73b3ab979e0bfcf94266f40fb9f06b872231d5237"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6452,6 +6452,7 @@
 						"contentTypes": ["application/json"],
 						"fields": [
 							"agent_id",
+							"agent_updates",
 							"application_id",
 							"bot_user_id",
 							"connection_requests",
@@ -6462,6 +6463,7 @@
 							"path",
 							"receiver_url",
 							"recipient",
+							"refused_agent_update",
 							"registration",
 							"resource_state",
 							"sender_vaults",
@@ -6473,7 +6475,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "71fec71ccef251ddd1a3f0c69c55e744e75f2243574aebb8109eb45d5c5fbf86"
+						"schemaHash": "36c3de70a933642935df874da63a6605aa9326156ba4455e84f18d45a62e8696"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16314,6 +16316,7 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"agent_id",
+						"agent_updates",
 						"application_id",
 						"connection_requests",
 						"credential",
@@ -16336,13 +16339,14 @@
 						"verification_token"
 					],
 					"requiredFields": ["agent_id", "environment_id", "type"],
-					"schemaHash": "45cc9ee01a22bb0b2df1ef00e8bf33b817f8d2bbebe647e22b2a2b50f35e3c2d"
+					"schemaHash": "f45e3707d44cb7505fda4e80f6a440df9d580c82b71e4a3b01d7c727e1bd6227"
 				},
 				"responses": {
 					"201": {
 						"contentTypes": ["application/json"],
 						"fields": [
 							"agent_id",
+							"agent_updates",
 							"application_id",
 							"bot_user_id",
 							"connection_requests",
@@ -16353,6 +16357,7 @@
 							"path",
 							"receiver_url",
 							"recipient",
+							"refused_agent_update",
 							"registration",
 							"resource_state",
 							"sender_vaults",
@@ -16364,7 +16369,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "71fec71ccef251ddd1a3f0c69c55e744e75f2243574aebb8109eb45d5c5fbf86"
+						"schemaHash": "36c3de70a933642935df874da63a6605aa9326156ba4455e84f18d45a62e8696"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16423,6 +16428,7 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"agent_id",
+						"agent_updates",
 						"application_id",
 						"connection_requests",
 						"credential",
@@ -16433,13 +16439,14 @@
 						"team_id"
 					],
 					"requiredFields": [],
-					"schemaHash": "c1fe0adbaa704d71f25864163d6d017b1a497b837a4f28443a6a48383d9d4974"
+					"schemaHash": "5b55a7d332b21654d60889e192772e7084e0afc08688d2612c68ff00a67c9ae6"
 				},
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
 						"fields": [
 							"agent_id",
+							"agent_updates",
 							"application_id",
 							"bot_user_id",
 							"connection_requests",
@@ -16450,6 +16457,7 @@
 							"path",
 							"receiver_url",
 							"recipient",
+							"refused_agent_update",
 							"registration",
 							"resource_state",
 							"sender_vaults",
@@ -16461,7 +16469,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "71fec71ccef251ddd1a3f0c69c55e744e75f2243574aebb8109eb45d5c5fbf86"
+						"schemaHash": "36c3de70a933642935df874da63a6605aa9326156ba4455e84f18d45a62e8696"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -23004,7 +23012,7 @@
 					"type"
 				],
 				"required": ["categories", "domain", "id", "kinds", "name", "tier", "type"],
-				"schemaHash": "6bb1b723d0885a1d985caa6c0f6503420299d689aa8ffc4d38057d632ea4c0c6"
+				"schemaHash": "c0bfaf40dd6e17cc457a27be7a679c6ce67b7f0d95919f2025e5b591264a35c9"
 			},
 			"CatalogOpenApiToolset": {
 				"fields": ["base_url", "document", "document_url", "include", "name", "type"],
@@ -34020,6 +34028,12 @@
 					"type": "ID"
 				},
 				{
+					"name": "agent-updates",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
 					"name": "application-id",
 					"aliases": [],
 					"required": false,
@@ -34282,6 +34296,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "ID"
+				},
+				{
+					"name": "agent-updates",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				},
 				{
 					"name": "application-id",

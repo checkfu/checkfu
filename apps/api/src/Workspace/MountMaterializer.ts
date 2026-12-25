@@ -41,7 +41,6 @@ interface MaterializedSkill {
 	readonly files?: ReadonlyArray<MaterializedFile>
 }
 
-const MOUNT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
 const MAX_POSIX_SEGMENT_BYTES = 255
 const textEncoder = new TextEncoder()
 const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
@@ -426,7 +425,8 @@ export interface MemorySyncReport {
 	readonly nextSnapshot: SandboxMountSnapshot
 }
 
-const isSafeMountName = (name: string): boolean => MOUNT_NAME_PATTERN.test(name)
+const isSafeMountName = (name: string): boolean =>
+	isSafeMountRelativePath(name) && !name.includes("/")
 
 export const isSafeMountRelativePath = (relativePath: string): boolean => {
 	if (relativePath === "" || relativePath.startsWith("/") || relativePath.includes("\0")) {
@@ -682,6 +682,9 @@ export const materializeSandboxMounts = (
 			const artifactPaths: Array<string> = []
 			for (const artifact of artifacts) {
 				assertSafeMountName("artifact", artifact.name)
+				if (!fitsPosixPathSegments(artifact.name)) {
+					continue
+				}
 				const artifactRoot = `${ARTIFACT_MOUNT_ROOT}/${artifact.name}`
 				yield* sandbox.exec(["mkdir", "-p", "--", artifactRoot])
 				artifactPaths.push(`${artifactRoot}/.keep`)
@@ -711,6 +714,9 @@ export const materializeSandboxMounts = (
 			yield* sandbox.exec(["chown", "root:root", "--", MEMORY_MOUNT_ROOT])
 			for (const store of memoryStores) {
 				assertSafeMountName("memory", store.name)
+				if (!fitsPosixPathSegments(store.name)) {
+					continue
+				}
 				const storeRoot = `${MEMORY_MOUNT_ROOT}/${store.name}`
 				yield* sandbox.exec(["mkdir", "-p", "--", storeRoot])
 				const hashes = new Map<string, string>()
@@ -718,6 +724,10 @@ export const materializeSandboxMounts = (
 				const files: Array<FileToWrite> = []
 				for (const file of store.files) {
 					assertSafeRelativePath(`memory '${store.name}'`, file.relativePath)
+					// Left out of the hashes too, so the next save does not take it for one the agent removed.
+					if (!fitsPosixPathSegments(file.relativePath)) {
+						continue
+					}
 					const bytes = toBytes(file.content)
 					const hash = yield* Effect.promise(() => sha256Hex(new Uint8Array(bytes)))
 					hashes.set(file.relativePath, hash)

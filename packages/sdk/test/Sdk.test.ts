@@ -6211,7 +6211,7 @@ describe("application tool recovery", () => {
 		stop_details: null,
 		usage: { input_tokens: 0, output_tokens: 0 },
 	}
-	const clientFixture = () => {
+	const clientFixture = (server?: string) => {
 		const pages: Array<string | null> = []
 		const submissions: Array<unknown> = []
 		let status: "idle" | "terminated" = "idle"
@@ -6245,7 +6245,10 @@ describe("application tool recovery", () => {
 						data: [{ ...call, seq: 11, input: { id: "after-the-pause" } }],
 						next_page: "11",
 					})
-				: jsonResponse({ data: [call], next_page: null })
+				: jsonResponse({
+						data: [server === undefined ? call : { ...call, mcp_server_name: server }],
+						next_page: null,
+					})
 		}
 		return {
 			client: new Checkfu({
@@ -6355,6 +6358,20 @@ describe("application tool recovery", () => {
 			])
 		} finally {
 			finish.resolve()
+			await client.close()
+		}
+	})
+
+	it("leaves an MCP server's request for input to a person, also when a handler has its name", async () => {
+		const { client, submissions } = clientFixture("docs")
+		const { store } = storeFixture()
+		const lookup = vi.fn(() => ({ status: "succeeded" as const, text: "done" }))
+		try {
+			const result = await resumeToolCalls(client, "sess_1", { store, handlers: { lookup } })
+			expect(result.calls).toMatchObject([{ callId: call.id, status: "unhandled" }])
+			expect(lookup).not.toHaveBeenCalled()
+			expect(submissions).toEqual([])
+		} finally {
 			await client.close()
 		}
 	})

@@ -113,24 +113,31 @@ export const checkTestInputs = (): ReadonlyArray<string> => {
 			...[...reached(name)].map((path) => `${path}/**`),
 			...inputsOf(`${name}#test`),
 		]
-		return [...trackedFiles]
-			.filter(
+		const files = new Set(
+			[...trackedFiles].filter(
 				(file) =>
 					file.startsWith(`${directory}/`) &&
 					(/\.test\.tsx?$/u.test(file) || /\/test\/(?!workerd\/).*\.tsx?$/u.test(file)),
-			)
-			.flatMap((file) => {
-				const inputs = file.startsWith(`${directory}/Docs`)
-					? [...always, ...inputsOf(`${name}#test:docs`)]
-					: always
-				return [...pathsNamed(file, read(file))].flatMap((path) =>
-					inputs.some((input) => covers(input, path))
-						? []
-						: [
-								`${file} names ${path}, which is not an input of its test task. Add "${FROM_ROOT}${path}${directories.has(path) ? "/**" : ""}" to "${name}#test" in turbo.json.`,
-							],
-				)
-			})
+			),
+		)
+		const missing: Array<string> = []
+		for (const file of files) {
+			const inputs = file.startsWith(`${directory}/Docs`)
+				? [...always, ...inputsOf(`${name}#test:docs`)]
+				: always
+			for (const path of pathsNamed(file, read(file))) {
+				// A helper that lies beside the tests, not in a test folder.
+				if (dirname(path) === directory && /\.tsx?$/u.test(path)) {
+					files.add(path)
+				}
+				if (!inputs.some((input) => covers(input, path))) {
+					missing.push(
+						`${file} names ${path}, which is not an input of its test task. Add "${FROM_ROOT}${path}${directories.has(path) ? "/**" : ""}" to "${name}#test" in turbo.json.`,
+					)
+				}
+			}
+		}
+		return missing
 	})
 }
 

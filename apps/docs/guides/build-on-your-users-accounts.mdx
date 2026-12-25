@@ -167,6 +167,14 @@ await client.inboundChannels.identities.create(channel.id, {
 })
 ```
 
+If your app does not know their chat ID, show them a [pairing code](/concepts/channels#pairing-codes) instead and ask them to send it to the bot:
+
+```ts
+const { code } = await client.inboundChannels.pairingCodes.create(channel.id, {
+	vault_ids: [vault.id],
+})
+```
+
 ## 7. Let people sign in from chat
 
 Users can also connect their own accounts directly inside a DM with no web app of yours in between. Enable `sender_vaults` and `connection_requests` in the create call of step 6. For a channel you already have, send both to `client.inboundChannels.update(channel.id, { ... })` instead; `null` turns either off:

@@ -166,7 +166,7 @@ export const caseResult = (input: {
 		}
 	}
 	const { run, grades } = start
-	if (!settled(run) || grades === null) {
+	if (!settled(run)) {
 		return {
 			case_id: evalCase.id,
 			session_id: sessionId,
@@ -184,8 +184,9 @@ export const caseResult = (input: {
 		case_id: evalCase.id,
 		session_id: sessionId,
 		run_status: run.status,
-		passed: grades.every((grade) => grade.passed),
-		grades,
+		// The reply is there before its grades when a grader has to wait.
+		passed: grades === null ? null : grades.every((grade) => grade.passed),
+		grades: grades ?? [],
 		text: run.text,
 		latency_ms:
 			run.started_at === null || run.completed_at === null

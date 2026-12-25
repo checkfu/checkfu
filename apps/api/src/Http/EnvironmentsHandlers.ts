@@ -28,13 +28,14 @@ import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { hasSetup, machineSetupOf, setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
 import { browserEnabled, browserWarnings } from "../Pi/PiBrowserBindings.ts"
 import { CheckfuApi } from "./Api.ts"
-import { checkAutomationArchiveConflict, rejectInUse } from "./ArchiveInventory.ts"
+import { checkAutomationArchiveConflict, refuseWhileClaimed } from "./ArchiveInventory.ts"
 import {
 	handled,
 	recordedAt,
 	reject,
 	reusedKey,
 	rejectArchived,
+	rejectStaleVersion,
 	requireEmptyBody,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
@@ -382,7 +383,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* rejectArchived("Environment is archived and cannot be modified.", id)
 					}
 					if (version !== undefined && head.version !== version) {
-						return yield* reject(409, "Environment version does not match.")
+						return yield* rejectStaleVersion("Environment", head.version)
 					}
 					const headConfig = Option.getOrNull(decodeEnvironmentConfig(head.config_json))
 					const type = sent?.type ?? headConfig?.type
@@ -444,7 +445,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* rejectArchived("Environment is archived and cannot be modified.", id)
 					}
 					if (updated.status === "version_conflict") {
-						return yield* reject(409, "Environment version does not match.")
+						return yield* rejectStaleVersion("Environment")
 					}
 					if (updated.status === "type_change") {
 						return yield* reject(
@@ -497,12 +498,9 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						{ field: "environment_id", id },
 						workspaceId,
 					)
-					const deleted = yield* tenant.deleteEnvironmentV2(id)
+					const deleted = yield* refuseWhileClaimed(workspaceId, tenant.deleteEnvironmentV2(id))
 					if (deleted === null) {
 						return yield* reject(404, "Environment does not exist.", { resource_id: id })
-					}
-					if (deleted.status === "in_use") {
-						return yield* rejectInUse(deleted.automation_id)
 					}
 					yield* tenant.recordListingRows([environmentListingRow(deleted, DELETED, false)], [])
 					yield* publishEvent({
@@ -532,25 +530,22 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* render(head)
 					}
 					if (version !== undefined && head.version !== version) {
-						return yield* reject(409, "Environment version does not match.")
+						return yield* rejectStaleVersion("Environment", head.version)
 					}
 					yield* checkAutomationArchiveConflict(
 						tenants,
 						{ field: "environment_id", id },
 						workspaceId,
 					)
-					const archived = yield* tenant.archiveEnvironmentV2({
-						id,
-						expected_version: version ?? null,
-					})
+					const archived = yield* refuseWhileClaimed(
+						workspaceId,
+						tenant.archiveEnvironmentV2({ id, expected_version: version ?? null }),
+					)
 					if (archived.status === "not_found") {
 						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					if (archived.status === "version_conflict") {
-						return yield* reject(409, "Environment version does not match.")
-					}
-					if (archived.status === "in_use") {
-						return yield* rejectInUse(archived.automation_id)
+						return yield* rejectStaleVersion("Environment")
 					}
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive environment.")

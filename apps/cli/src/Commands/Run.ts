@@ -58,7 +58,9 @@ const runFlags = {
 	),
 	model: Flag.String("model").pipe(
 		Flag.withMetavar("MODEL"),
-		Flag.withDescription("Model ID to use for the run"),
+		Flag.withDescription(
+			"Model ID to use for the run. With --session, the session keeps this model for later turns",
+		),
 		Flag.optional,
 	),
 	timeout: Flag.Int("timeout").pipe(
@@ -198,7 +200,7 @@ const resolveOrCreateAgent = (
 		}
 		if (options.agentName !== undefined) {
 			return yield* notFound(
-				`No agent is named ${name}. List agents with \`checkfu agents list\`, or create one with \`checkfu agents create --name ${JSON.stringify(name)}\`.`,
+				`No agent is named ${name}. List agents with \`${COMMAND} agents list\`, or create one with \`${COMMAND} agents create --name ${JSON.stringify(name)} --model <model-id>\`.`,
 			)
 		}
 		const targetModel = options.model ?? (yield* resolveDefaultModel(client))

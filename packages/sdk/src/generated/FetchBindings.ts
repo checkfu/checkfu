@@ -3153,7 +3153,7 @@ export class InboundChannelsResource {
 		)
 	}
 
-	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
 	listEvents(
 		channelId: PromiseOperationTypes["inboundChannels.listEvents"]["path"]["channel_id"],
 		params?: PromiseOperationTypes["inboundChannels.listEvents"]["query"],
@@ -4181,7 +4181,7 @@ export class SessionsEventsResource {
 		)
 	}
 
-	/** Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. */
+	/** Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. */
 	send(
 		sessionId: PromiseOperationTypes["sessions.events.send"]["path"]["session_id"],
 		params: PromiseOperationTypes["sessions.events.send"]["body"],
@@ -4968,7 +4968,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
+	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream, run and process endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, actions:respond answers tool confirmations, custom tool results and ask_user questions, and processes:write lists, starts, reads and stops processes on the session's machine. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
 	createToken(
 		sessionId: PromiseOperationTypes["sessions.createToken"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.createToken"]["body"],
@@ -9489,46 +9489,6 @@ export type JsonInboundSetup = {
 export type JsonUpdateInboundBindingBodyInput = {
 	readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 }
-export type JsonInboundChannel = {
-	readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
-	readonly id: string
-	readonly type: string
-	readonly agent_id: string
-	readonly environment_id: string
-	readonly application_id?: string
-	readonly team_id?: string
-	readonly identity_id?: string
-	readonly space?: string
-	readonly senders?:
-		| { readonly type: "any" }
-		| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
-		| { readonly type: "linked" }
-	readonly sender_vaults?: { readonly type: "create" }
-	readonly connection_requests?: { readonly type: "reply" }
-	readonly recipient?: string
-	readonly settings?: { readonly [key: string]: string }
-	readonly bot_user_id?: string
-	readonly path: string
-	readonly receiver_url?: string
-	readonly resource_state?: "pending" | "registered" | "uncertain"
-	readonly registration?: {
-		readonly status: "registered" | "manual" | "failed" | "pending"
-		readonly detail?: string
-	}
-	readonly setup?: {
-		readonly steps: ReadonlyArray<string>
-		readonly values: { readonly [key: string]: string }
-		readonly manifest?: {
-			readonly format: "json"
-			readonly body: string
-			readonly create_url?: string
-		}
-	}
-}
-export type JsonListInboundChannelsResponse = {
-	readonly data: ReadonlyArray<JsonInboundChannel>
-	readonly next_page: string | null
-}
 export type JsonSendChannelMessageInput = {
 	readonly text: string
 	readonly files?: ReadonlyArray<{ readonly file_id: string }> | undefined
@@ -13439,6 +13399,7 @@ export interface PromiseOperationTypes {
 				readonly create_without_credential: boolean
 				readonly actions: boolean
 				readonly typing: boolean
+				readonly pairing_codes: boolean
 				readonly steps: ReadonlyArray<string>
 			}
 		}
@@ -14507,6 +14468,7 @@ export interface PromiseOperationTypes {
 			readonly connection_requests?: { readonly type: "reply" } | undefined
 			readonly recipient?: string | undefined
 			readonly settings?: { readonly [key: string]: string } | undefined
+			readonly agent_updates?: "follow" | "keep" | undefined
 			readonly credential?:
 				| { readonly vault_id: string; readonly credential_id: string }
 				| undefined
@@ -14541,6 +14503,13 @@ export interface PromiseOperationTypes {
 			readonly connection_requests?: { readonly type: "reply" }
 			readonly recipient?: string
 			readonly settings?: { readonly [key: string]: string }
+			readonly agent_updates: "follow" | "keep"
+			readonly refused_agent_update?: {
+				readonly session_id: string
+				readonly agent_version: number
+				readonly message: string
+				readonly refused_at: string
+			}
 			readonly bot_user_id?: string
 			readonly path: string
 			readonly receiver_url?: string
@@ -14564,7 +14533,52 @@ export interface PromiseOperationTypes {
 		readonly path: never
 		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
 		readonly body: never
-		readonly result: JsonListInboundChannelsResponse
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
+				readonly id: string
+				readonly type: string
+				readonly agent_id: string
+				readonly environment_id: string
+				readonly application_id?: string
+				readonly team_id?: string
+				readonly identity_id?: string
+				readonly space?: string
+				readonly senders?:
+					| { readonly type: "any" }
+					| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
+					| { readonly type: "linked" }
+				readonly sender_vaults?: { readonly type: "create" }
+				readonly connection_requests?: { readonly type: "reply" }
+				readonly recipient?: string
+				readonly settings?: { readonly [key: string]: string }
+				readonly agent_updates: "follow" | "keep"
+				readonly refused_agent_update?: {
+					readonly session_id: string
+					readonly agent_version: number
+					readonly message: string
+					readonly refused_at: string
+				}
+				readonly bot_user_id?: string
+				readonly path: string
+				readonly receiver_url?: string
+				readonly resource_state?: "pending" | "registered" | "uncertain"
+				readonly registration?: {
+					readonly status: "registered" | "manual" | "failed" | "pending"
+					readonly detail?: string
+				}
+				readonly setup?: {
+					readonly steps: ReadonlyArray<string>
+					readonly values: { readonly [key: string]: string }
+					readonly manifest?: {
+						readonly format: "json"
+						readonly body: string
+						readonly create_url?: string
+					}
+				}
+			}>
+			readonly next_page: string | null
+		}
 	}
 	"inboundChannels.listConversations": {
 		readonly path: { readonly channel_id: string }
@@ -14622,7 +14636,49 @@ export interface PromiseOperationTypes {
 		readonly path: { readonly channel_id: string }
 		readonly query: never
 		readonly body: never
-		readonly result: JsonInboundChannel
+		readonly result: {
+			readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
+			readonly id: string
+			readonly type: string
+			readonly agent_id: string
+			readonly environment_id: string
+			readonly application_id?: string
+			readonly team_id?: string
+			readonly identity_id?: string
+			readonly space?: string
+			readonly senders?:
+				| { readonly type: "any" }
+				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
+				| { readonly type: "linked" }
+			readonly sender_vaults?: { readonly type: "create" }
+			readonly connection_requests?: { readonly type: "reply" }
+			readonly recipient?: string
+			readonly settings?: { readonly [key: string]: string }
+			readonly agent_updates: "follow" | "keep"
+			readonly refused_agent_update?: {
+				readonly session_id: string
+				readonly agent_version: number
+				readonly message: string
+				readonly refused_at: string
+			}
+			readonly bot_user_id?: string
+			readonly path: string
+			readonly receiver_url?: string
+			readonly resource_state?: "pending" | "registered" | "uncertain"
+			readonly registration?: {
+				readonly status: "registered" | "manual" | "failed" | "pending"
+				readonly detail?: string
+			}
+			readonly setup?: {
+				readonly steps: ReadonlyArray<string>
+				readonly values: { readonly [key: string]: string }
+				readonly manifest?: {
+					readonly format: "json"
+					readonly body: string
+					readonly create_url?: string
+				}
+			}
+		}
 	}
 	"inboundChannels.revoke": {
 		readonly path: { readonly channel_id: string }
@@ -14685,6 +14741,7 @@ export interface PromiseOperationTypes {
 		readonly body: {
 			readonly agent_id?: string | undefined
 			readonly environment_id?: string | undefined
+			readonly agent_updates?: "follow" | "keep" | undefined
 			readonly senders?:
 				| { readonly type: "any" }
 				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
@@ -14699,7 +14756,49 @@ export interface PromiseOperationTypes {
 			readonly application_id?: string | undefined
 			readonly team_id?: string | undefined
 		}
-		readonly result: JsonInboundChannel
+		readonly result: {
+			readonly credential: { readonly vault_id: string; readonly credential_id: string } | null
+			readonly id: string
+			readonly type: string
+			readonly agent_id: string
+			readonly environment_id: string
+			readonly application_id?: string
+			readonly team_id?: string
+			readonly identity_id?: string
+			readonly space?: string
+			readonly senders?:
+				| { readonly type: "any" }
+				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
+				| { readonly type: "linked" }
+			readonly sender_vaults?: { readonly type: "create" }
+			readonly connection_requests?: { readonly type: "reply" }
+			readonly recipient?: string
+			readonly settings?: { readonly [key: string]: string }
+			readonly agent_updates: "follow" | "keep"
+			readonly refused_agent_update?: {
+				readonly session_id: string
+				readonly agent_version: number
+				readonly message: string
+				readonly refused_at: string
+			}
+			readonly bot_user_id?: string
+			readonly path: string
+			readonly receiver_url?: string
+			readonly resource_state?: "pending" | "registered" | "uncertain"
+			readonly registration?: {
+				readonly status: "registered" | "manual" | "failed" | "pending"
+				readonly detail?: string
+			}
+			readonly setup?: {
+				readonly steps: ReadonlyArray<string>
+				readonly values: { readonly [key: string]: string }
+				readonly manifest?: {
+					readonly format: "json"
+					readonly body: string
+					readonly create_url?: string
+				}
+			}
+		}
 	}
 	"inboundChannels.identities.create": {
 		readonly path: { readonly channel_id: string }

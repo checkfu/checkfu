@@ -1,3 +1,5 @@
+import { dashboardFetch } from "./dashboard-fetch.ts"
+
 declare global {
 	interface Window {
 		/** The answer to the first question of the session, asked by the page's first script. */
@@ -7,7 +9,7 @@ declare global {
 
 /** Whether the dashboard's session is good. The first check uses the answer already on its way; every later one asks again. */
 export const signedIn = async (): Promise<boolean> => {
-	const answer = window.checkfuSession ?? fetch("/auth/session")
+	const answer = window.checkfuSession ?? dashboardFetch("/auth/session")
 	window.checkfuSession = undefined
 	const response = await answer
 	if (response.status !== 401 && !response.ok) {

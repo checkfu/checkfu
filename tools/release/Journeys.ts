@@ -51,6 +51,8 @@ const workerdGroups = {
 	"harness-recipes": workerd(undefined, [
 		"HarnessAutomationRecipes",
 		"ScheduleArming",
+		"SessionAgentVersion",
+		"StorageLimits",
 		"WorkerRetirement",
 	]),
 	"harness-connections": workerd(undefined, [
@@ -61,6 +63,7 @@ const workerdGroups = {
 		"ConnectSignInChannelLinks",
 		"InboundChannelRestart",
 		"OverlappingTransactions",
+		"SignInExpiry",
 	]),
 	"tool-contract": workerd(undefined, ["ToolContract", "SessionStreamApprovals"]),
 	"provider-turns": workerd(undefined, [
@@ -91,7 +94,7 @@ const workerdGroups = {
 		"WebhookFanout",
 	]),
 	// Products built on the public SDK, run against the whole stack.
-	examples: workerd(undefined, ["ExampleAssistant", "EvalGradingRestart"]),
+	examples: workerd(undefined, ["ExampleAssistant", "EvalGradingRestart", "SessionAlarmWakes"]),
 	sandboxes: workerd(undefined, [
 		"Sandboxes",
 		"PlatformSandboxes",
@@ -99,6 +102,7 @@ const workerdGroups = {
 		"EnvironmentLayers",
 		"WorkspaceAgentMachine",
 		"FileLifetime",
+		"FileStream",
 		"ReplacedMachineMemory",
 	]),
 } as const

@@ -3,6 +3,7 @@ import { Schema } from "effect"
 import { distinctOptionLabels } from "./option-labels.ts"
 
 import { isProvider, providerName, providerNames } from "./model-provider-names.ts"
+import { dashboardFetch } from "./dashboard-fetch.ts"
 
 export { isProvider, providerName } from "./model-provider-names.ts"
 
@@ -67,7 +68,7 @@ const readPage = async (page: string | null, signal: AbortSignal) => {
 	if (page !== null) {
 		query.set("page", page)
 	}
-	const response = await fetch(`${providerCredentialsPath}?${query}`, {
+	const response = await dashboardFetch(`${providerCredentialsPath}?${query}`, {
 		signal,
 		mode: "same-origin",
 		redirect: "error",
@@ -107,7 +108,7 @@ export async function listProviderCredentials(
 }
 
 export const deleteProviderCredential = (id: ProviderCredentialId, signal: AbortSignal) =>
-	fetch(`${providerCredentialsPath}/${id}`, {
+	dashboardFetch(`${providerCredentialsPath}/${id}`, {
 		signal,
 		method: "DELETE",
 		mode: "same-origin",

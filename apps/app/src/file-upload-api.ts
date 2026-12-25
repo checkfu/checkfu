@@ -1,5 +1,6 @@
 import { CheckfuFetchError } from "@checkfu/sdk/fetch"
 import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { dashboardFetch } from "./dashboard-fetch.ts"
 
 export interface UploadedFile {
 	readonly id: string
@@ -30,7 +31,7 @@ export async function uploadFile(
 	if (expiresInSeconds !== undefined) {
 		query.set("expires_in_seconds", String(expiresInSeconds))
 	}
-	const response = await fetch(`/v1/files?${query}`, {
+	const response = await dashboardFetch(`/v1/files?${query}`, {
 		method: "POST",
 		headers: { "content-type": "application/octet-stream", "idempotency-key": idempotencyKey },
 		body: file,

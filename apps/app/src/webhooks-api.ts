@@ -16,6 +16,7 @@ import {
 	DASHBOARD_SCOPE_REQUEST,
 } from "../session-scope.ts"
 import { apiRequest as request, withSignal } from "./api.ts"
+import { dashboardFetch } from "./dashboard-fetch.ts"
 
 export type JsonWebhook = FetchResult<"webhooks.retrieve">
 export type JsonWebhookDelivery = FetchResult<"webhooks.deliveries.retrieve">
@@ -24,7 +25,7 @@ export const signedInForWebhookRotation = async (
 	{ endpoint, scope }: { readonly endpoint: string; readonly scope: string },
 	signal: AbortSignal,
 ): Promise<boolean> => {
-	const response = await fetch(
+	const response = await dashboardFetch(
 		operationUrl(webhooksRotateSecret, { path: { webhook_id: endpoint } }),
 		{
 			method: "HEAD",
@@ -46,7 +47,7 @@ export const readWebhookDetails = async (webhook_id: string, signal: AbortSignal
 	const scoped = createFetchClient({
 		headers: { [DASHBOARD_SCOPE_HEADER]: DASHBOARD_SCOPE_REQUEST },
 		fetch: async (input, init) => {
-			const response = await fetch(input, init)
+			const response = await dashboardFetch(input, init)
 			scope = response.headers.get(DASHBOARD_SCOPE_HEADER)
 			return response
 		},
