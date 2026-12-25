@@ -1986,7 +1986,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_listInputs",
 		title: "List queued messages",
 		description:
-			"List the messages waiting behind the session's running turn, oldest first, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most 32 wait behind a turn; one more is refused with 429 session_queue_full. At most 32 are scheduled.",
+			"List the messages waiting behind the session's running turn, in the order they are read, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most 32 wait behind a turn; one more is refused with 429 session_queue_full. At most 32 are scheduled.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/inputs",
 		readOnly: true,

@@ -488,6 +488,100 @@ it(
 )
 
 it(
+	"puts a handed-over message back into its sender's next turn, ahead of another person's, under that run's schema",
+	{ timeout: 60_000 },
+	async () => {
+		const entered = Promise.withResolvers<void>()
+		const heard: Array<string> = []
+		const world = makePiDurableTestLayer(
+			async (model, context, signal) => {
+				heard.push(extractLastUserText(context))
+				if (heard.length > 1) {
+					return makeAssistantReply(model, null, '{"ok":true}', 1, 1)
+				}
+				await new Promise<void>((resolve) => {
+					signal?.addEventListener("abort", () => resolve(), { once: true })
+					entered.resolve()
+				})
+				return { ...makeAssistantReply(model, null, "", 0, 0), stopReason: "aborted" as const }
+			},
+			{ steer: "pi" },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const read = <A>(path: string) =>
+						Effect.flatMap(
+							sendRequest(fetch, {
+								method: "GET",
+								path: `/v1/sessions/${session.id}${path}`,
+								headers: AUTH_HEADERS,
+							}),
+							(response) => Effect.promise(() => response.json() as Promise<A>),
+						)
+					const run = (body: {
+						readonly prompt: string
+						readonly actor: string
+						readonly output_schema?: { readonly type: string }
+					}) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method: "POST",
+								path: `/v1/sessions/${session.id}/runs`,
+								headers: AUTH_HEADERS,
+								body,
+							})
+							expect(response.status).toBe(201)
+						})
+					yield* run({ prompt: "Hold", actor: "alice" })
+					yield* Effect.promise(() => entered.promise)
+					yield* run({ prompt: "Checked", actor: "alice", output_schema: { type: "object" } })
+					yield* run({ prompt: "Bob's", actor: "bob" })
+					yield* run({ prompt: "Also this", actor: "alice" })
+					const waiting = yield* read<{
+						readonly data: ReadonlyArray<{ readonly id: string; readonly turn: number }>
+					}>("/inputs")
+					expect(waiting.data.map(({ turn }) => turn)).toEqual([2, 3, 4])
+					const steered = yield* sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${session.id}/inputs/${waiting.data[2]?.id ?? ""}/steer`,
+						headers: AUTH_HEADERS,
+					})
+					expect(steered.status).toBe(200)
+					const interrupted = yield* sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${session.id}/events`,
+						headers: AUTH_HEADERS,
+						body: { events: [{ type: "user.interrupt" }] },
+					})
+					expect(interrupted.status).toBe(200)
+					yield* waitForSession(
+						fetch,
+						session.id,
+						({ status, turn }) => status === "idle" && turn === 3,
+					)
+					expect(heard).toEqual([
+						"Hold",
+						expect.stringMatching(
+							/^Also this\nChecked\n\nEnd with a final reply that is only a JSON value/,
+						),
+						"Bob's",
+					])
+					expect(yield* read(`/runs/${sessionRunId(session.id, 2)}`)).toMatchObject({
+						status: "completed",
+						output: { ok: true },
+					})
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)
+
+it(
 	"keeps a queued message in its own turn when no turn can read it, or when its run needs a turn of its own",
 	{ timeout: 30_000 },
 	async () => {
