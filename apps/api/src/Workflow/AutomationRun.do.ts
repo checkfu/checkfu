@@ -42,22 +42,22 @@ import { withObjectLogs } from "../ObjectLogs.ts"
 /** Stable `alarm_jobs.job_id` for an automation run's recovery tick alarm. */
 export const RUN_RECOVERY_JOB_ID = "automation-run:recovery"
 /** Stable `alarm_jobs.kind` for an automation run's recovery tick alarm. */
-export const RUN_RECOVERY_JOB_KIND = "automation_run_recovery"
+const RUN_RECOVERY_JOB_KIND = "automation_run_recovery"
 /** Stable `alarm_jobs.kind` for an automation run's per-wait timeout/delay alarm. */
 export const WAIT_TIMEOUT_JOB_KIND = "automation_run_wait_timeout"
 /** Stable `alarm_jobs.job_id` for the alarm that drives an automation run's next piece. */
-export const RUN_DRIVE_JOB_ID = "automation-run:drive"
+const RUN_DRIVE_JOB_ID = "automation-run:drive"
 /** Stable `alarm_jobs.kind` for the alarm that drives an automation run's next piece. */
 export const RUN_DRIVE_JOB_KIND = "automation_run_drive"
 
 /** Stable `alarm_jobs.job_id` for the alarm that delivers a run's model usage to its workspace. */
 export const RUN_SETTLE_JOB_ID = "automation-run:settle"
 
-export const RUN_SETTLE_JOB_KIND = "automation_run_settle"
+const RUN_SETTLE_JOB_KIND = "automation_run_settle"
 
-export const RUN_USAGE_JOB_ID = "automation-run:usage"
+const RUN_USAGE_JOB_ID = "automation-run:usage"
 /** Stable `alarm_jobs.kind` for the alarm that delivers a run's model usage to its workspace. */
-export const RUN_USAGE_JOB_KIND = "automation_run_usage"
+const RUN_USAGE_JOB_KIND = "automation_run_usage"
 
 /** Strict zero-default payload stored in `alarm_jobs.payload_json` for wait timeout/delay jobs. */
 export const AutomationWaitTimeoutPayload = Schema.Struct({
@@ -99,7 +99,7 @@ const decodeRecoveryPositionWait = Schema.decodeUnknownOption(
 )
 
 /** Payload delivered by `AutomationRunDO` alarms to re-drive the executor after wait resolution. */
-export interface AutomationRunWaitResumeInput {
+interface AutomationRunWaitResumeInput {
 	readonly runId: string
 	readonly waitId: string
 	readonly resolution: string

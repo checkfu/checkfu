@@ -27,7 +27,7 @@ export interface SessionEventBusOptions {
 }
 
 /** Typed error raised when a session already has `maxSubscribers` active live subscribers. */
-export class SessionEventBusLimitExceeded extends Data.TaggedError("SessionEventBusLimitExceeded")<{
+class SessionEventBusLimitExceeded extends Data.TaggedError("SessionEventBusLimitExceeded")<{
 	readonly sessionId: string
 	readonly maxSubscribers: number
 }> {}
@@ -43,7 +43,7 @@ export type SessionEventStreamChunk =
 	| { readonly _tag: "event"; readonly row: SessionEventRow }
 
 /** Active subscription handle for streaming live events from a session. */
-export interface SessionEventSubscription {
+interface SessionEventSubscription {
 	readonly stream: Stream.Stream<SessionEventRow>
 	readonly close: Effect.Effect<void>
 	readonly latestSeq?: number

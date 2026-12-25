@@ -24,11 +24,11 @@ const unfinished = (run: SessionRunResource): string => {
 
 type TextGrader = Exclude<EvalGrader, { readonly type: "rubric" | "code" | "json_schema" }>
 /** A grader the reply's JSON is checked against. */
-export type JsonSchemaGrader = Extract<EvalGrader, { readonly type: "json_schema" }>
+type JsonSchemaGrader = Extract<EvalGrader, { readonly type: "json_schema" }>
 /** A grader a model answers. */
-export type RubricGrader = Extract<EvalGrader, { readonly type: "rubric" }>
+type RubricGrader = Extract<EvalGrader, { readonly type: "rubric" }>
 /** A grader a script answers. */
-export type CodeGrader = Extract<EvalGrader, { readonly type: "code" }>
+type CodeGrader = Extract<EvalGrader, { readonly type: "code" }>
 
 /** What the case gives a rubric or a script: its input, its expected text and the reply. */
 export interface GradedReply {

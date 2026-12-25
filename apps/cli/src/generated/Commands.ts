@@ -788,6 +788,14 @@ const agentsMessageCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "wait",
 			flagName: "wait",
 			wireName: "wait",
@@ -820,6 +828,12 @@ const agentsMessageCommand = CommandMake(
 		key: FlagString("key").pipe(
 			FlagWithDescription(
 				"Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session.",
+			),
+			FlagOptional,
+		),
+		actor: FlagString("actor").pipe(
+			FlagWithDescription(
+				"The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.",
 			),
 			FlagOptional,
 		),

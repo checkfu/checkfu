@@ -312,7 +312,7 @@ const AGENT_COMMIT_FAILURES = "machine-agent-commit-failures"
 /** The machine, by incarnation, whose image runs no workspace agent: it saves archives. */
 const AGENT_ABSENT = "machine-agent-absent"
 /** After this many agent commits fail in a row, saves are known to miss the workspace's history. */
-export const AGENT_COMMIT_FAILURE_LIMIT = 3
+const AGENT_COMMIT_FAILURE_LIMIT = 3
 const SLEEP_SAVE_ATTEMPTS = 4
 const SLEEP_RETRY_MS = 60_000
 

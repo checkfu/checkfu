@@ -11196,9 +11196,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["input", "key", "timeout_ms", "wait"],
+					"fields": ["actor", "input", "key", "timeout_ms", "wait"],
 					"requiredFields": ["input"],
-					"schemaHash": "e1f99785098ac7f79ce23f04ccd629d6a377e58ea1cb39e882d05226938ccdb3"
+					"schemaHash": "db23fd8d6b7a306c65bbf43f59a6ff7ca6956ec45c06d7e1d64279f9aee99f79"
 				},
 				"responses": {
 					"200": {
@@ -29419,6 +29419,12 @@
 			"args": [],
 			"flags": [
 				{
+					"name": "actor",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
 					"name": "agent-id",
 					"aliases": [],
 					"required": true,
@@ -37606,7 +37612,7 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": false,
-				"schemaHash": "1d5349d2d78cde5bf65432da9fe80b574d029f18eb5f2226194fdf2de96abec5"
+				"schemaHash": "47cee2d3c87c22a8432dc8697ea0b3fb668a199ac74f45ffb6984576c877d3ac"
 			},
 			"search": {
 				"readOnly": true,

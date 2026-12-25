@@ -58,6 +58,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			slot: () => call("slot", (s) => s.slot()),
 			failInterruptedTurn: (fence) =>
 				call("failInterruptedTurn", (s) => s.failInterruptedTurn(fence)),
+			endTurnSegment: (input) => call("endTurnSegment", (s) => s.endTurnSegment(input)),
 			applyAction: (action) => call("applyAction", (s) => s.applyAction(action)),
 			submitUserInput: (input) => call("submitUserInput", (s) => s.submitUserInput(input)),
 			listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
@@ -84,6 +85,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			getRun: (turn) => call("getRun", (s) => s.getRun(turn)),
 			getRunForEvent: (eventId) => call("getRunForEvent", (s) => s.getRunForEvent(eventId)),
 			getTurnActor: (turn) => call("getTurnActor", (s) => s.getTurnActor(turn)),
+			getFirstTurn: () => call("getFirstTurn", (s) => s.getFirstTurn()),
 			readTurnEvents: (turn, payloadTypes) =>
 				call("readTurnEvents", (s) => s.readTurnEvents(turn, payloadTypes)),
 			getRunCommits: (turn) => call("getRunCommits", (s) => s.getRunCommits(turn)),
@@ -200,6 +202,7 @@ export const makeSessionClientFromStores = (
 			getState: () => Effect.sync(() => s().getState()),
 			getSnapshot: () => Effect.sync(() => s().getSnapshot()),
 			slot: () => Effect.sync(() => s().slot()),
+			endTurnSegment: (input) => Effect.sync(() => s().endTurnSegment(input)),
 			failInterruptedTurn: (fence) =>
 				Effect.sync(() => s().failRunningTurn(fence, "abandon_interrupted_turn") !== null),
 			applyAction: (action) => Effect.sync(() => s().applyAction(action)),
@@ -242,6 +245,7 @@ export const makeSessionClientFromStores = (
 			getRun: (turn) => Effect.sync(() => s().getRun(turn)),
 			getRunForEvent: (eventId) => Effect.sync(() => s().getRunForEvent(eventId)),
 			getTurnActor: (turn) => Effect.sync(() => s().getTurnActor(turn)),
+			getFirstTurn: () => Effect.sync(() => s().getFirstTurn()),
 			readTurnEvents: (turn, payloadTypes) =>
 				Effect.promise(() => s().readTurnEvents(turn, payloadTypes)),
 			getRunCommits: (turn) => Effect.sync(() => s().getRunCommits(turn)),

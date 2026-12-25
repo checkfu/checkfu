@@ -265,7 +265,7 @@ const MAX_RETAINED_TURNS = 16
 const MAX_RETAINED_CHARACTERS = 32_768
 
 /** Appends a completed turn exchange to retained history within turn and character budgets. */
-export const retainPublishedTurn = (
+const retainPublishedTurn = (
 	history: ReadonlyArray<PublishedTurn>,
 	turn: number,
 	input: ReadonlyArray<string>,
@@ -288,13 +288,53 @@ export const retainPublishedTurn = (
 	return kept.toReversed()
 }
 
+const withoutTurn = <A>(
+	byTurn: Readonly<Record<string, A>> | undefined,
+	turn: number,
+): Readonly<Record<string, A>> | undefined =>
+	byTurn === undefined
+		? undefined
+		: Object.fromEntries(Object.entries(byTurn).filter(([key]) => key !== String(turn)))
+
+/** The context after `turn` ended with a reply: what the turn itself asked for is dropped. */
+export const contextAfterReply = (
+	context: SessionExtendedContext,
+	turn: number,
+	reply: {
+		readonly stopReason: string
+		readonly input: ReadonlyArray<string>
+		readonly text: string
+	},
+): SessionExtendedContext => {
+	const { output_contracts, replay_calls, verify_steps, run_spend_limits, ...rest } = context
+	const kept = {
+		output_contracts: withoutTurn(output_contracts, turn),
+		replay_calls: withoutTurn(replay_calls, turn),
+		verify_steps: withoutTurn(verify_steps, turn),
+		run_spend_limits: withoutTurn(run_spend_limits, turn),
+	}
+	return {
+		...rest,
+		...(kept.output_contracts === undefined ? {} : { output_contracts: kept.output_contracts }),
+		...(kept.replay_calls === undefined ? {} : { replay_calls: kept.replay_calls }),
+		...(kept.verify_steps === undefined ? {} : { verify_steps: kept.verify_steps }),
+		...(kept.run_spend_limits === undefined ? {} : { run_spend_limits: kept.run_spend_limits }),
+		last_reply_turn: turn,
+		...(reply.stopReason === "refusal"
+			? {}
+			: {
+					last_context_turn: turn,
+					published: retainPublishedTurn(context.published ?? [], turn, reply.input, reply.text),
+				}),
+	}
+}
+
 /** The user side of an exchange whose imported conversation opened with the assistant. */
-export const IMPORTED_OPENING = "(The conversation continues from before this point.)"
+const IMPORTED_OPENING = "(The conversation continues from before this point.)"
 /** The assistant side of an imported exchange the conversation never answered. */
-export const IMPORTED_NO_REPLY = "(No reply.)"
+const IMPORTED_NO_REPLY = "(No reply.)"
 /** The user side of the exchange that carries an import's summary. */
-export const IMPORTED_SUMMARY_REQUEST =
-	"Summarize the conversation before the messages that follow."
+const IMPORTED_SUMMARY_REQUEST = "Summarize the conversation before the messages that follow."
 
 /**
  * The exchanges a session's first turn seeds its conversation with after an import: the summary, then
@@ -385,7 +425,7 @@ const decodeModelSpendLimitOpt = Schema.decodeUnknownOption(
 )
 
 /** Decodes a serialized model spend limit in micro-USD, falling back to `fallback` when absent. */
-export const decodeModelSpendLimitMicroUsd = (
+const decodeModelSpendLimitMicroUsd = (
 	raw: string | null,
 	fallback?: number,
 ): number | undefined => {

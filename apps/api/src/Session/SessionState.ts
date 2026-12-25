@@ -27,10 +27,10 @@ export const SessionRecoveryTickMs = Context.Reference<number>(
 	{ defaultValue: () => RECOVERY_TICK_INTERVAL_MS },
 )
 /** Settled-spend multiplier above the spend limit that triggers runaway session abort. */
-export const RUNAWAY_SPEND_MULTIPLIER = 2
+const RUNAWAY_SPEND_MULTIPLIER = 2
 
 /** Coarse lifecycle state of a session state machine. */
-export type SessionLifecycleStatus = "idle" | "running" | "paused" | "terminated"
+type SessionLifecycleStatus = "idle" | "running" | "paused" | "terminated"
 
 /** Terminal reason explaining why a session turn stopped. */
 export type SessionStopReason =
@@ -72,7 +72,7 @@ export interface SessionSpendState {
 }
 
 /** In-flight tool invocation tracked on the active session turn. */
-export interface OpenToolCall {
+interface OpenToolCall {
 	readonly callId: string
 	readonly toolName: string
 	readonly startedAt: number

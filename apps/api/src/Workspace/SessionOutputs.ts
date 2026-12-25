@@ -37,8 +37,8 @@ export const OutputFile = Schema.Struct({
 })
 export type OutputFile = typeof OutputFile.Type
 
-export const OutputSkipped = Schema.Struct({ path: Schema.String, reason: Schema.String })
-export type OutputSkipped = typeof OutputSkipped.Type
+const OutputSkipped = Schema.Struct({ path: Schema.String, reason: Schema.String })
+type OutputSkipped = typeof OutputSkipped.Type
 
 export const OutputsListing = Schema.Union([
 	Schema.Struct({
@@ -59,7 +59,7 @@ export const OutputEntry = Schema.Struct({
 	size: NonNegativeInt,
 })
 
-export interface OutputHash {
+interface OutputHash {
 	readonly size: number
 	readonly sha256: string
 }

@@ -125,7 +125,7 @@ export const makeMcpEventProfileLookup = (
 	}
 }
 
-export const catalogMcpEventProfiles = (): McpEventProfileLookup => {
+const catalogMcpEventProfiles = (): McpEventProfileLookup => {
 	const compiled: Array<McpEventManagedProfile> = []
 	for (const id of Object.keys(connectors)) {
 		if (mcpEventProfile(id) !== null) {

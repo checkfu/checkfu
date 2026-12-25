@@ -8,16 +8,15 @@ import type { RepositoryMount } from "./WorkspaceShapes.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { localDevBaseUrl } from "../Pi/PiModels.ts"
 
-export const GITHUB_ORIGIN = "https://github.com"
+const GITHUB_ORIGIN = "https://github.com"
 export const GITHUB_HOST = "github.com"
-export const GITHUB_API_ORIGIN = githubIntegration.reference.surfaces.api.base_url
-export const GITHUB_API_HOST = new URL(GITHUB_API_ORIGIN).hostname
-export const GITHUB_BASE_URL_ENV = "CHECKFU_GITHUB_BASE_URL"
-export const GITHUB_API_BASE_URL_ENV = "CHECKFU_GITHUB_API_BASE_URL"
-export const GITHUB_TOKEN_ENV = "GH_TOKEN"
+const GITHUB_API_ORIGIN = githubIntegration.reference.surfaces.api.base_url
+const GITHUB_BASE_URL_ENV = "CHECKFU_GITHUB_BASE_URL"
+const GITHUB_API_BASE_URL_ENV = "CHECKFU_GITHUB_API_BASE_URL"
+const GITHUB_TOKEN_ENV = "GH_TOKEN"
 export const REPOSITORY_GH_TOKEN_PLACEHOLDER = "checkfu-repository-token"
 
-export type { RepositoryMount, WorkspacePreparation } from "./WorkspaceShapes.ts"
+export type { RepositoryMount } from "./WorkspaceShapes.ts"
 
 export const githubBaseUrl = localDevBaseUrl(GITHUB_BASE_URL_ENV)
 export const githubApiBaseUrl = localDevBaseUrl(GITHUB_API_BASE_URL_ENV)
@@ -157,7 +156,7 @@ export interface RepositoryCredentials {
 	readonly fetch: (request: Request) => Promise<Response>
 }
 
-export const mountedRepository = <M extends Mounted>(
+const mountedRepository = <M extends Mounted>(
 	repositories: ReadonlyArray<M>,
 	target: string,
 ): M | undefined => {
@@ -498,7 +497,7 @@ fi`,
 		branch,
 	] as const
 
-export const CLONE_SECONDS = 600
+const CLONE_SECONDS = 600
 
 export const cloneRepository = (
 	machine: {

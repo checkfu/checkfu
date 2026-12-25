@@ -614,7 +614,7 @@ export const encodeAutomationScheduleJson = (
 		| null,
 ): string | null => (schedule === null ? null : JSON.stringify(schedule))
 
-export const fitsAutomationStateValues = (values: Schema.JsonObject): boolean => {
+const fitsAutomationStateValues = (values: Schema.JsonObject): boolean => {
 	const text = JSON.stringify(values)
 	if (utf8.encode(text).byteLength > MAX_STATE_BYTES) {
 		return false
