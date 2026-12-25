@@ -114,12 +114,12 @@ export const toolError = (type: string, message: string) => ({
 })
 
 export const noUsableReply = (
-	readOnly: boolean,
+	repeatable: boolean,
 	hasRetryKey: boolean,
 	accepted: boolean,
 	index?: number,
 ) => {
-	if (readOnly) {
+	if (repeatable) {
 		return toolError(
 			"service_unavailable",
 			"The Checkfu API did not return a usable response. Retrying is safe.",
