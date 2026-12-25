@@ -11,7 +11,7 @@ import * as Hex from "effect/encoding/Hex"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 
-export const WebhookSigningSecret = Random("WebhookSigningSecret")
+const WebhookSigningSecret = Random("WebhookSigningSecret")
 
 export const WEBHOOK_SECRET_PREFIX = "whsec_"
 
@@ -36,13 +36,14 @@ const utf8 = new TextEncoder()
 export const makeWebhookMasterKey = (secret: string): Effect.Effect<Mac.Key> =>
 	Mac.key(Mac.hmacSha256, utf8.encode(secret)).pipe(Effect.orDie)
 
+/** @public */
 export const webhookSigningMasterKeyFor = (secret: string) =>
 	Layer.effect(
 		WebhookSigningMasterKey,
 		Effect.map(makeWebhookMasterKey(secret), (key) => ({ key: Effect.succeed(key) })),
 	)
 
-export const TEST_WEBHOOK_SIGNING_MASTER_KEY = "test-webhook-signing-master-key"
+const TEST_WEBHOOK_SIGNING_MASTER_KEY = "test-webhook-signing-master-key"
 
 export const WebhookSigningMasterKeyTest = webhookSigningMasterKeyFor(
 	TEST_WEBHOOK_SIGNING_MASTER_KEY,

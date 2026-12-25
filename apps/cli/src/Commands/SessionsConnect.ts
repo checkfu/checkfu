@@ -1,4 +1,3 @@
-import { ASK_USER_TOOL, AskUserInput } from "@checkfu/pi/session-protocol"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import {
@@ -7,7 +6,7 @@ import {
 	foldSessionEvents,
 	outstandingCalls,
 } from "@checkfu/sdk/SessionFold"
-import type { SessionFold, SessionFoldRetention, ToolCall } from "@checkfu/sdk/SessionFold"
+import type { SessionFold, SessionFoldRetention } from "@checkfu/sdk/SessionFold"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -48,11 +47,14 @@ import {
 	writeStderrLine,
 	writeStdoutLine,
 } from "../TerminalOutput.ts"
+import { callLabel, questionOf, readTypedAnswer } from "./SessionsConnectAnswer.ts"
+import type { WaitingCall } from "./SessionsConnectAnswer.ts"
 import {
 	applyMessageReceipt,
 	applySessionEvent,
 	awaitingActionOf,
 	beginMessageSend,
+	beginTypedLine,
 	cancelMessageSend,
 	createInitialConnectState,
 	describeAwaitedAction,
@@ -60,6 +62,7 @@ import {
 	evaluatePipedSettlement,
 	extractSubmittedMessageReceipt,
 	hasInterruptReceipt,
+	markCallsShown,
 	markSessionEnded,
 	resolveFinalPipedError,
 	resolveStreamEndedError,
@@ -528,11 +531,8 @@ const renderConnectEvent = (
 			event.stop_reason.type === "requires_action"
 		) {
 			const { calls } = transition.state
-			for (const toolUseId of outstandingCalls(calls)) {
-				for (const line of describeWaitingCall(sessionId, toolUseId, calls.calls.get(toolUseId))) {
-					yield* writeStderrLine(escapeTerminalControlCharacters(line))
-				}
-			}
+			yield* showWaitingCalls(sessionId, calls, inputIsPiped)
+			yield* Ref.update(stateRef, (state) => markCallsShown(state, calls, outstandingCalls(calls)))
 		}
 		if (transition.shouldWakeWaiter) {
 			const settleDeferred = yield* Ref.get(settleDeferredRef)
@@ -563,8 +563,6 @@ const renderConnectEvent = (
 export const shellQuote = (text: string): string =>
 	/^[A-Za-z0-9_@%+=:,./-]+$/u.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`
 
-export type WaitingCall = Pick<ToolCall, "awaits" | "name" | "server" | "input">
-
 export const MAX_SHOWN_ARGUMENT_CHARACTERS = 2000
 
 const shownText = (text: string): string => {
@@ -588,10 +586,7 @@ export const describeWaitingCall = (
 			`  ${answerHint(sessionId, toolUseId, undefined)}`,
 		]
 	}
-	const question =
-		call.awaits === "result" && call.name === ASK_USER_TOOL
-			? Option.getOrUndefined(decodeQuestion(call.input))
-			: undefined
+	const question = questionOf(call)
 	if (question !== undefined) {
 		const options = question.options ?? []
 		return [
@@ -605,18 +600,12 @@ export const describeWaitingCall = (
 			`  answer: ${questionHint(sessionId, toolUseId, options[0]?.value)}`,
 		]
 	}
-	const what =
-		call.awaits === "confirmation"
-			? `${call.server ?? "MCP server"}: ${call.name}`
-			: `custom tool ${call.name}`
 	return [
-		`[waits] ${what} (${toolUseId})`,
+		`[waits] ${callLabel(call)} (${toolUseId})`,
 		`  arguments: ${shownArguments(call.input)}`,
 		`  ${call.awaits === "confirmation" ? "allow" : "answer"}: ${answerHint(sessionId, toolUseId, call.awaits)}`,
 	]
 }
-
-const decodeQuestion = Schema.decodeUnknownOption(AskUserInput)
 
 const questionHint = (sessionId: string, toolUseId: string, value: string | undefined): string =>
 	`checkfu sessions:events send --session-id ${shellQuote(sessionId)} --event ${shellQuote(
@@ -646,6 +635,27 @@ export const answerHint = (
 		? `${toolUseId} waits: answer it with a user.tool_confirmation, a user.custom_tool_result or, for a question, a user.answer event`
 		: `checkfu sessions:events send --session-id ${shellQuote(sessionId)} --event ${shellQuote(JSON.stringify(event))}`
 }
+
+const showWaitingCalls = (sessionId: string, calls: SessionFold, inputIsPiped: boolean) =>
+	Effect.gen(function* () {
+		const waiting = outstandingCalls(calls)
+		for (const toolUseId of waiting) {
+			const call = calls.calls.get(toolUseId)
+			const lines = describeWaitingCall(sessionId, toolUseId, call)
+			const id = waiting.size > 1 ? ` ${toolUseId}` : ""
+			const typed =
+				inputIsPiped || call === undefined
+					? []
+					: [
+							call.awaits === "confirmation"
+								? `  or type: /allow${id}, /deny${id} [REASON]`
+								: `  or type: /answer${id} TEXT`,
+						]
+			for (const line of [...lines, ...typed]) {
+				yield* writeStderrLine(escapeTerminalControlCharacters(line))
+			}
+		}
+	})
 
 type InterruptDelivery =
 	| { readonly status: "confirmed" }
@@ -706,6 +716,53 @@ const reportInterrupt = (delivery: InterruptDelivery, failOnError = false) =>
 		: failOnError
 			? Effect.fail(delivery.failure)
 			: writeStderrLine(`Interrupt failed: ${delivery.failure.message}`)
+
+/** Answers a waiting call from a typed line; `false` when the line is not an answer. */
+const dispatchTypedAnswer = (
+	client: CheckfuClient,
+	sessionId: SessionId,
+	line: string,
+	stateRef: Ref.Ref<ConnectState>,
+	onInterruptedSend: (failure: CliFailure) => Effect.Effect<void>,
+): Effect.Effect<boolean, CliFailure, Stdio.Stdio> =>
+	Effect.gen(function* () {
+		const { calls, shownCalls } = yield* Ref.modify(stateRef, beginTypedLine)
+		const typed = readTypedAnswer(line, outstandingCalls(calls), shownCalls)
+		if (typed === undefined) {
+			return false
+		}
+		if (typed._tag === "refuse") {
+			yield* writeStderrLine(escapeTerminalControlCharacters(typed.reason))
+			return true
+		}
+		const key = yield* client.generateIdempotencyKey
+		const sent = yield* Effect.result(
+			sendConnectEventsWithRetry(
+				client.api.sessions.sendEvents({
+					params: { session_id: sessionId },
+					headers: { "idempotency-key": key },
+					payload: { events: [typed.event] },
+				}),
+				key,
+			).pipe(
+				Effect.onInterrupt(() => {
+					const interrupted = networkFailure(
+						`Interrupted while answering ${typed.toolUseId} (delivery unconfirmed; retry safely with Idempotency-Key: ${key}).`,
+					)
+					return Effect.all([
+						writeStderrLine(interrupted.message).pipe(Effect.ignore),
+						onInterruptedSend(interrupted),
+					])
+				}),
+			),
+		)
+		yield* writeStderrLine(
+			sent._tag === "Success"
+				? `Answer sent for ${typed.toolUseId}.`
+				: `Answer failed: ${sent.failure.failure.message}`,
+		)
+		return true
+	})
 
 interface LiveInterruptAttempt {
 	readonly turn: number
@@ -957,29 +1014,24 @@ export const sessionsConnectCommand = Command.make(
 			const initiallyEnded = session.status === "terminated" || session.archived_at !== null
 
 			yield* writeStderrLine(
-				`Connected to ${session.id} (agent ${session.agent.id}@v${session.agent.version}, status: ${session.status}). Type a message, /interrupt, or /exit.`,
+				`Connected to ${session.id} (agent ${session.agent.id}@v${session.agent.version}, status: ${session.status}). Type a message, ${isInteractiveTty ? "/allow, /deny, /answer, " : ""}/interrupt, or /exit.`,
 			)
 			if (!rawStructuredMode) {
-				for (const toolUseId of outstandingCalls(baseline.calls)) {
-					for (const line of describeWaitingCall(
-						sessionId,
-						toolUseId,
-						baseline.calls.calls.get(toolUseId),
-					)) {
-						yield* writeStderrLine(escapeTerminalControlCharacters(line))
-					}
-				}
+				yield* showWaitingCalls(sessionId, baseline.calls, !isInteractiveTty)
 			}
 
+			const openedState = createInitialConnectState({
+				trackPipedTurns: !isInteractiveTty,
+				liveStatus: session.status,
+				liveTurn: session.turn,
+				lastProcessedSeq: after ?? 0,
+				ended: initiallyEnded,
+				calls: baseline.calls,
+			})
 			const stateRef = yield* Ref.make<ConnectState>(
-				createInitialConnectState({
-					trackPipedTurns: !isInteractiveTty,
-					liveStatus: session.status,
-					liveTurn: session.turn,
-					lastProcessedSeq: after ?? 0,
-					ended: initiallyEnded,
-					calls: baseline.calls,
-				}),
+				rawStructuredMode
+					? openedState
+					: markCallsShown(openedState, baseline.calls, outstandingCalls(baseline.calls)),
 			)
 
 			const settleDeferredRef = yield* Ref.make(yield* Deferred.make<void>())
@@ -1220,6 +1272,20 @@ export const sessionsConnectCommand = Command.make(
 						yield* Fiber.interrupt(interruptWorker)
 					})
 
+					const onInterruptedSend = (failure: CliFailure) => Ref.set(incompleteTurnRef, failure)
+					const dispatchTypedLine = (line: string) =>
+						Effect.flatMap(
+							dispatchTypedAnswer(client, sessionId, line, stateRef, onInterruptedSend),
+							(answered) =>
+								answered
+									? Effect.succeed("continue" as const)
+									: dispatchUserLine(client, sessionId, line, stateRef, {
+											reportRecoverableSendErrors: true,
+											onInterruptedSend,
+											interrupt: typedInterrupt,
+										}),
+						)
+
 					const ttyLoop = Effect.gen(function* () {
 						while (true) {
 							const state = yield* Ref.get(stateRef)
@@ -1239,11 +1305,9 @@ export const sessionsConnectCommand = Command.make(
 								break
 							}
 							const dispatchOutcome = yield* Effect.raceFirst(
-								dispatchUserLine(client, sessionId, nextEvent.outcome.success, stateRef, {
-									reportRecoverableSendErrors: true,
-									onInterruptedSend: (failure) => Ref.set(incompleteTurnRef, failure),
-									interrupt: typedInterrupt,
-								}).pipe(Effect.map((action) => ({ _tag: "action" as const, action }))),
+								dispatchTypedLine(nextEvent.outcome.success).pipe(
+									Effect.map((action) => ({ _tag: "action" as const, action })),
+								),
 								Deferred.await(stopConnectDeferred).pipe(Effect.as({ _tag: "ended" as const })),
 							)
 							if (dispatchOutcome._tag === "ended" || dispatchOutcome.action === "exit") {

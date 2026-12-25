@@ -22,6 +22,7 @@ export interface SessionClientMemoryOptions {
 	readonly teardown?: SessionTeardownService
 	readonly automations?: AutomationClientService
 	readonly admissionRunner?: SessionObjectControllerOptions["admissionRunner"]
+	readonly webhookEvents?: SessionObjectControllerOptions["webhookEvents"]
 }
 
 /** Creates an in-memory SQLite-backed `SessionClient` layer, controllers, and store map for tests. */
@@ -91,6 +92,7 @@ export const makeSessionClientMemory = (
 				...(options?.admissionRunner === undefined
 					? {}
 					: { admissionRunner: options.admissionRunner }),
+				...(options?.webhookEvents === undefined ? {} : { webhookEvents: options.webhookEvents }),
 			})
 			controllers.set(sessionId, controller)
 		}

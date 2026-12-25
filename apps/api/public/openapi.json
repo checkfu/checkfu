@@ -26201,6 +26201,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -27958,6 +27962,10 @@
 														"url": {
 															"type": "string",
 															"maxLength": 2048
+														},
+														"deferred": {
+															"type": "boolean",
+															"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 														}
 													},
 													"required": ["type", "name", "description", "input_schema"],
@@ -29540,6 +29548,10 @@
 																		"url": {
 																			"type": "string",
 																			"maxLength": 2048
+																		},
+																		"deferred": {
+																			"type": "boolean",
+																			"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																		}
 																	},
 																	"required": ["type", "name", "description", "input_schema"],
@@ -31281,6 +31293,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -32975,6 +32991,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -34757,6 +34777,10 @@
 														"url": {
 															"type": "string",
 															"maxLength": 2048
+														},
+														"deferred": {
+															"type": "boolean",
+															"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 														}
 													},
 													"required": ["type", "name", "description", "input_schema"],
@@ -36363,6 +36387,10 @@
 																		"url": {
 																			"type": "string",
 																			"maxLength": 2048
+																		},
+																		"deferred": {
+																			"type": "boolean",
+																			"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																		}
 																	},
 																	"required": ["type", "name", "description", "input_schema"],
@@ -38099,6 +38127,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -39856,6 +39888,10 @@
 														"url": {
 															"type": "string",
 															"maxLength": 2048
+														},
+														"deferred": {
+															"type": "boolean",
+															"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 														}
 													},
 													"required": ["type", "name", "description", "input_schema"],
@@ -41375,6 +41411,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -43063,6 +43103,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -44866,6 +44910,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -46687,6 +46735,10 @@
 															"url": {
 																"type": "string",
 																"maxLength": 2048
+															},
+															"deferred": {
+																"type": "boolean",
+																"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 															}
 														},
 														"required": ["type", "name", "description", "input_schema"],
@@ -85968,6 +86020,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -87182,6 +87238,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -89121,6 +89181,10 @@
 																				"url": {
 																					"type": "string",
 																					"maxLength": 2048
+																				},
+																				"deferred": {
+																					"type": "boolean",
+																					"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																				}
 																			},
 																			"required": ["type", "name", "description", "input_schema"],
@@ -91249,6 +91313,10 @@
 																				"url": {
 																					"type": "string",
 																					"maxLength": 2048
+																				},
+																				"deferred": {
+																					"type": "boolean",
+																					"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																				}
 																			},
 																			"required": ["type", "name", "description", "input_schema"],
@@ -92470,6 +92538,10 @@
 																				"url": {
 																					"type": "string",
 																					"maxLength": 2048
+																				},
+																				"deferred": {
+																					"type": "boolean",
+																					"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																				}
 																			},
 																			"required": ["type", "name", "description", "input_schema"],
@@ -94453,6 +94525,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -95667,6 +95743,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -97594,6 +97674,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -98808,6 +98892,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -100706,6 +100794,10 @@
 																"url": {
 																	"type": "string",
 																	"maxLength": 2048
+																},
+																"deferred": {
+																	"type": "boolean",
+																	"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																}
 															},
 															"required": ["type", "name", "description", "input_schema"],
@@ -102616,6 +102708,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -103830,6 +103926,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -109087,6 +109187,10 @@
 																				"url": {
 																					"type": "string",
 																					"maxLength": 2048
+																				},
+																				"deferred": {
+																					"type": "boolean",
+																					"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																				}
 																			},
 																			"required": ["type", "name", "description", "input_schema"],
@@ -111993,6 +112097,12 @@
 										"minLength": 1,
 										"maxLength": 255,
 										"description": "Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session."
+									},
+									"actor": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200,
+										"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
 									},
 									"wait": {
 										"type": "boolean",
@@ -131917,6 +132027,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -133131,6 +133245,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -135055,6 +135173,10 @@
 																"url": {
 																	"type": "string",
 																	"maxLength": 2048
+																},
+																"deferred": {
+																	"type": "boolean",
+																	"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																}
 															},
 															"required": ["type", "name", "description", "input_schema"],
@@ -136476,6 +136598,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -137690,6 +137816,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -140898,6 +141028,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -142112,6 +142246,10 @@
 																	"url": {
 																		"type": "string",
 																		"maxLength": 2048
+																	},
+																	"deferred": {
+																		"type": "boolean",
+																		"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 																	}
 																},
 																"required": ["type", "name", "description", "input_schema"],
@@ -244548,6 +244686,10 @@
 												"url": {
 													"type": "string",
 													"maxLength": 2048
+												},
+												"deferred": {
+													"type": "boolean",
+													"description": "Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false."
 												}
 											},
 											"required": ["type", "name", "description", "input_schema"],

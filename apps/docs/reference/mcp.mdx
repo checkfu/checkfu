@@ -127,7 +127,7 @@ With write access, send a `tools/call` request using the Agent ID in place of `<
 }
 ```
 
-Each call starts a new Session unless you include a `key` in `arguments`. Use the same key from the first message onward to continue that conversation. Sending the same input twice with that key submits two messages.
+Each call starts a new Session unless you include a `key` in `arguments`. Use the same key from the first message onward to continue that conversation. Add `actor` to name the [person](/concepts/sessions#actors) the message is from. Sending the same input twice with that key submits two messages.
 
 Save `session_id` and `run_id` from `structuredContent`. When `status` is `completed`, read the reply in `text`. If the run is still `queued` or `running`, check it with `execute_read` using the arguments below. If it `requires_action`, read the same run to find the confirmation or tool result the Agent needs.
 

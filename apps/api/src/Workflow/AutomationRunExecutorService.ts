@@ -29,6 +29,7 @@ export interface StartAutomationRunInput {
 	readonly platform_origin?: PlatformAutomationOrigin
 }
 
+/** Named by the published type of `makeAutomationRunExecutor`. @public */
 export interface PlatformEventInput {
 	readonly workspaceId: WorkspaceId
 	readonly eventId: string

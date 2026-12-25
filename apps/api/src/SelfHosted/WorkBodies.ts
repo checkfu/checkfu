@@ -12,7 +12,7 @@ import type { StoreFileOutcome } from "../Files/StoreFile.ts"
 import { idempotentId, randomId } from "../Http/HttpHelpers.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 
-export const WORK_BODY_SECONDS = 60 * 60
+const WORK_BODY_SECONDS = 60 * 60
 
 const fileIdOf = (id: string) => FileId.make(id.slice(0, "file_".length + 32))
 
@@ -105,5 +105,3 @@ export const makeWorkBodies = Effect.gen(function* () {
 			}),
 	}
 })
-
-export type WorkBodies = Effect.Success<typeof makeWorkBodies>

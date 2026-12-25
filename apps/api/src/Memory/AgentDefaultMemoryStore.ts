@@ -8,7 +8,7 @@ import { idempotentId, workspaceCreationScope } from "../ResourceIds.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { makeMemoryStoreEvents, memoryStoreListingRow } from "./MemoryStoreRecords.ts"
 
-export const AGENT_NOTES_FILE = "notes.md"
+const AGENT_NOTES_FILE = "notes.md"
 
 export const agentNotesInstructions = `Your own notes, kept from one session to the next. Read ${AGENT_NOTES_FILE} here before you start, and add to it what a later session should know.`
 

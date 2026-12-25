@@ -1615,32 +1615,40 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
-	it("ends the waiting turn on interrupt", async () => {
-		await world((call) =>
-			Effect.gen(function* () {
-				const id = yield* session(call)
-				yield* send(call, id, [message("deploy")])
-				const paused = yield* until(call, id, waiting(1), "no pause")
-				const use = find(paused, "agent.mcp_tool_use")
-				expect((yield* send(call, id, [{ type: "user.interrupt" }])).status).toBe(200)
-				const all = yield* until(call, id, ended, "turn did not end")
-				expect(idles(all).at(-1)).toMatchObject({
-					stop_reason: { type: "end_turn" },
-					turn: 1,
-					cancelled_event_ids: [use.id],
-				})
-				expect(find(all, "user.interrupt").seq).toBeLessThan(idles(all).at(-1)!.seq)
-				const late = yield* send(call, id, [confirm(use.tool_use_id, "allow")])
-				expect(late.status).toBe(409)
-				expect(late.body.error.code).toBeUndefined()
-				expect(ran).toEqual([])
-				yield* send(call, id, [message("hello")])
-				const next = yield* until(call, id, (e) => idles(e).length >= 3, "next turn did not end")
-				expect(lastMessage(next)).toBe("echo hello")
-				expect(ran).toEqual([])
-			}),
-		)
-	}, 30_000)
+	it.each([
+		["", null],
+		[" that an older release stored without closing its request", "req_open"],
+	])(
+		"ends the waiting turn%s on interrupt",
+		async (_, open_model_request_id) => {
+			await world((call, { sessionClient }) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					yield* send(call, id, [message("deploy")])
+					const paused = yield* until(call, id, waiting(1), "no pause")
+					sessionClient.controllerFor(id).store.patchDetails({ open_model_request_id })
+					const use = find(paused, "agent.mcp_tool_use")
+					expect((yield* send(call, id, [{ type: "user.interrupt" }])).status).toBe(200)
+					const all = yield* until(call, id, ended, "turn did not end")
+					expect(idles(all).at(-1)).toMatchObject({
+						stop_reason: { type: "end_turn" },
+						turn: 1,
+						cancelled_event_ids: [use.id],
+					})
+					expect(find(all, "user.interrupt").seq).toBeLessThan(idles(all).at(-1)!.seq)
+					const late = yield* send(call, id, [confirm(use.tool_use_id, "allow")])
+					expect(late.status).toBe(409)
+					expect(late.body.error.code).toBeUndefined()
+					expect(ran).toEqual([])
+					yield* send(call, id, [message("hello")])
+					const next = yield* until(call, id, (e) => idles(e).length >= 3, "next turn did not end")
+					expect(lastMessage(next)).toBe("echo hello")
+					expect(ran).toEqual([])
+				}),
+			)
+		},
+		30_000,
+	)
 
 	it("ends a waiting turn when the session is archived", async () => {
 		await world((call) =>
