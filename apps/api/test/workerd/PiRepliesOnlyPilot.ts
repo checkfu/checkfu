@@ -80,6 +80,7 @@ try {
 	const worker = await startAlchemyDev(model.baseUrl, "http://127.0.0.1:1", undefined, {
 		anthropicBaseUrl: model.baseUrl,
 		openRouterBaseUrl: model.baseUrl,
+		deepSeekBaseUrl: model.baseUrl,
 		startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
 		signal: shutdown.signal,
 	})
