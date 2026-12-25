@@ -107,13 +107,24 @@ const savedFileEntry = (saved: SavedWorkspace, query: WorkspaceFileQuery) =>
 		() => missingFile(query),
 	)
 
-/** Refuses to change a path the save does not hold with 404, and a directory with 409. */
+/**
+ * Refuses to change a path the save does not hold with 404, and a directory with 409. A save may
+ * hold a directory only as the start of its files' paths, without an entry of its own.
+ */
 export const requireSavedFile = (saved: SavedWorkspace, path: string) =>
-	Effect.flatMap(savedEntry(saved, { path }), ({ entry }) =>
-		isDirectoryMode(entry.mode)
-			? reject(409, `${path} is a directory. Delete or move its files one by one.`)
-			: Effect.void,
-	)
+	Effect.gen(function* () {
+		const treePath = yield* treePathOf(path)
+		const entry = yield* saved.repo.entryAtRef(saved.refName, treePath)
+		if (entry !== null && !isDirectoryMode(entry.mode)) {
+			return
+		}
+		const directory =
+			entry ??
+			(yield* saved.repo.listDirectoryAtRef({ refName: saved.refName, path: treePath, limit: 1 }))
+		return yield* directory === null
+			? missingFile({ path })
+			: reject(409, `${path} is a directory. Delete or move its files one by one.`)
+	})
 
 const savedFileBytes = (saved: SavedWorkspace, query: WorkspaceFileQuery, treePath: string) =>
 	Effect.flatMap(saved.repo.readFileAtRef(saved.refName, treePath, query.at_commit), (file) =>

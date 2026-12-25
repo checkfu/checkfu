@@ -60,6 +60,7 @@ import {
 } from "./AgentToolInputs.ts"
 import type { apiError } from "./Api.ts"
 import { reject } from "./HttpHelpers.ts"
+import { LIST_MODELS } from "./ModelCheck.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -201,7 +202,7 @@ export const makeSessionConfiguration = Effect.gen(function* () {
 			if (modelId.length > MAX_MODEL_ID_LENGTH || resolved === null) {
 				return yield* reject(
 					400,
-					`Harness "${selectedHarness}" does not support model "${modelId}".`,
+					`Harness "${selectedHarness}" does not support model "${modelId}". ${LIST_MODELS}`,
 				)
 			}
 			const credentialId = agent.model.provider_credential_id

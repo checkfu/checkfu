@@ -97,6 +97,17 @@ describe("error codes a client branches on", () => {
 						yield* call("POST", `/v1/sessions/${session.id}`, { title: "Renamed" }),
 					).toMatchObject(endedSession)
 
+					const failed = (yield* call("POST", "/v1/sessions", {
+						agent: agent.id,
+						environment_id: environment.id,
+					})).body as unknown as { readonly id: string }
+					base.sessionClient.storeFor(failed.id).applyAction({ type: "archive" })
+					const terminated = yield* call("POST", `/v1/sessions/${failed.id}`, { title: "Renamed" })
+					expect(terminated.status).toBe(409)
+					expect(terminated.body.error.message).toBe(
+						`Session ${failed.id} is terminated. Create a new session to go on.`,
+					)
+
 					expect((yield* call("POST", `/v1/agents/${agent.id}/archive`)).status).toBe(200)
 					const archived = yield* call("POST", `/v1/agents/${agent.id}`, {
 						version: 1,

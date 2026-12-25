@@ -1996,7 +1996,9 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 
 					const stale = yield* update(env.id, { version: 1, name: "Stale" })
 					expect(stale.status).toBe(409)
-					expect((yield* errorOf(stale)).message).toBe("Environment version does not match.")
+					expect((yield* errorOf(stale)).message).toBe(
+						"Environment version does not match. The current version is 7; read the environment and send that version.",
+					)
 
 					const unversioned = yield* update(env.id, { name: "Locked Down" })
 					expect(unversioned.status).toBe(200)
@@ -2204,7 +2206,9 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 
 					const stale = yield* update(agent.id, { version: 1, name: "Stale" })
 					expect(stale.status).toBe(409)
-					expect((yield* errorOf(stale)).message).toBe("Agent version does not match.")
+					expect((yield* errorOf(stale)).message).toBe(
+						"Agent version does not match. The current version is 8; read the agent and send that version.",
+					)
 
 					const archive = `/v1/agents/${agent.id}/archive`
 					const misplaced = yield* sendRequest(apiFetch, {

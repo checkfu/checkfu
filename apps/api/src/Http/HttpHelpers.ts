@@ -190,6 +190,20 @@ export const rejectArchived = (message: string, resourceId?: string) =>
 		...(resourceId === undefined ? {} : { resource_id: resourceId }),
 	})
 
+/**
+ * Refuses a change made against another version than the current one. `current` is left out when the
+ * resource changed while the request ran, so that its version is not known here.
+ */
+export const rejectStaleVersion = (resource: "Agent" | "Environment", current?: number) => {
+	const name = resource.toLowerCase()
+	return reject(
+		409,
+		current === undefined
+			? `${resource} version does not match. The ${name} changed during this request; read it and try again.`
+			: `${resource} version does not match. The current version is ${current}; read the ${name} and send that version.`,
+	)
+}
+
 /** Refuses work on a session that takes none any more: an archived one, or one a terminal error ended. */
 export const rejectEnded = (
 	sessionId: string,
