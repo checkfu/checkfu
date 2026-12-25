@@ -545,7 +545,7 @@ describe("a created channel", () => {
 		expect(view.getByRole("button", { name: "Make a pairing code" })).toBeDefined()
 	})
 
-	it("keeps the ticked vaults when a pairing code is refused", async () => {
+	it("keeps the ticked vaults and the keyboard focus when a pairing code is refused", async () => {
 		const message = "The channel already has 100 pairing codes nobody has used."
 		stubPairing(slackChannel, slack, () => ({
 			status: 409,
@@ -557,7 +557,9 @@ describe("a created channel", () => {
 		await submit(view.getByRole("form", { name: "Make a pairing code" }))
 		await view.findByText(message, undefined, wait)
 		expect(view.getByRole<HTMLInputElement>("checkbox", { name: "Ada" }).checked).toBe(true)
-		expect(button(view.container, "Make code").disabled).toBe(false)
+		const again = button(view.container, "Make code")
+		expect(again.disabled).toBe(false)
+		await vi.waitFor(() => expect(document.activeElement).toBe(again), wait)
 	})
 
 	it.each([

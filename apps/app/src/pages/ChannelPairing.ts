@@ -27,6 +27,7 @@ const styles = stylex.create({
 })
 
 const Title = Html.ref("ChannelPairing.title", "h2")
+const MakeButton = Html.ref("ChannelPairing.make", "button")
 const ignoreFocusResult = () => Component.noop
 
 const Made = Schema.Struct({ code: Schema.Redacted(Schema.String), expires_at: Schema.String })
@@ -108,7 +109,10 @@ export const ChannelPairing = Html.component({
 						),
 			Made: ($, { made }) =>
 				$.evolve({ step: "closed", made }).run(HtmlCommand.focus(Title, ignoreFocusResult)),
-			Failed: ($, { message }) => $.evolve({ step: "choosing", error: message }),
+			Failed: ($, { message }) =>
+				$.evolve({ step: "choosing", error: message }).run(
+					HtmlCommand.focus(MakeButton, ignoreFocusResult),
+				),
 		},
 		view: (h, { step, ticked, made, error }) => {
 			const { vendor } = h.props
@@ -217,6 +221,7 @@ export const ChannelPairing = Html.component({
 						error === null ? null : Callout(h, "error", [error]),
 						h.div.attrs(sx(styles.row)).children(
 							Button(h, { type: "submit", size: "sm" })
+								.ref(MakeButton)
 								.disabled(step === "making" || ticked.length === 0)
 								.children(step === "making" ? "Making…" : "Make code"),
 							Button(h, { type: "button", size: "sm", variant: "ghost" })
