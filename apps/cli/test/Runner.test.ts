@@ -407,6 +407,7 @@ describe("checkfu runner", () => {
 					"network",
 					"run",
 					"ps",
+					"inspect",
 					"exec",
 					"ps",
 					"rm",

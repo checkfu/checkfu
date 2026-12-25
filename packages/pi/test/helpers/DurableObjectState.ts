@@ -38,12 +38,22 @@ const withPrefix = (entries: ReadonlyMap<string, unknown>, prefix = "") =>
 		key.startsWith(prefix) ? [[key, structuredClone(value)] as const] : [],
 	)
 
+/** An in-memory database that refuses the patterns and the number of bound values a Durable Object refuses. */
+export const openObjectDatabase = () => {
+	const db = new DatabaseSync(":memory:")
+	if ("limits" in db) {
+		db.limits.likePatternLength = 50
+		db.limits.variableNumber = 100
+	}
+	return db
+}
+
 /** A Durable Object's state over an in-memory SQLite database, with what a test reads back from it. */
 export const makeTestObjectState = (
 	name: string,
 	initialKv: ReadonlyArray<readonly [string, unknown]> = [],
 ) => {
-	const db = new DatabaseSync(":memory:")
+	const db = openObjectDatabase()
 	const kvStore = new Map(initialKv.map(([key, value]) => [key, structuredClone(value)]))
 	const asyncStore = new Map<string, unknown>()
 	const kvGets = new Map<string, number>()

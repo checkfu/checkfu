@@ -1963,3 +1963,64 @@ it("takes another model in the step that checks no turn runs or waits on an answ
 		close()
 	}
 })
+
+it("reads the same session details alone and with the session, also when their row is missing", () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const store = makeSessionStore(sql)
+		store.initSession({
+			sessionId: "sess_details",
+			tenantId: "t_1",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "gpt-4o-mini",
+		})
+		const details = {
+			title: "Release notes",
+			metadata_json: '{"team":"docs"}',
+			overrides_json: '{"system":"Be brief."}',
+			resources_json: '[{"type":"file"}]',
+			system_context_json: '{"skills":[]}',
+			runtime_json: '{"harness":"pi"}',
+			archived: true,
+			archived_at: 1700,
+			deleted: true,
+			initial_messages_remaining: 2,
+			model_spend_limit_json: '{"limit":5}',
+			open_model_request_id: "req_1",
+			model_requests_started: 3,
+			awaiting_ids_json: '["call_1"]',
+			asked_calls: 4,
+			interrupted: true,
+		}
+		store.patchDetails(details)
+		expect(store.getDetails()).toEqual(details)
+		expect(store.getSnapshot()?.details).toEqual(details)
+
+		sql.exec("DELETE FROM session_details")
+		const missing = {
+			title: null,
+			metadata_json: "{}",
+			overrides_json: "{}",
+			resources_json: "[]",
+			system_context_json: "{}",
+			runtime_json: null,
+			archived: false,
+			archived_at: null,
+			deleted: false,
+			initial_messages_remaining: 0,
+			model_spend_limit_json: null,
+			open_model_request_id: null,
+			model_requests_started: 0,
+			awaiting_ids_json: "[]",
+			asked_calls: 0,
+			interrupted: false,
+		}
+		expect(store.getDetails()).toEqual(missing)
+		expect(store.getSnapshot()?.details).toEqual(missing)
+	} finally {
+		close()
+	}
+})

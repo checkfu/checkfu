@@ -40,7 +40,20 @@ it("says what a deployment can do, leaving out what it has switched off", async 
 	const { capabilities } = plain.body as { capabilities: ReadonlyArray<string> }
 	expect(capabilities).toContain("session_runtime")
 	expect(capabilities).not.toContain("browser")
-	expect(capabilities).not.toContain("channels")
+	expect(capabilities).toEqual(
+		expect.arrayContaining([
+			"artifact_write_mount",
+			"batch_runs",
+			"deferred_tools",
+			"input_steering",
+			"repeating_messages",
+			"run_budget",
+			"session_agent_version",
+			"session_settled",
+			"workspace_models",
+		]),
+	)
+	expect(capabilities.filter((name) => name.startsWith("channel"))).toEqual([])
 
 	const revision = "a".repeat(40)
 	const full = await read(
@@ -53,7 +66,15 @@ it("says what a deployment can do, leaving out what it has switched off", async 
 	)
 	expect(full.body).toMatchObject({
 		revision,
-		capabilities: [...capabilities, "browser", "channels", "mcp_events"].toSorted(),
+		capabilities: [
+			...capabilities,
+			"browser",
+			"channel_agent_updates",
+			"channel_files",
+			"channel_pairing",
+			"channels",
+			"mcp_events",
+		].toSorted(),
 	})
 })
 

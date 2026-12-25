@@ -411,8 +411,8 @@ describe("MCP tool projection", () => {
 				body({
 					type: "object",
 					properties: {
-						name: { type: "string" },
-						token: secret,
+						name: { type: "string", description: "Words to look for" },
+						token: { ...secret, description: "Never offered" },
 						sources: {
 							type: "array",
 							items: {
@@ -432,7 +432,7 @@ describe("MCP tool projection", () => {
 				}),
 			),
 		).find((candidate) => candidate.name === "agents_searchAgents")
-		expect(tool).toBeDefined()
+		expect(tool).toMatchObject({ bodyFields: "name: Words to look for" })
 		expect(() =>
 			project(
 				withSearchOperation(
