@@ -1157,18 +1157,21 @@ export const makeSessionStore = (
 		}
 	}
 
-	const readSessionIdsOrNull = (): {
-		readonly sessionId: string
-		readonly tenantId: string
-	} | null => {
+	// The two never change while the session's row exists.
+	let sessionIds: { readonly sessionId: string; readonly tenantId: string } | null = null
+	const readSessionIdsOrNull = (): typeof sessionIds => {
+		if (sessionIds !== null) {
+			return sessionIds
+		}
 		const row = sqlOne(sql, "SELECT session_id, tenant_id FROM session_meta WHERE id = 1")
 		if (row === undefined) {
 			return null
 		}
-		return {
+		sessionIds = {
 			sessionId: rowString(row, "session_id"),
 			tenantId: rowString(row, "tenant_id"),
 		}
+		return sessionIds
 	}
 
 	const readSessionIds = (): { readonly sessionId: string; readonly tenantId: string } => {
@@ -3441,8 +3444,10 @@ FROM session_meta WHERE id=1`,
 		if (row === undefined) {
 			return null
 		}
+		const meta = decodeMeta(row)
+		sessionIds = { sessionId: meta.sessionId, tenantId: meta.tenantId }
 		return {
-			meta: decodeMeta(row),
+			meta,
 			...(rowNumber(row, "unpriced_acks") === 0
 				? {}
 				: { unpricedAcks: rowNumber(row, "unpriced_acks") }),
@@ -4316,6 +4321,7 @@ FROM session_meta WHERE id=1`,
 		sql.exec("DELETE FROM tenant_outbox WHERE kind = 'status_sync'")
 		sql.exec("DELETE FROM subagent_sessions")
 		sql.exec("DELETE FROM session_meta")
+		sessionIds = null
 	}
 
 	const eraseSessionData = (): void => {
@@ -4498,10 +4504,10 @@ FROM session_meta WHERE id=1`,
 	const putSessionOutputs = (input: Parameters<typeof runtimeStore.putSessionOutputs>[0]) =>
 		sql.transaction(() => {
 			const record = runtimeStore.putSessionOutputs(input)
-			const meta = getMeta()
+			const ids = readSessionIds()
 			const webhook = {
-				sessionId: meta.sessionId,
-				workspaceId: meta.tenantId,
+				sessionId: ids.sessionId,
+				workspaceId: ids.tenantId,
 				turn: record.turn,
 				occurred_at: record.saved_at,
 			}
