@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import * as TestClock from "effect/testing/TestClock"
+import { MODEL_RETIREMENTS } from "@checkfu/pi/providers"
 import type { ModelRetirement } from "@checkfu/pi/providers"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
@@ -303,6 +304,110 @@ it("keeps a model of the same name that another provider serves", async () => {
 							retiresOn: "2026-01-01",
 						},
 					]).pipe(Layer.provideMerge(layer)),
+				),
+			),
+		)
+	} finally {
+		await closeAll()
+	}
+}, 30_000)
+
+it("names the replacement to a new agent on a model that left the lists, and runs a session already on one of the gateway's", async () => {
+	const asked: Array<string> = []
+	const { layer, closeAll } = makePiDurableTestLayer(
+		async (model) => {
+			asked.push(`${model.provider}/${model.id} reasons: ${model.reasoning}`)
+			return makeAssistantReply(model, null, "Done.", 1, 1)
+		},
+		{
+			env: {
+				CHECKFU_API_KEY: TEST_API_KEY,
+				OPENAI_API_KEY: "sk-openai-test",
+				CLOUDFLARE_AI_API_KEY: "test",
+				CLOUDFLARE_ACCOUNT_ID: "account",
+				CLOUDFLARE_GATEWAY_ID: "gateway",
+			},
+		},
+	)
+	const retirements: Array<ModelRetirement> = []
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = (method: string, path: string, body?: unknown) =>
+					Effect.gen(function* () {
+						const res = yield* sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+						const text = yield* Effect.promise(() => res.text())
+						return { status: res.status, body: JSON.parse(text) as unknown, text }
+					})
+				const saved = {
+					name: "Before",
+					model: { id: "cloudflare-ai-gateway/o4-mini", effort: "low" },
+				}
+				const agent = yield* call("POST", "/v1/agents", saved)
+				expect(agent.status, agent.text).toBe(201)
+				const keyed = yield* call("PUT", "/v1/agents/by-key/before", saved)
+				expect(keyed.status, keyed.text).toBeLessThan(300)
+				const env = yield* call("POST", "/v1/environments", { name: "Default" })
+				const session = yield* call("POST", "/v1/sessions", {
+					agent: (agent.body as { readonly id: string }).id,
+					environment_id: (env.body as { readonly id: string }).id,
+				})
+				expect(session.status, session.text).toBe(201)
+				const id = (session.body as { readonly id: string }).id
+
+				retirements.push(...MODEL_RETIREMENTS)
+				for (const [model, replacement] of [
+					["o3", "gpt-6.2-sol"],
+					["openai/o3", "openai/gpt-6.2-sol"],
+					["gpt-5-mini", "gpt-6.1-terra"],
+					["cloudflare-ai-gateway/gpt-5", "cloudflare-ai-gateway/gpt-6.2-sol"],
+					["cloudflare-ai-gateway/o3", "cloudflare-ai-gateway/gpt-6.2-sol"],
+					["cloudflare-ai-gateway/o4-mini", "cloudflare-ai-gateway/gpt-5.6-terra"],
+				] as const) {
+					expect(yield* call("POST", "/v1/agents", { name: "New", model }), model).toMatchObject({
+						status: 400,
+						body: {
+							error: {
+								code: "model_retired",
+								message: `Model "${model}" was retired by its provider. Use "${replacement}" instead.`,
+							},
+						},
+					})
+				}
+
+				const edits = [
+					["POST", `/v1/agents/${(agent.body as { readonly id: string }).id}`, { name: "Renamed" }],
+					["POST", `/v1/agents/${(agent.body as { readonly id: string }).id}`, { tools: [] }],
+					["PUT", "/v1/agents/by-key/before", { ...saved, name: "Renamed", system: "Be brief." }],
+				] as const
+				for (const [method, path, body] of edits) {
+					const edited = yield* call(method, path, body)
+					expect(edited.status, edited.text).toBe(200)
+					expect(edited.body).toMatchObject({ model: { id: saved.model.id, effort: "low" } })
+				}
+
+				expect((yield* call("POST", `/v1/sessions/${id}/events`, message("Hi"))).status).toBe(200)
+				yield* call("GET", `/v1/sessions/${id}`).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("5 millis"),
+						times: 400,
+						until: (got) => got.text.includes('"status":"idle"') && got.text.includes('"turn":1'),
+					}),
+				)
+				expect((yield* call("GET", `/v1/sessions/${id}/events`)).text).not.toContain(
+					"session.error",
+				)
+				expect(asked).toEqual(["cloudflare-ai-gateway/o4-mini reasons: true"])
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(
+					Layer.succeed(ModelRetirements, retirements).pipe(Layer.provideMerge(layer)),
 				),
 			),
 		)

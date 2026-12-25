@@ -16,6 +16,7 @@ import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import {
 	configuredApiCustomProviders,
 	configuredProviderIds,
+	replacementForNewAgents,
 	replacementForRetired,
 	resolveCatalogModel,
 } from "../Pi/PiCatalog.ts"
@@ -30,9 +31,12 @@ export const IsSupportedAgentModel = Context.Reference<(modelId: string) => bool
 
 export const LIST_MODELS = "GET /v1/models lists the models you can use."
 
-const unsupportedModel = (model: AgentModelWithCredential, emptyCreate = false) =>
+const unsupportedModel = (
+	model: AgentModelWithCredential,
+	replacement: string | undefined,
+	emptyCreate: boolean,
+) =>
 	Effect.gen(function* () {
-		const replacement = yield* replacementForRetired(model.id)
 		return replacement === undefined
 			? yield* unavailableModel(model, emptyCreate)
 			: yield* reject(400, retiredModelMessage(model.id, replacement), {
@@ -67,6 +71,8 @@ export const makeModelCheck = Effect.gen(function* () {
 		options?: {
 			readonly emptyCreate?: boolean
 			readonly autoResolveCredential?: boolean
+			/** The models the agent already names. It keeps one that only new agents are refused. */
+			readonly named?: ReadonlyArray<string>
 		},
 	) =>
 		Effect.gen(function* () {
@@ -79,12 +85,11 @@ export const makeModelCheck = Effect.gen(function* () {
 				providedIsSupportedModel === defaultIsSupportedModel
 					? resolveCatalogModel(model.id, providers) !== null
 					: providedIsSupportedModel(model.id)
-			if (
-				model.id.length > MAX_MODEL_ID_LENGTH ||
-				!supportsModel ||
-				(yield* replacementForRetired(model.id)) !== undefined
-			) {
-				return yield* unsupportedModel(model, options?.emptyCreate === true)
+			const replacement = yield* options?.named?.includes(model.id) === true
+				? replacementForRetired(model.id)
+				: replacementForNewAgents(model.id)
+			if (model.id.length > MAX_MODEL_ID_LENGTH || !supportsModel || replacement !== undefined) {
+				return yield* unsupportedModel(model, replacement, options?.emptyCreate === true)
 			}
 			const provider = target?.provider
 			const credentialId = model.provider_credential_id

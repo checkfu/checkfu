@@ -26,6 +26,9 @@ const alwaysReasoning = [
 	["openrouter", "openai/gpt-6.3-astra"],
 	["cloudflare-ai-gateway", "gpt-5.5-pro"],
 	["cloudflare-ai-gateway", "gpt-6.3-astra"],
+	["cloudflare-ai-gateway", "gpt-5"],
+	["cloudflare-ai-gateway", "o3"],
+	["cloudflare-ai-gateway", "openai/o4-mini"],
 ] as const
 
 /** Models that reason unless told not to. */
@@ -34,7 +37,7 @@ const optionalReasoning = [
 	["openai", "gpt-5.3-codex"],
 ] as const
 
-const sentWithoutEffort = async (provider: string, modelId: string) => {
+const send = async (provider: string, modelId: string, reasoning?: "low") => {
 	const sent: Array<unknown> = []
 	const models = createProviderModels({ env })
 	const model = models.getModel(provider, modelId)
@@ -47,6 +50,7 @@ const sentWithoutEffort = async (provider: string, modelId: string) => {
 			return Response.json({ error: { message: "Fixture rate limit" } }, { status: 429 })
 		},
 		maxTokens: 1024,
+		...(reasoning === undefined ? {} : { reasoning }),
 		maxRetries: 0,
 	})
 	expect(sent).toHaveLength(1)
@@ -55,7 +59,7 @@ const sentWithoutEffort = async (provider: string, modelId: string) => {
 
 describe("what a request sends when no reasoning effort is chosen", { timeout: 30_000 }, () => {
 	it.each(alwaysReasoning)("%s %s asks for no effort at all", async (provider, modelId) => {
-		const { model, text, body } = await sentWithoutEffort(provider, modelId)
+		const { model, text, body } = await send(provider, modelId)
 		expect(model.reasoning).toBe(true)
 		expect(model.thinkingLevelMap?.off).toBeNull()
 		expect(text).not.toContain('"none"')
@@ -64,7 +68,19 @@ describe("what a request sends when no reasoning effort is chosen", { timeout: 3
 	})
 
 	it.each(optionalReasoning)("%s %s turns reasoning off", async (provider, modelId) => {
-		const { body } = await sentWithoutEffort(provider, modelId)
+		const { body } = await send(provider, modelId)
 		expect(body).toMatchObject({ reasoning: { effort: "none" } })
 	})
 })
+
+it.each(["gpt-5", "gpt-5-mini", "gpt-5-nano", "o3", "o3-mini", "o4-mini", "openai/gpt-5"])(
+	"keeps the effort of a session on %s, which left the gateway's list",
+	async (modelId) => {
+		const { model, body } = await send("cloudflare-ai-gateway", modelId, "low")
+		expect(model.cost.input).toBeGreaterThan(0)
+		expect(body).toMatchObject({
+			model: modelId.replace("openai/", ""),
+			reasoning: { effort: "low" },
+		})
+	},
+)
