@@ -53,6 +53,31 @@ describe("Code Mode MCP", () => {
 		expect(refused.calls).toEqual([])
 	})
 
+	it("says how to answer an agent that waits for an approval, and nothing more when it does not wait", async () => {
+		const answered = async (status: string) => {
+			const { result } = await callServedTool(
+				"message",
+				{ agent_id: "agent_1", input: "Close ticket 42" },
+				() => ({
+					status: 200,
+					body: {
+						type: "agent_message",
+						session_id: "sess_1",
+						run_id: "srun_1",
+						status,
+						text: null,
+					},
+				}),
+			)
+			return result.structuredContent as { readonly next?: string }
+		}
+		const { next } = await answered("requires_action")
+		expect(next).toContain("GET /v1/sessions/sess_1/events")
+		expect(next).toContain("user.tool_confirmation")
+		expect(next).toContain("Another message ends the wait without running the call.")
+		expect(await answered("completed")).not.toHaveProperty("next")
+	})
+
 	it("delegates a coding task and collects its change with the named tools alone", async () => {
 		const task = { type: "coding_task", id: "sess_task", status: "completed" }
 		const args = {
@@ -301,6 +326,13 @@ describe("Code Mode MCP", () => {
 		["find failed automation runs", "automationRuns_list"],
 		["give an agent a file", "artifacts_createArtifact"],
 		["how much did a run cost", "runs_list"],
+		["sessions waiting for approval", "sessions_listSessions"],
+		["what needs my approval", "automationRuns_resolveApproval"],
+		["approve a tool call", "sessions_sendSessionEvents"],
+		["why is my webhook not sending", "webhooks_listWebhooks"],
+		["turn a webhook back on", "webhooks_resumeWebhook"],
+		["which credential was refused", "sessions_listEvents"],
+		["make room in a memory store", "memoryStores_createMemory"],
 	])("lists the endpoint for %s among the first three", async (query, name) => {
 		const { result } = await callServedTool("search", { query, limit: 3 })
 		expect(result.structuredContent).toMatchObject({
