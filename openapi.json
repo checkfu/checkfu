@@ -53235,7 +53235,7 @@
 							"state": {
 								"type": "string",
 								"enum": ["unknown"],
-								"description": "Whether something runs in the machine is not known. With runner_seen_at, its self-hosted runner has not called for more than 45 seconds, and settled does not count the machine: start the runner again to reach it. Without runner_seen_at, the state could not be read: read the session again."
+								"description": "The machine was up, and its self-hosted runner has not called for more than 45 seconds. Whether something still runs in it is not known, and settled does not count it. Start the runner again to reach the machine."
 							},
 							"runner_seen_at": {
 								"anyOf": [
@@ -53246,7 +53246,19 @@
 										"type": "null"
 									}
 								],
-								"description": "When a runner of the environment last called; null when no call is on record. Present only when the runner stopped calling."
+								"description": "When a runner of the environment last called; null when no call is on record."
+							}
+						},
+						"required": ["state", "runner_seen_at"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"state": {
+								"type": "string",
+								"enum": ["unreadable"],
+								"description": "The state could not be read, also when the session may have used no machine. Read the session again."
 							}
 						},
 						"required": ["state"],

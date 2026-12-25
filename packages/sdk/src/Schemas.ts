@@ -2649,11 +2649,16 @@ export const SessionMachine = Schema.Union([
 	Schema.Struct({
 		state: Schema.Literal("unknown").annotate({
 			description:
-				"Whether something runs in the machine is not known. With runner_seen_at, its self-hosted runner has not called for more than 45 seconds, and settled does not count the machine: start the runner again to reach it. Without runner_seen_at, the state could not be read: read the session again.",
+				"The machine was up, and its self-hosted runner has not called for more than 45 seconds. Whether something still runs in it is not known, and settled does not count it. Start the runner again to reach the machine.",
 		}),
-		runner_seen_at: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)).annotate({
+		runner_seen_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
+			description: "When a runner of the environment last called; null when no call is on record.",
+		}),
+	}),
+	Schema.Struct({
+		state: Schema.Literal("unreadable").annotate({
 			description:
-				"When a runner of the environment last called; null when no call is on record. Present only when the runner stopped calling.",
+				"The state could not be read, also when the session may have used no machine. Read the session again.",
 		}),
 	}),
 	Schema.Struct({

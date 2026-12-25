@@ -23433,8 +23433,8 @@
 			},
 			"SessionMachine": {
 				"fields": ["reason", "runner_seen_at", "sleeps_at", "state"],
-				"required": ["reason", "sleeps_at", "state"],
-				"schemaHash": "e27ef3abcaa1821e295c9a873a549fe3164a04a7ea9b1e2a04cdf5bd701aed21"
+				"required": ["reason", "runner_seen_at", "sleeps_at", "state"],
+				"schemaHash": "65711ba308f3a5de1832eaa32bc37fae9a1b117feabcc68bb02f3dc2b02c7a07"
 			},
 			"SessionRunDiffResource": {
 				"fields": [

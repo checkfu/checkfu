@@ -834,7 +834,7 @@ const noWaitingMessage = (sessionId: string, inputId: string) =>
 const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
 const UNREAD_MACHINE: MachineStatus = {
 	services: [],
-	machine: { state: "unknown" },
+	machine: { state: "unreadable" },
 	working: true,
 }
 
@@ -4023,19 +4023,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							? {}
 							: {
 									machine:
-										machine.state === "asleep"
+										machine.state === "asleep" || machine.state === "unreadable"
 											? machine
 											: machine.state === "unknown"
 												? {
 														state: machine.state,
-														...(machine.seenAt === undefined
-															? {}
-															: {
-																	runner_seen_at:
-																		machine.seenAt === null
-																			? null
-																			: DateTime.makeUnsafe(machine.seenAt),
-																}),
+														runner_seen_at:
+															machine.seenAt === null ? null : DateTime.makeUnsafe(machine.seenAt),
 													}
 												: {
 														state: machine.state,

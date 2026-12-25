@@ -112,7 +112,7 @@ it("says when nothing more happens in a session, its subagents and its machine",
 				expect(yield* read).toEqual({
 					status: "idle",
 					settled: false,
-					machine: { state: "unknown" },
+					machine: { state: "unreadable" },
 				})
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)

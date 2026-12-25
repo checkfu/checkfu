@@ -33,7 +33,7 @@ describe("reading what a session's machine is doing", () => {
 				)
 			expect(yield* read(Effect.succeed(services))).toEqual({
 				services,
-				machine: { state: "unknown" },
+				machine: { state: "unreadable" },
 				working: false,
 			})
 			for (const unanswered of [
@@ -42,7 +42,7 @@ describe("reading what a session's machine is doing", () => {
 			]) {
 				expect(yield* read(unanswered)).toEqual({
 					services: [],
-					machine: { state: "unknown" },
+					machine: { state: "unreadable" },
 					working: false,
 				})
 			}

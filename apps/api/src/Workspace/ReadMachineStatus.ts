@@ -28,7 +28,7 @@ export const readMachineStatus = <E, R>(
 						Effect.catchDefect(() => Effect.succeed([])),
 						Effect.map((services) => ({
 							services,
-							machine: { state: "unknown" as const },
+							machine: { state: "unreadable" as const },
 							working: false,
 						})),
 					)
