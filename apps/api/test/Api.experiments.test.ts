@@ -553,8 +553,12 @@ it("counts a session for the version it opened with when two people create it wi
 						}
 						return yield* Effect.die(new Error("No such actor."))
 					})
+				interface Created {
+					readonly id: string
+					readonly agent: { readonly version: number }
+				}
 				const create = (actor: string) =>
-					call<{ readonly id: string }>("POST", "/v1/sessions", {
+					call<Created>("POST", "/v1/sessions", {
 						agent: agent.body.id,
 						environment_id: environment.body.id,
 						key: "shared-desk",
@@ -563,13 +567,14 @@ it("counts a session for the version it opened with when two people create it wi
 						],
 					})
 				// The first person's create has decided on the current version when the second one's opens the session.
-				let opened: Reply<{ readonly id: string }> | undefined
+				let opened: Reply<Created> | undefined
 				meanwhile = Effect.map(create(yield* actorWhere(true)), (reply) => {
 					opened = reply
 				})
 				const late = yield* create(yield* actorWhere(false))
 				expect([opened?.status, late.status]).toEqual([201, 201])
 				expect(late.body.id).toBe(opened?.body.id)
+				expect(late.body.agent.version).toBe(2)
 				const session = yield* call<{ readonly agent: { readonly version: number } }>(
 					"GET",
 					`/v1/sessions/${late.body.id}`,
