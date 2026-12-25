@@ -1,6 +1,7 @@
 import { MAX_SESSION_RUN_PAGE_SIZE, MAX_SESSION_RUN_TOOL_CALLS } from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming, SessionRuntime } from "@checkfu/domain/Session"
@@ -48,6 +49,8 @@ import {
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
+import { changeMounts } from "./SessionMountChange.ts"
+import type { SessionMountChange } from "./SessionMountChange.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
 	buildContainerRebuildSeed,
@@ -455,8 +458,8 @@ export interface AgentVersionMove {
 	readonly to: number
 	readonly harness: string
 	readonly model: string
-	/** The ids of the resources the move was worked out from. */
-	readonly from_resources: ReadonlyArray<string>
+	/** The JSON of the resources the move was worked out from. */
+	readonly from_resources: string
 	readonly removed_resources: ReadonlyArray<SessionRemovedResource>
 	readonly patch: Partial<SessionDetailsRecord>
 }
@@ -1967,11 +1970,9 @@ export const makeSessionStore = (
 			if (state.status !== "idle" || state.pendingActionCallIds.length > 0) {
 				return { type: "busy" }
 			}
-			const resources = decodeSessionResourcesJson(details.resources_json).map(({ id }) => id)
 			if (
 				meta.agentVersion !== move.from ||
-				resources.length !== move.from_resources.length ||
-				resources.some((id, index) => id !== move.from_resources[index])
+				JSON.stringify(decodeSessionResourcesJson(details.resources_json)) !== move.from_resources
 			) {
 				return { type: "superseded" }
 			}
@@ -4411,6 +4412,17 @@ FROM session_meta WHERE id=1`,
 			return { allowed: true }
 		})
 
+	/** Null once stored, or why the change is refused. */
+	const changeMount = (change: SessionMountChange): string | null =>
+		sql.transaction(() => {
+			const changed = changeMounts(runtimeStore.getDetails(), change)
+			if (Result.isFailure(changed)) {
+				return changed.failure
+			}
+			runtimeStore.patchDetails(changed.success)
+			return null
+		})
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			eraseSessionDataInTx()
@@ -4453,6 +4465,7 @@ FROM session_meta WHERE id=1`,
 
 	return {
 		...runtimeStore,
+		changeMount,
 		putSessionOutputs,
 		commitToolAnswer,
 		deleteOutboxRow,

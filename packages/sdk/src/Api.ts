@@ -352,6 +352,8 @@ import {
 	UsageGroupBy,
 	UsageSeriesGranularity,
 	UsageSeriesResponse,
+	WORKSPACE_DEFAULT_MODEL,
+	WORKSPACE_FAST_MODEL,
 	Workspace,
 	WorkspaceAdmissionReason,
 	WorkspaceDescription,
@@ -1066,7 +1068,9 @@ const ModelInput = Schema.Union([
 	ModelIdInput,
 	Schema.Struct({
 		...AgentModelWithCredential.fields,
-		id: ModelIdInput,
+		id: ModelIdInput.annotate({
+			description: `Model ID. "${WORKSPACE_DEFAULT_MODEL}" and "${WORKSPACE_FAST_MODEL}" name the workspace's default_model and default_fast_model: each session takes the model set when it opens. They take no provider_credential_id or fallbacks.`,
+		}),
 		provider_credential_id: Schema.optionalKey(Schema.NullOr(ProviderCredentialId)),
 	}),
 ])
@@ -3093,7 +3097,7 @@ export const ForkSessionBody = Schema.Struct({
 	at_seq: Schema.optionalKey(
 		Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
 			description:
-				"Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork.",
+				"Optional event sequence number at which to branch the forked session. An artifact the source saved with read_write after the turn that had ended by then is read_only in the fork.",
 		}),
 	),
 	title: Schema.optionalKey(
@@ -10276,7 +10280,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Fork a session")
 			.annotate(
 				OpenApi.Description,
-				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
+				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -10519,7 +10523,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Retrieve a session's outputs")
 			.annotate(
 				OpenApi.Description,
-				"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
+				"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.outputs",
@@ -13526,6 +13530,14 @@ export const CreateWorkspaceBody = Schema.Struct({
 /** Decoded request body type for creating a new workspace. */
 export type CreateWorkspaceBody = typeof CreateWorkspaceBody.Type
 
+const WorkspaceModelInput = Schema.Struct({
+	id: ModelIdInput.annotate({ description: "Model ID, as an agent names one." }),
+	provider_credential_id: Schema.optionalKey(Schema.NullOr(ProviderCredentialId)).annotate({
+		description:
+			"The saved credential the model runs on. Null uses deployment credentials. Unset uses the one saved credential of the model's provider when the deployment has none.",
+	}),
+})
+
 /** Request body schema for updating a workspace's name, description, metadata, or admission. */
 export const UpdateWorkspaceBody = Schema.Struct({
 	name: Schema.optionalKey(
@@ -13571,6 +13583,16 @@ export const UpdateWorkspaceBody = Schema.Struct({
 		}),
 	),
 	event_archive_after_turns: Schema.optionalKey(WorkspaceEventArchiveAfterTurns),
+	default_model: Schema.optionalKey(
+		Schema.NullOr(WorkspaceModelInput).annotate({
+			description: `The model of agents whose model is "${WORKSPACE_DEFAULT_MODEL}". Root API key only. Sessions that are open keep theirs. Null clears it, and is refused with 409 while an active agent runs on it.`,
+		}),
+	),
+	default_fast_model: Schema.optionalKey(
+		Schema.NullOr(WorkspaceModelInput).annotate({
+			description: `The model of agents whose model is "${WORKSPACE_FAST_MODEL}", under the same rules as default_model.`,
+		}),
+	),
 })
 /** Decoded request body type for updating a workspace. */
 export type UpdateWorkspaceBody = typeof UpdateWorkspaceBody.Type

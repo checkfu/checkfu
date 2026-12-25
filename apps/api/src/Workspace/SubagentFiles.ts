@@ -1,3 +1,4 @@
+import { UNCOMMITTED } from "./WorkspaceShapes.ts"
 import type { MergeConflict } from "../Repo/RefMerge.ts"
 import type { MergeBounds, RefMerge } from "../Repo/RepoStore.ts"
 import { diffResult } from "./WorkspaceHistoryTools.ts"
@@ -60,7 +61,7 @@ export const mergeSubagent = async (
 	subagent: SubagentWorkspace,
 	steps: {
 		readonly bounds: Bounds
-		readonly merge: () => Promise<RefMerge | "busy" | undefined>
+		readonly merge: () => Promise<RefMerge | "busy" | keyof typeof UNCOMMITTED | undefined>
 	},
 ): Promise<WorkspaceToolResult> => {
 	const { base, head } = await steps.bounds()
@@ -68,7 +69,7 @@ export const mergeSubagent = async (
 		return nothingNew(subagent)
 	}
 	const merged = await steps.merge()
-	if (merged === undefined || merged === "busy") {
+	if (merged === undefined || typeof merged === "string") {
 		return {
 			content: [
 				{
@@ -76,7 +77,9 @@ export const mergeSubagent = async (
 					text:
 						merged === "busy"
 							? "A command is still running in the session's machine. Wait for it to finish, then merge again."
-							: "Your workspace could not be saved as a commit, so nothing was merged. A file over 512 MiB is the usual cause: move it out of the workspace, then merge again.",
+							: merged === undefined
+								? "This workspace has no commit to merge into, so nothing was merged."
+								: `Your workspace could not be saved as a commit, so nothing was merged. ${UNCOMMITTED[merged]}`,
 				},
 			],
 			isError: true,

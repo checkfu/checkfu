@@ -1156,11 +1156,11 @@ export const makePiDurableTestLayer = (
 						saves: async () => true,
 						turnWorkEnded: async () => {},
 						busy: () => busyWorkspaces.has(sessionId),
-						sleep: async () => {
+						sleep: async (then) => {
 							workspaceCalls.push(`sleep ${sessionId}`)
-							return true
+							await then()
 						},
-						committed: () => true,
+						uncommitted: () => undefined,
 						restore: () =>
 							repoClient.storeFor(meta.lineageId).restoreCommit({
 								refName: meta.refName,

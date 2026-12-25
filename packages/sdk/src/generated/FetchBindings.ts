@@ -4314,7 +4314,7 @@ export class SessionsOutputsResource {
 		)
 	}
 
-	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id. */
+	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id. */
 	retrieve(
 		sessionId: PromiseOperationTypes["sessions.outputs.retrieve"]["path"]["session_id"],
 		options?: PromiseRequestOptions<never>,
@@ -5004,7 +5004,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. */
+	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. */
 	fork(
 		sessionId: PromiseOperationTypes["sessions.fork"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.fork"]["body"],
@@ -10234,6 +10234,7 @@ export type JsonWebhookEventSubscriptionInput =
 	| "agent.created"
 	| "agent.updated"
 	| "agent.archived"
+	| "model.retiring"
 	| "environment.created"
 	| "environment.updated"
 	| "environment.archived"
@@ -10316,6 +10317,10 @@ export type JsonWorkspaceLimits = {
 	readonly when_full: "reject" | "queue"
 }
 export type JsonWorkspaceEventArchiveAfterTurns = number | null
+export type JsonWorkspaceModel = {
+	readonly id: string
+	readonly provider_credential_id: string | null
+}
 export type JsonCreateWorkspaceBodyInput = {
 	readonly name: string
 	readonly description?: string | null | undefined
@@ -10342,6 +10347,14 @@ export type JsonUpdateWorkspaceBodyInput = {
 		  }
 		| undefined
 	readonly event_archive_after_turns?: number | null | undefined
+	readonly default_model?:
+		| { readonly id: string; readonly provider_credential_id?: string | null | undefined }
+		| null
+		| undefined
+	readonly default_fast_model?:
+		| { readonly id: string; readonly provider_credential_id?: string | null | undefined }
+		| null
+		| undefined
 }
 export type JsonSystemMessageSessionEvent = {
 	readonly id: string
@@ -10818,6 +10831,7 @@ export type JsonWebhookEventType =
 	| "agent.created"
 	| "agent.updated"
 	| "agent.archived"
+	| "model.retiring"
 	| "environment.created"
 	| "environment.updated"
 	| "environment.archived"
@@ -19116,6 +19130,8 @@ export interface PromiseOperationTypes {
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+			readonly default_model: JsonWorkspaceModel | null
+			readonly default_fast_model: JsonWorkspaceModel | null
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -19145,6 +19161,8 @@ export interface PromiseOperationTypes {
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+			readonly default_model: JsonWorkspaceModel | null
+			readonly default_fast_model: JsonWorkspaceModel | null
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -19187,6 +19205,8 @@ export interface PromiseOperationTypes {
 				}
 				readonly limits: JsonWorkspaceLimits
 				readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+				readonly default_model: JsonWorkspaceModel | null
+				readonly default_fast_model: JsonWorkspaceModel | null
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string
@@ -19218,6 +19238,8 @@ export interface PromiseOperationTypes {
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+			readonly default_model: JsonWorkspaceModel | null
+			readonly default_fast_model: JsonWorkspaceModel | null
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -19247,6 +19269,8 @@ export interface PromiseOperationTypes {
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+			readonly default_model: JsonWorkspaceModel | null
+			readonly default_fast_model: JsonWorkspaceModel | null
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -19276,6 +19300,8 @@ export interface PromiseOperationTypes {
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly event_archive_after_turns: JsonWorkspaceEventArchiveAfterTurns
+			readonly default_model: JsonWorkspaceModel | null
+			readonly default_fast_model: JsonWorkspaceModel | null
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string

@@ -76,6 +76,7 @@ import {
 	WorkspaceId,
 	TurnContext,
 	TurnCost,
+	isWorkspaceModelAlias,
 } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
@@ -88,6 +89,12 @@ import type {
 import { AgentId } from "@checkfu/domain/Agent"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
+import {
+	agentInSession,
+	unsetWorkspaceModelMessage,
+	workspaceModelFor,
+	workspaceModelOfSession,
+} from "../Workspaces/WorkspaceModels.ts"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
@@ -138,7 +145,7 @@ import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import type { FileId } from "@checkfu/domain/File"
-import { MAX_OUTPUT_FILES, decodeSavedOutputs, decodeSkippedOutputs } from "@checkfu/domain/Outputs"
+import { decodeSavedOutputs, decodeSkippedOutputs } from "@checkfu/domain/Outputs"
 import { modelUsageResource, sessionUsageResource } from "./ModelUsageResources.ts"
 import { readTurnTrace } from "../Session/TurnTrace.ts"
 import { LISTED, LIST_PAGE_MAX, listingSearchKey } from "@checkfu/domain/Listing"
@@ -198,6 +205,7 @@ import {
 import type { EvalCaseLaunch, EvalSetBody } from "../Evals/EvalStorage.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
 import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
+import { UNCOMMITTED } from "../Workspace/WorkspaceShapes.ts"
 import type { MachineStatus, ProcessCall } from "../Workspace/WorkspaceShapes.ts"
 import { UsageStore, workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
@@ -300,7 +308,6 @@ import { sessionCreateKey } from "../Session/SessionRuntimeStore.ts"
 import {
 	buildSessionViewSnapshot,
 	decodeSessionExtendedContext,
-	decodeSessionResourcesJson,
 	decodeSessionRuntimeJson,
 } from "../Session/SessionSnapshotCodec.ts"
 import { runHandedOff } from "../Session/SessionStore.ts"
@@ -313,7 +320,7 @@ import type {
 import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
 import { makeIssueHandlers, makeListRunIndex } from "./RunsHandlers.ts"
 import { profileVersion } from "./AgentProfiles.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, readFiles } from "../Tenant/TenantClient.ts"
 import type { TenantEvalStore } from "../Tenant/TenantEvalStore.ts"
 import type { KeyedRun } from "../Tenant/TenantRunIndex.ts"
 import type {
@@ -543,7 +550,7 @@ const serializeResources = (
 			case "github_repository":
 				return { ...Struct.omit(resource, ["requires_token"]), ...times }
 			case "artifact":
-				return { ...Struct.omit(resource, ["older_copies"]), ...times }
+				return { ...Struct.omit(resource, ["older_copies", "saved_in_turn"]), ...times }
 			case "file":
 				return {
 					...resource,
@@ -766,6 +773,7 @@ const serializeSession = (
 		resources_added_at,
 		metadata,
 		overrides,
+		workspace_model,
 		...snapshot
 	}: SessionViewSnapshot,
 	agent: AgentVersionSnapshot,
@@ -774,7 +782,7 @@ const serializeSession = (
 	...snapshot,
 	...sessionOverridesOf(decodeSessionOverrides(overrides)),
 	...resourceMetadataFields(metadata),
-	agent: pinnedAgent(agent),
+	agent: pinnedAgent(agentInSession(agent, workspace_model)),
 	resources: serializeResources(snapshot.resources, { ...snapshot, resources_added_at }, goneFiles),
 })
 
@@ -1879,22 +1887,30 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const sessions = yield* SessionClient
 		const goneFiles = (workspaceId: string, resources: SessionResources) =>
 			Effect.gen(function* () {
-				const tenant = tenants.forTenant(workspaceId)
-				const now = yield* Clock.currentTimeMillis
-				const gone = yield* Effect.forEach(
-					resources.flatMap((resource) => (resource.type === "file" ? [resource.file_id] : [])),
-					(fileId) =>
-						Effect.map(tenant.getFile(fileId), (state) =>
-							state === null ||
-							state.status !== "ready" ||
-							(state.expires_at !== null && state.expires_at <= now)
-								? [fileId]
-								: [],
-						),
-					{ concurrency: 8 },
+				const mounted = resources.flatMap((resource) =>
+					resource.type === "file" ? [resource.file_id] : [],
 				)
-				return new Set(gone.flat())
+				const files = yield* readFiles(tenants.forTenant(workspaceId), mounted)
+				return new Set(mounted.filter((id) => files.get(id)?.status !== "ready"))
 			})
+		/** The files a session saved that are still there, by id. */
+		const savedFiles = (
+			workspaceId: WorkspaceId,
+			sessionId: SessionId,
+			ids: ReadonlyArray<FileId>,
+		) =>
+			Effect.map(
+				readFiles(tenants.forTenant(workspaceId), ids),
+				(files) =>
+					new Map(
+						ids.flatMap((id) => {
+							const file = files.get(id)
+							return file?.status === "ready" && file.origin_session_id === sessionId
+								? [[id, fileResource(id, file)] as const]
+								: []
+						}),
+					),
+			)
 		const sessionView = (snapshot: SessionViewSnapshot, agent: AgentVersionSnapshot) =>
 			Effect.map(goneFiles(snapshot.workspace_id, snapshot.resources), (gone) =>
 				serializeSession(snapshot, agent, gone),
@@ -2026,6 +2042,24 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return tenantAgentHeadToVersionSnapshot(head)
 				}
 				return yield* reject(404, `Agent ${agentId} version ${version} not found.`)
+			})
+
+		const agentOfSession = (session: SessionViewSnapshot) =>
+			Effect.flatMap(
+				resolvePinnedAgent(session.agent_id, session.agent_version, session.workspace_id),
+				(agent) =>
+					Effect.map(workspaceModelOfSession(tenants, session, agent.model.id), (model) =>
+						agentInSession(agent, model),
+					),
+			)
+
+		/** The workspace model a session of this agent takes; undefined when the agent names its own. */
+		const workspaceModelOf = ({ model }: AgentVersionSnapshot, workspaceId: WorkspaceId) =>
+			Effect.gen(function* () {
+				const named = yield* workspaceModelFor(tenants, workspaceId, model.id)
+				return named === undefined && isWorkspaceModelAlias(model.id)
+					? yield* reject(400, unsetWorkspaceModelMessage(model.id))
+					: named
 			})
 
 		const existing = (id: SessionId) =>
@@ -2198,11 +2232,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		) =>
 			Effect.gen(function* () {
 				const session = existingSession ?? (yield* existing(id))
-				const pinned = yield* resolvePinnedAgent(
-					session.agent_id,
-					session.agent_version,
-					session.workspace_id,
-				)
+				const pinned = yield* agentOfSession(session)
 				const modelId =
 					session.runtime?.model.id ??
 					decodeSessionOverrides(session.overrides)?.model?.id ??
@@ -2241,12 +2271,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			if (joining.length === 0 || images.length === 0) {
 				return
 			}
-			const tenant = tenants.forTenant(workspaceId)
-			const sizes = yield* Effect.forEach(images, ({ file_id }) =>
-				Effect.map(tenant.getFile(file_id), (file) =>
-					file !== null && file.status === "ready" ? file.size : 0,
-				),
+			const files = yield* readFiles(
+				tenants.forTenant(workspaceId),
+				images.map(({ file_id }) => file_id),
 			)
+			const sizes = images.map(({ file_id }) => {
+				const file = files.get(file_id)
+				return file?.status === "ready" ? file.size : 0
+			})
 			const text = [
 				...pendingQueue.map((m) => m.text),
 				...joining.map((message) => message.content.map((block) => block.text).join("\n")),
@@ -2390,11 +2422,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (!toolsAsked && model === undefined) {
 					return { overrides: encodeSessionOverrides(withChoices) ?? null }
 				}
-				const agent = yield* resolvePinnedAgent(
-					session.agent_id,
-					session.agent_version,
-					session.workspace_id,
-				)
+				const agent = yield* agentOfSession(session)
 				const selectedHarness = session.runtime?.harness ?? agent.harness
 				if (!isAgentHarness(selectedHarness)) {
 					return yield* reject(400, `Agent ${session.agent_id} has no available harness.`)
@@ -2499,12 +2527,16 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			asked: Parameters<typeof mergeOverrides>[1],
 		) =>
 			Effect.gen(function* () {
-				const [from, to] = yield* Effect.all([
+				const [from, declared] = yield* Effect.all([
 					resolvePinnedAgent(session.agent_id, session.agent_version, session.workspace_id),
 					resolvePinnedAgent(session.agent_id, version, session.workspace_id),
 				])
+				const workspaceModel = yield* workspaceModelOf(declared, session.workspace_id)
+				const recorded: Pick<SessionViewSnapshot, "workspace_model"> =
+					workspaceModel === undefined ? {} : { workspace_model: workspaceModel }
+				const to = agentInSession(declared, workspaceModel)
 				const configuration = yield* mergeOverrides(
-					{ ...session, agent_version: version },
+					{ ...Struct.omit(session, ["workspace_model"]), ...recorded, agent_version: version },
 					{ ...asked, mcp_server_credentials: asked.mcp_server_credentials ?? [] },
 					from,
 				)
@@ -2532,7 +2564,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					),
 				)
 				return {
-					agent: { version, harness: to.harness, model: to.model.id, resources },
+					agent: { version, harness: to.harness, model: to.model.id, ...recorded, resources },
 					removed,
 					configuration,
 				}
@@ -3183,8 +3215,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						? undefined
 						: (version, resolvedAgent) =>
 								Effect.gen(function* () {
-									const pinned =
+									const declared =
 										resolvedAgent ?? (yield* resolvePinnedAgent(agentId, version, workspaceId))
+									const pinned = agentInSession(
+										declared,
+										yield* workspaceModelOf(declared, workspaceId),
+									)
 									if (!isAgentHarness(pinned.harness)) {
 										return yield* reject(400, `Agent ${agentId} has no available harness.`)
 									}
@@ -3209,8 +3245,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (exceeded !== undefined) {
 					return yield* reject(400, exceeded)
 				}
-				const pinnedReady =
+				const declaredAgent =
 					given.agent ?? (yield* resolvePinnedAgent(agentId, given.agent_version, workspaceId))
+				const workspaceModel = yield* workspaceModelOf(declaredAgent, workspaceId)
+				const pinnedReady = agentInSession(declaredAgent, workspaceModel)
 				yield* refuseArchivedSubagents(pinnedReady, workspaceId)
 				if (overrideModel !== undefined) {
 					if (!isAgentHarness(pinnedReady.harness)) {
@@ -3278,6 +3316,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						environment_id: environmentId,
 						harness: pinnedReady.harness,
 						model: overrideModel?.id ?? pinnedReady.model.id,
+						...(workspaceModel === undefined ? {} : { workspace_model: workspaceModel }),
 						agent_default_model_spend_limit_micro_usd:
 							pinnedReady.default_model_spend_limit_micro_usd ?? null,
 						title,
@@ -3942,17 +3981,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("taskArtifacts", ({ params, query }) =>
 				Effect.gen(function* () {
 					const { files } = yield* taskOf(params.session_id)
-					const tenant = tenants.forTenant(yield* CurrentWorkspace)
-					const data = yield* Effect.forEach(
-						files.filter((f) => f.kind === query.kind),
-						({ file }) =>
-							Effect.map(tenant.getFile(file.file_id), (state) =>
-								state?.status === "ready" && state.origin_session_id === params.session_id
-									? [fileResource(file.file_id, state)]
-									: [],
-							),
-					)
-					return { data: data.flat() }
+					const ids = files.flatMap(({ kind, file }) => (kind === query.kind ? [file.file_id] : []))
+					const saved = yield* savedFiles(yield* CurrentWorkspace, params.session_id, ids)
+					return { data: ids.flatMap((id) => saved.get(id) ?? []) }
 				}).pipe(handled),
 			)
 			.handle("create", ({ payload, headers }) =>
@@ -4139,6 +4170,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											? undefined
 											: payload.model_spend_limit_micro_usd,
 								}),
+						...(moved === undefined ? {} : { workspace_model: moved.agent.workspace_model }),
 					}
 					const patch = {
 						...(payload.title === undefined ? {} : { title: payload.title }),
@@ -4169,7 +4201,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							to: moved.agent.version,
 							harness: moved.agent.harness,
 							model: moved.agent.model,
-							from_resources: current.resources.map(({ id }) => id),
+							from_resources: JSON.stringify(current.resources),
 							removed_resources: moved.removed,
 							patch,
 						})
@@ -4254,11 +4286,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const model = normalizeAgentModel(payload.model)
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
-					const agent = yield* resolvePinnedAgent(
-						current.agent_id,
-						current.agent_version,
-						workspaceId,
-					)
+					const agent = yield* agentOfSession(current)
 					yield* checkRuntime(DEFAULT_AGENT_HARNESS, model.id, agent, workspaceId)
 					const selection = yield* sessions.forSession(sessionId).selectRuntime({
 						harness: DEFAULT_AGENT_HARNESS,
@@ -4348,22 +4376,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								.slice(1)
 								.find((row) => !decodeSkippedOutputs(row.skipped_json).some((e) => e.path === "*"))
 						: record
-					const tenant = tenants.forTenant(workspaceId)
-					const saved =
+					const ids =
 						filesRecord === undefined
 							? []
-							: yield* Effect.forEach(
-									decodeSavedOutputs(filesRecord.saved_json),
-									({ file_id }) =>
-										Effect.map(tenant.getFile(file_id), (state) =>
-											state !== null &&
-											state.status === "ready" &&
-											state.origin_session_id === sessionId
-												? [fileResource(file_id, state)]
-												: [],
-										),
-									{ concurrency: 8 },
-								)
+							: decodeSavedOutputs(filesRecord.saved_json).map(({ file_id }) => file_id)
+					const saved = yield* savedFiles(workspaceId, sessionId, ids)
 					const skipped = rawSkipped.filter((entry) => entry.path !== "*")
 					return {
 						type: "session_outputs" as const,
@@ -4371,7 +4388,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						turn: record.turn,
 						status: isSkippedTurn ? ("skipped" as const) : ("saved" as const),
 						reason: isSkippedTurn ? sentinel.reason : null,
-						files: saved.flat(),
+						files: ids.flatMap((id) => saved.get(id) ?? []),
 						skipped,
 						recorded_at: record.turn === 0 ? null : DateTime.makeUnsafe(record.saved_at),
 					}
@@ -4417,35 +4434,27 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						limit: query.limit ?? MAX_OUTPUT_HISTORY_PAGE_SIZE,
 						order: query.order ?? "asc",
 					})
-					const tenant = tenants.forTenant(workspaceId)
-					const savedFiles = yield* Cache.make({
-						capacity: MAX_OUTPUT_HISTORY_PAGE_SIZE * MAX_OUTPUT_FILES,
-						lookup: (fileId: FileId) =>
-							Effect.map(tenant.getFile(fileId), (state) =>
-								state !== null && state.status === "ready" && state.origin_session_id === sessionId
-									? [fileResource(fileId, state)]
-									: [],
-							),
-					})
-					const { data, lastHandled, firstOmitted } = yield* hydratePage(page.data, (record) =>
-						Effect.gen(function* () {
+					const captures = page.data.map((record) => ({
+						...record,
+						ids: decodeSavedOutputs(record.saved_json).map(({ file_id }) => file_id),
+					}))
+					const saved = yield* savedFiles(
+						workspaceId,
+						sessionId,
+						captures.flatMap(({ ids }) => ids),
+					)
+					const { data, lastHandled, firstOmitted } = yield* hydratePage(captures, (record) =>
+						Effect.sync(() => {
 							const rawSkipped = decodeSkippedOutputs(record.skipped_json)
 							const sentinel = rawSkipped.find((entry) => entry.path === "*")
 							const isSkippedTurn = sentinel !== undefined
-							const savedEntries = decodeSavedOutputs(record.saved_json)
-							const saved = yield* Effect.forEach(
-								savedEntries,
-								({ file_id }) => Cache.get(savedFiles, file_id),
-								{ concurrency: 8 },
-							)
-							const flatSaved = saved.flat()
 							return {
 								type: "session_output_capture" as const,
 								session_id: sessionId,
 								turn: record.turn,
 								status: isSkippedTurn ? ("skipped" as const) : ("saved" as const),
 								reason: isSkippedTurn ? sentinel.reason : null,
-								files: flatSaved,
+								files: record.ids.flatMap((id) => saved.get(id) ?? []),
 								skipped: rawSkipped.filter((entry) => entry.path !== "*"),
 								recorded_at: DateTime.makeUnsafe(record.saved_at),
 							}
@@ -4521,12 +4530,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (session.status === "terminated") {
 						return yield* rejectEnded(session.id, session)
 					}
-					const stub = sessions.forSession(session.id)
-					const details = yield* stub.getDetails()
-					const kept = decodeSessionResourcesJson(details.resources_json).filter(
-						(r) => r.id !== resource.id,
-					)
-					yield* stub.patchDetails({ resources_json: JSON.stringify(kept) })
+					yield* sessions.forSession(session.id).changeMount({ type: "remove", id: resource.id })
 					return { id: resource.id, type: "session_resource_deleted" as const }
 				}).pipe(handled),
 			)
@@ -6218,10 +6222,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									409,
 									`The machine of session ${params.session_id} is running a command. Restore its workspace once the command ends.`,
 								)
-							: outcome.status === "not_committed"
+							: outcome.status !== "unknown_commit"
 								? reject(
 										409,
-										`The workspace of session ${params.session_id} could not be saved as a commit, so nothing was restored. A file over 512 MiB is the usual cause: move it out of the workspace, then restore again.`,
+										`The workspace of session ${params.session_id} could not be saved as a commit, so nothing was restored. ${UNCOMMITTED[outcome.status]}`,
 									)
 								: reject(
 										404,

@@ -5,6 +5,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 import { decodeAgentSubagents } from "@checkfu/domain/Agent"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -12,6 +13,7 @@ import { SessionClient } from "./SessionClient.ts"
 import { keyedSessionId } from "./SessionKey.ts"
 import { SessionRunner } from "./SessionRunner.ts"
 import { toolTraceparent } from "./TurnTrace.ts"
+import { mountsForCopy } from "./SessionMountChange.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
@@ -272,7 +274,10 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					const refName = `refs/heads/subagent/${childId}`
 					const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
 					// What the parent last saved, read as a fork of its whole log reads it.
-					const { commitIdAtSeq: saved } = yield* parent.exportForkSnapshot(undefined, { limit: 1 })
+					const { commitIdAtSeq: saved, endedTurnAtSeq } = yield* parent.exportForkSnapshot(
+						undefined,
+						{ limit: 1 },
+					)
 					if (saved === null) {
 						startedWith = NOTHING_SAVED
 					} else if (repos === undefined) {
@@ -293,13 +298,22 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						title: clip(request.task.split("\n")[0] ?? "", 120),
 						// GET /v1/sessions?metadata=parent_session_id=<id> lists a session's subagents.
 						metadata_json: JSON.stringify({ [SUBAGENT_PARENT_KEY]: sessionId }),
-						resources: decodeSessionResourcesJson(details.resources_json),
+						// The child's turns start at 1 again, so the turn its parent saved in says nothing about them.
+						resources: mountsForCopy(
+							decodeSessionResourcesJson(details.resources_json),
+							endedTurnAtSeq,
+						).map((mount) =>
+							mount.type === "artifact" ? Struct.omit(mount, ["saved_in_turn"]) : mount,
+						),
 						// The parent's settings and server choices are for its own agent. A listed agent keeps its
 						// own settings, and its servers bind from the same vaults.
 						...(request.agent === undefined
 							? {
 									overrides_json: details.overrides_json,
 									mcp_server_credentials: ext.mcp_server_credentials,
+									...(ext.workspace_model === undefined
+										? {}
+										: { workspace_model: ext.workspace_model }),
 								}
 							: { mcp_server_credentials: [] }),
 						...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),

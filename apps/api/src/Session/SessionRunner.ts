@@ -63,6 +63,7 @@ import {
 	DEFAULT_WORKSPACE_ID,
 	MAX_AGENT_SYSTEM_LENGTH,
 	WorkspaceId,
+	isWorkspaceModelAlias,
 } from "@checkfu/sdk/Schemas"
 import type { BudgetStop, StopReason } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
@@ -79,7 +80,6 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
-import * as Struct from "effect/Struct"
 import {
 	forkBackground,
 	isInsideWorkerRequest,
@@ -105,6 +105,7 @@ import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLi
 import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
 import type { RunBudgetStanding } from "../Workflow/AutomationStore.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
+import { workspaceModelFor } from "../Workspaces/WorkspaceModels.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService, SessionStub } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
@@ -116,6 +117,7 @@ import {
 } from "./SessionState.ts"
 import type { OpenSessionInput, SessionCoreState } from "./SessionState.ts"
 import { subagentsSettledSpend } from "./SubagentSpend.ts"
+import { mountsForCopy } from "./SessionMountChange.ts"
 import {
 	DEFAULT_EXTENDED_CONTEXT,
 	EMPTY_MODEL_USAGE,
@@ -238,11 +240,12 @@ interface ForkSessionInput {
 	readonly at_seq?: number
 	readonly title?: string | null
 	readonly metadata_json?: string
-	/** The agent version in force at `at_seq` with its mounts, when the source has moved to another since. */
+	/** The agent version in force at `at_seq` with its workspace model and mounts, when the source has moved to another since. */
 	readonly agent?: {
 		readonly version: number
 		readonly harness: string
 		readonly model: string
+		readonly workspace_model?: NonNullable<OpenSessionInput["workspace_model"]>
 		readonly resources: OpenSessionInput["resources"]
 	}
 	/** What the fork runs, whole. Without it the fork runs what its source does. */
@@ -1915,6 +1918,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					? given
 					: { ...given, model_spend_limit_micro_usd: inherited }
 			const stub = sessions.forSession(input.session_id)
+			const workspaceModel =
+				input.workspace_model ??
+				(yield* workspaceModelFor(tenants, input.workspace_id, input.model))
 			const unattended =
 				input.unattended !== undefined
 					? input.unattended
@@ -1928,7 +1934,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				agentVersion: input.agent_version,
 				environmentId: input.environment_id,
 				harness: input.harness,
-				model: input.model,
+				model: isWorkspaceModelAlias(input.model)
+					? (workspaceModel?.id ?? input.model)
+					: input.model,
 				...(input.lineage_id === undefined ? {} : { lineageId: input.lineage_id }),
 				...(input.ref_name === undefined ? {} : { refName: input.ref_name }),
 				...(input.parent_session_id === undefined
@@ -1969,6 +1977,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.channel_conversation === undefined
 					? {}
 					: { channel_conversation: input.channel_conversation }),
+				...(workspaceModel === undefined ? {} : { workspace_model: workspaceModel }),
 				...(input.connect_vault === undefined ? {} : { connect_vault: input.connect_vault }),
 				...(input.connect_link === undefined ? {} : { connect_link: input.connect_link }),
 				...(unattended === undefined ? {} : { unattended }),
@@ -3549,10 +3558,13 @@ const executeForkSession = (
 		}
 		const forkRefName = `refs/heads/fork/${input.new_session_id}`
 		const sourceExt = decodeSessionExtendedContext(sourceDetails.system_context_json)
-		const agent = input.agent ?? {
+		const agent: NonNullable<ForkSessionInput["agent"]> = input.agent ?? {
 			version: sourceMeta.agentVersion,
 			harness: sourceMeta.harness,
 			model: sourceMeta.model,
+			...(sourceExt.workspace_model === undefined
+				? {}
+				: { workspace_model: sourceExt.workspace_model }),
 			resources: decodeSessionResourcesJson(sourceDetails.resources_json),
 		}
 		const sourceRuntime = decodeSessionRuntimeJson(sourceDetails.runtime_json)
@@ -3565,11 +3577,6 @@ const executeForkSession = (
 				? sourceExt.model_spend_limit_micro_usd
 				: (input.model_spend_limit_micro_usd ?? undefined)
 		const keptTurn = firstPage.endedTurnAtSeq
-		// A fork takes its files from the cut and its mounts from now. With older files, a save would put
-		// back what its source has replaced since.
-		const filesAreCurrent =
-			(input.at_seq === undefined || input.at_seq === firstPage.latestSeq) &&
-			keptTurn === firstPage.turnAtSeq
 		const published = (sourceExt.published ?? []).filter((exchange) => exchange.turn <= keptTurn)
 		let initializedByThisCall = false
 		// A fork that fails before it is published is undone by its own object, which retries what fails.
@@ -3682,15 +3689,14 @@ const executeForkSession = (
 					input.configuration === undefined
 						? sourceDetails.overrides_json
 						: input.configuration.overrides_json,
-				resources: agent.resources.map((resource) =>
-					resource.type === "artifact" && !filesAreCurrent
-						? Struct.omit(resource, ["access", "older_copies"])
-						: resource,
-				),
+				resources: mountsForCopy(agent.resources, keptTurn),
 				mcp_server_credentials:
 					input.configuration?.mcp_server_credentials ?? sourceExt.mcp_server_credentials,
 				machine_credentials: sourceExt.machine_credentials,
 				vault_ids: sourceExt.vault_ids,
+				...(agent.workspace_model === undefined
+					? {}
+					: { workspace_model: agent.workspace_model }),
 				...(spendLimit === undefined ? {} : { model_spend_limit_micro_usd: spendLimit }),
 				lineage_id: firstPage.lineageId,
 				ref_name: forkRefName,

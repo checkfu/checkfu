@@ -2267,6 +2267,7 @@ export const makeSessionObjectController = (
 		getDetails: () => Effect.sync(() => store().getDetails()),
 		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
 		selectRuntime: (next) => Effect.sync(() => store().selectRuntime(next)),
+		changeMount: (change) => Effect.sync(() => store().changeMount(change)),
 		putToolConfirmation: (input) =>
 			Effect.promise(async () => {
 				const stored = store().putToolConfirmation(input)
@@ -2810,6 +2811,7 @@ export const SessionDOLive = SessionDO.make(
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,
 					selectRuntime: controller.selectRuntime,
+					changeMount: controller.changeMount,
 					putToolConfirmation: controller.putToolConfirmation,
 					getToolConfirmation: controller.getToolConfirmation,
 					callToolUrl: controller.callToolUrl,

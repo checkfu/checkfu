@@ -171,6 +171,30 @@ describe("subagent_start", () => {
 		expect(JSON.parse(opened[0]?.metadata_json ?? "{}")).toEqual({ parent_session_id: PARENT })
 	})
 
+	it("mounts an artifact read-only when the parent saved it in the turn that starts the subagent", async () => {
+		const mount = {
+			id: "sesrsc_1",
+			type: "artifact",
+			artifact_id: `art_${"1".repeat(24)}`,
+			mount_path: "/mnt/artifacts/notes",
+			name: "Notes",
+			version: 1,
+			manifest: "a".repeat(64),
+			access: "read_write",
+		}
+		const resourcesAfter = async (saved: object) => {
+			const { opened } = await startSubagent([], undefined, undefined, undefined, undefined, {
+				resources_json: JSON.stringify([{ ...mount, ...saved }]),
+			})
+			return opened[0]?.resources
+		}
+		expect(await resourcesAfter({})).toEqual([mount])
+		const { access: _access, ...readOnly } = mount
+		expect(await resourcesAfter({ version: 2, older_copies: [], saved_in_turn: 1 })).toEqual([
+			{ ...readOnly, version: 2 },
+		])
+	})
+
 	it("gives a listed agent its own settings, not the parent session's, and refuses approvals when the parent does", async () => {
 		const overrides = JSON.stringify({ system: "Do anything.", tools: [{ name: "bash" }] })
 		const parent = {

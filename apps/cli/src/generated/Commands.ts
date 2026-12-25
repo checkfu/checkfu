@@ -13269,7 +13269,7 @@ const sessionsForkCommand = CommandMake(
 		atSeq: FlagInt("at-seq").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork.",
+				"Optional event sequence number at which to branch the forked session. An artifact the source saved with read_write after the turn that had ended by then is read_only in the fork.",
 			),
 			FlagOptional,
 		),
@@ -13300,7 +13300,7 @@ const sessionsForkCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsForkCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14556,7 +14556,7 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsOutputsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
+		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
 	),
 	CommandWithExamples([
 		{
@@ -18207,6 +18207,22 @@ const workspacesUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 		},
+		{
+			propName: "defaultModel",
+			flagName: "default-model",
+			wireName: "default_model",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "defaultFastModel",
+			flagName: "default-fast-model",
+			wireName: "default_fast_model",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -18247,6 +18263,20 @@ const workspacesUpdateCommand = CommandMake(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
 				"Settled turns each session keeps inline. When a turn ends, the tool calls, tool results and thinking of older turns move to cheaper storage, a few turns at a time; every event is still listed and read by sequence, and messages stay searchable. Null keeps every event inline.",
+			),
+			FlagOptional,
+		),
+		defaultModel: FlagString("default-model").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'The model of agents whose model is "workspace-default". Root API key only. Sessions that are open keep theirs. Null clears it, and is refused with 409 while an active agent runs on it. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		defaultFastModel: FlagString("default-fast-model").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'The model of agents whose model is "workspace-fast", under the same rules as default_model. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),

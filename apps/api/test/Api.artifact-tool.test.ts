@@ -1505,6 +1505,27 @@ describe("saving the next version of a mounted artifact", () => {
 			}),
 		))
 
+	it("mounts the artifact read-only in a fork taken in the turn that saved it", () =>
+		withSessions((apiFetch, { createSessionWith, workspaceFiles, saveTo }) =>
+			Effect.gen(function* () {
+				const { id } = yield* createFolder(apiFetch, [{ path: "todo.md", content: "- first" }])
+				const session = yield* createSessionWith([writable(id)])
+				const forked = Effect.gen(function* () {
+					const response = yield* request(apiFetch, "POST", `/v1/sessions/${session.id}/fork`, {})
+					expect(response.status).toBe(201)
+					const { resources } = yield* json<{
+						resources: ReadonlyArray<{ artifact_id: string; access?: string }>
+					}>(response)
+					expect(resources.map(({ artifact_id }) => artifact_id)).toEqual([id])
+					return resources[0]?.access ?? "read_only"
+				})
+				expect(yield* forked).toBe("read_write")
+				workspaceFiles(session.id).set("/workspace/out/todo.md", "- second")
+				expect(yield* saveTo(session.id, "/workspace/out")).toContain("version 2")
+				expect(yield* forked).toBe("read_only")
+			}),
+		))
+
 	it(
 		"refuses a save once it cannot remember another copy that other sessions replaced",
 		{ timeout: 90_000 },

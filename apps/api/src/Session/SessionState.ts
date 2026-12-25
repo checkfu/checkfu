@@ -6,7 +6,7 @@ import type {
 	SessionRuntime,
 } from "@checkfu/domain/Session"
 import type { PublishedTurn, Unattended } from "@checkfu/pi/session-protocol"
-import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId, WorkspaceModel } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import {
 	MAX_RECOVERY_STRIKES,
@@ -612,6 +612,8 @@ export interface OpenSessionInput {
 	readonly automation_run?: SessionExtendedContext["automation_run"]
 	readonly budget_run_id?: string
 	readonly channel_conversation?: string
+	/** The workspace model a fork or a subagent's copy keeps; read from the workspace when the model names it. */
+	readonly workspace_model?: WorkspaceModel
 	/** The one vault where a link the person in the conversation is handed saves their account. */
 	readonly connect_vault?: string
 	/** Where such a link of a session made by API is served and returns to. A channel's session asks its channel. */

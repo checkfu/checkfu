@@ -687,4 +687,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			...timeRollup("agent"),
 		],
 	},
+	{
+		version: 71,
+		name: "workspace_default_models",
+		statements: [
+			"ALTER TABLE workspaces ADD COLUMN default_model TEXT",
+			"ALTER TABLE workspaces ADD COLUMN default_fast_model TEXT",
+		],
+	},
 ]

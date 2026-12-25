@@ -29,6 +29,10 @@ import * as Mac from "effect/crypto/Mac"
 import { submittedSessionEventId } from "@checkfu/domain/Session"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
+import {
+	MODEL_RETIREMENT_CRON,
+	announceModelRetirements,
+} from "./Webhooks/ModelRetirementNotices.ts"
 import { PRICE_REFRESH_CRON, priceRefreshSource, refreshPrices } from "./Pi/PriceRefresh.ts"
 import { ArtifactBucket } from "./Artifacts/ArtifactBucket.ts"
 import * as Layer from "effect/Layer"
@@ -491,6 +495,13 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)
 	const runtime = yield* Cloudflare.Worker
 	yield* schedulePriceRefresh(runtime)
+	yield* Cloudflare.Workers.cron(MODEL_RETIREMENT_CRON, () =>
+		announceModelRetirements.pipe(
+			Effect.catchCause((cause) => Effect.logError("Model retirements were not announced", cause)),
+			Effect.provide(services),
+			Effect.provideService(RuntimeContext, runtime),
+		),
+	).pipe(Effect.provide(Cloudflare.Workers.CronEventSourceLive))
 	const images = yield* Cloudflare.Images.Images("MESSAGE_IMAGES").pipe(
 		Effect.provide(Cloudflare.Images.ImagesBinding),
 	)

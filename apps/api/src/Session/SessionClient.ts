@@ -123,6 +123,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			getDetails: () => call("getDetails", (s) => s.getDetails()),
 			patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
 			selectRuntime: (next) => call("selectRuntime", (s) => s.selectRuntime(next)),
+			changeMount: (change) => call("changeMount", (s) => s.changeMount(change)),
 			putToolConfirmation: (input) =>
 				call("putToolConfirmation", (s) => s.putToolConfirmation(input)),
 			getToolConfirmation: (id) => call("getToolConfirmation", (s) => s.getToolConfirmation(id)),
@@ -284,6 +285,7 @@ export const makeSessionClientFromStores = (
 			getDetails: () => Effect.sync(() => s().getDetails()),
 			patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
 			selectRuntime: (next) => Effect.sync(() => s().selectRuntime(next)),
+			changeMount: (change) => Effect.sync(() => s().changeMount(change)),
 			putToolConfirmation: (input) => Effect.sync(() => s().putToolConfirmation(input)),
 			getToolConfirmation: (id) => Effect.sync(() => s().getToolConfirmation(id)),
 			callToolUrl: () =>

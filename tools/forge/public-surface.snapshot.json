@@ -10436,7 +10436,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "f21093c2bea2e59b19209a984956ba7dda4b5807259b56067b6704836e8b167d"
+						"schemaHash": "06291956ee90999a59f3c5cd3ab0f2d8a474ed88b70c601d236c97c9744c28e5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10489,6 +10489,8 @@
 							"admission",
 							"archived_at",
 							"created_at",
+							"default_fast_model",
+							"default_model",
 							"description",
 							"event_archive_after_turns",
 							"id",
@@ -10514,7 +10516,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "3eb80805f9dd7bce8636f757cce7e6c3e50981833adff62dc528da443c2a3aed"
+						"schemaHash": "a1611c74cee8f779df9c622c58d4bee90bc43d8fdcd3d7c3a2fe4ef19e317133"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -20576,7 +20578,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "event_types", "filters", "url"],
 					"requiredFields": ["event_types", "url"],
-					"schemaHash": "5ed43696158ad3c056fb5251659708d721237da33cb55031ee159b717da5a817"
+					"schemaHash": "0c2a8ea0793e80d300e7408b1cbeeb93b80cb6f48a049519fb6107d934169a5e"
 				},
 				"responses": {
 					"201": {
@@ -20673,7 +20675,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "event_types", "filters", "reactivate", "url"],
 					"requiredFields": [],
-					"schemaHash": "a56b1c595aad25e4f1cc462986d04830eb3ff8726f8522d1a56b12650f43af56"
+					"schemaHash": "cdf433421a1a819b7eaf2b1332a1670a6ee962b5ed89da00b292d946f3167a3b"
 				},
 				"responses": {
 					"200": {
@@ -21201,6 +21203,8 @@
 							"admission",
 							"archived_at",
 							"created_at",
+							"default_fast_model",
+							"default_model",
 							"description",
 							"event_archive_after_turns",
 							"id",
@@ -21226,7 +21230,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "3eb80805f9dd7bce8636f757cce7e6c3e50981833adff62dc528da443c2a3aed"
+						"schemaHash": "a1611c74cee8f779df9c622c58d4bee90bc43d8fdcd3d7c3a2fe4ef19e317133"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -21285,6 +21289,8 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"admission",
+						"default_fast_model",
+						"default_model",
 						"description",
 						"event_archive_after_turns",
 						"limits",
@@ -21292,7 +21298,7 @@
 						"name"
 					],
 					"requiredFields": [],
-					"schemaHash": "19569fc4f254c00eb7025ef1c6a957056802f62635fc357e3a783a2a965ddc08"
+					"schemaHash": "ce6407e8a475dc5d151d3300b7ea512ac6f0227d088ccdd646d982143fb3503b"
 				},
 				"responses": {
 					"200": {
@@ -21301,6 +21307,8 @@
 							"admission",
 							"archived_at",
 							"created_at",
+							"default_fast_model",
+							"default_model",
 							"description",
 							"event_archive_after_turns",
 							"id",
@@ -21326,7 +21334,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "3eb80805f9dd7bce8636f757cce7e6c3e50981833adff62dc528da443c2a3aed"
+						"schemaHash": "a1611c74cee8f779df9c622c58d4bee90bc43d8fdcd3d7c3a2fe4ef19e317133"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -21387,6 +21395,8 @@
 							"admission",
 							"archived_at",
 							"created_at",
+							"default_fast_model",
+							"default_model",
 							"description",
 							"event_archive_after_turns",
 							"id",
@@ -21412,7 +21422,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "3eb80805f9dd7bce8636f757cce7e6c3e50981833adff62dc528da443c2a3aed"
+						"schemaHash": "a1611c74cee8f779df9c622c58d4bee90bc43d8fdcd3d7c3a2fe4ef19e317133"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -21685,6 +21695,8 @@
 							"admission",
 							"archived_at",
 							"created_at",
+							"default_fast_model",
+							"default_model",
 							"description",
 							"event_archive_after_turns",
 							"id",
@@ -21710,7 +21722,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "3eb80805f9dd7bce8636f757cce7e6c3e50981833adff62dc528da443c2a3aed"
+						"schemaHash": "a1611c74cee8f779df9c622c58d4bee90bc43d8fdcd3d7c3a2fe4ef19e317133"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -23538,7 +23550,7 @@
 			"WebhookEventEnvelope": {
 				"fields": ["created_at", "data", "id", "type"],
 				"required": ["created_at", "data", "id", "type"],
-				"schemaHash": "5b3d77136f9f62e2012ed9c41da6c717037226fed2e5f396f27afce20874ddfb"
+				"schemaHash": "d4a954a7f3c31c3c6dfcce9d1d910914e88d96c9067b46b6273f20e4c74febe0"
 			}
 		}
 	},
@@ -24002,6 +24014,7 @@
 				"memory_store.archived",
 				"memory_store.created",
 				"memory_store.deleted",
+				"model.retiring",
 				"session.forked",
 				"session.outputs_recorded",
 				"session.status_idled",
@@ -24018,7 +24031,7 @@
 				"workspace.checkpoint",
 				"workspace.restored"
 			],
-			"schemaHash": "5b3d77136f9f62e2012ed9c41da6c717037226fed2e5f396f27afce20874ddfb"
+			"schemaHash": "d4a954a7f3c31c3c6dfcce9d1d910914e88d96c9067b46b6273f20e4c74febe0"
 		}
 	},
 	"sdk": {
@@ -25765,6 +25778,7 @@
 					"ClientEventId",
 					"cloudflareDecisionModel",
 					"CodingTaskMount",
+					"ConcreteModelId",
 					"ConflictError",
 					"ConnectorPermissionPolicy",
 					"ContentBlock",
@@ -25875,6 +25889,7 @@
 					"isSinglePathSegment",
 					"isTransientHttpError",
 					"isTransientHttpStatus",
+					"isWorkspaceModelAlias",
 					"LinearWebhookEvents",
 					"ListApiKeysResponse",
 					"ListAuditResponse",
@@ -26277,6 +26292,8 @@
 					"WorkflowSessionLink",
 					"WorkflowToolUrl",
 					"Workspace",
+					"WORKSPACE_DEFAULT_MODEL",
+					"WORKSPACE_FAST_MODEL",
 					"WORKSPACE_HEADER",
 					"WorkspaceAdmission",
 					"WorkspaceAdmissionReason",
@@ -26285,6 +26302,7 @@
 					"WorkspaceId",
 					"WorkspaceLimits",
 					"WorkspaceMaxRunningSessions",
+					"WorkspaceModel",
 					"WorkspaceName",
 					"WorkspaceNewWork",
 					"WorkspaceRequestsPerMinute",
@@ -26765,6 +26783,8 @@
 					"WorkspaceMembersCreateParams",
 					"WorkspaceMembersSyncParams",
 					"WorkspaceMembersUpdateParams",
+					"WorkspaceModel",
+					"WorkspaceModelAlias",
 					"WorkspaceRequestsPerMinute",
 					"WorkspaceStatus",
 					"WorkspaceUpdateParams",
@@ -27449,6 +27469,7 @@
 					"CargoPackage",
 					"cloudflareDecisionModel",
 					"CodingTaskMount",
+					"ConcreteModelId",
 					"ConnectorPermissionPolicy",
 					"ContentBlock",
 					"ContentSha256",
@@ -27535,6 +27556,7 @@
 					"isDecisionCredentialProvider",
 					"isNotBlank",
 					"isSinglePathSegment",
+					"isWorkspaceModelAlias",
 					"LinearWebhookEvents",
 					"ListApiKeysResponse",
 					"ListAuditResponse",
@@ -27892,6 +27914,8 @@
 					"WorkflowSessionLink",
 					"WorkflowToolUrl",
 					"Workspace",
+					"WORKSPACE_DEFAULT_MODEL",
+					"WORKSPACE_FAST_MODEL",
 					"WORKSPACE_HEADER",
 					"WorkspaceAdmission",
 					"WorkspaceAdmissionReason",
@@ -27900,6 +27924,7 @@
 					"WorkspaceId",
 					"WorkspaceLimits",
 					"WorkspaceMaxRunningSessions",
+					"WorkspaceModel",
 					"WorkspaceName",
 					"WorkspaceNewWork",
 					"WorkspaceRequestsPerMinute",
@@ -28120,6 +28145,8 @@
 					"Workspace",
 					"WorkspaceId",
 					"WorkspaceLimits",
+					"WorkspaceModel",
+					"WorkspaceModelAlias",
 					"WorkspaceRequestsPerMinute",
 					"WorkspaceStatus",
 					"WritePrecondition"
@@ -38037,6 +38064,18 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
+					"name": "default-fast-model",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "default-model",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
 					"name": "description",
 					"aliases": [],
 					"required": false,
@@ -38395,7 +38434,7 @@
 			"fields": ["$schema", "description", "event_types", "filters", "type", "url"],
 			"required": ["event_types", "url"],
 			"defs": [],
-			"schemaHash": "c08021c7dfd3e975cd9154f84edfa1738697962660420efc392dcfc55c70ea15"
+			"schemaHash": "ad6e124933aafdf01a5d630b31cbfb7a6024dd1d56a7f5d825b999e6c45cc258"
 		}
 	},
 	"mcp": {
