@@ -796,7 +796,7 @@ const entriesOf = (messages: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArra
 /**
  * Writes `messages` as entries of their own in one commit, once. With `replaces` they become the whole context, in
  * place of everything before them or only while the named entry still starts it. No reader finds a part of them, or
- * finds them beside what they replace.
+ * finds them beside what they replace. False, with nothing written, when another entry starts the context by now.
  */
 const writeHistory = async (
 	pi: Harness,
@@ -806,29 +806,32 @@ const writeHistory = async (
 		readonly replaces?: EntryId | "everything"
 		readonly data?: { readonly turn: number }
 	} = {},
-): Promise<void> => {
+): Promise<boolean> => {
 	const { replaces, data } = options
 	for (;;) {
-		const running = await pi.commit(async (tx) => {
+		const written = await pi.commit(async (tx) => {
 			if ((await tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId)) !== undefined) {
-				return undefined
+				return true
 			}
 			const live = await tx.doc(LiveDoc, ROOT_CONVERSATION_ID)
 			if (live.run !== undefined) {
 				return live.run.taskId
 			}
-			const outdated =
+			if (
 				replaces !== undefined &&
 				replaces !== "everything" &&
 				(await tx.latestHeadMarker(ROOT_CONVERSATION_ID))?.id !== replaces
+			) {
+				return false
+			}
 			let first: EntryId | undefined
-			for (const model of outdated ? [] : entriesOf(messages)) {
+			for (const model of entriesOf(messages)) {
 				const { id } = await tx.appendEntry(ROOT_CONVERSATION_ID, { kind: HISTORY_KIND, model })
 				first ??= id
 			}
 			const entry = await tx.appendEntry(ROOT_CONVERSATION_ID, {
 				kind: HISTORY_KIND,
-				...(replaces === undefined || outdated ? {} : { head: first ?? "self" }),
+				...(replaces === undefined ? {} : { head: first ?? "self" }),
 				...(data === undefined ? {} : { data }),
 			})
 			await tx.createSubmission({
@@ -838,12 +841,12 @@ const writeHistory = async (
 				status: "done",
 				entry: entry.id,
 			})
-			return undefined
+			return true
 		}, BACKGROUND_CONTEXT)
-		if (running === undefined) {
-			return
+		if (typeof written === "boolean") {
+			return written
 		}
-		await pi.waitForTask(running, BACKGROUND_CONTEXT)
+		await pi.waitForTask(written, BACKGROUND_CONTEXT)
 	}
 }
 
@@ -907,21 +910,31 @@ const omitTurnEntries = async (
 	if (conversation === undefined) {
 		return
 	}
-	const { ids, compaction, published } =
-		preloaded?.entries ??
-		(await readTurnEntries(conversation, record.entry, await steerEntries(pi, operationId)))
-	if (compaction !== undefined && compaction !== published) {
+	const { entry } = record
+	const read = async () => readTurnEntries(conversation, entry, await steerEntries(pi, operationId))
+	let turn = preloaded?.entries ?? (await read())
+	for (;;) {
+		const { compaction, published } = turn
+		if (compaction === undefined || compaction === published) {
+			break
+		}
 		const messages = await publishedBefore(
 			conversation,
-			record.entry,
+			entry,
 			compaction,
 			published,
 			restoredLimit,
 		)
-		await writeHistory(pi, requestId, messages, { replaces: compaction.id })
-		return
+		if (await writeHistory(pi, requestId, messages, { replaces: compaction.id })) {
+			return
+		}
+		turn = await read()
+		// With no newer summary it was a reset, and the turn is out of the context.
+		if (turn.compaction?.id === compaction.id) {
+			break
+		}
 	}
-	const edits: Array<ContextEdit> = ids.map((target) => ({ target, action: "omit" }))
+	const edits: Array<ContextEdit> = turn.ids.map((target) => ({ target, action: "omit" }))
 	const submission = await conversation.submit(
 		{
 			type: "write",

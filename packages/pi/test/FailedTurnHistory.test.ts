@@ -1,4 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
+import { CompactionEntry } from "@earendil-works/pi-durable"
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
@@ -378,4 +379,62 @@ describe("the history before a failed turn", () => {
 			await session.close()
 		}
 	})
+
+	it.each(["summary", "reset"] as const)(
+		"leaves the failed turn out when a %s lands while the history is written",
+		async (landing) => {
+			const session = await setUp()
+			try {
+				session.provider.window += 40_000
+				const before = shown(session.contexts.at(-1))
+				const pi = await session.backend.pi()
+				const conversationOf = pi.conversation.bind(pi)
+				let landed = 0
+				pi.conversation = async (...args) => {
+					const conversation = await conversationOf(...args)
+					if (conversation === undefined) {
+						return undefined
+					}
+					const contextOf = conversation.context.bind(conversation)
+					conversation.context = async (context, options) => {
+						const view = await contextOf(context, options)
+						// Only the history before the failed turn is read at an entry.
+						if (options?.at !== undefined && landed === 0) {
+							landed++
+							if (landing === "reset") {
+								await conversation.reset("fresh start", BACKGROUND_CONTEXT)
+								return view
+							}
+							const summary = await conversation.submit(
+								{
+									type: "write",
+									entry: {
+										kind: CompactionEntry.kind,
+										head: "self",
+										model: [{ role: "user", content: "other summary of failed-1.", timestamp: 0 }],
+									},
+								},
+								BACKGROUND_CONTEXT,
+							)
+							await summary.wait(BACKGROUND_CONTEXT)
+						}
+						return view
+					}
+					return conversation
+				}
+				expect(await failTurn(session)).toBe(false)
+				expect(landed).toBe(1)
+				expect(await session.send("again.")).toBe(true)
+				if (landing === "summary") {
+					expect(shown(session.contexts.at(-1)).slice(0, before.length)).toEqual(before)
+				} else {
+					expect(count(session.answered.at(-1), "fresh start")).toBe(1)
+					expect(count(session.answered.at(-1), "published-")).toBe(0)
+				}
+				expect(count(session.answered.at(-1), "failed-")).toBe(0)
+			} finally {
+				await session.close()
+			}
+		},
+	)
 })
