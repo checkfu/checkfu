@@ -20544,6 +20544,102 @@
 							}
 						}
 					},
+					"413": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
 					"429": {
 						"description": "Error",
 						"content": {
@@ -129612,23 +129708,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -188095,23 +188188,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -188566,23 +188656,20 @@
 				"security": [],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -191872,23 +191959,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -194772,23 +194856,20 @@
 				"security": [],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -227718,6 +227799,54 @@
 							}
 						}
 					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
 					"429": {
 						"description": "Error",
 						"content": {
@@ -228178,6 +228307,54 @@
 												"type": {
 													"type": "string",
 													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
 												},
 												"message": {
 													"type": "string"
@@ -228715,6 +228892,54 @@
 												"type": {
 													"type": "string",
 													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
 												},
 												"message": {
 													"type": "string"

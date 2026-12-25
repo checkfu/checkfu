@@ -569,23 +569,30 @@ export const redactApiErrorEnvelope = (error: unknown): LoggableApiFailure | nul
 
 /** A download's answers: the whole file, one requested byte range, or 304 for a matching validator. */
 const RANGED_DOWNLOAD = [
-	HttpApiSchema.StreamUint8Array().annotate({ description: "Complete file" }),
+	HttpApiSchema.StreamUint8Array(),
 	Schema.Uint8Array.pipe(
 		HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
 		HttpApiSchema.status(206),
-	).annotate({ description: "Requested byte range" }),
+	),
 	HttpApiSchema.Empty(304).annotate({
 		description: "The file matches the supplied validator",
 	}),
 ] as const
 
-/** Documents a download's 416, which the handler answers with no body. */
-const withRangeNotSatisfiable = <O extends { readonly responses?: unknown }>(operation: O) => {
+const FILE_BYTES = { "*/*": { schema: { type: "string", format: "binary" } } }
+
+/** Documents a download's bytes, which are sent as the file's own media type, and its 416, which has no body. */
+const withDownloadAnswers = <O extends { readonly responses?: unknown }>(operation: O) => {
 	const responses: unknown = operation.responses
 	return {
 		...operation,
 		responses: {
 			...(typeof responses === "object" ? responses : {}),
+			200: {
+				description: "The complete file; Content-Type names its media type",
+				content: FILE_BYTES,
+			},
+			206: { description: "The requested byte range", content: FILE_BYTES },
 			416: {
 				description: "The requested range does not overlap the file.",
 				headers: {
@@ -8452,6 +8459,7 @@ const workItemParams = {
 }
 
 const RunnerErrors = [...HandlerErrors, ERRORS[401], ERRORS[413]]
+const RunnerBodyErrors = [...RunnerErrors, ERRORS[415]]
 
 /** Request body schema for leasing queued work items from an environment runner endpoint. */
 export const LeaseWorkBody = Schema.Struct({
@@ -8565,7 +8573,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: environmentParams,
 			payload: LeaseWorkBody,
 			success: WorkLease,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Lease work")
 			.annotate(
@@ -8579,7 +8587,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: environmentParams,
 			payload: WorkHeartbeatBody,
 			success: WorkHeartbeat,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Heartbeat leased work")
 			.annotate(
@@ -8593,7 +8601,7 @@ const Runner = HttpApiGroup.make("runner")
 			params: workItemParams,
 			payload: WorkResultBody,
 			success: WorkResultReceipt,
-			error: RunnerErrors,
+			error: RunnerBodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Report a work result")
 			.annotate(
@@ -9898,7 +9906,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "downloadWorkspaceFile" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.add(
 		HttpApiEndpoint.get("searchWorkspace", "/v1/sessions/:session_id/workspace/search", {
@@ -11605,7 +11613,7 @@ const Files = HttpApiGroup.make("files")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "files", endpoint: "content" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.add(
 		HttpApiEndpoint.post("createUpload", "/v1/files/uploads", {
@@ -11721,7 +11729,7 @@ const Files = HttpApiGroup.make("files")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "files", endpoint: "download" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 
 const ARTIFACT_UPLOAD_LIMIT = `A version holds at most ${MAX_ARTIFACT_FILES} files, ${MAX_ARTIFACT_FILE_BYTES / 1024 / 1024} MiB each and ${MAX_ARTIFACT_TOTAL_BYTES / 1024 / 1024} MiB in total. Content sent inline in JSON is at most ${MAX_INLINE_FILE_BYTES / 1024 / 1024} MiB per file and ${MAX_INLINE_TOTAL_BYTES / 1024 / 1024} MiB per request, in a body of at most ${MAX_ARTIFACT_BODY_BYTES} bytes; upload a larger file with POST /v1/files and name it by its id.`
@@ -11977,7 +11985,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "getFileContent" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 	.annotate(OpenApi.Description, "Manage artifacts")
 	.middleware(WorkspaceScope)
@@ -11996,7 +12004,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 				"x-forge-skip": true,
 				"x-checkfu-endpoint": { group: "artifacts", endpoint: "download" },
 			})
-			.annotate(OpenApi.Transform, withRangeNotSatisfiable),
+			.annotate(OpenApi.Transform, withDownloadAnswers),
 	)
 
 const Vaults = HttpApiGroup.make("vaults")
@@ -14167,7 +14175,7 @@ const Decisions = HttpApiGroup.make("decisions")
 		HttpApiEndpoint.post("create", "/v1/decisions", {
 			payload: CreateDecisionsBody,
 			success: DecisionsResponse,
-			error: [...HandlerErrors, ERRORS[403]],
+			error: [...BodyErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Ask the decision model")
 			.annotate(
