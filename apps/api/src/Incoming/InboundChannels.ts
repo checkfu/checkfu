@@ -1476,10 +1476,11 @@ const channelObject = Effect.gen(function* () {
 			const sessionIdFor = Effect.fnUntraced(function* (
 				owned: Binding,
 				job: Pick<DeliveryJob, "thread" | "kind" | "sender">,
+				/** `identityFor` names the session without making the sender a vault. */
+				identityOf: typeof senderIdentity = senderIdentity,
 			) {
 				// A shared conversation never runs with one member's vaults.
-				const identity =
-					job.kind === "direct" ? yield* senderIdentity(owned, job.sender) : undefined
+				const identity = job.kind === "direct" ? yield* identityOf(owned, job.sender) : undefined
 				const session = SessionId.make(
 					yield* idempotentId(digest, "sess", [
 						"channel",
@@ -2339,21 +2340,20 @@ const channelObject = Effect.gen(function* () {
 					joined: [{ id: commandId, ...from }],
 				})
 				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= ADMIT_MS) {
-					// An earlier try may have sent it and lost the receipt.
-					const session =
-						(yield* holderOf(owned, job.thread)) ?? (yield* sessionIdFor(owned, job)).session
-					const sentTurn = yield* sessionRunner.getSession(session, owned.workspaceId).pipe(
-						Effect.flatMap((view) =>
-							view === null
-								? Effect.undefined
-								: Effect.map(
-										readSessionMessageState(session, view.turn, commandId),
-										(state) => state.sentTurn,
-									),
-						),
-						Effect.catchDefect(() => Effect.undefined),
-					)
-					return sentTurn === undefined ? "message_expired" : replyTo(session, sentTurn)
+					// An earlier try may have sent it and lost the receipt. A message this old only reads: a lookup
+					// that fails ends it, where a retry would hold its conversation's later messages.
+					const sent = yield* Effect.gen(function* () {
+						const session =
+							(yield* holderOf(owned, job.thread)) ??
+							(yield* sessionIdFor(owned, job, identityFor)).session
+						const view = yield* sessionRunner.getSession(session, owned.workspaceId)
+						if (view === null) {
+							return undefined
+						}
+						const { sentTurn } = yield* readSessionMessageState(session, view.turn, commandId)
+						return sentTurn === undefined ? undefined : replyTo(session, sentTurn)
+					}).pipe(Effect.catchDefect(() => Effect.undefined))
+					return sent ?? "message_expired"
 				}
 				const access = yield* vault.active(owned)
 				if (access !== "active") {
