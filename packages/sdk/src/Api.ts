@@ -14325,6 +14325,10 @@ export type ActivityToolCall = typeof ActivityToolCall.Type
 /** Response of GET /v1/activity. */
 export const ListActivityResponse = Schema.Struct({
 	data: Schema.Array(ActivityToolCall),
+	unreadable_calls: NonNegativeInt.annotate({
+		description:
+			"How many calls this page leaves out because their stored event can no longer be read.",
+	}),
 	next_page: Schema.NullOr(Schema.String).annotate({
 		description:
 			"Token for the next page, or null when there are no more. A page can be empty and still have a next one.",
@@ -14364,9 +14368,11 @@ const Activity = HttpApiGroup.make("activity")
 				),
 				include: Schema.optionalKey(
 					Schema.Literal("inputs").annotate({
-						description: "inputs adds each call's input. Outputs are never included.",
+						description:
+							"inputs adds each call's input, as the session's events show it, and records the request in the audit log. Outputs are never included.",
 					}),
 				),
+				limit: Schema.optionalKey(ListLimitFromString),
 				page: Schema.optionalKey(NextPage),
 			},
 			success: ListActivityResponse,
@@ -14375,12 +14381,15 @@ const Activity = HttpApiGroup.make("activity")
 			.annotate(OpenApi.Summary, "List tool calls across sessions")
 			.annotate(
 				OpenApi.Description,
-				"List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. Each request is recorded in the audit log.",
+				"List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "activity",
 				"x-forge-method-name": "list",
-				"x-checkfu-cli": { groupDescription: "List what agents did across sessions" },
+				"x-checkfu-cli": {
+					groupDescription: "List what agents did across sessions",
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
 				"x-checkfu-endpoint": { group: "activity", endpoint: "list" },
 				"x-checkfu-mcp": false,
 			}),

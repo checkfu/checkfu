@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import type { SessionEventPage } from "../Session/SessionStore.ts"
@@ -12,43 +13,67 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantRunIndexRow } from "../Tenant/TenantRunIndex.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, reject } from "./HttpHelpers.ts"
-import { decodeCursor, pageToken } from "./RunsHandlers.ts"
 import { serializeStoredEventRow } from "./SessionsHandlers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const DAY_MS = 86_400_000
 const RUNS_PER_PAGE = 50
-/** A page ends after the run that reaches this many calls; a run is never split. */
-const CALLS_PER_PAGE = 1000
 const EVENTS_PER_READ = 200
 
-const CALL_EVENTS = [
+const CALLS: ReadonlyArray<string> = [
 	"agent.tool_use",
 	"agent.mcp_tool_use",
 	"agent.custom_tool_use",
+]
+const CALL_EVENTS = [
+	...CALLS,
 	"agent.tool_result",
 	"agent.mcp_tool_result",
 	"user.custom_tool_result",
 	"user.tool_confirmation",
 ]
 
+/** The last call listed, by its run's end, its event's position and its run. Position 0 means the run is done. */
+const PageCursor = Schema.TemplateLiteralParser([
+	Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	":",
+	Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	":",
+	Schema.NonEmptyString,
+])
+const decodePageCursor = Schema.decodeUnknownOption(PageCursor)
+const encodePageCursor = Schema.encodeSync(PageCursor)
+
 export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const sessions = yield* SessionClient
 
-		const callsOf = (run: TenantRunIndexRow, withInputs: boolean) =>
+		/** Up to `room` of a run's calls after a position, and the position to go on from when it has more. */
+		const callsOf = (run: TenantRunIndexRow, withInputs: boolean, position: number, room: number) =>
 			Effect.gen(function* () {
 				const sessionId = SessionId.make(run.session_id)
 				const session = sessions.forSession(sessionId)
 				const record = yield* session.getRun(run.turn)
 				const calls = new Map<string, ActivityToolCall>()
 				if (record === null || record.firstSeq === null) {
-					return []
+					return { calls: [], unreadable: 0, more: 0 }
 				}
 				const lastSeq = record.lastSeq ?? record.firstSeq
-				let afterSeq: number | null = record.firstSeq - 1
+				let unreadable = 0
+				let taken = position
+				let more = false
+				let readPastFull = false
+				let afterSeq: number | null = Math.max(position, record.firstSeq - 1)
 				while (afterSeq !== null && afterSeq < lastSeq) {
+					if (calls.size + unreadable >= room) {
+						// One more read finds the answers and results of the last calls taken.
+						if (readPastFull) {
+							more = true
+							break
+						}
+						readPastFull = true
+					}
 					const page: SessionEventPage = yield* session.listEvents({
 						afterSeq,
 						limit: EVENTS_PER_READ,
@@ -59,14 +84,22 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 							continue
 						}
 						const event = serializeStoredEventRow(sessionId, row)
+						if (CALLS.includes(row.type)) {
+							if (calls.size + unreadable >= room) {
+								more = true
+								continue
+							}
+							taken = row.seq
+							if (event.type !== row.type) {
+								unreadable += 1
+								continue
+							}
+						}
 						if (
 							event.type === "agent.tool_use" ||
 							event.type === "agent.mcp_tool_use" ||
 							event.type === "agent.custom_tool_use"
 						) {
-							if (calls.has(event.id)) {
-								continue
-							}
 							const mcp = event.type === "agent.mcp_tool_use" ? event : undefined
 							calls.set(event.id, {
 								type: "tool_call",
@@ -114,7 +147,7 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 					}
 					afterSeq = page.nextAfterSeq
 				}
-				return [...calls.values()]
+				return { calls: [...calls.values()], unreadable, more: more ? taken : 0 }
 			})
 
 		return handlers.handle("list", ({ query }) =>
@@ -122,7 +155,7 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const after =
-						query.page === undefined ? null : Option.getOrUndefined(decodeCursor(query.page))
+						query.page === undefined ? null : Option.getOrUndefined(decodePageCursor(query.page))
 					if (after === undefined) {
 						return yield* reject(400, "Use the next_page of an earlier answer as page.")
 					}
@@ -141,6 +174,9 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 						...(query.session_id === undefined ? {} : { session_id: query.session_id }),
 						...(query.actor === undefined ? {} : { actor: query.actor }),
 					}
+					const withInputs = query.include === "inputs"
+					const limit = query.limit ?? 50
+					const [endedAt, , position, , runId] = after ?? [0, ":", 0, ":", ""]
 					const runs = yield* tenants.forTenant(workspaceId).listRunIndex(
 						{
 							workspace_id: workspaceId,
@@ -148,35 +184,56 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 							finished_after_ms: from,
 							finished_before_ms: to,
 						},
-						after,
+						// "!" sorts before every character of an ID, so a run with calls left is the first one read.
+						after === null
+							? null
+							: { finished_at: endedAt, id: position === 0 ? runId : `${runId}!` },
 						RUNS_PER_PAGE,
 					)
-					yield* appendWorkspaceAudit({
-						workspace_id: workspaceId,
-						action: "activity.listed",
-						resource_id: workspaceId,
-						detail: {
-							from: DateTime.formatIso(since),
-							to: DateTime.formatIso(until),
-							...scope,
-							inputs: query.include === "inputs",
-							...(query.page === undefined ? {} : { page: query.page }),
-						},
-					})
+					if (withInputs) {
+						yield* appendWorkspaceAudit({
+							workspace_id: workspaceId,
+							action: "activity.listed",
+							resource_id: workspaceId,
+							detail: {
+								from: DateTime.formatIso(since),
+								to: DateTime.formatIso(until),
+								...scope,
+								inputs: true,
+								...(query.page === undefined ? {} : { page: query.page }),
+							},
+						})
+					}
 					const data: Array<ActivityToolCall> = []
-					let next = runs.next
+					let unreadable = 0
+					let next = runs.next === null ? null : { ...runs.next, position: 0 }
 					for (const run of runs.data) {
-						if (run.tool_calls > 0) {
-							data.push(...(yield* callsOf(run, query.include === "inputs")))
+						if (run.tool_calls === 0) {
+							continue
 						}
-						if (data.length >= CALLS_PER_PAGE && run !== runs.data.at(-1)) {
-							next = { finished_at: run.finished_at, id: run.id }
+						const listed = yield* callsOf(
+							run,
+							withInputs,
+							run.id === runId ? position : 0,
+							limit - data.length - unreadable,
+						)
+						data.push(...listed.calls)
+						unreadable += listed.unreadable
+						if (
+							listed.more > 0 ||
+							(data.length + unreadable >= limit && run !== runs.data.at(-1))
+						) {
+							next = { finished_at: run.finished_at, id: run.id, position: listed.more }
 							break
 						}
 					}
 					return {
 						data,
-						next_page: next === null ? null : pageToken(next.finished_at, next.id),
+						unreadable_calls: unreadable,
+						next_page:
+							next === null
+								? null
+								: encodePageCursor([next.finished_at, ":", next.position, ":", next.id]),
 					}
 				}),
 			),

@@ -26,11 +26,9 @@ const PageCursor = Schema.TemplateLiteralParser([
 ])
 const decodePageCursor = Schema.decodeUnknownOption(PageCursor)
 const encodePageCursor = Schema.encodeSync(PageCursor)
-/** The page token that continues a run listing after this run. */
-export const pageToken = (at: number, id: string) => encodePageCursor([at, ":", id])
+const pageToken = (at: number, id: string) => encodePageCursor([at, ":", id])
 
-/** The run a page token names, none when it is no such token. */
-export const decodeCursor = (page: string) =>
+const decodeCursor = (page: string) =>
 	Option.map(decodePageCursor(page), ([finished_at, , id]) => ({ finished_at, id }))
 const isRunStatus = Schema.is(SessionRunStatus)
 

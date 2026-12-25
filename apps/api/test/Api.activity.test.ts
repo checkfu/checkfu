@@ -21,6 +21,7 @@ interface Ev {
 }
 interface Activity {
 	readonly data: ReadonlyArray<typeof ActivityToolCall.Encoded>
+	readonly unreadable_calls: number
 	readonly next_page: string | null
 }
 
@@ -34,7 +35,8 @@ const toolCall = (id: string, name: string, args: ToolCall["arguments"]): ToolCa
 it.live(
 	"lists each tool call of the settled runs with who it was for, its permission, answer and outcome, and records the request",
 	() => {
-		const { layer, closeAll } = makePiDurableTestLayer(
+		let large = ""
+		const { layer, closeAll, sessionClient } = makePiDurableTestLayer(
 			async (model, context) => {
 				const text = extractLastUserText(context)
 				const reply = makeAssistantReply(model, null, "Done", 1, 1)
@@ -42,12 +44,28 @@ it.live(
 				if (context.messages.slice(start).some(({ role }) => role === "toolResult")) {
 					return reply
 				}
+				if (text === "large") {
+					await sessionClient.storeFor(large).appendEvent({
+						eventId: "old_shape",
+						turn: 1,
+						type: "agent.custom_tool_use",
+						payload: {
+							type: "agent.custom_tool_use",
+							tool_use_id: "tu_old",
+							name: "lookup",
+							input: "no longer a JSON object",
+						},
+					})
+				}
 				const calls = {
 					deploy: [
 						toolCall("c1", "mcp__docs__deploy", { target: "x".repeat(3000) }),
 						toolCall("c2", "mcp__docs__deploy", { target: "b" }),
 					],
 					search: [toolCall("c1", "mcp__docs__search", { query: "q" })],
+					large: [1, 2, 3, 4, 5].map((n) =>
+						toolCall(`c${n}`, "mcp__docs__search", { query: `q${n}` }),
+					),
 				}[text]
 				return calls === undefined
 					? reply
@@ -185,8 +203,34 @@ it.live(
 				"GET",
 				"/v1/audit?action=activity.listed",
 			)
-			expect(audit.body.data).toHaveLength(4)
-			expect(audit.body.data[2]?.detail).toMatchObject({ session_id: first, inputs: true })
+			expect(audit.body.data).toHaveLength(1)
+			expect(audit.body.data[0]?.detail).toMatchObject({ session_id: first, inputs: true })
+
+			large = yield* open
+			yield* send(large, [message("large")])
+			yield* idle(large, "end_turn")
+			const pages: Array<Activity> = []
+			let next: string | null = ""
+			while (next !== null && pages.length < 10) {
+				const page: Activity = (yield* list(
+					`${window}&include=inputs&limit=2${next === "" ? "" : `&page=${encodeURIComponent(next)}`}`,
+				)).body
+				pages.push(page)
+				next = page.next_page
+			}
+			expect(pages.map(({ data, unreadable_calls }) => [data.length, unreadable_calls])).toEqual([
+				[1, 1],
+				[2, 0],
+				[2, 0],
+				[2, 0],
+				[1, 0],
+			])
+			const paged = pages.flatMap(({ data }) => data)
+			expect(paged.slice(0, 5).map(({ session_id, input }) => [session_id, input])).toEqual(
+				[1, 2, 3, 4, 5].map((n) => [large, JSON.stringify({ query: `q${n}` })]),
+			)
+			expect(paged.slice(0, 5).every(({ is_error }) => is_error === false)).toBe(true)
+			expect(paged.slice(5).map(({ id }) => id)).toEqual(all.body.data.map(({ id }) => id))
 		}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll)))
 	},
 	60_000,
