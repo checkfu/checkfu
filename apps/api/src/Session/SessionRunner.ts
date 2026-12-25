@@ -254,6 +254,7 @@ export type ForkSessionResult =
 	| { readonly status: "conflict" }
 	| { readonly status: "past_last_event"; readonly latest_seq: number }
 
+/** What an accepted message waits for before its turn starts. */
 export type MessageQueue =
 	| { readonly reason: "running_turn" }
 	| { readonly reason: "running_session_limit"; readonly position: number }
