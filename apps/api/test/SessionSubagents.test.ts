@@ -535,3 +535,52 @@ describe("a session with a model spend limit", () => {
 		expect(answers.after).toEqual({ allowed: false, reason: "budget_reached" })
 	})
 })
+
+it("says that a subagent waits for an approval, not that it is idle", async () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const store = makeSessionStore(sql)
+		store.initSession({
+			sessionId: PARENT,
+			tenantId: "default",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "openrouter/test",
+		})
+		store.applyAction({ type: "start_turn", runId: "run_1" })
+		store.recordSubagentSession("sess_asks", 1)
+		store.recordSubagentSession("sess_idle", 1)
+		const reply = await Effect.runPromise(
+			sessionSubagent(
+				PARENT,
+				1,
+				0,
+				JSON.stringify({ op: "wait", subagent_ids: ["sess_asks", "sess_idle"] }),
+			).pipe(
+				Effect.provide([
+					Layer.succeed(
+						SessionClient,
+						makeSessionClientFromStores(() => store),
+					),
+					Layer.mock(SessionRunner, {
+						getSession: (id) =>
+							Effect.succeed({
+								status: "idle",
+								turn: 1,
+								requires_action: id === "sess_asks",
+							} as never),
+					}),
+					Layer.mock(RepoClient, { forLineage: () => ({}) as RepoStub }),
+				]),
+			),
+		)
+		expect(reply).toEqual({
+			is_error: false,
+			text: "sess_asks: waits for an approval or an answer, given in its own session\n\n\nsess_idle: idle\n",
+		})
+	} finally {
+		close()
+	}
+})
