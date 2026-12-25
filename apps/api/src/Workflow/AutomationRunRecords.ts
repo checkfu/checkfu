@@ -99,6 +99,7 @@ const StoredRunTriggerSchema = Schema.Struct({
 	start_node: Schema.optionalKey(Schema.String),
 	done_items: Schema.optionalKey(BatchDoneItems),
 	recovery: Schema.optionalKey(StoredRunRecoverySourceSchema),
+	fork_source_run_id: Schema.optionalKey(Schema.String),
 	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
 })
 
@@ -438,6 +439,8 @@ export interface StoredRunTrigger {
 	readonly start_node?: string
 	readonly done_items?: BatchDoneItems
 	readonly recovery?: StoredRunRecoverySource
+	/** On a branch of a resumed run: the source run's branch whose own fork failed, which it repeats. */
+	readonly fork_source_run_id?: string
 	readonly platform_origin?: PlatformAutomationOrigin
 }
 
@@ -606,6 +609,9 @@ export const parseRunTrigger = (raw: string): StoredRunTrigger | null => {
 		...(parsed.start_node === undefined ? {} : { start_node: parsed.start_node }),
 		...(parsed.done_items === undefined ? {} : { done_items: parsed.done_items }),
 		...(parsed.recovery === undefined ? {} : { recovery: parsed.recovery }),
+		...(parsed.fork_source_run_id === undefined
+			? {}
+			: { fork_source_run_id: parsed.fork_source_run_id }),
 		...(parsed.platform_origin === undefined ? {} : { platform_origin: parsed.platform_origin }),
 	}
 }
