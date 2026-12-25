@@ -5,6 +5,7 @@ import {
 	SESSION_STATE_IGNORE,
 } from "./WorkspacePolicy.ts"
 import * as Schema from "effect/Schema"
+import type { ResultTaker } from "../Session/ProcessWakeLimit.ts"
 import type { WorkspaceTool, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { toolParameters } from "./WorkspaceTools.ts"
 
@@ -121,14 +122,49 @@ export const isProcessTool = (name: string): name is ProcessToolName =>
 
 const dir = PROCESS_DIRECTORY
 
+const IGNORE_STATE = `[ -e "${SESSION_STATE_IGNORE.path}" ] || printf '%s' '${SESSION_STATE_IGNORE.content}' 2>/dev/null >"${SESSION_STATE_IGNORE.path}" || true`
+
 // setsid gives the process its own group, so the command that started it can end without it, and stop reaches
 // what it started. Descriptor 3 holds the input pipe open, so the process sees no end of input until it stops.
 // A process given a time limit is stopped by a watchdog in its own group, which leaves timeout's exit code. The
 // watchdog outlives a command that ends sooner, to stop what that command left running.
-const START = `set -e; id=$1; cwd=$2; cmd=$3; by=$4; max=$5; d=${dir}; mkdir -p "$d"; [ -e "${SESSION_STATE_IGNORE.path}" ] || printf '%s' '${SESSION_STATE_IGNORE.content}' 2>/dev/null >"${SESSION_STATE_IGNORE.path}" || true; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
+const START = `set -e; id=$1; cwd=$2; cmd=$3; by=$4; max=$5; d=${dir}; mkdir -p "$d"; ${IGNORE_STATE}; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
 mkfifo "$d/$id.in"; printf '%s' "$cmd" >"$d/$id.cmd"; printf '%s' "$by" >"$d/$id.by"; : >"$d/$id.log"
 setsid bash -c 'exec 3<>"$4"; if [ "$5" -gt 0 ]; then ( trap "" TERM; sleep "$5"; [ -s "$3" ] || echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & fi; bash -c "$1" <&3 >"$2" 2>&1; echo $? >"$3"' _ "$cmd" "$d/$id.log" "$d/$id.exit" "$d/$id.in" "$max" </dev/null >/dev/null 2>&1 &
 echo $! >"$d/$id.pid"; echo started`
+
+const stillRunning = (id: string): string => `[${id} still runs]`
+
+// Runs a command as START does and waits for it. When the wait passes first, the command is left running as a
+// background process. Its .pid file is written only then: until then the call that waits for it counts its time,
+// and no other tool lists it. It reads no input, as a command of bash never did. The timer has its own group, so
+// ending it leaves no sleep behind, and it repeats its signal, which a wait that is about to begin would miss.
+// Files that cannot be made, or that the command removes, cost only the background: the command runs as bash runs
+// it, its output is read through descriptor 3, and its exit code comes from the shell that ran it.
+const WAIT_FOR_COMMAND = `id=$1; wait=$2; max=$3; cmd=$4; d=${dir}; f=$d/$id; p=; t=
+{ mkdir -p "$d" && : >"$f.log" && printf '%s' "$cmd" >"$f.cmd" && printf agent >"$f.by"; } 2>/dev/null || { rm -f -- "$f.log" "$f.cmd" "$f.by"; exec bash -c "$cmd"; }
+exec 3<"$f.log"
+${IGNORE_STATE}
+exec 2>/dev/null
+quiet() { [ -z "$t" ] || kill -KILL -- "-$t" || kill -KILL "$t"; }
+drop() { quiet; rm -f -- "$f.log" "$f.cmd" "$f.by" "$f.exit" "$f.pid"; }
+trap 'p=\${p:-$!}; kill -TERM -- "-$p" || kill -TERM "$p"; { sleep 5; kill -KILL -- "-$p"; } </dev/null >/dev/null 3<&- & cat <&3; drop; exit 143' TERM
+late=; trap 'late=1' USR1
+marked='{ bash -c "$1"; code=$?; } 2> >(exec sed -u "s/^/stderr: /"); marker=$!; for try in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$marker" 2>/dev/null || break; sleep 0.1; done; exit "$code"'
+setsid bash -c 'if [ "$4" -gt 0 ]; then ( trap "" TERM; sleep "$4"; [ -s "$3" ] || echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & guard=$!; fi; bash -c "$5" _ "$1" >"$2" 2>&1; code=$?; [ -s "$3" ] || echo "$code" >"$3"; [ -z "$guard" ] || kill -KILL "$guard"; exit "$code"' _ "$cmd" "$f.log" "$f.exit" "$max" "$marked" </dev/null >/dev/null 3<&- &
+p=$!
+setsid bash -c 'sleep "$1"; while kill -USR1 "$2"; do sleep 0.5; done' _ "$wait" "$$" </dev/null >/dev/null 3<&- &
+t=$!
+while :; do
+	while wait "$p"; code=$?; [ -z "$late" ] && kill -0 "$p"; do :; done
+	{ [ -n "$late" ] && [ ! -s "$f.exit" ] && kill -0 "$p"; } || break
+	if echo "$p" >"$f.pid"; then
+		cat <&3; [ -z "$(tail -c 1 "$f.log")" ] || echo; echo "${stillRunning("$id")}"; quiet; exit 0
+	fi
+	quiet; t=; late=
+done
+if [ -n "$late" ]; then wait "$p"; again=$?; [ "$again" -eq 127 ] || code=$again; fi
+ended=$(cat "$f.exit"); cat <&3; drop; exit "\${ended:-$code}"`
 
 // A workspace restored in a new machine brings old .pid files, whose numbers other programs may have there.
 const STATE = `alive() { kill -0 "$1" 2>/dev/null && { [ ! -r "/proc/$1/cmdline" ] || grep -qa "$2" "/proc/$1/cmdline"; }; }
@@ -146,6 +182,7 @@ echo "$now $size $((offset < size ? offset + left : size))"; tail -c +$((offset 
 const WRITE = `d=${dir}; id=$1; ${GONE}
 ${STATE}
 [ "$(state "$id")" = running ] || { echo "not running"; exit 0; }
+[ -p "$d/$id.in" ] || { echo "no input"; exit 0; }
 printf '%s' "$2" >"$d/$id.in"; echo written`
 
 const STOP = `d=${dir}; id=$1; ${GONE}
@@ -248,6 +285,78 @@ export const startProcess = async (
 	return started.ok && output.endsWith("started") ? undefined : output
 }
 
+// Room for the machine to end the script that waits, after the wait itself.
+const WAIT_MARGIN_SECONDS = 10
+
+/** Whether the end of a process wakes the session: not of too many, nor when something takes the turn's result. */
+export type WakeHold = "held" | "full" | ResultTaker
+
+const TAKEN: Readonly<Record<ResultTaker, string>> = {
+	automation: "an automation takes the result of this turn when the turn ends",
+	parent: "the agent that started this subagent takes the result of this turn when the turn ends",
+}
+
+const LEFT_RUNNING: Readonly<Record<WakeHold, string>> = {
+	held: "A message will tell you when it ends, so go on with other work or end your turn.",
+	full: "Too many processes already wait to wake this session, so look at it with process_read.",
+	automation: `No message will tell you when it ends, because ${TAKEN.automation}. Wait for it with process_watch.`,
+	parent: `No message will tell you when it ends, because ${TAKEN.parent}. Wait for it with process_watch.`,
+}
+
+const NOT_WOKEN: Readonly<Record<Exclude<WakeHold, "held">, string>> = {
+	full: `${MAX_WAKING_PROCESSES} processes already wait to wake this session. Start it without wake_on_exit, or stop one of them.`,
+	automation: `Nothing wakes the session later, because ${TAKEN.automation}. Start it without wake_on_exit and wait for it with process_watch.`,
+	parent: `Nothing wakes the session later, because ${TAKEN.parent}. Start it without wake_on_exit and wait for it with process_watch.`,
+}
+
+/**
+ * Runs a command for at most `waitSeconds`, then leaves it running as the background process `id`.
+ * `adopt` is told of a command left running, and says whether the session is woken when it ends.
+ */
+export const waitForCommand = async (
+	command: {
+		readonly id: string
+		readonly text: string
+		readonly waitSeconds: number
+		/** Seconds after which it is stopped. */
+		readonly maxSeconds: number
+	},
+	run: (argv: ReadonlyArray<string>, seconds: number) => Promise<WorkspaceToolResult>,
+	adopt: () => Promise<WakeHold>,
+): Promise<WorkspaceToolResult> => {
+	const { id, waitSeconds, maxSeconds } = command
+	const startedAt = Date.now()
+	const result = await run(
+		[
+			"bash",
+			"-c",
+			WAIT_FOR_COMMAND,
+			"bash",
+			id,
+			String(waitSeconds),
+			String(maxSeconds),
+			command.text,
+		],
+		waitSeconds + WAIT_MARGIN_SECONDS,
+	)
+	const [block] = result.content
+	const mark = stillRunning(id)
+	if (block?.type !== "text" || !block.text.endsWith(mark)) {
+		return result
+	}
+	const elapsed = Math.round((Date.now() - startedAt) / 1000)
+	const next = LEFT_RUNNING[await adopt()]
+	return {
+		...result,
+		content: [
+			{
+				type: "text",
+				text: `${block.text.slice(0, -mark.length)}[Still running after ${elapsed} seconds, now as background process ${id}. ${next} It is stopped after ${maxSeconds} seconds in all. The process tools read, watch and stop it.]`,
+			},
+		],
+	}
+}
+
 /** Stops a background process and what it started, answering `missing` for an ID it does not know. */
 export const stopProcess = async (
 	run: MachineScript,
@@ -323,8 +432,8 @@ export const runProcessTool = async (
 		readonly workingDirectory: string
 		readonly newId: () => string
 		readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>
-		/** Holds a turn for a process's end; false when as many as may wait already do. */
-		readonly wake: (id: string, command: string) => boolean
+		/** Holds a turn for a process's end. */
+		readonly wake: (id: string, command: string) => Promise<WakeHold>
 		/** The agent has seen that a process ended, so nothing need tell it. */
 		readonly sawEnd: (id: string) => void
 	},
@@ -338,10 +447,9 @@ export const runProcessTool = async (
 			}
 			const id = options.newId()
 			const wakes = decoded.wake_on_exit === true
-			if (wakes && !options.wake(id, decoded.command)) {
-				return failed(
-					`${MAX_WAKING_PROCESSES} processes already wait to wake this session. Start it without wake_on_exit, or stop one of them.`,
-				)
+			const hold = wakes ? await options.wake(id, decoded.command) : "held"
+			if (hold !== "held") {
+				return failed(NOT_WOKEN[hold])
 			}
 			const refused = await startProcess(
 				run,
@@ -395,11 +503,17 @@ export const runProcessTool = async (
 			)
 			const outcome = written.output.trim()
 			const gone = goneOf(outcome)
-			return outcome === "written"
-				? answered(`Wrote ${decoded.input.length} characters to ${decoded.process_id}.`)
-				: gone === undefined
-					? failed(`${decoded.process_id} is not running.`)
-					: goneAnswer(decoded.process_id, gone)
+			if (outcome === "written") {
+				return answered(`Wrote ${decoded.input.length} characters to ${decoded.process_id}.`)
+			}
+			if (outcome === "no input") {
+				return failed(
+					`${decoded.process_id} was started by bash and reads no input. Start it with process_start to write to it.`,
+				)
+			}
+			return gone === undefined
+				? failed(`${decoded.process_id} is not running.`)
+				: goneAnswer(decoded.process_id, gone)
 		}
 		case "process_stop": {
 			const decoded = Option.getOrUndefined(decoders.process_stop(args))

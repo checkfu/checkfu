@@ -662,11 +662,12 @@ it(
 )
 
 it("holds the Sessions of a run to one budget, and opens no further one once it is spent", async () => {
+	const first = Promise.withResolvers<void>()
 	const held = Promise.withResolvers<void>()
 	let turns = 0
 	const world = makePiDurableTestLayer(async (model) => {
 		turns += 1
-		await held.promise
+		await (turns === 1 ? first : held).promise
 		return makeAssistantReply(model, null, "ok", 1, 1)
 	})
 	try {
@@ -722,12 +723,12 @@ it("holds the Sessions of a run to one budget, and opens no further one once it 
 				)
 				const item = (index: number) =>
 					SessionId.make(`sess_${automation.id}_${queued.run}_classify_${index}`)
-				const begin = (index: number, request_id: string) =>
+				const begin = (index: number, request_id: string, turn = 1) =>
 					runner.beginModelUsage({
 						session_id: item(index),
 						workspace_id: DEFAULT_WORKSPACE_ID,
 						request_id,
-						turn: 1,
+						turn,
 						provider: "openai",
 						model: "gpt-4o-mini",
 					})
@@ -754,13 +755,31 @@ it("holds the Sessions of a run to one budget, and opens no further one once it 
 				const refused = { allowed: false, reason: "budget_reached" }
 				expect(yield* begin(0, "a2")).toEqual(refused)
 				expect(yield* begin(1, "b3")).toEqual(refused)
+				first.resolve()
+				const states = Effect.forEach([0, 1], (index) =>
+					world.sessionClient.controllerFor(item(index)).getState(),
+				)
+				const ended = (yield* until(states, (all) =>
+					all.some(({ status }) => status === "idle"),
+				)).findIndex(({ status }) => status === "idle")
+				// A later turn of a Session of the run spends from the same budget, whoever started it.
+				yield* runner.sendUserMessage({
+					session_id: item(ended),
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					text: "Go on.",
+				})
+				yield* until(
+					Effect.sync(() => turns),
+					(count) => count === 3,
+				)
+				expect(yield* begin(ended, "later", 2)).toEqual(refused)
 				held.resolve()
 				const run = yield* until(
 					call<RunBody>("GET", `/v1/automation_runs/${queued.id}`),
 					({ status }) => status !== "queued" && status !== "running",
 				)
 				expect(run.result).toBe("3 failed")
-				expect(turns).toBe(2)
+				expect(turns).toBe(3)
 				expect(
 					yield* call("GET", `/v1/automation_runs/${queued.id}/steps/classify/batch_items`),
 				).toMatchObject({
@@ -772,6 +791,7 @@ it("holds the Sessions of a run to one budget, and opens no further one once it 
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	} finally {
+		first.resolve()
 		held.resolve()
 		await world.closeAll()
 	}

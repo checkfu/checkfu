@@ -21,6 +21,7 @@ import {
 	runProcessTool,
 	startProcess,
 	stopProcess,
+	waitForCommand,
 } from "../src/Workspace/ProcessTools.ts"
 import { SESSION_STATE_DIRECTORY } from "../src/Workspace/WorkspacePolicy.ts"
 import type { MachineScript, ProcessRan } from "../src/Workspace/ProcessTools.ts"
@@ -33,8 +34,16 @@ const options = {
 	workingDirectory: "/workspace",
 	newId: () => "p0123456789ab",
 	sleep: async () => {},
-	wake: () => true,
+	wake: async () => "held" as const,
 	sawEnd: () => {},
+}
+
+const isAlive = (pid: number): boolean => {
+	try {
+		return process.kill(pid, 0)
+	} catch {
+		return false
+	}
 }
 
 describe("background process tools", () => {
@@ -196,21 +205,14 @@ describe("background process tools", () => {
 				{ id, cwd: machine.workspace, command, startedBy: "api", maxSeconds: 3 },
 				signal,
 			)
-		const runs = (pid: number) => {
-			try {
-				return process.kill(pid, 0)
-			} catch {
-				return false
-			}
-		}
 		try {
 			await start("p000000000001", "sleep 60 & echo $! >left; exit 3")
 			await start("p000000000002", "sleep 60")
 			const left = join(machine.workspace, "left")
 			await expect.poll(() => existsSync(left) && readFileSync(left, "utf8")).toMatch(/\d\n/u)
 			const pid = Number(readFileSync(left, "utf8"))
-			expect(runs(pid)).toBe(true)
-			await expect.poll(() => runs(pid), { timeout: 10_000 }).toBe(false)
+			expect(isAlive(pid)).toBe(true)
+			await expect.poll(() => isAlive(pid), { timeout: 10_000 }).toBe(false)
 			await expect
 				.poll(async () => (await listProcesses(machine.run, signal)).map(({ state }) => state))
 				.toEqual(["exited 3", "exited 124"])
@@ -227,6 +229,91 @@ describe("background process tools", () => {
 			machine.remove()
 		}
 	}, 20_000)
+
+	it("waits for a command, and leaves one that outlasts the wait running in the background", async () => {
+		const machine = makeLocalMachine()
+		const { signal } = new AbortController()
+		const adopted: Array<string> = []
+		const bash = async (
+			id: string,
+			text: string,
+			waitSeconds: number,
+			maxSeconds = 3600,
+			until: AbortSignal = signal,
+		) => {
+			const result = await waitForCommand(
+				{ id, text, waitSeconds, maxSeconds },
+				async (argv) => {
+					const { ok, output } = await machine.run(
+						argv[2] ?? "",
+						argv.slice(4),
+						{ cwd: machine.workspace, seconds: 30 },
+						until,
+					)
+					return { content: [{ type: "text", text: output.trimEnd() }], isError: !ok }
+				},
+				async () => {
+					adopted.push(id)
+					return "held"
+				},
+			)
+			return { text: textOf(result), isError: result.isError }
+		}
+		const kept = join(machine.workspace, ".checkfu", "processes")
+		const states = async () => (await listProcesses(machine.run, signal)).map(({ state }) => state)
+		try {
+			const ended = await bash("p000000000001", "echo out; echo err >&2; exit 3", 20)
+			expect(ended.isError).toBe(true)
+			expect(ended.text.split("\n").toSorted()).toEqual(["out", "stderr: err"])
+			expect(adopted).toEqual([])
+			expect(readdirSync(kept)).toEqual([])
+
+			const removed = await bash("p000000000004", `echo seen; rm -rf ${kept}; exit 4`, 20)
+			expect(removed).toEqual({ text: "seen", isError: true })
+			writeFileSync(kept, "no folder can be made here")
+			expect(await bash("p000000000005", "echo ran; exit 0", 20)).toEqual({
+				text: "ran",
+				isError: false,
+			})
+			rmSync(kept)
+
+			const interrupt = new AbortController()
+			const pidFile = join(machine.workspace, "pid")
+			const waited = bash(
+				"p000000000006",
+				`echo $$ >${pidFile}; sleep 60`,
+				20,
+				3600,
+				interrupt.signal,
+			)
+			await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, "utf8")).toMatch(/\d/u)
+			const pid = Number(readFileSync(pidFile, "utf8"))
+			expect(readdirSync(kept)).toHaveLength(3)
+			interrupt.abort()
+			await waited
+			await expect.poll(() => readdirSync(kept)).toEqual([])
+			await expect.poll(() => isAlive(pid)).toBe(false)
+
+			const id = "p000000000002"
+			const left = await bash(id, "echo begun; sleep 3; echo done", 1)
+			expect(left.isError).toBe(false)
+			expect(left.text).toMatch(/^begun\n\[Still running after \d+ seconds, now as background /u)
+			expect(adopted).toEqual([id])
+			expect(await states()).toEqual(["running"])
+			const call = (name: Parameters<typeof runProcessTool>[0], args: unknown) =>
+				runProcessTool(name, args, machine.run, options, signal)
+			expect(textOf(await call("process_write", { process_id: id, input: "x" }))).toContain(
+				"reads no input",
+			)
+			await expect.poll(states, { timeout: 10_000 }).toEqual(["exited 0"])
+			expect(textOf(await call("process_read", { process_id: id }))).toContain("begun\ndone\n")
+
+			await bash("p000000000003", "sleep 60", 0, 2)
+			await expect.poll(states, { timeout: 10_000 }).toEqual(["exited 0", "exited 124"])
+		} finally {
+			machine.remove()
+		}
+	}, 40_000)
 
 	it("keeps the end of a command that had ended when it was stopped", async () => {
 		const machine = makeLocalMachine()
