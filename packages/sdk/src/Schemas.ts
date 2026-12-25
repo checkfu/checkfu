@@ -4349,7 +4349,7 @@ export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBase
 
 export const AutomationRunBudget = MicroUsd.check(Schema.isGreaterThan(0)).annotate({
 	description:
-		"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
+		"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
 })
 
 export const AutomationGraph = Schema.Struct({

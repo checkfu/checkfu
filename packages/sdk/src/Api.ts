@@ -4483,7 +4483,7 @@ export const AutomationRunResource = Schema.Struct({
 			}),
 			spent_micro_usd: NonNegativeInt.annotate({
 				description:
-					"What the run has spent so far in micro-USD, with the Sessions its steps started, their subagents and the runs it started.",
+					"What counts toward the run's budget so far, in micro-USD: its model and decide steps, the Sessions its agent and batch steps started, their subagents, and the runs it started. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended.",
 			}),
 			unpriced_requests: NonNegativeInt.annotate({
 				description: "Requests with no known price, whose cost `spent_micro_usd` leaves out.",
