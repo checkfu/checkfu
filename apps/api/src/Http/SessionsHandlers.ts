@@ -1616,6 +1616,16 @@ const serializeSessionRun = (
 			status === "failed" && failure?.type === "session.error"
 				? { type: failure.error.type, message: failure.error.message }
 				: null,
+		warning:
+			status !== "failed" && failure?.type === "session.error"
+				? {
+						type: failure.error.type,
+						message: failure.error.message,
+						...(failure.error.mcp_server_name === undefined
+							? {}
+							: { mcp_server_name: failure.error.mcp_server_name }),
+					}
+				: null,
 		first_event_seq: run.firstSeq,
 		last_event_seq: run.lastSeq,
 		started_at: run.startedAt === null ? null : DateTime.makeUnsafe(run.startedAt),
@@ -5327,6 +5337,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						run_id: run.id,
 						status: run.status,
 						text: run.text,
+						error: run.error,
+						warning: run.warning ?? null,
 					}
 				}).pipe(handled),
 			)
