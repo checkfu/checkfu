@@ -992,7 +992,7 @@ const agentsMessageCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsMessageCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. (accepts flags and/or JSON/YAML on stdin)",
+		"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. With a key, that holds within the conversation: once its session is archived or deleted, a repeat sends the message again, in the new conversation. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

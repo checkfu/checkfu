@@ -175,25 +175,30 @@ export const activeConnection = Effect.gen(function* () {
 		}),
 	)
 })
+/** Why browser access may outlive the saved connection, or undefined when the dashboard holds none for it. */
+const unrevoked = Effect.gen(function* () {
+	const read = yield* Effect.result(connection.read)
+	if (read._tag === "Failure") {
+		return "it could not be read to tell the dashboard"
+	}
+	const oauth = Option.getOrUndefined(read.success)?.oauth
+	if (oauth === undefined || (yield* revokeBrowserLogin(oauth.issuer, oauth.refresh))) {
+		return undefined
+	}
+	return `the dashboard at ${oauth.issuer} did not confirm the revoke`
+})
+
+/** Removes the saved connection whatever the dashboard answers: a grant the CLI no longer holds cannot be used from here. */
 export const disconnect = withConnectionMutation(
 	Effect.gen(function* () {
-		const read = yield* Effect.result(connection.read)
-		if (read._tag === "Failure") {
-			const removed = yield* connection.remove
-			if (Option.isSome(removed)) {
-				return yield* configError(
-					"Removed " +
-						removed.value +
-						" but could not read it to revoke browser access. Sign out of the dashboard to end any active grant.",
-				)
-			}
+		const reason = yield* unrevoked
+		const removed = yield* connection.remove
+		if (reason === undefined || Option.isNone(removed)) {
 			return removed
 		}
-		const saved = read.success
-		if (Option.isSome(saved) && saved.value.oauth) {
-			yield* revokeBrowserLogin(saved.value.oauth.issuer, saved.value.oauth.refresh)
-		}
-		return yield* connection.remove
+		return yield* configError(
+			`Removed ${removed.value}, but ${reason}, so browser access may still be active. To end it, sign out of the dashboard in the browser that approved it, or end that sign-in on the dashboard's Sign-ins page.`,
+		)
 	}),
 )
 export const writeSavedConnection = (saved: SavedConnection) =>

@@ -1368,7 +1368,7 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	})
 
-	it("says that a message waits for a running session of the workspace, and its place in line", async () => {
+	it("says that a message waits for a slot, was handed to a turn, and that the agent version changed", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -1394,25 +1394,55 @@ describe("CLI sessions:events and sessions connect", () => {
 							}
 							const decoder = new TextDecoder()
 							const encoder = new TextEncoder()
-							const queued = new TransformStream<Uint8Array, Uint8Array>({
+							const rewrites = [
+								[
+									"session.status_running",
+									"session.status_queued",
+									{ reason: "running_session_limit", position: 2 },
+								],
+								["user.message", "user.message_steered", { steered_event_id: "sevt_a", turn: 7 }],
+								[
+									"session.error",
+									"session.agent_updated",
+									{
+										from_version: 1,
+										to_version: 2,
+										removed_resources: [
+											{
+												type: "skill",
+												id: "sesrsc_1",
+												artifact_id: "art_1",
+												version: 3,
+												name: "review",
+											},
+										],
+									},
+								],
+							] as const
+							const rewritten = new TransformStream<Uint8Array, Uint8Array>({
 								transform(chunk, controller) {
-									const text = decoder
-										.decode(chunk, { stream: true })
-										.replaceAll("event: session.status_running", "event: session.status_queued")
-										.replaceAll(
-											'"type":"session.status_running"',
-											'"type":"session.status_queued","reason":"running_session_limit","position":2',
-										)
+									let text = decoder.decode(chunk, { stream: true })
+									for (const [from, to, fields] of rewrites) {
+										text = text
+											.replaceAll(`event: ${from}`, `event: ${to}`)
+											.replaceAll(
+												`"type":"${from}"`,
+												`"type":"${to}",${JSON.stringify(fields).slice(1, -1)}`,
+											)
+									}
 									controller.enqueue(encoder.encode(text))
 								},
 							})
-							return new Response(response.body.pipeThrough(queued), {
+							return new Response(response.body.pipeThrough(rewritten), {
 								status: response.status,
 								headers: response.headers,
 							})
 						},
 					})
 					expect(replayed.stderr).toContain("[status: queued (running_session_limit), position 2]")
+					expect(replayed.stderr).toContain("[user message handed to turn 7] sevt_a")
+					expect(replayed.stderr).toContain("[agent version: 1 to 2]")
+					expect(replayed.stderr).toContain("[no longer mounted] skill review")
 				}),
 			),
 		)
@@ -1894,9 +1924,30 @@ describe("CLI sessions:events and sessions connect", () => {
 					const idleCli = yield* makeTestServer()
 					const idleSessionId = yield* createReadySession(idleCli)
 
-					const pipedInterrupt = yield* idleCli.run(
+					const idleInterrupt = yield* idleCli.run(
 						["sessions", "connect", "--session-id", idleSessionId],
 						{ stdin: "/interrupt\n" },
+					)
+					expect(idleInterrupt.exitCode).toBe(0)
+					expect(idleInterrupt.stderr).toContain("Interrupt requested.")
+
+					const refuseEvents = async (
+						next: (request: Request) => Promise<Response>,
+						request: Request,
+					) =>
+						request.method === "POST" && request.url.endsWith("/events")
+							? Response.json(
+									{
+										type: "error",
+										error: { type: "conflict_error", message: "Refused" },
+										request_id: "req_test",
+									},
+									{ status: 409 },
+								)
+							: next(request)
+					const pipedInterrupt = yield* idleCli.run(
+						["sessions", "connect", "--session-id", idleSessionId],
+						{ stdin: "/interrupt\n", interceptFetch: refuseEvents },
 					)
 					expect(pipedInterrupt.exitCode).toBe(CONFLICT_EXIT_CODE)
 					expect(pipedInterrupt.stderr).toContain("409 conflict_error")
@@ -1904,6 +1955,7 @@ describe("CLI sessions:events and sessions connect", () => {
 					const ttyInterrupt = yield* idleCli.run(
 						["sessions", "connect", "--session-id", idleSessionId],
 						{
+							interceptFetch: refuseEvents,
 							stdinIsTerminal: true,
 							terminalReads: [Effect.succeed("/interrupt"), Effect.succeed("/exit")],
 						},

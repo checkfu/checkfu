@@ -375,7 +375,7 @@ describe("Checkfu Code Mode MCP server", () => {
 						error: {
 							code: -32_602,
 							message:
-								'Unknown tool "list_agents". The tools are search, execute_read, execute_write, message.',
+								'Unknown tool "list_agents". The tools are search, execute_read, execute_write, message, delegate_task, task_status.',
 						},
 					})
 					expect((await rpc("initialize", init, "2026-07-28", 4)).status).toBe(400)
@@ -716,6 +716,96 @@ describe("Checkfu Code Mode MCP server", () => {
 					}
 				})
 			}).pipe(Effect.scoped),
+	)
+
+	it.live("stops a batch when its results together pass the tool result limit", () =>
+		Effect.gen(function* () {
+			const mcp = makeMcpWebHandler()
+			yield* Effect.addFinalizer(() => Effect.promise(() => mcp.dispose()))
+			const sent: Array<string> = []
+			const api: ApiBinding["Service"] = {
+				fetch: async (input, init) => {
+					const request = new Request(input, init)
+					const path = new URL(request.url).pathname
+					if (path === CREDENTIAL_CHECK_PATH) {
+						return Response.json({ type: "authentication_verified" })
+					}
+					sent.push(`${request.method} ${path}`)
+					return Response.json({ text: "x".repeat(90_000) })
+				},
+			}
+			const client = new Client({ name: "checkfu-test", version: "1" })
+			yield* Effect.promise(() =>
+				client.connect(
+					new StreamableHTTPClientTransport(new URL(MCP_URL), {
+						requestInit: { headers: { authorization: `Bearer ${TEST_API_KEY}` } },
+						fetch: (input, init) =>
+							mcp.handler(new Request(input, init), Context.make(ApiBinding, api)),
+					}),
+				),
+			)
+			try {
+				const read = { method: "GET", path: "/v1/agents" }
+				const write = { method: "POST", path: "/v1/decisions" }
+				const textOf = (result: { readonly content?: unknown }): string => {
+					const content = result.content as ReadonlyArray<{ readonly text: string }>
+					return content[0]?.text ?? "{}"
+				}
+
+				const fits = yield* Effect.promise(() =>
+					client.callTool({ name: "execute_read", arguments: { calls: [read, read] } }),
+				)
+				expect(fits.isError).not.toBe(true)
+
+				const reads = yield* Effect.promise(() =>
+					client.callTool({
+						name: "execute_read",
+						arguments: { calls: [read, read, read, read] },
+					}),
+				)
+				expect(reads.isError).toBe(true)
+				expect(JSON.parse(textOf(reads))).toMatchObject({
+					error: {
+						type: "invalid_request_error",
+						message:
+							"The results of calls[0] to calls[2] together exceed the 200000-character limit for tool results. Run calls[2] and the calls after it in another batch.",
+					},
+					results: [
+						{ ...read, status: 200 },
+						{ ...read, status: 200 },
+					],
+					failed_call: { ...read, index: 2 },
+					not_run: [read],
+				})
+
+				const writes = yield* Effect.promise(() =>
+					client.callTool({
+						name: "execute_write",
+						arguments: { endpoints: [write], calls: [write, write, write, write] },
+					}),
+				)
+				expect(writes.isError).toBe(true)
+				expect(JSON.parse(textOf(writes))).toMatchObject({
+					error: {
+						type: "response_too_large",
+						message:
+							"The results of calls[0] to calls[2] together exceed the 200000-character limit for tool results. The API accepted calls[2]: read the resource to see its result, and do not send that call again. Run the calls after it in another batch.",
+					},
+					results: [
+						{ ...write, status: 200 },
+						{ ...write, status: 200 },
+					],
+					failed_call: { ...write, index: 2 },
+					not_run: [write],
+				})
+				expect(sent).toEqual([
+					...[read, read, read, read, read].map(({ path }) => `GET ${path}`),
+					...[write, write, write].map(({ path }) => `POST ${path}`),
+				])
+			} finally {
+				yield* Effect.promise(() => client.close())
+			}
+		}).pipe(Effect.scoped),
 	)
 
 	it.live("checks retry keys before writes and limits timeout advice to the failed call", () =>

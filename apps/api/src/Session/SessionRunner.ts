@@ -75,6 +75,7 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as References from "effect/References"
 import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -105,7 +106,7 @@ import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLi
 import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
 import type { RunBudgetStanding } from "../Workflow/AutomationStore.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
-import { workspaceModelFor } from "../Workspaces/WorkspaceModels.ts"
+import { WorkspaceModelUnset, workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService, SessionStub } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
@@ -269,6 +270,7 @@ export type ForkSessionResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "conflict" }
 	| { readonly status: "past_last_event"; readonly latest_seq: number }
+	| { readonly status: "workspace_model_unset"; readonly message: string }
 
 /** What an accepted message waits for before its turn starts. */
 type MessageQueue =
@@ -277,7 +279,9 @@ type MessageQueue =
 
 /** Service interface coordinating session turns, messaging, tool actions, and spend accounting. */
 export interface SessionRunnerService {
-	readonly openSession: (input: OpenSessionInput) => Effect.Effect<SessionViewSnapshot>
+	readonly openSession: (
+		input: OpenSessionInput,
+	) => Effect.Effect<SessionViewSnapshot, WorkspaceModelUnset>
 	readonly getSession: (
 		sessionId: string,
 		workspaceId?: WorkspaceId,
@@ -960,6 +964,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 
 	const { getSession: readSnapshot, getQueuedMessages, finishDeletion } = sessionReads(sessions)
 
+	/** Never yields: a turn that closes on another fiber writes the context too, and must not land between the read and the write. */
 	const updateExtendedContext = (
 		sessionId: string,
 		update: (current: SessionExtendedContext) => SessionExtendedContext,
@@ -970,7 +975,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const next = update(decodeSessionExtendedContext(details.system_context_json))
 			yield* stub.patchDetails({ system_context_json: JSON.stringify(next) })
 			return next
-		})
+		}).pipe(Effect.provideService(References.PreventSchedulerYield, true))
 
 	const cancelPendingConfirmations = (stub: ReturnType<typeof sessions.forSession>, turn: number) =>
 		Effect.gen(function* () {
@@ -1913,7 +1918,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return true
 		})
 
-	const openSession = (given: OpenSessionInput): Effect.Effect<SessionViewSnapshot> =>
+	const openSession: SessionRunnerService["openSession"] = (given) =>
 		Effect.gen(function* () {
 			const inherited =
 				given.model_spend_limit_micro_usd ?? given.agent_default_model_spend_limit_micro_usd
@@ -1924,7 +1929,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
 			const workspaceModel =
 				input.workspace_model ??
-				(yield* workspaceModelFor(tenants, input.workspace_id, input.model))
+				(yield* workspaceModelToOpen(tenants, input.workspace_id, input.model))
 			const unattended =
 				input.unattended !== undefined
 					? input.unattended
@@ -3502,7 +3507,7 @@ const executeForkSession = (
 		readonly sessions: SessionClientService
 		readonly repos: RepoClientService | undefined
 		readonly turns: Pick<TurnExecutorService, "forkConversation"> | undefined
-		readonly openSession: (input: OpenSessionInput) => Effect.Effect<SessionViewSnapshot>
+		readonly openSession: SessionRunnerService["openSession"]
 	},
 	input: ForkSessionInput,
 ): Effect.Effect<ForkSessionResult> =>
@@ -3714,7 +3719,12 @@ const executeForkSession = (
 				...(input.idempotency === undefined ? {} : { idempotency: input.idempotency }),
 			})
 			return { status: "ok" as const, session: opened }
-		}).pipe(Effect.onError(() => rollbackUnpublishedFork()))
+		}).pipe(
+			Effect.onError(() => rollbackUnpublishedFork()),
+			Effect.catchTag("WorkspaceModelUnset", ({ message }) =>
+				Effect.succeed({ status: "workspace_model_unset" as const, message }),
+			),
+		)
 	})
 
 const toRemoteViewSnapshot = (snapshot: SessionSnapshot | null) =>
@@ -3732,8 +3742,10 @@ export const makeSessionRunnerRemote = (
 	turns?: Pick<TurnExecutorService, "forkConversation" | "changeContext">,
 ): SessionRunnerService => {
 	const openSession: SessionRunnerService["openSession"] = (input) =>
-		Effect.map(sessions.forSession(input.session_id).runnerOpenSession(input), (snap) =>
-			buildSessionViewSnapshot(snap.meta, snap.state, snap.details),
+		Effect.flatMap(sessions.forSession(input.session_id).runnerOpenSession(input), (opened) =>
+			"refused" in opened
+				? Effect.fail(new WorkspaceModelUnset({ message: opened.refused }))
+				: Effect.succeed(buildSessionViewSnapshot(opened.meta, opened.state, opened.details)),
 		)
 
 	return {

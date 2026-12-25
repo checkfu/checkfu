@@ -292,7 +292,7 @@ export const decodeIdleWebhook = Schema.decodeUnknownSync(
 )
 
 /** A stored idle webhook, which the object sends as soon as the ending is committed. */
-export type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
+type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
 	readonly outboxSeq: number
 }
 
@@ -452,6 +452,20 @@ export type PendingInputCancellation =
 	| { readonly type: "gone" }
 
 /** A move of the session to another version of its agent, with the session details that change with it. */
+/**
+ * The settings of the extended context that a request changes; null takes one away. The object writes the rest of
+ * the context as its turns run, so a request never sends the context back whole.
+ */
+export interface SessionContextChange {
+	readonly mcp_server_credentials?: SessionExtendedContext["mcp_server_credentials"]
+	readonly model_spend_limit_micro_usd?: number | null
+	readonly workspace_model?: NonNullable<SessionExtendedContext["workspace_model"]> | null
+}
+
+/** The stored details a request changes beside the extended context. */
+export type SessionSettingsPatch = Omit<Partial<SessionDetailsRecord>, "system_context_json">
+
+/** A change of a Session to another version of its Agent, worked out from the resources it had. */
 export interface AgentVersionMove {
 	readonly from: number
 	readonly to: number
@@ -460,7 +474,8 @@ export interface AgentVersionMove {
 	/** The JSON of the resources the move was worked out from. */
 	readonly from_resources: string
 	readonly removed_resources: ReadonlyArray<SessionRemovedResource>
-	readonly patch: Partial<SessionDetailsRecord>
+	readonly patch: SessionSettingsPatch
+	readonly context: SessionContextChange
 }
 
 /** `busy` while a turn runs or waits for an answer, `superseded` when another move or a change of the resources came first. */
@@ -1107,13 +1122,12 @@ const LEFT_TURN =
 
 /**
  * The turn number after the last one. One that a message left is not given again: its caller holds it as a run id.
- * Turn 1 is the exception until it runs, because a session's setup belongs to it.
+ * Turn 1 is the exception while no turn has it, because a session's setup belongs to it.
  */
-const nextTurn = (currentTurn: number, lastTurn: number, left: SqlRow | undefined): number =>
-	Math.max(
-		lastTurn,
-		(currentTurn === 0 || left === undefined ? null : rowNullableNumber(left, "left_turn")) ?? 0,
-	) + 1
+const nextTurn = (lastTurn: number, left: SqlRow | undefined): number =>
+	lastTurn === 0 || left === undefined
+		? lastTurn + 1
+		: Math.max(lastTurn, rowNullableNumber(left, "left_turn") ?? 0) + 1
 
 /** Creates the authoritative SQLite store for a single `SessionDO` instance. */
 export const makeSessionStore = (
@@ -1431,7 +1445,7 @@ export const makeSessionStore = (
 		const lastTurn = last === undefined ? null : rowNullableNumber(last, "turn")
 		return last !== undefined && lastTurn !== null && rowNullableString(last, "actor") === actor
 			? lastTurn
-			: nextTurn(currentTurn, lastTurn ?? currentTurn, last)
+			: nextTurn(lastTurn ?? currentTurn, last)
 	}
 
 	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
@@ -1959,6 +1973,24 @@ export const makeSessionStore = (
 		return { type: "taken_back", mark: cancelled.row }
 	}
 
+	const patchSettingsInTx = (patch: SessionSettingsPatch, change: SessionContextChange): void => {
+		const { mcp_server_credentials, model_spend_limit_micro_usd, workspace_model } = change
+		runtimeStore.patchDetails({
+			...patch,
+			system_context_json: JSON.stringify({
+				...decodeSessionExtendedContext(runtimeStore.getDetails().system_context_json),
+				...(mcp_server_credentials === undefined ? {} : { mcp_server_credentials }),
+				...(model_spend_limit_micro_usd === undefined
+					? {}
+					: { model_spend_limit_micro_usd: model_spend_limit_micro_usd ?? undefined }),
+				...(workspace_model === undefined ? {} : { workspace_model: workspace_model ?? undefined }),
+			}),
+		})
+	}
+
+	const patchSettings = (patch: SessionSettingsPatch, change: SessionContextChange): void =>
+		sql.transaction(() => patchSettingsInTx(patch, change))
+
 	const moveAgentVersion = (move: AgentVersionMove): AgentVersionMoveResult =>
 		sql.transaction(() => {
 			const snapshot = getSnapshot()
@@ -1985,7 +2017,7 @@ export const makeSessionStore = (
 				move.model,
 				now(),
 			)
-			runtimeStore.patchDetails(move.patch)
+			patchSettingsInTx(move.patch, move.context)
 			const payload = {
 				type: "session.agent_updated",
 				from_version: move.from,
@@ -4070,7 +4102,7 @@ FROM session_meta WHERE id=1`,
 					)
 					const turn =
 						priorRows.length === 0
-							? nextTurn(before.turn, before.turn, rows[0])
+							? nextTurn(before.turn, rows[0])
 							: turnForInput(actor, before.turn)
 					const joins = priorInputs.every((prior) => prior.turn === turn)
 					const transition = joins
@@ -4501,6 +4533,7 @@ FROM session_meta WHERE id=1`,
 		listPendingInputs,
 		cancelPendingInput,
 		moveAgentVersion,
+		patchSettings,
 		agentVersionAt,
 		steerPendingInput,
 		recordSubagentSession,

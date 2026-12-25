@@ -9,6 +9,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { configError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
+import { COMMAND } from "./Invocation.ts"
 import { writeStderrLine } from "./TerminalOutput.ts"
 
 export const dashboardOrigin = (value: string) => {
@@ -32,6 +33,7 @@ const read = Schema.decodeOption(
 		}),
 	),
 )
+/** The dashboard's answer, or none when it refused the request. */
 const send = (issuer: string, path: string, values: Readonly<Record<string, string>>) =>
 	Effect.gen(function* () {
 		const verified = yield* dashboardOrigin(issuer)
@@ -42,16 +44,13 @@ const send = (issuer: string, path: string, values: Readonly<Record<string, stri
 			),
 		)
 		const body = yield* readBoundedResponseText(response, 8192, 5000)
-		if (response.status !== 200) {
-			return yield* configError("The dashboard refused the browser credential. Sign in again.")
-		}
-		return body
+		return response.status === 200 ? Option.some(body) : Option.none<string>()
 	}).pipe(
 		Effect.scoped,
 		Effect.timeout("15 seconds"),
 		Effect.mapError(() =>
 			configError(
-				"The dashboard could not complete the browser grant. Check the deployment URLs and sign in again.",
+				`Could not reach the dashboard at ${issuer}. Check the URL and your connection, then run the command again.`,
 			),
 		),
 	)
@@ -59,9 +58,13 @@ const send = (issuer: string, path: string, values: Readonly<Record<string, stri
 export const exchange = (issuer: string, url: string, values: Readonly<Record<string, string>>) =>
 	Effect.gen(function* () {
 		const now = yield* Clock.currentTimeMillis
-		const result = Option.getOrUndefined(
-			read(yield* send(issuer, "token", { resource: url, ...values })),
-		)
+		const answer = yield* send(issuer, "token", { resource: url, ...values })
+		if (Option.isNone(answer)) {
+			return yield* configError(
+				`The dashboard at ${issuer} refused the browser credential. Sign in again: \`${COMMAND} --base-url ${url} login --browser ${issuer}\`.`,
+			)
+		}
+		const result = Option.getOrUndefined(read(answer.value))
 		if (!result) {
 			return yield* configError("The dashboard did not return a valid OAuth response.")
 		}
@@ -71,8 +74,13 @@ export const exchange = (issuer: string, url: string, values: Readonly<Record<st
 			oauth: { issuer, refresh: result.refresh_token, expires: now + result.expires_in * 1000 },
 		}
 	})
+
+/** Whether the dashboard confirmed that the grant is revoked. */
 export const revokeBrowserLogin = (issuer: string, token: string) =>
-	send(issuer, "revoke", { token })
+	send(issuer, "revoke", { token }).pipe(
+		Effect.map(Option.isSome),
+		Effect.orElseSucceed(() => false),
+	)
 
 const listener = (issuer: string, state: string) =>
 	Effect.callback<

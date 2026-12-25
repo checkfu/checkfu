@@ -170,6 +170,7 @@ describe("MCP tool projection", () => {
 			"issues_update",
 			"memoryStores_createMemory",
 			"memoryStores_createMemoryStore",
+			"runs_batch",
 			"runs_create",
 			"sessions_addResource",
 			"sessions_compact",

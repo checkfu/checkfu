@@ -1,5 +1,7 @@
 import type { SessionToolChannel, SessionTransportOptions } from "./SessionSocket.ts"
+import { isAPIStatusError } from "./ErrorClasses.ts"
 import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
+import { generateIdempotencyKey } from "./PromiseTransport.ts"
 
 export type LocalToolJsonPrimitive = string | number | boolean | null
 export type LocalToolJsonValue =
@@ -112,6 +114,8 @@ export type LocalToolOutgoingEvent =
 			readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 	  }
 	| {
+			/** Set when the result may be sent twice, so the API records it once. */
+			readonly id?: string
 			readonly type: "user.custom_tool_result"
 			readonly custom_tool_use_id: string
 			readonly is_error: boolean
@@ -424,14 +428,26 @@ export const runWithLocalTools = async (
 				is_error: isError,
 				content: [{ type: "text", text: clipToolResult(output) }],
 			} as const
-			if (options.transport === "websocket") {
-				if (!channel) {
-					throw new Error("Session did not open a tool channel.")
-				}
-				await channel.submit(result)
-			} else {
+			if (options.transport !== "websocket") {
 				await events.send(options.sessionId, { events: [result] }, request)
+				continue
 			}
+			// The tool has run, so a socket that cannot carry its result must not lose it. Both sends
+			// carry one ID: if the socket delivered the result before it dropped, the API answers the
+			// second send with the first one's receipt.
+			const identified = { ...result, id: generateIdempotencyKey() }
+			try {
+				if (channel !== undefined) {
+					await channel.submit(identified)
+					continue
+				}
+			} catch (error) {
+				options.signal?.throwIfAborted()
+				if (isAPIStatusError(error)) {
+					throw error
+				}
+			}
+			await events.send(options.sessionId, { events: [identified] }, request)
 		}
 	}
 

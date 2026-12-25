@@ -15,6 +15,7 @@ import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import type { TenantWorkspaceRecord } from "../src/Tenant/TenantControlPlaneStore.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
 import { WORKSPACE_COMMIT_STEP, makeSessionStore } from "../src/Session/SessionStore.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
@@ -125,13 +126,13 @@ const startSubagent = async (
 				readTurnTrace(digest, stores.forSession(PARENT), PARENT, 1),
 			).pipe(Effect.provide(Digest.layerWebCrypto)),
 		)
-		return { reply, forked, opened, sent, trace }
+		return { reply, forked, opened, sent, trace, recorded: store.listSubagentSessions() }
 	} finally {
 		close()
 	}
 }
 
-const versionOf = (id: string, version: number) =>
+const versionOf = (id: string, version: number, model: string) =>
 	id === "agnt_1" && version === 1
 		? {
 				subagents: JSON.stringify({
@@ -144,19 +145,23 @@ const versionOf = (id: string, version: number) =>
 					name: "reviewer",
 					version: 3,
 					harness: "pi",
-					model_id: "openrouter/review",
+					model_id: model,
 					replies_only: false,
 				}
 			: null
-const REVIEWER = Layer.succeed(TenantClient, {
-	forTenant: () => ({
-		getAgentV2: (id: string) =>
-			Effect.succeed(
-				id === "agnt_reviewer" ? { workspace_id: "default", status: "active", version: 3 } : null,
-			),
-		getAgentVersionV2: (id: string, version: number) => Effect.succeed(versionOf(id, version)),
-	}),
-} as never)
+const reviewerOn = (model: string, workspace: Partial<TenantWorkspaceRecord> = {}) =>
+	Layer.succeed(TenantClient, {
+		directory: { getWorkspace: () => Effect.succeed(workspace) },
+		forTenant: () => ({
+			getAgentV2: (id: string) =>
+				Effect.succeed(
+					id === "agnt_reviewer" ? { workspace_id: "default", status: "active", version: 3 } : null,
+				),
+			getAgentVersionV2: (id: string, version: number) =>
+				Effect.succeed(versionOf(id, version, model)),
+		}),
+	} as never)
+const REVIEWER = reviewerOn("openrouter/review")
 
 describe("subagent_start", () => {
 	it("branches the child's workspace from what the parent last saved", async () => {
@@ -182,7 +187,11 @@ describe("subagent_start", () => {
 			manifest: "a".repeat(64),
 			access: "read_write",
 		}
-		const resourcesAfter = async (saved: object) => {
+		const resourcesAfter = async (saved: {
+			readonly version?: number
+			readonly older_copies?: ReadonlyArray<never>
+			readonly saved_in_turn?: number
+		}) => {
 			const { opened } = await startSubagent([], undefined, undefined, undefined, undefined, {
 				resources_json: JSON.stringify([{ ...mount, ...saved }]),
 			})
@@ -242,6 +251,27 @@ describe("subagent_start", () => {
 			text: "There is no agent named nobody. Name one of: reviewer, or leave out agent.",
 		})
 		expect(unknown.opened).toEqual([])
+	})
+
+	it("starts no subagent on a workspace model that is not set, and records and copies nothing for it", async () => {
+		const start = (workspace: Partial<TenantWorkspaceRecord>) =>
+			startSubagent(
+				["commit_saved"],
+				{ task: "Review the change.", agent: "reviewer" },
+				reviewerOn("workspace-fast", workspace),
+				{ sess_childone: "idle" },
+			)
+		const unset = await start({ default_fast_model: null })
+		expect(unset.reply.is_error).toBe(true)
+		expect(unset.reply.text).toContain("this workspace has no default_fast_model")
+		expect(unset.recorded.map(({ sessionId }) => sessionId)).toEqual(["sess_childone"])
+		expect(unset).toMatchObject({ forked: [], opened: [], sent: [] })
+
+		const model = { id: "gpt-6-luna", provider_credential_id: null }
+		const set = await start({ default_fast_model: model })
+		expect(set.reply.is_error, set.reply.text).toBe(false)
+		expect(set.opened[0]).toMatchObject({ model: "workspace-fast", workspace_model: model })
+		expect(set.recorded).toHaveLength(2)
 	})
 
 	it("refuses a new subagent while max_concurrent of them are running, and starts one when one is idle", async () => {

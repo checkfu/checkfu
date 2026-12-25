@@ -628,6 +628,7 @@ describe("Files in a session", () => {
 		withSessions((_, { createSession, uploadedFiles }) =>
 			Effect.gen(function* () {
 				const { id } = yield* json<SessionBody>(yield* createSession([]))
+				const unexpected = () => Effect.die("Unexpected call for a channel's resource.")
 				const { prepareDocument } = yield* makeInboundChannelImages.pipe(
 					Effect.provide(
 						Layer.mock(InboundChannelVault, {
@@ -637,6 +638,14 @@ describe("Files in a session", () => {
 									bytes: new TextEncoder().encode(url.slice(-5)),
 								}),
 							active: () => Effect.succeed("active" as const),
+							resource: {
+								identity: unexpected,
+								setup: unexpected,
+								subscription: unexpected,
+								discover: unexpected,
+								read: unexpected,
+								reply: unexpected,
+							},
 						}),
 					),
 				)

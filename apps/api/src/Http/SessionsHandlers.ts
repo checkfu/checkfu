@@ -76,7 +76,6 @@ import {
 	WorkspaceId,
 	TurnContext,
 	TurnCost,
-	isWorkspaceModelAlias,
 } from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
@@ -91,9 +90,8 @@ import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import {
 	agentInSession,
-	unsetWorkspaceModelMessage,
-	workspaceModelFor,
 	workspaceModelOfSession,
+	workspaceModelToOpen,
 } from "../Workspaces/WorkspaceModels.ts"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
@@ -2055,12 +2053,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 
 		/** The workspace model a session of this agent takes; undefined when the agent names its own. */
 		const workspaceModelOf = ({ model }: AgentVersionSnapshot, workspaceId: WorkspaceId) =>
-			Effect.gen(function* () {
-				const named = yield* workspaceModelFor(tenants, workspaceId, model.id)
-				return named === undefined && isWorkspaceModelAlias(model.id)
-					? yield* reject(400, unsetWorkspaceModelMessage(model.id))
-					: named
-			})
+			workspaceModelToOpen(tenants, workspaceId, model.id).pipe(
+				Effect.catchTag("WorkspaceModelUnset", ({ message }) => reject(400, message)),
+			)
 
 		const existing = (id: SessionId) =>
 			Effect.gen(function* () {
@@ -3346,6 +3341,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}),
 					})
 					.pipe(
+						Effect.catchTag("WorkspaceModelUnset", ({ message }) => reject(400, message)),
 						Effect.catchDefect((defect) =>
 							Predicate.isTagged(defect, "WorkspaceErasing")
 								? rejectWorkspaceErasing(workspaceId)
@@ -3625,13 +3621,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			})
 
 		// Grades each case whose run has stopped; once every one has, the results are kept and not read again.
-		const gradeEvalRun = (workspaceId: WorkspaceId, id: string, local?: SettledCase) =>
+		const gradeEvalRun = (workspaceId: WorkspaceId, row: EvalRunRow, local?: SettledCase) =>
 			Effect.gen(function* () {
+				const { id } = row
 				const tenant = tenants.forTenant(workspaceId)
-				const row: EvalRunRow | null = yield* tenant.getEvalRun(workspaceId, id, local?.sessionId)
-				if (row === null) {
-					return yield* reject(404, `Eval run ${id} not found.`, { resource_id: id })
-				}
 				const set = yield* tenant.getEvalSet(workspaceId, row.eval_set_id, row.eval_set_version)
 				// Deleting a set takes its runs with it.
 				if (set === null) {
@@ -3813,17 +3806,33 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return { run, unanswered: read.some((one) => one.unanswered) }
 			}).pipe(Effect.provide(SystemOneJudgmentLive))
 		const readEvalRun = (workspaceId: WorkspaceId, id: string) =>
-			Effect.map(gradeEvalRun(workspaceId, id), ({ run }) => run)
+			Effect.gen(function* () {
+				const row = yield* tenants.forTenant(workspaceId).getEvalRun(workspaceId, id)
+				if (row === null) {
+					return yield* reject(404, `Eval run ${id} not found.`, { resource_id: id })
+				}
+				return (yield* gradeEvalRun(workspaceId, row)).run
+			})
 
 		const settlement = yield* Effect.serviceOption(EvalSettlement)
 		if (Option.isSome(settlement)) {
 			const context = yield* Effect.context<Effect.Services<ReturnType<typeof gradeEvalRun>>>()
 			settlement.value.bind((local) =>
-				gradeEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
+				Effect.gen(function* () {
+					const workspaceId = WorkspaceId.make(local.workspaceId)
+					const row = yield* tenants
+						.forTenant(workspaceId)
+						.getEvalRun(workspaceId, local.evalRunId, local.sessionId)
+					// Only the case that settles last finds the run; for the others there is nothing to do.
+					if (row === null) {
+						return
+					}
+					const { unanswered } = yield* gradeEvalRun(workspaceId, row, local)
 					// The outbox delivers a settlement that dies again, waiting longer each time.
-					Effect.flatMap(({ unanswered }) =>
-						unanswered ? Effect.die(new Error("A grader could not answer yet.")) : Effect.void,
-					),
+					return yield* unanswered
+						? Effect.die(new Error("A grader could not answer yet."))
+						: Effect.void
+				}).pipe(
 					Effect.catchDefect((defect) =>
 						local.lastTry
 							? Effect.logWarning("Eval run left for a read to finish", defect)
@@ -4119,10 +4128,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						movesTo === undefined ? undefined : yield* onAgentVersion(current, movesTo, payload)
 					const configuration = moved?.configuration ?? (yield* reconfigure(current, payload))
 					const stub = sessions.forSession(sessionId)
-					const details = yield* stub.getDetails()
-					const ext = decodeSessionExtendedContext(details.system_context_json)
-					const nextExt = {
-						...ext,
+					const context = {
 						...(configuration?.mcp_server_credentials === undefined
 							? {}
 							: {
@@ -4132,13 +4138,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}),
 						...(payload.model_spend_limit_micro_usd === undefined
 							? {}
-							: {
-									model_spend_limit_micro_usd:
-										payload.model_spend_limit_micro_usd === null
-											? undefined
-											: payload.model_spend_limit_micro_usd,
-								}),
-						...(moved === undefined ? {} : { workspace_model: moved.agent.workspace_model }),
+							: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
+						...(moved === undefined
+							? {}
+							: { workspace_model: moved.agent.workspace_model ?? null }),
 					}
 					const patch = {
 						...(payload.title === undefined ? {} : { title: payload.title }),
@@ -4159,10 +4162,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											? null
 											: JSON.stringify({ micro_usd: payload.model_spend_limit_micro_usd }),
 								}),
-						system_context_json: JSON.stringify(nextExt),
 					}
 					if (moved === undefined) {
-						yield* stub.patchDetails(patch)
+						yield* Object.keys(context).length === 0
+							? stub.patchDetails(patch)
+							: stub.patchSettings(patch, context)
 					} else {
 						const result = yield* stub.moveAgentVersion({
 							from: current.agent_version,
@@ -4172,10 +4176,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							from_resources: JSON.stringify(current.resources),
 							removed_resources: moved.removed,
 							patch,
+							context,
 						})
 						switch (result.type) {
 							case "ended":
-								return yield* reject(409, `Session ${sessionId} is terminated.`)
+								return yield* rejectEnded(
+									sessionId,
+									yield* runner.getSession(sessionId, current.workspace_id),
+								)
 							case "busy":
 								return yield* reject(
 									409,
@@ -5215,6 +5223,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								while_running: payload.while_running ?? null,
 								output_schema: outputSchema ?? null,
 								output_schema_retries: payload.output_schema_retries ?? null,
+								...(payload.verify === undefined ? {} : { verify: payload.verify }),
+								...(payload.model_spend_limit_micro_usd === undefined
+									? {}
+									: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
 							}),
 							result_json: "{}",
 						})
@@ -5367,14 +5379,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* run.pipe(
 						Effect.catch((error) =>
 							Effect.gen(function* () {
+								// Another request with the key may have answered and deleted the session while this one waited on it.
+								const kept = yield* tenant.keyedRun(key.key_hash)
+								if (kept !== null && kept.attempt_id === key.attempt_id && kept.answer !== null) {
+									return yield* keptRunAnswer(kept.answer)
+								}
 								if (isFirst) {
 									yield* tenant.releaseRun(key)
 									return yield* Effect.fail(error)
-								}
-								// The first request may have answered and deleted the session while this one waited on it.
-								const kept = yield* tenant.keyedRun(key.key_hash)
-								if (kept !== null && kept.answer !== null) {
-									return yield* keptRunAnswer(kept.answer)
 								}
 								const slot = yield* slotOf(
 									SessionId.make(
@@ -6305,6 +6317,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`at_seq ${payload.at_seq ?? ""} is past session ${source.id}'s last event, ${result.latest_seq}.`,
 						)
 					}
+					if (result.status === "workspace_model_unset") {
+						return yield* reject(400, result.message)
+					}
 					const forked = result.session
 					yield* publishSessionEvent(workspaceId, {
 						event_id: `evt_session_forked_${forked.id}`,
@@ -6384,6 +6399,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...(forkAt === undefined ? {} : { agent: forkAt.agent }),
 						...forkedConfiguration(forkAt?.configuration),
 					})
+					if (result.status === "workspace_model_unset") {
+						return yield* reject(400, result.message)
+					}
 					if (result.status !== "ok") {
 						return yield* reject(409, `Session ${source.id} could not be forked for the replay.`)
 					}

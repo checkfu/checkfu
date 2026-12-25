@@ -136,6 +136,8 @@ await client.agents.update(agent.id, {
 
 `POST /v1/agents/{agent_id}/message {input, key?, actor?, wait?, timeout_ms?}` sends one message and returns `{session_id, run_id, status, text}`. Without `key`, each message starts a new Session in the workspace's default Environment. With a `key` (your own name for the conversation), the first message starts its Session and later ones with the same key continue it. When several people write under one key, name each message's sender with [`actor`](/concepts/sessions#actors). By default the request waits up to `timeout_ms` (default 60,000, at most 120,000) for the run to settle or ask for an answer. A `queued` or `running` status means the wait ended first, so follow the run by `run_id`. `requires_action` means the agent is waiting for a tool confirmation or a custom tool result. Over [MCP](/reference/mcp), the `message` tool does the same.
 
+Send an `Idempotency-Key` to retry a lost answer without sending the message twice: a repeat with the same key waits for the first message's run and returns it. With a conversation `key`, the `Idempotency-Key` counts within that conversation. After its Session was archived or deleted, a repeat sends the message again, in the new conversation, and is a new paid run. The TypeScript SDK sends one by itself.
+
 ## Versions
 
 Every change to an Agent saves a new version; a no-op update keeps the current version. Sessions pin one version at creation and keep it for their entire lifetime.
@@ -187,7 +189,7 @@ await client.sessions.create({
 })
 ```
 
-Choose either `profile` or `version`. A Session keeps the version it received. An Automation resolves its default Agent profile once per run. Its saved version shows the selection at save time. The run records the actual version used. A profile selects a specific version even during an experiment.
+Choose either `profile` or `version`. A Session keeps the version it received until you [move it to another](/concepts/sessions#move-to-another-agent-version). An Automation resolves its default Agent profile once per run. Its saved version shows the selection at save time. The run records the actual version used. A profile selects a specific version even during an experiment.
 
 In an Automation project file, reference an existing profile by Agent ID or by the path to an Agent already applied to the workspace.
 

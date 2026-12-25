@@ -15776,7 +15776,110 @@
 						"$ref": "#/components/responses/NotFoundError"
 					},
 					"409": {
-						"$ref": "#/components/responses/ConflictError"
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["error"]
+												},
+												"error": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["conflict_error"]
+														},
+														"message": {
+															"type": "string"
+														},
+														"code": {
+															"$ref": "#/components/schemas/ErrorCode"
+														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
+														},
+														"automation_id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														}
+													},
+													"required": ["type", "message"],
+													"additionalProperties": false
+												},
+												"request_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"accepted": {
+													"type": "array"
+												},
+												"failed_index": {
+													"type": "number"
+												},
+												"unconfirmed_index": {
+													"type": "number"
+												}
+											},
+											"required": ["type", "error", "request_id"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["error"]
+												},
+												"error": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["conflict_error"]
+														},
+														"message": {
+															"type": "string"
+														},
+														"code": {
+															"$ref": "#/components/schemas/ErrorCode"
+														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
+														}
+													},
+													"required": ["type", "message"],
+													"additionalProperties": false
+												},
+												"request_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"accepted": {
+													"type": "array"
+												},
+												"failed_index": {
+													"type": "number"
+												},
+												"unconfirmed_index": {
+													"type": "number"
+												}
+											},
+											"required": ["type", "error", "request_id"],
+											"additionalProperties": false
+										}
+									]
+								}
+							}
+						}
 					},
 					"429": {
 						"$ref": "#/components/responses/RateLimitError"
@@ -17534,283 +17637,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"created_by_member": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"services": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/EnvironmentServiceStatus"
-											},
-											"maxItems": 8
-										},
-										"machine": {
-											"$ref": "#/components/schemas/SessionMachine"
-										},
-										"settled": {
-											"type": "boolean",
-											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
-										},
-										"id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"type": {
-											"type": "string",
-											"enum": ["session"]
-										},
-										"status": {
-											"type": "string",
-											"enum": ["idle", "running", "terminated"]
-										},
-										"requires_action": {
-											"type": "boolean",
-											"description": "Whether a turn is waiting for a tool approval or result."
-										},
-										"runtime": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"type": "object",
-													"properties": {
-														"id": {
-															"type": "string",
-															"minLength": 1
-														}
-													},
-													"required": ["id"],
-													"additionalProperties": false
-												},
-												"generation": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												}
-											},
-											"required": ["model", "generation"],
-											"additionalProperties": false
-										},
-										"overrides": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithFallbacks"
-												},
-												"effort": {
-													"type": "string",
-													"enum": ["low", "medium", "high", "xhigh", "max"]
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"additionalProperties": false,
-											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
-										},
-										"environment_id": {
-											"type": "string"
-										},
-										"automation_run": {
-											"$ref": "#/components/schemas/WorkflowSessionLink"
-										},
-										"key": {
-											"type": "string",
-											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-											"minLength": 1,
-											"maxLength": 255,
-											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
-										},
-										"title": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"model_spend_limit_micro_usd": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 999999999999999,
-											"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit."
-										},
-										"turn": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 9007199254740991
-										},
-										"usage": {
-											"$ref": "#/components/schemas/ModelUsage"
-										},
-										"vault_ids": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											},
-											"description": "Vaults whose credentials the session may use, in the order given at create"
-										},
-										"mcp_server_credentials": {
-											"$ref": "#/components/schemas/McpServerCredentials"
-										},
-										"machine_credentials": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/MachineCredential"
-											},
-											"maxItems": 16,
-											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
-										},
-										"metadata": {
-											"type": "object",
-											"additionalProperties": {
-												"type": "string",
-												"maxLength": 512
-											},
-											"propertyNames": {
-												"minLength": 1,
-												"maxLength": 64
-											},
-											"maxProperties": 16
-										},
-										"created_at": {
-											"type": "string"
-										},
-										"updated_at": {
-											"type": "string"
-										},
-										"archived_at": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"stopping": {
-											"type": "boolean",
-											"enum": [true],
-											"description": "Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events."
-										},
-										"agent": {
-											"type": "object",
-											"properties": {
-												"id": {
-													"type": "string",
-													"minLength": 1
-												},
-												"type": {
-													"type": "string",
-													"enum": ["agent"]
-												},
-												"version": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"name": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256
-												},
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithCredential"
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"description": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 2048
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"required": [
-												"id",
-												"type",
-												"version",
-												"name",
-												"model",
-												"system",
-												"description",
-												"mcp_servers",
-												"tools"
-											],
-											"additionalProperties": false,
-											"description": "The pinned agent configuration used by the session."
-										},
-										"resources": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/SessionResourceItem"
-											}
-										}
-									},
-									"required": [
-										"id",
-										"type",
-										"status",
-										"environment_id",
-										"title",
-										"turn",
-										"usage",
-										"mcp_server_credentials",
-										"machine_credentials",
-										"created_at",
-										"updated_at",
-										"archived_at",
-										"agent",
-										"resources"
-									],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/SessionResource"
 								}
 							}
 						}
@@ -18122,315 +17949,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"data": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"created_by_member": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "null"
-															}
-														]
-													},
-													"services": {
-														"type": "array",
-														"items": {
-															"$ref": "#/components/schemas/EnvironmentServiceStatus"
-														},
-														"maxItems": 8
-													},
-													"machine": {
-														"$ref": "#/components/schemas/SessionMachine"
-													},
-													"settled": {
-														"type": "boolean",
-														"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
-													},
-													"id": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 256
-													},
-													"type": {
-														"type": "string",
-														"enum": ["session"]
-													},
-													"status": {
-														"type": "string",
-														"enum": ["idle", "running", "terminated"]
-													},
-													"requires_action": {
-														"type": "boolean",
-														"description": "Whether a turn is waiting for a tool approval or result."
-													},
-													"runtime": {
-														"type": "object",
-														"properties": {
-															"model": {
-																"type": "object",
-																"properties": {
-																	"id": {
-																		"type": "string",
-																		"minLength": 1
-																	}
-																},
-																"required": ["id"],
-																"additionalProperties": false
-															},
-															"generation": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															}
-														},
-														"required": ["model", "generation"],
-														"additionalProperties": false
-													},
-													"overrides": {
-														"type": "object",
-														"properties": {
-															"model": {
-																"$ref": "#/components/schemas/AgentModelWithFallbacks"
-															},
-															"effort": {
-																"type": "string",
-																"enum": ["low", "medium", "high", "xhigh", "max"]
-															},
-															"system": {
-																"anyOf": [
-																	{
-																		"type": "string",
-																		"maxLength": 100000
-																	},
-																	{
-																		"type": "null"
-																	}
-																]
-															},
-															"mcp_servers": {
-																"$ref": "#/components/schemas/McpServers"
-															},
-															"tools": {
-																"$ref": "#/components/schemas/AgentTools"
-															}
-														},
-														"additionalProperties": false,
-														"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
-													},
-													"environment_id": {
-														"type": "string"
-													},
-													"automation_run": {
-														"$ref": "#/components/schemas/WorkflowSessionLink"
-													},
-													"key": {
-														"type": "string",
-														"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-														"minLength": 1,
-														"maxLength": 255,
-														"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
-													},
-													"title": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "null"
-															}
-														]
-													},
-													"model_spend_limit_micro_usd": {
-														"type": "integer",
-														"minimum": 0,
-														"maximum": 999999999999999,
-														"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit."
-													},
-													"turn": {
-														"type": "integer",
-														"minimum": 0,
-														"maximum": 9007199254740991
-													},
-													"usage": {
-														"$ref": "#/components/schemas/ModelUsage"
-													},
-													"vault_ids": {
-														"type": "array",
-														"items": {
-															"type": "string",
-															"minLength": 1
-														},
-														"description": "Vaults whose credentials the session may use, in the order given at create"
-													},
-													"mcp_server_credentials": {
-														"$ref": "#/components/schemas/McpServerCredentials"
-													},
-													"machine_credentials": {
-														"type": "array",
-														"items": {
-															"$ref": "#/components/schemas/MachineCredential"
-														},
-														"maxItems": 16,
-														"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
-													},
-													"metadata": {
-														"type": "object",
-														"additionalProperties": {
-															"type": "string",
-															"maxLength": 512
-														},
-														"propertyNames": {
-															"minLength": 1,
-															"maxLength": 64
-														},
-														"maxProperties": 16
-													},
-													"created_at": {
-														"type": "string"
-													},
-													"updated_at": {
-														"type": "string"
-													},
-													"archived_at": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "null"
-															}
-														]
-													},
-													"stopping": {
-														"type": "boolean",
-														"enum": [true],
-														"description": "Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events."
-													},
-													"agent": {
-														"type": "object",
-														"properties": {
-															"id": {
-																"type": "string",
-																"minLength": 1
-															},
-															"type": {
-																"type": "string",
-																"enum": ["agent"]
-															},
-															"version": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															},
-															"name": {
-																"type": "string",
-																"minLength": 1,
-																"maxLength": 256
-															},
-															"model": {
-																"$ref": "#/components/schemas/AgentModelWithCredential"
-															},
-															"system": {
-																"anyOf": [
-																	{
-																		"type": "string",
-																		"maxLength": 100000
-																	},
-																	{
-																		"type": "null"
-																	}
-																]
-															},
-															"description": {
-																"anyOf": [
-																	{
-																		"type": "string",
-																		"maxLength": 2048
-																	},
-																	{
-																		"type": "null"
-																	}
-																]
-															},
-															"mcp_servers": {
-																"$ref": "#/components/schemas/McpServers"
-															},
-															"tools": {
-																"$ref": "#/components/schemas/AgentTools"
-															}
-														},
-														"required": [
-															"id",
-															"type",
-															"version",
-															"name",
-															"model",
-															"system",
-															"description",
-															"mcp_servers",
-															"tools"
-														],
-														"additionalProperties": false,
-														"description": "The pinned agent configuration used by the session."
-													},
-													"resources": {
-														"type": "array",
-														"items": {
-															"$ref": "#/components/schemas/SessionResourceItem"
-														}
-													}
-												},
-												"required": [
-													"id",
-													"type",
-													"status",
-													"environment_id",
-													"title",
-													"turn",
-													"usage",
-													"mcp_server_credentials",
-													"machine_credentials",
-													"created_at",
-													"updated_at",
-													"archived_at",
-													"agent",
-													"resources"
-												],
-												"additionalProperties": false
-											}
-										},
-										"next_page": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											],
-											"description": "Token for the next page, or null when there are no more results."
-										},
-										"prev_page": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											],
-											"description": "Token for the preceding page, or null on the first page."
-										}
-									},
-									"required": ["data", "next_page"],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/ListSessionsResponse"
 								}
 							}
 						}
@@ -18531,283 +18050,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"created_by_member": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"services": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/EnvironmentServiceStatus"
-											},
-											"maxItems": 8
-										},
-										"machine": {
-											"$ref": "#/components/schemas/SessionMachine"
-										},
-										"settled": {
-											"type": "boolean",
-											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
-										},
-										"id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"type": {
-											"type": "string",
-											"enum": ["session"]
-										},
-										"status": {
-											"type": "string",
-											"enum": ["idle", "running", "terminated"]
-										},
-										"requires_action": {
-											"type": "boolean",
-											"description": "Whether a turn is waiting for a tool approval or result."
-										},
-										"runtime": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"type": "object",
-													"properties": {
-														"id": {
-															"type": "string",
-															"minLength": 1
-														}
-													},
-													"required": ["id"],
-													"additionalProperties": false
-												},
-												"generation": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												}
-											},
-											"required": ["model", "generation"],
-											"additionalProperties": false
-										},
-										"overrides": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithFallbacks"
-												},
-												"effort": {
-													"type": "string",
-													"enum": ["low", "medium", "high", "xhigh", "max"]
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"additionalProperties": false,
-											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
-										},
-										"environment_id": {
-											"type": "string"
-										},
-										"automation_run": {
-											"$ref": "#/components/schemas/WorkflowSessionLink"
-										},
-										"key": {
-											"type": "string",
-											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-											"minLength": 1,
-											"maxLength": 255,
-											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
-										},
-										"title": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"model_spend_limit_micro_usd": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 999999999999999,
-											"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit."
-										},
-										"turn": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 9007199254740991
-										},
-										"usage": {
-											"$ref": "#/components/schemas/ModelUsage"
-										},
-										"vault_ids": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											},
-											"description": "Vaults whose credentials the session may use, in the order given at create"
-										},
-										"mcp_server_credentials": {
-											"$ref": "#/components/schemas/McpServerCredentials"
-										},
-										"machine_credentials": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/MachineCredential"
-											},
-											"maxItems": 16,
-											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
-										},
-										"metadata": {
-											"type": "object",
-											"additionalProperties": {
-												"type": "string",
-												"maxLength": 512
-											},
-											"propertyNames": {
-												"minLength": 1,
-												"maxLength": 64
-											},
-											"maxProperties": 16
-										},
-										"created_at": {
-											"type": "string"
-										},
-										"updated_at": {
-											"type": "string"
-										},
-										"archived_at": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"stopping": {
-											"type": "boolean",
-											"enum": [true],
-											"description": "Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events."
-										},
-										"agent": {
-											"type": "object",
-											"properties": {
-												"id": {
-													"type": "string",
-													"minLength": 1
-												},
-												"type": {
-													"type": "string",
-													"enum": ["agent"]
-												},
-												"version": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"name": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256
-												},
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithCredential"
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"description": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 2048
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"required": [
-												"id",
-												"type",
-												"version",
-												"name",
-												"model",
-												"system",
-												"description",
-												"mcp_servers",
-												"tools"
-											],
-											"additionalProperties": false,
-											"description": "The pinned agent configuration used by the session."
-										},
-										"resources": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/SessionResourceItem"
-											}
-										}
-									},
-									"required": [
-										"id",
-										"type",
-										"status",
-										"environment_id",
-										"title",
-										"turn",
-										"usage",
-										"mcp_server_credentials",
-										"machine_credentials",
-										"created_at",
-										"updated_at",
-										"archived_at",
-										"agent",
-										"resources"
-									],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/SessionResource"
 								}
 							}
 						}
@@ -18883,286 +18126,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"created_by_member": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"services": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/EnvironmentServiceStatus"
-											},
-											"maxItems": 8
-										},
-										"machine": {
-											"$ref": "#/components/schemas/SessionMachine"
-										},
-										"settled": {
-											"type": "boolean",
-											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
-										},
-										"id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"type": {
-											"type": "string",
-											"enum": ["session"]
-										},
-										"status": {
-											"type": "string",
-											"enum": ["idle", "running", "terminated"]
-										},
-										"requires_action": {
-											"type": "boolean",
-											"description": "Whether a turn is waiting for a tool approval or result."
-										},
-										"runtime": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"type": "object",
-													"properties": {
-														"id": {
-															"type": "string",
-															"minLength": 1
-														}
-													},
-													"required": ["id"],
-													"additionalProperties": false
-												},
-												"generation": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												}
-											},
-											"required": ["model", "generation"],
-											"additionalProperties": false
-										},
-										"overrides": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithFallbacks"
-												},
-												"effort": {
-													"type": "string",
-													"enum": ["low", "medium", "high", "xhigh", "max"]
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"additionalProperties": false,
-											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
-										},
-										"environment_id": {
-											"type": "string"
-										},
-										"automation_run": {
-											"$ref": "#/components/schemas/WorkflowSessionLink"
-										},
-										"key": {
-											"type": "string",
-											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-											"minLength": 1,
-											"maxLength": 255,
-											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
-										},
-										"title": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"model_spend_limit_micro_usd": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 999999999999999,
-											"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit."
-										},
-										"turn": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 9007199254740991
-										},
-										"usage": {
-											"$ref": "#/components/schemas/ModelUsage"
-										},
-										"vault_ids": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											},
-											"description": "Vaults whose credentials the session may use, in the order given at create"
-										},
-										"mcp_server_credentials": {
-											"$ref": "#/components/schemas/McpServerCredentials"
-										},
-										"machine_credentials": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/MachineCredential"
-											},
-											"maxItems": 16,
-											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
-										},
-										"metadata": {
-											"type": "object",
-											"additionalProperties": {
-												"type": "string",
-												"maxLength": 512
-											},
-											"propertyNames": {
-												"minLength": 1,
-												"maxLength": 64
-											},
-											"maxProperties": 16
-										},
-										"created_at": {
-											"type": "string"
-										},
-										"updated_at": {
-											"type": "string"
-										},
-										"archived_at": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"stopping": {
-											"type": "boolean",
-											"enum": [true],
-											"description": "Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events."
-										},
-										"agent": {
-											"type": "object",
-											"properties": {
-												"id": {
-													"type": "string",
-													"minLength": 1
-												},
-												"type": {
-													"type": "string",
-													"enum": ["agent"]
-												},
-												"version": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"name": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256
-												},
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithCredential"
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"description": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 2048
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"required": [
-												"id",
-												"type",
-												"version",
-												"name",
-												"model",
-												"system",
-												"description",
-												"mcp_servers",
-												"tools"
-											],
-											"additionalProperties": false,
-											"description": "The pinned agent configuration used by the session."
-										},
-										"resources": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/SessionResourceItem"
-											}
-										},
-										"removed_resources": {
-											"$ref": "#/components/schemas/SessionRemovedResources"
-										}
-									},
-									"required": [
-										"id",
-										"type",
-										"status",
-										"environment_id",
-										"title",
-										"turn",
-										"usage",
-										"mcp_server_credentials",
-										"machine_credentials",
-										"created_at",
-										"updated_at",
-										"archived_at",
-										"agent",
-										"resources"
-									],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/UpdatedSessionResource"
 								}
 							}
 						}
@@ -19343,283 +18307,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"created_by_member": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"services": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/EnvironmentServiceStatus"
-											},
-											"maxItems": 8
-										},
-										"machine": {
-											"$ref": "#/components/schemas/SessionMachine"
-										},
-										"settled": {
-											"type": "boolean",
-											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
-										},
-										"id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"type": {
-											"type": "string",
-											"enum": ["session"]
-										},
-										"status": {
-											"type": "string",
-											"enum": ["idle", "running", "terminated"]
-										},
-										"requires_action": {
-											"type": "boolean",
-											"description": "Whether a turn is waiting for a tool approval or result."
-										},
-										"runtime": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"type": "object",
-													"properties": {
-														"id": {
-															"type": "string",
-															"minLength": 1
-														}
-													},
-													"required": ["id"],
-													"additionalProperties": false
-												},
-												"generation": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												}
-											},
-											"required": ["model", "generation"],
-											"additionalProperties": false
-										},
-										"overrides": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithFallbacks"
-												},
-												"effort": {
-													"type": "string",
-													"enum": ["low", "medium", "high", "xhigh", "max"]
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"additionalProperties": false,
-											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
-										},
-										"environment_id": {
-											"type": "string"
-										},
-										"automation_run": {
-											"$ref": "#/components/schemas/WorkflowSessionLink"
-										},
-										"key": {
-											"type": "string",
-											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-											"minLength": 1,
-											"maxLength": 255,
-											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
-										},
-										"title": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"model_spend_limit_micro_usd": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 999999999999999,
-											"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit."
-										},
-										"turn": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 9007199254740991
-										},
-										"usage": {
-											"$ref": "#/components/schemas/ModelUsage"
-										},
-										"vault_ids": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											},
-											"description": "Vaults whose credentials the session may use, in the order given at create"
-										},
-										"mcp_server_credentials": {
-											"$ref": "#/components/schemas/McpServerCredentials"
-										},
-										"machine_credentials": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/MachineCredential"
-											},
-											"maxItems": 16,
-											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
-										},
-										"metadata": {
-											"type": "object",
-											"additionalProperties": {
-												"type": "string",
-												"maxLength": 512
-											},
-											"propertyNames": {
-												"minLength": 1,
-												"maxLength": 64
-											},
-											"maxProperties": 16
-										},
-										"created_at": {
-											"type": "string"
-										},
-										"updated_at": {
-											"type": "string"
-										},
-										"archived_at": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"stopping": {
-											"type": "boolean",
-											"enum": [true],
-											"description": "Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events."
-										},
-										"agent": {
-											"type": "object",
-											"properties": {
-												"id": {
-													"type": "string",
-													"minLength": 1
-												},
-												"type": {
-													"type": "string",
-													"enum": ["agent"]
-												},
-												"version": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"name": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256
-												},
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithCredential"
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"description": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 2048
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"required": [
-												"id",
-												"type",
-												"version",
-												"name",
-												"model",
-												"system",
-												"description",
-												"mcp_servers",
-												"tools"
-											],
-											"additionalProperties": false,
-											"description": "The pinned agent configuration used by the session."
-										},
-										"resources": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/SessionResourceItem"
-											}
-										}
-									},
-									"required": [
-										"id",
-										"type",
-										"status",
-										"environment_id",
-										"title",
-										"turn",
-										"usage",
-										"mcp_server_credentials",
-										"machine_credentials",
-										"created_at",
-										"updated_at",
-										"archived_at",
-										"agent",
-										"resources"
-									],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/SessionResource"
 								}
 							}
 						}
@@ -20796,7 +19484,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false.",
+				"description": "Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. With a key, that holds within the conversation: once its session is archived or deleted, a repeat sends the message again, in the new conversation. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false.",
 				"summary": "Message an agent",
 				"requestBody": {
 					"content": {
@@ -24273,283 +22961,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"created_by_member": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"services": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/EnvironmentServiceStatus"
-											},
-											"maxItems": 8
-										},
-										"machine": {
-											"$ref": "#/components/schemas/SessionMachine"
-										},
-										"settled": {
-											"type": "boolean",
-											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
-										},
-										"id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"type": {
-											"type": "string",
-											"enum": ["session"]
-										},
-										"status": {
-											"type": "string",
-											"enum": ["idle", "running", "terminated"]
-										},
-										"requires_action": {
-											"type": "boolean",
-											"description": "Whether a turn is waiting for a tool approval or result."
-										},
-										"runtime": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"type": "object",
-													"properties": {
-														"id": {
-															"type": "string",
-															"minLength": 1
-														}
-													},
-													"required": ["id"],
-													"additionalProperties": false
-												},
-												"generation": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												}
-											},
-											"required": ["model", "generation"],
-											"additionalProperties": false
-										},
-										"overrides": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithFallbacks"
-												},
-												"effort": {
-													"type": "string",
-													"enum": ["low", "medium", "high", "xhigh", "max"]
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"additionalProperties": false,
-											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
-										},
-										"environment_id": {
-											"type": "string"
-										},
-										"automation_run": {
-											"$ref": "#/components/schemas/WorkflowSessionLink"
-										},
-										"key": {
-											"type": "string",
-											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-											"minLength": 1,
-											"maxLength": 255,
-											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
-										},
-										"title": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"model_spend_limit_micro_usd": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 999999999999999,
-											"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit."
-										},
-										"turn": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 9007199254740991
-										},
-										"usage": {
-											"$ref": "#/components/schemas/ModelUsage"
-										},
-										"vault_ids": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											},
-											"description": "Vaults whose credentials the session may use, in the order given at create"
-										},
-										"mcp_server_credentials": {
-											"$ref": "#/components/schemas/McpServerCredentials"
-										},
-										"machine_credentials": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/MachineCredential"
-											},
-											"maxItems": 16,
-											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
-										},
-										"metadata": {
-											"type": "object",
-											"additionalProperties": {
-												"type": "string",
-												"maxLength": 512
-											},
-											"propertyNames": {
-												"minLength": 1,
-												"maxLength": 64
-											},
-											"maxProperties": 16
-										},
-										"created_at": {
-											"type": "string"
-										},
-										"updated_at": {
-											"type": "string"
-										},
-										"archived_at": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"stopping": {
-											"type": "boolean",
-											"enum": [true],
-											"description": "Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events."
-										},
-										"agent": {
-											"type": "object",
-											"properties": {
-												"id": {
-													"type": "string",
-													"minLength": 1
-												},
-												"type": {
-													"type": "string",
-													"enum": ["agent"]
-												},
-												"version": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"name": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256
-												},
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithCredential"
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"description": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 2048
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"required": [
-												"id",
-												"type",
-												"version",
-												"name",
-												"model",
-												"system",
-												"description",
-												"mcp_servers",
-												"tools"
-											],
-											"additionalProperties": false,
-											"description": "The pinned agent configuration used by the session."
-										},
-										"resources": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/SessionResourceItem"
-											}
-										}
-									},
-									"required": [
-										"id",
-										"type",
-										"status",
-										"environment_id",
-										"title",
-										"turn",
-										"usage",
-										"mcp_server_credentials",
-										"machine_credentials",
-										"created_at",
-										"updated_at",
-										"archived_at",
-										"agent",
-										"resources"
-									],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/SessionResource"
 								}
 							}
 						}
@@ -24644,283 +23056,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"created_by_member": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"services": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/EnvironmentServiceStatus"
-											},
-											"maxItems": 8
-										},
-										"machine": {
-											"$ref": "#/components/schemas/SessionMachine"
-										},
-										"settled": {
-											"type": "boolean",
-											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
-										},
-										"id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"type": {
-											"type": "string",
-											"enum": ["session"]
-										},
-										"status": {
-											"type": "string",
-											"enum": ["idle", "running", "terminated"]
-										},
-										"requires_action": {
-											"type": "boolean",
-											"description": "Whether a turn is waiting for a tool approval or result."
-										},
-										"runtime": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"type": "object",
-													"properties": {
-														"id": {
-															"type": "string",
-															"minLength": 1
-														}
-													},
-													"required": ["id"],
-													"additionalProperties": false
-												},
-												"generation": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												}
-											},
-											"required": ["model", "generation"],
-											"additionalProperties": false
-										},
-										"overrides": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithFallbacks"
-												},
-												"effort": {
-													"type": "string",
-													"enum": ["low", "medium", "high", "xhigh", "max"]
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"additionalProperties": false,
-											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
-										},
-										"environment_id": {
-											"type": "string"
-										},
-										"automation_run": {
-											"$ref": "#/components/schemas/WorkflowSessionLink"
-										},
-										"key": {
-											"type": "string",
-											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-											"minLength": 1,
-											"maxLength": 255,
-											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
-										},
-										"title": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"model_spend_limit_micro_usd": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 999999999999999,
-											"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit."
-										},
-										"turn": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 9007199254740991
-										},
-										"usage": {
-											"$ref": "#/components/schemas/ModelUsage"
-										},
-										"vault_ids": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											},
-											"description": "Vaults whose credentials the session may use, in the order given at create"
-										},
-										"mcp_server_credentials": {
-											"$ref": "#/components/schemas/McpServerCredentials"
-										},
-										"machine_credentials": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/MachineCredential"
-											},
-											"maxItems": 16,
-											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
-										},
-										"metadata": {
-											"type": "object",
-											"additionalProperties": {
-												"type": "string",
-												"maxLength": 512
-											},
-											"propertyNames": {
-												"minLength": 1,
-												"maxLength": 64
-											},
-											"maxProperties": 16
-										},
-										"created_at": {
-											"type": "string"
-										},
-										"updated_at": {
-											"type": "string"
-										},
-										"archived_at": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"stopping": {
-											"type": "boolean",
-											"enum": [true],
-											"description": "Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events."
-										},
-										"agent": {
-											"type": "object",
-											"properties": {
-												"id": {
-													"type": "string",
-													"minLength": 1
-												},
-												"type": {
-													"type": "string",
-													"enum": ["agent"]
-												},
-												"version": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"name": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256
-												},
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithCredential"
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"description": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 2048
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"required": [
-												"id",
-												"type",
-												"version",
-												"name",
-												"model",
-												"system",
-												"description",
-												"mcp_servers",
-												"tools"
-											],
-											"additionalProperties": false,
-											"description": "The pinned agent configuration used by the session."
-										},
-										"resources": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/SessionResourceItem"
-											}
-										}
-									},
-									"required": [
-										"id",
-										"type",
-										"status",
-										"environment_id",
-										"title",
-										"turn",
-										"usage",
-										"mcp_server_credentials",
-										"machine_credentials",
-										"created_at",
-										"updated_at",
-										"archived_at",
-										"agent",
-										"resources"
-									],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/SessionResource"
 								}
 							}
 						}
@@ -25233,283 +23369,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"created_by_member": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"services": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/EnvironmentServiceStatus"
-											},
-											"maxItems": 8
-										},
-										"machine": {
-											"$ref": "#/components/schemas/SessionMachine"
-										},
-										"settled": {
-											"type": "boolean",
-											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
-										},
-										"id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"type": {
-											"type": "string",
-											"enum": ["session"]
-										},
-										"status": {
-											"type": "string",
-											"enum": ["idle", "running", "terminated"]
-										},
-										"requires_action": {
-											"type": "boolean",
-											"description": "Whether a turn is waiting for a tool approval or result."
-										},
-										"runtime": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"type": "object",
-													"properties": {
-														"id": {
-															"type": "string",
-															"minLength": 1
-														}
-													},
-													"required": ["id"],
-													"additionalProperties": false
-												},
-												"generation": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												}
-											},
-											"required": ["model", "generation"],
-											"additionalProperties": false
-										},
-										"overrides": {
-											"type": "object",
-											"properties": {
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithFallbacks"
-												},
-												"effort": {
-													"type": "string",
-													"enum": ["low", "medium", "high", "xhigh", "max"]
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"additionalProperties": false,
-											"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
-										},
-										"environment_id": {
-											"type": "string"
-										},
-										"automation_run": {
-											"$ref": "#/components/schemas/WorkflowSessionLink"
-										},
-										"key": {
-											"type": "string",
-											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-											"minLength": 1,
-											"maxLength": 255,
-											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
-										},
-										"title": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"model_spend_limit_micro_usd": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 999999999999999,
-											"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit."
-										},
-										"turn": {
-											"type": "integer",
-											"minimum": 0,
-											"maximum": 9007199254740991
-										},
-										"usage": {
-											"$ref": "#/components/schemas/ModelUsage"
-										},
-										"vault_ids": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											},
-											"description": "Vaults whose credentials the session may use, in the order given at create"
-										},
-										"mcp_server_credentials": {
-											"$ref": "#/components/schemas/McpServerCredentials"
-										},
-										"machine_credentials": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/MachineCredential"
-											},
-											"maxItems": 16,
-											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
-										},
-										"metadata": {
-											"type": "object",
-											"additionalProperties": {
-												"type": "string",
-												"maxLength": 512
-											},
-											"propertyNames": {
-												"minLength": 1,
-												"maxLength": 64
-											},
-											"maxProperties": 16
-										},
-										"created_at": {
-											"type": "string"
-										},
-										"updated_at": {
-											"type": "string"
-										},
-										"archived_at": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"stopping": {
-											"type": "boolean",
-											"enum": [true],
-											"description": "Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events."
-										},
-										"agent": {
-											"type": "object",
-											"properties": {
-												"id": {
-													"type": "string",
-													"minLength": 1
-												},
-												"type": {
-													"type": "string",
-													"enum": ["agent"]
-												},
-												"version": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"name": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256
-												},
-												"model": {
-													"$ref": "#/components/schemas/AgentModelWithCredential"
-												},
-												"system": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 100000
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"description": {
-													"anyOf": [
-														{
-															"type": "string",
-															"maxLength": 2048
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"mcp_servers": {
-													"$ref": "#/components/schemas/McpServers"
-												},
-												"tools": {
-													"$ref": "#/components/schemas/AgentTools"
-												}
-											},
-											"required": [
-												"id",
-												"type",
-												"version",
-												"name",
-												"model",
-												"system",
-												"description",
-												"mcp_servers",
-												"tools"
-											],
-											"additionalProperties": false,
-											"description": "The pinned agent configuration used by the session."
-										},
-										"resources": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/SessionResourceItem"
-											}
-										}
-									},
-									"required": [
-										"id",
-										"type",
-										"status",
-										"environment_id",
-										"title",
-										"turn",
-										"usage",
-										"mcp_server_credentials",
-										"machine_credentials",
-										"created_at",
-										"updated_at",
-										"archived_at",
-										"agent",
-										"resources"
-									],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/SessionResource"
 								}
 							}
 						}
@@ -34588,479 +32448,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"data": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"id": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 256
-													},
-													"type": {
-														"type": "string",
-														"enum": ["automation_run"]
-													},
-													"automation_id": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 128
-													},
-													"automation_name": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 256,
-														"description": "Name of the automation when this run was accepted."
-													},
-													"automation_revision": {
-														"type": "integer",
-														"minimum": 1,
-														"maximum": 9007199254740991,
-														"description": "The Automation revision selected when this run was accepted."
-													},
-													"recovered_from": {
-														"type": "object",
-														"properties": {
-															"run_id": {
-																"type": "string",
-																"minLength": 1,
-																"maxLength": 256
-															},
-															"run": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															},
-															"node": {
-																"type": "string",
-																"pattern": "^[a-z][a-z0-9_]*$",
-																"maxLength": 40
-															},
-															"position": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															},
-															"branch": {
-																"type": "object",
-																"properties": {
-																	"branch_id": {
-																		"type": "string",
-																		"minLength": 1,
-																		"maxLength": 256
-																	},
-																	"node": {
-																		"type": "string",
-																		"pattern": "^[a-z][a-z0-9_]*$",
-																		"maxLength": 40
-																	},
-																	"position": {
-																		"type": "integer",
-																		"minimum": 1,
-																		"maximum": 9007199254740991
-																	}
-																},
-																"required": ["branch_id", "node", "position"],
-																"additionalProperties": false
-															}
-														},
-														"required": ["run_id", "run", "node", "position"],
-														"additionalProperties": false,
-														"description": "The original run and one-based step position used to resume the workflow."
-													},
-													"recoverable_step": {
-														"type": "object",
-														"properties": {
-															"node": {
-																"type": "string",
-																"pattern": "^[a-z][a-z0-9_]*$",
-																"maxLength": 40
-															},
-															"position": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															},
-															"branch": {
-																"type": "object",
-																"properties": {
-																	"branch_id": {
-																		"type": "string",
-																		"minLength": 1,
-																		"maxLength": 256
-																	},
-																	"node": {
-																		"type": "string",
-																		"pattern": "^[a-z][a-z0-9_]*$",
-																		"maxLength": 40
-																	},
-																	"position": {
-																		"type": "integer",
-																		"minimum": 1,
-																		"maximum": 9007199254740991
-																	}
-																},
-																"required": ["branch_id", "node", "position"],
-																"additionalProperties": false
-															}
-														},
-														"required": ["node", "position"],
-														"additionalProperties": false,
-														"description": "The failed step available for recovery when reading the run by ID or number."
-													},
-													"run": {
-														"type": "integer",
-														"minimum": 1,
-														"maximum": 9007199254740991
-													},
-													"status": {
-														"type": "string",
-														"enum": [
-															"queued",
-															"running",
-															"started",
-															"failed",
-															"skipped",
-															"succeeded",
-															"cancelled",
-															"waiting"
-														],
-														"description": "`queued` means the run was accepted. `running` means the workflow is executing steps. `waiting` means it paused for a delay, approval, or signal. `started` means the run opened its Session. `succeeded` means the workflow reached an end node. `skipped` means it followed a stop exit. `cancelled` means the run ended on request. `failed` means the run could not proceed."
-													},
-													"wait": {
-														"type": "object",
-														"properties": {
-															"node": {
-																"type": "string",
-																"pattern": "^[a-z][a-z0-9_]*$",
-																"maxLength": 40
-															},
-															"kind": {
-																"type": "string",
-																"enum": ["delay", "approval", "signal"]
-															},
-															"visit": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															},
-															"message": {
-																"anyOf": [
-																	{
-																		"type": "string"
-																	},
-																	{
-																		"type": "null"
-																	}
-																]
-															},
-															"expires_at": {
-																"type": "string"
-															}
-														},
-														"required": ["node", "kind", "message", "expires_at"],
-														"additionalProperties": false
-													},
-													"branch_waits": {
-														"type": "array",
-														"items": {
-															"type": "object",
-															"properties": {
-																"node": {
-																	"type": "string",
-																	"pattern": "^[a-z][a-z0-9_]*$",
-																	"maxLength": 40
-																},
-																"kind": {
-																	"type": "string",
-																	"enum": ["delay", "approval", "signal"]
-																},
-																"visit": {
-																	"type": "integer",
-																	"minimum": 1,
-																	"maximum": 9007199254740991
-																},
-																"message": {
-																	"anyOf": [
-																		{
-																			"type": "string"
-																		},
-																		{
-																			"type": "null"
-																		}
-																	]
-																},
-																"expires_at": {
-																	"type": "string"
-																},
-																"branch_id": {
-																	"type": "string",
-																	"minLength": 1,
-																	"maxLength": 256
-																}
-															},
-															"required": ["node", "kind", "message", "expires_at", "branch_id"],
-															"additionalProperties": false
-														}
-													},
-													"branch_steps": {
-														"type": "object",
-														"properties": {
-															"branch_id": {
-																"type": "string",
-																"minLength": 1,
-																"maxLength": 256
-															},
-															"steps": {
-																"type": "array",
-																"items": {
-																	"$ref": "#/components/schemas/AutomationRunStep"
-																}
-															}
-														},
-														"required": ["branch_id", "steps"],
-														"additionalProperties": false
-													},
-													"stored_outputs_available": {
-														"type": "boolean",
-														"description": "Whether the finished run's recorded outputs are still available, including inline branch outputs."
-													},
-													"steps": {
-														"type": "array",
-														"items": {
-															"$ref": "#/components/schemas/AutomationRunStep_1"
-														},
-														"description": "The nodes the run passed through, in order, with the exit each took. A decide step carries the probability the model gave each answer."
-													},
-													"trigger": {
-														"anyOf": [
-															{
-																"type": "object",
-																"properties": {
-																	"type": {
-																		"type": "string",
-																		"enum": ["schedule"]
-																	},
-																	"scheduled_at": {
-																		"type": "string"
-																	}
-																},
-																"required": ["type", "scheduled_at"],
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"properties": {
-																	"type": {
-																		"type": "string",
-																		"enum": ["manual"]
-																	}
-																},
-																"required": ["type"],
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"properties": {
-																	"type": {
-																		"type": "string",
-																		"enum": ["platform"]
-																	}
-																},
-																"required": ["type"],
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"properties": {
-																	"type": {
-																		"type": "string",
-																		"enum": ["poll"]
-																	}
-																},
-																"required": ["type"],
-																"additionalProperties": false
-															}
-														]
-													},
-													"incoming": {
-														"type": "object",
-														"properties": {
-															"source": {
-																"type": "string",
-																"enum": [
-																	"webhook",
-																	"github",
-																	"linear",
-																	"notion",
-																	"clerk",
-																	"paddle",
-																	"polar",
-																	"resend",
-																	"stripe"
-																]
-															},
-															"catalog_source": {
-																"type": "string"
-															},
-															"event": {
-																"type": "string"
-															}
-														},
-														"required": ["source"],
-														"additionalProperties": false,
-														"description": "The source and event of the run's retained incoming delivery."
-													},
-													"agent": {
-														"anyOf": [
-															{
-																"type": "object",
-																"properties": {
-																	"id": {
-																		"type": "string"
-																	},
-																	"version": {
-																		"type": "integer",
-																		"minimum": 1,
-																		"maximum": 9007199254740991
-																	}
-																},
-																"required": ["id", "version"],
-																"additionalProperties": false
-															},
-															{
-																"type": "null"
-															}
-														],
-														"description": "The Agent and version recorded for this run, if any."
-													},
-													"session_id": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "null"
-															}
-														]
-													},
-													"rerun_of": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 256
-													},
-													"parent_run_id": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 256
-													},
-													"result": {
-														"type": "string",
-														"maxLength": 65536
-													},
-													"error": {
-														"anyOf": [
-															{
-																"type": "object",
-																"properties": {
-																	"type": {
-																		"type": "string"
-																	},
-																	"message": {
-																		"type": "string"
-																	}
-																},
-																"required": ["type", "message"],
-																"additionalProperties": false
-															},
-															{
-																"type": "null"
-															}
-														]
-													},
-													"first_turn": {
-														"type": "object",
-														"properties": {
-															"status": {
-																"type": "string",
-																"enum": [
-																	"running",
-																	"requires_action",
-																	"completed",
-																	"failed",
-																	"interrupted",
-																	"terminated"
-																]
-															},
-															"stop_reason": {
-																"anyOf": [
-																	{
-																		"type": "string",
-																		"enum": [
-																			"end_turn",
-																			"interrupted",
-																			"retries_exhausted",
-																			"budget_reached",
-																			"budget_unavailable",
-																			"refusal",
-																			"tool_limit",
-																			"requires_action"
-																		]
-																	},
-																	{
-																		"type": "null"
-																	}
-																]
-															},
-															"event_seq": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															},
-															"updated_at": {
-																"type": "string"
-															}
-														},
-														"required": ["status", "stop_reason", "event_seq", "updated_at"],
-														"additionalProperties": false,
-														"description": "Latest recorded state of the run's original task. Later Session turns do not change it."
-													},
-													"created_at": {
-														"type": "string"
-													}
-												},
-												"required": [
-													"id",
-													"type",
-													"automation_id",
-													"run",
-													"status",
-													"trigger",
-													"agent",
-													"session_id",
-													"error",
-													"created_at"
-												],
-												"additionalProperties": false
-											}
-										},
-										"next_page": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											],
-											"description": "Token for the next page, or null when there are no more results."
-										}
-									},
-									"required": ["data", "next_page"],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/ListAutomationRunsResponse"
 								}
 							}
 						}
@@ -35159,458 +32547,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"type": {
-											"type": "string",
-											"enum": ["automation_run"]
-										},
-										"automation_id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 128
-										},
-										"automation_name": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256,
-											"description": "Name of the automation when this run was accepted."
-										},
-										"automation_revision": {
-											"type": "integer",
-											"minimum": 1,
-											"maximum": 9007199254740991,
-											"description": "The Automation revision selected when this run was accepted."
-										},
-										"recovered_from": {
-											"type": "object",
-											"properties": {
-												"run_id": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256
-												},
-												"run": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"node": {
-													"type": "string",
-													"pattern": "^[a-z][a-z0-9_]*$",
-													"maxLength": 40
-												},
-												"position": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"branch": {
-													"type": "object",
-													"properties": {
-														"branch_id": {
-															"type": "string",
-															"minLength": 1,
-															"maxLength": 256
-														},
-														"node": {
-															"type": "string",
-															"pattern": "^[a-z][a-z0-9_]*$",
-															"maxLength": 40
-														},
-														"position": {
-															"type": "integer",
-															"minimum": 1,
-															"maximum": 9007199254740991
-														}
-													},
-													"required": ["branch_id", "node", "position"],
-													"additionalProperties": false
-												}
-											},
-											"required": ["run_id", "run", "node", "position"],
-											"additionalProperties": false,
-											"description": "The original run and one-based step position used to resume the workflow."
-										},
-										"recoverable_step": {
-											"type": "object",
-											"properties": {
-												"node": {
-													"type": "string",
-													"pattern": "^[a-z][a-z0-9_]*$",
-													"maxLength": 40
-												},
-												"position": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"branch": {
-													"type": "object",
-													"properties": {
-														"branch_id": {
-															"type": "string",
-															"minLength": 1,
-															"maxLength": 256
-														},
-														"node": {
-															"type": "string",
-															"pattern": "^[a-z][a-z0-9_]*$",
-															"maxLength": 40
-														},
-														"position": {
-															"type": "integer",
-															"minimum": 1,
-															"maximum": 9007199254740991
-														}
-													},
-													"required": ["branch_id", "node", "position"],
-													"additionalProperties": false
-												}
-											},
-											"required": ["node", "position"],
-											"additionalProperties": false,
-											"description": "The failed step available for recovery when reading the run by ID or number."
-										},
-										"run": {
-											"type": "integer",
-											"minimum": 1,
-											"maximum": 9007199254740991
-										},
-										"status": {
-											"type": "string",
-											"enum": [
-												"queued",
-												"running",
-												"started",
-												"failed",
-												"skipped",
-												"succeeded",
-												"cancelled",
-												"waiting"
-											],
-											"description": "`queued` means the run was accepted. `running` means the workflow is executing steps. `waiting` means it paused for a delay, approval, or signal. `started` means the run opened its Session. `succeeded` means the workflow reached an end node. `skipped` means it followed a stop exit. `cancelled` means the run ended on request. `failed` means the run could not proceed."
-										},
-										"wait": {
-											"type": "object",
-											"properties": {
-												"node": {
-													"type": "string",
-													"pattern": "^[a-z][a-z0-9_]*$",
-													"maxLength": 40
-												},
-												"kind": {
-													"type": "string",
-													"enum": ["delay", "approval", "signal"]
-												},
-												"visit": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"message": {
-													"anyOf": [
-														{
-															"type": "string"
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"expires_at": {
-													"type": "string"
-												}
-											},
-											"required": ["node", "kind", "message", "expires_at"],
-											"additionalProperties": false
-										},
-										"branch_waits": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"node": {
-														"type": "string",
-														"pattern": "^[a-z][a-z0-9_]*$",
-														"maxLength": 40
-													},
-													"kind": {
-														"type": "string",
-														"enum": ["delay", "approval", "signal"]
-													},
-													"visit": {
-														"type": "integer",
-														"minimum": 1,
-														"maximum": 9007199254740991
-													},
-													"message": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "null"
-															}
-														]
-													},
-													"expires_at": {
-														"type": "string"
-													},
-													"branch_id": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 256
-													}
-												},
-												"required": ["node", "kind", "message", "expires_at", "branch_id"],
-												"additionalProperties": false
-											}
-										},
-										"branch_steps": {
-											"type": "object",
-											"properties": {
-												"branch_id": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256
-												},
-												"steps": {
-													"type": "array",
-													"items": {
-														"$ref": "#/components/schemas/AutomationRunStep"
-													}
-												}
-											},
-											"required": ["branch_id", "steps"],
-											"additionalProperties": false
-										},
-										"stored_outputs_available": {
-											"type": "boolean",
-											"description": "Whether the finished run's recorded outputs are still available, including inline branch outputs."
-										},
-										"steps": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/AutomationRunStep_1"
-											},
-											"description": "The nodes the run passed through, in order, with the exit each took. A decide step carries the probability the model gave each answer."
-										},
-										"trigger": {
-											"anyOf": [
-												{
-													"type": "object",
-													"properties": {
-														"type": {
-															"type": "string",
-															"enum": ["schedule"]
-														},
-														"scheduled_at": {
-															"type": "string"
-														}
-													},
-													"required": ["type", "scheduled_at"],
-													"additionalProperties": false
-												},
-												{
-													"type": "object",
-													"properties": {
-														"type": {
-															"type": "string",
-															"enum": ["manual"]
-														}
-													},
-													"required": ["type"],
-													"additionalProperties": false
-												},
-												{
-													"type": "object",
-													"properties": {
-														"type": {
-															"type": "string",
-															"enum": ["platform"]
-														}
-													},
-													"required": ["type"],
-													"additionalProperties": false
-												},
-												{
-													"type": "object",
-													"properties": {
-														"type": {
-															"type": "string",
-															"enum": ["poll"]
-														}
-													},
-													"required": ["type"],
-													"additionalProperties": false
-												}
-											]
-										},
-										"incoming": {
-											"type": "object",
-											"properties": {
-												"source": {
-													"type": "string",
-													"enum": [
-														"webhook",
-														"github",
-														"linear",
-														"notion",
-														"clerk",
-														"paddle",
-														"polar",
-														"resend",
-														"stripe"
-													]
-												},
-												"catalog_source": {
-													"type": "string"
-												},
-												"event": {
-													"type": "string"
-												}
-											},
-											"required": ["source"],
-											"additionalProperties": false,
-											"description": "The source and event of the run's retained incoming delivery."
-										},
-										"agent": {
-											"anyOf": [
-												{
-													"type": "object",
-													"properties": {
-														"id": {
-															"type": "string"
-														},
-														"version": {
-															"type": "integer",
-															"minimum": 1,
-															"maximum": 9007199254740991
-														}
-													},
-													"required": ["id", "version"],
-													"additionalProperties": false
-												},
-												{
-													"type": "null"
-												}
-											],
-											"description": "The Agent and version recorded for this run, if any."
-										},
-										"session_id": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"rerun_of": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"parent_run_id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"result": {
-											"type": "string",
-											"maxLength": 65536
-										},
-										"error": {
-											"anyOf": [
-												{
-													"type": "object",
-													"properties": {
-														"type": {
-															"type": "string"
-														},
-														"message": {
-															"type": "string"
-														}
-													},
-													"required": ["type", "message"],
-													"additionalProperties": false
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"first_turn": {
-											"type": "object",
-											"properties": {
-												"status": {
-													"type": "string",
-													"enum": [
-														"running",
-														"requires_action",
-														"completed",
-														"failed",
-														"interrupted",
-														"terminated"
-													]
-												},
-												"stop_reason": {
-													"anyOf": [
-														{
-															"type": "string",
-															"enum": [
-																"end_turn",
-																"interrupted",
-																"retries_exhausted",
-																"budget_reached",
-																"budget_unavailable",
-																"refusal",
-																"tool_limit",
-																"requires_action"
-															]
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"event_seq": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"updated_at": {
-													"type": "string"
-												}
-											},
-											"required": ["status", "stop_reason", "event_seq", "updated_at"],
-											"additionalProperties": false,
-											"description": "Latest recorded state of the run's original task. Later Session turns do not change it."
-										},
-										"created_at": {
-											"type": "string"
-										}
-									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"run",
-										"status",
-										"trigger",
-										"agent",
-										"session_id",
-										"error",
-										"created_at"
-									],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/AutomationRunResource"
 								}
 							}
 						}
@@ -35699,458 +32636,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"type": {
-											"type": "string",
-											"enum": ["automation_run"]
-										},
-										"automation_id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 128
-										},
-										"automation_name": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256,
-											"description": "Name of the automation when this run was accepted."
-										},
-										"automation_revision": {
-											"type": "integer",
-											"minimum": 1,
-											"maximum": 9007199254740991,
-											"description": "The Automation revision selected when this run was accepted."
-										},
-										"recovered_from": {
-											"type": "object",
-											"properties": {
-												"run_id": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256
-												},
-												"run": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"node": {
-													"type": "string",
-													"pattern": "^[a-z][a-z0-9_]*$",
-													"maxLength": 40
-												},
-												"position": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"branch": {
-													"type": "object",
-													"properties": {
-														"branch_id": {
-															"type": "string",
-															"minLength": 1,
-															"maxLength": 256
-														},
-														"node": {
-															"type": "string",
-															"pattern": "^[a-z][a-z0-9_]*$",
-															"maxLength": 40
-														},
-														"position": {
-															"type": "integer",
-															"minimum": 1,
-															"maximum": 9007199254740991
-														}
-													},
-													"required": ["branch_id", "node", "position"],
-													"additionalProperties": false
-												}
-											},
-											"required": ["run_id", "run", "node", "position"],
-											"additionalProperties": false,
-											"description": "The original run and one-based step position used to resume the workflow."
-										},
-										"recoverable_step": {
-											"type": "object",
-											"properties": {
-												"node": {
-													"type": "string",
-													"pattern": "^[a-z][a-z0-9_]*$",
-													"maxLength": 40
-												},
-												"position": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"branch": {
-													"type": "object",
-													"properties": {
-														"branch_id": {
-															"type": "string",
-															"minLength": 1,
-															"maxLength": 256
-														},
-														"node": {
-															"type": "string",
-															"pattern": "^[a-z][a-z0-9_]*$",
-															"maxLength": 40
-														},
-														"position": {
-															"type": "integer",
-															"minimum": 1,
-															"maximum": 9007199254740991
-														}
-													},
-													"required": ["branch_id", "node", "position"],
-													"additionalProperties": false
-												}
-											},
-											"required": ["node", "position"],
-											"additionalProperties": false,
-											"description": "The failed step available for recovery when reading the run by ID or number."
-										},
-										"run": {
-											"type": "integer",
-											"minimum": 1,
-											"maximum": 9007199254740991
-										},
-										"status": {
-											"type": "string",
-											"enum": [
-												"queued",
-												"running",
-												"started",
-												"failed",
-												"skipped",
-												"succeeded",
-												"cancelled",
-												"waiting"
-											],
-											"description": "`queued` means the run was accepted. `running` means the workflow is executing steps. `waiting` means it paused for a delay, approval, or signal. `started` means the run opened its Session. `succeeded` means the workflow reached an end node. `skipped` means it followed a stop exit. `cancelled` means the run ended on request. `failed` means the run could not proceed."
-										},
-										"wait": {
-											"type": "object",
-											"properties": {
-												"node": {
-													"type": "string",
-													"pattern": "^[a-z][a-z0-9_]*$",
-													"maxLength": 40
-												},
-												"kind": {
-													"type": "string",
-													"enum": ["delay", "approval", "signal"]
-												},
-												"visit": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"message": {
-													"anyOf": [
-														{
-															"type": "string"
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"expires_at": {
-													"type": "string"
-												}
-											},
-											"required": ["node", "kind", "message", "expires_at"],
-											"additionalProperties": false
-										},
-										"branch_waits": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"node": {
-														"type": "string",
-														"pattern": "^[a-z][a-z0-9_]*$",
-														"maxLength": 40
-													},
-													"kind": {
-														"type": "string",
-														"enum": ["delay", "approval", "signal"]
-													},
-													"visit": {
-														"type": "integer",
-														"minimum": 1,
-														"maximum": 9007199254740991
-													},
-													"message": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "null"
-															}
-														]
-													},
-													"expires_at": {
-														"type": "string"
-													},
-													"branch_id": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 256
-													}
-												},
-												"required": ["node", "kind", "message", "expires_at", "branch_id"],
-												"additionalProperties": false
-											}
-										},
-										"branch_steps": {
-											"type": "object",
-											"properties": {
-												"branch_id": {
-													"type": "string",
-													"minLength": 1,
-													"maxLength": 256
-												},
-												"steps": {
-													"type": "array",
-													"items": {
-														"$ref": "#/components/schemas/AutomationRunStep"
-													}
-												}
-											},
-											"required": ["branch_id", "steps"],
-											"additionalProperties": false
-										},
-										"stored_outputs_available": {
-											"type": "boolean",
-											"description": "Whether the finished run's recorded outputs are still available, including inline branch outputs."
-										},
-										"steps": {
-											"type": "array",
-											"items": {
-												"$ref": "#/components/schemas/AutomationRunStep_1"
-											},
-											"description": "The nodes the run passed through, in order, with the exit each took. A decide step carries the probability the model gave each answer."
-										},
-										"trigger": {
-											"anyOf": [
-												{
-													"type": "object",
-													"properties": {
-														"type": {
-															"type": "string",
-															"enum": ["schedule"]
-														},
-														"scheduled_at": {
-															"type": "string"
-														}
-													},
-													"required": ["type", "scheduled_at"],
-													"additionalProperties": false
-												},
-												{
-													"type": "object",
-													"properties": {
-														"type": {
-															"type": "string",
-															"enum": ["manual"]
-														}
-													},
-													"required": ["type"],
-													"additionalProperties": false
-												},
-												{
-													"type": "object",
-													"properties": {
-														"type": {
-															"type": "string",
-															"enum": ["platform"]
-														}
-													},
-													"required": ["type"],
-													"additionalProperties": false
-												},
-												{
-													"type": "object",
-													"properties": {
-														"type": {
-															"type": "string",
-															"enum": ["poll"]
-														}
-													},
-													"required": ["type"],
-													"additionalProperties": false
-												}
-											]
-										},
-										"incoming": {
-											"type": "object",
-											"properties": {
-												"source": {
-													"type": "string",
-													"enum": [
-														"webhook",
-														"github",
-														"linear",
-														"notion",
-														"clerk",
-														"paddle",
-														"polar",
-														"resend",
-														"stripe"
-													]
-												},
-												"catalog_source": {
-													"type": "string"
-												},
-												"event": {
-													"type": "string"
-												}
-											},
-											"required": ["source"],
-											"additionalProperties": false,
-											"description": "The source and event of the run's retained incoming delivery."
-										},
-										"agent": {
-											"anyOf": [
-												{
-													"type": "object",
-													"properties": {
-														"id": {
-															"type": "string"
-														},
-														"version": {
-															"type": "integer",
-															"minimum": 1,
-															"maximum": 9007199254740991
-														}
-													},
-													"required": ["id", "version"],
-													"additionalProperties": false
-												},
-												{
-													"type": "null"
-												}
-											],
-											"description": "The Agent and version recorded for this run, if any."
-										},
-										"session_id": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"rerun_of": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"parent_run_id": {
-											"type": "string",
-											"minLength": 1,
-											"maxLength": 256
-										},
-										"result": {
-											"type": "string",
-											"maxLength": 65536
-										},
-										"error": {
-											"anyOf": [
-												{
-													"type": "object",
-													"properties": {
-														"type": {
-															"type": "string"
-														},
-														"message": {
-															"type": "string"
-														}
-													},
-													"required": ["type", "message"],
-													"additionalProperties": false
-												},
-												{
-													"type": "null"
-												}
-											]
-										},
-										"first_turn": {
-											"type": "object",
-											"properties": {
-												"status": {
-													"type": "string",
-													"enum": [
-														"running",
-														"requires_action",
-														"completed",
-														"failed",
-														"interrupted",
-														"terminated"
-													]
-												},
-												"stop_reason": {
-													"anyOf": [
-														{
-															"type": "string",
-															"enum": [
-																"end_turn",
-																"interrupted",
-																"retries_exhausted",
-																"budget_reached",
-																"budget_unavailable",
-																"refusal",
-																"tool_limit",
-																"requires_action"
-															]
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"event_seq": {
-													"type": "integer",
-													"minimum": 1,
-													"maximum": 9007199254740991
-												},
-												"updated_at": {
-													"type": "string"
-												}
-											},
-											"required": ["status", "stop_reason", "event_seq", "updated_at"],
-											"additionalProperties": false,
-											"description": "Latest recorded state of the run's original task. Later Session turns do not change it."
-										},
-										"created_at": {
-											"type": "string"
-										}
-									},
-									"required": [
-										"id",
-										"type",
-										"automation_id",
-										"run",
-										"status",
-										"trigger",
-										"agent",
-										"session_id",
-										"error",
-										"created_at"
-									],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/AutomationRunResource"
 								}
 							}
 						}
@@ -37772,479 +34258,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"data": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"id": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 256
-													},
-													"type": {
-														"type": "string",
-														"enum": ["automation_run"]
-													},
-													"automation_id": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 128
-													},
-													"automation_name": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 256,
-														"description": "Name of the automation when this run was accepted."
-													},
-													"automation_revision": {
-														"type": "integer",
-														"minimum": 1,
-														"maximum": 9007199254740991,
-														"description": "The Automation revision selected when this run was accepted."
-													},
-													"recovered_from": {
-														"type": "object",
-														"properties": {
-															"run_id": {
-																"type": "string",
-																"minLength": 1,
-																"maxLength": 256
-															},
-															"run": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															},
-															"node": {
-																"type": "string",
-																"pattern": "^[a-z][a-z0-9_]*$",
-																"maxLength": 40
-															},
-															"position": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															},
-															"branch": {
-																"type": "object",
-																"properties": {
-																	"branch_id": {
-																		"type": "string",
-																		"minLength": 1,
-																		"maxLength": 256
-																	},
-																	"node": {
-																		"type": "string",
-																		"pattern": "^[a-z][a-z0-9_]*$",
-																		"maxLength": 40
-																	},
-																	"position": {
-																		"type": "integer",
-																		"minimum": 1,
-																		"maximum": 9007199254740991
-																	}
-																},
-																"required": ["branch_id", "node", "position"],
-																"additionalProperties": false
-															}
-														},
-														"required": ["run_id", "run", "node", "position"],
-														"additionalProperties": false,
-														"description": "The original run and one-based step position used to resume the workflow."
-													},
-													"recoverable_step": {
-														"type": "object",
-														"properties": {
-															"node": {
-																"type": "string",
-																"pattern": "^[a-z][a-z0-9_]*$",
-																"maxLength": 40
-															},
-															"position": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															},
-															"branch": {
-																"type": "object",
-																"properties": {
-																	"branch_id": {
-																		"type": "string",
-																		"minLength": 1,
-																		"maxLength": 256
-																	},
-																	"node": {
-																		"type": "string",
-																		"pattern": "^[a-z][a-z0-9_]*$",
-																		"maxLength": 40
-																	},
-																	"position": {
-																		"type": "integer",
-																		"minimum": 1,
-																		"maximum": 9007199254740991
-																	}
-																},
-																"required": ["branch_id", "node", "position"],
-																"additionalProperties": false
-															}
-														},
-														"required": ["node", "position"],
-														"additionalProperties": false,
-														"description": "The failed step available for recovery when reading the run by ID or number."
-													},
-													"run": {
-														"type": "integer",
-														"minimum": 1,
-														"maximum": 9007199254740991
-													},
-													"status": {
-														"type": "string",
-														"enum": [
-															"queued",
-															"running",
-															"started",
-															"failed",
-															"skipped",
-															"succeeded",
-															"cancelled",
-															"waiting"
-														],
-														"description": "`queued` means the run was accepted. `running` means the workflow is executing steps. `waiting` means it paused for a delay, approval, or signal. `started` means the run opened its Session. `succeeded` means the workflow reached an end node. `skipped` means it followed a stop exit. `cancelled` means the run ended on request. `failed` means the run could not proceed."
-													},
-													"wait": {
-														"type": "object",
-														"properties": {
-															"node": {
-																"type": "string",
-																"pattern": "^[a-z][a-z0-9_]*$",
-																"maxLength": 40
-															},
-															"kind": {
-																"type": "string",
-																"enum": ["delay", "approval", "signal"]
-															},
-															"visit": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															},
-															"message": {
-																"anyOf": [
-																	{
-																		"type": "string"
-																	},
-																	{
-																		"type": "null"
-																	}
-																]
-															},
-															"expires_at": {
-																"type": "string"
-															}
-														},
-														"required": ["node", "kind", "message", "expires_at"],
-														"additionalProperties": false
-													},
-													"branch_waits": {
-														"type": "array",
-														"items": {
-															"type": "object",
-															"properties": {
-																"node": {
-																	"type": "string",
-																	"pattern": "^[a-z][a-z0-9_]*$",
-																	"maxLength": 40
-																},
-																"kind": {
-																	"type": "string",
-																	"enum": ["delay", "approval", "signal"]
-																},
-																"visit": {
-																	"type": "integer",
-																	"minimum": 1,
-																	"maximum": 9007199254740991
-																},
-																"message": {
-																	"anyOf": [
-																		{
-																			"type": "string"
-																		},
-																		{
-																			"type": "null"
-																		}
-																	]
-																},
-																"expires_at": {
-																	"type": "string"
-																},
-																"branch_id": {
-																	"type": "string",
-																	"minLength": 1,
-																	"maxLength": 256
-																}
-															},
-															"required": ["node", "kind", "message", "expires_at", "branch_id"],
-															"additionalProperties": false
-														}
-													},
-													"branch_steps": {
-														"type": "object",
-														"properties": {
-															"branch_id": {
-																"type": "string",
-																"minLength": 1,
-																"maxLength": 256
-															},
-															"steps": {
-																"type": "array",
-																"items": {
-																	"$ref": "#/components/schemas/AutomationRunStep"
-																}
-															}
-														},
-														"required": ["branch_id", "steps"],
-														"additionalProperties": false
-													},
-													"stored_outputs_available": {
-														"type": "boolean",
-														"description": "Whether the finished run's recorded outputs are still available, including inline branch outputs."
-													},
-													"steps": {
-														"type": "array",
-														"items": {
-															"$ref": "#/components/schemas/AutomationRunStep_1"
-														},
-														"description": "The nodes the run passed through, in order, with the exit each took. A decide step carries the probability the model gave each answer."
-													},
-													"trigger": {
-														"anyOf": [
-															{
-																"type": "object",
-																"properties": {
-																	"type": {
-																		"type": "string",
-																		"enum": ["schedule"]
-																	},
-																	"scheduled_at": {
-																		"type": "string"
-																	}
-																},
-																"required": ["type", "scheduled_at"],
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"properties": {
-																	"type": {
-																		"type": "string",
-																		"enum": ["manual"]
-																	}
-																},
-																"required": ["type"],
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"properties": {
-																	"type": {
-																		"type": "string",
-																		"enum": ["platform"]
-																	}
-																},
-																"required": ["type"],
-																"additionalProperties": false
-															},
-															{
-																"type": "object",
-																"properties": {
-																	"type": {
-																		"type": "string",
-																		"enum": ["poll"]
-																	}
-																},
-																"required": ["type"],
-																"additionalProperties": false
-															}
-														]
-													},
-													"incoming": {
-														"type": "object",
-														"properties": {
-															"source": {
-																"type": "string",
-																"enum": [
-																	"webhook",
-																	"github",
-																	"linear",
-																	"notion",
-																	"clerk",
-																	"paddle",
-																	"polar",
-																	"resend",
-																	"stripe"
-																]
-															},
-															"catalog_source": {
-																"type": "string"
-															},
-															"event": {
-																"type": "string"
-															}
-														},
-														"required": ["source"],
-														"additionalProperties": false,
-														"description": "The source and event of the run's retained incoming delivery."
-													},
-													"agent": {
-														"anyOf": [
-															{
-																"type": "object",
-																"properties": {
-																	"id": {
-																		"type": "string"
-																	},
-																	"version": {
-																		"type": "integer",
-																		"minimum": 1,
-																		"maximum": 9007199254740991
-																	}
-																},
-																"required": ["id", "version"],
-																"additionalProperties": false
-															},
-															{
-																"type": "null"
-															}
-														],
-														"description": "The Agent and version recorded for this run, if any."
-													},
-													"session_id": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "null"
-															}
-														]
-													},
-													"rerun_of": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 256
-													},
-													"parent_run_id": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 256
-													},
-													"result": {
-														"type": "string",
-														"maxLength": 65536
-													},
-													"error": {
-														"anyOf": [
-															{
-																"type": "object",
-																"properties": {
-																	"type": {
-																		"type": "string"
-																	},
-																	"message": {
-																		"type": "string"
-																	}
-																},
-																"required": ["type", "message"],
-																"additionalProperties": false
-															},
-															{
-																"type": "null"
-															}
-														]
-													},
-													"first_turn": {
-														"type": "object",
-														"properties": {
-															"status": {
-																"type": "string",
-																"enum": [
-																	"running",
-																	"requires_action",
-																	"completed",
-																	"failed",
-																	"interrupted",
-																	"terminated"
-																]
-															},
-															"stop_reason": {
-																"anyOf": [
-																	{
-																		"type": "string",
-																		"enum": [
-																			"end_turn",
-																			"interrupted",
-																			"retries_exhausted",
-																			"budget_reached",
-																			"budget_unavailable",
-																			"refusal",
-																			"tool_limit",
-																			"requires_action"
-																		]
-																	},
-																	{
-																		"type": "null"
-																	}
-																]
-															},
-															"event_seq": {
-																"type": "integer",
-																"minimum": 1,
-																"maximum": 9007199254740991
-															},
-															"updated_at": {
-																"type": "string"
-															}
-														},
-														"required": ["status", "stop_reason", "event_seq", "updated_at"],
-														"additionalProperties": false,
-														"description": "Latest recorded state of the run's original task. Later Session turns do not change it."
-													},
-													"created_at": {
-														"type": "string"
-													}
-												},
-												"required": [
-													"id",
-													"type",
-													"automation_id",
-													"run",
-													"status",
-													"trigger",
-													"agent",
-													"session_id",
-													"error",
-													"created_at"
-												],
-												"additionalProperties": false
-											}
-										},
-										"next_page": {
-											"anyOf": [
-												{
-													"type": "string"
-												},
-												{
-													"type": "null"
-												}
-											],
-											"description": "Token for the next page, or null when there are no more results."
-										}
-									},
-									"required": ["data", "next_page"],
-									"additionalProperties": false
+									"$ref": "#/components/schemas/ListAutomationRunsResponse"
 								}
 							}
 						}
@@ -56626,303 +52640,10 @@
 						"$ref": "#/components/schemas/SpanModelRequestEndEvent"
 					},
 					{
-						"type": "object",
-						"properties": {
-							"id": {
-								"type": "string"
-							},
-							"seq": {
-								"type": "integer",
-								"minimum": 1,
-								"maximum": 9007199254740991
-							},
-							"type": {
-								"type": "string",
-								"enum": ["session.status_idle"]
-							},
-							"created_at": {
-								"type": "string"
-							},
-							"processed_at": {
-								"anyOf": [
-									{
-										"type": "string"
-									},
-									{
-										"type": "null"
-									}
-								]
-							},
-							"stop_reason": {
-								"anyOf": [
-									{
-										"$ref": "#/components/schemas/RequiresActionStopReason"
-									},
-									{
-										"type": "object",
-										"properties": {
-											"type": {
-												"type": "string",
-												"enum": [
-													"end_turn",
-													"interrupted",
-													"retries_exhausted",
-													"budget_reached",
-													"budget_unavailable",
-													"refusal",
-													"tool_limit"
-												]
-											}
-										},
-										"required": ["type"],
-										"additionalProperties": false
-									}
-								]
-							},
-							"turn": {
-								"type": "integer",
-								"minimum": 1,
-								"maximum": 9007199254740991
-							},
-							"stop_details": {
-								"anyOf": [
-									{
-										"type": "object",
-										"properties": {
-											"type": {
-												"type": "string",
-												"enum": ["refusal"]
-											},
-											"category": {
-												"anyOf": [
-													{
-														"type": "string"
-													},
-													{
-														"type": "null"
-													}
-												]
-											},
-											"explanation": {
-												"anyOf": [
-													{
-														"type": "string"
-													},
-													{
-														"type": "null"
-													}
-												]
-											}
-										},
-										"required": ["type", "category", "explanation"],
-										"additionalProperties": false
-									},
-									{
-										"type": "null"
-									}
-								]
-							},
-							"budget_stop": {
-								"type": "object",
-								"properties": {
-									"reason": {
-										"type": "string",
-										"enum": ["limit_reached", "unpriced_request"],
-										"description": "limit_reached: the budget's spend reached its hard_limit. unpriced_request: a request of unknown price settled under it this window."
-									},
-									"budget": {
-										"anyOf": [
-											{
-												"type": "object",
-												"properties": {
-													"id": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 128
-													},
-													"name": {
-														"type": "string",
-														"minLength": 1,
-														"maxLength": 120
-													},
-													"scope_kind": {
-														"type": "string",
-														"enum": ["workspace", "agent", "session"]
-													}
-												},
-												"required": ["id", "name", "scope_kind"],
-												"additionalProperties": false
-											},
-											{
-												"type": "null"
-											}
-										],
-										"description": "The workspace budget that stopped the turn. Null when the session's own spend limit stopped it."
-									}
-								},
-								"required": ["reason", "budget"],
-								"additionalProperties": false,
-								"description": "With stop_reason budget_reached or budget_unavailable, the budget that stopped the turn and why. Older servers and other stops omit it."
-							},
-							"cancelled_event_ids": {
-								"type": "array",
-								"items": {
-									"type": "string"
-								},
-								"description": "The IDs of the tool calls still waiting for an answer when the turn ended. The end of the turn cancelled them: they can no longer be answered."
-							},
-							"usage": {
-								"type": "object",
-								"properties": {
-									"input_tokens": {
-										"type": "integer",
-										"minimum": 0,
-										"maximum": 9007199254740991
-									},
-									"output_tokens": {
-										"type": "integer",
-										"minimum": 0,
-										"maximum": 9007199254740991
-									},
-									"cache_read_input_tokens": {
-										"type": "integer",
-										"minimum": 0,
-										"maximum": 9007199254740991
-									},
-									"cache_creation_input_tokens": {
-										"type": "integer",
-										"minimum": 0,
-										"maximum": 9007199254740991
-									},
-									"cache_creation": {
-										"$ref": "#/components/schemas/CacheCreationUsage"
-									}
-								},
-								"required": ["input_tokens", "output_tokens"],
-								"additionalProperties": false,
-								"description": "Tokens this turn's model requests used up to this event, summed over every span.model_request_end in the turn. A requires_action pause reports the turn so far; the idle event that ends the turn carries its total. Older servers may omit this field."
-							},
-							"cost": {
-								"type": "object",
-								"properties": {
-									"micro_usd": {
-										"anyOf": [
-											{
-												"type": "integer",
-												"minimum": 0,
-												"maximum": 9007199254740991
-											},
-											{
-												"type": "null"
-											}
-										],
-										"description": "What the turn's model requests cost, in millionths of one US dollar, or null when any of them has no known price."
-									},
-									"unpriced_requests": {
-										"type": "integer",
-										"minimum": 0,
-										"maximum": 9007199254740991,
-										"description": "The turn's model requests with no known price."
-									},
-									"settled": {
-										"type": "boolean",
-										"description": "False when a request had not settled when this was written, so micro_usd is a lower bound."
-									}
-								},
-								"required": ["micro_usd", "unpriced_requests", "settled"],
-								"additionalProperties": false,
-								"description": "What this turn has cost up to this event. The usage routes stay the source of truth."
-							},
-							"context": {
-								"type": "object",
-								"properties": {
-									"used_tokens": {
-										"type": "integer",
-										"minimum": 0,
-										"maximum": 9007199254740991,
-										"description": "The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with the model's context_window from GET /v1/models."
-									},
-									"compacted": {
-										"type": "boolean",
-										"description": "True when the conversation's older part was replaced by a summary during this turn, because the context was nearly full."
-									}
-								},
-								"required": ["used_tokens", "compacted"],
-								"additionalProperties": false,
-								"description": "How full the conversation's context is after this turn. Absent when no model request of the turn reported its tokens."
-							}
-						},
-						"required": ["id", "seq", "type", "created_at", "processed_at", "stop_reason", "turn"],
-						"additionalProperties": false,
-						"description": "The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. The limit of tool calls in one turn ends it with tool_limit; the next user.message continues the work. A pause or a change to its pending calls uses requires_action."
+						"$ref": "#/components/schemas/SessionStatusIdleEvent"
 					},
 					{
-						"type": "object",
-						"properties": {
-							"id": {
-								"type": "string"
-							},
-							"seq": {
-								"type": "integer",
-								"minimum": 1,
-								"maximum": 9007199254740991
-							},
-							"type": {
-								"type": "string",
-								"enum": ["session.error"]
-							},
-							"created_at": {
-								"type": "string"
-							},
-							"processed_at": {
-								"anyOf": [
-									{
-										"type": "string"
-									},
-									{
-										"type": "null"
-									}
-								]
-							},
-							"error": {
-								"type": "object",
-								"properties": {
-									"type": {
-										"type": "string"
-									},
-									"message": {
-										"type": "string"
-									},
-									"retry_status": {
-										"type": "object",
-										"properties": {
-											"type": {
-												"type": "string",
-												"enum": ["retrying", "exhausted", "terminal"]
-											}
-										},
-										"required": ["type"],
-										"additionalProperties": false
-									},
-									"mcp_server_name": {
-										"type": "string",
-										"minLength": 1,
-										"maxLength": 32,
-										"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
-										"description": "The MCP server a turn could not use. The turn continues without that server's tools."
-									},
-									"resource_id": {
-										"type": "string",
-										"description": "The repository resource a turn could not clone. The turn continues without that mount, and the next turn tries the clone again."
-									}
-								},
-								"required": ["type", "message", "retry_status"],
-								"additionalProperties": false
-							}
-						},
-						"required": ["id", "seq", "type", "created_at", "processed_at", "error"],
-						"additionalProperties": false,
-						"description": "An error occurred while processing a turn. Includes the error and its retry status."
+						"$ref": "#/components/schemas/SessionErrorSessionEvent"
 					},
 					{
 						"$ref": "#/components/schemas/SessionModelFallbackEvent"
@@ -56943,43 +52664,7 @@
 						"$ref": "#/components/schemas/SessionSubagentIdleEvent"
 					},
 					{
-						"type": "object",
-						"properties": {
-							"id": {
-								"type": "string"
-							},
-							"seq": {
-								"type": "integer",
-								"minimum": 1,
-								"maximum": 9007199254740991
-							},
-							"type": {
-								"type": "string",
-								"enum": ["session.machine_used"]
-							},
-							"created_at": {
-								"type": "string"
-							},
-							"processed_at": {
-								"anyOf": [
-									{
-										"type": "string"
-									},
-									{
-										"type": "null"
-									}
-								]
-							},
-							"reason": {
-								"$ref": "#/components/schemas/MachineUseReason"
-							},
-							"machine": {
-								"$ref": "#/components/schemas/MachineTime"
-							}
-						},
-						"required": ["id", "seq", "type", "created_at", "processed_at", "reason", "machine"],
-						"additionalProperties": false,
-						"description": "The session's machine worked outside a tool call. It counts as machine time, as a tool result's machine field does. Time close together is reported once, up to a minute later, so the event can arrive while the session is idle."
+						"$ref": "#/components/schemas/SessionMachineUsedEvent"
 					}
 				]
 			},
@@ -61942,6 +57627,460 @@
 					}
 				},
 				"required": ["id", "type", "automation_id", "run", "status", "trigger", "session_id"],
+				"additionalProperties": false
+			},
+			"AutomationRunResource": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"type": {
+						"type": "string",
+						"enum": ["automation_run"]
+					},
+					"automation_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 128
+					},
+					"automation_name": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256,
+						"description": "Name of the automation when this run was accepted."
+					},
+					"automation_revision": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "The Automation revision selected when this run was accepted."
+					},
+					"recovered_from": {
+						"type": "object",
+						"properties": {
+							"run_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"run": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"node": {
+								"type": "string",
+								"pattern": "^[a-z][a-z0-9_]*$",
+								"maxLength": 40
+							},
+							"position": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"branch": {
+								"type": "object",
+								"properties": {
+									"branch_id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256
+									},
+									"node": {
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									"position": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": ["branch_id", "node", "position"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["run_id", "run", "node", "position"],
+						"additionalProperties": false,
+						"description": "The original run and one-based step position used to resume the workflow."
+					},
+					"recoverable_step": {
+						"type": "object",
+						"properties": {
+							"node": {
+								"type": "string",
+								"pattern": "^[a-z][a-z0-9_]*$",
+								"maxLength": 40
+							},
+							"position": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"branch": {
+								"type": "object",
+								"properties": {
+									"branch_id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256
+									},
+									"node": {
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									"position": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": ["branch_id", "node", "position"],
+								"additionalProperties": false
+							}
+						},
+						"required": ["node", "position"],
+						"additionalProperties": false,
+						"description": "The failed step available for recovery when reading the run by ID or number."
+					},
+					"run": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"status": {
+						"type": "string",
+						"enum": [
+							"queued",
+							"running",
+							"started",
+							"failed",
+							"skipped",
+							"succeeded",
+							"cancelled",
+							"waiting"
+						],
+						"description": "`queued` means the run was accepted. `running` means the workflow is executing steps. `waiting` means it paused for a delay, approval, or signal. `started` means the run opened its Session. `succeeded` means the workflow reached an end node. `skipped` means it followed a stop exit. `cancelled` means the run ended on request. `failed` means the run could not proceed."
+					},
+					"wait": {
+						"type": "object",
+						"properties": {
+							"node": {
+								"type": "string",
+								"pattern": "^[a-z][a-z0-9_]*$",
+								"maxLength": 40
+							},
+							"kind": {
+								"type": "string",
+								"enum": ["delay", "approval", "signal"]
+							},
+							"visit": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"message": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"expires_at": {
+								"type": "string"
+							}
+						},
+						"required": ["node", "kind", "message", "expires_at"],
+						"additionalProperties": false
+					},
+					"branch_waits": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"node": {
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								"kind": {
+									"type": "string",
+									"enum": ["delay", "approval", "signal"]
+								},
+								"visit": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								},
+								"message": {
+									"anyOf": [
+										{
+											"type": "string"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"expires_at": {
+									"type": "string"
+								},
+								"branch_id": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 256
+								}
+							},
+							"required": ["node", "kind", "message", "expires_at", "branch_id"],
+							"additionalProperties": false
+						}
+					},
+					"branch_steps": {
+						"type": "object",
+						"properties": {
+							"branch_id": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"steps": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/AutomationRunStep"
+								}
+							}
+						},
+						"required": ["branch_id", "steps"],
+						"additionalProperties": false
+					},
+					"stored_outputs_available": {
+						"type": "boolean",
+						"description": "Whether the finished run's recorded outputs are still available, including inline branch outputs."
+					},
+					"steps": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AutomationRunStep_1"
+						},
+						"description": "The nodes the run passed through, in order, with the exit each took. A decide step carries the probability the model gave each answer."
+					},
+					"trigger": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["schedule"]
+									},
+									"scheduled_at": {
+										"type": "string"
+									}
+								},
+								"required": ["type", "scheduled_at"],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["manual"]
+									}
+								},
+								"required": ["type"],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["platform"]
+									}
+								},
+								"required": ["type"],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["poll"]
+									}
+								},
+								"required": ["type"],
+								"additionalProperties": false
+							}
+						]
+					},
+					"incoming": {
+						"type": "object",
+						"properties": {
+							"source": {
+								"type": "string",
+								"enum": [
+									"webhook",
+									"github",
+									"linear",
+									"notion",
+									"clerk",
+									"paddle",
+									"polar",
+									"resend",
+									"stripe"
+								]
+							},
+							"catalog_source": {
+								"type": "string"
+							},
+							"event": {
+								"type": "string"
+							}
+						},
+						"required": ["source"],
+						"additionalProperties": false,
+						"description": "The source and event of the run's retained incoming delivery."
+					},
+					"agent": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string"
+									},
+									"version": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": ["id", "version"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The Agent and version recorded for this run, if any."
+					},
+					"session_id": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"rerun_of": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"parent_run_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"result": {
+						"type": "string",
+						"maxLength": 65536
+					},
+					"error": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string"
+									},
+									"message": {
+										"type": "string"
+									}
+								},
+								"required": ["type", "message"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"first_turn": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"running",
+									"requires_action",
+									"completed",
+									"failed",
+									"interrupted",
+									"terminated"
+								]
+							},
+							"stop_reason": {
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"end_turn",
+											"interrupted",
+											"retries_exhausted",
+											"budget_reached",
+											"budget_unavailable",
+											"refusal",
+											"tool_limit",
+											"requires_action"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"event_seq": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"updated_at": {
+								"type": "string"
+							}
+						},
+						"required": ["status", "stop_reason", "event_seq", "updated_at"],
+						"additionalProperties": false,
+						"description": "Latest recorded state of the run's original task. Later Session turns do not change it."
+					},
+					"created_at": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"type",
+					"automation_id",
+					"run",
+					"status",
+					"trigger",
+					"agent",
+					"session_id",
+					"error",
+					"created_at"
+				],
 				"additionalProperties": false
 			},
 			"AutomationScriptCall": {
@@ -67161,6 +63300,30 @@
 				"required": ["data", "next_page"],
 				"additionalProperties": false
 			},
+			"ListAutomationRunsResponse": {
+				"type": "object",
+				"properties": {
+					"data": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AutomationRunResource"
+						}
+					},
+					"next_page": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Token for the next page, or null when there are no more results."
+					}
+				},
+				"required": ["data", "next_page"],
+				"additionalProperties": false
+			},
 			"ListBudgetsResponse": {
 				"type": "object",
 				"properties": {
@@ -67439,6 +63602,41 @@
 							}
 						],
 						"description": "Token for the next page, or null when there are no more results."
+					}
+				},
+				"required": ["data", "next_page"],
+				"additionalProperties": false
+			},
+			"ListSessionsResponse": {
+				"type": "object",
+				"properties": {
+					"data": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/SessionResource"
+						}
+					},
+					"next_page": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Token for the next page, or null when there are no more results."
+					},
+					"prev_page": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Token for the preceding page, or null on the first page."
 					}
 				},
 				"required": ["data", "next_page"],
@@ -69942,6 +66140,116 @@
 				"required": ["type", "session_id", "change", "changed"],
 				"additionalProperties": false
 			},
+			"SessionErrorBody": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string"
+					},
+					"message": {
+						"type": "string"
+					},
+					"retry_status": {
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["retrying", "exhausted", "terminal"]
+							}
+						},
+						"required": ["type"],
+						"additionalProperties": false
+					},
+					"mcp_server_name": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 32,
+						"pattern": "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
+						"description": "The MCP server a turn could not use. The turn continues without that server's tools."
+					},
+					"resource_id": {
+						"type": "string",
+						"description": "The repository resource a turn could not clone. The turn continues without that mount, and the next turn tries the clone again."
+					}
+				},
+				"required": ["type", "message", "retry_status"],
+				"additionalProperties": false
+			},
+			"SessionErrorSessionEvent": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"seq": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"type": {
+						"type": "string",
+						"enum": ["session.error"]
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"processed_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"error": {
+						"$ref": "#/components/schemas/SessionErrorBody"
+					}
+				},
+				"required": ["id", "seq", "type", "created_at", "processed_at", "error"],
+				"additionalProperties": false,
+				"description": "An error occurred while processing a turn. Includes the error and its retry status."
+			},
+			"SessionMachineUsedEvent": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"seq": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"type": {
+						"type": "string",
+						"enum": ["session.machine_used"]
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"processed_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"reason": {
+						"$ref": "#/components/schemas/MachineUseReason"
+					},
+					"machine": {
+						"$ref": "#/components/schemas/MachineTime"
+					}
+				},
+				"required": ["id", "seq", "type", "created_at", "processed_at", "reason", "machine"],
+				"additionalProperties": false,
+				"description": "The session's machine worked outside a tool call. It counts as machine time, as a tool result's machine field does. Time close together is reported once, up to a minute later, so the event can arrive while the session is idle."
+			},
 			"SessionModelFallbackEvent": {
 				"type": "object",
 				"properties": {
@@ -70233,6 +66541,285 @@
 					"$ref": "#/components/schemas/SessionRemovedResource"
 				},
 				"description": "The Skills and memory stores that left the session because the old Agent version lists them and the new one does not. One the session was given itself is among them when it is the same Skill version, or the same store with the same access and instructions. Moving back to the old version mounts them again. A memory store keeps its files."
+			},
+			"SessionResource": {
+				"type": "object",
+				"properties": {
+					"created_by_member": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"services": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/EnvironmentServiceStatus"
+						},
+						"maxItems": 8
+					},
+					"machine": {
+						"$ref": "#/components/schemas/SessionMachine"
+					},
+					"settled": {
+						"type": "boolean",
+						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+					},
+					"id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"type": {
+						"type": "string",
+						"enum": ["session"]
+					},
+					"status": {
+						"type": "string",
+						"enum": ["idle", "running", "terminated"]
+					},
+					"requires_action": {
+						"type": "boolean",
+						"description": "Whether a turn is waiting for a tool approval or result."
+					},
+					"runtime": {
+						"type": "object",
+						"properties": {
+							"model": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"required": ["id"],
+								"additionalProperties": false
+							},
+							"generation": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": ["model", "generation"],
+						"additionalProperties": false
+					},
+					"overrides": {
+						"type": "object",
+						"properties": {
+							"model": {
+								"$ref": "#/components/schemas/AgentModelWithFallbacks"
+							},
+							"effort": {
+								"type": "string",
+								"enum": ["low", "medium", "high", "xhigh", "max"]
+							},
+							"system": {
+								"anyOf": [
+									{
+										"type": "string",
+										"maxLength": 100000
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"mcp_servers": {
+								"$ref": "#/components/schemas/McpServers"
+							},
+							"tools": {
+								"$ref": "#/components/schemas/AgentTools"
+							}
+						},
+						"additionalProperties": false,
+						"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
+					},
+					"environment_id": {
+						"type": "string"
+					},
+					"automation_run": {
+						"$ref": "#/components/schemas/WorkflowSessionLink"
+					},
+					"key": {
+						"type": "string",
+						"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+						"minLength": 1,
+						"maxLength": 255,
+						"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
+					},
+					"title": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"model_spend_limit_micro_usd": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 999999999999999,
+						"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit."
+					},
+					"turn": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"usage": {
+						"$ref": "#/components/schemas/ModelUsage"
+					},
+					"vault_ids": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1
+						},
+						"description": "Vaults whose credentials the session may use, in the order given at create"
+					},
+					"mcp_server_credentials": {
+						"$ref": "#/components/schemas/McpServerCredentials"
+					},
+					"machine_credentials": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MachineCredential"
+						},
+						"maxItems": 16,
+						"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
+					},
+					"metadata": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "string",
+							"maxLength": 512
+						},
+						"propertyNames": {
+							"minLength": 1,
+							"maxLength": 64
+						},
+						"maxProperties": 16
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"updated_at": {
+						"type": "string"
+					},
+					"archived_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"stopping": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events."
+					},
+					"agent": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"minLength": 1
+							},
+							"type": {
+								"type": "string",
+								"enum": ["agent"]
+							},
+							"version": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"name": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"model": {
+								"$ref": "#/components/schemas/AgentModelWithCredential"
+							},
+							"system": {
+								"anyOf": [
+									{
+										"type": "string",
+										"maxLength": 100000
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"description": {
+								"anyOf": [
+									{
+										"type": "string",
+										"maxLength": 2048
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"mcp_servers": {
+								"$ref": "#/components/schemas/McpServers"
+							},
+							"tools": {
+								"$ref": "#/components/schemas/AgentTools"
+							}
+						},
+						"required": [
+							"id",
+							"type",
+							"version",
+							"name",
+							"model",
+							"system",
+							"description",
+							"mcp_servers",
+							"tools"
+						],
+						"additionalProperties": false,
+						"description": "The pinned agent configuration used by the session."
+					},
+					"resources": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/SessionResourceItem"
+						}
+					}
+				},
+				"required": [
+					"id",
+					"type",
+					"status",
+					"environment_id",
+					"title",
+					"turn",
+					"usage",
+					"mcp_server_credentials",
+					"machine_credentials",
+					"created_at",
+					"updated_at",
+					"archived_at",
+					"agent",
+					"resources"
+				],
+				"additionalProperties": false
 			},
 			"SessionResourceItem": {
 				"anyOf": [
@@ -70633,6 +67220,237 @@
 				},
 				"required": ["id", "type", "name", "is_error"],
 				"additionalProperties": false
+			},
+			"SessionStatusIdleEvent": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"seq": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"type": {
+						"type": "string",
+						"enum": ["session.status_idle"]
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"processed_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"stop_reason": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/RequiresActionStopReason"
+							},
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": [
+											"end_turn",
+											"interrupted",
+											"retries_exhausted",
+											"budget_reached",
+											"budget_unavailable",
+											"refusal",
+											"tool_limit"
+										]
+									}
+								},
+								"required": ["type"],
+								"additionalProperties": false
+							}
+						]
+					},
+					"turn": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"stop_details": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["refusal"]
+									},
+									"category": {
+										"anyOf": [
+											{
+												"type": "string"
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"explanation": {
+										"anyOf": [
+											{
+												"type": "string"
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["type", "category", "explanation"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"budget_stop": {
+						"type": "object",
+						"properties": {
+							"reason": {
+								"type": "string",
+								"enum": ["limit_reached", "unpriced_request"],
+								"description": "limit_reached: the budget's spend reached its hard_limit. unpriced_request: a request of unknown price settled under it this window."
+							},
+							"budget": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"name": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 120
+											},
+											"scope_kind": {
+												"type": "string",
+												"enum": ["workspace", "agent", "session"]
+											}
+										},
+										"required": ["id", "name", "scope_kind"],
+										"additionalProperties": false
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "The workspace budget that stopped the turn. Null when the session's own spend limit stopped it."
+							}
+						},
+						"required": ["reason", "budget"],
+						"additionalProperties": false,
+						"description": "With stop_reason budget_reached or budget_unavailable, the budget that stopped the turn and why. Older servers and other stops omit it."
+					},
+					"cancelled_event_ids": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The IDs of the tool calls still waiting for an answer when the turn ended. The end of the turn cancelled them: they can no longer be answered."
+					},
+					"usage": {
+						"type": "object",
+						"properties": {
+							"input_tokens": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"output_tokens": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"cache_read_input_tokens": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"cache_creation_input_tokens": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"cache_creation": {
+								"$ref": "#/components/schemas/CacheCreationUsage"
+							}
+						},
+						"required": ["input_tokens", "output_tokens"],
+						"additionalProperties": false,
+						"description": "Tokens this turn's model requests used up to this event, summed over every span.model_request_end in the turn. A requires_action pause reports the turn so far; the idle event that ends the turn carries its total. Older servers may omit this field."
+					},
+					"cost": {
+						"type": "object",
+						"properties": {
+							"micro_usd": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "What the turn's model requests cost, in millionths of one US dollar, or null when any of them has no known price."
+							},
+							"unpriced_requests": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991,
+								"description": "The turn's model requests with no known price."
+							},
+							"settled": {
+								"type": "boolean",
+								"description": "False when a request had not settled when this was written, so micro_usd is a lower bound."
+							}
+						},
+						"required": ["micro_usd", "unpriced_requests", "settled"],
+						"additionalProperties": false,
+						"description": "What this turn has cost up to this event. The usage routes stay the source of truth."
+					},
+					"context": {
+						"type": "object",
+						"properties": {
+							"used_tokens": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991,
+								"description": "The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with the model's context_window from GET /v1/models."
+							},
+							"compacted": {
+								"type": "boolean",
+								"description": "True when the conversation's older part was replaced by a summary during this turn, because the context was nearly full."
+							}
+						},
+						"required": ["used_tokens", "compacted"],
+						"additionalProperties": false,
+						"description": "How full the conversation's context is after this turn. Absent when no model request of the turn reported its tokens."
+					}
+				},
+				"required": ["id", "seq", "type", "created_at", "processed_at", "stop_reason", "turn"],
+				"additionalProperties": false,
+				"description": "The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. The limit of tool calls in one turn ends it with tool_limit; the next user.message continues the work. A pause or a change to its pending calls uses requires_action."
 			},
 			"SessionStatusQueuedEvent": {
 				"type": "object",
@@ -72568,6 +69386,288 @@
 						"description": "The model of agents whose model is \"workspace-fast\", under the same rules as default_model."
 					}
 				},
+				"additionalProperties": false
+			},
+			"UpdatedSessionResource": {
+				"type": "object",
+				"properties": {
+					"created_by_member": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"services": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/EnvironmentServiceStatus"
+						},
+						"maxItems": 8
+					},
+					"machine": {
+						"$ref": "#/components/schemas/SessionMachine"
+					},
+					"settled": {
+						"type": "boolean",
+						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+					},
+					"id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"type": {
+						"type": "string",
+						"enum": ["session"]
+					},
+					"status": {
+						"type": "string",
+						"enum": ["idle", "running", "terminated"]
+					},
+					"requires_action": {
+						"type": "boolean",
+						"description": "Whether a turn is waiting for a tool approval or result."
+					},
+					"runtime": {
+						"type": "object",
+						"properties": {
+							"model": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"required": ["id"],
+								"additionalProperties": false
+							},
+							"generation": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": ["model", "generation"],
+						"additionalProperties": false
+					},
+					"overrides": {
+						"type": "object",
+						"properties": {
+							"model": {
+								"$ref": "#/components/schemas/AgentModelWithFallbacks"
+							},
+							"effort": {
+								"type": "string",
+								"enum": ["low", "medium", "high", "xhigh", "max"]
+							},
+							"system": {
+								"anyOf": [
+									{
+										"type": "string",
+										"maxLength": 100000
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"mcp_servers": {
+								"$ref": "#/components/schemas/McpServers"
+							},
+							"tools": {
+								"$ref": "#/components/schemas/AgentTools"
+							}
+						},
+						"additionalProperties": false,
+						"description": "Settings that replace the Agent version's for this session: model, reasoning effort and system prompt chosen at create, and MCP servers and tools chosen at create or by a later update. A runtime selected later takes precedence over the model."
+					},
+					"environment_id": {
+						"type": "string"
+					},
+					"automation_run": {
+						"$ref": "#/components/schemas/WorkflowSessionLink"
+					},
+					"key": {
+						"type": "string",
+						"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+						"minLength": 1,
+						"maxLength": 255,
+						"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
+					},
+					"title": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"model_spend_limit_micro_usd": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 999999999999999,
+						"description": "Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit."
+					},
+					"turn": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"usage": {
+						"$ref": "#/components/schemas/ModelUsage"
+					},
+					"vault_ids": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1
+						},
+						"description": "Vaults whose credentials the session may use, in the order given at create"
+					},
+					"mcp_server_credentials": {
+						"$ref": "#/components/schemas/McpServerCredentials"
+					},
+					"machine_credentials": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MachineCredential"
+						},
+						"maxItems": 16,
+						"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
+					},
+					"metadata": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "string",
+							"maxLength": 512
+						},
+						"propertyNames": {
+							"minLength": 1,
+							"maxLength": 64
+						},
+						"maxProperties": 16
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"updated_at": {
+						"type": "string"
+					},
+					"archived_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"stopping": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "Present while an archived session's machine is still being stopped and its time is not yet reported. Archiving a session and reading one answer it; lists leave it out. To have all of a session's machine time before deleting it, read the session until this is gone, then read its events."
+					},
+					"agent": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"minLength": 1
+							},
+							"type": {
+								"type": "string",
+								"enum": ["agent"]
+							},
+							"version": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991
+							},
+							"name": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 256
+							},
+							"model": {
+								"$ref": "#/components/schemas/AgentModelWithCredential"
+							},
+							"system": {
+								"anyOf": [
+									{
+										"type": "string",
+										"maxLength": 100000
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"description": {
+								"anyOf": [
+									{
+										"type": "string",
+										"maxLength": 2048
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"mcp_servers": {
+								"$ref": "#/components/schemas/McpServers"
+							},
+							"tools": {
+								"$ref": "#/components/schemas/AgentTools"
+							}
+						},
+						"required": [
+							"id",
+							"type",
+							"version",
+							"name",
+							"model",
+							"system",
+							"description",
+							"mcp_servers",
+							"tools"
+						],
+						"additionalProperties": false,
+						"description": "The pinned agent configuration used by the session."
+					},
+					"resources": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/SessionResourceItem"
+						}
+					},
+					"removed_resources": {
+						"$ref": "#/components/schemas/SessionRemovedResources"
+					}
+				},
+				"required": [
+					"id",
+					"type",
+					"status",
+					"environment_id",
+					"title",
+					"turn",
+					"usage",
+					"mcp_server_credentials",
+					"machine_credentials",
+					"created_at",
+					"updated_at",
+					"archived_at",
+					"agent",
+					"resources"
+				],
 				"additionalProperties": false
 			},
 			"UsageAgent": {

@@ -117,8 +117,9 @@ const listed = ({ allOf: [known], ...rest }: typeof GrowingField.Type): Schema.J
 	...rest,
 	...known,
 })
-const listedValues = (_key: string, value: Schema.Json): Schema.Json =>
+export const withListedValues = (value: Schema.Json): Schema.Json =>
 	isGrowingField(value) ? listed(value) : value
+const listedValues = (_key: string, value: Schema.Json): Schema.Json => withListedValues(value)
 
 const buildOpenApiJson = <Id extends string, Groups extends HttpApiGroup.Constraint>(
 	api?: HttpApi.HttpApi<Id, Groups>,

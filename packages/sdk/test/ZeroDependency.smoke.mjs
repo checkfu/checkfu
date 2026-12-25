@@ -38,6 +38,13 @@ deepEqual(
 	"@checkfu/sdk loads modules from outside packages/sdk/src",
 )
 
+// A channel bridge is a small receiver: its helpers must run from an install of the SDK alone.
+deepEqual(
+	runtimeModules("ChannelBridge.ts").filter((url) => !url.startsWith(sourceRoot)),
+	[],
+	"@checkfu/sdk/ChannelBridge loads modules from outside packages/sdk/src",
+)
+
 // The same listing sees a package import, so the check above is not vacuous.
 ok(
 	runtimeModules("Effect.ts").some((url) => url.includes("/node_modules/effect/")),

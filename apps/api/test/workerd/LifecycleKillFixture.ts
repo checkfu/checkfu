@@ -194,7 +194,7 @@ export default LifecycleKillWorker.make(
 				// A session mid-turn on its second runtime generation, with work on its branch and
 				// harness home, a spilled event and a dependency archive. `idle=1` ends the turn.
 				if (url.pathname === "/seed" && request.method === "POST") {
-					yield* runner.openSession(openInput)
+					yield* Effect.orDie(runner.openSession(openInput))
 					const stub = sessions.forSession(sessionId)
 					const meta = yield* stub.getMeta()
 					const repo = repos.forLineage(meta.lineageId)
@@ -233,7 +233,7 @@ export default LifecycleKillWorker.make(
 				if (url.pathname === "/act" && request.method === "POST") {
 					const op = url.searchParams.get("op")
 					if (op === "create") {
-						yield* runner.openSession(openInput)
+						yield* Effect.orDie(runner.openSession(openInput))
 					} else if (op === "fork") {
 						yield* runner.forkSession({
 							source_session_id: SessionId.make(url.searchParams.get("source_id") ?? ""),

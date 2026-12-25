@@ -177,6 +177,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				receiveTenantBudgetStop: w0("receiveTenantBudgetStop", c.receiveTenantBudgetStop),
 				getDetails: w0("getDetails", c.getDetails),
 				patchDetails: w1("patchDetails", c.patchDetails),
+				patchSettings: w2("patchSettings", c.patchSettings),
 				selectRuntime: w1("selectRuntime", c.selectRuntime),
 				changeMount: w1("changeMount", c.changeMount),
 				putToolConfirmation: w1("putToolConfirmation", c.putToolConfirmation),
@@ -530,6 +531,11 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+					const unset = yield* Effect.flip(
+						runner.openSession({ ...makeOpenSessionInput(sessionId), model: "workspace-fast" }),
+					)
+					expect(unset.message).toContain("no default_fast_model")
+					expect(yield* controller.getSnapshot()).toBeNull()
 					yield* runner.openSession({
 						...makeOpenSessionInput(sessionId),
 						ends: { archive_at: archiveAt, delete_at: deleteAt },

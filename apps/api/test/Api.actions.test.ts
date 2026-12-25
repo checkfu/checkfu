@@ -2813,23 +2813,25 @@ describe("custom tools", () => {
 				expect(harness.requests.at(-1)?.subagents).toEqual({ maxConcurrent: 2 })
 
 				const childId = SessionId.make("sess_subagentchildnest")
-				yield* (yield* SessionRunner).openSession({
-					session_id: childId,
-					workspace_id: DEFAULT_WORKSPACE_ID,
-					agent_id: lead.body.id as string,
-					agent_version: 1,
-					environment_id: env.body.id as string,
-					harness: "pi",
-					model: "gpt-4o-mini",
-					agent_default_model_spend_limit_micro_usd: null,
-					title: null,
-					metadata_json: JSON.stringify({ parent_session_id: parentId }),
-					resources: [],
-					mcp_server_credentials: [],
-					machine_credentials: [],
-					vault_ids: [],
-					parent_session_id: parentId,
-				})
+				yield* (yield* SessionRunner)
+					.openSession({
+						session_id: childId,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_id: lead.body.id as string,
+						agent_version: 1,
+						environment_id: env.body.id as string,
+						harness: "pi",
+						model: "gpt-4o-mini",
+						agent_default_model_spend_limit_micro_usd: null,
+						title: null,
+						metadata_json: JSON.stringify({ parent_session_id: parentId }),
+						resources: [],
+						mcp_server_credentials: [],
+						machine_credentials: [],
+						vault_ids: [],
+						parent_session_id: parentId,
+					})
+					.pipe(Effect.orDie)
 				yield* send(call, childId, [message("child task")])
 				yield* until(call, childId, ended, "child turn did not end")
 				expect(harness.requests.at(-1)?.subagents).toBeUndefined()

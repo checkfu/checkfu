@@ -66,6 +66,7 @@ import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
 import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
 import { SessionRunner } from "./SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { WorkspaceModelUnset } from "../Workspaces/WorkspaceModels.ts"
 import {
 	parseTenantEnvironmentConfig,
 	tenantAgentHeadToVersionSnapshot,
@@ -789,10 +790,13 @@ const refusal = (error_type: string, message: string, unrecoverable = true) =>
 	Effect.fail(SessionInputsRefused.make({ error_type, message, unrecoverable }))
 
 const refusalOf = (
-	error: SessionInputsRefused | ResourceInputError,
+	error: SessionInputsRefused | ResourceInputError | WorkspaceModelUnset,
 ): Effect.Effect<never, SessionInputsRefused | SessionInputsUnavailable> => {
 	if (Predicate.isTagged(error, "SessionInputsRefused")) {
 		return Effect.fail(error)
+	}
+	if (Predicate.isTagged(error, "WorkspaceModelUnset")) {
+		return refusal(RESOURCE_UNAVAILABLE, error.message)
 	}
 	if (error.retryable) {
 		return Effect.fail(SessionInputsUnavailable.make({}))

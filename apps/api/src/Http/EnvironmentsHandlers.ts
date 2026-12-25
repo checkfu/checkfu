@@ -11,8 +11,7 @@ import {
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
-import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { AutomationId, EnvironmentConfig, EnvironmentConfigInput } from "@checkfu/sdk/Schemas"
+import { EnvironmentConfig, EnvironmentConfigInput } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -29,7 +28,7 @@ import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { hasSetup, machineSetupOf, setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
 import { browserEnabled, browserWarnings } from "../Pi/PiBrowserBindings.ts"
 import { CheckfuApi } from "./Api.ts"
-import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
+import { checkAutomationArchiveConflict, rejectInUse } from "./ArchiveInventory.ts"
 import {
 	handled,
 	recordedAt,
@@ -493,9 +492,17 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
 						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
+					yield* checkAutomationArchiveConflict(
+						tenants,
+						{ field: "environment_id", id },
+						workspaceId,
+					)
 					const deleted = yield* tenant.deleteEnvironmentV2(id)
 					if (deleted === null) {
 						return yield* reject(404, "Environment does not exist.", { resource_id: id })
+					}
+					if (deleted.status === "in_use") {
+						return yield* rejectInUse(deleted.automation_id)
 					}
 					yield* tenant.recordListingRows([environmentListingRow(deleted, DELETED, false)], [])
 					yield* publishEvent({
@@ -527,13 +534,11 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (version !== undefined && head.version !== version) {
 						return yield* reject(409, "Environment version does not match.")
 					}
-					if (version !== undefined) {
-						yield* checkAutomationArchiveConflict(
-							tenants,
-							{ field: "environment_id", id },
-							workspaceId,
-						)
-					}
+					yield* checkAutomationArchiveConflict(
+						tenants,
+						{ field: "environment_id", id },
+						workspaceId,
+					)
 					const archived = yield* tenant.archiveEnvironmentV2({
 						id,
 						expected_version: version ?? null,
@@ -545,14 +550,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						return yield* reject(409, "Environment version does not match.")
 					}
 					if (archived.status === "in_use") {
-						return yield* reject(
-							409,
-							`Automation ${archived.automation_id} still references this resource.`,
-							{
-								code: ERROR_CODES.automationDependencyInUse,
-								automation_id: AutomationId.make(archived.automation_id),
-							},
-						)
+						return yield* rejectInUse(archived.automation_id)
 					}
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive environment.")
