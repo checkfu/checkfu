@@ -1040,7 +1040,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						Effect.gen(function* () {
 							const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
 							const ids = { session_id: sessionId, workspace_id: WORKSPACE_ID }
-							const send: Effect.Effect<unknown> = Effect.suspend(() => {
+							const send = Effect.suspend((): Effect.Effect<unknown> => {
 								switch (kind) {
 									case "message":
 										return runner.sendUserMessage({
