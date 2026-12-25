@@ -109,6 +109,7 @@ export {
 	JudgmentRefused,
 	JudgmentUnresolved,
 } from "./Automation/Judgment.external.ts"
+export type { JudgmentQuestionInput } from "./Automation/Judgment.external.ts"
 export { onceTime } from "./Automation/OnceTime.ts"
 export {
 	PlatformAutomationOrigin,
