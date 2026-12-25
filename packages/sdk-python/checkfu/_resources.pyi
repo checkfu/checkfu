@@ -15,6 +15,7 @@ class Resources[Result, Stream, Content]:
     usage: Usage[Result, Stream, Content]
     decisions: Decisions[Result, Stream, Content]
     audit: Audit[Result, Stream, Content]
+    activity: Activity[Result, Stream, Content]
     agents: Agents[Result, Stream, Content]
     models: Models[Result, Stream, Content]
     catalog_entries: CatalogEntries[Result, Stream, Content]
@@ -126,6 +127,10 @@ class Audit[Result, Stream, Content]:
         "Verify audit hash chain"
     def export(self, *, params: Mapping[str, Any] | None = ...) -> Result:
         "Export audit log"
+
+class Activity[Result, Stream, Content]:
+    def list(self, *, params: Mapping[str, Any] | None = ...) -> Result:
+        "List tool calls across sessions"
 
 class Agents[Result, Stream, Content]:
     versions: AgentsVersions[Result, Stream, Content]
@@ -380,7 +385,7 @@ class EvalSets[Result, Stream, Content]:
         "Delete an eval set"
 
 class EvalRuns[Result, Stream, Content]:
-    def create(self, *, body: Mapping[str, Any]) -> Result:
+    def create(self, *, body: Mapping[str, Any], idempotency_key: str | None = ...) -> Result:
         "Run an eval set"
     def retrieve(self, eval_run_id: str | int, /) -> Result:
         "Get an eval run"
