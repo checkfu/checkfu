@@ -76,7 +76,7 @@ export const publishSessionTo = (
 export const sessionWebhookEvent = (
 	workspaceId: string,
 	sessionId: string,
-	event: { readonly seq: number; readonly occurred_at: number },
+	event: { readonly seq: number; readonly occurred_at: number; readonly turn?: number },
 	eventType: WebhookPublicationEventType,
 ): WebhookEventPublication => ({
 	event_id: `evt_session_${sessionId}_${event.seq}`,
@@ -85,4 +85,5 @@ export const sessionWebhookEvent = (
 	resource_id: sessionId,
 	occurred_at: event.occurred_at,
 	workspace_id: WorkspaceId.make(workspaceId),
+	...(event.turn === undefined ? {} : { turn: event.turn }),
 })

@@ -148,6 +148,7 @@ const makeWorld = (apiFetch: ApiFetch, harness: Harness) =>
 				return id
 			})
 		return {
+			turn: (id: string) => sendAndSettle(apiFetch, id, ["Hello"], 1),
 			agent,
 			apiFetch,
 			artifact,
@@ -481,6 +482,24 @@ it.for(WEBHOOK_EVENT_TYPES.filter(isCaused))(
 		),
 )
 
+/** Hands published events to Automations, as the API Worker does with those of a Session. */
+const announce = (published: ReadonlyArray<WebhookEventPublication>) =>
+	Effect.gen(function* () {
+		const executor = yield* AutomationRunExecutor
+		const services = withRuntimeDrivers(
+			Layer.mergeAll(
+				Layer.effect(SessionPlatformEvents, SessionPlatformEvents),
+				Layer.succeed(AutomationRunExecutor, executor),
+				Layer.mock(McpEventRunner, {}),
+			),
+			automationDrivers,
+		)
+		yield* Effect.gen(function* () {
+			const dispatch = yield* SessionPlatformEvents
+			yield* Effect.forEach(published, dispatch, { discard: true })
+		}).pipe(Effect.provide(services))
+	})
+
 it.for(AUTOMATION_PLATFORM_EVENTS)(
 	"starts one run of an Automation that waits for %s",
 	{ timeout: 30_000 },
@@ -494,20 +513,7 @@ it.for(AUTOMATION_PLATFORM_EVENTS)(
 				)
 				const resource = yield* causes[event](world, "")
 				if (event.startsWith("session.")) {
-					// The API Worker hands a session's published events to this same service.
-					const executor = yield* AutomationRunExecutor
-					const services = withRuntimeDrivers(
-						Layer.mergeAll(
-							Layer.effect(SessionPlatformEvents, SessionPlatformEvents),
-							Layer.succeed(AutomationRunExecutor, executor),
-							Layer.mock(McpEventRunner, {}),
-						),
-						automationDrivers,
-					)
-					yield* Effect.gen(function* () {
-						const dispatch = yield* SessionPlatformEvents
-						yield* Effect.forEach(published, dispatch, { discard: true })
-					}).pipe(Effect.provide(services))
+					yield* announce(published)
 				}
 				const runs = world
 					.call<Listed>("GET", `/v1/automations/${observer.id}/runs`)
@@ -521,6 +527,50 @@ it.for(AUTOMATION_PLATFORM_EVENTS)(
 				)
 				yield* Effect.sleep("200 millis")
 				expect(yield* runs).toEqual([{ status: "succeeded", result: `${event} ${resource}` }])
+			}),
+		),
+)
+
+it(
+	"starts an Automation once when its message makes the Session idle again",
+	{ timeout: 60_000 },
+	() =>
+		inWorld((world, { published }) =>
+			Effect.gen(function* () {
+				const { id } = yield* world.session
+				const followUp = yield* world.automation(
+					"Follow up",
+					{
+						first: {
+							type: "message",
+							session_id: id,
+							text: "Anything left?",
+							then: { out: "end", error: null },
+						},
+						end: { type: "end", result: "Sent" },
+					},
+					[{ event: "session.status_idled" }],
+				)
+				const observer = yield* world.automation(
+					"Observer",
+					{ first: { type: "end", result: "{{trigger.body.automation_id}}" } },
+					[{ event: "session.status_idled" }],
+				)
+				yield* world.turn(id)
+				let announced = 0
+				// Each round hands over what the round before published. One more than a loop needs to show.
+				for (let round = 0; round < 4; round += 1) {
+					const next = published.slice(announced)
+					announced = published.length
+					yield* announce(next)
+					yield* Effect.sleep("500 millis")
+				}
+				const results = (automation: string) =>
+					world
+						.call<Listed>("GET", `/v1/automations/${automation}/runs`)
+						.pipe(Effect.map(({ data }) => data.map(({ result }) => result)))
+				expect(yield* results(followUp.id)).toEqual(["Sent"])
+				expect(yield* results(observer.id)).toEqual([followUp.id, ""])
 			}),
 		),
 )
