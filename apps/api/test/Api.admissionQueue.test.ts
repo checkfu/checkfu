@@ -994,6 +994,37 @@ it(
 )
 
 it(
+	"keeps the run IDs of messages dropped before a new session ran a turn, all but the first turn's",
+	{ timeout: 60_000 },
+	async () => {
+		await inMovedWorld((call, hosted, model, advance) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				yield* ask(call, first, "one", "alice")
+				yield* waitFor(call, first, "running", 1)
+				// The workspace learns from this that the slot is taken for as long as the turn runs.
+				yield* wake(hosted, first)
+				yield* ask(call, second, "a", "alice", { admission: "queue" })
+				const bobs = idOf((yield* ask(call, second, "b", "bob", { admission: "queue" })).body)
+				advance(61)
+				yield* wake(hosted, second)
+				expect(yield* waitingIds(call, second)).toEqual([])
+
+				model.releaseAll()
+				yield* waitFor(call, first, "idle", 1)
+				yield* wake(hosted, first)
+				expect((yield* ask(call, second, "c", "carol")).body).toMatchObject({ turn: 1 })
+				yield* waitFor(call, second, "idle", 1)
+				expect((yield* ask(call, second, "d", "dave")).body).toMatchObject({ turn: 3 })
+				yield* waitFor(call, second, "idle", 3)
+				expect((yield* call("GET", `/v1/sessions/${second}/runs/${bobs}`)).status).toBe(404)
+				expect(model.asked).toEqual(["one", "c", "d"])
+			}),
+		)
+	},
+)
+
+it(
 	"starts a message with no record that it queued once a slot frees, also after a refusal",
 	{ timeout: 60_000 },
 	async () => {

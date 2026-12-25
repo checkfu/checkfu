@@ -2077,7 +2077,7 @@ export const makeSessionStore = (
 				}
 				clearRunSettings(left)
 				// Keeps the number from the next message, whose run would answer to the dropped one's ID.
-				if (turn > 0) {
+				if (left > 1) {
 					sql.exec(
 						"UPDATE events SET turn = ? WHERE event_id = ?",
 						left,
