@@ -38,10 +38,11 @@ const ABORTED_ERROR: TurnFailed = {
 	terminal: false,
 }
 
-const logRefusalFallback = (message: AssistantMessage): void => {
+const logRefusalFallback = (message: AssistantMessage, sessionId?: string): void => {
 	const detail = message.errorMessage?.trim()
 	if (detail !== undefined && detail.length > 0 && detail !== DEFAULT_REFUSAL_TEXT) {
 		logWarning("pi refusal fallback", {
+			...(sessionId === undefined ? {} : { session_id: sessionId }),
 			provider: message.provider,
 			model: message.model,
 			rawStopReason: message.rawStopReason,
@@ -54,11 +55,8 @@ const refusalFallbackText = (message: AssistantMessage): string => {
 	return DEFAULT_REFUSAL_TEXT
 }
 
-const normalizeRefusalAssistantMessage = (message: AssistantMessage): AssistantMessage =>
-	normalizeWireRefusalAssistantMessage(message, logRefusalFallback)
-
 /** Creates the standard Pi Durable extension registry with bounds, compaction, caching, refusal, and validation hooks. */
-export const createCheckfuRegistry = () => {
+export const createCheckfuRegistry = (sessionId?: string) => {
 	const shortCircuit = createCompactionShortCircuit()
 	const registry = createRegistry()
 	bindCompactionShortCircuit(registry, shortCircuit)
@@ -87,7 +85,9 @@ export const createCheckfuRegistry = () => {
 						if (message.stopReason !== "error" && message.stopReason !== "stop") {
 							return
 						}
-						const normalized = normalizeRefusalAssistantMessage(message)
+						const normalized = normalizeWireRefusalAssistantMessage(message, (refused) =>
+							logRefusalFallback(refused, sessionId),
+						)
 						message.content = normalized.content
 						message.stopReason = normalized.stopReason
 						delete message.errorMessage

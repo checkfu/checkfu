@@ -8767,16 +8767,6 @@ describe("Automations API", () => {
 			),
 	)
 
-	it("refuses list paging values it cannot use", () =>
-		run((apiFetch) =>
-			Effect.gen(function* () {
-				for (const query of ["limit=0", "limit=101", "page=-1", "order=newest"]) {
-					const refused = yield* call<ErrorBody>(apiFetch, "GET", `/v1/automations?${query}`)
-					expect([query, refused.status]).toEqual([query, 400])
-				}
-			}),
-		))
-
 	it("patches workflow metadata without changing the saved graph", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {

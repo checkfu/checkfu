@@ -14568,7 +14568,7 @@ const sessionsInputsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsInputsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the messages waiting behind the session's running turn, oldest first, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most 32 wait behind a turn; one more is refused with 429 session_queue_full. At most 32 are scheduled.",
+		"List the messages waiting behind the session's running turn, in the order they are read, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most 32 wait behind a turn; one more is refused with 429 session_queue_full. At most 32 are scheduled.",
 	),
 )
 

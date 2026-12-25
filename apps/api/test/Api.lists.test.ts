@@ -978,7 +978,13 @@ describe("List endpoints", () => {
 	it("refuses list paging values it cannot use", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {
-				for (const path of ["/v1/agents", "/v1/environments", "/v1/sessions", "/v1/artifacts"]) {
+				for (const path of [
+					"/v1/agents",
+					"/v1/automations",
+					"/v1/environments",
+					"/v1/sessions",
+					"/v1/artifacts",
+				]) {
 					for (const query of [
 						"limit=0",
 						"limit=101",

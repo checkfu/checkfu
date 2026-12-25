@@ -689,7 +689,9 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 				if (command._tag !== "StandardCommand") {
 					return Effect.die(new Error("Expected StandardCommand"))
 				}
-				const args = command.args.map(String)
+				const args = command.args.map((arg) =>
+					typeof arg === "string" ? arg : Redacted.value(arg),
+				)
 				calls.push(args)
 				if (args.includes("sleep")) {
 					return Effect.never
@@ -730,6 +732,34 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 			// Both name the same command.
 			expect(stopped?.at(-1)).toBe(started?.at(-3))
 		}),
+	)
+
+	it.effect("names a container command that Docker could not run, not its values", () =>
+		Effect.gen(function* () {
+			const real = yield* ChildProcessSpawner.ChildProcessSpawner
+			const spawner = ChildProcessSpawner.make((command) =>
+				command._tag === "StandardCommand"
+					? real.spawn(ChildProcess.make("checkfu-test-no-such-docker", command.args))
+					: Effect.die(new Error("Expected StandardCommand")),
+			)
+			const machines = yield* dockerMachines({
+				image: "sandbox:test",
+				environmentId: "env_1",
+				runnerId: "r1",
+			}).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+			const failure = yield* Effect.flip(
+				machines.exec("ses_A", {
+					argv: ["deploy", "--password=value-in-command"],
+					cwd: null,
+					env: { DEPLOY_KEY: "value-in-variable" },
+					stdin: undefined,
+				}),
+			)
+			expect(failure.message).toContain("Docker could not run")
+			expect(failure.message).toContain("exec")
+			expect(failure.message).toContain("checkfu-env_1-ses_A")
+			expect(failure.message).not.toContain("value-in")
+		}).pipe(Effect.provide(NodeServices.layer)),
 	)
 
 	it.effect("assigns distinct per-session proxy tokens on start and revokes them on remove", () =>

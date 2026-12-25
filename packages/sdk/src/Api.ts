@@ -10025,7 +10025,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "List queued messages")
 			.annotate(
 				OpenApi.Description,
-				`List the messages waiting behind the session's running turn, oldest first, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most ${MAX_PENDING_USER_MESSAGES} wait behind a turn; one more is refused with 429 session_queue_full. At most ${MAX_SCHEDULED_USER_MESSAGES} are scheduled.`,
+				`List the messages waiting behind the session's running turn, in the order they are read, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most ${MAX_PENDING_USER_MESSAGES} wait behind a turn; one more is refused with 429 session_queue_full. At most ${MAX_SCHEDULED_USER_MESSAGES} are scheduled.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.inputs",

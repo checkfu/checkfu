@@ -172,6 +172,7 @@ const run = async (
 				},
 			}),
 		),
+		"sess_retry",
 		{ ...MODEL_RETRY_POLICY, baseDelayMs: options.baseDelayMs ?? 1, random: () => 0.5 },
 		options.backups,
 	)
@@ -289,6 +290,10 @@ describe("retryTransientModelFailures", () => {
 			expect(warn).toHaveBeenCalledWith(
 				"pi model response failed",
 				expect.objectContaining({ status: 429 }),
+			)
+			expect(warn).toHaveBeenCalledWith(
+				"pi model request retry",
+				expect.objectContaining({ session_id: "sess_retry", status: 429 }),
 			)
 			expect(JSON.stringify(warn.mock.calls)).not.toContain("abcdef123456")
 			expect(vi.getTimerCount()).toBe(0)
@@ -614,6 +619,7 @@ describe("retryTransientModelFailures", () => {
 						throw new Error("sync stream boom")
 					},
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 0 }] }
@@ -666,6 +672,7 @@ describe("retryTransientModelFailures", () => {
 					streamSimple: () => rejectingStream("async iterator boom"),
 					stream: () => rejectingStream("raw iterator boom"),
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 0 }] }
@@ -736,6 +743,7 @@ describe("retryTransientModelFailures", () => {
 					...base,
 					streamSimple: () => doneThenThrow(),
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const doneStream = retriedDone.streamSimple(model, context, {})
@@ -755,6 +763,7 @@ describe("retryTransientModelFailures", () => {
 					...base,
 					streamSimple: () => emptyStream(),
 				},
+				"sess_retry",
 				{ ...MODEL_RETRY_POLICY, baseDelayMs: 1, random: () => 0.5 },
 			)
 			const emptyMessage = await settleWithin(
