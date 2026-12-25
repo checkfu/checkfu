@@ -202,7 +202,10 @@ describe("the fetch client", () => {
 		const request = createFetchClient({ fetch })
 		for (const agent_id of ["", ".", "..", "a/b", String.raw`a\b`, "\uD83D", "\uDE42"]) {
 			const options = { path: { agent_id } }
-			const message = "Invalid agent_id: must be a single non-empty path segment"
+			const message =
+				agent_id === ""
+					? "Invalid agent_id: it is empty."
+					: "Invalid agent_id: must be a single non-empty path segment"
 			expect(() => operationUrl(agentsRetrieve, options)).toThrow(message)
 			await expect(request(agentsRetrieve, options)).rejects.toThrow(message)
 		}
