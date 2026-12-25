@@ -923,3 +923,71 @@ it("moves a budget's default warning with its limit, and keeps one the caller se
 		}).pipe(Effect.scoped, Effect.provide(layer)),
 	)
 })
+
+it("stops the next run of an agent once a run has spent its token budget", async () => {
+	let answered = 0
+	const world = makePiDurableTestLayer(
+		async (model) => {
+			answered += 1
+			return makeAssistantReply(model, null, "Done", 1, 1)
+		},
+		{ metered: true },
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = (method: "GET" | "POST", path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(
+								() =>
+									response.json() as Promise<{
+										readonly id: string
+										readonly agent?: { readonly id: string }
+										readonly environment_id?: string
+									}>,
+							),
+					)
+				const first = yield* createIdleSession(fetch)
+				const { agent, environment_id } = yield* call("GET", `/v1/sessions/${first.id}`)
+				const budget = yield* call("POST", "/v1/budgets", {
+					name: "Agent cap",
+					scope_kind: "agent",
+					scope_resource_id: agent?.id,
+					metric: "total_tokens",
+					hard_limit: 1,
+					action: "block",
+				})
+				const run = Effect.gen(function* () {
+					const session = yield* call("POST", "/v1/sessions", { agent: agent?.id, environment_id })
+					return yield* call("POST", `/v1/sessions/${session.id}/runs`, {
+						prompt: "Go",
+						wait: true,
+					})
+				})
+				yield* run
+				expect(yield* call("GET", `/v1/budgets/${budget.id}`)).toMatchObject({ spent_units: 2 })
+				expect(yield* call("GET", "/v1/usage")).toMatchObject({
+					totals: { requests: 1, total_tokens: 2 },
+				})
+				for (const _ of [2, 3]) {
+					expect(yield* run).toMatchObject({
+						status: "stopped",
+						stop_reason: { type: "budget_reached" },
+					})
+				}
+				expect(answered).toBe(1)
+				expect(yield* call("GET", `/v1/budgets/${budget.id}`)).toMatchObject({ spent_units: 2 })
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
