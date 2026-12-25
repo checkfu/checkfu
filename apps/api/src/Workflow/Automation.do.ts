@@ -164,6 +164,10 @@ export type AutomationObjectShape = {
 	readonly forgetRunInput: (runId: string) => Effect.Effect<void>
 	readonly runOfSlot: (slotId: string) => Effect.Effect<string | null>
 	readonly releaseRun: (runId: string, status: AdmissionEnd) => Effect.Effect<boolean>
+	readonly countRun: (
+		runId: string,
+		settlement: Parameters<AutomationStore["countRun"]>[1],
+	) => Effect.Effect<void>
 	readonly pauseAfterRun: (runId: string, reason: string) => Effect.Effect<boolean>
 	readonly recordRunEnd: (
 		...input: Parameters<AutomationStore["recordRunEnd"]>
@@ -461,6 +465,7 @@ export const AutomationDOLive = AutomationDO.make(
 			forgetRunInput: (runId) => Effect.promise(() => store().forgetRunInput(runId)),
 			runOfSlot: (slotId) => Effect.sync(() => store().runOfSlot(slotId)),
 			releaseRun: (runId, status) => Effect.sync(() => store().releaseRun(runId, status)),
+			countRun: (runId, settlement) => Effect.sync(() => store().countRun(runId, settlement)),
 			pauseAfterRun: (runId, reason) => Effect.sync(() => store().pauseAfterRun(runId, reason)),
 			recordRunEnd: (runId, outcome) => Effect.sync(() => store().recordRunEnd(runId, outcome)),
 			getDetails: () => Effect.sync(() => store().getDetails()),
