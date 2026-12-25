@@ -94,6 +94,8 @@ it.skipIf(!required && !chrome)(
 								)
 								await click("Preview selected step")
 								await text("A rendered request header is invalid.")
+								await text("Not in the sample, so these stay empty:")
+								await text("request — {{trigger.body.order}}")
 								await fill(
 									"#workflow-sample",
 									JSON.stringify({

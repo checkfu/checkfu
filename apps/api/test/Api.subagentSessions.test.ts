@@ -89,3 +89,88 @@ it(
 		}
 	},
 )
+
+it(
+	"finishes archiving the subagent sessions when a delete that was cut is sent again",
+	{ timeout: 30_000 },
+	async () => {
+		let cutAt: string | undefined
+		const turnHeld = Promise.withResolvers<void>()
+		const world = makePiDurableTestLayer(
+			async (model, { messages }) => {
+				if (JSON.stringify(messages.at(-1)).includes("Work on it")) {
+					await turnHeld.promise
+				}
+				return makeAssistantReply(model, null, "Ready", 1, 1)
+			},
+			{
+				wrapSessionClient: (client) => ({
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							archive: () => {
+								if (cutAt === id) {
+									cutAt = undefined
+									return Effect.die(new Error("The request was cut off"))
+								}
+								return stub.archive()
+							},
+						}
+					},
+				}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const call = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+					const read = (id: string) =>
+						Effect.flatMap(call("GET", `/v1/sessions/${id}`), (response) =>
+							Effect.promise(() => response.json() as Promise<Session>),
+						)
+					const parent = yield* createIdleSession(fetch)
+					const idle = yield* createIdleSession(fetch)
+					const running = yield* createIdleSession(fetch)
+					const nested = yield* createIdleSession(fetch)
+					const other = yield* createIdleSession(fetch)
+					world.sessionClient.storeFor(parent.id).recordSubagentSession(idle.id, 1)
+					world.sessionClient.storeFor(parent.id).recordSubagentSession(running.id, 1)
+					world.sessionClient.storeFor(running.id).recordSubagentSession(nested.id, 1)
+					yield* call("POST", `/v1/sessions/${running.id}/events`, {
+						events: [{ type: "user.message", content: [{ type: "text", text: "Work on it" }] }],
+					})
+					expect((yield* read(running.id)).status).toBe("running")
+
+					cutAt = running.id
+					expect((yield* call("DELETE", `/v1/sessions/${parent.id}`)).status).toBe(500)
+					expect(cutAt).toBeUndefined()
+
+					expect((yield* call("DELETE", `/v1/sessions/${parent.id}`)).status).toBe(200)
+					for (const { id } of [idle, running, nested]) {
+						expect(yield* read(id), id).toMatchObject({
+							status: "terminated",
+							archived_at: expect.any(String),
+						})
+					}
+					expect(yield* read(other.id)).toMatchObject({ status: "idle", archived_at: null })
+					expect((yield* call("GET", `/v1/sessions/${parent.id}`)).status).toBe(404)
+					expect((yield* call("DELETE", `/v1/sessions/${parent.id}`)).status).toBe(404)
+				}).pipe(
+					Effect.ensuring(Effect.sync(() => turnHeld.resolve())),
+					Effect.scoped,
+					Effect.provide(world.layer),
+				),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	},
+)

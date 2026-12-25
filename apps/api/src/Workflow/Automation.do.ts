@@ -113,6 +113,8 @@ const platformJob = (payload: PlatformPage, dueAt: number) => ({
 })
 export type AutomationObjectShape = {
 	readonly dispatchPlatform: (page: PlatformPage) => Effect.Effect<void>
+	/** `dispatchPlatform` for an event that names the turn or run that made it. */
+	readonly dispatchProduced: (page: PlatformPage) => Effect.Effect<void>
 	readonly upsertConfig: (input: {
 		readonly automationId: string
 		readonly tenantId: string
@@ -376,6 +378,13 @@ export const AutomationDOLive = AutomationDO.make(
 				)
 			}
 		})
+		const dispatchPlatform = Effect.fnUntraced(function* (page: PlatformPage) {
+			store()
+			const pending = platformJob(page, (yield* Clock.currentTimeMillis) + 60_000)
+			yield* Effect.promise(() => alarms().schedule(pending))
+			yield* deliverPage(page)
+			yield* Effect.promise(() => alarms().cancel(pending.jobId))
+		})
 		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 			Effect.flatMap(
 				Effect.all([Clock.currentTimeMillis, Effect.context<never>()]),
@@ -402,14 +411,8 @@ export const AutomationDOLive = AutomationDO.make(
 
 		return Effect.succeed<AutomationObjectShape & Cloudflare.DurableObjectShape>({
 			alarm,
-			dispatchPlatform: (page) =>
-				Effect.gen(function* () {
-					store()
-					const pending = platformJob(page, (yield* Clock.currentTimeMillis) + 60_000)
-					yield* Effect.promise(() => alarms().schedule(pending))
-					yield* deliverPage(page)
-					yield* Effect.promise(() => alarms().cancel(pending.jobId))
-				}),
+			dispatchPlatform,
+			dispatchProduced: dispatchPlatform,
 			changeDraft: (input) => Effect.sync(() => store().changeDraft(input)),
 			create: (input) => Effect.suspend(() => createAutomation(store(), tenants, input, alarms())),
 			publishRevision: (input) =>

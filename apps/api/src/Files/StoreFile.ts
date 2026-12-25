@@ -5,7 +5,7 @@ import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
-import { makeResourceEvents } from "../ResourceEvents.ts"
+import { ResourceEvents } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantFileRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { FileStore } from "./FileStore.ts"
@@ -80,7 +80,7 @@ export interface FileCommit {
 export const makeCommitFile = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const store = yield* FileStore
-	const publishEvent = yield* makeResourceEvents
+	const publishEvent = yield* ResourceEvents
 
 	const releaseReservation = (workspaceId: WorkspaceId, id: FileId, reserved: number) =>
 		Effect.gen(function* () {
@@ -142,7 +142,7 @@ export const makeCommitFile = Effect.gen(function* () {
 						workspace_id: workspaceId,
 						occurred_at: created.file.created_at,
 					},
-					origin?.session_id,
+					origin ?? undefined,
 				)
 			}
 		}

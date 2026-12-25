@@ -167,3 +167,23 @@ it("explains a web page response and retries the Session list", async () => {
 	await page.findByRole("heading", { name: "Start a session" })
 	expect(attempts).toBe(2)
 })
+
+it.each([
+	["/sessions?title=river", "No sessions match this title.", "Archived sessions are not searched."],
+	["/agents?name=river", "No agents match “river”.", "Archived agents are not searched."],
+	[
+		"/automations?name=river",
+		"No automations match “river”.",
+		"Archived automations are not searched.",
+	],
+	["/artifacts?name=river", "No artifacts match “river”.", null],
+])("says when a search without a match left archived ones out: %s", async (path, none, left) => {
+	stubApi(() => ({ body: { data: [], next_page: null } }))
+	const page = await mountRoute(path)
+	expect(await page.findByText(left === null ? none : `${none} ${left}`)).toBeTruthy()
+	if (left === null) {
+		return
+	}
+	await click(page.getByRole("checkbox", { name: "Include archived" }))
+	expect(await page.findByText(none)).toBeTruthy()
+})

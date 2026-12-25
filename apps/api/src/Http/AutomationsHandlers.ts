@@ -29,7 +29,6 @@ import {
 	runProbabilities,
 	scheduleFromPublic,
 	sessionIdOfNextRun,
-	triggerContext,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationDelivery,
@@ -86,7 +85,7 @@ import {
 	readAutomationStats,
 	readAutomationUserState,
 	resetAutomationUserState,
-	toDomainTrigger,
+	storedTriggerContext,
 	withoutRunContents,
 	withoutStepContents,
 	nodeVisitKey,
@@ -170,6 +169,7 @@ import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { requireMountScopes } from "./ApiKeyAuth.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
+import { settledVersion } from "../Session/UnpinnedVersion.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
@@ -458,7 +458,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (!allowArchived && agent.status === "archived") {
 					return yield* rejectUnavailableReference(409, `Agent ${agentId} is archived.`)
 				}
-				const pinned = agentVersion ?? agent.version
+				const pinned = agentVersion ?? settledVersion(agent)
 				if (pinned < 1 || pinned > agent.version) {
 					return yield* rejectUnavailableReference(404, "Agent version not found.")
 				}
@@ -1224,13 +1224,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							model: decision.model ?? DEFAULT_DECIDE_MODEL,
 							state: renderTemplate(
 								sample.decision.input,
-								triggerContext({
-									trigger: toDomainTrigger(sample.trigger.trigger_type),
-									scheduled_at: sample.trigger.scheduled_at,
-									...(sample.trigger.delivery === undefined
-										? {}
-										: { delivery: sample.trigger.delivery }),
-								}),
+								storedTriggerContext(sample.trigger),
 								sample.steps,
 							),
 							question: decision.question,
@@ -1360,7 +1354,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 								agent_profile,
 								selected.agent_version,
 							)
-						: (selected.agent_version ?? agentHead?.version ?? 0)
+						: (selected.agent_version ?? (agentHead === null ? 0 : settledVersion(agentHead)))
 			const environment_id =
 				document.environment_id === undefined ? "" : yield* environmentOf(document.environment_id)
 			const graph = yield* graphOf(document, DEFAULT_GRAPH)

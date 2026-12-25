@@ -2,8 +2,12 @@ import {
 	AutomationDelivery,
 	PlatformAutomationOrigin,
 	WorkflowStateWrites,
+	triggerContext,
 } from "@checkfu/domain/Automation"
-import type { AutomationSessionPosition } from "@checkfu/domain/Automation"
+import type {
+	AutomationSessionPosition,
+	AutomationTriggerContext,
+} from "@checkfu/domain/Automation"
 import { AutomationRunStep, AutomationWorkflowUsage, NonNegativeInt } from "@checkfu/sdk/Schemas"
 import type { AutomationSchedule } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -383,6 +387,16 @@ export const toDomainTrigger = (
 	}
 	return "manual"
 }
+
+/** What a run's templates and conditions read of the trigger that started it. */
+export const storedTriggerContext = (
+	trigger: Pick<StoredRunTrigger, "trigger_type" | "scheduled_at" | "delivery">,
+): AutomationTriggerContext =>
+	triggerContext({
+		trigger: toDomainTrigger(trigger.trigger_type),
+		scheduled_at: trigger.scheduled_at,
+		delivery: trigger.delivery,
+	})
 
 export interface StoredRunRecoverySource {
 	readonly run_id: string
