@@ -15761,6 +15761,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -15898,6 +15899,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16047,6 +16049,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16213,6 +16216,7 @@ export interface PromiseOperationTypes {
 				readonly machine?:
 					| { readonly state: "asleep" }
 					| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+					| { readonly state: "unreadable" }
 					| {
 							readonly state: "awake"
 							readonly reason: "command" | "background_process" | "idle_timer"
@@ -16350,6 +16354,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16487,6 +16492,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16624,6 +16630,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16755,6 +16762,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"

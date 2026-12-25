@@ -98,6 +98,7 @@ export const MachineStatus = Schema.Struct({
 			Schema.Struct({ state: Schema.Literal("asleep") }),
 			/** Its runner no longer calls: `seenAt` is its last call, or null when none is known. */
 			Schema.Struct({ state: Schema.Literal("unknown"), seenAt: Schema.NullOr(Schema.Finite) }),
+			Schema.Struct({ state: Schema.Literal("unreadable") }),
 			Schema.Struct({
 				state: Schema.Literal("awake"),
 				reason: Schema.Literals(["command", "background_process", "idle_timer"]),

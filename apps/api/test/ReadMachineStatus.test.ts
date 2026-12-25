@@ -33,14 +33,18 @@ describe("reading what a session's machine is doing", () => {
 				)
 			expect(yield* read(Effect.succeed(services))).toEqual({
 				services,
-				machine: null,
+				machine: { state: "unreadable" },
 				working: false,
 			})
 			for (const unanswered of [
 				lacks("serviceStatus"),
 				Effect.die(new Error("Network connection lost.")),
 			]) {
-				expect(yield* read(unanswered)).toEqual({ services: [], machine: null, working: false })
+				expect(yield* read(unanswered)).toEqual({
+					services: [],
+					machine: { state: "unreadable" },
+					working: false,
+				})
 			}
 			expect(asked).toEqual(["sess_old", "sess_old", "sess_old"])
 		}),

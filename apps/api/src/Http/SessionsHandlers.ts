@@ -832,6 +832,11 @@ const noWaitingMessage = (sessionId: string, inputId: string) =>
 	`No message ${inputId} waits in session ${sessionId}; it may have joined a turn.`
 
 const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
+const UNREAD_MACHINE: MachineStatus = {
+	services: [],
+	machine: { state: "unreadable" },
+	working: true,
+}
 
 const queueFields = <const Reason extends string>(
 	queue: { readonly reason: Reason; readonly position?: number } | null,
@@ -4014,11 +4019,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const view = yield* retrieve(params.session_id)
 					const read = Option.getOrUndefined(workspaces)?.machineStatus
-					const status =
+					const { services, machine, working } =
 						view.turn === 0 || read === undefined
 							? NO_MACHINE
-							: yield* read(params.session_id).pipe(Effect.orElseSucceed(() => null))
-					const { services, machine } = status ?? NO_MACHINE
+							: yield* read(params.session_id).pipe(Effect.orElseSucceed(() => UNREAD_MACHINE))
 					return {
 						...view,
 						...(services.length === 0 ? {} : { services }),
@@ -4026,7 +4030,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							? {}
 							: {
 									machine:
-										machine.state === "asleep"
+										machine.state === "asleep" || machine.state === "unreadable"
 											? machine
 											: machine.state === "unknown"
 												? {
@@ -4043,7 +4047,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																: DateTime.makeUnsafe(machine.sleepsAt),
 													},
 								}),
-						settled: status !== null && !status.working && (yield* settledSession(view)),
+						settled: !working && (yield* settledSession(view)),
 					}
 				}).pipe(handled),
 			)

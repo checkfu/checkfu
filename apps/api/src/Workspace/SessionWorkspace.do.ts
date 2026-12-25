@@ -2130,7 +2130,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (silence !== null) {
 						return { services: [], machine: { state: "unknown", ...silence }, working: false }
 					}
-					if (machine.busy()) {
+					if (machine.busy() || machine.prewarming()) {
 						return {
 							services: await runPromise(machine.serviceStatus()),
 							machine: { state: "awake", reason: "command", sleepsAt: null },

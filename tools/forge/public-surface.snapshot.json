@@ -23446,7 +23446,7 @@
 			"SessionMachine": {
 				"fields": ["reason", "runner_seen_at", "sleeps_at", "state"],
 				"required": ["reason", "runner_seen_at", "sleeps_at", "state"],
-				"schemaHash": "14f8b7200eeca5982c933eaa53e879e67a905493309032d70c8f639b265a203f"
+				"schemaHash": "65711ba308f3a5de1832eaa32bc37fae9a1b117feabcc68bb02f3dc2b02c7a07"
 			},
 			"SessionRunDiffResource": {
 				"fields": [
