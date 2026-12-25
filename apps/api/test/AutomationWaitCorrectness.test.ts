@@ -1282,10 +1282,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 			let starts = 0
 			const cut = silencingClient(
 				cluster.client,
-				(method, args) =>
-					method === "patchDetails" &&
-					JSON.stringify(args[0] ?? null).includes("delivery_sealed") &&
-					++starts === 2,
+				(method) => method === "initRun" && ++starts === 2,
 			)
 			cluster.setRunWrapper(cut.hold)
 			await withExecutor(
@@ -3619,6 +3616,109 @@ describe("Automation run recovery after its driver goes silent", () => {
 				expect(started).toMatchObject({ status: "started", run_number: 1 })
 				expect(yield* start(slot)).toMatchObject({ status: "duplicate" })
 			}),
+		)
+	})
+
+	it.each([
+		{ object: "stores a run with its details", old: false },
+		{ object: "of the release before never got the details", old: true },
+	])("a start cut once its run exists: a run object that $object", async ({ old }) => {
+		let clockMs = 1_700_012_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_cut_start")
+		const store = cluster.getAutomationStore(automationId)
+		registerAutomation(store, automationId, "Cut start", {
+			start: "seed",
+			nodes: {
+				seed: {
+					type: "http",
+					method: "GET",
+					url: "https://example.com/seed",
+					then: { out: "check", error: null },
+				},
+				check: {
+					type: "http",
+					method: "GET",
+					url: "https://example.com/check",
+					then: { out: "order", error: null },
+				},
+				order: {
+					type: "http",
+					method: "POST",
+					url: "https://example.com/orders",
+					body: "{{nodes.seed.output.body}}",
+					then: { out: "done", error: null },
+				},
+				done: { type: "end", result: "ordered" },
+			},
+		})
+		store.patchDetails({ revision: 3 })
+		const sent: Array<unknown> = []
+		const http: WorkflowHttp["Service"] = {
+			send: ({ request }) =>
+				Effect.suspend(() => {
+					sent.push(request.body ?? request.url)
+					return sent.length === 2
+						? Effect.fail(
+								WorkflowHttpRefused.make({
+									error_type: "http_unavailable",
+									message: "The request failed.",
+									unrecoverable: false,
+								}),
+							)
+						: Effect.succeed({ output: { status: 200, body: "seeded" } })
+				}),
+		}
+		let cut = false
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (runId) => {
+				const run = cluster.client.forRun(runId)
+				return {
+					...run,
+					initRun: ({ details, ...input }) =>
+						Effect.tap(
+							run.initRun(old || details === undefined ? input : { ...input, details }),
+							() => (cut ? Effect.die(new Error("the Worker is gone")) : Effect.void),
+						),
+				}
+			},
+		}
+		const failed = automationRunId(automationId, 1)
+		const resumed = automationRunId(automationId, 2)
+		const run = (id: string) => cluster.getRunEntry(id).controller
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					yield* startByHand(executor, automationId)
+					yield* Effect.promise(() => run(failed).fireAlarm(clockMs))
+					yield* waitUntil(() => run(failed).store.getRun()?.status === "failed", "the first run")
+					cut = true
+					const resume = executor.recoverRun({
+						automation_id: automationId,
+						workspace_id: WORKSPACE_ID,
+						run_id: failed,
+					})
+					expect(Exit.isFailure(yield* Effect.exit(resume))).toBe(true)
+					const ended = () => run(resumed).store.getRun()?.finishedAt !== null
+					for (let tick = 0; tick < 3 && !ended(); tick += 1) {
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						yield* Effect.promise(() => run(resumed).fireAlarm(clockMs))
+					}
+					yield* waitUntil(ended, "the resumed run to end")
+					expect(parseRunOutcome(run(resumed).store.getRun()?.outputsJson ?? "")).toMatchObject(
+						old
+							? { public_status: "failed", error: { type: "recovery_exhausted" } }
+							: { public_status: "succeeded", result: "ordered" },
+					)
+					const read = ["https://example.com/seed", "https://example.com/check"]
+					expect(sent).toEqual([...read, ...(old ? [] : [read[1], "seeded"])])
+					expect(run(resumed).store.getDetails().automation_version).toBe(old ? 1 : 3)
+					expect(store.activeRunCount()).toBe(0)
+				}),
+			{ client, http },
 		)
 	})
 
