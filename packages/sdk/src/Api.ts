@@ -2307,6 +2307,7 @@ export const MessageAgentBody = Schema.Struct({
 				"Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session.",
 		}),
 	),
+	actor: Schema.optionalKey(Actor),
 	wait: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description:

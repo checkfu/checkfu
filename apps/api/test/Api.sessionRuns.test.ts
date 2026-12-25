@@ -1291,6 +1291,21 @@ describe("Messaging an agent", () => {
 					const other = yield* message({ input: "Hello" })
 					expect(other.body.session_id).not.toBe(first.body.session_id)
 
+					const actors: Array<string | null> = []
+					for (const actor of ["alice", "bob", undefined]) {
+						const { body } = yield* message({ input: "Hi", key: "shared", actor })
+						const run = yield* sendRequest(apiFetch, {
+							path: `/v1/sessions/${body.session_id}/runs/${body.run_id}`,
+							headers: AUTH_HEADERS,
+						})
+						actors.push(
+							((yield* Effect.promise(() => run.json())) as { readonly actor: string | null })
+								.actor,
+						)
+					}
+					expect(actors).toEqual(["alice", "bob", null])
+					expect((yield* message({ input: "Hi", key: "shared", actor: "" })).status).toBe(400)
+
 					const waiting = yield* message({
 						input: "Look a up",
 						key: "thread-2",

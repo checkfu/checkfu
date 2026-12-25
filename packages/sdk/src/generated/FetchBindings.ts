@@ -6885,6 +6885,7 @@ export type JsonCreateAgentBodyInput = {
 export type JsonMessageAgentBodyInput = {
 	readonly input: string
 	readonly key?: string | undefined
+	readonly actor?: string | undefined
 	readonly wait?: boolean | undefined
 	readonly timeout_ms?: number | undefined
 }

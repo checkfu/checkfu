@@ -5074,6 +5074,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						sessionId: created.id,
 						workspaceId,
 						prompt: payload.input,
+						...(payload.actor === undefined ? {} : { actor: payload.actor }),
 						eventId: submittedSessionEventId(created.id, yield* randomId(random, "msg")),
 						...(payload.wait === false ? {} : { waitMs: payload.timeout_ms ?? 60_000 }),
 					})
