@@ -5,6 +5,7 @@ import * as Schedule from "effect/Schedule"
 import * as TestClock from "effect/testing/TestClock"
 import { MODEL_RETIREMENTS } from "@checkfu/pi/providers"
 import type { ModelRetirement } from "@checkfu/pi/providers"
+import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	CUSTOM_PROVIDER_CATALOG_ENV,
@@ -18,6 +19,7 @@ import {
 	makePiDurableTestLayer,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
+import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
 
 const message = (text: string) => ({
 	events: [{ type: "user.message", content: [{ type: "text", text }] }],
@@ -351,6 +353,14 @@ it("names the replacement to a new agent on a model that left the lists, and run
 				}
 				const agent = yield* call("POST", "/v1/agents", saved)
 				expect(agent.status, agent.text).toBe(201)
+				const backed = yield* call("POST", "/v1/agents", {
+					name: "Backed",
+					model: {
+						id: "cloudflare-ai-gateway/gpt-6.2-sol",
+						fallbacks: [{ id: "cloudflare-ai-gateway/gpt-5" }],
+					},
+				})
+				expect(backed.status, backed.text).toBe(201)
 				const keyed = yield* call("PUT", "/v1/agents/by-key/before", saved)
 				expect(keyed.status, keyed.text).toBeLessThan(300)
 				const env = yield* call("POST", "/v1/environments", { name: "Default" })
@@ -380,6 +390,20 @@ it("names the replacement to a new agent on a model that left the lists, and run
 						},
 					})
 				}
+
+				const backedPath = `/v1/agents/${(backed.body as { readonly id: string }).id}`
+				expect(yield* call("POST", backedPath, { tools: [] })).toMatchObject({
+					status: 200,
+					body: { model: { fallbacks: [{ id: "cloudflare-ai-gateway/gpt-5" }] } },
+				})
+				expect(
+					yield* call("POST", backedPath, {
+						model: {
+							id: "cloudflare-ai-gateway/gpt-6.2-sol",
+							fallbacks: [{ id: "cloudflare-ai-gateway/o3" }],
+						},
+					}),
+				).toMatchObject({ status: 400, body: { error: { code: "model_retired" } } })
 
 				const edits = [
 					["POST", `/v1/agents/${(agent.body as { readonly id: string }).id}`, { name: "Renamed" }],
@@ -413,5 +437,81 @@ it("names the replacement to a new agent on a model that left the lists, and run
 		)
 	} finally {
 		await closeAll()
+	}
+}, 30_000)
+
+it("keeps a workspace's default model that left its list, and refuses another one of them", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "Done.", 1, 1),
+		{
+			env: {
+				CHECKFU_API_KEY: TEST_API_KEY,
+				CLOUDFLARE_AI_API_KEY: "test",
+				CLOUDFLARE_ACCOUNT_ID: "account",
+				CLOUDFLARE_GATEWAY_ID: "gateway",
+			},
+		},
+	)
+	const credentials = makeProviderCredentialTestStore()
+	const retirements: Array<ModelRetirement> = []
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const post = (path: string, body: unknown) =>
+					Effect.gen(function* () {
+						const res = yield* sendRequest(fetch, {
+							method: "POST",
+							path,
+							headers: AUTH_HEADERS,
+							body,
+						})
+						return {
+							status: res.status,
+							body: (yield* Effect.promise(() => res.json())) as unknown,
+						}
+					})
+				const save = (body: unknown) => post("/v1/workspaces/ws_default", body)
+				const [one, two] = yield* Effect.forEach(["One", "Two"], (display_name) =>
+					Effect.map(
+						post("/v1/provider_credentials", {
+							provider: "openrouter",
+							display_name,
+							key: `sk-or-fixture-${display_name}-0001`,
+						}),
+						({ body }) => (body as { readonly id: string }).id,
+					),
+				)
+				const gateway = { default_fast_model: { id: "cloudflare-ai-gateway/o4-mini" } }
+				const routed = (credential: string | undefined) => ({
+					default_model: { id: "openrouter/openai/o3", provider_credential_id: credential },
+				})
+				expect(yield* save({ ...gateway, ...routed(one) })).toMatchObject({ status: 200 })
+
+				retirements.push(...MODEL_RETIREMENTS)
+				expect(yield* save(gateway)).toMatchObject({ status: 200, body: gateway })
+				expect(yield* save(routed(two))).toMatchObject({
+					status: 200,
+					body: routed(two),
+				})
+				for (const id of ["cloudflare-ai-gateway/o3", "openrouter/openai/gpt-5-pro"]) {
+					expect(yield* save({ default_fast_model: { id } }), id).toMatchObject({
+						status: 400,
+						body: { error: { code: "model_retired" } },
+					})
+				}
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(
+					Layer.mergeAll(
+						Layer.succeed(ModelRetirements, retirements),
+						Layer.succeed(ProviderCredentialRegistry, credentials.registry),
+					).pipe(Layer.provideMerge(layer)),
+				),
+			),
+		)
+	} finally {
+		await closeAll()
+		credentials.close()
 	}
 }, 30_000)

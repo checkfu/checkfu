@@ -87,6 +87,17 @@ it("puts what a caller must change before the changes", () => {
 	)
 })
 
+it("puts a note whose file name starts with 0- before everything else", () => {
+	const text = gather([
+		parseNote("0-upgrade.md", note("Upgrade in this order", "none")),
+		parseNote("a.md", note("Usage by day", "none")),
+	])
+	expect(text).toMatch(
+		/^## Read first\n\n### Upgrade in this order\n[^#]+## Changes\n\n### Usage by day/u,
+	)
+	expect(text.match(/### Upgrade in this order/gu)).toHaveLength(1)
+})
+
 it("asks for a note when a pull request changes the public surface", () => {
 	const changes = (...lines: ReadonlyArray<string>) => parseNameStatus(lines.join("\n"))
 	expect(needsNote(changes(`M\t${SURFACE_SNAPSHOT}`, "M\topenapi.json"))).toBe(true)

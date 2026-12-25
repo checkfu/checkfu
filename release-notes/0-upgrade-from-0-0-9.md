@@ -6,7 +6,11 @@ Before you deploy:
 2. In apps that follow a session's stream with the TypeScript SDK of 0.0.9 or older, pass `allowUnknownEventTypes: true` to `sessions.events.stream`.
 3. Remove `harness` from agent files and from the requests that create or update an agent. Release 0.0.9 does not need it there.
 
-Then deploy the server with the `checkfu` command of this release. At the same time, upgrade every other installed `checkfu` command, such as the one in CI, and every app on the TypeScript Effect client: those of 0.0.9 cannot read an agent or a session from the new server.
+Then deploy the server with the `checkfu` command of this release. At the same time:
+
+- Upgrade every other installed `checkfu` command except runners, such as the one in CI, and every app on the TypeScript Effect client: those of 0.0.9 cannot read an agent or a session from the new server.
+- In an app that changes a session's model with `POST /v1/sessions/{session_id}/runtime`, drop `harness` from that request: 0.0.9 requires it and this release refuses it.
+- In an app whose requests with a session token name an `actor`, mint a new token for each person with that `actor`: 0.0.9 refuses the field when a token is minted, and this release refuses an `actor` that the token was not minted for.
 
 After the server, upgrade the runners on your own machines, the TypeScript Promise client and the Python client. An upgraded client sends a request again when its answer is lost, and a server of 0.0.9 can start a second paid run for it. When you upgrade the TypeScript SDK, delete `allowUnknownEventTypes`.
 

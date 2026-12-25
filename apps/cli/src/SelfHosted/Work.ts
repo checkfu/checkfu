@@ -22,7 +22,10 @@ export interface WorkClient {
 		capacity: number,
 		waitSeconds: number,
 	) => Effect.Effect<ReadonlyArray<RunnerWorkItem>, CliFailure>
-	readonly heartbeat: (leased: ReadonlyArray<string>) => Effect.Effect<Heartbeat, CliFailure>
+	readonly heartbeat: (
+		leased: ReadonlyArray<string>,
+		stopping?: true,
+	) => Effect.Effect<Heartbeat, CliFailure>
 	readonly report: (item: string, result: RunnerWorkResult) => Effect.Effect<void, CliFailure>
 	readonly input: (item: string) => Effect.Effect<Uint8Array, CliFailure>
 	readonly output: (item: string, stdout: Uint8Array) => Effect.Effect<string, CliFailure>
@@ -53,13 +56,22 @@ export const makeWorkClient = (options: {
 					.pipe(
 						Effect.mapBoth({ onSuccess: (lease) => lease.items, onFailure: formatClientError }),
 					),
-			heartbeat: (leased) =>
-				api.runner.heartbeatWork({ params, payload: { runner_id, leased: [...leased] } }).pipe(
-					Effect.mapBoth({
-						onSuccess: ({ cancel, expired }) => ({ cancel, expired }),
-						onFailure: formatClientError,
-					}),
-				),
+			heartbeat: (leased, stopping) =>
+				api.runner
+					.heartbeatWork({
+						params,
+						payload: {
+							runner_id,
+							leased: [...leased],
+							...(stopping === undefined ? {} : { stopping }),
+						},
+					})
+					.pipe(
+						Effect.mapBoth({
+							onSuccess: ({ cancel, expired }) => ({ cancel, expired }),
+							onFailure: formatClientError,
+						}),
+					),
 			report: (id, result) =>
 				api.runner
 					.reportWork({ params: item(id), payload: { runner_id, ...result } })

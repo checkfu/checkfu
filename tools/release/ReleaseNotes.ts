@@ -23,6 +23,8 @@ export interface Note {
 	readonly body: string
 	// Settings a deployment has to add, change or remove; undefined when there are none.
 	readonly config: string | undefined
+	/** Read before everything else, such as the order of an upgrade: the file's name starts with "0-". */
+	readonly leads?: true
 }
 
 export const parseNote = (name: string, text: string): Note => {
@@ -50,6 +52,7 @@ export const parseNote = (name: string, text: string): Note => {
 		title: first.slice(2).trim(),
 		body,
 		config: /^none\.?$/iu.test(config) ? undefined : config,
+		...(name.startsWith("0-") ? { leads: true } : {}),
 	}
 }
 
@@ -66,10 +69,13 @@ export const gather = (notes: ReadonlyArray<Note>): string => {
 	const breaking = notes.flatMap((note) =>
 		breakingLines(note).map((line) => `- **${note.title}**: ${line.slice(BREAKING.length).trim()}`),
 	)
+	const section = (note: Note) => `### ${note.title}\n\n${note.body}`
+	const leading = notes.filter((note) => note.leads === true)
 	return [
+		...(leading.length === 0 ? [] : ["## Read first", ...leading.map(section)]),
 		...(breaking.length === 0 ? [] : ["## Breaking changes", breaking.join("\n")]),
 		"## Changes",
-		...notes.map((note) => `### ${note.title}\n\n${note.body}`),
+		...notes.flatMap((note) => (note.leads === true ? [] : [section(note)])),
 		"## Config changes",
 		config.length === 0 ? "None." : config.join("\n"),
 	]

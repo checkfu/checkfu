@@ -29,6 +29,8 @@ const alwaysReasoning = [
 	["cloudflare-ai-gateway", "gpt-5"],
 	["cloudflare-ai-gateway", "o3"],
 	["cloudflare-ai-gateway", "openai/o4-mini"],
+	["openrouter", "openai/gpt-5-pro"],
+	["openrouter", "openai/o3"],
 ] as const
 
 /** Models that reason unless told not to. */
