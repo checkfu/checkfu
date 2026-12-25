@@ -304,6 +304,12 @@ it("replays an uncertain registration after the Dashboard session expires", asyn
 			"open",
 			true,
 		)
+		expect(page.getByLabelText("Search events")).toBeTruthy()
+		fireEvent.click(page.getByLabelText("All events"))
+		await waitFor(() => expect(page.queryByLabelText("Search events")).toBeNull())
+		expect(page.getAllByRole("checkbox")).toHaveLength(1)
+		fireEvent.click(page.getByLabelText("All events"))
+		await page.findByLabelText("Search events")
 		fireEvent.click(page.getByLabelText("All events"))
 		await waitFor(() =>
 			expect(page.getByRole("button", { name: "Create webhook" })).toHaveProperty(
