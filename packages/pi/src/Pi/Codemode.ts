@@ -4,16 +4,23 @@ import type {
 	CodemodeRunOptions,
 	CodemodeSandboxBase,
 } from "@earendil-works/pi-codemode/portable"
-import { NestedCallDoc, ToolTask, defineExtension, hook } from "@earendil-works/pi-durable"
-import type { Extension, HookApi, ToolExecutionResult } from "@earendil-works/pi-durable"
+import { LiveDoc, NestedCallDoc, ToolTask, defineExtension, hook } from "@earendil-works/pi-durable"
+import type {
+	Extension,
+	HookApi,
+	NestedCallState,
+	ToolExecutionResult,
+} from "@earendil-works/pi-durable"
 import { ExecutionError, FileError } from "@earendil-works/pi-durable/env"
 import type { ExecutionEnv, Result } from "@earendil-works/pi-durable/env"
 import type * as CodemodeSource from "@earendil-works/pi-codemode/source"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { SCRIPT_DEADLINE, SCRIPT_LIMITS } from "../Workspace/CodeModeLimits.ts"
 import type { ScriptDeadline, ScriptLimits } from "../Workspace/CodeModeLimits.ts"
 import { machineTimeIn, totalMachineTime, withMachineTime } from "../Workspace/PiWorkspace.ts"
+import { MCP_UNCONFIRMED_KEY } from "./PiMcpTypes.ts"
 
 const IMAGE_LABEL_BYTES = 512
 
@@ -213,7 +220,9 @@ const markSavedOutput = (result: ToolExecutionResult): ToolExecutionResult | und
 }
 
 const decodeScriptCalls = Schema.decodeUnknownOption(
-	Schema.Struct({ calls: Schema.Array(Schema.Struct({ id: Schema.Int })) }),
+	Schema.Struct({
+		calls: Schema.Array(Schema.Struct({ id: Schema.Int, status: Schema.optional(Schema.String) })),
+	}),
 )
 
 /**
@@ -242,6 +251,72 @@ const withScriptMachineTime = async (
 	return machine === undefined
 		? undefined
 		: { ...result, details: withMachineTime(result.details, machine) }
+}
+
+const CALL_ARGUMENT_CHARS = 200
+
+const storedOutcome = (
+	result: NestedCallState["result"],
+): "finished" | "failed" | "outcome unknown" =>
+	result === undefined ||
+	result.diagnostics.some(({ code }) => code === "interrupted" || code === "aborted") ||
+	(Predicate.hasProperty(result.details, MCP_UNCONFIRMED_KEY) &&
+		result.details[MCP_UNCONFIRMED_KEY] === true)
+		? "outcome unknown"
+		: result.isError
+			? "failed"
+			: "finished"
+
+/**
+ * Names the calls of a script that Pi Durable ended without resuming it. Such a result says why the script cannot go
+ * on but leaves out, or lists as cancelled, calls an earlier attempt made, so the model could make them again. A
+ * script stopped with its turn is left alone: that turn is in no later request.
+ */
+const withCutCallsNamed = async (
+	result: ToolExecutionResult,
+	api: HookApi,
+	context: Parameters<HookApi["readSignal"]>[2],
+): Promise<ToolExecutionResult | undefined> => {
+	if (result.isError !== true || result.diagnostics?.some(({ code }) => code === "aborted")) {
+		return undefined
+	}
+	const listed = Option.getOrUndefined(decodeScriptCalls(result.details))?.calls ?? []
+	const live = await api.snapshot(LiveDoc, api.conversationId, context)
+	const made = await Promise.all(
+		(live?.nestedTools ?? [])
+			.filter(({ parentTaskId }) => parentTaskId === api.taskId)
+			.map(async ({ callId, parentCallId, name, arguments: args }) => {
+				const key = callId.slice(parentCallId.length + 1)
+				const stored = await api.snapshot(NestedCallDoc, api.taskId, key, context)
+				const input = JSON.stringify(args)
+				return {
+					row: listed.find(({ id }) => key === `c${id}`),
+					stored: stored?.result,
+					line: `- ${storedOutcome(stored?.result)}: ${name}(${
+						input.length > CALL_ARGUMENT_CHARS ? `${input.slice(0, CALL_ARGUMENT_CHARS)}...` : input
+					})`,
+				}
+			}),
+	)
+	const leftOut = made.some(
+		({ row, stored }) => row === undefined || (row.status === "cancelled" && stored !== undefined),
+	)
+	return leftOut
+		? {
+				...result,
+				output: [
+					...(result.output ?? []),
+					{
+						type: "text",
+						text: [
+							"The script had already made these tool calls, and what they did was not undone:",
+							...made.map(({ line }) => line),
+							"Do not repeat a finished call that changes or costs something. A call whose outcome is unknown may have taken effect: check before you make it again.",
+						].join("\n"),
+					},
+				],
+			}
+		: undefined
 }
 
 interface ScriptSurfaceOptions {
@@ -281,7 +356,8 @@ const scriptOptionsExtension = (
 					if (call.parent !== undefined || call.name !== codemodeTool) {
 						return undefined
 					}
-					const marked = markSavedOutput(result)
+					const saved = markSavedOutput(result)
+					const marked = (await withCutCallsNamed(saved ?? result, api, context)) ?? saved
 					return (await withScriptMachineTime(marked ?? result, api, context)) ?? marked
 				},
 			}),
