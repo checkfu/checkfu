@@ -213,6 +213,107 @@ describe("checkfu export (KIR-876)", () => {
 			),
 		))
 
+	it(
+		"copies a workflow with its agent, environment, vault and child into a second workspace",
+		{ timeout: 20_000 },
+		() =>
+			Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const cli = yield* makeProjectTestServer
+						const fs = yield* FileSystem.FileSystem
+						const path = yield* Path.Path
+						const source = yield* fs.makeTempDirectoryScoped()
+						const write = (file: string, body: Schema.JsonObject) =>
+							Effect.gen(function* () {
+								yield* fs.makeDirectory(path.dirname(path.join(source, file)), { recursive: true })
+								yield* fs.writeFileString(path.join(source, file), stringify(body))
+							})
+						yield* write("agents/writer.yaml", { name: "Writer", model: "fixture-model" })
+						yield* write("environments/base.yaml", { name: "Base" })
+						yield* write("vaults/ops.yaml", { display_name: "Ops" })
+						yield* write("automations/child.yaml", {
+							name: "Child",
+							start: "done",
+							nodes: { done: { type: "end", result: "{{trigger.body.title}}" } },
+						})
+						yield* write("automations/parent.yaml", {
+							name: "Parent",
+							start: "write",
+							environment_id: "../environments/base.yaml",
+							vault_ids: ["../vaults/ops.yaml"],
+							nodes: {
+								write: {
+									type: "agent",
+									agent: "../agents/writer.yaml",
+									prompt: "Write about {{trigger.body.title}}",
+									then: { done: "delegate", needs_action: null, error: null },
+								},
+								delegate: {
+									type: "run",
+									automation_id: "./child.yaml",
+									input: { title: "{{trigger.body.title}}" },
+									then: { out: null, error: null },
+								},
+							},
+						})
+						const fileSystem = NodeFileSystem.layer
+						const made = rows(
+							yield* cli.run(
+								["apply", "--lock-file", path.join(source, "checkfu-lock.json"), "--yes", source],
+								{ fileSystem },
+							),
+						)
+						const target = yield* fs.makeTempDirectoryScoped()
+						const exported = rows(yield* cli.run(["export", target], { fileSystem }))
+						expect(exported).toHaveLength(made.length)
+
+						const second = yield* cli.run(["workspaces", "create", "--name", "second"])
+						expect(second.exitCode, second.stderr).toBe(0)
+						const inSecond = {
+							fileSystem,
+							env: {
+								CHECKFU_API_KEY: TEST_API_KEY,
+								CHECKFU_WORKSPACE: (JSON.parse(second.stdout) as { readonly id: string }).id,
+							},
+						}
+						const lock = path.join(target, "checkfu-lock.second.json")
+						const apply = ["apply", "--lock-file", lock, target]
+						const copied = rows(yield* cli.run([...apply, "--yes"], inSecond))
+						expect(copied.map(({ file, action }) => `${action} ${file}`).sort()).toEqual(
+							exported.map(({ file }) => `create ${file}`).sort(),
+						)
+						const idOf = (all: typeof copied, file: string) =>
+							all.find((row) => row.file === file)?.id ?? file
+						const parent = yield* cli.run(
+							[
+								"automations",
+								"retrieve",
+								"--automation-id",
+								idOf(copied, "./automations/parent.yaml"),
+							],
+							inSecond,
+						)
+						expect(parent.exitCode, parent.stderr).toBe(0)
+						expect(JSON.parse(parent.stdout)).toMatchObject({
+							environment_id: idOf(copied, "./environments/base.yaml"),
+							vault_ids: [idOf(copied, "./vaults/ops.yaml")],
+							nodes: {
+								write: { agent: { id: idOf(copied, "./agents/writer.yaml") } },
+								delegate: { automation_id: idOf(copied, "./automations/child.yaml") },
+							},
+						})
+						for (const { file, id } of exported) {
+							expect(idOf(copied, file)).not.toBe(id)
+							expect(parent.stdout).not.toContain(id)
+						}
+						const again = rows(yield* cli.run([...apply, "--dry-run"], inSecond))
+						expect(new Set(again.map(({ action }) => action))).toEqual(new Set(["unchanged"]))
+					}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+				),
+			),
+	)
+
 	it("keeps duplicate names distinct, skips archived agents and refuses incomplete lists", () =>
 		Effect.runPromise(
 			Effect.scoped(
