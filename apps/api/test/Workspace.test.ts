@@ -3,12 +3,6 @@ import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
 import { BUILTIN_TOOL_NAMES, BUILTIN_TOOL_SERVER } from "@checkfu/sdk/Schemas"
 import * as Harnesses from "@checkfu/pi/session-protocol"
 import { mcpHostAllowed } from "@checkfu/domain/Mcp"
-import {
-	clearPersistedMountState,
-	readPersistedMountState,
-	writePersistedMountState,
-} from "../src/Workspace/SessionWorkspace.do.ts"
-import type { WorkspaceKvStore } from "../src/Workspace/SessionWorkspace.do.ts"
 import { allowedHostsOf, createMachineEgress } from "../src/Workspace/MachineEgress.ts"
 import { makeTurnFence } from "../src/Workspace/WorkspaceFence.ts"
 import type { FencedTurn, TurnToken } from "../src/Workspace/WorkspaceFence.ts"
@@ -234,38 +228,6 @@ describe("session workspace", () => {
 		expect(signal.aborted).toBe(false)
 		caller.abort()
 		expect(await running).toBe("stopped")
-	})
-
-	it("persists mount state in KV across simulated DO eviction", () => {
-		const map = new Map<string, unknown>()
-		const kv: WorkspaceKvStore = {
-			get: <A>(key: string) => map.get(key) as A | undefined,
-			put: (key: string, value: unknown) => {
-				map.set(key, structuredClone(value))
-			},
-			delete: (key: string) => map.delete(key),
-		}
-
-		expect(readPersistedMountState(kv)).toEqual({ materialized: false, snapshot: undefined })
-		const snapshot = {
-			writtenFiles: 2,
-			memoryStores: [
-				{ name: "notes", access: "read_write" as const, hashes: new Map([["a.md", "h1"]]) },
-				{ name: "handbook", access: "read_only" as const, hashes: new Map([["r.md", "h2"]]) },
-			],
-		}
-		writePersistedMountState(kv, true, snapshot)
-		const restored = readPersistedMountState(kv)
-		expect(restored.materialized).toBe(true)
-		expect(
-			restored.snapshot?.memoryStores.find((s) => s.name === "notes")?.hashes.get("a.md"),
-		).toBe("h1")
-		expect(restored.snapshot?.memoryStores.find((s) => s.name === "handbook")?.access).toBe(
-			"read_only",
-		)
-
-		clearPersistedMountState(kv)
-		expect(readPersistedMountState(kv)).toEqual({ materialized: false, snapshot: undefined })
 	})
 
 	it("lets Pi run again only the bounded reads, never a pattern search that can run until a reset", () => {

@@ -425,6 +425,7 @@ it.effect(
 			let rotateAfterLookup = false
 			let replyStatus = 200
 			let replyHasReceipt = true
+			let replyRefusal: "no_effect" | "reconnect" | "unanswered" | undefined
 			const sent: Array<string> = []
 			const replyKeys: Array<string | null> = []
 			let blocksReplyKey = false
@@ -450,6 +451,14 @@ it.effect(
 						}
 						if (request.url === read && rotateAfterLookup) {
 							revision = "replacement"
+						}
+						if (request.url === reply && replyRefusal !== undefined) {
+							return {
+								ok: false,
+								message: "The reply was not sent.",
+								...(replyRefusal === "unanswered" ? {} : { no_effect: true }),
+								...(replyRefusal === "reconnect" ? { reconnect: true } : {}),
+							} satisfies ApiAnswer
 						}
 						return {
 							ok: true,
@@ -521,6 +530,20 @@ it.effect(
 			expect(yield* channel.reply(bound, source, address, "Hello", "signed-out", viewer)).toEqual({
 				status: "credential",
 			})
+			expect(sent.splice(0)).toEqual([read, reply, read, reply, read, reply])
+
+			// A reply refused before it was sent is sent again; one that got no answer may have arrived.
+			for (const [refusal, status] of [
+				["no_effect", "unavailable"],
+				["reconnect", "credential"],
+				["unanswered", "uncertain"],
+			] as const) {
+				replyRefusal = refusal
+				expect(yield* channel.reply(bound, source, address, "Hello", refusal, viewer)).toEqual({
+					status,
+				})
+			}
+			replyRefusal = undefined
 			expect(sent.splice(0)).toEqual([read, reply, read, reply, read, reply])
 
 			const rules = source.reference.surfaces.channel
