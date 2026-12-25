@@ -16,7 +16,7 @@ import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonWebhook, JsonWebhookDelivery } from "../webhooks-api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
+import { FocusOnMount, focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { signInSearch } from "../return-to.ts"
 import { DestinationInput } from "./WebhookDestinationInput.ts"
@@ -93,6 +93,7 @@ const Delivery = Schema.Struct({
 	completed: Schema.NullOr(Schema.String),
 })
 
+const EventsTrigger = Html.ref("Webhooks.eventsTrigger", "button")
 const DeleteTrigger = Html.ref("Webhooks.deleteTrigger", "button")
 const DeliveryAction = Schema.Literals(["pause", "resume"])
 
@@ -796,9 +797,12 @@ export const Webhooks = Html.component({
 				})
 			},
 			ClickedEditEvents: ($) => $.evolve({ editingEvents: true, destinationSaved: false }),
-			ClosedEvents: ($) => $.evolve({ editingEvents: false }),
+			ClosedEvents: ($) => $.evolve({ editingEvents: false }).run(focusWhenLost(EventsTrigger)),
 			SavedEvents: ($) =>
-				$.evolve({ editingEvents: false }).run(ReloadWebhook.make({ target: $.props })),
+				$.evolve({ editingEvents: false }).run(
+					ReloadWebhook.make({ target: $.props }),
+					focusWhenLost(EventsTrigger),
+				),
 			ClickedCancelDestination: ($) =>
 				$.model.editingDestination?.saving === true
 					? $.model
@@ -1152,6 +1156,7 @@ export const Webhooks = Html.component({
 												})
 											: h.div.children(
 													Button(h, { variant: "outline", size: "sm" })
+														.ref(EventsTrigger)
 														.disabled(busy)
 														.on("click", WebhooksMessage.ClickedEditEvents())
 														.children("Edit events"),
