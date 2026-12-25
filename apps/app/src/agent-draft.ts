@@ -66,6 +66,7 @@ export const settingKeys = [
 	"stream_idle_timeout_seconds",
 	"requires_action_timeout_seconds",
 	"max_identical_tool_calls",
+	"max_tool_calls_per_turn",
 	"memory_stores",
 	"handoff_tools",
 	"skills",
