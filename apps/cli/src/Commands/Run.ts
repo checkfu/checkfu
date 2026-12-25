@@ -28,7 +28,11 @@ import {
 import { decodePayload, optionalTrimmed, parseJsonOrYamlDocument } from "../Input.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
-import { escapeTerminalControlCharacters, writeStdoutLine } from "../TerminalOutput.ts"
+import {
+	escapeTerminalControlCharacters,
+	writeStderrLine,
+	writeStdoutLine,
+} from "../TerminalOutput.ts"
 
 const DEFAULT_AGENT_NAME = "default"
 const AGENT_ID_PREFIX = "agent_"
@@ -114,21 +118,27 @@ const runEnding = (run: SessionRunResource): RunEnding => {
 }
 
 /** Ends the command as `run` ended: quietly after a reply, and otherwise with a message and an exit code. */
-export const endWithRun = (run: SessionRunResource): Effect.Effect<void, CliFailure> => {
+export const endWithRun = Effect.fnUntraced(function* (run: SessionRunResource) {
+	if (run.warning) {
+		const { mcp_server_name: server, message, type } = run.warning
+		yield* writeStderrLine(
+			server === undefined
+				? `Warning: the run went on after ${type}: ${message}`
+				: `Warning: the run went on without ${server}: ${message}`,
+		)
+	}
 	const ending = runEnding(run)
 	switch (ending._tag) {
 		case "Replied":
-			return Effect.void
+			return
 		case "Paused":
-			return Effect.fail(
-				actionRequired(
-					`Session ${run.session_id} is waiting for a tool call to be answered. See the call and answer it with ${COMMAND} sessions connect --session-id ${run.session_id}, or send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}. Any other message, even "yes", cancels the call.`,
-				),
+			return yield* actionRequired(
+				`Session ${run.session_id} is waiting for a tool call to be answered. See the call and answer it with ${COMMAND} sessions connect --session-id ${run.session_id}, or send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}. Any other message, even "yes", cancels the call.`,
 			)
 		case "Failed":
-			return Effect.fail(new CliFailure({ message: ending.message, exitCode: ending.exitCode }))
+			return yield* new CliFailure({ message: ending.message, exitCode: ending.exitCode })
 	}
-}
+})
 
 const isSettled = (run: SessionRunResource) => run.status !== "queued" && run.status !== "running"
 
@@ -251,6 +261,7 @@ const executeRun = (
 	sessionId: SessionId,
 	prompt: string,
 	timeoutSeconds: number,
+	isNewSession: boolean,
 ): Effect.Effect<SessionRunResource, CliFailure> => {
 	const advice = `The prompt may still be running. Check \`checkfu sessions:runs list --session-id ${sessionId}\` before retrying.`
 	const failed = (error: Parameters<typeof formatClientError>[0]) => {
@@ -272,7 +283,25 @@ const executeRun = (
 					timeout_ms: Math.max(100, Math.min(MAX_RUN_WAIT_MS, timeoutSeconds * 1000)),
 				},
 			})
-			.pipe(Effect.mapError(failed))
+			.pipe(
+				Effect.mapError((error) => {
+					const failure = failed(error)
+					if (!isNewSession || !isApiErrorEnvelope(error)) {
+						return failure
+					}
+					// Without the ID, running the command again would leave this session behind and open another.
+					const unsure =
+						error.error.type === "internal_error" || error.error.type === "service_unavailable"
+					const next = unsure
+						? advice
+						: `Session ${sessionId} was created for this run. To use it, run \`${COMMAND} run --session ${sessionId}\` with the prompt.`
+					return new CliFailure({
+						message: `${failure.message} ${next}`,
+						exitCode: failure.exitCode,
+						...(failure.server === undefined ? {} : { server: failure.server }),
+					})
+				}),
+			)
 		while (!isSettled(run)) {
 			yield* Effect.sleep(Duration.millis(POLL_INTERVAL_MS))
 			const polled = yield* client.api.sessions
@@ -377,7 +406,13 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 			sessionId = session.id
 		}
 
-		const settled = yield* executeRun(client, sessionId, prompt, timeoutSeconds)
+		const settled = yield* executeRun(
+			client,
+			sessionId,
+			prompt,
+			timeoutSeconds,
+			sessionRaw === undefined,
+		)
 
 		const root = yield* RootCommand
 		const stdio = yield* Stdio.Stdio

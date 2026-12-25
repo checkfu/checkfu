@@ -246,6 +246,28 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("reports one mistake once", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const wrongCommand = yield* cli.run(["webhooks", "retry", "--webhook-id", "whe_1"])
+				expect(wrongCommand.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(wrongCommand.stderr).toContain('Unknown subcommand "retry"')
+				expect(wrongCommand.stderr).not.toContain("--webhook-id")
+
+				const version = yield* cli.run([
+					"agents",
+					"update",
+					"--agent-id",
+					"agent_1",
+					"--version",
+					"1",
+				])
+				expect(version.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(version.stderr.match(/--current-version/gu)).toHaveLength(1)
+			}),
+		),
+	)
 	it.live("takes a true or false query flag with and without a value", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

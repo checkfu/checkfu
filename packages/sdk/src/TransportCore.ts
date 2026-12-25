@@ -1,5 +1,6 @@
 import {
 	APIConnectionError,
+	BadRequestError,
 	CheckfuConfigError,
 	isAPIStatusError,
 	isApiErrorEnvelope,
@@ -375,6 +376,10 @@ export const parseRetryAfterMs = (
 	}
 	return undefined
 }
+
+/** A request refused before it is sent. */
+export const invalidRequest = (message: string): BadRequestError =>
+	new BadRequestError({ status: 400, errorType: "invalid_request_error", message })
 
 export type RetrySafety = "idempotent" | "pre-commit-only"
 

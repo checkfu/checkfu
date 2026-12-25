@@ -957,18 +957,40 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			if ((target.version === undefined) === (target.follow === undefined)) {
 				return yield* reject(400, "Choose either a version or follow latest.")
 			}
-			const result = yield* tenants
-				.forTenant(workspace)
-				.saveAgentProfile(workspace, id, name, target.version ?? null, generation)
+			const tenant = tenants.forTenant(workspace)
+			const result = yield* tenant.saveAgentProfile(
+				workspace,
+				id,
+				name,
+				target.version ?? null,
+				generation,
+			)
 			if (result.status === "missing") {
-				return yield* reject(404, "Active agent or version not found.")
+				const head = yield* tenant.getAgentV2(id)
+				return yield* reject(
+					404,
+					head === null || head.workspace_id !== workspace
+						? "Agent not found."
+						: head.status === "active"
+							? `The agent has no version ${target.version}.`
+							: "The agent is archived.",
+				)
 			}
 			if (result.status === "conflict") {
+				const [held] = yield* tenant.agentProfiles(workspace, id, name)
+				if (generation === null) {
+					return yield* reject(
+						409,
+						held === undefined
+							? "The agent has 50 profiles, the most it can have."
+							: `The agent already has a profile ${name}, at generation ${held.generation}. Move it to change it.`,
+					)
+				}
 				return yield* reject(
 					409,
-					generation === null
-						? "This profile exists or the agent has 50 profiles."
-						: "Check the profile name and current generation.",
+					held === undefined
+						? `The agent has no profile ${name}. Create it first.`
+						: `Profile ${name} is at generation ${held.generation}, not ${generation}. Read it, then send its current generation.`,
 				)
 			}
 			return result.profile

@@ -633,8 +633,9 @@ const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 /** How long a message waits for its session to take it. */
 const ADMIT_MS = 10 * 60 * 1000
-/** How long a message waits, from the first failed read, for an attachment that cannot be read for now. */
+/** How long after its arrival a message waits for an attachment that cannot be read for now. The messages behind it wait too, so the time is not counted from its turn; one whose turn comes later still gets a second try, unless the first was slow. */
 const ATTACHMENT_MS = 2 * 60 * 1000
+const SLOW_READ_MS = 5000
 /** A message this close to its own limit waits for no attachment, so that at least its text arrives. */
 const ADMIT_MARGIN_MS = 60 * 1000
 const LATE_ATTACHMENT = "It could not be prepared in time."
@@ -2935,16 +2936,21 @@ const channelObject = Effect.gen(function* () {
 						"retry" as const,
 					)
 				})
+				const triedAt = yield* Clock.currentTimeMillis
 				const waitsForAttachment = Effect.fnUntraced(function* (latest: DeliveryJob) {
 					const now = yield* Clock.currentTimeMillis
-					const since = job.unreadSince ?? now
-					if (now - since >= ATTACHMENT_MS || now - job.receivedAt >= ADMIT_MS - ADMIT_MARGIN_MS) {
+					const waited = now - job.receivedAt
+					if (
+						(waited >= ATTACHMENT_MS &&
+							(job.unreadSince !== undefined || now - triedAt >= SLOW_READ_MS)) ||
+						waited >= ADMIT_MS - ADMIT_MARGIN_MS
+					) {
 						return false
 					}
 					if (job.unreadSince === undefined || defectLogged !== (job.defectLogged === true)) {
 						yield* storage.put(jobKey(job.deliveryId), {
 							...latest,
-							unreadSince: since,
+							unreadSince: job.unreadSince ?? now,
 							...(defectLogged ? { defectLogged } : {}),
 						})
 					}
