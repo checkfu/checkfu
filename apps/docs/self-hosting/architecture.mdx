@@ -74,7 +74,7 @@ A stage has one R2 bucket, `ArtifactBucket`. Each key starts with the kind of da
 | `env-layers/<environment>/`                               | Installed packages and setup results of an Environment     | With the workspace, or 30 days after they were written; the next Session that needs them builds them again |
 | `prices/refreshed.json`                                   | The daily model price list, when price refresh is on       | Replaced by each refresh                                                                                   |
 
-Deleting a workspace deletes its Sessions, Files, Artifacts, Automations, Memory Stores and Environments, and their objects with them. If an Environment is being rebuilt at that moment, the new `env-layers/` objects can stay until they expire.
+Deleting a workspace deletes its Sessions, Files, Artifacts, Automations, Memory Stores and Environments, and their objects in the bucket with them. A layer that a rebuild stores during the deletion stays until it expires. Checkfu can also save a container snapshot of a machine with an Environment's setup. Cloudflare keeps it outside the bucket, and deleting the workspace does not delete it.
 
 ## During a deploy
 
