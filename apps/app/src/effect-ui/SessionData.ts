@@ -182,8 +182,11 @@ export const followSession = (sessionId: string, after: number) =>
 			const { watchSessionActivity } = yield* Effect.promise(() => import("../session-live.ts"))
 			const queue = yield* Queue.unbounded<SessionActivity>()
 			const emit = (message: SessionActivity) => Queue.offerUnsafe(queue, message)
+			// A short loss can leave the event stream open, so only the browser says that it ended.
+			const online = () => emit(SessionActivity.Recovered())
 			yield* Effect.acquireRelease(
 				Effect.sync(() => {
+					window.addEventListener("online", online)
 					let newest = after
 					return watchSessionActivity({
 						batch: new EventBatch((events) => {
@@ -203,7 +206,11 @@ export const followSession = (sessionId: string, after: number) =>
 						onSignedOut: () => emit(SessionActivity.SignedOut()),
 					})
 				}),
-				(stop) => Effect.sync(stop),
+				(stop) =>
+					Effect.sync(() => {
+						window.removeEventListener("online", online)
+						stop()
+					}),
 			)
 			return Stream.fromQueue(queue)
 		}),

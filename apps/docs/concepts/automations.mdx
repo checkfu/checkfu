@@ -71,7 +71,9 @@ Run the example with input such as `{"title":"Weekly inventory"}` to get that ti
 
 An Agent, Environment and starting message are optional defaults for a workflow. Each `agent` node needs all three and can inherit them or supply its own. When you omit the graph, the Automation uses a single Agent step and requires all three defaults.
 
-Cron expressions run in the supplied IANA time zone. For example, `0 9 * * 1-5` in `America/New_York` fires at 09:00 on weekdays, including daylight saving changes. An Automation that starts with an `agent` node can fire at most once per clock hour. A workflow that starts with another node can fire as often as once per minute. Use `*/5 * * * *` to fire every five minutes. If the deployment is down when firings come due, the first missed one runs once it is back and the others are skipped. While the Workspace is [paused](/self-hosting/configuration#pause-or-stop-a-workspace), cron firings are skipped. A one-time run that comes due then starts once, within 15 minutes after the Workspace resumes. To remove its schedule, update it with `schedule: null`.
+Cron expressions run in the supplied IANA time zone. For example, `0 9 * * 1-5` in `America/New_York` fires at 09:00 on weekdays, including daylight saving changes. An Automation that starts with an `agent` node can fire at most once per clock hour. A workflow that starts with another node can fire as often as once per minute. Use `*/5 * * * *` in `UTC` to fire every five minutes. If the deployment is down when firings come due, the first missed one runs once it is back and the others are skipped. While the Workspace is [paused](/self-hosting/configuration#pause-or-stop-a-workspace), cron firings are skipped. A one-time run that comes due then starts once, within 15 minutes after the Workspace resumes. To remove its schedule, update it with `schedule: null`.
+
+In a time zone that changes its clocks, a firing time that the change skips runs once, an hour later: `30 2 * * *` runs at 03:30 that day. When the clocks go back, the repeated hour counts once: its firing times run the first time round. An hourly schedule then has two hours between two runs, and one that fires every few minutes is silent for the second of the two hours. Use `UTC` when the interval must hold.
 
 ## Run an Agent on a schedule
 
@@ -135,6 +137,8 @@ checkfu automations update --automation-id "$AUTOMATION_ID" --run-budget-micro-u
 ```
 
 In a project file, write `run_budget_micro_usd: 250000` in the Automation's file; leaving the line out removes the limit on the next `checkfu apply`. Through the API, send `null` in an update to remove it.
+
+To see what a run has spent, read it: `budget` holds the limit the run started with, `spent_micro_usd` so far, and `unpriced_requests`, whose cost is not in the spend. The run's page in the Dashboard shows the same under **Model spend**. Lists of runs leave `budget` out.
 
 You can also configure model spend limits on individual Sessions. When an Automation opens a Session with its saved initial message, the first managed model request can be admitted before you update the Session's limit. A limit update applies only to requests admitted after it takes effect. To check the limit from the first request, create the Session directly and supply the limit with the initial message.
 
@@ -458,9 +462,9 @@ For keys that contain dots or other punctuation, the field picker uses JSON Poin
 
 Expand an inline path under the parallel step to see its trace. In the workflow editor, **Load earlier step output** shows the branch path and fork visit so you can select the output from a specific pass through a repeat. In the API, read the branch ID by name from the parallel step's `branch_runs` and pass it as `branch_id` when retrieving the parent run or a full step output. The SDK accepts the same query in `client.automationRuns.retrieve(runId, { branch_id })`, and the CLI takes `--branch-id`. Step positions within an inline path start at 1 for that path.
 
-When a run goes on and a stored output cannot be read, the run tries again after about 30 seconds. If the output stays unreadable, the run fails with `workflow_output_unavailable` and names the step.
+When a run goes on and a stored output cannot be read, the run tries again after about 30 seconds. If the output stays unreadable, the run fails with `workflow_output_unavailable` and names the step. A run whose workflow has a step that the running release does not know, because a newer release saved it, fails with `graph_unusable`, and none of its further steps start.
 
-Deleting a finished run's delivery also erases its stored outputs, however the run ended, and the run can no longer be resumed. A later run that was resumed from it fails with `workflow_output_erased` at a step that reads an erased output. A `code` step reads the outputs of all earlier steps. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
+Deleting a finished run's delivery also removes its result and all its step outputs, however the run ended, and the run can no longer be resumed. A later run that was resumed from it fails with `workflow_output_erased` at a step that reads an erased output. A `code` step reads the outputs of all earlier steps. The trace keeps the step, its exit, the output size and its checksum. A full-output request for an erased value returns `404`.
 
 ### Workspace resource steps
 
@@ -554,7 +558,7 @@ Set `AUTOMATION_RUN_KEY` from your saved key when using the SDK. In the CLI, `au
 
 `POST /v1/automations/{automation_id}/run` returns a `201` queued receipt with its run `id`. Its `session_id` is the Session the run opens for an Automation without a workflow, and `null` for a workflow, whose `agent` steps open their own Sessions. For an automation without a workflow, `automationRuns.retrieve(queued.id)` (`GET /v1/automation_runs/{automation_run_id}`) waits briefly for the Session opening to settle and returns `503` while still starting, which the SDK retries automatically.
 
-A workflow is `queued` after admission and `running` while it evaluates steps. Run details can show the current `running` or `waiting` status and recorded steps before the workflow settles. A `waiting` run shows its node and deadline in `wait`. A `started` run opened its terminal agent session. A `succeeded` run finished the graph and can carry a `result` from an `end` node. A `skipped` run followed an exit that stops the path. A `failed` run carries an `error`. Later firings can finish while an earlier run waits. Use `steps` to read the path and probabilities. An admitted Agent step records its Session ID and pinned Agent revision. [Automation webhooks](/concepts/webhooks#events) report run transitions.
+A workflow is `queued` after admission and `running` while it evaluates steps. Run details can show the current `running` or `waiting` status and recorded steps before the workflow settles. A `waiting` run shows its node and deadline in `wait`. A `started` run opened its terminal agent session. A `succeeded` run finished the graph and can carry a `result` from an `end` node. A run also succeeds when its path stops after an Agent or a `batch` step finished its work. A `skipped` run followed any other exit that stops the path. A `failed` run carries an `error`. Later firings can finish while an earlier run waits. Use `steps` to read the path and probabilities. An admitted Agent step records its Session ID and pinned Agent revision. [Automation webhooks](/concepts/webhooks#events) report run transitions.
 
 If a Worker loses the response to an HTTP write or a tool call, the workflow takes the action's error exit and reports an unconfirmed outcome. Check the destination before starting a fresh run.
 
@@ -582,9 +586,11 @@ When a recovery is queued or running, wait for it to settle before erasing its s
 
 ### Delete a run's stored data
 
-Checkfu retains a run’s delivery until you delete it. Open **Delivery input** on the run and choose **Delete stored delivery**, or run `checkfu automation-runs delete-delivery --automation-run-id "$AUTOMATION_RUN_ID"`. Deletion is available after the run finishes. The run result and step history stay available, and replay of that delivery ends. Session transcripts and runs created by earlier replays retain their own data.
+Checkfu retains a run’s delivery until you delete it. Open **Delivery input** on the run and choose **Delete stored delivery**, or run `checkfu automation-runs delete-delivery --automation-run-id "$AUTOMATION_RUN_ID"`. Deletion is available after the run finishes. It removes the trigger body, step outputs of any size, the result, batch items, answers to waits and error messages, in the run and its inline branches. The run can no longer be replayed or resumed.
 
-If the run retained step outputs without a delivery, use **Delete stored outputs** in the same panel. The action also removes stored outputs from inline branches.
+The step history stays, with each step's exit, times, output size and checksum, tokens, cost and error type. Session transcripts keep their own data. Reruns, resumed runs and child automation runs keep what was copied into them, and you delete the data of each of those runs separately. A child run's data can be deleted once the run that started it has finished. If a deletion is interrupted, repeat it to finish. For a run deleted earlier, send the delete again with the command above.
+
+If the run has step outputs or a result without a delivery, use **Delete stored outputs** in the same panel. It removes the same data.
 
 ### Calibrate a decision
 

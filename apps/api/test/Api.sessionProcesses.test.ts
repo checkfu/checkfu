@@ -121,6 +121,29 @@ describe("A session's processes from the API", () => {
 						exit_code: 124,
 					})
 
+					yield* call("POST", base, { command: "TOKEN=sk-one /bin/echo sk-two; echo sk-three" })
+					yield* call("POST", base, { command: "TOKEN='a sk-four' echo sk-five" })
+					const audit = (yield* call("GET", `/v1/audit?resource_id=${session.id}`)).body as {
+						readonly data: ReadonlyArray<{
+							readonly action: string
+							readonly actor_id: string
+							readonly detail: unknown
+						}>
+					}
+					expect(JSON.stringify(audit)).not.toContain("sk-")
+					expect(
+						audit.data
+							.filter(({ action }) => action === "session.process_started")
+							.map(({ actor_id, detail }) => ({ actor_id, detail }))
+							.toReversed(),
+					).toEqual([
+						{ actor_id: "root", detail: { process_id: "p000000000001", program: "printf" } },
+						{ actor_id: "root", detail: { process_id: "p000000000002", program: "sleep" } },
+						{ actor_id: "root", detail: { process_id: "p000000000003", program: "sleep" } },
+						{ actor_id: "root", detail: { process_id: "p000000000004", program: "/bin/echo" } },
+						{ actor_id: "root", detail: { process_id: "p000000000005", program: null } },
+					])
+
 					const token = (scopes: ReadonlyArray<string>) =>
 						Effect.map(
 							call("POST", `/v1/sessions/${session.id}/token`, { scopes }),

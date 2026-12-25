@@ -332,6 +332,20 @@ describe("CLI help, errors, and resource commands", () => {
 				expect(wrongSaved.stderr).toContain("It refused the saved key. Run `")
 				expect(wrongSaved.stderr).toContain(`--base-url ${url} login`)
 				expect(wrongSaved.stderr).not.toContain("ck_saved")
+				const doctor = yield* cli.run(["doctor"], { env: none, ...saved })
+				expect(doctor.exitCode).toBe(AUTH_EXIT_CODE)
+				expect(doctor.stderr).toContain(`--base-url ${url} login`)
+
+				const otherSite = async () => new Response("<html>gone</html>", { status: 404 })
+				for (const command of [list, ["doctor"]]) {
+					const other = yield* cli.run(command, {
+						env: none,
+						...saved,
+						interceptFetch: otherSite,
+					})
+					expect(other.stderr).toContain("did not answer like a Checkfu API (HTTP 404).")
+					expect(other.stderr).toContain(`The server is ${url} (the saved server). Run `)
+				}
 			}),
 		),
 	)

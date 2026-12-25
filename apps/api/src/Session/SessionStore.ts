@@ -1451,8 +1451,10 @@ export const makeSessionStore = (
 	}
 
 	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
-	// after its last model call. The late ones, or all of them when the turn ends without an answer, queue for a
-	// later turn in the order they arrived, as if they had never steered it, and their events move to that turn.
+	// after its last model call. The late ones, or all of them when the turn ends without an answer, wait for a later
+	// turn in the order they arrived, and their events move to that turn. They go ahead of what already waits when
+	// the next waiting turn has the sender of them all. Otherwise they queue as new ones, so that nobody's message
+	// overtakes another person's.
 	const settleSteeredInputs = (
 		stopReason: SessionStopReason | null,
 		late: ReadonlyArray<string>,
@@ -1465,15 +1467,23 @@ export const makeSessionStore = (
 				sql,
 				"SELECT s.input_id, s.payload_json, s.created_at, json_extract(e.payload_json, '$.actor') AS actor FROM steered_inputs s LEFT JOIN events e ON e.event_id = s.input_id ORDER BY s.seq ASC",
 			)
-			for (const row of steered) {
+			const unread = steered.filter((row) => !answered || late.includes(rowString(row, "input_id")))
+			const next = sqlOne(
+				sql,
+				"SELECT json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor, (SELECT MIN(seq) FROM pending_inputs) AS first_seq FROM pending_inputs p LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') ASC, p.seq ASC LIMIT 1",
+			)
+			const ahead =
+				next !== undefined &&
+				unread.every((row) => rowNullableString(row, "actor") === rowNullableString(next, "actor"))
+					? { turn: rowNumber(next, "turn"), seq: rowNumber(next, "first_seq") - unread.length }
+					: undefined
+			for (const [index, row] of unread.entries()) {
 				const inputId = rowString(row, "input_id")
-				if (answered && !late.includes(inputId)) {
-					continue
-				}
-				const turn = turnForInput(rowNullableString(row, "actor"), endedTurn)
+				const turn = ahead?.turn ?? turnForInput(rowNullableString(row, "actor"), endedTurn)
 				sql.exec("UPDATE events SET turn = ? WHERE event_id = ?", turn, inputId)
 				sql.exec(
-					"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+					"INSERT INTO pending_inputs (seq, input_id, payload_json, created_at) VALUES (?, ?, ?, ?)",
+					ahead === undefined ? null : ahead.seq + index,
 					inputId,
 					encodeSessionPendingInputPayload({
 						...decodeSessionPendingInputPayload(rowString(row, "payload_json")),

@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { dashboardFetch } from "../dashboard-fetch.ts"
 
@@ -109,13 +110,7 @@ export const SignIns = Html.component({
 				h.p.children("Active browsers using your key. Use Sign out to end this browser’s access."),
 				error === undefined
 					? null
-					: Callout(h, "error", [
-							error.message,
-							" ",
-							Button(h, { size: "sm", variant: "outline" })
-								.on("click", Message.Retry())
-								.children("Try again"),
-						]),
+					: Callout(h, "error", [error.message, " ", retryButton(h, error, Message.Retry())]),
 				state._tag === "Failed" ? Callout(h, "error", [state.message]) : null,
 				data === undefined
 					? error === undefined

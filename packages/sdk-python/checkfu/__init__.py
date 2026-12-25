@@ -125,24 +125,42 @@ class WebhookVerificationError(ValueError):
     pass
 
 
+_BAD_SECRET = (
+    "Invalid webhook signing secret. "
+    "Use the whsec_ value returned when the webhook was created or its secret rotated."
+)
+
+
 def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict[str, Any]:
     """Verify the original bytes before decoding. Accept rotated signatures."""
     fields = {key.lower(): value for key, value in headers.items()}
     stamp = fields.get("webhook-timestamp", "").strip()
     delivery = fields.get("webhook-id", "").strip()
     signatures = fields.get("webhook-signature", "").split()
-    if not delivery or not re.fullmatch(r"[0-9]{1,16}", stamp) or abs(int(time.time()) - int(stamp)) > 300:
-        raise WebhookVerificationError("Missing delivery ID or invalid timestamp")
+    if not delivery or not stamp or not signatures:
+        raise WebhookVerificationError(
+            "Missing webhook header. A delivery has webhook-id, webhook-timestamp, webhook-signature."
+        )
+    if not re.fullmatch(r"[0-9]{1,16}", stamp):
+        raise WebhookVerificationError("The webhook timestamp is not a number of seconds.")
+    now = int(time.time())
+    if abs(now - int(stamp)) > 300:
+        raise WebhookVerificationError(
+            f"Expired webhook timestamp: {stamp} is not within 300 seconds of this machine's time, {now}."
+        )
     try:
         key = base64.b64decode(secret.removeprefix("whsec_"), validate=True)
     except (ValueError, binascii.Error) as error:
-        raise WebhookVerificationError("Invalid signing key") from error
+        raise WebhookVerificationError(_BAD_SECRET) from error
     if not key:
-        raise WebhookVerificationError("Empty signing key")
+        raise WebhookVerificationError(_BAD_SECRET)
     signed = f"{delivery}.{stamp}.".encode() + body
     expected = b"v1," + base64.b64encode(hmac.digest(key, signed, hashlib.sha256))
     if not any(hmac.compare_digest(expected, token.encode()) for token in signatures):
-        raise WebhookVerificationError("Invalid signature")
+        raise WebhookVerificationError(
+            "Invalid webhook signature. Check that the secret is this webhook's, "
+            "and pass the body exactly as it was received."
+        )
     try:
         event = json.loads(body)
     except ValueError as error:

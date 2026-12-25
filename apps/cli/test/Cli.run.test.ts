@@ -315,7 +315,7 @@ describe("checkfu run", () => {
 					interceptFetch: answering(418),
 				})
 				expect(teapot.exitCode).not.toBe(0)
-				expect(teapot.stderr).toContain("The API answered HTTP 418")
+				expect(teapot.stderr).toContain("did not answer like a Checkfu API (HTTP 418).")
 				expect(teapot.stderr).not.toContain("undeclared status code")
 			}),
 		),

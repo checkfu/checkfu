@@ -55,6 +55,21 @@ const docker = (...args: ReadonlyArray<string>) => {
 	expect(ran.status, ran.stderr).toBe(0)
 }
 
+/** The Docker commands that run now, what Docker holds, and the last lines of its own log. */
+const hostState = () =>
+	[
+		"ps -eo pid,ppid,etime,args | grep '[d]ocker ' | cut -c1-240",
+		"docker ps -a",
+		"docker network ls",
+		"docker image ls",
+		"sudo -n journalctl -u docker -u containerd --since '-4 min' --no-pager | tail -n 60",
+	]
+		.map((command) => {
+			const ran = spawnSync("sh", ["-c", command], { encoding: "utf8", timeout: 5000 })
+			return `$ ${command}\n${ran.stdout}${ran.stderr}${ran.error?.message ?? ""}`
+		})
+		.join("\n")
+
 const bash = (command: string): FakeOpenAIAction => ({
 	kind: "tool_call",
 	name: "bash",
@@ -73,6 +88,8 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 	let runner: ChildProcess | undefined
 	let installed: Awaited<ReturnType<typeof installCodingClients>>
 	const runnerLogs: Array<string> = []
+	/** What the runners of the running test did, with the time of each line. */
+	const runnerHistory: Array<string> = []
 
 	const helpers = piSessionHelpers({
 		baseUrl: () => baseUrl,
@@ -96,8 +113,17 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			],
 			{ CHECKFU_RUNNER_KEY: key },
 		)
-		child.stdout?.on("data", (chunk: Buffer) => runnerLogs.push(chunk.toString("utf8")))
-		child.stderr?.on("data", (chunk: Buffer) => runnerLogs.push(chunk.toString("utf8")))
+		const record = (line: string) =>
+			runnerHistory.push(`${new Date().toISOString()} runner ${child.pid}: ${line.trimEnd()}`)
+		const keep = (chunk: Buffer) => {
+			const output = chunk.toString("utf8")
+			runnerLogs.push(output)
+			record(output)
+		}
+		record(`started ${flags.join(" ")}`)
+		child.stdout?.on("data", keep)
+		child.stderr?.on("data", keep)
+		child.once("exit", (code, signal) => record(`exited with ${code ?? signal}`))
 		runner = child
 		return child
 	}
@@ -156,7 +182,14 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 		key = minted.key
 	}, 600_000)
 
-	afterEach(async () => {
+	afterEach(async ({ task }) => {
+		if (task.result?.state === "fail") {
+			// Read before the runner is stopped, so a Docker command it still waits for is listed.
+			process.stderr.write(
+				[`Runners of "${task.name}":`, ...runnerHistory, hostState(), ""].join("\n"),
+			)
+		}
+		runnerHistory.length = 0
 		if (runner !== undefined) {
 			// Stopped rather than killed: the next test's runner is then the only one that takes work.
 			runner.kill("SIGINT")
