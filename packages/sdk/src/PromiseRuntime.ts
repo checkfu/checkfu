@@ -734,11 +734,22 @@ export interface OperationInput {
 }
 
 const queryPairs = (
-	names: ReadonlyArray<string> | undefined,
+	spec: OperationSpec,
 	query: QueryInput | undefined,
 ): ReadonlyArray<readonly [string, string]> => {
-	if (names === undefined || query === undefined) {
+	if (query === undefined) {
 		return []
+	}
+	const names = spec.query ?? []
+	const unknown = Object.keys(query).filter(
+		(name) => query[name] !== undefined && query[name] !== null && !names.includes(name),
+	)
+	if (unknown.length > 0) {
+		throw invalidRequest(
+			`${spec.id} takes no query parameter ${unknown.join(", ")}. ${
+				names.length === 0 ? "It takes none." : `It takes ${names.join(", ")}.`
+			} For a parameter this SDK version does not know, call client.request.`,
+		)
 	}
 	return names.flatMap((name) => {
 		const value = query[name]
@@ -888,7 +899,7 @@ export const callOperation = <A>(
 			input,
 			options,
 			body,
-			queryPairs(spec.query, input.query),
+			queryPairs(spec, input.query),
 		)
 		const sent = await sendRequest(runtime, request, options, readJsonText)
 		const data = withRequestId(
@@ -949,7 +960,7 @@ export const listOperation = <Result>(
 			input,
 			options,
 			undefined,
-			queryPairs(spec.query, query),
+			queryPairs(spec, query),
 		)
 		const sent = await sendRequest(runtime, request, options, readJsonText)
 		const { envelope, fields } = checkedPage<Result>(

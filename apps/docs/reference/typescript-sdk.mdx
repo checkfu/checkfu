@@ -148,6 +148,7 @@ await client.agents.archive(agentId, { version: 2 })
 - **Files & Artifacts:** `files.upload({ body, filename?, content_type? })` takes the file as `body`: a `File`, `Blob`, `Response`, stream, `Uint8Array` or `ArrayBuffer` (use `toFile(data, filename, { type })` to give a buffer or stream a name). `files.content` (alias `download`) and `artifacts.versions.content` return streamable `Response` objects; `.bytes` returns `Uint8Array`; `artifacts.versions.file` returns JSON text/base64.
 - **Usage:** `client.sessions.usage.retrieve(sessionId)` returns totals; `client.sessions.usage.requests.list(sessionId)` pages individual model receipts.
 - **Escape hatch:** `client.get`, `post`, `put`, `patch`, `delete`, and `client.request({ method, path, query, body })` share auth, retries, timeouts, `APIPromise` / `withResponse()`, and error classes with typed resource methods.
+- **Query parameters:** a resource method rejects with `BadRequestError` before sending when its query object holds a name the operation does not take, such as a misspelled filter. A name set to `undefined` or `null` is left out.
 
 ## Pagination
 
