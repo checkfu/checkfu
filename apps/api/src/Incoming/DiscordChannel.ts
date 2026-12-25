@@ -35,7 +35,12 @@ const decodeInteraction = Schema.decodeUnknownOption(
 					custom_id: Schema.optionalKey(Schema.String),
 					values: Schema.optionalKey(Schema.Array(Schema.String)),
 					options: Schema.optionalKey(
-						Schema.Array(Schema.Struct({ value: Schema.optionalKey(Schema.Unknown) })),
+						Schema.Array(
+							Schema.Struct({
+								type: Schema.optionalKey(Schema.Finite),
+								value: Schema.optionalKey(Schema.Unknown),
+							}),
+						),
 					),
 				}),
 			),
@@ -52,6 +57,8 @@ const decodeApplication = Schema.decodeUnknownOption(
 
 // The library lists the signed timestamp first, then the signature.
 const [timestampHeader = ""] = interactionVerificationHeaders
+/** A command option the person types. A file, person, channel or role option holds an id as text. */
+const TEXT_OPTION = 3
 const TOKEN_MS = 15 * 60 * 1000
 const TOKEN_MARGIN_MS = 60 * 1000
 const userAgent = { host_url: "https://github.com/checkfu/checkfu", host_version: "1" }
@@ -109,7 +116,7 @@ export async function readDiscordInteraction(
 		decoded ?? {}
 	const said =
 		decoded?.type === 2
-			? (data?.options?.find(({ value }) => typeof value === "string")?.value ??
+			? (data?.options?.find(({ type }) => type === TEXT_OPTION)?.value ??
 				(data?.name === undefined ? undefined : `/${data.name}`))
 			: decoded?.type === 3
 				? data?.values !== undefined && data.values.length > 0

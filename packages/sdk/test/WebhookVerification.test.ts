@@ -134,6 +134,35 @@ describe("SDK WebhookVerification", () => {
 		).rejects.toBeInstanceOf(WebhookVerificationError)
 	})
 
+	it("keeps the identity of an inbound channel's newly linked sender", async () => {
+		const now = 1_800_000_000
+		const linked = {
+			type: "event",
+			id: "evt_inbound_channel_2",
+			created_at: "2026-02-02T00:00:00.000Z",
+			data: {
+				type: "inbound_channel.identity_created",
+				id: "inc_0123456789abcdef01234567",
+				identity_id: "chi_0123456789abcdef",
+			},
+		}
+		const unwrap = async (data: unknown) => {
+			const body = JSON.stringify({ ...linked, data })
+			return unwrapWebhookEvent(
+				body,
+				{
+					"webhook-id": linked.id,
+					"webhook-timestamp": String(now),
+					"webhook-signature": await sign(SECRET_A, linked.id, now, body),
+				},
+				{ secret: SECRET_A, nowSeconds: now },
+			)
+		}
+		await expect(unwrap({ ...linked.data, sender: "left out" })).resolves.toEqual(linked)
+		const { identity_id: _, ...unnamed } = linked.data
+		await expect(unwrap(unnamed)).rejects.toBeInstanceOf(WebhookVerificationError)
+	})
+
 	it("keeps the reason and conversation of an inbound channel delivery failure", async () => {
 		const now = 1_800_000_000
 		const failed = {

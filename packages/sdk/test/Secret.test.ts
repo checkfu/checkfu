@@ -113,6 +113,31 @@ describe("secret()", () => {
 		)
 	})
 
+	it("is accepted for a repository's token and sent as a plain JSON string", async () => {
+		const { bodies, client } = capture()
+		const repository = {
+			type: "github_repository",
+			url: "https://github.com/acme/site",
+			authorization_token: secret("ghp_example_token_value"),
+		} as const
+		await client.sessions
+			.create({ agent: "agnt_1", resources: [repository] })
+			.catch(() => undefined)
+		await client.sessions.resources
+			.update("sesrsc_1", {
+				session_id: "sess_1",
+				authorization_token: repository.authorization_token,
+			})
+			.catch(() => undefined)
+		expect(bodies).toEqual([
+			{
+				agent: "agnt_1",
+				resources: [{ ...repository, authorization_token: "ghp_example_token_value" }],
+			},
+			{ authorization_token: "ghp_example_token_value" },
+		])
+	})
+
 	it("sends credential updates given as auth", async () => {
 		const { bodies, client } = capture()
 		const ids = { vault_id: credential.vault_id }

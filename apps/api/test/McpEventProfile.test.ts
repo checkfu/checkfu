@@ -22,12 +22,12 @@ import { McpEventDiscovery } from "../src/Incoming/McpEventDiscovery.ts"
 import { makeMcpEventIngress, McpEventIngress } from "../src/Incoming/McpEventIngress.ts"
 import {
 	compileMcpEventProfile,
-	compileMcpEventProfileYaml,
 	defaultMcpEventProfileLookup,
 	makeMcpEventProfileLookup,
 	McpEventProfiles,
 	validateMcpEventSubscriptionArgs,
 } from "../src/Incoming/McpEventProfile.ts"
+import { compileMcpEventProfileYaml } from "./helpers/McpEventProfileYaml.ts"
 import { McpEventRunner, McpEventRunnerLive } from "../src/Incoming/McpEventRunner.ts"
 import { McpEventSigning } from "../src/Incoming/McpEventSigning.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"

@@ -210,7 +210,6 @@ it.each([
 	"Workflow/AutomationRunAgentSession.ts",
 	"Workflow/AutomationRunAgentSteps.ts",
 	"Workflow/AutomationRunDrive.ts",
-	"Workflow/AutomationRunLightweight.ts",
 	"Workflow/AutomationRunOutcome.ts",
 	"Workflow/AutomationRunParking.ts",
 	"Workflow/AutomationRunRecording.ts",

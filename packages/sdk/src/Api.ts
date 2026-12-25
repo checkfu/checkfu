@@ -1107,7 +1107,7 @@ export const CreateAgentBody = Schema.Struct({
 	mcp_servers: Schema.optionalKey(
 		McpServersInput.annotate({
 			description:
-				"MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>.",
+				"MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only.",
 		}),
 	),
 	tools: Schema.optionalKey(
@@ -4476,6 +4476,23 @@ export const AutomationRunResource = Schema.Struct({
 		description: "The Agent and version recorded for this run, if any.",
 	}),
 	session_id: Schema.NullOr(Schema.String),
+	budget: Schema.optionalKey(
+		Schema.Struct({
+			limit_micro_usd: NonNegativeInt.annotate({
+				description: "The run_budget_micro_usd the run started with.",
+			}),
+			spent_micro_usd: NonNegativeInt.annotate({
+				description:
+					"What the run has spent so far in micro-USD, with the Sessions its steps started, their subagents and the runs it started.",
+			}),
+			unpriced_requests: NonNegativeInt.annotate({
+				description: "Requests with no known price, whose cost `spent_micro_usd` leaves out.",
+			}),
+		}).annotate({
+			description:
+				"The run's budget and its spend, when reading one run of an Automation with a run_budget_micro_usd.",
+		}),
+	),
 	rerun_of: Schema.optionalKey(ResourceId),
 	parent_run_id: Schema.optionalKey(ResourceId),
 	result: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_AUTOMATION_RESULT_LENGTH))),
@@ -9876,7 +9893,12 @@ const Sessions = HttpApiGroup.make("sessions")
 				agent_version: Schema.optionalKey(
 					positiveIntegerFromString("Agent version as a positive integer"),
 				),
-				status: Schema.optionalKey(SessionRunStatus),
+				status: Schema.optionalKey(
+					SessionRunStatus.annotate({
+						description:
+							"Only runs with this status: completed, stopped or failed. A run that is queued, running or waiting for an answer (requires_action) is not in this list; list the runs of its session to see it.",
+					}),
+				),
 				stop_reason: Schema.optionalKey(
 					Schema.String.annotate({
 						description:
@@ -11537,10 +11559,10 @@ const Automations = HttpApiGroup.make("automations")
 			success: Schema.Struct({ deleted: Schema.Literal(true) }),
 			error: HandlerErrors,
 		})
-			.annotate(OpenApi.Summary, "Delete the stored delivery from a finished Automation run")
+			.annotate(OpenApi.Summary, "Delete the stored data of a finished Automation run")
 			.annotate(
 				OpenApi.Description,
-				"Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries.",
+				"Remove the trigger body, step outputs of any size, result, batch items, answers to waits, and error messages of a finished run and its inline branches. The run history keeps each step's exit, times, output size, checksum, tokens, cost, and error type. The run can no longer be replayed, resumed, or used for calibration. Reruns, resumed runs, and child runs keep what was copied into them, and each has its own delete. A child run answers 409 until the run that started it has finished. Repeat an interrupted delete to finish it.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",

@@ -1,10 +1,10 @@
 import { ChannelConversationId } from "@checkfu/sdk/Api"
 import type { FileId } from "@checkfu/domain/File"
 import { decodeSessionOverrides, sessionToolConfiguration } from "@checkfu/domain/Session"
-import { DEFAULT_WORKSPACE_ID, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { SessionId } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { SessionClient } from "../Session/SessionClient.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
 import type { SessionMeta } from "../Session/SessionStore.ts"
@@ -13,6 +13,7 @@ import { tenantAgentVersionToSnapshot } from "../Tenant/TenantResourceHelpers.ts
 import type { SentChannelMessage } from "../Workspace/ChannelMessageTool.ts"
 import { makeWithFileLinks } from "./ChatFiles.ts"
 import { conversationChannel, InboundChannels } from "./InboundChannels.ts"
+import { runningTurn } from "./SessionTurn.ts"
 
 const isSessionId = Schema.is(SessionId)
 const isConversationId = Schema.is(ChannelConversationId)
@@ -73,16 +74,11 @@ export const sessionChannelMessage = (
 		if (!isSessionId(sessionId) || (conversationId !== "" && !isConversationId(conversationId))) {
 			return refused("conversation_id must be a chc_ ID the channel issued.")
 		}
-		const sessions = yield* SessionClient
-		const stub = sessions.forSession(sessionId)
-		const state = yield* stub.getState()
-		const details = yield* stub.getDetails()
-		if (details.deleted || details.archived || state.status === "terminated") {
-			return refused("The session has ended.")
+		const running = yield* runningTurn(sessionId, turn)
+		if (running.ended !== undefined) {
+			return refused(running.ended)
 		}
-		if (state.status !== "running" || state.turn !== turn || details.interrupted) {
-			return refused("The turn is no longer running.")
-		}
+		const { stub, details, owner } = running
 		const context = decodeSessionExtendedContext(details.system_context_json)
 		const own = context.channel_conversation
 		const target = conversationId === "" ? own : conversationId
@@ -91,13 +87,9 @@ export const sessionChannelMessage = (
 				"This session did not start from a channel conversation. Pass the conversation_id of one.",
 			)
 		}
-		const meta = yield* stub.getMeta()
-		const workspace =
-			meta.tenantId === ""
-				? (yield* (yield* TenantClient).resolveSessionWorkspace(sessionId)) || DEFAULT_WORKSPACE_ID
-				: meta.tenantId
+		const { meta, workspace } = yield* owner
 		if (takeReplies) {
-			if (!(yield* mayTakeReplies(meta, WorkspaceId.make(workspace), details.overrides_json))) {
+			if (!(yield* mayTakeReplies(meta, workspace, details.overrides_json))) {
 				return refused(
 					"This agent may not take replies: take_replies is not set to true on send_channel_message in its agent_toolset. Nothing was sent. Send the message without take_replies.",
 				)
@@ -109,29 +101,21 @@ export const sessionChannelMessage = (
 			}
 		}
 		const channel = conversationChannel(target)
-		const origin =
-			files.length === 0 ? null : yield* channels.apiOrigin(channel, WorkspaceId.make(workspace))
+		const origin = files.length === 0 ? null : yield* channels.apiOrigin(channel, workspace)
 		if (files.length > 0 && origin === null) {
 			return refused(
 				"This channel cannot link to files yet: it was set up before it could. Any update to the channel turns it on. The message was not sent.",
 			)
 		}
 		const linked = yield* (yield* makeWithFileLinks)(
-			WorkspaceId.make(workspace),
+			workspace,
 			origin ?? undefined,
 			text,
 			files,
 			sessionId,
 		)
 		const sent = yield* channels
-			.send(
-				channel,
-				WorkspaceId.make(workspace),
-				target,
-				linked,
-				meta.agentId,
-				takeReplies ? sessionId : null,
-			)
+			.send(channel, workspace, target, linked, meta.agentId, takeReplies ? sessionId : null)
 			.pipe(
 				// The channel's answer was lost, which says nothing about whether it posted.
 				Effect.catchDefect((defect) =>
