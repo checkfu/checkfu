@@ -1935,6 +1935,27 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return snapshot
 			})
 
+		// The turn a waiting message left when it was handed to the running one never runs: its id reads as the run
+		// that holds the message.
+		const runOfId = (sessionId: SessionId, runId: string) =>
+			Effect.gen(function* () {
+				const turn = turnOfSessionRunId(sessionId, runId)
+				if (turn === null) {
+					return null
+				}
+				const session = sessions.forSession(sessionId)
+				const run = yield* session.getRun(turn)
+				if (run !== null) {
+					return run
+				}
+				const left = (yield* session.readTurnEvents(turn, ["user.message_steered"])).findLast(
+					({ type }) => type === "user.message_steered",
+				)
+				const moved =
+					left === undefined ? undefined : parseJsonObj(left.payloadJson).steered_event_id
+				return typeof moved === "string" ? yield* session.getRunForEvent(moved) : null
+			})
+
 		const savedWorkspace = (id: SessionId) =>
 			Effect.gen(function* () {
 				yield* existing(id)
@@ -5538,9 +5559,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("getRun", ({ params }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
-					const turn = turnOfSessionRunId(params.session_id, params.run_id)
-					const run =
-						turn === null ? null : yield* sessions.forSession(params.session_id).getRun(turn)
+					const run = yield* runOfId(params.session_id, params.run_id)
 					if (run === null) {
 						return yield* reject(404, `Session run ${params.run_id} not found.`, {
 							resource_id: params.run_id,
@@ -5556,17 +5575,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("getRunDiff", ({ params }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
-					const turn = turnOfSessionRunId(params.session_id, params.run_id)
 					const session = sessions.forSession(params.session_id)
-					if (turn === null || (yield* session.getRun(turn)) === null) {
+					const run = yield* runOfId(params.session_id, params.run_id)
+					if (run === null) {
 						return yield* reject(404, `Session run ${params.run_id} not found.`, {
 							resource_id: params.run_id,
 						})
 					}
-					const commits = yield* session.getRunCommits(turn)
+					const commits = yield* session.getRunCommits(run.turn)
 					return {
 						type: "session_run_diff" as const,
-						run_id: params.run_id,
+						run_id: sessionRunId(params.session_id, run.turn),
 						session_id: params.session_id,
 						base_commit_id: commits.fromCommitId,
 						commit_id: commits.toCommitId,

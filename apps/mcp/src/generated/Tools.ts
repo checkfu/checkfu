@@ -1668,7 +1668,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_getRun",
 		title: "Retrieve a session run",
 		description:
-			"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made.",
+			"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/runs/{run_id}",
 		readOnly: true,
@@ -1965,7 +1965,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_steerInput",
 		title: "Steer the running turn with a queued message",
 		description:
-			"Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later.",
+			"Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. No other message is given a turn number it leaves empty, and that turn's run ID reads as the run that holds the message. If the session restarts during the hand-over, the message may be read twice, never lost. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later.",
 		method: "POST",
 		path: "/v1/sessions/{session_id}/inputs/{input_id}/steer",
 		readOnly: false,

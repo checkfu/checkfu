@@ -1309,17 +1309,24 @@ export const makeSessionStore = (
 	}
 
 	// A turn takes messages of one sender. One that has to wait joins the last waiting turn when that turn is its
-	// sender's, and gets the turn after it when not, so messages keep the order they came in.
+	// sender's, and gets the turn after it when not, so messages keep the order they came in. The number of a turn
+	// whose message was handed to another one is never given again: its caller holds it as a run id.
 	const turnForInput = (actor: string | null, currentTurn: number): number => {
 		const last = sqlOne(
 			sql,
 			"SELECT json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM pending_inputs p LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1",
 		)
-		if (last === undefined) {
-			return currentTurn + 1
+		const lastTurn = last === undefined ? currentTurn : rowNumber(last, "turn")
+		if (last !== undefined && rowNullableString(last, "actor") === actor) {
+			return lastTurn
 		}
-		const lastTurn = rowNumber(last, "turn")
-		return rowNullableString(last, "actor") === actor ? lastTurn : lastTurn + 1
+		const handedOver = sqlOne(
+			sql,
+			"SELECT MAX(turn) AS turn FROM events WHERE turn > ? AND type = 'user.message_steered'",
+			currentTurn,
+		)
+		const unused = handedOver === undefined ? null : rowNullableNumber(handedOver, "turn")
+		return Math.max(lastTurn, unused ?? 0) + 1
 	}
 
 	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
@@ -1792,8 +1799,10 @@ export const makeSessionStore = (
 			)
 			sql.exec("UPDATE events SET turn = ? WHERE event_id = ?", turn, inputId)
 			applyActionInTx({ type: "input_steered" }, now())
-			// A message the turn did not answer waits again, and may steer a later one.
-			return markInputInTx(`${inputId}_steered_${turn}`, turn, {
+			// The mark holds the number the message leaves. A message the turn did not answer waits again, and may
+			// steer a later one, so its mark names the turn.
+			const { turn: left } = decodeSessionPendingInputPayload(rowString(queued, "payload_json"))
+			return markInputInTx(`${inputId}_steered_${turn}`, left, {
 				type: "user.message_steered",
 				steered_event_id: inputId,
 				turn,
@@ -3779,7 +3788,7 @@ FROM session_meta WHERE id=1`,
 					const priorInputs = priorRows.map((row) =>
 						decodeSessionPendingInputPayload(rowString(row, "payload_json")),
 					)
-					const turn = priorRows.length === 0 ? before.turn + 1 : turnForInput(actor, before.turn)
+					const turn = turnForInput(actor, before.turn)
 					const joins = priorInputs.every((prior) => prior.turn === turn)
 					const transition = joins
 						? reduceSession(before, { type: "start_turn", runId: input.runId, turn })

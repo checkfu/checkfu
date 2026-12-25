@@ -1,3 +1,4 @@
+import { sessionRunId } from "@checkfu/domain/Session"
 import { MAX_PENDING_USER_MESSAGES, MAX_SCHEDULED_USER_MESSAGES } from "@checkfu/sdk/Limits"
 import { extractLastUserText } from "@checkfu/pi/testing/pi"
 import * as Effect from "effect/Effect"
@@ -307,19 +308,7 @@ it(
 						}),
 					])
 					const train = yield* send("By train", "alice")
-					const bob = yield* send("What about me?", "bob")
-					const later = yield* send("Pack light", "alice")
-					expect((yield* waiting()).data).toMatchObject([
-						{ id: train, turn: 2 },
-						{ id: bob, turn: 3 },
-						{ id: later, turn: 4 },
-					])
-
-					const others = yield* steer(bob)
-					expect(others.status).toBe(409)
-					expect(JSON.stringify(yield* json(others))).toContain("another actor's")
-					expect((yield* waiting()).data).toHaveLength(3)
-
+					expect((yield* waiting()).data).toMatchObject([{ id: train, turn: 2 }])
 					const steered = yield* steer(train)
 					expect(steered.status).toBe(200)
 					expect(yield* json(steered)).toEqual({
@@ -328,6 +317,13 @@ it(
 						turn: 1,
 					})
 					expect((yield* steer(train)).status).toBe(404)
+					expect((yield* waiting()).data).toEqual([])
+
+					const bob = yield* send("What about me?", "bob")
+					const later = yield* send("Pack light", "alice")
+					const others = yield* steer(bob)
+					expect(others.status).toBe(409)
+					expect(JSON.stringify(yield* json(others))).toContain("another actor's")
 					expect((yield* waiting()).data).toMatchObject([
 						{ id: bob, turn: 3 },
 						{ id: later, turn: 4 },
@@ -374,6 +370,17 @@ it(
 						}),
 					)
 					expect(runs.data.map((run) => run.turn)).toEqual([1, 3, 4])
+					const left = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/runs/${sessionRunId(session.id, 2)}`,
+						headers: AUTH_HEADERS,
+					})
+					expect(left.status).toBe(200)
+					expect(yield* json(left)).toMatchObject({
+						id: sessionRunId(session.id, 1),
+						turn: 1,
+						text: "Answer 2",
+					})
 				}).pipe(Effect.scoped, Effect.provide(world.layer)),
 			)
 		} finally {

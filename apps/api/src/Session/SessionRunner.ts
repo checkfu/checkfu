@@ -1545,6 +1545,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 		}),
 	)
 	const decodeStoredUserMessagePayload = Schema.decodeUnknownOption(StoredUserMessagePayload)
+	const decodeStoredActor = Schema.decodeUnknownOption(
+		Schema.fromJsonString(Schema.Struct({ actor: Schema.optionalKey(Schema.String) })),
+	)
 
 	const readTurnMessages = (
 		stub: ReturnType<typeof sessions.forSession>,
@@ -2162,9 +2165,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 				if (snapshot.state.status !== "running") {
 					return { status: "no_turn" as const }
 				}
-				if (
-					(yield* stub.getTurnActor(snapshot.state.turn)) !== (yield* stub.getTurnActor(ownTurn))
-				) {
+				// Its own sender: v0.0.9 gave one waiting turn the messages of several.
+				const sent = (yield* stub.readTurnEvents(ownTurn, ["user.message"])).find(
+					({ eventId }) => eventId === input.input_id,
+				)
+				const actor = Option.getOrUndefined(decodeStoredActor(sent?.payloadJson))?.actor ?? null
+				if ((yield* stub.getTurnActor(snapshot.state.turn)) !== actor) {
 					return { status: "other_sender" as const }
 				}
 				const turn = yield* steerRunningTurn(input.session_id, snapshot, input.input_id, text)

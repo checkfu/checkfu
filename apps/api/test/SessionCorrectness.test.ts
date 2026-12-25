@@ -243,6 +243,72 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 		}
 	})
 
+	it("compares the sender of the handed-over message itself when a waiting turn holds two senders", async () => {
+		const db = new DatabaseSync(":memory:")
+		const store: SessionStore = makeSessionStore(makeNodeDoSql(db), {
+			now: () => 1_700_000_000_000,
+		})
+		const tenantMem = makeTenantClientMemory(() => 1_700_000_000_000)
+		const entered = Latch.makeUnsafe(false)
+		const release = Latch.makeUnsafe(false)
+		const harness = makeStubHarness(() =>
+			Effect.gen(function* () {
+				yield* entered.open
+				yield* release.await
+				return makeReply("Done")
+			}),
+		)
+		const sessionId = SessionId.make("sesn_two_senders_01")
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { runner, scope } = yield* makeIsolatedRunner(
+						Layer.succeed(
+							SessionClient,
+							makeSessionClientFromStores(() => store),
+						),
+						tenantMem.layer,
+						harness,
+					)
+					try {
+						yield* openTestSession(runner, sessionId)
+						const send = (text: string, actor: string) =>
+							runner.sendUserMessage({
+								session_id: sessionId,
+								workspace_id: WORKSPACE_ID,
+								text,
+								actor,
+							})
+						yield* send("Hold", "alice")
+						yield* entered.await
+						yield* send("From Bob", "bob")
+						yield* send("From Alice", "alice")
+						// v0.0.9 gave every waiting message the next turn.
+						db.exec("UPDATE events SET turn = 2 WHERE turn = 3")
+						db.exec("UPDATE pending_inputs SET payload_json = json_set(payload_json, '$.turn', 2)")
+						const [bob, alice] = store.listPendingInputs()
+						const steer = (inputId: string | undefined) =>
+							runner.steerQueuedMessage({
+								session_id: sessionId,
+								workspace_id: WORKSPACE_ID,
+								input_id: inputId ?? "",
+							})
+						expect(yield* steer(bob?.inputId)).toEqual({ status: "other_sender" })
+						// Alice's passes the sender check; this runner has no engine that can take it.
+						expect(yield* steer(alice?.inputId)).toEqual({ status: "no_turn" })
+						expect(store.listPendingInputs()).toHaveLength(2)
+					} finally {
+						yield* release.open
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+		}
+	})
+
 	it("persists cross-isolate queued messages in SQLite, drains on completion, and records zero false strikes on ensureTurnActive", async () => {
 		const db = new DatabaseSync(":memory:")
 		const sql = makeNodeDoSql(db)

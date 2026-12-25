@@ -1414,6 +1414,45 @@ it("queues a late steer behind the messages already waiting, in a turn of its ow
 	}
 })
 
+it("gives no message the turn number a message left when it was handed to the running turn", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("a", "alice")
+		await send("b", "bob")
+		expect(store.steerPendingInput("a", 1)).toMatchObject({ type: "user.message_steered" })
+		expect(waiting()).toEqual([["b", 3]])
+		await send("c", "alice")
+		expect(store.steerPendingInput("c", 1)).not.toBeNull()
+		await send("d", "alice")
+		expect(waiting()).toEqual([
+			["b", 3],
+			["d", 5],
+		])
+		store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		expect(store.drainPendingInputs({ runId: "run_b" })).toMatchObject({ claimed: true, turn: 3 })
+		expect(store.getRun(2)).toBeNull()
+		expect(store.getRunForEvent("a")).toMatchObject({ turn: 1 })
+	} finally {
+		close()
+	}
+})
+
+it("starts the next turn above the number a handed-over message left when nothing waits", async () => {
+	const { store, send, waiting, close } = waitingStore()
+	try {
+		await send("one", "alice")
+		await send("a", "alice")
+		store.steerPendingInput("a", 1)
+		store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		expect(waiting()).toEqual([])
+		expect(await send("next", "alice")).toMatchObject({ status: "started", turn: 3 })
+		expect(store.getRun(2)).toBeNull()
+	} finally {
+		close()
+	}
+})
+
 it("gives a scheduled message that comes due a turn of its own sender", async () => {
 	const { store, send, waiting, close } = waitingStore()
 	try {
