@@ -222241,8 +222241,8 @@
 										},
 										"protocol": {
 											"type": "string",
-											"enum": ["otlp_http_json"],
-											"description": "Send trace data as JSON over HTTPS."
+											"enum": ["otlp_http_json", "otlp_http_protobuf"],
+											"description": "Send trace data over HTTPS as OTLP JSON or OTLP protobuf."
 										},
 										"enabled": {
 											"type": "boolean",
@@ -222806,7 +222806,7 @@
 						}
 					}
 				},
-				"description": "Create a trace exporter for this workspace. Delivery credentials are never returned.",
+				"description": "Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned.",
 				"summary": "Create a trace exporter",
 				"requestBody": {
 					"content": {
@@ -222827,8 +222827,8 @@
 									},
 									"protocol": {
 										"type": "string",
-										"enum": ["otlp_http_json"],
-										"description": "Send trace data as JSON over HTTPS."
+										"enum": ["otlp_http_json", "otlp_http_protobuf"],
+										"description": "Send trace data over HTTPS as OTLP JSON or OTLP protobuf."
 									},
 									"enabled": {
 										"type": "boolean",
@@ -222914,8 +222914,8 @@
 													},
 													"protocol": {
 														"type": "string",
-														"enum": ["otlp_http_json"],
-														"description": "Send trace data as JSON over HTTPS."
+														"enum": ["otlp_http_json", "otlp_http_protobuf"],
+														"description": "Send trace data over HTTPS as OTLP JSON or OTLP protobuf."
 													},
 													"enabled": {
 														"type": "boolean",
@@ -223904,8 +223904,8 @@
 										},
 										"protocol": {
 											"type": "string",
-											"enum": ["otlp_http_json"],
-											"description": "Send trace data as JSON over HTTPS."
+											"enum": ["otlp_http_json", "otlp_http_protobuf"],
+											"description": "Send trace data over HTTPS as OTLP JSON or OTLP protobuf."
 										},
 										"enabled": {
 											"type": "boolean",

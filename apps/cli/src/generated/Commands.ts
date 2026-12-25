@@ -11830,8 +11830,8 @@ const otelExportersCreateCommand = CommandMake(
 			FlagWithDescription("Required. Full public HTTPS trace ingestion URL, including its path."),
 			FlagOptional,
 		),
-		protocol: FlagLiterals("protocol", ["otlp_http_json"]).pipe(
-			FlagWithDescription("Required. Send trace data as JSON over HTTPS."),
+		protocol: FlagLiterals("protocol", ["otlp_http_json", "otlp_http_protobuf"]).pipe(
+			FlagWithDescription("Required. Send trace data over HTTPS as OTLP JSON or OTLP protobuf."),
 			FlagOptional,
 		),
 		enabled: FlagBoolean("enabled").pipe(
@@ -11849,7 +11849,7 @@ const otelExportersCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(otelExportersCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a trace exporter for this workspace. Delivery credentials are never returned. (accepts flags and/or JSON/YAML on stdin; headers is read only from stdin because it carries a secret)",
+		"Create a trace exporter for this workspace, which can have 20. Delivery credentials are never returned. (accepts flags and/or JSON/YAML on stdin; headers is read only from stdin because it carries a secret)",
 	),
 )
 

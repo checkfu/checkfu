@@ -1,5 +1,7 @@
 import * as Data from "effect/Data"
+import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { sha256Hex } from "../Sha256Hex.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
@@ -15,6 +17,8 @@ import {
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { mergeTrees, textOf } from "./RefMerge.ts"
+import type { MergeConflict } from "./RefMerge.ts"
 import { REPO_MIGRATIONS } from "./RepoMigrations.ts"
 import {
 	chunkIndexOf,
@@ -256,6 +260,30 @@ export interface RefRecord {
 	readonly commitId: string
 	readonly updatedAt: number
 }
+
+/** What a merge brings: the changes from `base` to `head`, both commits of the merged ref. */
+export interface MergeBounds {
+	readonly base: string | null
+	readonly head: string | null
+}
+
+/** What a merge of one ref into another did. */
+export interface RefMerge {
+	/** The merge commit; null when no file changed. */
+	readonly commit: CommitRecord | null
+	readonly changed: ReadonlyArray<string>
+	readonly conflicts: ReadonlyArray<MergeConflict>
+}
+
+// Where a commit's files came from, besides its parent.
+const decodeCommitOrigin = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			restored_from: Schema.optionalKey(Schema.String),
+			merged_from: Schema.optionalKey(Schema.String),
+		}),
+	),
+)
 
 /** Whether a path, below where a search starts, passes through a repository's git data, which a search skips. */
 const holdsGitData = (path: string) => path.split("/").includes(".git")
@@ -1616,6 +1644,81 @@ export const makeRepoStore = (
 		})
 
 	/**
+	 * The commits whose changes the ref's files hold, newest first. A restore goes on from the commit
+	 * it put back, so the commits it undid are left out.
+	 */
+	const filesHistory = (
+		refName: string,
+	): ReadonlyMap<string, { readonly mergedFrom: string | undefined }> => {
+		const history = new Map<string, { readonly mergedFrom: string | undefined }>()
+		let cursor = getRef(refName)?.commitId ?? null
+		while (cursor !== null && cursor !== "" && !history.has(cursor)) {
+			const commit = getCommit(cursor)
+			if (commit === null) {
+				break
+			}
+			const origin = Option.getOrUndefined(decodeCommitOrigin(commit.metadataJson))
+			history.set(cursor, { mergedFrom: origin?.merged_from })
+			cursor = origin?.restored_from ?? commit.parentId
+		}
+		return history
+	}
+
+	/** The newest commit of `sourceRef` whose changes `refName` holds already, and its head. */
+	const mergeBounds = (refName: string, sourceRef: string): MergeBounds => {
+		const held = new Set(
+			[...filesHistory(refName)].flatMap(([commitId, { mergedFrom }]) =>
+				mergedFrom === undefined ? [commitId] : [commitId, mergedFrom],
+			),
+		)
+		const source = [...filesHistory(sourceRef).keys()]
+		return { base: source.find((commitId) => held.has(commitId)) ?? null, head: source[0] ?? null }
+	}
+
+	/** Merges what `sourceRef` changed since `mergeBounds` into `refName`, as one commit. */
+	const mergeRef = (input: {
+		readonly refName: string
+		readonly sourceRef: string
+		readonly label: string
+		readonly author: string
+		readonly message: string
+	}): Promise<RefMerge> =>
+		withSharedLock(async () => {
+			const { base, head } = mergeBounds(input.refName, input.sourceRef)
+			if (head === null) {
+				return { commit: null, changed: [], conflicts: [] }
+			}
+			const from = chunksOfCommit(base)
+			const to = chunksOfCommit(head)
+			const ours = commitOfRef(input.refName)
+			const merged = await mergeTrees({
+				files: new Map(entriesOfRef(input.refName).map((entry) => [entry.path, entry])),
+				before: filesOnlyIn(from, to),
+				after: filesOnlyIn(to, from),
+				label: input.label,
+				isDirectory: (entry) => isDirectoryMode(entry.mode),
+				read: async (entry) =>
+					isRegularFileMode(entry.mode) && entry.size <= MAX_CACHED_BLOB_BYTES
+						? textOf((await getBlob(entry.sha256))?.bytes ?? null)
+						: null,
+				write: (text) => putBlobUnlocked(textEncoder.encode(text)),
+			})
+			const { changed, conflicts } = merged
+			if (changed.length === 0 && conflicts.every(({ incoming }) => incoming === undefined)) {
+				return { commit: null, changed, conflicts }
+			}
+			const { commit } = await commitRefUnlocked({
+				refName: input.refName,
+				treeId: await createTreeUnlocked([...merged.files.values()]),
+				author: input.author,
+				message: input.message,
+				metadata: { merged_from: head },
+				expectedParentId: ours?.commitId ?? null,
+			})
+			return { commit, changed, conflicts }
+		})
+
+	/**
 	 * Bounded search of a ref's files for lines holding `query`, with no machine. Caps blob fetches
 	 * from R2, bytes scanned and matches, and says when a search was cut short.
 	 */
@@ -1897,6 +2000,8 @@ export const makeRepoStore = (
 		applyFileChanges,
 		diffCommits,
 		restoreCommit,
+		mergeBounds,
+		mergeRef,
 		grepRef,
 		entryAtRef,
 		listDirectoryAtRef,

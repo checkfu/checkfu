@@ -295,6 +295,7 @@ import {
 	BrowserToolset,
 	BUILTIN_TOOL_NAMES,
 	BUILTIN_TOOL_SERVER,
+	SUBAGENT_TOOL_NAMES,
 	CustomTool,
 	CustomToolName,
 	McpToolset,
@@ -749,12 +750,7 @@ export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	"run_code",
 	"tool_search",
 	"subagent",
-	"subagent_start",
-	"subagent_read",
-	"subagent_message",
-	"subagent_wait",
-	"subagent_stop",
-	"subagent_list",
+	...SUBAGENT_TOOL_NAMES,
 	"request_connection",
 ]
 

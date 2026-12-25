@@ -23,6 +23,7 @@ import {
 	SessionBrowserLiveView,
 	ToolEvent,
 } from "@checkfu/pi/session-protocol"
+import { ExporterConfig } from "@checkfu/sdk/Traces"
 import * as Schema from "effect/Schema"
 import { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
@@ -149,7 +150,14 @@ export const SessionHostCalls = {
 		result: Schema.NullOr(Schema.String),
 	},
 	sendTrace: {
-		args: Schema.Tuple([Schema.String, Schema.String, Schema.String, Schema.String, Schema.String]),
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			ExporterConfig.fields.protocol,
+		]),
 		result: Schema.NullOr(Schema.Int),
 	},
 	machineStatus: {

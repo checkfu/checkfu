@@ -2,6 +2,7 @@ import * as Data from "effect/Data"
 import * as Predicate from "effect/Predicate"
 import { sha256Hex } from "../Sha256Hex.ts"
 import type { OAuthProfile, OAuthTokenPair, StoredOAuthGrant } from "./OAuthGrantStore.ts"
+import { readBoundedBodyBytes } from "@checkfu/sdk/BoundedBody"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 import { tokenAnswer } from "./TokenResponse.ts"
 
@@ -66,6 +67,14 @@ const refreshForm = async (
 	return { ...init, body: form }
 }
 
+/** The checked OAuth address a fetch call is about to reach. */
+export const requestEndpoint = (input: RequestInfo | URL): URL =>
+	oauthEndpoint(
+		typeof input === "object" && "url" in input && typeof input.url === "string"
+			? input.url
+			: String(input),
+	)
+
 /** The callback path segment that names one authorization server, so a response cannot be replayed from another. */
 export const issuerKey = (issuer: string): Promise<string> => sha256Hex(issuer)
 
@@ -84,32 +93,19 @@ const bounded = async (response: Response): Promise<Response> => {
 	if (response.body === null) {
 		return response
 	}
-	const reader = response.body.getReader()
-	const chunks: Array<Uint8Array> = []
-	let length = 0
-	try {
-		for (;;) {
-			const part = await reader.read()
-			if (part.done) {
-				break
-			}
-			length += part.value.byteLength
-			if (length > MAX_RESPONSE_BYTES) {
-				void reader.cancel().catch(() => undefined)
-				throw new Error("The authorization server response was too large.")
-			}
-			chunks.push(part.value)
-		}
-	} finally {
-		reader.releaseLock()
+	const read = await readBoundedBodyBytes({
+		body: response.body,
+		contentLength: response.headers.get("content-length"),
+		maximumBytes: MAX_RESPONSE_BYTES,
+	})
+	if (!read.ok) {
+		throw new Error(
+			read.reason === "too_large"
+				? "The authorization server response was too large."
+				: "The authorization server response could not be read.",
+		)
 	}
-	const bytes = new Uint8Array(length)
-	let offset = 0
-	for (const chunk of chunks) {
-		bytes.set(chunk, offset)
-		offset += chunk.byteLength
-	}
-	return new Response(bytes, { status: response.status, headers: response.headers })
+	return new Response(read.body, { status: response.status, headers: response.headers })
 }
 
 /**
@@ -131,11 +127,7 @@ export const readableTokens = async (response: Response): Promise<Response> => {
 export const oauthFetch =
 	(fetchFn: typeof fetch, signal?: AbortSignal): typeof fetch =>
 	async (input, init) => {
-		oauthEndpoint(
-			typeof input === "object" && "url" in input && typeof input.url === "string"
-				? input.url
-				: String(input),
-		)
+		requestEndpoint(input)
 		const timeout = AbortSignal.timeout(HTTP_TIMEOUT_MS)
 		const deadline = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
 		deadline.throwIfAborted()
@@ -210,11 +202,7 @@ export const refreshOAuthTokens = async (
 		...(profile.resource === null ? {} : { resource: profile.resource }),
 		scope: grant.scope,
 		fetchFn: async (input, init) => {
-			const url = oauthEndpoint(
-				typeof input === "object" && "url" in input && typeof input.url === "string"
-					? input.url
-					: String(input),
-			)
+			const url = requestEndpoint(input)
 			if (url.href !== endpoint.href || dispatched || !(await options.mayDispatch())) {
 				throw new Error("The connection changed before its token request.")
 			}
