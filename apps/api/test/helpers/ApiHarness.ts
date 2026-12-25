@@ -95,6 +95,7 @@ import { SessionClient } from "../../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../../src/Session/SessionClient.ts"
 import { EvalSettlement, makeEvalSettlement } from "../../src/Evals/EvalSettlement.ts"
 import { makeSessionClientMemory } from "../../src/Session/SessionClientMemory.ts"
+import { SessionVersionMoverLive } from "../../src/Http/SessionVersionMoverLive.ts"
 import { SessionEventBusLive } from "../../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../../src/Session/SessionRunner.ts"
 import type { WebhookHttpSender } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
@@ -1502,7 +1503,7 @@ export const makePiDurableTestLayer = (
 		Layer.succeed(EvalSettlement, evalSettlement),
 		// No test may start failing on the day a provider retires the model it happens to name.
 		Layer.succeed(ModelRetirements, []),
-		memoryCallsLive.pipe(Layer.provideMerge(base)),
+		Layer.merge(memoryCallsLive, SessionVersionMoverLive).pipe(Layer.provideMerge(base)),
 	)
 
 	const recordListing = (changes: ReadonlyArray<ListingChange>) =>

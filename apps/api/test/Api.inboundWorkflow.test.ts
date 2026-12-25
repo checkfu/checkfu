@@ -4460,7 +4460,7 @@ it(
 			yield* publish(agentId, {
 				memory_stores: [{ type: "memory_store", memory_store_id: store.id }],
 			})
-			yield* read("POST", `/v1/memory_stores/${store.id}/archive`, {})
+			yield* read("POST", `/v1/memory_stores/${store.id}/archive`)
 			yield* post(binding.path, yield* signedNumberText("wamid.dHdv", "Two"))
 			yield* settle(2)
 			expect(replies.at(-1)).toBe(`${signedNumber} US.1 Reply to Two`)

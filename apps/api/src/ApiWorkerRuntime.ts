@@ -109,6 +109,7 @@ import {
 } from "./Tenant/TenantDataStores.ts"
 import { ResizeMessageImage } from "./Http/MessageImages.ts"
 import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
+import { SessionVersionMoverLive } from "./Http/SessionVersionMoverLive.ts"
 import { dashboardSession } from "./Http/ApiKeyAuth.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { FailedKeyLimiterLive } from "./Http/FailedAuthentication.ts"
@@ -443,8 +444,17 @@ const apiWorkerGraph = Layer.mergeAll(
 			TenantClientLive,
 			SessionClientRuntimeLive,
 			SessionRunnerRuntimeLive,
-			SessionEventBusRuntimeLive,
-			ProviderCredentialRegistryLive,
+			SessionVersionMoverLive.pipe(
+				Layer.provide([
+					TenantClientLive,
+					SessionClientRuntimeLive,
+					SessionEventBusRuntimeLive,
+					ProviderCredentialRegistryLive,
+					ArtifactStoreLive,
+					FileStoreLive,
+					AuditStoreLive,
+				]),
+			),
 			ArtifactStoreLive,
 			FileStoreLive,
 			ModelImageSupportLive,
