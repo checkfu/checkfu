@@ -15,11 +15,12 @@ import { MAX_QUERY_INTEGER, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
 import { apiRequest, checkfu } from "../api.ts"
 import {
 	actionLink,
-	CollectionError,
 	collectionError,
+	CollectionError,
 	Plus,
 	routeLink,
 } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { Pager } from "../effect-ui/CollectionPager.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -580,9 +581,7 @@ const Sessions = Html.component({
 				: Callout(h, "error", [
 						error.message,
 						" ",
-						Button(h, { size: "sm", variant: "outline" })
-							.on("click", SessionsMessage.ClickedRetry())
-							.children("Try again"),
+						retryButton(h, error, SessionsMessage.ClickedRetry()),
 					]),
 			firstSession
 				? h.section

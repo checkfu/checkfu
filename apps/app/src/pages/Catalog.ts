@@ -16,12 +16,13 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
-	CatalogChanged,
 	actionLink,
+	CatalogChanged,
 	CollectionError,
 	Plus,
 	routeLink,
 } from "../effect-ui/Collection.ts"
+import { retryButton } from "../effect-ui/RetryButton.ts"
 import { Pager } from "../effect-ui/CollectionPager.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -513,9 +514,7 @@ export const Catalog = Html.component({
 					: Callout(h, "error", [
 							error.message,
 							" ",
-							Button(h, { size: "sm", variant: "outline" })
-								.on("click", CatalogMessage.ClickedRetry())
-								.children("Try again"),
+							retryButton(h, error, CatalogMessage.ClickedRetry()),
 						]),
 				firstPageEmpty
 					? h.section
