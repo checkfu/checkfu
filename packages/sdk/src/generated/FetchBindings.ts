@@ -9001,7 +9001,7 @@ export type JsonCodingTaskInputInput = {
 	readonly task: string
 	readonly mode: "patch" | "pr"
 	readonly budget_micro_usd: number
-	readonly credential?: string | undefined
+	readonly credential?: JsonSecretInput | undefined
 }
 export type JsonFileOrigin =
 	| { readonly type: "upload" }
@@ -9720,7 +9720,7 @@ export type JsonInputBlockInput = JsonTextBlockInput | JsonImageInputBlockInput
 export type JsonGitHubRepositoryParamsInput = {
 	readonly type: "github_repository"
 	readonly url: string
-	readonly authorization_token?: string | undefined
+	readonly authorization_token?: JsonSecretInput | undefined
 	readonly access?: "read_write" | "read_only" | undefined
 	readonly checkout?:
 		| { readonly type: "branch"; readonly name: string }
@@ -9997,7 +9997,7 @@ export type JsonSessionResourceDeleted = {
 	readonly id: string
 	readonly type: "session_resource_deleted"
 }
-export type JsonUpdateSessionResourceBodyInput = { readonly authorization_token: string }
+export type JsonUpdateSessionResourceBodyInput = { readonly authorization_token: JsonSecretInput }
 export type JsonCreateSessionRunBodyInput = {
 	readonly prompt: string
 	readonly actor?: string | undefined
