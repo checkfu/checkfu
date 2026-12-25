@@ -104,9 +104,10 @@ const makeFakeSandbox = (controls: FakeSandboxControls = {}) => {
 				recordBytes(encoder.encode(stdout).byteLength)
 				return Effect.succeed({ exitCode: ran.status ?? 1, stdout, stderr: ran.stderr })
 			}
-			if (argv[0] === "/usr/bin/python3" && argv[1] === "-I" && argv[2] === "-c") {
-				const mode = argv[4] ?? ""
-				const root = argv[5] ?? ""
+			if (argv[0] === "/usr/bin/python3") {
+				const script = argv.indexOf("-c") + 1
+				const mode = argv[script + 1] ?? ""
+				const root = argv[script + 2] ?? ""
 				if (mode === "scan" && controls.scanResult !== undefined) {
 					return Effect.succeed(controls.scanResult(root))
 				}
@@ -119,10 +120,10 @@ const makeFakeSandbox = (controls: FakeSandboxControls = {}) => {
 								: decoder.decode(options.stdin)
 					controls.beforeReadBatch(JSON.parse(rawStdin) as ReadonlyArray<string>)
 				}
-				const mapped = [...argv.slice(0, 5), toHost(root), ...argv.slice(6)]
-				const bin = mapped[0] ?? "/usr/bin/python3"
-				const ran = spawnSync(bin, mapped.slice(1), {
+				const mapped = argv.with(script + 2, toHost(root))
+				const ran = spawnSync("/usr/bin/python3", mapped.slice(1), {
 					encoding: "utf8",
+					env: { ...process.env, LC_ALL: "en_US.ISO8859-1" },
 					...(options?.stdin === undefined ? {} : { input: options.stdin }),
 				})
 				recordBytes(encoder.encode(ran.stdout).byteLength)
