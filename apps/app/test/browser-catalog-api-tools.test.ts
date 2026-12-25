@@ -16,7 +16,7 @@ import {
 } from "../../api/test/workerd/WorkerdStack.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { catalogApiPreset } from "../src/pages/CatalogApiPreset.ts"
-import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, openDashboardLink, until, withChrome } from "./helpers/Chrome.ts"
 import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
@@ -188,6 +188,13 @@ it.skipIf(!required && !chrome)(
 										await page.click("Use selected operations")
 										await page.text("Review stripe")
 										expect(fetchDocument).not.toHaveBeenCalled()
+										await openDashboardLink(browser.evaluate, "/sessions")
+										await page.text("Leave without saving?")
+										await page.click("Discard and leave")
+										await until(
+											() => browser.evaluate<boolean>(`location.pathname === "/sessions"`),
+											"the Sessions page after discarding the new agent",
+										)
 										await browser.send("Page.navigate", { url: origin + "/agents/new?api=stripe" })
 										await page.click("Use linked OpenAPI document")
 										await page.text("GET /linked_0")
