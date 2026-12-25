@@ -749,6 +749,16 @@ const publishedBefore = async (
 	return newestTurnsWithin(messages, limit)
 }
 
+/** Withdraws the turn's steers that still wait: Pi would answer them in a run of their own at the next write. */
+const withdrawQueuedSteers = async (pi: Harness, operationId: string): Promise<void> => {
+	for (const steer of await turnSteers(pi, operationId)) {
+		const record = await submissionOf(pi, steer)
+		if (record?.status === "queued") {
+			await pi.abortSubmission(record.id, BACKGROUND_CONTEXT, ROOT_CONVERSATION_ID)
+		}
+	}
+}
+
 const omitTurnEntries = async (
 	pi: Harness,
 	operationId: string,
@@ -795,6 +805,7 @@ const omitTurnEntries = async (
 					},
 				]),
 	]
+	await withdrawQueuedSteers(pi, operationId)
 	const submission = await conversation.submit(
 		{
 			type: "write",
