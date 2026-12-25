@@ -6684,7 +6684,7 @@ export class EffectCustodyResource {
 		this.#runtime = runtime
 	}
 
-	/** Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again. */
+	/** Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again. */
 	rewrap(
 		params: RequestBody<"custody", "rewrap">,
 		options: WithResponseRequestOptions<never>,
@@ -13737,7 +13737,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
+	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
 	createToken(
 		sessionId: PathParam<"sessions", "createToken", "session_id">,
 		params: RequestBody<"sessions", "createToken"> | undefined,

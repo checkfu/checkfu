@@ -3424,6 +3424,12 @@ export const SendSessionEventsBody = Schema.Struct({
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("user.interrupt"),
+				actor: Schema.optionalKey(
+					Actor.annotate({
+						description:
+							"The person stopping the turn, in your own words. Anyone may stop any person's turn; the event records who did.",
+					}),
+				),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -4902,6 +4908,7 @@ export type SessionQueuedInputCancelled = typeof SessionQueuedInputCancelled.Typ
 
 /** Receipt schema returned when a `user.interrupt` event is accepted by a session. */
 export const UserInterruptEventReceipt = Schema.Struct({
+	actor: Schema.optionalKey(Actor),
 	type: Schema.Literal("user.interrupt"),
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -5726,7 +5733,15 @@ const ModelResource = Schema.Struct({
 	),
 	replaced_by: Schema.optionalKey(
 		Schema.String.annotate({
-			description: "For a retired model, the model to use instead.",
+			description:
+				"The model to use instead, for a retired model and one whose provider named the day it retires.",
+		}),
+	),
+	retires_on: Schema.optionalKey(
+		Schema.String.annotate({
+			format: "date",
+			description:
+				"The day the model's provider stops serving it, as YYYY-MM-DD. Checkfu refuses the model once that day has ended in every time zone. Absent when the provider published no fixed day.",
 		}),
 	),
 	context_window: Schema.optionalKey(
@@ -9007,7 +9022,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Mint a scoped session token")
 			.annotate(
 				OpenApi.Description,
-				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
+				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -11500,7 +11515,8 @@ const Files = HttpApiGroup.make("files")
 				),
 				content_type: Schema.optionalKey(
 					ArtifactContentType.annotate({
-						description: "Media type; inferred from the filename extension when omitted",
+						description:
+							"Media type. When omitted, a raw upload's Content-Type header, unless that is application/octet-stream or application/x-www-form-urlencoded, and then the filename extension",
 					}),
 				),
 				expires_in_seconds: Schema.optionalKey(FileLifetimeFromString),
@@ -13832,7 +13848,8 @@ export const CustodyRewrap = Schema.Struct({
 		description: "Secrets that already were as the direction asks.",
 	}),
 	locked: NonNegativeInt.annotate({
-		description: "Secrets no configured key opens. Rotation leaves them as they are.",
+		description:
+			"Secrets no configured key opens, which stay as they are, and those of a part of the deployment that still runs the previous deploy, which can take up to 24 hours. A later sweep reaches the second kind.",
 	}),
 	next_cursor: Schema.NullOr(Schema.String).annotate({
 		description: "Pass it to continue the sweep; null once every vault and session is done.",
@@ -13851,7 +13868,7 @@ const Custody = HttpApiGroup.make("custody")
 			.annotate(OpenApi.Summary, "Rewrap stored secrets")
 			.annotate(
 				OpenApi.Description,
-				"Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again.",
+				"Seal every stored secret (vault credentials, OAuth grants and apps, model provider keys, caller signing keys, trace exporter headers and session repository tokens) under the active vault encryption key, one page of a workspace's vaults or of sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, and call this with direction rotate until next_cursor is null. Repeat the whole sweep until one adds up to 0 updated and 0 locked, then remove the old key and deploy again.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "custody",

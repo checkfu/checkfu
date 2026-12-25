@@ -30,6 +30,7 @@ import {
 	actionRequired,
 	CliFailure,
 	CONFLICT_EXIT_CODE,
+	failure,
 	formatClientError,
 	interrupted,
 	usageError,
@@ -584,8 +585,10 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 			})
 		}
 
+		// No message can reach a channel whose webhook the vendor does not have.
+		const unregistered = channel.registration?.status === "failed"
 		const conversation =
-			waitSeconds === undefined
+			waitSeconds === undefined || unregistered
 				? Option.none<ChannelConversation>()
 				: yield* waitForConversation(client, channel, waitSeconds)
 		if (Option.isSome(conversation)) {
@@ -603,6 +606,13 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 					onSome: ({ id, session_id, kind }) => ({ id, session_id, kind }),
 				}),
 			})
+		}
+		if (unregistered) {
+			return yield* failure(
+				`${name} channel ${channel.id} cannot receive messages: its webhook was not registered.${
+					channel.registration?.detail === undefined ? "" : ` ${channel.registration.detail}`
+				} Revoke the channel with \`${COMMAND} inbound-channels revoke --channel-id ${channel.id}\`, then run this command again.`,
+			)
 		}
 		if (waitSeconds !== undefined && Option.isNone(conversation)) {
 			return yield* actionRequired(

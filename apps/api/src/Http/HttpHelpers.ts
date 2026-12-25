@@ -189,6 +189,15 @@ export const rejectArchived = (message: string, resourceId?: string) =>
 		...(resourceId === undefined ? {} : { resource_id: resourceId }),
 	})
 
+/** Refuses work on a session that takes none any more: an archived one, or one a terminal error ended. */
+export const rejectEnded = (
+	sessionId: string,
+	session: { readonly archived_at: DateTime.Utc | null } | null,
+) =>
+	session === null || session.archived_at === null
+		? reject(409, `Session ${sessionId} is terminated. Create a new session to go on.`)
+		: rejectArchived(`Session ${sessionId} is archived. Create a new session to go on.`, sessionId)
+
 export const rejectWorkspaceErasing = (workspaceId: string) =>
 	reject(409, `Workspace ${workspaceId} is being erased.`)
 
@@ -257,13 +266,21 @@ export const DEFAULT_RETRY_AFTER_SECONDS = 30
 export const retryAfterSeconds = (retryAt: number, now: number): number =>
 	Math.max(1, Math.ceil((retryAt - now) / 1000))
 
+/** Refuses with 429 and, when the wait is known, says it in the message and in `Retry-After`. */
 export const rateLimited = (message: string, retryAt?: number, code?: ErrorCode) =>
 	Effect.gen(function* () {
-		if (retryAt !== undefined) {
-			const hint = yield* RetryHint
-			hint.after = retryAfterSeconds(retryAt, yield* Clock.currentTimeMillis)
+		const extra = code === undefined ? undefined : { code }
+		if (retryAt === undefined) {
+			return yield* reject(429, message, extra)
 		}
-		return yield* reject(429, message, code === undefined ? undefined : { code })
+		const hint = yield* RetryHint
+		const seconds = retryAfterSeconds(retryAt, yield* Clock.currentTimeMillis)
+		hint.after = seconds
+		return yield* reject(
+			429,
+			`${message} Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
+			extra,
+		)
 	})
 
 export const retryAfterCommit = (message: string) =>

@@ -2180,7 +2180,9 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 
 					const unsupported = yield* update(agent.id, { version: 8, model: "not-a-model" })
 					expect(unsupported.status).toBe(400)
-					expect((yield* errorOf(unsupported)).message).toBe('Unsupported model "not-a-model".')
+					expect((yield* errorOf(unsupported)).message).toBe(
+						'Unsupported model "not-a-model". GET /v1/models lists the models you can use.',
+					)
 
 					const oversizedModel = yield* update(agent.id, {
 						version: 8,
@@ -2195,7 +2197,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(missing.status).toBe(404)
 					expect(yield* errorOf(missing)).toEqual({
 						type: "not_found_error",
-						message: "Agent does not exist.",
+						message: "Agent agent_never_created does not exist.",
 						code: "resource_not_found",
 						resource_id: "agent_never_created",
 					})
