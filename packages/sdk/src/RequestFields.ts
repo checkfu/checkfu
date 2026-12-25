@@ -81,20 +81,33 @@ export const formatIssue = (issue: SchemaIssue.Issue): string =>
 		)
 		.join("\n")
 
-const hasUnknownField = (issue: SchemaIssue.Issue): boolean => {
+const hasField = (
+	issue: SchemaIssue.Issue,
+	matches: (field: SchemaIssue.Issue) => boolean,
+): boolean => {
 	switch (issue._tag) {
 		case "Encoding":
-			return hasUnknownField(issue.issue)
+			return hasField(issue.issue, matches)
 		case "Composite":
 			return issue.issues.some(
-				(field) =>
-					field._tag === "Pointer" &&
-					field.path.length === 1 &&
-					field.issue._tag === "UnexpectedKey",
+				(field) => field._tag === "Pointer" && field.path.length === 1 && matches(field.issue),
 			)
 		default:
 			return false
 	}
+}
+
+const isUnknownField = (field: SchemaIssue.Issue) => field._tag === "UnexpectedKey"
+
+const isOtherLiteral = (field: SchemaIssue.Issue) =>
+	field._tag === "InvalidType" && SchemaAST.isLiteral(field.ast)
+
+/** The one form of a union that a refused value was meant as, if its fields tell. */
+const meantForm = (forms: ReadonlyArray<SchemaIssue.Issue>) => {
+	const named = forms.filter((form) => !hasField(form, isOtherLiteral))
+	const fitting =
+		named.length === 1 ? named : named.filter((form) => !hasField(form, isUnknownField))
+	return fitting.length === 1 ? fitting[0] : undefined
 }
 
 const atField = (path: ReadonlyArray<PropertyKey>, describe: (key: string) => string) => {
@@ -131,9 +144,8 @@ const fieldMessage = (
 			}
 			const [first, ...others] = issue.issues
 			if (issue._tag === "AnyOf" && others.length > 0) {
-				// Of a union's forms, the one that has every field that was sent is the one meant.
-				const [meant, ...rest] = issue.issues.filter((form) => !hasUnknownField(form))
-				if (meant !== undefined && rest.length === 0) {
+				const meant = meantForm(issue.issues)
+				if (meant !== undefined) {
 					return messageAt(meant, path)
 				}
 			}
