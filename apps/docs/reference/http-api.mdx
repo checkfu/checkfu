@@ -51,7 +51,7 @@ Send your credential via `Authorization: Bearer <key>` or `x-api-key: <key>`. Mi
 
 Pass `X-Checkfu-Workspace: <workspace_id>` with a root key to target a non-default [Workspace](/concepts/workspaces) (defaults to `ws_default`).
 
-Provider deliveries to `POST /v1/incoming/{binding_id}` and `POST /v1/incoming/channels/{channel_id}` authenticate the exact raw delivery bytes using the vendor's signature scheme instead of an API key. See [Incoming integrations](/guides/incoming-integrations) and [Channels](/concepts/channels).
+Provider deliveries to `POST /v1/incoming/{binding_id}`, where a Channel also receives under its own ID, authenticate the exact raw delivery bytes using the vendor's signature scheme instead of an API key. See [Incoming integrations](/guides/incoming-integrations) and [Channels](/concepts/channels).
 
 ### Who may call each operation
 
@@ -63,7 +63,7 @@ Every operation declares the callers it accepts, and the OpenAPI document carrie
 
 ## Request conventions
 
-- JSON endpoints require `Content-Type: application/json` (otherwise `415`). `POST /v1/files`, `POST /v1/incoming/{binding_id}`, and `POST /v1/incoming/channels/{channel_id}` accept raw bytes; signed deliveries verify exact wire bytes regardless of `Content-Type`.
+- JSON endpoints require `Content-Type: application/json` (otherwise `415`). `POST /v1/files` and `POST /v1/incoming/{binding_id}` accept raw bytes; signed deliveries verify exact wire bytes regardless of `Content-Type`.
 - Field names are `snake_case`, timestamps are ISO 8601 UTC, and IDs are opaque strings.
 - Most updates use `POST` to the resource URL. The few routes that use `PUT` or `PATCH` are in the table below.
 - Optimistic concurrency uses `version` (Agents, Environments), `revision` (Automations), or `precondition.content_sha256` (Memories); stale writes return `409`.
