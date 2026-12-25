@@ -11,6 +11,7 @@ import * as Schedule from "effect/Schedule"
 import type * as Scope from "effect/Scope"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { WorkflowOutputs } from "@checkfu/domain/Automation"
+import { ObjectUpdating } from "../src/Placement.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import { parseRunPosition } from "../src/Workflow/AutomationRunRecords.ts"
 import {
@@ -90,7 +91,13 @@ const pollUntil = <A>(
 
 const run = async <A>(
 	body: (
-		api: ReturnType<typeof makeClient> & { reads: { id: string; meta: number; details: number } },
+		api: ReturnType<typeof makeClient> & {
+			reads: { id: string; meta: number; details: number }
+			/** objects that refuse their next `eraseContents`, as one of the release before does */
+			updating: Set<string>
+			/** runs read as v0.0.9 left them when their delivery was deleted: marked, with all they held */
+			marked: Set<string>
+		},
 	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
 	outputs?: WorkflowOutputs["Service"],
 ): Promise<A> => {
@@ -102,6 +109,8 @@ const run = async <A>(
 			Effect.gen(function* () {
 				const client = yield* AutomationClient
 				const reads = { id: "", meta: 0, details: 0 }
+				const updating = new Set<string>()
+				const marked = new Set<string>()
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 					outputs === undefined ? identity : Effect.provideService(WorkflowOutputs, outputs),
 					Effect.provideService(AutomationClient, {
@@ -110,6 +119,12 @@ const run = async <A>(
 							const stub = client.forRun(id)
 							return {
 								...stub,
+								eraseContents: () =>
+									Effect.suspend(() =>
+										updating.delete(id)
+											? Effect.die(new ObjectUpdating({ method: "eraseContents" }))
+											: stub.eraseContents(),
+									),
 								getRun: () =>
 									Effect.suspend(() => {
 										if (id === reads.id) {
@@ -122,13 +137,21 @@ const run = async <A>(
 										if (id === reads.id) {
 											reads.details++
 										}
-										return stub.getDetails()
+										return stub
+											.getDetails()
+											.pipe(
+												Effect.map((details) =>
+													marked.has(id)
+														? { ...details, delivery_sealed: true, delivery_erased: true }
+														: details,
+												),
+											)
 									}),
 							}
 						},
 					}),
 				)
-				return yield* body({ ...makeClient(apiFetch), reads })
+				return yield* body({ ...makeClient(apiFetch), reads, updating, marked })
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {
@@ -200,16 +223,28 @@ describe("Automation branch access and top-level run node validation", () => {
 					const stored_output = { size_bytes: 3000, sha256: "0".repeat(64) }
 					yield* client.forRun(branch ?? started.body.id).patchDetails({
 						progress_json: JSON.stringify({
-							steps: [{ node: "hold", type: "approve", exit: "approved", stored_output }],
+							steps: [
+								{ node: "hold", type: "approve", exit: "approved", stored_output },
+								{ node: "end", type: "end", exit: null, output: "private" },
+							],
 						}),
 					})
 					const output = `${path}/steps/1/output${branch === undefined ? "" : `?branch_id=${branch}`}`
 					expect(yield* api.get(output)).toEqual({ status: 200, body: { output: "kept" } })
+					const read = branch === undefined ? path : `${path}?branch_id=${branch}`
+					expect(JSON.stringify(yield* api.get(read))).toContain("private")
+					api.marked.add(started.body.id)
+					expect(JSON.stringify(yield* api.get(read))).not.toContain("private")
+					api.marked.clear()
 					expect(yield* api.delete(`${path}/delivery`)).toEqual({
 						status: 200,
 						body: { deleted: true },
 					})
 					expect((yield* api.get(output)).status).toBe(404)
+					expect((yield* api.get<{ readonly error: unknown }>(path)).body.error).toEqual({
+						type,
+						message: "The message was deleted with the run's delivery.",
+					})
 				}),
 			{
 				put: () => Effect.die("no output is stored here"),
@@ -225,6 +260,128 @@ describe("Automation branch access and top-level run node validation", () => {
 			},
 		)
 	})
+
+	it("deletes a finished run's input, outputs and result, and keeps its history", () =>
+		run((api) =>
+			Effect.gen(function* () {
+				const map = (then: string) => ({
+					type: "transform",
+					items: "{{trigger.body.items}}",
+					operation: { type: "map", fields: { value: "{{trigger.item}}" } },
+					then: { out: then, error: null },
+				})
+				const automation = yield* api.post<{ readonly id: string }>("/v1/automations", {
+					name: "Deleted contents",
+					start: "produce",
+					nodes: {
+						produce: map("fork"),
+						fork: {
+							type: "parallel",
+							branches: {
+								left: { type: "inline", start: "inside" },
+								right: { type: "inline", start: "right_end" },
+							},
+							then: { out: "done", error: null },
+						},
+						inside: map("left_end"),
+						right_end: { type: "end" },
+						left_end: { type: "end", result: "{{nodes.produce.output}}" },
+						done: { type: "end", result: "{{nodes.fork.output}}" },
+					},
+				})
+				expect(automation.status, JSON.stringify(automation.body)).toBe(201)
+				const started = yield* api.post<RunBody>(
+					`/v1/automations/${automation.body.id}/run_with_input`,
+					{ input: { items: ["private"] } },
+				)
+				const path = `/v1/automation_runs/${started.body.id}`
+				const before = (yield* pollUntil(
+					api.get<RunBody>(path),
+					({ body }) => body.status === "succeeded",
+				)).body
+				const left = before.steps?.find(({ node }) => node === "fork")?.branch_runs?.["left"] ?? ""
+				const reads = [
+					path,
+					`${path}?branch_id=${left}`,
+					`/v1/automations/${automation.body.id}/runs`,
+					"/v1/automation_runs",
+				]
+				for (const read of reads) {
+					expect(JSON.stringify(yield* api.get(read)), read).toContain("private")
+				}
+
+				const showsNothing = Effect.gen(function* () {
+					for (const read of reads) {
+						const answer = yield* api.get(read)
+						expect(answer.status).toBe(200)
+						expect(JSON.stringify(answer), read).not.toContain("private")
+					}
+					for (const output of ["1/output", `1/output?branch_id=${left}`]) {
+						expect((yield* api.get(`${path}/steps/${output}`)).status).toBe(404)
+					}
+				})
+				api.marked.add(started.body.id)
+				yield* showsNothing
+				api.marked.clear()
+
+				api.updating.add(left)
+				expect((yield* api.delete(`${path}/delivery`)).status).toBe(503)
+				for (let attempt = 0; attempt < 2; attempt += 1) {
+					expect((yield* api.delete(`${path}/delivery`)).status).toBe(200)
+				}
+				yield* showsNothing
+				expect((yield* api.get<RunBody>(path)).body.steps).toEqual(
+					before.steps?.map(({ output: _output, ...step }) => step),
+				)
+				for (const id of [started.body.id, left]) {
+					const object = (yield* AutomationClient).forRun(id)
+					const held = [yield* object.getRun(), yield* object.getDetails()]
+					expect(JSON.stringify([...held, yield* object.listForkBranches("fork")])).not.toContain(
+						"private",
+					)
+				}
+			}),
+		))
+
+	it("keeps a finished child's result until the run that waits for it has taken it", () =>
+		run((api) =>
+			Effect.gen(function* () {
+				const child = yield* api.post<{ readonly id: string }>("/v1/automations", {
+					name: "Child",
+					start: "end",
+					nodes: { end: { type: "end", result: "{{trigger.body}}" } },
+				})
+				const parent = yield* api.post<{ readonly id: string }>("/v1/automations", {
+					name: "Parent",
+					start: "fork",
+					nodes: {
+						fork: {
+							type: "parallel",
+							branches: {
+								child: { automation_id: child.body.id, input: "kept" },
+								hold: { type: "inline", start: "hold" },
+							},
+							then: { out: null, error: null },
+						},
+						hold: {
+							type: "approve",
+							message: "Go on?",
+							then: { approved: null, declined: null, timed_out: null },
+						},
+					},
+				})
+				yield* api.post(`/v1/automations/${parent.body.id}/run`)
+				const list = yield* pollUntil(
+					api.get<{ readonly data: ReadonlyArray<RunBody> }>(
+						`/v1/automations/${child.body.id}/runs`,
+					),
+					({ body }) => body.data[0]?.status === "succeeded",
+				)
+				const path = `/v1/automation_runs/${list.body.data[0]?.id ?? ""}`
+				expect((yield* api.delete(`${path}/delivery`)).status).toBe(409)
+				expect((yield* api.get(path)).body).toMatchObject({ result: "kept" })
+			}),
+		))
 
 	it(
 		"blocks cross-tenant and unrelated branch_id reads while allowing reachable inline branches",

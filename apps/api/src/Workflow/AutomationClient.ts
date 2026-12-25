@@ -282,6 +282,7 @@ export const AutomationClientLive = Layer.effect(
 				settled: () => call("settled", (s) => s.settled()),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
 				patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
+				eraseContents: () => call("eraseContents", (s) => s.eraseContents()),
 				eraseWithBranches: () => call("eraseWithBranches", (s) => s.eraseWithBranches()),
 			}
 		}
@@ -410,6 +411,7 @@ export const makeAutomationClientFromStores = (
 			settled: () => Effect.void,
 			getDetails: () => runSync(() => s().getDetails()),
 			patchDetails: (patch) => runSync(() => s().patchDetails(patch)),
+			eraseContents: () => runSync(() => s().eraseContents()),
 			eraseWithBranches: () => runSync(() => s().eraseAll()),
 		}
 	},

@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema"
 import { POLL_STATE_KEY, decodePollState } from "./AutomationPolling.ts"
 import type { PollState } from "./AutomationPolling.ts"
 import { stateRevision } from "./AutomationRuntimeStore.ts"
+import type { AutomationRunDetailsRecord } from "./AutomationRuntimeStore.ts"
 import type { AutomationStub } from "./AutomationClient.ts"
 import type { StartAutomationRunInput } from "./AutomationRunExecutorService.ts"
 import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
@@ -664,6 +665,109 @@ export const parseRunProgress = (raw: string): StoredRunProgress => {
 		...(parsed.branch_steps === undefined ? {} : { branch_steps: parsed.branch_steps }),
 		...(parsed.inherited_steps === undefined ? {} : { inherited_steps: parsed.inherited_steps }),
 		...(parsed.next === undefined ? {} : { next: parsed.next }),
+	}
+}
+
+const ERASED_MESSAGE = "The message was deleted with the run's delivery."
+
+/** A step as a deleted run keeps it: where it went, when, how large its output was, and what kind of error it met. */
+export const withoutStepContents = ({
+	output: _output,
+	stored_output,
+	error,
+	...step
+}: AutomationRunStep): AutomationRunStep => ({
+	...step,
+	...(stored_output === undefined
+		? {}
+		: { stored_output: { size_bytes: stored_output.size_bytes, sha256: stored_output.sha256 } }),
+	...(error === undefined ? {} : { error: { type: error.type, message: ERASED_MESSAGE } }),
+})
+
+const withoutJoinContents = (join: StoredPendingJoin): StoredPendingJoin => {
+	if (join.kind === "parallel") {
+		return {
+			...join,
+			branches: join.branches.map(({ reused_output: _output, start_error, ...branch }) => ({
+				...branch,
+				...(start_error === undefined
+					? {}
+					: { start_error: { ...start_error, message: ERASED_MESSAGE } }),
+			})),
+		}
+	}
+	return join.kind === "child"
+		? join
+		: {
+				...join,
+				prior_items: join.prior_items.map((item) =>
+					item.ok ? { ok: true, output: null } : { ...item, message: ERASED_MESSAGE },
+				),
+			}
+}
+
+/** A run as its deletion leaves it: no trigger body, output, result, answer or error message. */
+export const withoutRunContents = (
+	meta: Pick<AutomationRunMeta, "triggerJson" | "outputsJson" | "error">,
+	details: Pick<AutomationRunDetailsRecord, "position_json" | "progress_json">,
+) => {
+	const trigger = parseRunTrigger(meta.triggerJson)
+	const outcome = parseRunOutcome(meta.outputsJson)
+	const progress = parseRunProgress(details.progress_json)
+	const {
+		script_result: _script,
+		active_wait,
+		pending_join,
+		...position
+	} = parseRunPosition(details.position_json)
+	return {
+		meta: {
+			triggerJson: JSON.stringify(
+				trigger === null ? {} : { ...trigger, delivery: undefined, trigger_payload: undefined },
+			),
+			outputsJson: JSON.stringify(
+				outcome === null
+					? {}
+					: {
+							...outcome,
+							result: undefined,
+							...(outcome.error === undefined || outcome.error === null
+								? {}
+								: { error: { type: outcome.error.type, message: ERASED_MESSAGE } }),
+						},
+			),
+			// a run without an outcome has a fixed text here, which its settlement goes by
+			error: meta.error === null || outcome === null ? meta.error : ERASED_MESSAGE,
+		},
+		details: {
+			delivery_body: null,
+			progress_json: JSON.stringify({
+				...progress,
+				steps: progress.steps.map(withoutStepContents),
+				...(progress.inherited_steps === undefined
+					? {}
+					: { inherited_steps: progress.inherited_steps.map(withoutStepContents) }),
+				...(progress.branch_steps === undefined
+					? {}
+					: {
+							branch_steps: Object.fromEntries(
+								Object.entries(progress.branch_steps).map(([id, steps]) => [
+									id,
+									steps.map(withoutStepContents),
+								]),
+							),
+						}),
+			} satisfies StoredRunProgress),
+			position_json: JSON.stringify({
+				...position,
+				...(active_wait === undefined || active_wait === null
+					? {}
+					: { active_wait: { ...active_wait, message: null } }),
+				...(pending_join === undefined || pending_join === null
+					? {}
+					: { pending_join: withoutJoinContents(pending_join) }),
+			} satisfies StoredRunPosition),
+		},
 	}
 }
 

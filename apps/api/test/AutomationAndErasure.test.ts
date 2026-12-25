@@ -274,6 +274,107 @@ describe("AutomationDO and AutomationRunDO", () => {
 		}
 	})
 
+	it("removes what a deleted run held and keeps its history, also when it was only marked before", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeAutomationRunStore(sql, () => 1000)
+			const error = { type: "http_unavailable", message: "private" }
+			const steps = [
+				{ node: "a", type: "http", exit: "out", output: "private", started_at: 1, finished_at: 2 },
+				{ node: "b", type: "http", exit: "error", error, input_tokens: 7 },
+			]
+			store.initRun({
+				runId: "run_1",
+				automationId: "auto_1",
+				tenantId: "ws_1",
+				triggerJson: JSON.stringify({
+					run: 1,
+					trigger_type: "webhook",
+					trigger_payload: "private",
+					delivery: { source: "github", body: "private" },
+				}),
+				graphJson: "{}",
+			})
+			store.openForkBranch("wfbranch_1", "fork")
+			store.settleForkBranch("wfbranch_1", "completed", '"private"')
+			store.recordStep({
+				nodeId: "a",
+				status: "completed",
+				inputJson: '"private"',
+				outputJson: '"private"',
+				error: "private",
+			})
+			store.openWait({ waitId: "w", nodeId: "a", kind: "signal" })
+			store.resolveWait("w", '"private"')
+			store.putBatchItem("a", 1, {
+				index: 0,
+				state: { type: "done", sessionId: "s", output: "private" },
+			})
+			store.patchDetails({
+				delivery_body: "private",
+				progress_json: JSON.stringify({
+					steps,
+					inherited_steps: steps,
+					branch_steps: { wfbranch_1: steps },
+				}),
+			})
+			store.finishRun({
+				status: "failed",
+				outputsJson: JSON.stringify({ public_status: "failed", result: "private", error }),
+				error: "private",
+				positionJson: JSON.stringify({
+					active_wait: {
+						wait_id: "w",
+						node: "a",
+						kind: "approval",
+						message: "private",
+						deadline_at: 1,
+					},
+					pending_join: {
+						kind: "parallel",
+						wait_id: "fork",
+						fork_node_id: "fork",
+						node: "fork",
+						visit: 1,
+						started_at: 1,
+						timeout_round: 0,
+						branches: [{ name: "left", kind: "reused", reused_output: "private" }],
+					},
+				}),
+			})
+			// as v0.0.9 left a run whose delivery was deleted
+			sql.exec(
+				"UPDATE run_details SET delivery_body = NULL, delivery_sealed = 1, delivery_erased = 1",
+			)
+			const held = () =>
+				[...sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")]
+					.map(({ name }) => JSON.stringify([...sql.exec(`SELECT * FROM "${String(name)}"`)]))
+					.join()
+			expect(held()).toContain("private")
+
+			const run = makeAutomationRunStore(sql, () => 1000)
+			for (let attempt = 0; attempt < 2; attempt += 1) {
+				expect(run.eraseContents()).toEqual(["wfbranch_1"])
+				expect(held()).not.toContain("private")
+			}
+			expect(run.getRun()).toMatchObject({ status: "failed", finishedAt: 1000 })
+			expect(JSON.parse(run.getDetails().progress_json)).toMatchObject({
+				steps: [
+					{ node: "a", exit: "out", started_at: 1, finished_at: 2 },
+					{ node: "b", exit: "error", error: { type: "http_unavailable" }, input_tokens: 7 },
+				],
+			})
+			run.patchDetails({ progress_json: JSON.stringify({ steps }) })
+			run.putBatchItem("a", 1, {
+				index: 1,
+				state: { type: "done", sessionId: "s", output: "private" },
+			})
+			expect(held()).not.toContain("private")
+		} finally {
+			close()
+		}
+	})
+
 	it("forgets a finished run's slot after its window, and never a running one", () => {
 		const { sql, close } = makeTestDoSql()
 		let clock = 1_700_000_000_000

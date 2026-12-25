@@ -85,6 +85,8 @@ import {
 	readAutomationUserState,
 	resetAutomationUserState,
 	toDomainTrigger,
+	withoutRunContents,
+	withoutStepContents,
 } from "../Workflow/AutomationRunRecords.ts"
 import { deterministicScheduleSlotId } from "../Workflow/AutomationStore.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
@@ -685,7 +687,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
 			}
 			const details = yield* stub.getDetails()
-			return { position, meta, details }
+			if (!details.delivery_sealed) {
+				return { position, meta, details }
+			}
+			// sealed first and marked erased last, and v0.0.9 marked a run without removing anything
+			const kept = withoutRunContents(meta, details)
+			return {
+				position,
+				meta: { ...meta, ...kept.meta },
+				details: { ...details, ...kept.details, delivery_erased: true },
+			}
 		})
 
 		type RunRecord = Effect.Success<ReturnType<typeof loadRunRecord>>
@@ -734,7 +745,19 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return { ...run, steps }
 		})
 
-		const readBranchSteps = Effect.fnUntraced(function* (
+		const readBranchSteps = (
+			runId: string,
+			rootDetails: RunRecord["details"],
+			branchId: string,
+			workspaceId: WorkspaceId,
+		) =>
+			findBranchSteps(runId, rootDetails, branchId, workspaceId).pipe(
+				Effect.map((steps) =>
+					rootDetails.delivery_erased ? steps.map(withoutStepContents) : steps,
+				),
+			)
+
+		const findBranchSteps = Effect.fnUntraced(function* (
 			runId: string,
 			rootDetails: RunRecord["details"],
 			branchId: string,
@@ -947,6 +970,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 		})
 
+		const eraseContents = (runId: string): Effect.Effect<void> =>
+			Effect.flatMap(automations.forRun(runId).eraseContents(), (branches) =>
+				Effect.forEach(branches, eraseContents, { discard: true }),
+			)
+
 		const eraseDelivery = Effect.fnUntraced(function* (raw: string) {
 			const record = yield* loadRunRecord(raw)
 			const { position, meta, details } = record
@@ -959,7 +987,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (
 				trigger?.delivery === undefined &&
 				!details.delivery_erased &&
-				!run.steps.some((step) => step.stored_output !== undefined) &&
+				run.result === undefined &&
+				!run.steps.some((step) => (step.output ?? step.stored_output) !== undefined) &&
 				!hasStoredBranchOutput &&
 				// what an unjoined branch stored is in the branch's own steps
 				(parseRunPosition(details.position_json).branch_ids ?? []).length === 0
@@ -982,6 +1011,23 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return yield* recoveryInProgress()
 				}
 			}
+			if (trigger?.parent_run_id !== undefined) {
+				const parent = automations.forRun(trigger.parent_run_id)
+				const parentMeta = yield* parent.getRun()
+				if (parentMeta?.status === "running" || parentMeta?.status === "waiting") {
+					const join = parseRunPosition((yield* parent.getDetails()).position_json).pending_join
+					const awaited =
+						join?.kind === "parallel"
+							? join.branches.map(({ run_id }) => run_id)
+							: [join?.child_run_id]
+					if (awaited.includes(raw)) {
+						return yield* reject(
+							409,
+							"Wait for the run that started this one to go on before deleting its delivery.",
+						)
+					}
+				}
+			}
 			if (outputs !== undefined) {
 				yield* outputs
 					.eraseRun({
@@ -995,11 +1041,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						),
 					)
 			}
-			yield* automations.forRun(raw).patchDetails({
-				delivery_body: null,
-				delivery_sealed: true,
-				delivery_erased: true,
-			})
+			yield* eraseContents(raw)
+			yield* automations.forRun(raw).patchDetails({ delivery_erased: true })
 			yield* patchAutomationStats(automations.forAutomation(position.id), (cur) => ({
 				...cur,
 				delivery_erasure_revision: cur.delivery_erasure_revision + 1,
