@@ -2274,6 +2274,12 @@ export const ListRunIndexResponse = Schema.Struct({
 				"Runs per group_by value, most runs first, at most 100. Present only when group_by is set.",
 		}),
 	),
+	groups_truncated: Schema.optionalKey(
+		Schema.Literal(true).annotate({
+			description:
+				"True when more than 100 groups match, so that groups leaves some out. Absent otherwise. Filter by agent_id or actor to read one that is left out, or page through data to add up all of them.",
+		}),
+	),
 })
 /** A decoded answer of GET /v1/runs. */
 export type ListRunIndexResponse = typeof ListRunIndexResponse.Type
@@ -8590,7 +8596,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Update an agent")
 			.annotate(
 				OpenApi.Description,
-				"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions.",
+				"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -11276,7 +11282,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Pause an automation")
 			.annotate(
 				OpenApi.Description,
-				"Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
+				"Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",

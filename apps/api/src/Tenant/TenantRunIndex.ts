@@ -99,7 +99,8 @@ export interface TenantRunIndexPage {
 
 /** How long runs stay in the index, from when they finished. */
 export const RUN_INDEX_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
-const MAX_GROUPS = 100
+/** Most groups one grouped run read answers. */
+export const MAX_RUN_GROUPS = 100
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const GROUP_KEY: Record<TenantRunIndexGroupBy, string> = {
@@ -258,6 +259,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		}
 	}
 
+	/** Answers one group more than `MAX_RUN_GROUPS` when there are more, so that the caller can tell. */
 	const groupRuns = (
 		filter: TenantRunIndexFilter,
 		groupBy: TenantRunIndexGroupBy,
@@ -275,7 +277,7 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 			FROM runs_index WHERE ${where.clauses.join(" AND ")}
 			GROUP BY ${key} ORDER BY runs DESC, key LIMIT ?`,
 			...where.bindings,
-			MAX_GROUPS,
+			MAX_RUN_GROUPS + 1,
 		).map((row) => {
 			const value = rowNullableString(row, "key")
 			return {

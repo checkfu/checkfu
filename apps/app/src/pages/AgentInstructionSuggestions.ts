@@ -1,4 +1,9 @@
-import { agentsTestInstructionSuggestions, agentsUpdate } from "@checkfu/sdk/fetch"
+import {
+	agentsTestInstructionSuggestions,
+	agentsUpdate,
+	evalRunsCreate,
+	evalRunsRetrieve,
+} from "@checkfu/sdk/fetch"
 import { Chip, DataTable } from "@checkfu/ui/collection"
 import type { Tone } from "@checkfu/ui/chip-styles"
 import { Button, Callout, Select } from "@checkfu/ui/controls"
@@ -30,6 +35,7 @@ const styles = stylex.create({
 const Message = UiSchema.TaggedEnum({
 	PickedSet: { id: Schema.String },
 	ClickedTest: {},
+	ClickedAgain: { run: Schema.String },
 	Tested: {},
 	ClickedApply: { issue: Schema.String, system: Schema.String },
 	CancelApply: {},
@@ -70,6 +76,37 @@ class TestChanges extends Command.Service<TestChanges>()("dashboard/TestInstruct
 				await apiRequest(agentsTestInstructionSuggestions, {
 					path: { agent_id: agent },
 					body: { eval_set_id: evalSet },
+				})
+				return Message.Tested()
+			} catch (error) {
+				return Message.Failed({ message: errorMessage(error) })
+			}
+		}),
+	)
+}
+
+/** Starts a test again as it was. Its key is the run's, so one run without an answer is replaced once. */
+class TestAgain extends Command.Service<TestAgain>()("dashboard/TestInstructionsAgain", {
+	args: { run: Schema.String },
+	success: Message,
+	invalidates: () => [SuggestionsChanged],
+}) {
+	static readonly layer = this.toLayer(({ run }) =>
+		Effect.promise(async () => {
+			try {
+				const { eval_set_id, eval_set_version, agent_id, agent_version, system } = await apiRequest(
+					evalRunsRetrieve,
+					{ path: { eval_run_id: run } },
+				)
+				await apiRequest(evalRunsCreate, {
+					body: {
+						eval_set_id,
+						eval_set_version,
+						agent_id,
+						agent_version,
+						...(system === null ? {} : { system }),
+					},
+					idempotencyKey: `instruction-test-again-${run}`,
 				})
 				return Message.Tested()
 			} catch (error) {
@@ -146,6 +183,10 @@ export const AgentInstructionSuggestions = Html.component({
 					: $.evolve({ step: Step.Testing() }).run(
 							TestChanges.make({ agent: $.props.agent, evalSet: $.model.evalSet }),
 						),
+			ClickedAgain: ($, { run }) =>
+				busy($.model.step)
+					? $.model
+					: $.evolve({ step: Step.Testing() }).run(TestAgain.make({ run })),
 			Tested: ($) => $.evolve({ step: Step.Idle() }),
 			ClickedApply: ($, { issue, system }) =>
 				busy($.model.step) ? $.model : $.evolve({ step: Step.Confirming({ issue, system }) }),
@@ -187,6 +228,22 @@ export const AgentInstructionSuggestions = Html.component({
 			const error = errorOf(h.queries.suggestions)
 			const sets = valueOf(h.queries.sets) ?? []
 			const pending = busy(step)
+			const again = (run: RunTotals, name: string) =>
+				h.span.children(
+					Chip(h, "No answer", "gray"),
+					h.span.children(" No case finished."),
+					" ",
+					Button(h, { variant: "outline", size: "sm" })
+						.disabled(pending)
+						.attr("aria-label", `Run the test of ${name} again`)
+						.on("click", Message.ClickedAgain({ run: run.eval_run_id }))
+						.children("Run again"),
+					h.span
+						.attrs(sx(ui.hint))
+						.children(
+							` Runs ${run.summary.cases} ${run.summary.cases === 1 ? "case" : "cases"} again. Each case, and each question of a rubric, costs model calls.`,
+						),
+				)
 			const confirming = step._tag === "Confirming" ? step : null
 			return h.section
 				.attrs({ "aria-label": "Suggested instructions", ...sx(styles.page) })
@@ -247,9 +304,14 @@ export const AgentInstructionSuggestions = Html.component({
 							: [
 									result.baseline === null
 										? null
-										: h.p
-												.attrs(sx(ui.muted))
-												.children(`Current instructions: ${passed(result.baseline)}.`),
+										: result.baseline.answered
+											? h.p
+													.attrs(sx(ui.muted))
+													.children(`Current instructions: ${passed(result.baseline)}.`)
+											: h.p.children(
+													"Current instructions: ",
+													again(result.baseline, "the current instructions"),
+												),
 									DataTable(h, {
 										label: "Suggested instruction changes",
 										empty: "No suggested changes.",
@@ -271,7 +333,13 @@ export const AgentInstructionSuggestions = Html.component({
 													if (change.test === null) {
 														return evalSet === null ? "Choose an eval set" : "Not tested"
 													}
-													const [label, tone] = verdicts[change.test.better]
+													if (!change.test.answered) {
+														return again(change.test, `the change for ${change.error_type}`)
+													}
+													const [label, tone] =
+														result.baseline?.answered === false
+															? (["Not compared", "gray"] as const)
+															: verdicts[change.test.better]
 													return h.span.children(Chip(h, label, tone), " ", passed(change.test))
 												},
 											},
@@ -302,6 +370,7 @@ export const AgentInstructionSuggestions = Html.component({
 			SuggestInstructions.layer,
 			ListSetChoices.layer,
 			TestChanges.layer,
+			TestAgain.layer,
 			SaveInstructions.layer,
 		]),
 	)

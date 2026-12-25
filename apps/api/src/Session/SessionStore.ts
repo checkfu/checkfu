@@ -559,6 +559,8 @@ export interface ScheduledInputRow {
 export type ScheduleUserMessageResult =
 	| { readonly status: "scheduled"; readonly turn: number }
 	| { readonly status: "duplicate"; readonly turn: number }
+	/** An event of another type has the ID. */
+	| { readonly status: "conflict" }
 	| { readonly status: "full"; readonly count: number }
 	| { readonly status: "not_found" }
 	| { readonly status: "archived" }
@@ -1601,6 +1603,10 @@ export const makeSessionStore = (
 					)
 				: []
 		if (action.type === "archive" || transition.state.status === "terminated") {
+			forgetReceiptsInTx([
+				...listPendingInputs().map(({ inputId }) => inputId),
+				...listScheduledInputs().map(({ inputId }) => inputId),
+			])
 			sql.exec("DELETE FROM pending_inputs")
 			sql.exec("DELETE FROM scheduled_inputs")
 		}
@@ -1668,6 +1674,31 @@ export const makeSessionStore = (
 		}
 	}
 
+	/**
+	 * Removes what the events route and the runner answer a repeat with, for messages that will never run. Without
+	 * it a repeat reads the log, which says so. A message taken back keeps its receipts: a late retry must not
+	 * bring it back.
+	 */
+	const forgetReceiptsInTx = (inputIds: ReadonlyArray<string>): void => {
+		if (inputIds.length === 0) {
+			return
+		}
+		const sent = submittedSessionEventId(readSessionIds().sessionId, "evt:")
+		for (const inputId of inputIds) {
+			if (!inputId.startsWith(sent)) {
+				continue
+			}
+			const receipt = sqlOne(
+				sql,
+				"DELETE FROM session_idempotency WHERE key_hash = ? RETURNING key_hash",
+				`evt:${inputId.slice(sent.length)}`,
+			)
+			if (receipt !== undefined) {
+				sql.exec("DELETE FROM session_idempotency WHERE key_hash = ?", `runner:evt:${inputId}`)
+			}
+		}
+	}
+
 	const listPendingInputs = (): ReadonlyArray<PendingInputRow> =>
 		sqlAll(
 			sql,
@@ -1712,10 +1743,15 @@ export const makeSessionStore = (
 			}
 			const turn = state.turn + 1
 			const known =
-				sqlOne(sql, "SELECT input_id FROM scheduled_inputs WHERE input_id = ?", input.inputId) ??
-				sqlOne(sql, "SELECT event_id FROM events WHERE event_id = ?", input.inputId)
+				sqlOne(
+					sql,
+					"SELECT 'user.message' AS type FROM scheduled_inputs WHERE input_id = ?",
+					input.inputId,
+				) ?? sqlOne(sql, "SELECT type FROM events WHERE event_id = ?", input.inputId)
 			if (known !== undefined) {
-				return { status: "duplicate" as const, turn }
+				return rowString(known, "type") === "user.message"
+					? { status: "duplicate" as const, turn }
+					: { status: "conflict" as const }
 			}
 			const counted = sqlOne(sql, "SELECT count(*) AS n FROM scheduled_inputs")
 			const count = counted === undefined ? 0 : rowNumber(counted, "n")
@@ -2068,6 +2104,7 @@ export const makeSessionStore = (
 				sql.exec("UPDATE events SET turn = 0 WHERE event_id = ?", inputId)
 				sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
 			}
+			forgetReceiptsInTx(late.map(({ inputId }) => inputId))
 			const kept = new Set(listPendingInputs().map(({ payload }) => payload.turn))
 			for (const left of new Set(late.map(({ payload }) => payload.turn))) {
 				if (!kept.has(left)) {

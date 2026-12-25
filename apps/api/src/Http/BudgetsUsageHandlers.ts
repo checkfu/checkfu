@@ -571,6 +571,7 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 											key: group.key === "" ? null : group.key,
 										})),
 									}),
+							...(result.groups_truncated === undefined ? {} : { groups_truncated: true as const }),
 							data,
 							next_page: result.next_page,
 						}

@@ -4687,6 +4687,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										`Session ${id} system context exceeds ${MAX_AGENT_SYSTEM_LENGTH} characters.`,
 									)
 								}
+								if (res.event.type !== "system.message") {
+									return yield* eventConflict
+								}
 								return yield* persistReceipt({
 									type: "system.message" as const,
 									id: eventId,
@@ -4813,6 +4816,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								if (held.status === "archived") {
 									return yield* rejectEnded(id, yield* runner.getSession(id, workspaceId))
 								}
+								if (held.status === "conflict") {
+									return yield* eventConflict
+								}
 								if (held.status === "full") {
 									return yield* reject(
 										429,
@@ -4866,6 +4872,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							}
 							if (res.event.type !== "user.message") {
 								return yield* eventConflict
+							}
+							// A dropped message stays in the log at turn 0, which no run has.
+							if (res.turn === 0) {
+								return yield* reject(409, DROPPED_MESSAGE, {
+									code: ERROR_CODES.admissionTimeout,
+								})
 							}
 							return yield* persistReceipt({
 								type: "user.message" as const,

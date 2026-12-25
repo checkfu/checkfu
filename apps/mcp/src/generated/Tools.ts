@@ -247,7 +247,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "agents_updateAgent",
 		title: "Update an agent",
 		description:
-			"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions.",
+			"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 		method: "POST",
 		path: "/v1/agents/{agent_id}",
 		readOnly: false,
@@ -645,7 +645,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_pauseAutomation",
 		title: "Pause an automation",
 		description:
-			"Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
+			"Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue.",
 		method: "POST",
 		path: "/v1/automations/{automation_id}/pause",
 		readOnly: false,

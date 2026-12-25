@@ -288,6 +288,9 @@ const Outcome = Schema.Struct({
 	text: Schema.NullOr(Schema.String),
 	model_prompt: Schema.optionalKey(Schema.String),
 	result: Schema.optionalKey(Schema.String),
+	absent_references: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ node: Schema.String, path: Schema.String })),
+	),
 	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
 })
 const WorkflowPreview = Schema.Struct({
@@ -3917,6 +3920,22 @@ const AutomationWorkflow = Html.component({
 															: JSON.stringify(preview.action.arguments, null, 2),
 													),
 										preview.error === null ? null : Callout(h, "error", [preview.error.message]),
+										preview.absent_references === undefined
+											? null
+											: Callout(h, "info", [
+													"Not in the sample, so these stay empty:",
+													h.ul.children(
+														preview.absent_references.map(({ node, path }) =>
+															h.li
+																.key(`${node} ${path}`)
+																.children(
+																	h.strong.children(node),
+																	" — ",
+																	h.code.children(`{{${path}}}`),
+																),
+														),
+													),
+												]),
 										automationTrace(h, preview.steps),
 										preview.result === undefined
 											? null
