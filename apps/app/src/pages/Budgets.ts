@@ -304,17 +304,13 @@ class ListBudgets extends Query.InfiniteService<ListBudgets>()("dashboard/ListBu
 	)
 }
 
-/** The running work a change stops at once, as many of each as the API lists. Null when the key may not read them. */
-const Stops = Schema.Struct({
-	sessions: Schema.NullOr(Schema.Int),
-	runs: Schema.NullOr(Schema.Int),
-})
-const countOf = (ids: ReadonlyArray<string> | undefined) => ids?.length ?? null
-const STOPS_LISTED = 100
-const counted = (count: number | null, one: string, many: string): ReadonlyArray<string> =>
-	count === null || count === 0
+/** The running work a change stops at once, counted by the API up to STOPS_COUNTED of each. */
+const Stops = Schema.Struct({ sessions: Schema.Int, runs: Schema.Int })
+const STOPS_COUNTED = 100
+const counted = (count: number, one: string, many: string): ReadonlyArray<string> =>
+	count === 0
 		? []
-		: [`${count < STOPS_LISTED ? "" : "at least "}${count} ${count === 1 ? one : many}`]
+		: [`${count < STOPS_COUNTED ? "" : "at least "}${count} ${count === 1 ? one : many}`]
 const stopsText = ({ sessions, runs }: typeof Stops.Type): string => {
 	const work = [
 		...counted(sessions, "running session", "running sessions"),
@@ -322,10 +318,6 @@ const stopsText = ({ sessions, runs }: typeof Stops.Type): string => {
 	].join(" and ")
 	return `This limit is already reached, so saving stops new model requests at once.${
 		work === "" ? "" : ` That includes ${work}.`
-	}${
-		sessions === null || runs === null
-			? " Your key cannot see all the running work this affects."
-			: ""
 	}`
 }
 
@@ -370,8 +362,8 @@ class PreviewBudget extends Command.Service<PreviewBudget>()("dashboard/PreviewB
 					stops:
 						effect?.blocks_now === true
 							? {
-									sessions: countOf(effect.running_sessions),
-									runs: countOf(effect.running_automation_runs),
+									sessions: effect.running_session_count,
+									runs: effect.running_automation_run_count,
 								}
 							: null,
 				})

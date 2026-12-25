@@ -195,31 +195,12 @@ it("sends only what an edit changed, and keeps the form with the reason when it 
 	expect(writes(sent)).toEqual([preview, preview, update])
 })
 
-it("says so when the key may not read the running work a change stops", async () => {
-	serve([budget("bdg_all", "Everything")], () => ({
-		body: {
-			...budget("bdg_all", "Everything", { action: "block", hard_limit: 10_000_000 }),
-			effect: { reaches_limit_at: null, blocks_now: true },
-		},
-	}))
-	const page = await open()
-	await click(await page.findByRole("button", { name: "Edit Everything" }))
-	const action = page.getByLabelText<HTMLSelectElement>("At the limit")
-	await choose(action, "block")
-	await submit(action.closest("form"))
-	expect((await page.findByText(/saving stops new model requests at once/u)).textContent).toContain(
-		"Your key cannot see all the running work this affects.",
-	)
-})
-
 it("says what a stricter limit stops, and saves it only when asked again", async () => {
 	const saved = budget("bdg_all", "Everything", { action: "block", hard_limit: 10_000_000 })
 	const effect = {
-		daily_average_units: 1_000_000,
-		reaches_limit_at: null,
 		blocks_now: true,
-		running_sessions: ["sesn_1", "sesn_2"],
-		running_automation_runs: ["run_1"],
+		running_session_count: 2,
+		running_automation_run_count: 1,
 	}
 	const sent = serve([budget("bdg_all", "Everything", { action: "block" })], (_, body) => ({
 		body: (body as { dry_run?: boolean }).dry_run === true ? { ...saved, effect } : saved,
