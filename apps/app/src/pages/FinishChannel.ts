@@ -1,8 +1,4 @@
-import {
-	inboundChannelsUpdate,
-	vaultsCatalogCredentialsCreate,
-	vaultsCredentialsDelete,
-} from "@checkfu/sdk/fetch"
+import { inboundChannelsUpdate, vaultsCatalogCredentialsCreate } from "@checkfu/sdk/fetch"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
@@ -12,7 +8,7 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
 import { redact, refusalField, TOKEN_FIELD } from "../channel-setup.ts"
-import { findOrCreateChannelVault } from "../channel-vault.ts"
+import { findOrCreateChannelVault, removeRefusedToken } from "../channel-vault.ts"
 import { GetAgentChannel, ListAgentChannels } from "../effect-ui/ChannelData.ts"
 
 const SECRET_FIELD = "signing_secret"
@@ -80,11 +76,12 @@ class FinishPendingChannel extends Command.Service<FinishPendingChannel>()(
 				})
 				return Message.Finished()
 			} catch (error) {
-				// A token the channel did not take does not stay behind in the vault.
-				await apiRequest(vaultsCredentialsDelete, {
-					path: { vault_id: vault, credential_id: credential },
-				}).catch(() => undefined)
-				return refused(error, null)
+				return (await removeRefusedToken(error, { vault_id: vault, credential_id: credential }))
+					? refused(error, null)
+					: Message.Failed({
+							field: null,
+							message: `${redact(errorMessage(error), [token, secret])} The channel may have been finished. Reload this page before you try again.`,
+						})
 			}
 		}),
 	)
