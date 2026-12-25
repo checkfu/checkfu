@@ -172,12 +172,28 @@ export const workspaceDiff = async (
 		return unknown(decoded.from)
 	}
 	const from = decoded.from ?? to.parentId
-	const heading = `Changes from ${from ?? "an empty workspace"} to ${to.commitId}:`
-	if (from === to.commitId) {
+	return diffResult(from, to.commitId, steps)
+}
+
+/** The files changed from one commit to another and a patch of the text ones, within `limits`. */
+export const diffResult = async (
+	from: string | null,
+	to: string,
+	steps: {
+		readonly diff: (
+			from: string | null,
+			to: string,
+			maxPatchBytes: number,
+		) => Promise<WorkspaceCommitDiff>
+		readonly limits: OutputLimits
+	},
+): Promise<WorkspaceToolResult> => {
+	const heading = `Changes from ${from ?? "an empty workspace"} to ${to}:`
+	if (from === to) {
 		return said(`${heading} none.`)
 	}
 	const { maxBytes, maxLines } = steps.limits
-	const diff = await steps.diff(from, to.commitId, Math.floor(maxBytes / 2))
+	const diff = await steps.diff(from, to, Math.floor(maxBytes / 2))
 	if (diff.file_count === 0) {
 		return said(`${heading} none.`)
 	}
@@ -229,6 +245,8 @@ export const workspaceRestore = async (
 	return failed(
 		outcome.status === "busy"
 			? "A command is still running in the session's machine. Wait for it to finish, then restore again."
-			: `${decoded.commit_id} is not a saved commit of this workspace. List them with ${HISTORY_TOOL_NAME}; a workspace whose machine has not started has none.`,
+			: outcome.status === "not_committed"
+				? "The workspace could not be saved as a commit, so nothing was restored. A file over 512 MiB is the usual cause: move it out of the workspace, then restore again."
+				: `${decoded.commit_id} is not a saved commit of this workspace. List them with ${HISTORY_TOOL_NAME}; a workspace whose machine has not started has none.`,
 	)
 }

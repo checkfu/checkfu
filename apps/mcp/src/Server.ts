@@ -56,6 +56,7 @@ const INSTRUCTIONS = [
 	"Talk to an agent with message.",
 	"Discover Checkfu API endpoints and what each accepts with search, execute strictly read-only GET calls with execute_read, and execute mutating calls with execute_write by declaring every { method, path } in the endpoints manifest.",
 	"Create an agent (environment_id is optional on sessions), send user.message events or use POST /v1/sessions/{session_id}/runs, and use Automations for scheduled or event-driven workflows.",
+	"Hand off a change in a public GitHub repository with delegate_task, then collect it with task_status.",
 ].join(" ")
 
 const toCodeModeTool = (descriptor: CodeModeToolDefinition) =>
@@ -70,12 +71,21 @@ const toCodeModeTool = (descriptor: CodeModeToolDefinition) =>
 		.annotate(Tool.Idempotent, descriptor.idempotent)
 
 const isJsonObject = Schema.is(Schema.JsonObject)
+const bodyOf = Effect.map((result: Schema.JsonObject) => {
+	const answer = result["body"]
+	return isJsonObject(answer) ? answer : result
+})
 const invalidArguments = (error: Schema.SchemaError) =>
 	toolError("invalid_request_error", requestSchemaMessage(error))
 const decodeSearchInput = Schema.decodeUnknownEffect(inputs.search)
 const decodeExecuteReadInput = Schema.decodeUnknownEffect(inputs.execute_read)
 const decodeExecuteWriteInput = Schema.decodeUnknownEffect(inputs.execute_write)
 const decodeMessageInput = Schema.decodeUnknownEffect(inputs.message)
+const decodeDelegateTaskInput = Schema.decodeUnknownEffect(inputs.delegate_task)
+const decodeTaskStatusInput = Schema.decodeUnknownEffect(inputs.task_status)
+const isFileList = Schema.is(
+	Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+)
 
 const parseCanonicalApiPath = (raw: string) =>
 	Effect.try({
@@ -206,6 +216,36 @@ const executeOneCall = (
 		)
 	})
 
+const readFileText = (
+	client: HttpClient.HttpClient,
+	fileId: string,
+): Effect.Effect<string, Schema.Json> => {
+	const path = `/v1/files/${encodeURIComponent(fileId)}/content`
+	const unread = noUsableReply(true, false, false)
+	return Effect.gen(function* () {
+		const response = yield* HttpClient.withScope(client).execute(
+			HttpClientRequest.get(path).pipe(HttpClientRequest.setHeaders(yield* callerCredentials)),
+		)
+		const text = yield* readToolBody(response)
+		return response.status === 200 && text !== undefined ? text : yield* Effect.fail(unread)
+	}).pipe(
+		Effect.mapError((error) =>
+			error === oversizedToolResult
+				? toolError(
+						"invalid_request_error",
+						`The change exceeds the ${MAX_TOOL_RESULT_CHARACTERS}-character limit for tool results. Download it from the Checkfu API with authenticated GET ${path}.`,
+					)
+				: unread,
+		),
+		Effect.scoped,
+		Effect.timeoutOrElse({
+			duration: TOOL_RESPONSE_TIMEOUT,
+			orElse: () => Effect.fail(unread),
+		}),
+		Effect.interruptible,
+	)
+}
+
 /**
  * Runs calls in order and stops at the first that fails. The failure still carries the results of
  * the calls before it and names the calls that did not run, so a write the API accepted is seen.
@@ -285,6 +325,35 @@ const QUERY_FILLER = new Set([
 	"with",
 ])
 
+/** Words people use, in the singular, and the catalog's words for the same thing. */
+const QUERY_SYNONYMS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
+	["activity", ["audit"]],
+	["add", ["create"]],
+	["changed", ["audit"]],
+	["cost", ["usage"]],
+	["cron", ["automation"]],
+	["delete", ["archive"]],
+	["edit", ["update"]],
+	["error", ["issue"]],
+	["limit", ["budget"]],
+	["log", ["event", "audit"]],
+	["remove", ["delete", "archive"]],
+	["reply", ["message"]],
+	["retry", ["rerun"]],
+	["schedule", ["automation", "create"]],
+	["secret", ["credential", "vault"]],
+	["spend", ["budget", "usage"]],
+	["spending", ["budget", "usage"]],
+	["start", ["create"]],
+	["transcript", ["event"]],
+	["undo", ["rollback", "restore"]],
+	["user", ["people"]],
+	["who", ["audit"]],
+])
+
+const synonymsOf = (term: string): ReadonlyArray<string> =>
+	QUERY_SYNONYMS.get(term) ?? QUERY_SYNONYMS.get(term.replace(/s$/u, "")) ?? []
+
 /** The words of a query that can match an endpoint, without the punctuation a sentence puts around them. */
 const queryTerms = (query: string): ReadonlyArray<string> =>
 	query
@@ -295,12 +364,14 @@ const queryTerms = (query: string): ReadonlyArray<string> =>
 
 /**
  * How many of the query's terms an endpoint matches, and how well: a term in its name counts most, then in its
- * title or path, then only in its description, and a name whose operation words the terms all name comes first.
+ * title or path, then only in its description. A synonym counts one less than the word itself. A name whose
+ * operation words the terms all name, along with its group, comes first.
  */
 const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>) => {
 	const [group = "", operation = ""] = tool.name.split("_", 2)
 	const operationWords = wordsOf(operation)
-	const nameWords = [...wordsOf(group), ...operationWords]
+	const groupWords = wordsOf(group)
+	const nameWords = [...groupWords, ...operationWords]
 	const titleWords = wordsOf(`${tool.title} ${tool.path}`)
 	const haystack = `${tool.name} ${tool.title} ${tool.path} ${tool.description}`.toLowerCase()
 	const weight = (term: string) =>
@@ -311,8 +382,12 @@ const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>
 				: haystack.includes(term)
 					? 1
 					: 0
-	const weights = terms.map(weight)
-	const named = operationWords.every((word) => terms.some((term) => namesWord(term, word)))
+	const weights = terms.map((term) =>
+		Math.max(weight(term), ...synonymsOf(term).map((synonym) => weight(synonym) - 1)),
+	)
+	const spoken = terms.flatMap((term) => [term, ...synonymsOf(term)])
+	const isSpoken = (word: string) => spoken.some((term) => namesWord(term, word))
+	const named = groupWords.some(isSpoken) && operationWords.every(isSpoken)
 	return {
 		matched: weights.filter((each) => each > 0).length + (named ? 1 : 0),
 		weight: weights.reduce<number>((total, each) => total + each, 0),
@@ -447,23 +522,75 @@ const makeCodeMode = (
 					)
 					const path = `/v1/agents/${args.agent_id}/message`
 					const operation = yield* resolveOperation("POST", path)
-					const result = yield* executeOneCall(
-						client,
-						{
-							operation,
-							method: "POST",
-							path,
-							body: {
-								input: args.input,
-								...(args.key === undefined ? {} : { key: args.key }),
-								...(args.actor === undefined ? {} : { actor: args.actor }),
-								...(args.timeout_ms === undefined ? {} : { timeout_ms: args.timeout_ms }),
+					return yield* bodyOf(
+						executeOneCall(
+							client,
+							{
+								operation,
+								method: "POST",
+								path,
+								body: {
+									input: args.input,
+									...(args.key === undefined ? {} : { key: args.key }),
+									...(args.actor === undefined ? {} : { actor: args.actor }),
+									...(args.timeout_ms === undefined ? {} : { timeout_ms: args.timeout_ms }),
+								},
 							},
-						},
-						false,
+							false,
+						),
 					)
-					const answer = result["body"]
-					return isJsonObject(answer) ? answer : result
+				}),
+
+			delegate_task: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+				Effect.gen(function* () {
+					yield* requireWrite
+					const { idempotency_key, ...task } = yield* decodeDelegateTaskInput(input, {
+						onExcessProperty: "error",
+					}).pipe(Effect.mapError(invalidArguments))
+					const invalid =
+						idempotency_key === undefined ? undefined : idempotencyHeaderError(idempotency_key)
+					if (invalid !== undefined) {
+						return yield* Effect.fail(
+							toolError("invalid_request_error", `idempotency_key ${invalid}`),
+						)
+					}
+					const path = "/v1/coding_tasks"
+					const operation = yield* resolveOperation("POST", path)
+					return yield* bodyOf(
+						executeOneCall(
+							client,
+							{
+								operation,
+								method: "POST",
+								path,
+								body: { ...task, mode: "patch" },
+								idempotencyKey: idempotency_key,
+							},
+							false,
+						),
+					)
+				}),
+
+			task_status: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+				Effect.gen(function* () {
+					const { task_id, changes } = yield* decodeTaskStatusInput(input, {
+						onExcessProperty: "error",
+					}).pipe(Effect.mapError(invalidArguments))
+					const read = (path: string, query?: { readonly kind: string }) =>
+						Effect.flatMap(resolveOperation("GET", path), (operation) =>
+							bodyOf(executeOneCall(client, { operation, method: "GET", path, query }, true)),
+						)
+					const path = `/v1/coding_tasks/${task_id}`
+					const task: Readonly<Record<string, Schema.Json>> = yield* read(path)
+					if (changes === undefined || task["artifacts"] !== "available") {
+						return task
+					}
+					const files = yield* read(`${path}/artifacts`, { kind: changes })
+					const file = isFileList(files) ? files.data[0] : undefined
+					return {
+						...task,
+						changes: file === undefined ? null : yield* readFileText(client, file.id),
+					}
 				}),
 
 			execute_write: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>

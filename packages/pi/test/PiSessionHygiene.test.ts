@@ -423,6 +423,57 @@ describe("PiSession turn setup", () => {
 		},
 	)
 
+	it("ends as a stop, not as a failure, when the session says that the turn is over", async () => {
+		const fakeDo = makeTestObjectState("sess_turn_over")
+		let asked = 0
+		const models = makeScriptedPiModels(async (model) => {
+			asked++
+			return makeAssistantReply(model, null, "ok", 4, 2)
+		})
+		const session = await Effect.runPromise(
+			makePiSession({
+				state: fakeDo.state,
+				providers: {
+					forSession: () =>
+						Effect.succeed({
+							createModels: () => models,
+							pricingFor: () => ({ type: "unknown", reason: "price_unavailable" }) as const,
+							checkCredentials: () => ({ ok: true }) as const,
+						}),
+				},
+				workspace: () => ({
+					declarations: async () => [],
+					enter: async () => true,
+					call: async () => ({ content: [], isError: false }),
+					saveToolResultFiles: async () => true,
+					writeScriptOutput: async () => undefined,
+				}),
+				codeMode: () => ({ execute: async () => undefined }),
+				usage: makeModelUsageRecorder({
+					begin: () => Promise.resolve({ ok: false as const, turn_ended: true as const }),
+					settle: () => Promise.resolve({ ok: true as const }),
+				}),
+			}),
+		)
+		try {
+			const outcome = await Effect.runPromise(
+				session.runTurn({
+					operationId: "turn:1",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "hello",
+				}),
+			)
+			expect(outcome).toMatchObject({ ok: false, error: { _tag: "TurnInterrupted" } })
+			expect(asked).toBe(0)
+		} finally {
+			fakeDo.close()
+		}
+	})
+
 	it("moves a turn to its backup model when the first provider stays down, and starts the next turn on the first", async () => {
 		const fakeDo = makeTestObjectState("sess_model_fallback")
 		let down = true

@@ -1302,6 +1302,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_channels", "get_identity">,
 		EndpointJsonBody<"inbound_channels", "get_identity">
 	>
+	readonly "inboundChannels.pairingCodes.create": OperationShape<
+		EndpointParams<"inbound_channels", "create_pairing_code">,
+		EndpointQuery<"inbound_channels", "create_pairing_code">,
+		RequestBody<"inbound_channels", "create_pairing_code">,
+		EndpointSuccess<"inbound_channels", "create_pairing_code">,
+		EndpointJsonSuccess<"inbound_channels", "create_pairing_code">,
+		EndpointJsonBody<"inbound_channels", "create_pairing_code">
+	>
 	readonly "issues.list": OperationShape<
 		EndpointParams<"sessions", "listIssues">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listIssues">>,
@@ -1581,6 +1589,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"provider_credentials", "update">,
 		EndpointJsonSuccess<"provider_credentials", "update">,
 		EndpointJsonBody<"provider_credentials", "update">
+	>
+	readonly "runs.batch": OperationShape<
+		EndpointParams<"automations", "createBatchRun">,
+		EndpointQuery<"automations", "createBatchRun">,
+		RequestBody<"automations", "createBatchRun">,
+		EndpointSuccess<"automations", "createBatchRun">,
+		EndpointJsonSuccess<"automations", "createBatchRun">,
+		EndpointJsonBody<"automations", "createBatchRun">
 	>
 	readonly "runs.create": OperationShape<
 		EndpointParams<"sessions", "createStatelessRun">,
@@ -4632,7 +4648,10 @@ export class EffectAutomationRunsResource {
 							() =>
 								this.#runtime.raw.automations.rerun({
 									params: pathParams,
-									query: params?.["start"] === undefined ? {} : { start: params?.["start"] },
+									query: {
+										...(params?.["start"] === undefined ? {} : { start: params["start"] }),
+										...(params?.["items"] === undefined ? {} : { items: params["items"] }),
+									},
 									headers: key === undefined ? {} : { "idempotency-key": key },
 									responseMode: "decoded-and-response",
 								}),
@@ -9288,13 +9307,74 @@ export class EffectInboundChannelsIdentitiesResource {
 	}
 }
 
+export class EffectInboundChannelsPairingCodesResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code. */
+	create(
+		channelId: PathParam<"inbound_channels", "create_pairing_code", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_pairing_code">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_channels", "create_pairing_code">>,
+		CheckfuSdkError
+	>
+	create(
+		channelId: PathParam<"inbound_channels", "create_pairing_code", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_pairing_code">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "create_pairing_code">, CheckfuSdkError>
+	create(
+		channelId: PathParam<"inbound_channels", "create_pairing_code", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_pairing_code">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "create_pairing_code">
+		| WithResponse<EndpointSuccess<"inbound_channels", "create_pairing_code">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "create_pairing_code", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.pairingCodes.create", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.pairingCodes.create",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.create_pairing_code({
+									params: pathParams,
+									payload: requestPayload("inbound_channels", "create_pairing_code", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, {
+								group: "inbound_channels",
+								endpoint: "create_pairing_code",
+							}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectInboundChannelsResource {
 	readonly #runtime: EffectSdkRuntime
 	readonly identities: EffectInboundChannelsIdentitiesResource
+	readonly pairingCodes: EffectInboundChannelsPairingCodesResource
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
 		this.identities = new EffectInboundChannelsIdentitiesResource(runtime)
+		this.pairingCodes = new EffectInboundChannelsPairingCodesResource(runtime)
 	}
 
 	/** Bind an agent to an incoming channel */
@@ -11631,33 +11711,70 @@ export class EffectRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Set run_budget_micro_usd to hold the whole run to one limit, or item_spend_limit_micro_usd to hold each item to one. Without them only the Agent's own limit for each Session and the workspace's budgets hold it. Retrying with the same Idempotency-Key returns the same run. */
+	batch(
+		params: RequestBody<"automations", "createBatchRun">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"automations", "createBatchRun">>, CheckfuSdkError>
+	batch(
+		params: RequestBody<"automations", "createBatchRun">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"automations", "createBatchRun">, CheckfuSdkError>
+	batch(
+		params: RequestBody<"automations", "createBatchRun">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"automations", "createBatchRun">
+		| WithResponse<EndpointSuccess<"automations", "createBatchRun">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.runs.batch",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.automations.createBatchRun({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: requestPayload("automations", "createBatchRun", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "automations", endpoint: "createBatchRun" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: RequestBody<"sessions", "createStatelessRun">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "createStatelessRun">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createStatelessRun">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "createStatelessRun">, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createStatelessRun">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"sessions", "createStatelessRun">
 		| WithResponse<EndpointSuccess<"sessions", "createStatelessRun">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("runs.create", options), () =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.runs.create",
-					"pre-commit-only",
-					options,
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.sessions.createStatelessRun({
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: requestPayload("sessions", "createStatelessRun", params),
 							responseMode: "decoded-and-response",
 						}),
@@ -13821,7 +13938,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. */
+	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. */
 	fork(
 		sessionId: PathParam<"sessions", "fork", "session_id">,
 		params: RequestBody<"sessions", "fork"> | undefined,

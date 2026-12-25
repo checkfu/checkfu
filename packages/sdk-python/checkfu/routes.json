@@ -261,6 +261,13 @@
 		false,
 		true
 	],
+	"inbound_channels.pairing_codes.create": [
+		"POST",
+		"/v1/inbound_channels/{channel_id}/pairing_codes",
+		"body",
+		false,
+		false
+	],
 	"environments.create": ["POST", "/v1/environments", "body", true, false],
 	"environments.list": ["GET", "/v1/environments", "query", false, true],
 	"environments.import_dockerfile": [
@@ -333,7 +340,7 @@
 	],
 	"sessions.runs.create": ["POST", "/v1/sessions/{session_id}/runs", "body", true, false],
 	"sessions.runs.list": ["GET", "/v1/sessions/{session_id}/runs", "query", false, true],
-	"runs.create": ["POST", "/v1/runs", "body", false, false],
+	"runs.create": ["POST", "/v1/runs", "body", true, false],
 	"runs.list": ["GET", "/v1/runs", "query", false, true],
 	"sessions.import_history": [
 		"POST",
@@ -625,6 +632,7 @@
 		true,
 		false
 	],
+	"runs.batch": ["POST", "/v1/runs/batch", "body", true, false],
 	"automations.runs.list": ["GET", "/v1/automations/{automation_id}/runs", "query", false, true],
 	"automations.runs.retrieve": [
 		"GET",

@@ -342,7 +342,12 @@ export type TenantWebhookCreateResult =
 
 /** Outcome of updating, pausing, resuming, or deleting a webhook endpoint. */
 export type TenantWebhookMutationResult =
-	| { readonly ok: true; readonly webhook: TenantWebhookEndpointRecord }
+	| {
+			readonly ok: true
+			readonly webhook: TenantWebhookEndpointRecord
+			/** The webhook the change found, read with the write. A tenant object on v0.0.9 leaves it out. */
+			readonly previous?: TenantWebhookEndpointRecord
+	  }
 	| { readonly ok: false; readonly error: "not_found" | "deleted" | "invalid_url" }
 
 /** Outcome of rotating a webhook endpoint signing secret and starting its grace window. */
@@ -2029,7 +2034,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				nextFilters === existing.filters &&
 				!reactivated
 			) {
-				return { ok: true as const, webhook: existing }
+				return { ok: true as const, webhook: existing, previous: existing }
 			}
 			const nextStatus: TenantWebhookStatus = reactivated ? "active" : existing.status
 			const nextDefRev = existing.definition_revision + 1
@@ -2057,6 +2062,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			)
 			return {
 				ok: true as const,
+				previous: existing,
 				webhook: {
 					...existing,
 					url: nextUrl,
@@ -2091,7 +2097,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				return { ok: false as const, error: "deleted" as const }
 			}
 			if (existing.status === "paused") {
-				return { ok: true as const, webhook: existing }
+				return { ok: true as const, webhook: existing, previous: existing }
 			}
 			sql.exec(
 				"UPDATE webhook_endpoints SET status = 'paused', updated_at = ? WHERE id = ?",
@@ -2106,7 +2112,11 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				existing.event_types,
 				existing.filters,
 			)
-			return { ok: true as const, webhook: { ...existing, status: "paused", updated_at: ts } }
+			return {
+				ok: true as const,
+				webhook: { ...existing, status: "paused", updated_at: ts },
+				previous: existing,
+			}
 		})
 
 	const resumeWebhookEndpoint = (
@@ -2127,7 +2137,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				return { ok: false as const, error: "deleted" as const }
 			}
 			if (existing.status === "active") {
-				return { ok: true as const, webhook: existing }
+				return { ok: true as const, webhook: existing, previous: existing }
 			}
 			const nextDefRev = existing.definition_revision + 1
 			sql.exec(
@@ -2142,6 +2152,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			recordSubscriptionHistory(id, nextDefRev, ts, true, existing.event_types, existing.filters)
 			return {
 				ok: true as const,
+				previous: existing,
 				webhook: {
 					...existing,
 					status: "active",

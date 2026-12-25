@@ -8,6 +8,8 @@ export const SUBAGENT_SESSION_TOOLS = [
 	"subagent_read",
 	"subagent_message",
 	"subagent_wait",
+	"subagent_diff",
+	"subagent_merge",
 	"subagent_stop",
 	"subagent_list",
 ] as const

@@ -178,6 +178,49 @@ const channel = await client.inboundChannels.update(pending.id, {
 
 Provide `credential` and `signing_secret` together within 24 hours. `application_id` is optional—omitting it binds the app from the first signed delivery matching the team and bot. Sending credential fields to an already-active channel returns `409`.
 
+## Post a daily report people can answer
+
+In Slack, an [Automation](/concepts/automations) can post each day's report as a new thread, and replies in that thread continue the Session that wrote it. An answer on Tuesday to Monday's thread reaches Monday's Session.
+
+Whoever may write to the channel can then direct that Session with everything it holds: its Vaults, files and tools. Set [`senders`](/concepts/channels#sender-access-control-senders) to limit who that is.
+
+Let the Agent the channel is bound to take replies, and let it post without an approval:
+
+```json
+{
+	"type": "agent_toolset",
+	"configs": [
+		{
+			"name": "send_channel_message",
+			"permission_policy": { "type": "always_allow" },
+			"take_replies": true
+		}
+	]
+}
+```
+
+Mention the bot once in the room, then read the room's conversation ID from `checkfu inbound-channels list-conversations`. Apply an Automation with a schedule that names it:
+
+```yaml
+name: Post a daily report
+agent: agent_recipe
+environment_id: env_recipe
+schedule:
+  type: cron
+  expression: 0 9 * * 1-5
+  timezone: UTC
+start: report
+nodes:
+  report:
+    type: agent
+    prompt: |-
+      Write today's status report. Then send it once with send_channel_message,
+      using conversation_id chc_000000000000000000000000000000000000000000000000
+      and take_replies true. Answer the questions people ask about it later.
+```
+
+In a room, a reply reaches the Session when it mentions the bot.
+
 ## Next steps
 
 - [Sender access control](/concepts/channels#sender-access-control-senders) (`any`, `listed`, `linked`).

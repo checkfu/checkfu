@@ -289,7 +289,15 @@ export const sessionHostRoutes = (
 			machineStatus: (id) => workspace(id).machineStatus(id),
 			environmentBuild: (id, config, action) =>
 				Effect.orDie(workspace(`build-${id}`).environmentBuild(id, config, action)),
-			prepareWorkspace: (sessionId, token, repositories, config, environmentId, gitIdentity) =>
+			prepareWorkspace: (
+				sessionId,
+				token,
+				repositories,
+				config,
+				environmentId,
+				gitIdentity,
+				session,
+			) =>
 				traceRpcEffect(
 					telemetry,
 					"SessionHostWorker",
@@ -307,6 +315,7 @@ export const sessionHostRoutes = (
 							environmentId,
 							gitIdentity,
 							runner?.mounts,
+							session,
 						)
 					}).pipe(Effect.orDie),
 				),

@@ -137,7 +137,10 @@ import {
 	MAX_FILE_BYTES,
 	AutomationId,
 	AutomationConnections,
+	AutomationBatchNode,
 	AutomationRunBudget,
+	MAX_BATCH_RUN_ITEMS,
+	MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS,
 	AutomationDescription,
 	AutomationName,
 	AutomationNodeId,
@@ -295,6 +298,7 @@ import {
 	BrowserToolset,
 	BUILTIN_TOOL_NAMES,
 	BUILTIN_TOOL_SERVER,
+	SUBAGENT_TOOL_NAMES,
 	CustomTool,
 	CustomToolName,
 	McpToolset,
@@ -749,12 +753,7 @@ export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	"run_code",
 	"tool_search",
 	"subagent",
-	"subagent_start",
-	"subagent_read",
-	"subagent_message",
-	"subagent_wait",
-	"subagent_stop",
-	"subagent_list",
+	...SUBAGENT_TOOL_NAMES,
 	"request_connection",
 ]
 
@@ -2094,7 +2093,10 @@ export const SessionRunResource = Schema.Struct({
 			type: Schema.String,
 			message: Schema.String,
 		}),
-	).annotate({ description: "The error that ended a failed run, as on its session.error event." }),
+	).annotate({
+		description:
+			"The error that ended a failed run, as on its session.error event. A POST /v1/runs run that was stopped at its timeout_ms has type timeout.",
+	}),
 	first_event_seq: Schema.NullOr(PositiveInt).annotate({
 		description: "The sequence number of the run's first event.",
 	}),
@@ -3077,7 +3079,8 @@ export type RestoreSessionWorkspaceBody = typeof RestoreSessionWorkspaceBody.Typ
 export const ForkSessionBody = Schema.Struct({
 	at_seq: Schema.optionalKey(
 		Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-			description: "Optional event sequence number at which to branch the forked session.",
+			description:
+				"Optional event sequence number at which to branch the forked session. Before the source's latest event, artifacts mounted read_write are read_only in the fork.",
 		}),
 	),
 	title: Schema.optionalKey(
@@ -3235,6 +3238,37 @@ export const CreateAutomationBody = Schema.Struct({
 })
 /** Decoded request body type for creating a new automation workflow. */
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
+
+/** Request body schema for running one prompt over a list of items. */
+export const CreateBatchRunBody = Schema.Struct({
+	name: Schema.optionalKey(
+		CreateAutomationBody.fields.name.annotate({
+			description: 'Name of the automation that keeps the batch, "Batch run" when left out.',
+		}),
+	),
+	agent: AutomationAgentReference.annotate({
+		description:
+			'The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile.',
+	}),
+	environment_id: ResourceId.annotate({ description: "The Environment of each item's Session." }),
+	prompt: AutomationBatchNode.fields.prompt,
+	items: Schema.Array(Schema.Json)
+		.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_BATCH_RUN_ITEMS))
+		.annotate({
+			description: "The items, each a JSON value. Together they take up to 64 KiB as JSON.",
+		}),
+	output_schema: AutomationBatchNode.fields.output_schema,
+	concurrency: AutomationBatchNode.fields.concurrency,
+	timeout: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS)).annotate({
+			description: "How many seconds an item's Session may take, 3600 when left out.",
+		}),
+	),
+	item_spend_limit_micro_usd: AutomationBatchNode.fields.item_spend_limit_micro_usd,
+	run_budget_micro_usd: automationGraphFields.run_budget_micro_usd,
+})
+/** Decoded request body type for running one prompt over a list of items. */
+export type CreateBatchRunBody = typeof CreateBatchRunBody.Type
 
 /** Schema for the editable automation definition stored inside a draft (without metadata). */
 export const AutomationDraftDocument = CreateAutomationBody.mapFields(
@@ -4272,7 +4306,10 @@ export const AutomationBatchItem = Schema.Union([
 		index: Schema.Int,
 		status: Schema.Literal("done"),
 		session_id: SessionId,
-		output: Schema.String.annotate({ description: "The item's reply, up to 2,048 characters." }),
+		output: Schema.String.annotate({
+			description:
+				"The item's reply, up to 2,048 characters. With an output_schema, the whole JSON value as text.",
+		}),
 	}),
 	Schema.Struct({
 		index: Schema.Int,
@@ -6797,6 +6834,12 @@ export const ChannelEvent = Schema.Struct({
 	id: ChannelEventId,
 	channel_id: InboundChannelId,
 	outcome: Schema.Literals(["received", "deduplicated", "ignored", "replied", "failed"]),
+	paired: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"True when the message was a pairing code that linked its sender to vaults. The agent does not see it.",
+		}),
+	),
 	reason: Schema.optionalKey(
 		Schema.Literals([
 			"sender_not_admitted",
@@ -6894,6 +6937,29 @@ export const CreateChannelIdentity = Schema.Struct({
 })
 /** Decoded request body type for linking a channel sender to vaults. */
 export type CreateChannelIdentity = typeof CreateChannelIdentity.Type
+/** Request body schema for making a code that links whoever types it to vaults. */
+export const CreateChannelPairingCode = Schema.Struct({
+	vault_ids: CreateChannelIdentity.fields.vault_ids,
+	expires_in_seconds: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 60, maximum: 3600 })).annotate({
+			description: "How long the code can be typed: 60 to 3,600 seconds. 600 when left out.",
+		}),
+	),
+})
+/** Decoded request body type for making a channel pairing code. */
+export type CreateChannelPairingCode = typeof CreateChannelPairingCode.Type
+/** A code that links the channel sender who types it, answered once. */
+export const ChannelPairingCode = Schema.Struct({
+	type: Schema.Literal("channel_pairing_code"),
+	channel_id: InboundChannelId,
+	code: Schema.String.annotate({
+		description:
+			"What the person types to the bot in a direct message. It is in this answer only and works once.",
+	}),
+	expires_at: Schema.DateTimeUtc,
+})
+/** Decoded type of a channel pairing code. */
+export type ChannelPairingCode = typeof ChannelPairingCode.Type
 /** A channel sender linked to the vaults their direct conversations use. */
 export const ChannelIdentity = Schema.Struct({
 	type: Schema.Literal("channel_identity"),
@@ -7200,6 +7266,28 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-method-name": "delete",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "delete_identity" },
 				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("create_pairing_code", "/v1/inbound_channels/:channel_id/pairing_codes", {
+			params: InboundChannelParams,
+			payload: CreateChannelPairingCode,
+			success: ChannelPairingCode.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Make a pairing code for a channel")
+			.annotate(
+				OpenApi.Description,
+				"Make a code to show a person you have signed in. When they send it to the channel's bot as a direct message, the account they write from is linked to these vaults, as creating an identity would, without you knowing the vendor's ID for them. The bot confirms it, the agent never sees the message, and the channel's event for it has paired set to true. The audit log records the code being made and the account being linked, never the code. A code works once, and one that is written anywhere else in the channel stops working. After five wrong codes from one sender, or 1,000 on the channel, within an hour, codes are paused for the rest of it: a direct message that looks like a code is dropped, and the bot tells its sender once when to try again. Offered on channels whose platform proves who wrote a direct message: Facebook Messenger, Google Chat, LINE, Microsoft Teams, Slack, Telegram and WhatsApp. Not offered with sender_vaults. An Idempotency-Key is not read: each request makes another code.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels.pairingCodes",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "create_pairing_code" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Make codes people type to link themselves to vaults",
+				},
 			}),
 	)
 	.middleware(WorkspaceScope)
@@ -9123,6 +9211,7 @@ const Sessions = HttpApiGroup.make("sessions")
 	)
 	.add(
 		HttpApiEndpoint.post("createStatelessRun", "/v1/runs", {
+			headers: IdempotencyHeaders,
 			payload: CreateStatelessRunBody,
 			success: SessionRunResource,
 			error: BodyErrors,
@@ -9130,7 +9219,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run a prompt without keeping a session")
 			.annotate(
 				OpenApi.Description,
-				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
+				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "runs",
@@ -10049,7 +10138,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Fork a session")
 			.annotate(
 				OpenApi.Description,
-				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence.",
+				"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -10950,6 +11039,25 @@ const Automations = HttpApiGroup.make("automations")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.post("createBatchRun", "/v1/runs/batch", {
+			headers: IdempotencyHeaders,
+			payload: CreateBatchRunBody,
+			success: AutomationRunQueued,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Run a prompt over a list of items")
+			.annotate(
+				OpenApi.Description,
+				"Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Set run_budget_micro_usd to hold the whole run to one limit, or item_spend_limit_micro_usd to hold each item to one. Without them only the Agent's own limit for each Session and the workspace's budgets hold it. Retrying with the same Idempotency-Key returns the same run.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "runs",
+				"x-forge-method-name": "batch",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "createBatchRun" },
+				"x-checkfu-mcp": { name: "runs_batch", destructive: false },
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("listRuns", "/v1/automations/:automation_id/runs", {
 			params: automationParams,
 			query: {
@@ -11158,6 +11266,12 @@ const Automations = HttpApiGroup.make("automations")
 					AutomationNodeId.annotate({
 						description:
 							"The node to run from; left out, the workflow's entry or its one default agent node.",
+					}),
+				),
+				items: Schema.optionalKey(
+					Schema.Literal("failed").annotate({
+						description:
+							"Runs a batch step for only the items that failed or never started in this run, once it has ended. start names the step; left out, the workflow's one batch step. Items keep their index, so it is refused when the step's items changed since. The new run starts with its full run_budget_micro_usd.",
 					}),
 				),
 			},

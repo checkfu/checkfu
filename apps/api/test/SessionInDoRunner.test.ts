@@ -492,6 +492,72 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		}
 	})
 
+	it("stops the run of a session made for one request and deletes it when the request never did", async () => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_550_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const turnStarted = Latch.makeUnsafe(false)
+		const interrupted: Array<number> = []
+		const controller = makeSessionObjectController({
+			sql: makeNodeDoSql(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: {
+				...makeStubHarness(() => Effect.andThen(turnStarted.open, Effect.never)),
+				interrupt: ({ turn }) => Effect.sync(() => void interrupted.push(turn)),
+			},
+		})
+		const rpc = makeSimulatedDoRpcClient(() => controller)
+		const sessionId = SessionId.make("sesn_in_do_ends")
+		const archiveAt = clockMs + 90_000
+		const deleteAt = clockMs + 24 * 60 * 60 * 1000
+		const fireAt = (atMs: number) =>
+			Effect.promise(() => {
+				clockMs = atMs
+				return controller.fireAlarm(atMs)
+			})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+					yield* runner.openSession({
+						...makeOpenSessionInput(sessionId),
+						ends: { archive_at: archiveAt, delete_at: deleteAt },
+					})
+					const sent = yield* runner.sendUserMessage({
+						session_id: sessionId,
+						workspace_id: WORKSPACE_ID,
+						text: "answer me",
+						event_id: "sevt_ends",
+					})
+					expect(sent.status).toBe("ok")
+					yield* turnStarted.await.pipe(Effect.timeout("2 seconds"))
+
+					yield* fireAt(archiveAt - 1)
+					expect(yield* controller.slot()).toBe("live")
+					expect((yield* controller.getState()).status).toBe("running")
+
+					yield* fireAt(archiveAt)
+					expect(yield* controller.slot()).toBe("archived")
+					expect((yield* controller.getState()).status).toBe("terminated")
+					expect(interrupted).toContain(1)
+
+					yield* fireAt(deleteAt - 1)
+					expect(yield* controller.slot()).toBe("archived")
+					yield* fireAt(deleteAt)
+					expect(yield* controller.slot()).toBe("deleted")
+				}).pipe(Effect.scoped),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
 	it("settles SessionRunnerRemoteLive.waitForTurnSettlement across isolates without isolate-local SessionEventBus", async () => {
 		const db = new DatabaseSync(":memory:")
 		const clockMs = 1_700_600_000_000
@@ -2268,6 +2334,7 @@ describe("Model usage a harness reports to the session's own object", () => {
 
 			expect(await begin({ session_id: "sesn_someone_else" })).toEqual({ ok: false })
 			expect(await begin({ pricing_json: '{"type":"priced"}' })).toEqual({ ok: false })
+			expect(await begin({ turn: 2 })).toEqual({ ok: false, turn_ended: true })
 			expect(await Effect.runPromise(controller.getModelRequest("req_direct"))).toBeNull()
 			expect(await begin({})).toEqual({ ok: true })
 

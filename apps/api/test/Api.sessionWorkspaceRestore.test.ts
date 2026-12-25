@@ -37,6 +37,7 @@ describe("Session workspace restore", () => {
 				calls.push("sleep")
 				return true
 			},
+			committed: () => true,
 			restore: async () => {
 				calls.push("restore")
 				return { commitId: "c2", message: "restore c1", createdAt: 5 }
@@ -61,6 +62,11 @@ describe("Session workspace restore", () => {
 			status: "unknown_commit",
 		})
 		expect(calls).toEqual([])
+		expect(await restoreWorkspace(steps({ committed: () => false }))).toEqual({
+			status: "not_committed",
+		})
+		expect(calls).toEqual(["sleep"])
+		calls.length = 0
 		expect(await restoreWorkspace(steps({ restore: async () => null }))).toEqual({
 			status: "unknown_commit",
 		})

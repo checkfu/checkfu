@@ -34,6 +34,17 @@ export interface TenantRunIndexRow {
 	readonly handed_off: boolean
 }
 
+/** What a run's Idempotency-Key holds: the attempt that answers it, and its answer once there is one. */
+export interface KeyedRun {
+	readonly attempt_id: string
+	readonly answer: null | "too_large" | { readonly json: string }
+}
+
+/** The most bytes of an answer a key keeps. */
+export const MAX_KEPT_RUN_ANSWER_BYTES = 128 * 1024
+const NO_ANSWER = "{}"
+const ANSWER_TOO_LARGE = '"too_large"'
+
 /** A settled run as a session reports it: the tool that may have handed it off, not yet weighed. */
 export type TenantRunIndexRecord = Omit<TenantRunIndexRow, "handed_off" | "unpriced_requests"> & {
 	readonly goal_results?: Readonly<Record<string, boolean>>
@@ -283,8 +294,83 @@ export const makeTenantRunIndex = (sql: DoSql) => {
 		)
 	}
 
+	const keyedRunRow = (keyHash: string) => {
+		const row = sqlOne(
+			sql,
+			"SELECT fingerprint, resource_id, result_json FROM idempotency_keys WHERE scope = 'run.create' AND key_hash = ?",
+			keyHash,
+		)
+		if (row === undefined) {
+			return null
+		}
+		const result = rowString(row, "result_json")
+		const run: KeyedRun = {
+			attempt_id: rowString(row, "resource_id"),
+			answer:
+				result === NO_ANSWER ? null : result === ANSWER_TOO_LARGE ? "too_large" : { json: result },
+		}
+		return { fingerprint: rowString(row, "fingerprint"), run }
+	}
+
 	return {
 		recordRunIndex: recordRun,
+		/** Gives a key to its first request, whose attempt a repeat reads back. A key from before `expiredBefore` is free again. */
+		claimRun: (
+			input: {
+				readonly key_hash: string
+				readonly fingerprint: string
+				readonly attempt_id: string
+			},
+			nowMs: number,
+			expiredBefore: number,
+		): KeyedRun | { readonly error: "idempotency_reused" } =>
+			sql.transaction(() => {
+				sql.exec(
+					"DELETE FROM idempotency_keys WHERE scope = 'run.create' AND key_hash = ? AND created_at < ?",
+					input.key_hash,
+					expiredBefore,
+				)
+				sql.exec(
+					"INSERT OR IGNORE INTO idempotency_keys (scope, key_hash, fingerprint, resource_id, result_json, created_at) VALUES ('run.create', ?, ?, ?, ?, ?)",
+					input.key_hash,
+					input.fingerprint,
+					input.attempt_id,
+					NO_ANSWER,
+					nowMs,
+				)
+				const held = keyedRunRow(input.key_hash)
+				return held !== null && held.fingerprint === input.fingerprint
+					? held.run
+					: { error: "idempotency_reused" as const }
+			}),
+		keyedRun: (keyHash: string): KeyedRun | null => keyedRunRow(keyHash)?.run ?? null,
+		/** Keeps the attempt's first answer and returns what its key holds then, null when the key is no longer the attempt's. */
+		keepRunAnswer: (input: {
+			readonly key_hash: string
+			readonly attempt_id: string
+			readonly answer_json: string
+		}): KeyedRun | null => {
+			sql.exec(
+				"UPDATE idempotency_keys SET result_json = ? WHERE scope = 'run.create' AND key_hash = ? AND resource_id = ? AND result_json = ?",
+				new TextEncoder().encode(input.answer_json).byteLength > MAX_KEPT_RUN_ANSWER_BYTES
+					? ANSWER_TOO_LARGE
+					: input.answer_json,
+				input.key_hash,
+				input.attempt_id,
+				NO_ANSWER,
+			)
+			const held = keyedRunRow(input.key_hash)?.run
+			return held?.attempt_id === input.attempt_id ? held : null
+		},
+		/** Frees the key of an attempt that was refused before it had an answer. */
+		releaseRun: (input: { readonly key_hash: string; readonly attempt_id: string }): void => {
+			sql.exec(
+				"DELETE FROM idempotency_keys WHERE scope = 'run.create' AND key_hash = ? AND resource_id = ? AND result_json = ?",
+				input.key_hash,
+				input.attempt_id,
+				NO_ANSWER,
+			)
+		},
 		listPeople: (workspace: string, after: string | null, limit: number) => {
 			const rows = sqlAll(
 				sql,
