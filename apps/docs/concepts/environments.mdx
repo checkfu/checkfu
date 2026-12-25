@@ -212,14 +212,14 @@ The browser service controls where pages can connect. Block access to internal n
 
 ## Cloud vs. self-hosted
 
-| Capability                | `cloud`                          | `self_hosted`                                  |
-| :------------------------ | :------------------------------- | :--------------------------------------------- |
-| Container host            | Cloudflare Containers            | Your Docker host (outbound HTTPS only)         |
-| Workspace & mounts        | Commit-backed + dependency cache | Archive-backed + identical mounts              |
-| `limited` networking      | Enforced by Checkfu egress proxy | Enforced by the runner's proxy                 |
-| `machine` sizing          | `standard-1` .. `standard-4`     | Controlled by runner host (`400` if set)       |
-| Private repository tokens | Injected by egress proxy         | Injected by Checkfu's runner relay             |
-| Machine credentials       | Injected by egress proxy         | Not supported (`400`); secrets stay in Checkfu |
+| Capability                | `cloud`                          | `self_hosted`                                                       |
+| :------------------------ | :------------------------------- | :------------------------------------------------------------------ |
+| Container host            | Cloudflare Containers            | Your Docker host (outbound HTTPS only)                              |
+| Workspace & mounts        | Commit-backed + dependency cache | Same; an `--image` without Checkfu's workspace agent saves archives |
+| `limited` networking      | Enforced by Checkfu egress proxy | Enforced by the runner's proxy                                      |
+| `machine` sizing          | `standard-1` .. `standard-4`     | Controlled by runner host (`400` if set)                            |
+| Private repository tokens | Injected by egress proxy         | Injected by Checkfu's runner relay                                  |
+| Machine credentials       | Injected by egress proxy         | Not supported (`400`); secrets stay in Checkfu                      |
 
 On `self_hosted`, git in the machine reaches `https://github.com/` through the runner's egress proxy, which relays each request, together with the session it came from, to Checkfu. Checkfu adds the mounted repository's token only on that repository's git and REST paths, so the token never enters the machine or the runner.
 
@@ -231,7 +231,7 @@ On `self_hosted`, git in the machine reaches `https://github.com/` through the r
    ENVIRONMENT_ID=$(checkfu environments create --name on-prem --config '{"type":"self_hosted"}' --transform id -r)
    ```
 
-2. Mint its runner key (shown once; re-creating rotates it, `delete-runner-key` revokes it):
+2. Mint its runner key (shown once; re-creating rotates it, `delete-runner-key` revokes it, also once the environment is archived):
 
    ```sh
    checkfu environments create-runner-key --environment-id "$ENVIRONMENT_ID"
