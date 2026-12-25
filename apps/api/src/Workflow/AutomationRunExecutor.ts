@@ -69,7 +69,7 @@ import type {
 import { LISTED } from "@checkfu/domain/Listing"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
-import { MessageText, SessionId } from "@checkfu/domain/Session"
+import { MessageText, SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
 import type { TurnOutput } from "@checkfu/pi/session-protocol"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
@@ -936,6 +936,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			params.budgeted && sessionKey === undefined ? { budget_run_id: params.rootRunId } : {}
 		// The same for every drive of the step, so the Session keeps one message.
 		const eventId = `workflow-message/${params.candidateSessionId}`
+		const keyedSessionGone = {
+			opened: false as const,
+			error_type: RESOURCE_UNAVAILABLE,
+			message: "The reused session was archived or deleted before it got the message.",
+			unrecoverable: false,
+		}
 		const sendToKeyed = Effect.fnUntraced(function* () {
 			const sent = yield* whenRunningSlotFrees(
 				sessionRunner.sendUserMessage({
@@ -968,23 +974,56 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				case "queue_full":
 					return {
 						opened: false as const,
-						error_type: ERROR_CODES.sessionQueueFull,
-						message: "The reused session has too many waiting messages.",
+						...(sent.awaiting_action === true
+							? {
+									error_type: ERROR_CODES.sessionAwaitingAction,
+									message: "The reused session is waiting for an action and takes no message.",
+								}
+							: {
+									error_type: ERROR_CODES.sessionQueueFull,
+									message: "The reused session has too many waiting messages.",
+								}),
 						unrecoverable: false,
 					}
 				case "not_found":
 				case "terminated":
-					return {
-						opened: false as const,
-						error_type: RESOURCE_UNAVAILABLE,
-						message: "The reused session was archived or deleted before it got the message.",
-						unrecoverable: false,
-					}
+					return keyedSessionGone
 			}
 		})
 		if (sessionKey !== undefined) {
 			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
+			if (existing === null && (yield* sessions.forSession(sessionId).slot()) === "deleted") {
+				return keyedSessionGone
+			}
 			if (existing !== null && existing.turn > 0) {
+				const opener = existing.automation_run
+				if (
+					params.node?.then === undefined &&
+					opener?.automation_id === params.automationId &&
+					opener.run_id === params.rootRunId &&
+					opener.branch_id === params.branchId &&
+					opener.node === params.nodeId
+				) {
+					// v0.0.9 opened it for this step and numbered its first messages: an incoming event, then the prompt.
+					const promptId = submittedSessionEventId(
+						sessionId,
+						`evt_initial_${incomingEvent === undefined ? 0 : 1}`,
+					)
+					const firstTurn = yield* sessions
+						.forSession(sessionId)
+						.readTurnEvents(1, ["user.message"])
+					const sentIds = new Set(
+						firstTurn.flatMap((event) => (event.type === "user.message" ? [event.eventId] : [])),
+					)
+					if (sentIds.has(promptId) && !sentIds.has(eventId)) {
+						return {
+							opened: true as const,
+							session_id: sessionId,
+							turn: 1,
+							agent: { id: agentId, version: agentVersion },
+						}
+					}
+				}
 				return yield* sendToKeyed()
 			}
 		}
