@@ -375,7 +375,7 @@ describe("Checkfu Code Mode MCP server", () => {
 						error: {
 							code: -32_602,
 							message:
-								'Unknown tool "list_agents". The tools are search, execute_read, execute_write, message.',
+								'Unknown tool "list_agents". The tools are search, execute_read, execute_write, message, delegate_task, task_status.',
 						},
 					})
 					expect((await rpc("initialize", init, "2026-07-28", 4)).status).toBe(400)
