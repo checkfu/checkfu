@@ -2,7 +2,7 @@ import { FileId } from "@checkfu/domain/File"
 import type { FileMount, MessageImage, SessionViewSnapshot } from "@checkfu/domain/Session"
 import { decodeSessionOverrides } from "@checkfu/domain/Session"
 import type { ChannelFile } from "@checkfu/integrations/channel-messages"
-import { FileName, fileMountPath } from "@checkfu/sdk/Schemas"
+import { FileName } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
@@ -326,14 +326,16 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 				return outcome.success._tag === "Busy" ? "retry" : { line: unreadAttachment(file) }
 			}
 		}
-		const taken = session.resources.some(
-			(resource) => resource.mount_path === fileMountPath(file.name),
+		const mountAt = (path: string) =>
+			mountFile(session, { type: "file", file_id: id, mount_path: path })
+		// The name can be taken by a file that another message mounted since the session was read.
+		const added = yield* mountAt(file.name).pipe(
+			Effect.catchIf(
+				(error) => !error.retryable,
+				() => mountAt(`${id}/${file.name}`),
+			),
+			Effect.result,
 		)
-		const added = yield* mountFile(session, {
-			type: "file",
-			file_id: id,
-			mount_path: taken ? `${id}/${file.name}` : file.name,
-		}).pipe(Effect.result)
 		if (Result.isFailure(added)) {
 			return added.failure.retryable
 				? "retry"

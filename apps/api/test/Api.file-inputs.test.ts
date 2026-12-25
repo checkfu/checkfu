@@ -1,11 +1,15 @@
-import { MAX_SESSION_FILES } from "@checkfu/domain/Session"
+import { MAX_SESSION_FILES, SessionId } from "@checkfu/domain/Session"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeInboundChannelImages } from "../src/Incoming/InboundChannelImages.ts"
+import { InboundChannelVault } from "../src/Incoming/InboundChannelVault.ts"
 import { SessionArtifactAccess } from "../src/SessionArtifactAccess.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
@@ -61,7 +65,12 @@ const withSessions = async (
 				lifetimeSeconds?: number,
 			) => Effect.Effect<{ id: string }>
 		},
-	) => Effect.Effect<void, never, Effect.Services<typeof SessionArtifactAccess>>,
+	) => Effect.Effect<
+		void,
+		never,
+		| Effect.Services<typeof SessionArtifactAccess>
+		| Exclude<Effect.Services<typeof makeInboundChannelImages>, InboundChannelVault>
+	>,
 	agentOptions: { readonly system?: string; readonly replies_only?: boolean } = {},
 ) => {
 	const systems: Array<string> = []
@@ -612,6 +621,56 @@ describe("Files in a session", () => {
 				expect(new Set(listed.data.map(({ mount_path }) => mount_path))).toEqual(
 					new Set([...names, "kept.txt"].map((name) => `${UPLOADS}/${name}`)),
 				)
+			}),
+		))
+
+	it("mounts both files when two chat messages bring one name at the same time", () =>
+		withSessions((_, { createSession, uploadedFiles }) =>
+			Effect.gen(function* () {
+				const { id } = yield* json<SessionBody>(yield* createSession([]))
+				const { prepareDocument } = yield* makeInboundChannelImages.pipe(
+					Effect.provide(
+						Layer.mock(InboundChannelVault, {
+							file: (_scope, _source, { url }) =>
+								Effect.succeed({
+									status: "downloaded" as const,
+									bytes: new TextEncoder().encode(url.slice(-5)),
+								}),
+							active: () => Effect.succeed("active" as const),
+						}),
+					),
+				)
+				const read = { id: SessionId.make(id), workspace_id: DEFAULT_WORKSPACE_ID, resources: [] }
+				const lines = yield* Effect.forEach(["first", "later"], (delivery) =>
+					prepareDocument(
+						{
+							workspaceId: DEFAULT_WORKSPACE_ID,
+							credential: { vault_id: "vlt_1", credential_id: "vcrd_1" },
+							authorization: "bound",
+						},
+						"slack",
+						{
+							kind: "document",
+							url: `https://files.slack.com/${delivery}`,
+							mediaType: "text/plain",
+							size: 5,
+							name: "notes.txt",
+						},
+						read,
+						delivery,
+						0,
+					),
+				)
+				const files = yield* Effect.promise(() => uploadedFiles(id).list())
+				expect(files).toHaveLength(2)
+				expect(files).toContain(`${UPLOADS}/notes.txt`)
+				expect(lines.map((line) => (line === "retry" ? line : line.mount?.mount_path))).toEqual(
+					expect.arrayContaining([...files]),
+				)
+				const texts = yield* Effect.forEach(files, (path) =>
+					Effect.promise(() => uploadedFiles(id).read(path)),
+				)
+				expect(new Set(texts)).toEqual(new Set(["first", "later"]))
 			}),
 		))
 
