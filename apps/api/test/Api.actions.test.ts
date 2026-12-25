@@ -510,6 +510,40 @@ it("preserves user message blocks on send, history, and retries", async () => {
 	)
 }, 30_000)
 
+it.each(["deploy", "mixed"])(
+	"sends a live stream every event of a turn that waits after %s, in order and without a gap",
+	async (prompt) => {
+		await world((call, _harness, apiFetch) =>
+			Effect.gen(function* () {
+				const id = yield* session(call, [
+					LOOKUP,
+					{
+						type: "mcp_toolset",
+						mcp_server_name: "docs",
+						default_config: { permission_policy: { type: "always_ask" } },
+					},
+				])
+				const stream = yield* sendRequest(apiFetch, {
+					method: "GET",
+					path: `/v1/sessions/${id}/events/stream`,
+					headers: AUTH_HEADERS,
+				})
+				yield* send(call, id, [message(prompt)])
+				const frames = yield* Effect.promise(() =>
+					readSseUntil(stream, (event) => event.type === "session.status_idle"),
+				)
+				const stored = yield* events(call, id)
+				expect(idles(stored).at(-1)?.stop_reason.type).toBe("requires_action")
+				expect(stored.map(({ type }) => type)).toContain("agent.mcp_tool_use")
+				expect(frames.map(({ data }) => [data.seq, data.type])).toEqual(
+					stored.map(({ seq, type }) => [seq, type]),
+				)
+			}),
+		)
+	},
+	30_000,
+)
+
 it("publishes each assistant text block through the reply size limit", async () => {
 	await world((call, _harness, apiFetch) =>
 		Effect.gen(function* () {
