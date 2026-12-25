@@ -2910,7 +2910,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								return cached
 							}
 						}
-						yield* resendInitial()
+						// Another create with this key applies nothing to a session that has run.
+						if (claim.status === "reused" || existingSnap.turn === 0) {
+							yield* resendInitial()
+						}
 						const pinned = yield* resolvePinnedAgent(
 							existingSnap.agent_id,
 							existingSnap.agent_version,
