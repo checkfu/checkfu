@@ -23,8 +23,14 @@ import * as Stream from "effect/Stream"
 import type { CheckfuClient } from "./Client.ts"
 import { COMMAND } from "./Invocation.ts"
 import { sweepCustody } from "./Commands/Custody.ts"
-import { apiErrorStatus, formatClientError, isApiErrorEnvelope, usageError } from "./Errors.ts"
-import type { CliFailure } from "./Errors.ts"
+import {
+	apiErrorStatus,
+	CliFailure,
+	formatClientError,
+	isApiErrorEnvelope,
+	NOT_FOUND_EXIT_CODE,
+	usageError,
+} from "./Errors.ts"
 import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "./Hooks.ts"
 import {
 	emitYamlWarnings,
@@ -452,6 +458,33 @@ type UntypedClientMethod = (
 	req: RuntimeClientRequest,
 ) => Effect.Effect<unknown, ApiError | HttpClientError.HttpClientError | Schema.SchemaError>
 
+/** The command that shows the IDs of a group without a `list` of its own; a history store has none. */
+const LISTED_BY = new Map([
+	["coding-tasks", "sessions list"],
+	["history-stores", undefined],
+])
+
+/** What was wrong when a resource that goes by its ID was asked for by its name, and so was not found. */
+const nameForIdHint = (
+	spec: GeneratedOperationDescriptor,
+	params: Readonly<Record<string, string>>,
+): string | undefined => {
+	const flag = spec.flags.find(({ location }) => location === "path")
+	const value = flag === undefined ? undefined : params[flag.wireName]
+	if (
+		flag === undefined ||
+		!flag.wireName.endsWith("_id") ||
+		flag.wireName === "model_id" ||
+		value === undefined ||
+		/^[a-z]+_\S+$/u.test(value)
+	) {
+		return undefined
+	}
+	const group = spec.cliLabel.split(/[: ]/u)[0] ?? ""
+	const list = LISTED_BY.has(group) ? LISTED_BY.get(group) : `${group} list`
+	return `--${flag.flagName} takes an ID, not a name.${list === undefined ? "" : ` \`${COMMAND} ${list}\` shows the IDs.`}`
+}
+
 export const invokeGeneratedOperation = (
 	spec: GeneratedOperationDescriptor,
 	rawFlags: RawFlagsRecord,
@@ -538,9 +571,21 @@ export const invokeGeneratedOperation = (
 					)
 				: response
 		).pipe(
-			Effect.mapError((error) =>
-				formatClientError(error, client.baseUrl, parts.headers["idempotency-key"] !== undefined),
-			),
+			Effect.mapError((error) => {
+				const refusal = formatClientError(
+					error,
+					client.baseUrl,
+					parts.headers["idempotency-key"] !== undefined,
+				)
+				const hint =
+					refusal.exitCode === NOT_FOUND_EXIT_CODE ? nameForIdHint(spec, parts.params) : undefined
+				return hint === undefined
+					? refusal
+					: new CliFailure({
+							message: `${refusal.message}\n${hint}`,
+							exitCode: refusal.exitCode,
+						})
+			}),
 		)
 		if (result !== undefined) {
 			yield* renderOutput(

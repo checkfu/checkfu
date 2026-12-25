@@ -290,6 +290,38 @@ const initHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined 
 		? `A project needs no init. Write a file such as agents/reviewer.yaml and run ${COMMAND} apply, or write the workspace into files with ${COMMAND} export project. See https://docs.checkfu.com/guides/agents-as-code`
 		: undefined
 
+const TIME_RANGE_COMMANDS = new Set([
+	"activity list",
+	"audit export",
+	"audit list",
+	"runs list",
+	"usage list",
+	"usage series",
+])
+const TIME_RANGE_FLAGS = new Map([
+	["--created-after", "--from"],
+	["--after", "--from"],
+	["--since", "--from"],
+	["--start", "--from"],
+	["--created-before", "--to"],
+	["--before", "--to"],
+	["--until", "--to"],
+	["--end", "--to"],
+])
+
+/** What to type instead of `runs list --created-after`. */
+const timeRangeHint = (errors: ReadonlyArray<CliError.CliError>): string | undefined => {
+	const flags = new Set(
+		errors.flatMap((error) =>
+			error._tag === "UnrecognizedOption" &&
+			TIME_RANGE_COMMANDS.has(error.command?.slice(1).join(" ") ?? "")
+				? (TIME_RANGE_FLAGS.get(error.option) ?? [])
+				: [],
+		),
+	)
+	return flags.size === 0 ? undefined : `Did you mean ${[...flags].join(" and ")}?`
+}
+
 /** Where a secret goes when it was given as a flag, which would leave it in the shell's history. */
 const secretFlagHint = (errors: ReadonlyArray<CliError.CliError>): string | undefined => {
 	for (const error of errors) {
@@ -351,6 +383,7 @@ export const runCli = (
 							archiveHint(error.errors) ??
 							loginUrlHint(error.errors, given) ??
 							secretFlagHint(error.errors) ??
+							timeRangeHint(error.errors) ??
 							idFlagHint(error.errors, given)
 						if (hint !== undefined) {
 							yield* writeStderrLine(hint)
