@@ -1,0 +1,228 @@
+// @vitest-environment happy-dom
+
+import type { FetchResult } from "@checkfu/sdk/fetch"
+import { BrowserHost } from "effect/ui/html"
+import { waitFor } from "@testing-library/dom"
+import { Effect } from "effect"
+import { afterEach, expect, it, vi } from "vitest"
+import { editBudgetLimit, parseBudgetLimit } from "../src/budget-format.ts"
+import { Budgets } from "../src/pages/Budgets.ts"
+import { choose, click, mountView, stubApi, submit, type } from "./native-dom.ts"
+
+afterEach(() => vi.unstubAllGlobals())
+
+type Budget = FetchResult<"budgets.retrieve">
+const date = "2026-12-01T00:00:00.000Z"
+const budget = (id: string, name: string, fields: Partial<Budget> = {}): Budget => ({
+	id,
+	type: "budget",
+	workspace_id: "wrk_1",
+	name,
+	scope_kind: "workspace",
+	scope_resource_id: null,
+	metric: "total_spend_micro_usd",
+	window_kind: "monthly",
+	soft_limit: 40_000_000,
+	hard_limit: 50_000_000,
+	action: "alert",
+	status: "active",
+	period_key: "2026-12",
+	spent_units: 12_500_000,
+	soft_threshold_reached: false,
+	hard_threshold_reached: false,
+	blocked_by_unpriced_request: false,
+	created_at: date,
+	updated_at: date,
+	archived_at: null,
+	...fields,
+})
+
+const agents = {
+	data: [
+		{ id: "agent_support", name: "Support", version: 1, archived_at: null, model: { id: "m" } },
+	],
+	next_page: null,
+}
+
+const serve = (
+	budgets: ReadonlyArray<Budget>,
+	write: (path: string, body: unknown) => { readonly status?: number; readonly body: unknown },
+) =>
+	stubApi(({ method, path, body }) => {
+		if (method === "GET" && path.startsWith("/v1/budgets?")) {
+			return { body: { data: budgets, next_page: null } }
+		}
+		if (method === "GET" && path.startsWith("/v1/agents?")) {
+			return { body: agents }
+		}
+		if (method === "POST") {
+			return write(path, body)
+		}
+		throw new Error(`Unexpected request ${method} ${path}`)
+	})
+
+const open = () =>
+	mountView("/budgets", (container) =>
+		BrowserHost.mountEffect(Budgets, Effect.succeed({}), container),
+	)
+const writes = (sent: ReturnType<typeof stubApi>) =>
+	sent.filter(({ method }) => method === "POST").map(({ path, body }) => ({ path, body }))
+
+it("shows how much of each limit is used and what happens when it is reached", async () => {
+	serve(
+		[
+			budget("bdg_all", "Everything"),
+			budget("bdg_agent", "Support machines", {
+				scope_kind: "agent",
+				scope_resource_id: "agent_support",
+				metric: "machine_ms",
+				window_kind: "daily",
+				soft_limit: 5_760_000,
+				hard_limit: 7_200_000,
+				spent_units: 7_380_000,
+				action: "block",
+				soft_threshold_reached: true,
+				hard_threshold_reached: true,
+			}),
+			budget("bdg_unpriced", "Unpriced", { action: "block", blocked_by_unpriced_request: true }),
+			budget("bdg_paused", "Resting", { status: "paused" }),
+		],
+		() => ({ body: null }),
+	)
+	const page = await open()
+	const row = async (name: string) =>
+		(await page.findByText(name, { selector: "td" })).closest("tr")?.textContent
+	const all = await row("Everything")
+	for (const text of [
+		"Whole workspace",
+		"Model spend",
+		"$12.50",
+		"$50.00 a month",
+		"Warns at $40.00",
+		"Alerts only",
+		"Within limit",
+	]) {
+		expect(all).toContain(text)
+	}
+	const link = await page.findByRole("link", { name: "Support" })
+	expect(link.getAttribute("href")).toBe("/agents/agent_support")
+	const agent = await row("Support machines")
+	for (const text of ["2 h 3 min", "2 h a day", "Stops new model requests", "Blocking"]) {
+		expect(agent).toContain(text)
+	}
+	expect(await row("Unpriced")).toContain("A request had no known price.")
+	expect(await row("Resting")).toContain("Paused")
+	expect(page.getByRole("button", { name: "Resume Resting" })).toBeTruthy()
+})
+
+it("creates a budget that stops one agent, with the limit typed in hours", async () => {
+	const sent = serve([], () => ({ status: 201, body: budget("bdg_new", "Support machines") }))
+	const page = await open()
+	await page.findByText(/No budgets\./u)
+	await click(page.getByRole("button", { name: "Create budget" }))
+	const name = page.getByLabelText<HTMLInputElement>("Name")
+	const save = () => page.getByRole<HTMLButtonElement>("button", { name: "Create budget" })
+	await type(name, "  Support machines ")
+	await choose(page.getByLabelText<HTMLSelectElement>("What it counts"), "machine_ms")
+	await choose(page.getByLabelText<HTMLSelectElement>("Applies to"), "agent")
+	await page.findByRole("option", { name: "Support" })
+	await choose(page.getByLabelText<HTMLSelectElement>("At the limit"), "block")
+	await type(page.getByLabelText<HTMLInputElement>("Limit in hours"), "2.5")
+	expect(save().disabled).toBe(true)
+	await choose(page.getByLabelText<HTMLSelectElement>("Agent"), "agent_support")
+	expect(save().disabled).toBe(false)
+	await submit(name.closest("form"))
+	await waitFor(() => expect(page.queryByLabelText("Name")).toBeNull())
+	expect(writes(sent)).toEqual([
+		{
+			path: "/v1/budgets",
+			body: {
+				name: "Support machines",
+				scope_kind: "agent",
+				scope_resource_id: "agent_support",
+				metric: "machine_ms",
+				window_kind: "monthly",
+				hard_limit: 9_000_000,
+				action: "block",
+			},
+		},
+	])
+})
+
+it("lets a budget on stored data only alert, for the whole workspace", async () => {
+	serve([], () => ({ body: null }))
+	const page = await open()
+	await click(await page.findByRole("button", { name: "Create budget" }))
+	const scope = () => page.getByLabelText<HTMLSelectElement>("Applies to")
+	const action = () => page.getByLabelText<HTMLSelectElement>("At the limit")
+	await choose(scope(), "session")
+	await choose(action(), "block")
+	await choose(page.getByLabelText<HTMLSelectElement>("What it counts"), "storage_bytes")
+	expect([scope().value, scope().disabled]).toEqual(["workspace", true])
+	expect([action().value, action().disabled]).toEqual(["alert", true])
+	expect(page.queryByLabelText("Session ID")).toBeNull()
+})
+
+it("sends only what an edit changed, and keeps the form with the reason when it is refused", async () => {
+	let refuse = true
+	const sent = serve([budget("bdg_all", "Everything")], () =>
+		refuse
+			? {
+					status: 403,
+					body: {
+						type: "error",
+						error: { type: "permission_error", message: "Your role cannot change budgets." },
+					},
+				}
+			: { body: budget("bdg_all", "Everything", { hard_limit: 75_000_000 }) },
+	)
+	const page = await open()
+	await click(await page.findByRole("button", { name: "Edit Everything" }))
+	const limit = page.getByLabelText<HTMLInputElement>("Limit in US dollars")
+	expect(limit.value).toBe("50")
+	await type(limit, "1,000")
+	expect(page.getByText(/Enter a number above 0/u)).toBeTruthy()
+	await type(limit, "75")
+	await submit(limit.closest("form"))
+	await page.findByText(/Your role cannot change budgets\./u)
+	expect(page.getByLabelText<HTMLInputElement>("Limit in US dollars").value).toBe("75")
+	refuse = false
+	await submit(limit.closest("form"))
+	await waitFor(() => expect(page.queryByLabelText("Name")).toBeNull())
+	const update = { path: "/v1/budgets/bdg_all", body: { hard_limit: 75_000_000 } }
+	expect(writes(sent)).toEqual([update, update])
+})
+
+it("pauses a budget at once and archives it only after a confirmation", async () => {
+	const sent = serve([budget("bdg_all", "Everything")], () => ({
+		body: budget("bdg_all", "Everything"),
+	}))
+	const page = await open()
+	await click(await page.findByRole("button", { name: "Pause Everything" }))
+	await click(page.getByRole("button", { name: "Archive Everything" }))
+	expect(page.getByText(/Archiving is permanent/u)).toBeTruthy()
+	expect(writes(sent).map(({ path }) => path)).toEqual(["/v1/budgets/bdg_all/pause"])
+	await click(page.getByRole("button", { name: "Archive budget" }))
+	await waitFor(() => expect(page.queryByText(/Archiving is permanent/u)).toBeNull())
+	expect(writes(sent).map(({ path }) => path)).toEqual([
+		"/v1/budgets/bdg_all/pause",
+		"/v1/budgets/bdg_all/archive",
+	])
+})
+
+it("reads a limit in the unit a person types and writes it back the same", () => {
+	const cases = [
+		["25.5", "total_spend_micro_usd", 25_500_000],
+		["200000", "total_tokens", 200_000],
+		["2.5", "agent_ms", 9_000_000],
+		["1.5", "storage_bytes", 1_610_612_736],
+	] as const
+	for (const [text, metric, units] of cases) {
+		expect(parseBudgetLimit(text, metric)).toBe(units)
+		expect(editBudgetLimit(units, metric)).toBe(text)
+	}
+	for (const text of ["", "0", "-1", "1,000", "ten"]) {
+		expect(parseBudgetLimit(text, "total_spend_micro_usd")).toBeUndefined()
+	}
+	expect(parseBudgetLimit("1.5", "total_tokens")).toBeUndefined()
+})

@@ -1,0 +1,837 @@
+import {
+	budgetsArchive,
+	budgetsCreate,
+	budgetsList,
+	budgetsPause,
+	budgetsResume,
+	budgetsUpdate,
+} from "@checkfu/sdk/fetch"
+import {
+	BudgetAction,
+	BudgetMetric,
+	BudgetScopeKind,
+	BudgetWindowKind,
+	MAX_BUDGET_NAME_LENGTH,
+} from "@checkfu/sdk/Schemas"
+import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
+import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
+import { shortId } from "@checkfu/ui/format"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Option, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { apiRequest, errorMessage, withSignal } from "../api.ts"
+import {
+	BUDGET_METRICS,
+	BUDGET_WINDOWS,
+	editBudgetLimit,
+	parseBudgetLimit,
+} from "../budget-format.ts"
+import { AgentNames } from "../effect-ui/AgentNames.ts"
+import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
+
+const styles = stylex.create({
+	root: { display: "contents" },
+	form: {
+		maxWidth: "36rem",
+		display: "flex",
+		flexDirection: "column",
+		gap: space.lg,
+		padding: space.xl,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+	},
+	actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
+	stacked: { display: "flex", flexDirection: "column", gap: space.xs },
+	loadMore: { alignSelf: "flex-start" },
+})
+
+const CreateTrigger = Html.ref("Budgets.createTrigger", "button")
+const EditTrigger = Html.ref("Budgets.editTrigger", "button")
+const ArchiveTrigger = Html.ref("Budgets.archiveTrigger", "button")
+const NameInput = Html.ref("Budgets.name", "input")
+const ignoreFocusResult = () => Component.noop
+
+const Budget = Schema.Struct({
+	id: Schema.String,
+	name: Schema.String,
+	scope: BudgetScopeKind,
+	target: Schema.NullOr(Schema.String),
+	metric: BudgetMetric,
+	window: BudgetWindowKind,
+	spent: Schema.Int,
+	warnAt: Schema.Int,
+	limit: Schema.Int,
+	action: BudgetAction,
+	state: Schema.Literals(["within", "warned", "over", "blocking", "unpriced", "paused"]),
+})
+const STATE_CHIP = {
+	within: ["Within limit", "green"],
+	warned: ["Past warning", "yellow"],
+	over: ["Over limit", "red"],
+	blocking: ["Blocking", "red"],
+	unpriced: ["Blocking", "red"],
+	paused: ["Paused", "gray"],
+} as const
+
+const SCOPES = [
+	["workspace", "The whole workspace"],
+	["agent", "One agent"],
+	["session", "One session"],
+] as const
+const METRICS = BudgetMetric.literals.map((id) => [id, BUDGET_METRICS[id].label] as const)
+const WINDOWS = [
+	["daily", "Every day (UTC)"],
+	["monthly", "Every month (UTC)"],
+	["lifetime", "Never"],
+] as const
+const ACTIONS = [
+	["alert", "Alert only"],
+	["block", "Stop new model requests"],
+] as const
+
+const Draft = Schema.Struct({
+	name: Schema.String,
+	scope: BudgetScopeKind,
+	target: Schema.String,
+	metric: BudgetMetric,
+	window: BudgetWindowKind,
+	limit: Schema.String,
+	action: BudgetAction,
+})
+const DraftChange = UiSchema.TaggedEnum({
+	Name: { value: Schema.String },
+	Scope: { value: BudgetScopeKind },
+	Target: { value: Schema.String },
+	Metric: { value: BudgetMetric },
+	Window: { value: BudgetWindowKind },
+	Limit: { value: Schema.String },
+	Action: { value: BudgetAction },
+})
+
+const newDraft: typeof Draft.Type = {
+	name: "",
+	scope: "workspace",
+	target: "",
+	metric: "total_spend_micro_usd",
+	window: "monthly",
+	limit: "",
+	action: "alert",
+}
+
+const changeDraft = (
+	draft: typeof Draft.Type,
+	change: typeof DraftChange.Type,
+): typeof Draft.Type => {
+	switch (change._tag) {
+		case "Name":
+			return { ...draft, name: change.value }
+		case "Scope":
+			return { ...draft, scope: change.value, target: "" }
+		case "Target":
+			return { ...draft, target: change.value }
+		case "Metric":
+			return {
+				...draft,
+				metric: change.value,
+				limit: "",
+				...(change.value === "storage_bytes"
+					? { scope: "workspace" as const, target: "", action: "alert" as const }
+					: {}),
+			}
+		case "Window":
+			return { ...draft, window: change.value }
+		case "Limit":
+			return { ...draft, limit: change.value }
+		case "Action":
+			return { ...draft, action: change.value }
+	}
+}
+
+const Write = UiSchema.TaggedEnum({
+	Create: {
+		name: Schema.String,
+		scope: BudgetScopeKind,
+		target: Schema.NullOr(Schema.String),
+		metric: BudgetMetric,
+		window: BudgetWindowKind,
+		limit: Schema.Int,
+		action: BudgetAction,
+	},
+	Update: {
+		id: Schema.String,
+		name: Schema.optionalKey(Schema.String),
+		limit: Schema.optionalKey(Schema.Int),
+		action: Schema.optionalKey(BudgetAction),
+	},
+	Pause: { id: Schema.String },
+	Resume: { id: Schema.String },
+	Archive: { id: Schema.String },
+})
+
+/** The write a form asks for, or undefined while it cannot be saved. An edit sends only what changed. */
+const writeOf = (
+	budget: typeof Budget.Type | null,
+	draft: typeof Draft.Type,
+): typeof Write.Type | undefined => {
+	const name = draft.name.trim()
+	if (name === "" || Array.from(name).length > MAX_BUDGET_NAME_LENGTH) {
+		return undefined
+	}
+	const limit = parseBudgetLimit(draft.limit, draft.metric)
+	if (budget !== null) {
+		const sameLimit = draft.limit === editBudgetLimit(budget.limit, budget.metric)
+		return sameLimit || limit !== undefined
+			? Write.Update({
+					id: budget.id,
+					...(name === budget.name ? {} : { name }),
+					...(sameLimit || limit === undefined ? {} : { limit }),
+					...(draft.action === budget.action ? {} : { action: draft.action }),
+				})
+			: undefined
+	}
+	const target = draft.scope === "workspace" ? null : draft.target.trim()
+	return limit === undefined || target === ""
+		? undefined
+		: Write.Create({
+				name,
+				scope: draft.scope,
+				target,
+				metric: draft.metric,
+				window: draft.window,
+				limit,
+				action: draft.action,
+			})
+}
+
+class ListBudgets extends Query.InfiniteService<ListBudgets>()("dashboard/ListBudgets", {
+	args: {},
+	page: Schema.Struct({
+		rows: Schema.Array(Budget),
+		next: Schema.NullOr(Schema.String),
+		cursor: Schema.NullOr(Schema.String),
+	}),
+	items: ({ rows }) => rows,
+	key: ({ id }) => id,
+	cursor: Schema.String,
+	next: (last, pages) =>
+		last.next === null || pages.some(({ cursor }) => cursor === last.next)
+			? Option.none()
+			: Option.some(last.next),
+	error: Schema.String,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer((_, cursor) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const page = await apiRequest(budgetsList, {
+					query: {
+						limit: 100,
+						order: "desc",
+						...Option.match(cursor, { onNone: () => ({}), onSome: (page) => ({ page }) }),
+					},
+					...withSignal(signal),
+				})
+				return {
+					rows: page.data.map((budget) => ({
+						id: budget.id,
+						name: budget.name,
+						scope: budget.scope_kind,
+						target: budget.scope_resource_id,
+						metric: budget.metric,
+						window: budget.window_kind,
+						spent: budget.spent_units,
+						warnAt: budget.soft_limit,
+						limit: budget.hard_limit,
+						action: budget.action,
+						state:
+							budget.status === "paused"
+								? ("paused" as const)
+								: budget.blocked_by_unpriced_request
+									? ("unpriced" as const)
+									: budget.hard_threshold_reached
+										? budget.action === "block"
+											? ("blocking" as const)
+											: ("over" as const)
+										: budget.soft_threshold_reached
+											? ("warned" as const)
+											: ("within" as const),
+					})),
+					next: page.next_page,
+					cursor: Option.getOrNull(cursor),
+				}
+			},
+			catch: errorMessage,
+		}),
+	)
+}
+
+const Task = UiSchema.TaggedEnum({
+	Idle: {},
+	Form: { budget: Schema.NullOr(Budget), draft: Draft },
+	Archive: { id: Schema.String },
+})
+const Message = UiSchema.TaggedEnum({
+	ClickedMore: {},
+	ClickedMoreAgents: {},
+	ClickedRetry: {},
+	ClickedCreate: {},
+	ClickedEdit: { budget: Budget },
+	ClickedArchive: { id: Schema.String },
+	ClickedPause: { id: Schema.String },
+	ClickedResume: { id: Schema.String },
+	ChangedDraft: { change: DraftChange },
+	Closed: {},
+	Submitted: {},
+	ConfirmedArchive: {},
+	Saved: {},
+	FailedSave: { message: Schema.String },
+})
+type Message = typeof Message.Type
+
+class SaveBudget extends Command.Service<SaveBudget>()("dashboard/SaveBudget", {
+	args: { write: Write },
+	success: Message,
+	invalidates: () => [ListBudgets.entry({})],
+}) {
+	static readonly layer = this.toLayer(({ write }) =>
+		Effect.promise(async (signal) => {
+			try {
+				switch (write._tag) {
+					case "Create":
+						await apiRequest(budgetsCreate, {
+							body: {
+								name: write.name,
+								scope_kind: write.scope,
+								...(write.target === null ? {} : { scope_resource_id: write.target }),
+								metric: write.metric,
+								window_kind: write.window,
+								hard_limit: write.limit,
+								action: write.action,
+							},
+							signal,
+						})
+						break
+					case "Update":
+						await apiRequest(budgetsUpdate, {
+							path: { budget_id: write.id },
+							body: {
+								...(write.name === undefined ? {} : { name: write.name }),
+								...(write.limit === undefined ? {} : { hard_limit: write.limit }),
+								...(write.action === undefined ? {} : { action: write.action }),
+							},
+							signal,
+						})
+						break
+					case "Pause":
+						await apiRequest(budgetsPause, { path: { budget_id: write.id }, signal })
+						break
+					case "Resume":
+						await apiRequest(budgetsResume, { path: { budget_id: write.id }, signal })
+						break
+					case "Archive":
+						await apiRequest(budgetsArchive, { path: { budget_id: write.id }, signal })
+						break
+				}
+				return Message.Saved()
+			} catch (error) {
+				return Message.FailedSave({ message: errorMessage(error) })
+			}
+		}),
+	)
+}
+
+class ReloadBudgets extends Command.Service<ReloadBudgets>()("dashboard/ReloadBudgets", {
+	args: {},
+	invalidates: () => [ListBudgets.entry({})],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** Returns the focus to the control that opened a task. */
+const focusTrigger = (task: typeof Task.Type) =>
+	task._tag === "Archive"
+		? HtmlCommand.focus(ArchiveTrigger.at(task.id), ignoreFocusResult)
+		: task._tag === "Form" && task.budget !== null
+			? HtmlCommand.focus(EditTrigger.at(task.budget.id), ignoreFocusResult)
+			: HtmlCommand.focus(CreateTrigger, ignoreFocusResult)
+
+export const Budgets = Html.component({
+	name: "Budgets",
+	props: Schema.Struct({}),
+	model: Schema.Struct({
+		task: Task,
+		saving: Schema.Boolean,
+		error: Schema.NullOr(Schema.String),
+	}),
+	message: Message,
+	restore: false,
+	queries: {
+		budgets: { query: ListBudgets, args: () => ({}) },
+		names: {
+			query: AgentNames,
+			args: ({ queries }) => {
+				const ids = valueOf(queries.budgets)?.items.flatMap(({ scope, target }) =>
+					scope === "agent" && target !== null ? [target] : [],
+				)
+				return ids === undefined || ids.length === 0 ? undefined : { ids: [...new Set(ids)] }
+			},
+		},
+		agents: {
+			query: ListWorkspaceItems,
+			args: ({ model }) =>
+				model.task._tag === "Form" &&
+				model.task.budget === null &&
+				model.task.draft.scope === "agent"
+					? { kind: "agents" as const }
+					: undefined,
+		},
+	},
+})
+	.make({
+		init: () => ({ task: Task.Idle(), saving: false, error: null }),
+		update: {
+			ClickedMore: ($) => $.loadMore("budgets"),
+			ClickedMoreAgents: ($) => $.loadMore("agents"),
+			ClickedRetry: ($) =>
+				valueOf($.queries.budgets)?.more._tag === "Failed"
+					? $.loadMore("budgets")
+					: $.run(ReloadBudgets.make({})),
+			ClickedCreate: ($) =>
+				$.model.saving
+					? $.model
+					: $.evolve({ task: Task.Form({ budget: null, draft: newDraft }), error: null }).run(
+							HtmlCommand.focus(NameInput, ignoreFocusResult),
+						),
+			ClickedEdit: ($, { budget }) =>
+				$.model.saving
+					? $.model
+					: $.evolve({
+							task: Task.Form({
+								budget,
+								draft: {
+									name: budget.name,
+									scope: budget.scope,
+									target: budget.target ?? "",
+									metric: budget.metric,
+									window: budget.window,
+									limit: editBudgetLimit(budget.limit, budget.metric),
+									action: budget.action,
+								},
+							}),
+							error: null,
+						}).run(HtmlCommand.focus(NameInput, ignoreFocusResult)),
+			ClickedArchive: ($, { id }) =>
+				$.model.saving ? $.model : $.evolve({ task: Task.Archive({ id }), error: null }),
+			ClickedPause: ($, { id }) =>
+				$.model.saving
+					? $.model
+					: $.evolve({ saving: true, error: null }).run(
+							SaveBudget.make({ write: Write.Pause({ id }) }),
+						),
+			ClickedResume: ($, { id }) =>
+				$.model.saving
+					? $.model
+					: $.evolve({ saving: true, error: null }).run(
+							SaveBudget.make({ write: Write.Resume({ id }) }),
+						),
+			ChangedDraft: ($, { change }) => {
+				const { task, saving } = $.model
+				return task._tag !== "Form" || saving
+					? $.model
+					: $.evolve({
+							task: Task.Form({ budget: task.budget, draft: changeDraft(task.draft, change) }),
+							error: null,
+						})
+			},
+			Closed: ($) => {
+				const { task, saving } = $.model
+				return task._tag === "Idle" || saving
+					? $.model
+					: $.evolve({ task: Task.Idle(), error: null }).run(focusTrigger(task))
+			},
+			Submitted: ($) => {
+				const { task, saving } = $.model
+				const write = task._tag === "Form" ? writeOf(task.budget, task.draft) : undefined
+				return write === undefined || saving
+					? $.model
+					: $.evolve({ saving: true, error: null }).run(SaveBudget.make({ write }))
+			},
+			ConfirmedArchive: ($) => {
+				const { task, saving } = $.model
+				return task._tag !== "Archive" || saving
+					? $.model
+					: $.evolve({ saving: true, error: null }).run(
+							SaveBudget.make({ write: Write.Archive({ id: task.id }) }),
+						)
+			},
+			Saved: ($) => {
+				const { task } = $.model
+				const saved = $.evolve({ task: Task.Idle(), saving: false })
+				return task._tag === "Form" ? saved.run(focusTrigger(task)) : saved
+			},
+			FailedSave: ($, { message }) => $.evolve({ saving: false, error: message }),
+		},
+		view: (h, { task, saving, error }) => {
+			const result = h.queries.budgets
+			const budgets = valueOf(result)
+			const names = valueOf(h.queries.names)
+			const agents = valueOf(h.queries.agents)
+			const listError = errorOf(result)
+			const more = budgets?.more
+			const loadError = listError ?? (more?._tag === "Failed" ? more.error : undefined)
+			const edited = (change: typeof DraftChange.Type) => Message.ChangedDraft({ change })
+			const choice = <K extends string>(
+				field: { readonly id: string; readonly label: string; readonly description?: string },
+				options: ReadonlyArray<readonly [K, string]>,
+				selected: K,
+				disabled: boolean,
+				chosen: (value: K) => Message,
+			) =>
+				Field(h, field, (attrs) => [
+					Select(h)
+						.attrs(attrs)
+						.disabled(disabled || saving)
+						.value(selected)
+						.on("change", ({ value }) => {
+							const option = options.find(([id]) => id === value)
+							return option === undefined ? undefined : chosen(option[0])
+						})
+						.children(
+							options.map(([id, label]) => h.option.key(id).attr("value", id).children(label)),
+						),
+				])
+			const form = (budget: typeof Budget.Type | null, draft: typeof Draft.Type) => {
+				const stored = draft.metric === "storage_bytes"
+				const savable = writeOf(budget, draft) !== undefined
+				const { unit } = BUDGET_METRICS[draft.metric]
+				const limitInvalid =
+					draft.limit.trim() !== "" &&
+					parseBudgetLimit(draft.limit, draft.metric) === undefined &&
+					(budget === null || draft.limit !== editBudgetLimit(budget.limit, budget.metric))
+				return h.form
+					.attrs({
+						"aria-label": budget === null ? "Create budget" : `Edit ${budget.name}`,
+						...sx(styles.form),
+					})
+					.on("submit", Message.Submitted())
+					.on("keydown", ({ key, composing }) =>
+						key === "Escape" && !composing ? Message.Closed() : undefined,
+					)
+					.children(
+						Field(h, { id: "budget-name", label: "Name" }, (attrs) => [
+							Input(h)
+								.ref(NameInput)
+								.attrs({
+									...attrs,
+									value: draft.name,
+									maxlength: String(MAX_BUDGET_NAME_LENGTH),
+									autocomplete: "off",
+								})
+								.disabled(saving)
+								.on("input", ({ value }) => edited(DraftChange.Name({ value }))),
+						]),
+						budget !== null
+							? null
+							: choice(
+									{
+										id: "budget-metric",
+										label: "What it counts",
+										...(stored
+											? {
+													description:
+														"Stored data is counted once a day for the whole workspace, so this budget can only alert.",
+												}
+											: {}),
+									},
+									METRICS,
+									draft.metric,
+									false,
+									(value) => edited(DraftChange.Metric({ value })),
+								),
+						budget !== null
+							? null
+							: choice(
+									{ id: "budget-scope", label: "Applies to" },
+									SCOPES,
+									draft.scope,
+									stored,
+									(value) => edited(DraftChange.Scope({ value })),
+								),
+						budget !== null || draft.scope !== "agent"
+							? null
+							: [
+									choice(
+										{ id: "budget-agent", label: "Agent" },
+										[
+											["", agents === undefined ? "Loading agents…" : "Choose an agent"],
+											...(agents?.items ?? [])
+												.filter(({ archived }) => !archived)
+												.map(({ id, name }) => [id, name] as const),
+										],
+										draft.target,
+										agents === undefined,
+										(value) => edited(DraftChange.Target({ value })),
+									),
+									errorOf(h.queries.agents) === undefined
+										? null
+										: Callout(h, "error", ["Could not load agents."]),
+									agents === undefined || agents.more._tag === "End"
+										? null
+										: Button(h, { variant: "outline", size: "sm", style: styles.loadMore })
+												.disabled(agents.more._tag === "Loading")
+												.on("click", Message.ClickedMoreAgents())
+												.children("Load more agents"),
+								],
+						budget !== null || draft.scope !== "session"
+							? null
+							: Field(h, { id: "budget-session", label: "Session ID" }, (attrs) => [
+									Input(h)
+										.attrs({
+											...attrs,
+											value: draft.target,
+											autocomplete: "off",
+											spellcheck: "false",
+										})
+										.disabled(saving)
+										.on("input", ({ value }) => edited(DraftChange.Target({ value }))),
+								]),
+						budget !== null
+							? null
+							: choice(
+									{ id: "budget-window", label: "Starts again" },
+									WINDOWS,
+									draft.window,
+									false,
+									(value) => edited(DraftChange.Window({ value })),
+								),
+						Field(
+							h,
+							{
+								id: "budget-limit",
+								label: `Limit in ${unit}`,
+								description:
+									budget === null
+										? `${stored ? "" : "Counts what is used after you create the budget. "}Checkfu warns by webhook at 80% of the limit.`
+										: "A new limit applies as soon as you save. If the budget stops requests and has already reached it, running sessions stop at their next model request.",
+								...(limitInvalid
+									? {
+											error:
+												draft.metric === "total_tokens"
+													? "Enter a whole number above 0, without separators."
+													: "Enter a number above 0, such as 25 or 2.5.",
+										}
+									: {}),
+							},
+							(attrs) => [
+								Input(h)
+									.attrs({
+										...attrs,
+										value: draft.limit,
+										inputmode: "decimal",
+										autocomplete: "off",
+									})
+									.disabled(saving)
+									.on("input", ({ value }) => edited(DraftChange.Limit({ value }))),
+							],
+						),
+						choice(
+							{ id: "budget-action", label: "At the limit" },
+							ACTIONS,
+							draft.action,
+							stored,
+							(value) => edited(DraftChange.Action({ value })),
+						),
+						error === null ? null : Callout(h, "error", [error]),
+						h.div.attrs(sx(styles.actions)).children(
+							Button(h, { type: "submit" })
+								.disabled(saving || !savable)
+								.children(saving ? "Saving…" : budget === null ? "Create budget" : "Save budget"),
+							Button(h, { variant: "outline" })
+								.disabled(saving)
+								.on("click", Message.Closed())
+								.children("Cancel"),
+						),
+					)
+			}
+			return h.div.attrs(sx(styles.root)).children(
+				PageHeader(h, {
+					title: "Budgets",
+					focus: true,
+					description:
+						"Limits on what this workspace, one agent or one session uses. At its limit a budget alerts, or stops new model requests.",
+					actions:
+						task._tag === "Form"
+							? []
+							: [
+									Button(h)
+										.ref(CreateTrigger)
+										.disabled(saving)
+										.on("click", Message.ClickedCreate())
+										.children("Create budget"),
+								],
+				}),
+				task._tag === "Form" ? form(task.budget, task.draft) : null,
+				task._tag === "Idle" && error !== null ? Callout(h, "error", [error]) : null,
+				loadError === undefined
+					? null
+					: Callout(h, "error", [
+							`Could not load budgets: ${loadError}`,
+							" ",
+							Button(h, { variant: "outline", size: "sm" })
+								.on("click", Message.ClickedRetry())
+								.children("Try again"),
+						]),
+				budgets === undefined && !AsyncResult.isInitial(result)
+					? null
+					: DataTable(h, {
+							rows: budgets?.items ?? [],
+							...(budgets === undefined ? { pending: 5 } : {}),
+							rowKey: ({ id }) => id,
+							stackOnSmall: true,
+							label: "Budgets",
+							empty:
+								"No budgets. Nothing limits what this workspace uses, apart from limits set on a session or a run.",
+							rowDetail: ({ id, name }) =>
+								task._tag === "Archive" && task.id === id
+									? {
+											hidden: false,
+											content: ConfirmAction<Message>(h, {
+												id: "archive-budget",
+												label: "Archive budget",
+												description: `Archive “${name}”? It stops counting and no longer limits anything. Archiving is permanent.`,
+												...(error === null ? {} : { status: error }),
+												pending: saving,
+												confirm: Message.ConfirmedArchive(),
+												cancel: Message.Closed(),
+											}),
+										}
+									: undefined,
+							columns: [
+								{ key: "name", heading: "Name", cell: ({ name }) => name },
+								{
+									key: "scope",
+									heading: "Applies to",
+									cell: ({ scope, target }) =>
+										target === null
+											? "Whole workspace"
+											: h.a
+													.attrs({
+														href: `/${scope === "agent" ? "agents" : "sessions"}/${encodeURIComponent(target)}`,
+														title: target,
+													})
+													.children(
+														scope === "agent"
+															? (names?.[target] ?? shortId(target))
+															: shortId(target),
+													),
+								},
+								{
+									key: "metric",
+									heading: "Counts",
+									cell: ({ metric }) => BUDGET_METRICS[metric].label,
+								},
+								{
+									key: "spent",
+									heading: "Used",
+									cell: ({ metric, spent }) => BUDGET_METRICS[metric].show(spent),
+								},
+								{
+									key: "limit",
+									heading: "Limit",
+									cell: ({ metric, limit, warnAt, window }) =>
+										h.div
+											.attrs(sx(styles.stacked))
+											.children(
+												`${BUDGET_METRICS[metric].show(limit)} ${BUDGET_WINDOWS[window]}`,
+												h.span
+													.attrs(sx(ui.caption))
+													.children(`Warns at ${BUDGET_METRICS[metric].show(warnAt)}`),
+											),
+								},
+								{
+									key: "action",
+									heading: "At the limit",
+									cell: ({ action }) =>
+										action === "block" ? "Stops new model requests" : "Alerts only",
+								},
+								{
+									key: "state",
+									heading: "Status",
+									cell: ({ state }) =>
+										h.div
+											.attrs(sx(styles.stacked))
+											.children(
+												Chip(h, STATE_CHIP[state][0], STATE_CHIP[state][1]),
+												state === "unpriced"
+													? h.span
+															.attrs(sx(ui.caption))
+															.children(
+																"A request had no known price. Raise the limit or pause the budget.",
+															)
+													: null,
+											),
+								},
+								{
+									key: "actions",
+									heading: "Actions",
+									cell: (budget) => {
+										const { id, name, state } = budget
+										const busy = saving || task._tag !== "Idle"
+										return h.div
+											.attrs(sx(styles.actions))
+											.children(
+												Button(h, { variant: "ghost", size: "sm" })
+													.ref(EditTrigger.at(id))
+													.attr("aria-label", `Edit ${name}`)
+													.disabled(busy)
+													.on("click", Message.ClickedEdit({ budget }))
+													.children("Edit"),
+												state === "paused"
+													? Button(h, { variant: "ghost", size: "sm" })
+															.attr("aria-label", `Resume ${name}`)
+															.disabled(busy)
+															.on("click", Message.ClickedResume({ id }))
+															.children("Resume")
+													: Button(h, { variant: "ghost", size: "sm" })
+															.attr("aria-label", `Pause ${name}`)
+															.disabled(busy)
+															.on("click", Message.ClickedPause({ id }))
+															.children("Pause"),
+												Button(h, { variant: "ghost", size: "sm" })
+													.ref(ArchiveTrigger.at(id))
+													.attr("aria-label", `Archive ${name}`)
+													.disabled(busy)
+													.on("click", Message.ClickedArchive({ id }))
+													.children("Archive"),
+											)
+									},
+								},
+							],
+						}),
+				more === undefined || more._tag === "End"
+					? null
+					: Button(h, { variant: "outline", size: "sm", style: styles.loadMore })
+							.disabled(more._tag === "Loading")
+							.on("click", Message.ClickedMore())
+							.children("Load more budgets"),
+			)
+		},
+	})
+	.pipe(
+		Component.provide([
+			ListBudgets.layer,
+			AgentNames.layer,
+			ListWorkspaceItems.layer,
+			SaveBudget.layer,
+			ReloadBudgets.layer,
+		]),
+	)

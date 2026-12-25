@@ -25,6 +25,7 @@ export const screenModules = {
 	vaults: () => import("../pages/VaultsIndex.ts"),
 	integrationCatalog: () => import("../pages/IntegrationCatalog.ts"),
 	apiKeys: () => import("../pages/ApiKeys.ts"),
+	budgets: () => import("../pages/Budgets.ts"),
 	usage: () => import("../pages/Usage.ts"),
 	signIns: () => import("../pages/SignIns.ts"),
 	members: () => import("../pages/Members.ts"),
@@ -86,6 +87,9 @@ const Webhooks = Component.lazy("Webhooks", () =>
 )
 const ApiKeys = Component.lazy("ApiKeys", () =>
 	screenModules.apiKeys().then(({ ApiKeys }) => ApiKeys),
+)
+const Budgets = Component.lazy("Budgets", () =>
+	screenModules.budgets().then(({ Budgets }) => Budgets),
 )
 const Usage = Component.lazy("Usage", () => screenModules.usage().then(({ Usage }) => Usage))
 const CreateResource = Component.lazy("CreateResource", () =>
@@ -174,7 +178,13 @@ export const coreSidebarGroups: ReadonlyArray<SidebarGroup> = [
 			{ href: "/webhooks", title: "Webhooks" },
 		],
 	},
-	{ label: "Workspace", entries: [{ href: "/usage", title: "Usage" }] },
+	{
+		label: "Workspace",
+		entries: [
+			{ href: "/budgets", title: "Budgets" },
+			{ href: "/usage", title: "Usage" },
+		],
+	},
 ]
 
 const sidebar = coreSidebarGroups.flatMap(({ entries }) => entries)
@@ -248,6 +258,8 @@ export const renderCoreRoute = <M>(
 		}
 		case "ApiKeys":
 			return ApiKeys(h, { props: route.search, fallback })
+		case "Budgets":
+			return Budgets(h, { props: {}, fallback })
 		case "Usage":
 			return Usage(h, { props: route.search, fallback })
 		case "SignIns":
