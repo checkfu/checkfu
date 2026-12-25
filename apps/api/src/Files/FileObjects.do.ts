@@ -405,13 +405,19 @@ export const FileObjectsLive = FileObjects.make(
 									return { _tag: "Missing" as const, parts: missing }
 								}
 								const key = fileContentKey(scope, fileId)
-								const completed = yield* Effect.exit(
-									bucket
-										.resumeMultipartUpload(key, upload.uploadId)
-										.pipe(Effect.flatMap((multipart) => multipart.complete([...parts]))),
+								// Alone, so a purge or release removes the object after it is made, never before.
+								const { completed, object } = yield* owning(fileId).writeAlone(
+									upload.reservation,
+									Effect.all({
+										completed: Effect.exit(
+											bucket
+												.resumeMultipartUpload(key, upload.uploadId)
+												.pipe(Effect.flatMap((multipart) => multipart.complete([...parts]))),
+										),
+										// R2 completes an upload once, so a call after a cut finds the object it made.
+										object: bucket.get(key).pipe(Effect.mapError(storeError)),
+									}),
 								)
-								// R2 completes an upload once, so a call after a cut finds the object it made.
-								const object = yield* bucket.get(key).pipe(Effect.mapError(storeError))
 								if (object === null || object.size !== upload.plan.size) {
 									return yield* storeError(
 										completed._tag === "Failure"
@@ -427,7 +433,12 @@ export const FileObjectsLive = FileObjects.make(
 								yield* state.storage.put(UPLOAD_KEY, joined)
 								yield* deleteParts
 								return { _tag: "Joined" as const, bytes, upload: viewOf(joined, []) }
-							}),
+							}).pipe(
+								Effect.catchTags({
+									BytesPurged: () => Effect.succeed({ _tag: "Gone" as const }),
+									ReservationStale: () => Effect.succeed({ _tag: "Gone" as const }),
+								}),
+							),
 						),
 				}
 			})
