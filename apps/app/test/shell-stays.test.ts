@@ -50,3 +50,23 @@ it("keeps the sidebar, Find and the workspace switcher drawn while the session i
 		vi.unstubAllGlobals()
 	}
 })
+
+it("tells a viewer that they can only read, and stops once their role allows more", async () => {
+	let role: string | undefined = "viewer"
+	stubApi(({ path }) =>
+		path === "/v1/auth/verify"
+			? { body: { type: "authentication_verified", ...(role === undefined ? {} : { role }) } }
+			: { body: { data: [], next_page: null, prev_page: null } },
+	)
+	try {
+		const page = await mountRoute("/agents")
+		await waitFor(() => expect(page.getByText("Viewer: read only")).toBeTruthy())
+		for (const next of ["member", undefined]) {
+			role = next
+			await page.navigate(next === undefined ? "/vaults" : "/environments")
+			await waitFor(() => expect(page.queryByText("Viewer: read only")).toBeNull())
+		}
+	} finally {
+		vi.unstubAllGlobals()
+	}
+})
