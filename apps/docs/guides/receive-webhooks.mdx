@@ -194,7 +194,8 @@ app = FastAPI()
 async def receive(request: Request) -> Response:
     try:
         event = verify_webhook(await request.body(), request.headers, SECRET)
-    except WebhookVerificationError:
+    except WebhookVerificationError as error:
+        print("Refused a delivery:", error)
         return Response(status_code=401)
     print(event["id"], event["data"]["type"], event["data"]["id"])
     return Response(status_code=204)
@@ -218,7 +219,7 @@ checkfu webhooks test --webhook-id "$WEBHOOK_ID"
 checkfu webhooks:deliveries list --webhook-id "$WEBHOOK_ID"
 ```
 
-If every request fails verification, confirm you are hashing the raw request bytes (not re-serialized JSON), using the current signing secret, and keeping your server clock within five minutes of UTC.
+The verification error's message says what is wrong: a missing header, a timestamp too far from your server's clock, or a signature that does not match. If every request fails verification, confirm you are hashing the raw request bytes (not re-serialized JSON), using the current signing secret, and keeping your server clock within five minutes of UTC.
 
 <Accordion title="Verifying signatures manually (without the SDK)">
   Compute HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<raw body bytes>`, keyed with the base64-decoded 32 bytes after the `whsec_` prefix. Reject timestamps older than 300 seconds, split `webhook-signature` on whitespace, and compare each `v1,<base64>` candidate with a constant-time equality check (`timingSafeEqual`).
