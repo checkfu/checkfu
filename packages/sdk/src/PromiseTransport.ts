@@ -21,6 +21,7 @@ import {
 	computeRetryDelayMs,
 	idempotencyKeyRefusal,
 	isRedirectStatus,
+	keyFunctionAnswerError,
 	lookupHeader,
 	makeReadPacer,
 	mergeHeaderMaps,
@@ -402,7 +403,7 @@ const resolveBearer = async (apiKey: () => Promise<string>, describe: string): P
 	}
 	const trimmed = typeof key === "string" ? key.trim() : ""
 	if (trimmed.length === 0) {
-		throw failure(key)
+		throw failure(keyFunctionAnswerError(key))
 	}
 	return trimmed
 }
