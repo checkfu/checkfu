@@ -67,16 +67,46 @@ file:
   then: { out: summary, error: null }
 ```
 
-| Field                        | Meaning                                                                                                                                                                                                              |
-| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `concurrency`                | Items whose Sessions run at once, 10 by default and 50 at most. The next item starts as one finishes. The workspace's running-session limit also applies: an item it refuses is tried again on the step's next pass. |
-| `max_items`                  | A lower cap than 5,000 on the list's length.                                                                                                                                                                         |
-| `timeout`                    | Seconds an item's turn may run before it is interrupted and the item fails with `workflow_agent_timeout`.                                                                                                            |
-| `item_spend_limit_micro_usd` | The `model_spend_limit_micro_usd` each item's Session starts with, in place of the agent's default.                                                                                                                  |
+| Field                        | Meaning                                                                                                                                                                                                                                     |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `concurrency`                | Items whose Sessions run at once, 10 by default and 50 at most. The next item starts as one finishes. The workspace's running-session limit also applies: an item it refuses is tried again on the step's next pass.                        |
+| `max_items`                  | A lower cap than 5,000 on the list's length.                                                                                                                                                                                                |
+| `timeout`                    | Seconds an item's turn may run before it is interrupted and the item fails with `workflow_agent_timeout`.                                                                                                                                   |
+| `output_schema`              | JSON Schema each item's reply must match. The item's output is then the checked JSON value, up to 16 KiB. A reply that does not match is sent back once with the errors, and then the item fails with `workflow_batch_item_output_invalid`. |
+| `item_spend_limit_micro_usd` | The `model_spend_limit_micro_usd` each item's Session starts with, in place of the agent's default.                                                                                                                                         |
 
 Each item ends `done`, with its reply (up to 2,048 characters), or `failed`, with an error. The step takes `out` once every item has an outcome, failed ones included, with `{ items, done, failed }` as its output. It takes `error` only when the list does not render or a Session cannot be opened at all (for example, the environment is archived). The run keeps every item's state, so a run stopped partway goes on from the items not yet finished and never sends an item's message twice. An item whose turn the restart cut short ends `failed` with the error type `interrupted`. Cancelling the run interrupts the items still running.
 
 Read the items while later ones still run with `GET /v1/automation_runs/{automation_run_id}/steps/{node}/batch_items` (`checkfu automation-runs batch-items`). It pages through them in item order, 50 at a time by default. `status` keeps only `running`, `done` or `failed` items, and `visit` picks a visit of the step other than the newest. `summary` counts started, running, done and failed items.
+
+To run only the items that failed or never started, once the run has ended, use `POST /v1/automation_runs/{automation_run_id}/rerun?items=failed`. The new run leaves out the finished items, and every item keeps its index. It starts with the full `run_budget_micro_usd` again. It is refused with `409` when the step's `items` changed since.
+
+#### Run a list without writing a workflow
+
+`POST /v1/runs/batch` takes the Agent, the Environment, a prompt and up to 1,000 items (64 KiB together as JSON), and starts an Automation run with one `batch` step named `batch`:
+
+```sh
+curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/runs/batch" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "agent": "agent_...",
+    "environment_id": "env_...",
+    "prompt": "Classify this ticket: {{trigger.item}}",
+    "items": ["The app crashes on start", "Please add dark mode"],
+    "output_schema": {
+      "type": "object",
+      "properties": { "kind": { "enum": ["bug", "request"] } },
+      "required": ["kind"]
+    },
+    "run_budget_micro_usd": 2000000
+  }'
+```
+
+`concurrency`, `timeout` and `item_spend_limit_micro_usd` are also accepted. The answer is the Automation run: read its items with the call above. Set `run_budget_micro_usd` to hold the whole run to one limit, or `item_spend_limit_micro_usd` to hold each item to one. With neither, only the Agent's own Session limit holds each item, and the workspace's [budgets](/concepts/budgets) hold the rest.
+
+A request sent again with the same `Idempotency-Key` returns the same run, also when the Agent has a new version since.
+
+The run belongs to an Automation made for the prompt, the Agent version and the settings, which later requests with the same ones use again. It counts toward the workspace's limit of 100 live Automations, so put what changes between requests in the items, not in the prompt.
 
 ### `model`
 
