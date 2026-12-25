@@ -4,6 +4,7 @@ import { SessionClient } from "../src/Session/SessionClient.ts"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	waitForSession,
 	AUTH_HEADERS,
@@ -173,6 +174,189 @@ it("assigns only unpinned sessions, compares their runs and guards experiment tr
 					(yield* call<Experiment>("GET", url + "?experiment_id=" + running.id)).body.candidate
 						.runs,
 				).toBe(2)
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
+it("answers each change with the experiment and the token the next change takes", async () => {
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async (): Promise<Reply<A>> => ({
+								status: response.status,
+								body: (await response.json()) as A,
+							})),
+					)
+				interface Changed {
+					readonly id: string
+					readonly experiment: { readonly state: string; readonly confirmation: string }
+				}
+				const agent = yield* call<{ readonly id: string }>("POST", "/v1/agents", {
+					name: "Writer",
+					model: "gpt-4o-mini",
+				})
+				const path = `/v1/agents/${agent.body.id}`
+				const url = `${path}/experiment`
+				const send = (body: unknown) => call<Changed>("POST", url, body)
+				const change = (type: string, last: Reply<Changed>) =>
+					send({ type, confirmation: last.body.experiment.confirmation })
+				const shows = (changed: Reply<Changed>, state: string) =>
+					Effect.map(call<{ readonly id: string }>("GET", url), (read) => {
+						expect(changed.status).toBe(200)
+						expect(changed.body).toEqual({ id: read.body.id, experiment: read.body })
+						expect(changed.body.experiment.state).toBe(state)
+					})
+				yield* call("POST", path, { target: "draft", name: "Candidate" })
+				const planned = yield* send({ type: "plan", share: 10 })
+				yield* shows(planned, "draft")
+				const running = yield* change("apply", planned)
+				yield* shows(running, "running")
+				expect((yield* change("discard", planned)).status).toBe(409)
+				const promoted = yield* change("promote", running)
+				yield* shows(promoted, "promoted")
+				expect((yield* change("undo", running)).status).toBe(409)
+				const undone = yield* change("undo", promoted)
+				yield* shows(undone, "discarded")
+				expect((yield* change("undo", promoted)).status).toBe(409)
+
+				yield* call("POST", path, { target: "draft", name: "Dropped plan" })
+				yield* shows(
+					yield* change("discard", yield* send({ type: "plan", share: 10 })),
+					"discarded",
+				)
+				const replanned = yield* send({ type: "plan", share: 10 })
+				yield* shows(yield* change("discard", yield* change("apply", replanned)), "discarded")
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
+it("answers a saved change with its id alone when it cannot show the experiment that change left", async () => {
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const real = yield* TenantClient
+				let failNextRead = false
+				let afterFinish: Effect.Effect<unknown> = Effect.void
+				const { fetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(TenantClient, {
+						...real,
+						forTenant: (workspace) => {
+							const tenant = real.forTenant(workspace)
+							return {
+								...tenant,
+								groupRunIndex: (filter, groupBy) =>
+									Effect.suspend(() => {
+										if (failNextRead) {
+											failNextRead = false
+											return Effect.die(new Error("run index unavailable"))
+										}
+										return tenant.groupRunIndex(filter, groupBy)
+									}),
+								finishExperiment: (...input) =>
+									Effect.tap(tenant.finishExperiment(...input), () => {
+										const next = afterFinish
+										afterFinish = Effect.void
+										return next
+									}),
+							}
+						},
+					}),
+				)
+				const call = <A>(
+					method: string,
+					path: string,
+					body?: unknown,
+					headers: Readonly<Record<string, string>> = AUTH_HEADERS,
+				) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: { ...headers },
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async (): Promise<Reply<A>> => ({
+								status: response.status,
+								body: (await response.json()) as A,
+							})),
+					)
+				interface Experiment {
+					readonly id: string
+					readonly state: string
+					readonly confirmation: string
+				}
+				const agent = yield* call<{ readonly id: string }>("POST", "/v1/agents", {
+					name: "Writer",
+					model: "gpt-4o-mini",
+				})
+				const path = `/v1/agents/${agent.body.id}`
+				const url = `${path}/experiment`
+				const read = Effect.map(call<Experiment>("GET", url), ({ body }) => body)
+				const change = (type: string, headers?: Readonly<Record<string, string>>) =>
+					Effect.flatMap(read, ({ confirmation }) =>
+						call("POST", url, { type, confirmation }, headers),
+					)
+				yield* call("POST", path, { target: "draft", name: "Candidate" })
+				yield* call("POST", url, { type: "plan", share: 10 })
+				const { id, confirmation } = yield* read
+
+				failNextRead = true
+				const applied = yield* call("POST", url, { type: "apply", confirmation })
+				expect(failNextRead).toBe(false)
+				expect(applied).toEqual({ status: 200, body: { id } })
+				expect((yield* read).state).toBe("running")
+
+				let undone: Reply<unknown> | undefined
+				afterFinish = Effect.map(change("undo"), (reply) => {
+					undone = reply
+				})
+				expect(yield* change("promote")).toEqual({ status: 200, body: { id } })
+				expect(undone).toMatchObject({ status: 200, body: { experiment: { state: "discarded" } } })
+				expect((yield* read).state).toBe("discarded")
+
+				const keyWith = (scopes: ReadonlyArray<string>) =>
+					Effect.map(
+						call<{ readonly secret: string }>("POST", "/v1/api_keys", { name: "Planner", scopes }),
+						({ status, body }) => {
+							expect(status).toBe(201)
+							return { authorization: `Bearer ${body.secret}` }
+						},
+					)
+				const writes = yield* keyWith(["agents:write"])
+				const readsToo = yield* keyWith(["agents:read", "agents:write"])
+				yield* call("POST", path, { target: "draft", name: "Another candidate" })
+				const planned = yield* call("POST", url, { type: "plan", share: 10 }, writes)
+				expect((yield* call("GET", url, undefined, writes)).status).toBe(403)
+				const second = yield* read
+				expect(second.state).toBe("draft")
+				expect(planned).toEqual({ status: 200, body: { id: second.id } })
+				expect(yield* change("apply", readsToo)).toMatchObject({
+					status: 200,
+					body: { id: second.id, experiment: { state: "running" } },
+				})
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	} finally {

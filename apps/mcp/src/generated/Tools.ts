@@ -20,7 +20,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "agents_changeExperiment",
 		title: "Plan or change an agent experiment",
 		description:
-			"Plan a split for the saved draft. Read the experiment before applying, promoting, discarding or undoing promotion.",
+			"Plan a split for the saved draft, then apply, promote, discard or undo it. Each of these takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one.",
 		method: "POST",
 		path: "/v1/agents/{agent_id}/experiment",
 		readOnly: false,
