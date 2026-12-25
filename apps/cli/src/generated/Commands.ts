@@ -13007,7 +13007,7 @@ const sessionsCreateCommand = CommandMake(
 		),
 		key: FlagString("key").pipe(
 			FlagWithDescription(
-				"Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that initial_events start its first turn if it has not had one. Once the key's session is archived or deleted, the next create with the key makes a new session with a new ID. Set if_exists to fail to refuse instead. With a key, an Idempotency-Key header is not read.",
+				"Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that, before the session's first turn, a repository's authorization_token is stored if it has none yet and initial_events start that turn. Once the key's session is archived or deleted, the next create with the key makes a new session with a new ID. Set if_exists to fail to refuse instead. With a key, an Idempotency-Key header is not read.",
 			),
 			FlagOptional,
 		),
