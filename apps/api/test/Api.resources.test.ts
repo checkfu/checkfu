@@ -458,6 +458,37 @@ describe("Session resources", () => {
 		}
 	})
 
+	it("says to rename a memory store that would mount where another one does", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const send = (path: string, body: unknown) =>
+						Effect.flatMap(request(apiFetch, "POST", path, body), (res) =>
+							Effect.promise(
+								() => res.json() as Promise<{ id: string; error?: { message: string } }>,
+							),
+						)
+					const agent = yield* send("/v1/agents", { name: "Reader", model: "gpt-4o-mini" })
+					const resources = []
+					for (const name of ["Team notes", "team notes"]) {
+						const { id } = yield* send("/v1/memory_stores", { name })
+						resources.push({ type: "memory_store", memory_store_id: id, access: "read_only" })
+					}
+					const refused = yield* send("/v1/sessions", { agent: agent.id, resources })
+					expect(refused.error?.message).toContain(
+						"resources[1], the memory_store resource at /mnt/memory/team-notes. A memory store mounts at its name, so rename one of them.",
+					)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("tells the model which folders of the runner's machine it has", async () => {
 		const systems: Array<string> = []
 		const { layer, closeAll, preparations } = makePiDurableTestLayer(async (model, context) => {

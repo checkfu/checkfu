@@ -297,7 +297,7 @@ export const startingMessage = (text: string) => {
 	return {
 		ok: false as const,
 		error_type: "prompt_too_long",
-		message: "The rendered starting message is too long.",
+		message: `The rendered starting message has ${text.length} characters, more than the ${MAX_MESSAGE_TEXT_LENGTH} a message may have. Shorten the step's prompt or the values it inserts.`,
 	}
 }
 

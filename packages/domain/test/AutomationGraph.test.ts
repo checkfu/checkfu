@@ -1129,6 +1129,8 @@ describe("automation graph", () => {
 		expect(renderStartingMessage(`${limit}x`, context, [])).toMatchObject({
 			ok: false,
 			error_type: "prompt_too_long",
+			message:
+				"The rendered starting message has 16385 characters, more than the 16384 a message may have. Shorten the step's prompt or the values it inserts.",
 		})
 	})
 
