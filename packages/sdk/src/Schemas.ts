@@ -1637,21 +1637,40 @@ export type ImageInputBlock = typeof ImageInputBlock.Type
 export const InputBlock = Schema.Union([TextBlock, ImageInputBlock])
 export type InputBlock = typeof InputBlock.Type
 
+/**
+ * The values a response field has today, open to ones a later release adds: a client passes a new value on
+ * instead of failing the whole response. Its type and its JSON schema still name the known values. For
+ * responses only; a request keeps the strict list, so a typo is refused.
+ */
+export const mayGrow = <const L extends ReadonlyArray<string>>(known: Schema.Literals<L>) =>
+	Object.assign(
+		Schema.String.pipe(
+			Schema.refine((_value): _value is L[number] => true, {
+				...known.ast.annotations,
+				toJsonSchema: () => ({ enum: known.literals }),
+				knownValues: known.ast,
+			}),
+		),
+		{ literals: known.literals },
+	)
+
 export const StopReason = Schema.Struct({
-	type: Schema.Literals([
-		"end_turn",
-		"interrupted",
-		"retries_exhausted",
-		"budget_reached",
-		"budget_unavailable",
-		"refusal",
-		"tool_limit",
-	]),
+	type: mayGrow(
+		Schema.Literals([
+			"end_turn",
+			"interrupted",
+			"retries_exhausted",
+			"budget_reached",
+			"budget_unavailable",
+			"refusal",
+			"tool_limit",
+		]),
+	),
 })
 export type StopReason = typeof StopReason.Type
 
 export const IdleStopReason = Schema.Struct({
-	type: Schema.Literals([...StopReason.fields.type.literals, "requires_action"]),
+	type: mayGrow(Schema.Literals([...StopReason.fields.type.literals, "requires_action"])),
 })
 export type IdleStopReason = typeof IdleStopReason.Type
 
@@ -1739,7 +1758,7 @@ export const TraceParent = Schema.String.check(
 export type TraceParent = typeof TraceParent.Type
 
 export const RetryStatus = Schema.Struct({
-	type: Schema.Literals(["retrying", "exhausted", "terminal"]),
+	type: mayGrow(Schema.Literals(["retrying", "exhausted", "terminal"])),
 })
 export type RetryStatus = typeof RetryStatus.Type
 
@@ -2040,7 +2059,7 @@ export const SessionEventFields = {
 		subagent_usage: Schema.Struct({ input_tokens: NonNegativeInt, output_tokens: NonNegativeInt }),
 	},
 	"session.machine_used": {
-		reason: MachineUseReason,
+		reason: mayGrow(MachineUseReason),
 		machine: MachineTime,
 	},
 } as const
@@ -2480,7 +2499,7 @@ export const SessionSnapshot = Schema.Struct({
 	}),
 	id: SessionId,
 	type: Schema.Literal("session"),
-	status: SessionStatus,
+	status: mayGrow(SessionStatus),
 	requires_action: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description: "Whether a turn is waiting for a tool approval or result.",

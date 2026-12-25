@@ -207,6 +207,7 @@ import {
 	MAX_IDENTIFIER_LENGTH,
 	MAX_SESSION_INITIAL_EVENTS,
 	CancelledEventIds,
+	mayGrow,
 	RequiresActionStopReason,
 	IdleStopReason,
 	StopReason,
@@ -2028,14 +2029,14 @@ export const SessionRunResource = Schema.Struct({
 	id: Schema.String,
 	session_id: SessionId,
 	turn: PositiveInt,
-	status: SessionRunStatus,
+	status: mayGrow(SessionRunStatus),
 	actor: Schema.NullOr(Actor)
 		.annotate({
 			description:
 				"The person the run is for: the actor of the message that started it. Null when that message named no one.",
 		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
-	stop_reason: Schema.NullOr(Schema.Union([StopReason, RequiresActionStopReason])).annotate({
+	stop_reason: Schema.NullOr(Schema.Union([RequiresActionStopReason, StopReason])).annotate({
 		description:
 			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated.",
 	}),
@@ -2136,7 +2137,7 @@ export const RunIndexItem = Schema.Struct({
 	agent_id: AgentId,
 	agent_version: PositiveInt,
 	turn: PositiveInt,
-	status: SessionRunStatus,
+	status: mayGrow(SessionRunStatus),
 	stop_reason: Schema.NullOr(Schema.String).annotate({
 		description: "The type of the stop reason on the run's session.status_idle event.",
 	}),
@@ -2328,7 +2329,7 @@ export const AgentMessageResource = Schema.Struct({
 	type: Schema.Literal("agent_message"),
 	session_id: SessionId,
 	run_id: Schema.String,
-	status: SessionRunStatus.annotate({
+	status: mayGrow(SessionRunStatus).annotate({
 		description:
 			"completed: text is the answer. requires_action: the agent waits for a tool confirmation or result; the run says which. queued or running: the wait ended first; follow the run by ID.",
 	}),
@@ -5045,7 +5046,7 @@ export const SpanModelRequestEndEvent = wireSessionEvent("span.model_request_end
 /** Wire schema for a `session.status_idle` session event. */
 export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 	...SessionEventFields["session.status_idle"],
-	stop_reason: Schema.Union([StopReason, RequiresActionStopReason]),
+	stop_reason: Schema.Union([RequiresActionStopReason, StopReason]),
 	stop_details: Schema.NullOr(
 		Schema.Struct({
 			type: Schema.Literal("refusal"),
@@ -8704,7 +8705,7 @@ const CodingTask = Schema.Struct({
 	id: SessionId,
 	branch: Schema.String,
 	mode: CodingTaskInput.fields.mode,
-	status: SessionRunStatus,
+	status: mayGrow(SessionRunStatus),
 	artifacts: Schema.Literals(["pending", "available", "none"]).annotate({
 		description:
 			"Output capture follows the idle notification. Poll until available or none before requesting files.",
