@@ -1675,7 +1675,7 @@ const channelObject = Effect.gen(function* () {
 						...(conversation === undefined ? {} : { channel_conversation_id: conversation }),
 					},
 				}
-				const opened = yield* sessionRunner
+				return yield* sessionRunner
 					.openSession({
 						session_id: session,
 						workspace_id: owned.workspaceId,
@@ -1699,8 +1699,18 @@ const channelObject = Effect.gen(function* () {
 							? {}
 							: { connect_vault: connectVault }),
 					})
-					.pipe(Effect.option)
-				return Option.isSome(opened) ? session : ("retry" as const)
+					.pipe(
+						Effect.as(session),
+						Effect.catchTag("WorkspaceModelUnset", ({ message }) =>
+							Effect.as(
+								Effect.logWarning("The channel's session did not open", {
+									channel_id: owned.channel.id,
+									message,
+								}),
+								null,
+							),
+						),
+					)
 			})
 
 			const replyRoute = (owned: Binding) => {

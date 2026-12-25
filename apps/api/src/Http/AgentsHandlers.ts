@@ -103,7 +103,7 @@ import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
-import { unsetWorkspaceModelMessage, workspaceModelFor } from "../Workspaces/WorkspaceModels.ts"
+import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 
 export { IsSupportedAgentModel } from "./ModelCheck.ts"
 
@@ -614,9 +614,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						`"${id}" is the workspace's model and runs on its credential, so it takes no provider_credential_id and no fallbacks. Send fallbacks: [] to drop the ones the agent has.`,
 					)
 				}
-				if ((yield* workspaceModelFor(tenants, workspaceId, id)) === undefined) {
-					return yield* reject(400, unsetWorkspaceModelMessage(id))
-				}
+				yield* workspaceModelToOpen(tenants, workspaceId, id).pipe(
+					Effect.catchTag("WorkspaceModelUnset", ({ message }) => reject(400, message)),
+				)
 				return model
 			})
 

@@ -567,7 +567,10 @@ export type SessionObjectShape = {
 	 */
 	readonly driveArchiveTeardown: () => Effect.Effect<boolean>
 	readonly erase: () => Effect.Effect<void>
-	readonly runnerOpenSession: (input: OpenSessionInput) => Effect.Effect<SessionSnapshot>
+	/** The opened session, or why none opens. */
+	readonly runnerOpenSession: (
+		input: OpenSessionInput,
+	) => Effect.Effect<SessionSnapshot | { readonly refused: string }>
 	readonly runnerSendInitialMessages: (
 		input: RunnerSendInitialMessagesInput,
 	) => Effect.Effect<RunnerSendInitialMessagesResult>
