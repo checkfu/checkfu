@@ -11,6 +11,7 @@ import type { WebhookDefinition } from "@checkfu/integrations/webhooks"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { vouchesForSender } from "./ChannelPairing.ts"
 
 const channelsById: Readonly<Record<string, ChannelDefinition | undefined>> = channels
 const webhooksById: Readonly<Record<string, WebhookDefinition | undefined>> = webhooks
@@ -146,6 +147,7 @@ export function channelCreation(source: string): {
 	readonly create_without_credential: boolean
 	readonly actions: boolean
 	readonly typing: boolean
+	readonly pairing_codes: boolean
 } | null {
 	const surface = channelSurface(source)
 	if (surface === undefined || source === "custom") {
@@ -186,6 +188,7 @@ export function channelCreation(source: string): {
 		create_without_credential: surface.manifest !== undefined,
 		actions: surface.actions !== undefined,
 		typing: surface.typing !== undefined,
+		pairing_codes: vouchesForSender(source),
 	}
 }
 

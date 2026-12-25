@@ -238,6 +238,34 @@ describe("runWithLocalTools", () => {
 		expect(result.toolRuns.map((run) => run.callId)).toEqual(["owned"])
 	})
 
+	it("leaves an MCP server's request for input to a person, also when a local tool has its name", async () => {
+		const session = fakeSession(
+			(event, push) => {
+				if (event.type === "user.message") {
+					push(
+						running(2),
+						{ ...call("form"), mcp_server_name: "docs" },
+						{ ...call("other_form"), name: "deploy", mcp_server_name: "docs" },
+						paused(2, "form", "other_form"),
+					)
+				}
+			},
+			[],
+			undefined,
+			queued,
+		)
+		const result = await runWithLocalTools(session.client, {
+			...options,
+			signal: AbortSignal.timeout(2000),
+		})
+		expect(result).toMatchObject({
+			stopReason: "requires_action",
+			pendingIds: ["form", "other_form"],
+			toolRuns: [],
+		})
+		expect(session.sent).toHaveLength(1)
+	})
+
 	it("reports a waiting call once and follows the turn to its end", async () => {
 		const session = approving()
 		const onRequiresAction = vi.fn(() => {

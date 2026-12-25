@@ -1,3 +1,4 @@
+import { MACHINE_ID_ENV } from "@checkfu/pi/machine-entrypoint"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import type { SandboxExec } from "alchemy/Sandbox"
 import * as Cause from "effect/Cause"
@@ -34,6 +35,7 @@ case "$root" in
 	*) root="$(pwd -P)/$root" ;;
 esac
 f="$root/.checkfu/incarnation"
+[ -z "$${MACHINE_ID_ENV}" ] || f="$f-$${MACHINE_ID_ENV}"
 if [ ! -s "$f" ]; then
 	mkdir -p "$(dirname "$f")" || exit 1
 	t="$f.$$"

@@ -1962,7 +1962,9 @@ const agentsUpdateCommand = CommandMake(
 		),
 		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Replacement stream idle timeout in seconds. null turns it off."),
+			FlagWithDescription(
+				"Replacement stream idle timeout in seconds. null gives turns the usual timeout again.",
+			),
 			FlagOptional,
 		),
 		maxIdenticalToolCalls: FlagInt("max-identical-tool-calls").pipe(
@@ -3497,7 +3499,9 @@ const automationRunsListCommand = CommandMake(
 			FlagOptional,
 		),
 		triggerType: FlagLiterals("trigger-type", ["manual", "schedule", "platform", "poll"]).pipe(
-			FlagWithDescription("Only runs started this way: manual, schedule, platform or poll."),
+			FlagWithDescription(
+				"Only runs started this way: manual, schedule, platform or poll. manual also returns runs started by an incoming webhook, an MCP event or a rerun.",
+			),
 			FlagOptional,
 		),
 		outcome: FlagLiterals("outcome", [
@@ -4426,7 +4430,9 @@ const automationsDiscardDraftCommand = CommandMake(
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
+			FlagWithDescription(
+				"Required. The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.",
+			),
 			FlagOptional,
 		),
 	},
@@ -4599,7 +4605,9 @@ const automationsPublishDraftCommand = CommandMake(
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
+			FlagWithDescription(
+				"Required. The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.",
+			),
 			FlagOptional,
 		),
 	},
@@ -4688,7 +4696,9 @@ const automationsRestoreDraftCommand = CommandMake(
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
+			FlagWithDescription(
+				"Required. The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.",
+			),
 			FlagOptional,
 		),
 		baseRevision: FlagInt("base-revision").pipe(
@@ -5029,7 +5039,9 @@ const automationsSaveDraftCommand = CommandMake(
 		),
 		revision: FlagInt("revision").pipe(
 			FlagWithMetavar("INT"),
-			FlagWithDescription("Required. Current draft revision. Use zero for a new draft."),
+			FlagWithDescription(
+				"Required. The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.",
+			),
 			FlagOptional,
 		),
 		baseRevision: FlagInt("base-revision").pipe(
@@ -6590,7 +6602,7 @@ const codingTasksDelegateTaskCommand = CommandMake(
 		budgetMicroUsd: FlagInt("budget-micro-usd").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"Required. The most this run may spend on models, in millionths of a US dollar, beside any limit of its session. Before each model request Checkfu adds what the run has spent, its requests in flight at their most, and this request at its most (its input plus its largest output at the saved price). When that would pass the limit, the request is not sent and the run ends with stop reason budget_reached. A request with no known price is not sent under a run limit (budget_unavailable). The limit holds for this run only; the next run on the session starts afresh.",
+				"Required. Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
 			),
 			FlagOptional,
 		),
@@ -9764,7 +9776,7 @@ const inboundChannelsListEventsCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsListEventsCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content.",
+		"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
 	),
 )
 
@@ -13207,7 +13219,7 @@ const sessionsCreateTokenCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCreateTokenCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
+		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream, run and process endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, actions:respond answers tool confirmations, custom tool results and ask_user questions, and processes:write lists, starts, reads and stops processes on the session's machine. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14279,7 +14291,7 @@ const sessionsEventsSendCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsEventsSendCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. (accepts flags and/or JSON/YAML on stdin)",
+		"Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -17373,7 +17385,7 @@ const webhooksCreateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Required. Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
+				'Required. Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
@@ -17747,7 +17759,7 @@ const webhooksUpdateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
+				'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),

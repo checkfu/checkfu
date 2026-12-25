@@ -534,8 +534,16 @@ export const makePiDurableTestLayer = (
 			}),
 		}
 		registry.install(replayGateExtension(replay))
+		let connected: ReturnType<typeof mcp.extensions> = []
 		const install = () => {
-			for (const extension of mcp.extensions()) {
+			const extensions = mcp.extensions()
+			for (const left of connected) {
+				if (!extensions.some(({ name }) => name === left.name)) {
+					registry.uninstall(left)
+				}
+			}
+			connected = extensions
+			for (const extension of extensions) {
 				// These tests start with the connector tools already loaded.
 				registry.install({
 					...extension,
@@ -565,8 +573,8 @@ export const makePiDurableTestLayer = (
 				if (request.replay !== undefined) {
 					replay.log.start(request.operationId, request.replay)
 				}
-				state.tools ??= request.tools
 				state.builtins = request.builtins
+				state.tools = request.tools ?? state.tools
 				const published = request.mcp !== undefined && mcp.publish(request.turn, request.mcp)
 				install()
 				return published && mcp.undiscovered()

@@ -135,6 +135,11 @@ const extractOfferedToolNames = (body: JsonObject): ReadonlyArray<string> => {
 	]
 }
 
+/** The result of a tool with a grammar, such as codemode, has its own type for models that take one. */
+const isToolOutput = (item: unknown): item is JsonObject =>
+	isRecord(item) &&
+	(item.type === "function_call_output" || item.type === "custom_tool_call_output")
+
 const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> => {
 	if (!Array.isArray(input)) {
 		return []
@@ -143,7 +148,7 @@ const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> 
 	return input
 		.slice(lastUser + 1)
 		.flatMap((item) =>
-			isRecord(item) && item.type === "function_call_output"
+			isToolOutput(item)
 				? [typeof item.output === "string" ? item.output : JSON.stringify(item.output)]
 				: [],
 		)
@@ -156,11 +161,7 @@ export const codexToolOutputs = (
 ): ReadonlyArray<string> =>
 	Array.isArray(body.input)
 		? body.input.flatMap((item: unknown) => {
-				if (
-					!isRecord(item) ||
-					item.type !== "function_call_output" ||
-					(callId !== undefined && item.call_id !== callId)
-				) {
+				if (!isToolOutput(item) || (callId !== undefined && item.call_id !== callId)) {
 					return []
 				}
 				const output = item.output

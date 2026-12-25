@@ -6138,6 +6138,108 @@ it("archives an agent and environment claimed only by an archived automation", (
 		}),
 	))
 
+it("frees an agent and environment claimed by automations that were never saved", () => {
+	const asked: Array<string> = []
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const deleted = yield* prerequisites(apiFetch)
+				const unclaimed = yield* prerequisites(apiFetch)
+				const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+				for (const automation_id of ["auto_unsaved_a", "auto_unsaved_b"]) {
+					yield* tenant.claimAutomationResourceRefs({
+						automation_id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_ids: [agentId],
+						environment_ids: [environmentId],
+					})
+				}
+				yield* tenant.claimAutomationResourceRefs({
+					automation_id: "auto_unsaved_c",
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					agent_ids: [],
+					environment_ids: [deleted.environmentId],
+				})
+				for (const [method, path] of [
+					["POST", `/v1/agents/${unclaimed.agentId}/archive`],
+					["POST", `/v1/environments/${unclaimed.environmentId}/archive`],
+				] as const) {
+					expect((yield* call(apiFetch, method, path)).status).toBe(200)
+				}
+				expect(asked).toEqual([])
+				for (const [method, path] of [
+					["POST", `/v1/agents/${agentId}/archive`],
+					["POST", `/v1/environments/${environmentId}/archive`],
+					["DELETE", `/v1/environments/${deleted.environmentId}`],
+				] as const) {
+					expect((yield* call(apiFetch, method, path)).status).toBe(200)
+				}
+				expect(asked).toEqual(["auto_unsaved_a", "auto_unsaved_b", "auto_unsaved_c"])
+			}),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{
+			wrapAutomationClient: (client) => ({
+				...client,
+				forAutomation: (id) => {
+					const automation = client.forAutomation(id)
+					return {
+						...automation,
+						releaseUnsavedClaim: (input) =>
+							Effect.suspend(() => {
+								asked.push(id)
+								return automation.releaseUnsavedClaim(input)
+							}),
+					}
+				},
+			}),
+		},
+	)
+})
+
+it.each([
+	["fails", Effect.die(new Error("Automation object offline"))],
+	["is late", Effect.never],
+] as const)(
+	"keeps an archive refused when the claiming automation's answer %s",
+	{ timeout: 20_000 },
+	(_, answer) =>
+		run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId } = yield* prerequisites(apiFetch)
+					yield* (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID).claimAutomationResourceRefs({
+						automation_id: "auto_silent",
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_ids: [agentId],
+						environment_ids: [],
+					})
+					const refused = yield* call<ErrorBody>(apiFetch, "POST", `/v1/agents/${agentId}/archive`)
+					expect(refused.status).toBe(409)
+					expect(refused.body.error).toMatchObject({
+						code: "automation_dependency_in_use",
+						automation_id: "auto_silent",
+					})
+				}),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{
+				wrapAutomationClient: (client) => ({
+					...client,
+					forAutomation: (id) => ({
+						...client.forAutomation(id),
+						releaseUnsavedClaim: () => answer,
+					}),
+				}),
+			},
+		),
+)
+
 interface TokenBudget {
 	readonly id: string
 	readonly spent_units: number

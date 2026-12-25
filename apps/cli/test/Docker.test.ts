@@ -417,6 +417,11 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 					)
 				yield* start()
 				yield* start({ memory: "512m", pids: 128, readOnlyRoot: true })
+				const ids = runCalls.flatMap((args) =>
+					args.filter((arg) => arg.startsWith("CHECKFU_MACHINE_ID=")),
+				)
+				expect(ids).toHaveLength(2)
+				expect(new Set(ids).size).toBe(2)
 				const [defaults, bounded] = runCalls
 				expect(defaults).toEqual(
 					expect.arrayContaining([

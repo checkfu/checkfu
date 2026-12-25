@@ -11,6 +11,7 @@ import { toolStyles as styles } from "../agent-tool-styles.ts"
 import { ServerDraft } from "../effect-ui/AgentData.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
+import { dashboardFetch } from "../dashboard-fetch.ts"
 
 const MESSAGES = {
 	invalid_server: "Enter a public HTTPS MCP server URL.",
@@ -30,7 +31,7 @@ const loadCheck = async (
 	input: McpPreviewRequest,
 	signal: AbortSignal,
 ): Promise<typeof CheckResult.Type> => {
-	const response = await fetch("/connections/tools", {
+	const response = await dashboardFetch("/connections/tools", {
 		method: "POST",
 		body: new URLSearchParams(input),
 		credentials: "same-origin",

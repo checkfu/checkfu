@@ -1,5 +1,6 @@
 import { MAX_WORK_BODY_BYTES } from "@checkfu/sdk/Limits"
-import { MACHINE_ENTRYPOINT_SCRIPT } from "@checkfu/pi/machine-entrypoint"
+import { randomUUID } from "node:crypto"
+import { MACHINE_ENTRYPOINT_SCRIPT, MACHINE_ID_ENV } from "@checkfu/pi/machine-entrypoint"
 import { MachineFailed } from "./Machines.ts"
 import type { Machines, Ran, MachineCommand } from "./Machines.ts"
 import * as Effect from "effect/Effect"
@@ -429,6 +430,8 @@ export const dockerMachines = (options: {
 					...(mountsDigest === "" ? [] : ["--label", `${MOUNTS_LABEL}=${mountsDigest}`]),
 					...hostMountArgs(hostMounts),
 					...containerSecurityArgs(options.limits ?? DEFAULT_CONTAINER_LIMITS),
+					"-e",
+					`${MACHINE_ID_ENV}=${randomUUID()}`,
 					...proxyArgs,
 					...(options.platform === undefined ? [] : ["--platform", options.platform]),
 					options.image,

@@ -1642,7 +1642,7 @@ it("keeps input on a network failure and sends no update after cancelling and re
 		await type(field(page.container, "Name"), "My report")
 		await submit(page.container.querySelector("form"))
 		expect(page.container.querySelector('[role="alert"]')?.textContent).toContain(
-			"Connection lost.",
+			"The connection was lost before Checkfu answered.",
 		)
 		expect(field(page.container, "Name").value).toBe("My report")
 		expect(page.writes()).toEqual([{ name: "My report", revision: 1 }])

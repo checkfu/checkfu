@@ -3153,7 +3153,7 @@ export class InboundChannelsResource {
 		)
 	}
 
-	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
 	listEvents(
 		channelId: PromiseOperationTypes["inboundChannels.listEvents"]["path"]["channel_id"],
 		params?: PromiseOperationTypes["inboundChannels.listEvents"]["query"],
@@ -4181,7 +4181,7 @@ export class SessionsEventsResource {
 		)
 	}
 
-	/** Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. */
+	/** Send events to start, resume, follow up, or interrupt: a user.interrupt stops the running turn, and a user.message with scheduled_for waits until that time. Send up to 8 events and 802816 UTF-8 JSON bytes. After joining blocks with newlines, the text of each user message takes at most 16384 UTF-16 code units, and at least 1 when the message has no images. */
 	send(
 		sessionId: PromiseOperationTypes["sessions.events.send"]["path"]["session_id"],
 		params: PromiseOperationTypes["sessions.events.send"]["body"],
@@ -4968,7 +4968,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, and actions:respond answers tool confirmations, custom tool results and ask_user questions. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
+	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream, run and process endpoints: events:read lists and streams events and reads runs, events:write sends messages, interrupts and answers to ask_user questions and starts runs, actions:respond answers tool confirmations, custom tool results and ask_user questions, and processes:write lists, starts, reads and stops processes on the session's machine. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
 	createToken(
 		sessionId: PromiseOperationTypes["sessions.createToken"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.createToken"]["body"],
@@ -13399,6 +13399,7 @@ export interface PromiseOperationTypes {
 				readonly create_without_credential: boolean
 				readonly actions: boolean
 				readonly typing: boolean
+				readonly pairing_codes: boolean
 				readonly steps: ReadonlyArray<string>
 			}
 		}

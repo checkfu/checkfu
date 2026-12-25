@@ -1,4 +1,9 @@
-import { createAutomation, publishRevision, patchAutomationDetails } from "./PlatformDispatch.ts"
+import {
+	createAutomation,
+	patchAutomationDetails,
+	publishRevision,
+	releaseUnsavedClaim,
+} from "./PlatformDispatch.ts"
 import { reconcileArchive } from "./AutomationArchive.ts"
 import * as Option from "effect/Option"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -105,6 +110,8 @@ export const AutomationClientLive = Layer.effect(
 				changeDraft: (input) => call("changeDraft", (s) => s.changeDraft(input)),
 				create: (input) => call("create", (s) => s.create(input)),
 				publishRevision: (input) => call("publishRevision", (s) => s.publishRevision(input)),
+				releaseUnsavedClaim: (input) =>
+					call("releaseUnsavedClaim", (s) => s.releaseUnsavedClaim(input)),
 				archive: (input) => call("archive", (s) => s.archive(input)),
 				upsertConfig: (input) => call("upsertConfig", (s) => s.upsertConfig(input)),
 				setPauseReason: (reason) => call("setPauseReason", (s) => s.setPauseReason(reason)),
@@ -262,6 +269,10 @@ export const makeAutomationClientFromStores = (
 			publishRevision: (input) =>
 				Effect.flatMap(tenantClient, (client) =>
 					Effect.flatMap(runSync(s), (store) => publishRevision(store, client, input)),
+				),
+			releaseUnsavedClaim: (input) =>
+				Effect.flatMap(tenantClient, (client) =>
+					Effect.flatMap(runSync(s), (store) => releaseUnsavedClaim(store, client, input)),
 				),
 			archive: (input) =>
 				s().serializeRevision(

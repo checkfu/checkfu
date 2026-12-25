@@ -69,6 +69,9 @@ class ReadSessionQueue extends Query.Service<ReadSessionQueue>()("dashboard/Read
 /** Take a waiting message back, or hand it to the running turn. */
 const Action = Schema.Literals(["take_back", "steer"])
 
+/** A message was taken back or handed over, so its buttons cannot keep the focus. */
+const Events = UiSchema.TaggedEnum({ Acted: {} })
+
 const Message = UiSchema.TaggedEnum({
 	Change: { id: Schema.String, action: Action },
 	Changed: {},
@@ -120,6 +123,7 @@ export const SessionQueue = Html.component({
 		error: Schema.NullOr(Schema.String),
 	}),
 	message: Message,
+	events: Events,
 	restore: false,
 	queries: {
 		queue: {
@@ -135,9 +139,9 @@ export const SessionQueue = Html.component({
 			Change: ($, { id, action }) =>
 				$.model.changing[id] !== undefined
 					? $.model
-					: $.evolve({ changing: { ...$.model.changing, [id]: action }, error: null }).run(
-							ChangeWaitingMessage.make({ sessionId: $.props.sessionId, id, action }),
-						),
+					: $.evolve({ changing: { ...$.model.changing, [id]: action }, error: null })
+							.emit(Events.Acted())
+							.run(ChangeWaitingMessage.make({ sessionId: $.props.sessionId, id, action })),
 			// The message stays marked: it leaves the list with the next read.
 			Changed: ($) => $.model,
 			Refused: ($, { id, error }) =>

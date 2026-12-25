@@ -2,6 +2,7 @@ import {
 	REVISION_JOB,
 	createAutomation,
 	publishRevision,
+	releaseUnsavedClaim,
 	repairRevision,
 	PlatformDriver,
 	PlatformPage,
@@ -130,6 +131,9 @@ export type AutomationObjectShape = {
 	readonly publishRevision: (
 		input: Parameters<AutomationStore["publishRevision"]>[0],
 	) => ReturnType<typeof publishRevision>
+	readonly releaseUnsavedClaim: (
+		input: Parameters<typeof releaseUnsavedClaim>[2],
+	) => ReturnType<typeof releaseUnsavedClaim>
 	readonly archive: (
 		input: Parameters<AutomationStore["archive"]>[0],
 	) => Effect.Effect<ReturnType<AutomationStore["archive"]>>
@@ -401,6 +405,8 @@ export const AutomationDOLive = AutomationDO.make(
 			create: (input) => Effect.suspend(() => createAutomation(store(), tenants, input, alarms())),
 			publishRevision: (input) =>
 				Effect.suspend(() => publishRevision(store(), tenants, input, alarms())),
+			releaseUnsavedClaim: (input) =>
+				Effect.suspend(() => releaseUnsavedClaim(store(), tenants, input)),
 			archive: (input) =>
 				store().serializeRevision(
 					Effect.gen(function* () {
