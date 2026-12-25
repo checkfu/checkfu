@@ -60,6 +60,14 @@ export const WorkspaceStorageTarget = Schema.Struct({
 	headCommitId: Schema.NullOr(Schema.String),
 })
 
+/** What the Session's own object already knows that its workspace needs before a turn. */
+export const PreparedSession = Schema.Struct({
+	storage: WorkspaceStorageTarget,
+	/** Whether vault credentials are bound to the Session's machine. */
+	machine_credentials: Schema.Boolean,
+})
+export type PreparedSession = typeof PreparedSession.Type
+
 /** Platform-resolved storage ownership scope bound to a single `SessionWorkspace` instance. */
 export interface WorkspaceStorageScope {
 	readonly tenantId: string

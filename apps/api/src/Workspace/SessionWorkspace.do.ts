@@ -165,6 +165,7 @@ import type {
 	WorkspaceStorageConfig,
 	WorkspaceStorageRepoPort,
 	WorkspaceStorageScope,
+	PreparedSession,
 	WorkspaceStorageTarget,
 } from "./WorkspaceStorageProxy.ts"
 import {
@@ -495,6 +496,7 @@ export interface SessionWorkspaceShape {
 		environmentId: string,
 		gitIdentity?: AgentGitIdentity,
 		hostFolders?: RunnerMounts,
+		session?: PreparedSession,
 	) => Effect.Effect<WorkspacePreparation>
 	readonly storeRepositoryToken: (
 		resourceId: string,
@@ -667,6 +669,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					storage.kv.put(MACHINE_CREDENTIALS, bound)
 					return bound
+				}
+				const withoutMachineCredentials = (): ReadonlyArray<MachineCredentialBinding> => {
+					if (machineCredentials().length > 0) {
+						storage.kv.put(MACHINE_CREDENTIALS, [])
+					}
+					return []
 				}
 				const vaultConnection = placedStub(connections, where)
 				let cachedLocalWrites: boolean | undefined
@@ -1146,11 +1154,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					},
 				})
 				// With saving through the workspace agent turned off, the workspace saves archives.
-				const bindStorage = (): Promise<boolean> =>
+				const bindStorage = (known?: typeof WorkspaceStorageTarget.Type): Promise<boolean> =>
 					agentSaves
 						? bindWorkspaceStorage({
 								kv: storage.kv,
-								target: () => call(api.workspaceStorage(sessionId)),
+								target: () =>
+									known === undefined
+										? call(api.workspaceStorage(sessionId))
+										: Promise.resolve(known),
 								initLineage: (tenantId, lineageId) =>
 									runObject(Effect.asVoid(repoStubs(lineageId).init(tenantId, lineageId))),
 							})
@@ -1219,15 +1230,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					repositories: ReadonlyArray<RepositoryMount>,
 					config: EnvironmentConfig | null,
 					signal: AbortSignal,
+					session: PreparedSession | undefined,
 				): Promise<WorkspacePreparation> => {
-					const binding = await refreshMachineCredentials(signal)
+					const binding =
+						session?.machine_credentials === false
+							? withoutMachineCredentials()
+							: await refreshMachineCredentials(signal)
 					if (binding === null) {
 						return signal.aborted ? INTERRUPTED : { ok: false, credentials_unavailable: true }
 					}
 					if (signal.aborted) {
 						return INTERRUPTED
 					}
-					await bindStorage().catch((error: unknown) => {
+					await bindStorage(session?.storage).catch((error: unknown) => {
 						fork(
 							Effect.logWarning("Workspace storage could not be bound").pipe(
 								Effect.annotateLogs({ error: String(error) }),
@@ -2417,6 +2432,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						environmentId: string,
 						gitIdentity?: AgentGitIdentity,
 						folders: RunnerMounts = [],
+						session?: PreparedSession,
 					): Effect.Effect<WorkspacePreparation> =>
 						Effect.promise(async () => {
 							if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
@@ -2446,7 +2462,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										storage.kv.put(ENVIRONMENT_CONFIG, pinned)
 									}
 									return metered("prepare", token.turn, signal, () =>
-										prepare(token.turn, repositories, pinned.config, signal),
+										prepare(token.turn, repositories, pinned.config, signal, session),
 									)
 								}),
 							)

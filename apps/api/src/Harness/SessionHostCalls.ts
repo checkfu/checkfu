@@ -42,6 +42,7 @@ import {
 	ProcessAnswer,
 	ProcessCall,
 } from "../Workspace/WorkspaceShapes.ts"
+import { PreparedSession } from "../Workspace/WorkspaceStorageProxy.ts"
 import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
 import {
 	ConnectedRunner,
@@ -167,7 +168,8 @@ export const SessionHostCalls = {
 			Schema.Array(RepositoryMount),
 			Schema.NullOr(EnvironmentConfig),
 			Schema.String,
-			Schema.optionalKey(AgentGitIdentity),
+			Schema.optional(AgentGitIdentity),
+			Schema.optional(PreparedSession),
 		]),
 		result: WorkspacePreparation,
 	},

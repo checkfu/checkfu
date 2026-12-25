@@ -14,6 +14,7 @@ import type {
 	WorkspacePreparation,
 	WorkspaceRestore,
 } from "./WorkspaceShapes.ts"
+import type { PreparedSession } from "./WorkspaceStorageProxy.ts"
 
 export interface SessionWorkspacesService {
 	/** What the session's machine is doing, read without waking it. */
@@ -29,7 +30,8 @@ export interface SessionWorkspacesService {
 		repositories: ReadonlyArray<RepositoryMount>,
 		config: EnvironmentConfig | null,
 		environmentId: string,
-		gitIdentity?: AgentGitIdentity,
+		gitIdentity: AgentGitIdentity | undefined,
+		session?: PreparedSession,
 	) => Effect.Effect<WorkspacePreparation, HarnessCallFailed>
 	readonly storeRepositoryToken: (
 		sessionId: string,
