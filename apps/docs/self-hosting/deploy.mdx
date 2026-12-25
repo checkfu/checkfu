@@ -98,6 +98,29 @@ checkfu destroy --stage live
 
 Permanently deletes the stage and all of its data (`--yes` skips confirmation). If local cleanup was interrupted after Cloudflare removed the stage, re-run the same command to finish cleanup using the recorded confirmation.
 
+### What stays after a destroy
+
+The first deploy also sets up a state store in your Cloudflare account. It is a Worker named `alchemy-state-store` that records what each stage consists of, so that the next deploy knows what to change. The record includes the stage's settings and secrets, such as its provider keys and its generated `VaultEncryptionSecret`, and is encrypted. The store's access token and encryption key are in the account's Secrets Store, as `AlchemyStateStoreToken` and `AlchemyStateStoreEncryptionKey`.
+
+All stages in the account share this store, and so does anything else you deploy there with [Alchemy](https://alchemy.run) and its Cloudflare state store. `checkfu destroy` removes the stage's record and leaves these:
+
+| Where                                                      | What stays                                                                                               |
+| :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| Cloudflare, **Workers & Pages**                            | The `alchemy-state-store` Worker.                                                                        |
+| Cloudflare, **Secrets Store**                              | `AlchemyStateStoreToken` and `AlchemyStateStoreEncryptionKey`.                                           |
+| Cloudflare's container registry                            | The `checkfu-sandbox` images that deploys copied there.                                                  |
+| `deploy/stages/<stage>/.env` in the CLI's config directory | The stage's root key and the provider keys you deployed with. A new deploy of the stage uses them again. |
+| `~/.alchemy` on your computer                              | The Cloudflare sign-in and the store's access token.                                                     |
+
+To leave nothing behind, first destroy every stage. If nothing else in the account uses the store, delete the Worker and the two secrets in the Cloudflare dashboard. List the images with `npx wrangler containers images list` and delete each with `npx wrangler containers images delete <image>:<tag>`. Then delete the local files. Keep `~/.alchemy` if you use Alchemy for other projects.
+
+<Warning>
+	Do not delete the state store or its two secrets while a stage exists. Without the record, a
+	deploy no longer knows what the stage consists of, and a destroy no longer knows what to remove.
+	The record also holds the only copy of the generated `VaultEncryptionSecret` outside the running
+	Workers.
+</Warning>
+
 <Accordion title="Config files and common deploy errors">
   CLI state lives in `CHECKFU_CONFIG_DIR`, or in [the folder the CLI picks](/reference/cli) without it: `$XDG_CONFIG_HOME/checkfu`, on Windows `%APPDATA%\checkfu`, otherwise `~/.config/checkfu`. Keep this directory private, and always update or destroy a stage from the same config directory that created it. Retry any interrupted upgrade before destroying a stage.
 
