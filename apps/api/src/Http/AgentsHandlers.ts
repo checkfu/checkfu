@@ -38,6 +38,7 @@ import {
 	retiredModelMessage,
 } from "@checkfu/pi/providers"
 import {
+	AGENT_FIELD_DEFAULTS,
 	DEFAULT_AGENT_HARNESS,
 	normalizeAgentCreateBody,
 	normalizeAgentModel,
@@ -283,21 +284,9 @@ type AgentUpdate = Omit<UpdateAgentBody, "target">
 
 /** What an update sends to leave a field as a new agent has it. */
 const NEW_AGENT = {
-	replies_only: false,
+	...AGENT_FIELD_DEFAULTS,
 	system: null,
 	description: null,
-	mcp_servers: [],
-	tools: [],
-	skills: [],
-	subagents: null,
-	requires_action_timeout_seconds: null,
-	git_identity: null,
-	default_model_spend_limit_micro_usd: null,
-	memory_stores: [],
-	turn_timeout_seconds: null,
-	stream_idle_timeout_seconds: null,
-	max_identical_tool_calls: null,
-	handoff_tools: [],
 } satisfies Required<Omit<AgentUpdate, "version" | "name" | "model" | "metadata">>
 
 /** The update that makes an agent what the payload says, clearing what it leaves out. */

@@ -5243,6 +5243,116 @@ it(
 )
 
 it(
+	"reads a revision in the turn it was given, behind another sender's waiting message",
+	{ timeout: 60_000 },
+	() => {
+		const judged: Array<string> = []
+		const reviewing = Promise.withResolvers<void>()
+		const review = Promise.withResolvers<void>()
+		const answer = Promise.withResolvers<void>()
+		const judge: typeof fetch = async (input, init) => {
+			const { state } = Schema.decodeUnknownSync(Schema.Struct({ state: Schema.String }))(
+				await new Request(input, init).json(),
+			)
+			judged.push(state)
+			reviewing.resolve()
+			await review.promise
+			return Response.json({
+				answers: { ready: { type: "noul", noul: judged.length === 1 ? 0.05 : 0.97 } },
+				usage: { input_tokens: 10 },
+			})
+		}
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Revision behind another sender",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Write the draft."),
+						start: "draft",
+						nodes: {
+							draft: {
+								type: "agent",
+								criteria: { checks: [{ name: "ready", ask: "Is it ready?" }], max_attempts: 2 },
+								then: { done: "finish", not_met: null, needs_action: null, error: null },
+							},
+							finish: { type: "end", result: "{{nodes.draft.output.text}}" },
+						},
+					})
+					const queued = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${saved.body.id}/run`,
+					)
+					yield* Effect.promise(() => reviewing.promise)
+					const session = `/v1/sessions/sess_${queued.body.automation_id}_${queued.body.run}_draft`
+					for (const actor of ["bob", "carol"]) {
+						const sent = yield* call(apiFetch, "POST", `${session}/runs`, {
+							prompt: `Note from ${actor}`,
+							actor,
+						})
+						expect(sent.status).toBe(201)
+					}
+					review.resolve()
+					const waiting = yield* call(apiFetch, "GET", `${session}/inputs`).pipe(
+						Effect.repeat({
+							until: ({ body }) => JSON.stringify(body).includes("Revise your previous reply"),
+							schedule: Schedule.spaced("20 millis"),
+							times: 200,
+						}),
+					)
+					expect(waiting.body).toMatchObject({ data: [{ turn: 3 }, { turn: 4 }] })
+					answer.resolve()
+					const finished = yield* call<RunBody>(
+						apiFetch,
+						"GET",
+						`/v1/automation_runs/${queued.body.id}`,
+					).pipe(
+						Effect.repeat({
+							until: ({ body }) => body.status !== "queued" && body.status !== "running",
+							schedule: Schedule.spaced("50 millis"),
+							times: 200,
+						}),
+					)
+					const revised =
+						"Done: Revise your previous reply to meet these checks.\n- ready: Is it ready?"
+					expect(finished.body).toMatchObject({
+						status: "succeeded",
+						result: revised,
+						steps: [
+							{ node: "draft", exit: "done", criteria: [{ attempt: 1 }, { attempt: 2 }] },
+							{ node: "finish" },
+						],
+					})
+					expect(judged).toEqual(["Done: Write the draft.", revised])
+				}).pipe(
+					Effect.ensuring(
+						Effect.sync(() => {
+							review.resolve()
+							answer.resolve()
+						}),
+					),
+				),
+			undefined,
+			judge,
+			undefined,
+			undefined,
+			{
+				respond: async (model, context) => {
+					const text = extractLastUserText(context)
+					if (text === "Note from bob") {
+						await answer.promise
+					}
+					return makeAssistantReply(model, null, `Done: ${text}`, 4, 2)
+				},
+			},
+		)
+	},
+)
+
+it(
 	"reads a new agent visit's reply separately from the previous visit's revision",
 	{ timeout: 60_000 },
 	() => {
