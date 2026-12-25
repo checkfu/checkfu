@@ -81,6 +81,47 @@ describe("background process tools", () => {
 		expect(textOf(result)).toContain("p0123456789ab exited 1 before printing a matching line")
 	})
 
+	it("reads all the output of a process that has ended before it says that no line matches", async () => {
+		const machine = makeLocalMachine()
+		const { signal } = new AbortController()
+		const id = "p000000000004"
+		const ended: Array<string> = []
+		const watch = (pattern: string) =>
+			runProcessTool(
+				"process_watch",
+				{ process_id: id, pattern },
+				machine.run,
+				{ ...options, sawEnd: (process) => ended.push(process) },
+				signal,
+			)
+		try {
+			await startProcess(
+				machine.run,
+				{
+					id,
+					cwd: machine.workspace,
+					command: "seq 100000 130000; echo all tests passed",
+					startedBy: "agent",
+					maxSeconds: 0,
+				},
+				signal,
+			)
+			await expect
+				.poll(async () => (await listProcesses(machine.run, signal)).map(({ state }) => state))
+				.toEqual(["exited 0"])
+			expect(textOf(await watch("^all tests"))).toContain(
+				`${id} printed a matching line: all tests passed`,
+			)
+			expect(ended).toEqual([])
+			const missed = textOf(await watch("^no such line"))
+			expect(missed).toContain(`${id} exited 0 before printing a matching line.`)
+			expect(missed.endsWith("130000\nall tests passed\n")).toBe(true)
+			expect(ended).toEqual([id])
+		} finally {
+			machine.remove()
+		}
+	})
+
 	it("says a stopped process was stopped, keeps nothing of it but that, and names a missing folder", async () => {
 		const folder = mkdtempSync(join(tmpdir(), "checkfu-processes-"))
 		// The scripts run in bash as in the machine, over a folder of their own.
