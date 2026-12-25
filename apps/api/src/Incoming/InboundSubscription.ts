@@ -139,11 +139,12 @@ export const makeInboundSubscription = ({
 		{ workspaceId, credential }: SubscriptionScope,
 		expected: string,
 	) {
-		if (!(yield* hasCredential(workspaceId, credential))) {
-			return "denied" as const
-		}
 		const revision = yield* harnessCall(
-			Effect.suspend(() => authorization(credential.vault_id, credential.credential_id)),
+			Effect.gen(function* () {
+				return (yield* hasCredential(workspaceId, credential))
+					? yield* authorization(credential.vault_id, credential.credential_id)
+					: null
+			}),
 		).pipe(Effect.option)
 		return Option.isNone(revision)
 			? ("unavailable" as const)
@@ -285,13 +286,14 @@ export const makeInboundSubscription = ({
 		if (access !== "allowed") {
 			return access === "unavailable" ? unavailable : refused
 		}
-		const answer = yield* dispatch(
-			scope,
-			prepared.value,
-			callId,
-			binding.authorization,
-			stillCurrent,
-		)
+		// `dispatch` turns a failed send into `uncertain`, so what fails here failed before the send.
+		const reached = yield* harnessCall(
+			dispatch(scope, prepared.value, callId, binding.authorization, stillCurrent),
+		).pipe(Effect.option)
+		if (Option.isNone(reached)) {
+			return unavailable
+		}
+		const answer = reached.value
 		if (!("ok" in answer)) {
 			return answer
 		}
