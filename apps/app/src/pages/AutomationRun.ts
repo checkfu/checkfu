@@ -25,6 +25,7 @@ import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
 import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"
 import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import {
+	ReadFirstTurnError,
 	ReadRunSessionStatus,
 	ReadRunToolOutcome,
 	ReloadRunToolOutcome,
@@ -304,6 +305,16 @@ export const AutomationRun = Html.component({
 			},
 			dropPrevious: true,
 		},
+		firstTurnError: {
+			query: ReadFirstTurnError,
+			args: ({ queries }) => {
+				const run = valueOf(queries.run)
+				return run?.first_turn?.status === "failed" && run.session_id !== null
+					? { sessionId: run.session_id }
+					: undefined
+			},
+			dropPrevious: true,
+		},
 		toolOutcome: {
 			query: ReadRunToolOutcome,
 			args: ({ queries }) => toolOutcomeOf(valueOf(queries.run)),
@@ -505,6 +516,7 @@ export const AutomationRun = Html.component({
 			}
 			const failedTurn = run?.first_turn?.status === "failed" ? run.first_turn.stop_reason : null
 			const failure = failedTurn === null ? null : runSessionStopIssue[failedTurn]
+			const firstTurnError = valueOf(h.queries.firstTurnError) ?? null
 			const recovery =
 				run?.status === "failed" &&
 				run.error !== null &&
@@ -798,6 +810,7 @@ export const AutomationRun = Html.component({
 													}),
 													failure,
 												),
+												firstTurnError === null ? null : `: ${firstTurnError}`,
 											])),
 									...(session === undefined
 										? []
@@ -896,6 +909,7 @@ export const AutomationRun = Html.component({
 			GetAgent.layer,
 			AnswerRunApproval.layer,
 			ReloadRun.layer,
+			ReadFirstTurnError.layer,
 			ReadRunSessionStatus.layer,
 			ReadRunToolOutcome.layer,
 			ReloadRunToolOutcome.layer,

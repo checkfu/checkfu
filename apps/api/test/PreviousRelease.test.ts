@@ -97,6 +97,7 @@ const liveAutomations = (
 						"getRecord",
 						"pauseAfterRun",
 						"publishRevision",
+						"recordRunEnd",
 						"replaceState",
 					]),
 				}
@@ -579,6 +580,12 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 					({ workflow_usage }) => workflow_usage !== undefined,
 				)
 				expect(stats.workflow_usage).toMatchObject({ steps: 1 })
+				lag({})
+				const listed = yield* until(
+					send("GET", "/v1/automation_runs?status=succeeded"),
+					({ body }) => body.data.length === 1,
+				)
+				expect(listed.body.data).toHaveLength(1)
 			}),
 		)
 	})
@@ -689,5 +696,9 @@ it("keeps an event that names its turn or run from a dispatcher without the guar
 		expect(
 			(yield* send("of-run", { automationId: "auto_1", originRunId: "arun_auto_1_1" }))._tag,
 		).toBe("Failure")
-		expect(dispatched).toEqual(["uploaded"])
+		// The object has always had this event, so it keeps it.
+		expect((yield* send("idle", { eventType: "session.status_idled", originTurn: 1 }))._tag).toBe(
+			"Success",
+		)
+		expect(dispatched).toEqual(["uploaded", "idle"])
 	}).pipe(Effect.scoped, Effect.runPromise))

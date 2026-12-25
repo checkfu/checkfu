@@ -111,6 +111,7 @@ import {
 	layerStatus,
 	layerSnapshot,
 	saveLayerSnapshot,
+	forgetLayerSnapshot,
 	trackLayerBuild,
 	buildLayer,
 	layerBuildKey,
@@ -640,7 +641,24 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 											layerSnapshot(layers, pinned.environment_id, plan).catch(() => undefined),
 										)
 									: undefined
-							return yield* chosen.open(key, machineSize(), boot)
+							const opened = yield* chosen.open(key, machineSize(), boot)
+							const { failedSnapshot } = opened
+							if (
+								failedSnapshot !== undefined &&
+								pinned?.config?.type === "cloud" &&
+								hasSetup(plan)
+							) {
+								yield* Effect.logWarning(
+									"Environment snapshot did not start",
+									pinned.environment_id,
+								)
+								yield* Effect.promise(() =>
+									forgetLayerSnapshot(layers, pinned.environment_id, plan, failedSnapshot).catch(
+										() => undefined,
+									),
+								)
+							}
+							return opened
 						}),
 					remove: (key) => Effect.flatMap(machines, (chosen) => chosen.remove(key)),
 					gone: (key, incarnation) =>
@@ -807,6 +825,20 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						),
 					write: (key, bytes) => runObject(Effect.asVoid(artifactBucket.put(key, bytes))),
 					remove: (key) => runObject(artifactBucket.delete(key)),
+					head: (key) => runObject(artifactBucket.head(key)),
+					writeIf: (key, body, etag) =>
+						runObject(
+							artifactBucket
+								.put(key, body, {
+									onlyIf: etag === null ? { etagDoesNotMatch: "*" } : { etagMatches: etag },
+								})
+								.pipe(
+									Effect.map((written) => written?.etag ?? null),
+									Effect.tapCause((cause) =>
+										Effect.logWarning("Environment layer repair claim not written", cause),
+									),
+								),
+						),
 				})
 				const prepareSnapshot = async (
 					environmentId: string,
@@ -2086,9 +2118,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						environmentConfig()?.machine?.max_awake_seconds ?? DEFAULT_MACHINE_MAX_AWAKE_SECONDS
 					return workedAt + seconds * 1000
 				}
+				const hostSilence = Effect.flatMap(
+					machines,
+					(chosen) => chosen.silence ?? Effect.succeed(null),
+				).pipe(Effect.orElseSucceed(() => null))
 				const machineStatus = async (): Promise<MachineStatus> => {
 					if (storage.kv.get(DISCARDED) === true || !machine.engaged()) {
 						return { services: [], machine: null, working: false }
+					}
+					const silence = machine.awake() ? await runPromise(hostSilence) : null
+					if (silence !== null) {
+						return { services: [], machine: { state: "unknown", ...silence }, working: false }
 					}
 					if (machine.busy()) {
 						return {

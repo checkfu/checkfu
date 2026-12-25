@@ -57,7 +57,7 @@
 							"additionalProperties": false
 						}
 					],
-					"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
+					"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
 				},
 				{
 					"type": "string",
@@ -553,6 +553,7 @@
 						"enum": [
 							"session.status_idled",
 							"session.status_terminated",
+							"session.outputs_recorded",
 							"automation_run.succeeded",
 							"automation_run.failed",
 							"automation_run.skipped",
@@ -579,7 +580,7 @@
 				"required": ["event"],
 				"additionalProperties": false
 			},
-			"maxItems": 16,
+			"maxItems": 17,
 			"description": "Platform events that start this automation. Send an empty list to clear them."
 		},
 		"polling": {
@@ -773,6 +774,145 @@
 			},
 			"required": ["checks"],
 			"additionalProperties": false
+		},
+		"AutomationBatchNode": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"enum": ["batch"]
+				},
+				"items": {
+					"type": "string",
+					"maxLength": 4096,
+					"description": "A template that renders a JSON list. Each item gets a Session of its own."
+				},
+				"max_items": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 5000
+				},
+				"agent": {
+					"anyOf": [
+						{
+							"type": "object",
+							"properties": {
+								"type": {
+									"type": "string",
+									"enum": ["agent"]
+								},
+								"id": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 256
+								},
+								"version": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": ["type", "id", "version"],
+							"additionalProperties": false
+						},
+						{
+							"type": "string",
+							"pattern": "(?:^\\.|\\/|\\.(?:[yY][aA]?[mM][lL]|[jJ][sS][oO][nN]|[mM](?:[dD]|[aA][rR][kK][dD][oO][wW][nN]))$)",
+							"description": "A path to a resource file relative to this definition."
+						},
+						{
+							"type": "object",
+							"properties": {
+								"path": {
+									"type": "string",
+									"minLength": 1
+								},
+								"version": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": ["path"],
+							"additionalProperties": false
+						}
+					]
+				},
+				"environment_id": {
+					"anyOf": [
+						{
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256
+						},
+						{
+							"type": "string",
+							"pattern": "(?:^\\.|\\/|\\.(?:[yY][aA]?[mM][lL]|[jJ][sS][oO][nN]|[mM](?:[dD]|[aA][rR][kK][dD][oO][wW][nN]))$)",
+							"description": "A path to a resource file relative to this definition."
+						}
+					]
+				},
+				"prompt": {
+					"type": "string",
+					"maxLength": 4096,
+					"description": "The message each item's Session starts with. {{trigger.item}} and {{trigger.index}} name the item, as in an each step."
+				},
+				"concurrency": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 50,
+					"description": "How many items' Sessions run at once; 10 when absent. The next item starts as one finishes."
+				},
+				"timeout": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 86400
+				},
+				"item_spend_limit_micro_usd": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 999999999999999,
+					"description": "The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items."
+				},
+				"output_schema": {
+					"type": "object",
+					"description": "A JSON Schema each item's reply must match. A reply that does not match is sent back once with the errors, and an item whose reply still does not match fails. The item's output is then the JSON value as text, up to 16,384 characters."
+				},
+				"then": {
+					"type": "object",
+					"properties": {
+						"out": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"error": {
+							"anyOf": [
+								{
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								{
+									"type": "null"
+								}
+							]
+						}
+					},
+					"required": ["out", "error"],
+					"additionalProperties": false
+				}
+			},
+			"required": ["type", "items", "prompt", "then"],
+			"additionalProperties": false,
+			"description": "Spreads a list of up to 5,000 items over Sessions, a few at a time, and keeps each item's outcome. A run stopped partway goes on from the items not yet finished. The out exit is taken once every item has an outcome, failed ones included."
 		},
 		"AutomationModelNode": {
 			"type": "object",
@@ -1943,111 +2083,6 @@
 			"required": ["type", "items", "do", "then"],
 			"additionalProperties": false
 		},
-		"AutomationBatchNode": {
-			"type": "object",
-			"properties": {
-				"type": {
-					"type": "string",
-					"enum": ["batch"]
-				},
-				"items": {
-					"type": "string",
-					"maxLength": 4096,
-					"description": "A template that renders a JSON list. Each item gets a Session of its own."
-				},
-				"max_items": {
-					"type": "integer",
-					"minimum": 1,
-					"maximum": 5000
-				},
-				"agent": {
-					"type": "object",
-					"properties": {
-						"type": {
-							"type": "string",
-							"enum": ["agent"]
-						},
-						"id": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 256
-						},
-						"version": {
-							"type": "integer",
-							"minimum": 1,
-							"maximum": 9007199254740991
-						}
-					},
-					"required": ["type", "id", "version"],
-					"additionalProperties": false
-				},
-				"environment_id": {
-					"type": "string",
-					"minLength": 1,
-					"maxLength": 256
-				},
-				"prompt": {
-					"type": "string",
-					"maxLength": 4096,
-					"description": "The message each item's Session starts with. {{trigger.item}} and {{trigger.index}} name the item, as in an each step."
-				},
-				"concurrency": {
-					"type": "integer",
-					"minimum": 1,
-					"maximum": 50,
-					"description": "How many items' Sessions run at once; 10 when absent. The next item starts as one finishes."
-				},
-				"timeout": {
-					"type": "integer",
-					"minimum": 1,
-					"maximum": 86400
-				},
-				"item_spend_limit_micro_usd": {
-					"type": "integer",
-					"minimum": 0,
-					"maximum": 999999999999999,
-					"description": "The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items."
-				},
-				"output_schema": {
-					"type": "object",
-					"description": "A JSON Schema each item's reply must match. A reply that does not match is sent back once with the errors, and an item whose reply still does not match fails. The item's output is then the JSON value as text, up to 16,384 characters."
-				},
-				"then": {
-					"type": "object",
-					"properties": {
-						"out": {
-							"anyOf": [
-								{
-									"type": "string",
-									"pattern": "^[a-z][a-z0-9_]*$",
-									"maxLength": 40
-								},
-								{
-									"type": "null"
-								}
-							]
-						},
-						"error": {
-							"anyOf": [
-								{
-									"type": "string",
-									"pattern": "^[a-z][a-z0-9_]*$",
-									"maxLength": 40
-								},
-								{
-									"type": "null"
-								}
-							]
-						}
-					},
-					"required": ["out", "error"],
-					"additionalProperties": false
-				}
-			},
-			"required": ["type", "items", "prompt", "then"],
-			"additionalProperties": false,
-			"description": "Spreads a list of up to 5,000 items over Sessions, a few at a time, and keeps each item's outcome. A run stopped partway goes on from the items not yet finished. The out exit is taken once every item has an outcome, failed ones included."
-		},
 		"AutomationCondition": {
 			"anyOf": [
 				{
@@ -2487,9 +2522,18 @@
 							]
 						},
 						"environment_id": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 256
+							"anyOf": [
+								{
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 256
+								},
+								{
+									"type": "string",
+									"pattern": "(?:^\\.|\\/|\\.(?:[yY][aA]?[mM][lL]|[jJ][sS][oO][nN]|[mM](?:[dD]|[aA][rR][kK][dD][oO][wW][nN]))$)",
+									"description": "A path to a resource file relative to this definition."
+								}
+							]
 						},
 						"resources": {
 							"type": "array",
@@ -2729,7 +2773,8 @@
 							"type": "array",
 							"items": {
 								"type": "string",
-								"minLength": 1
+								"minLength": 1,
+								"description": "Resource ID or a path to a resource file relative to this definition."
 							},
 							"maxItems": 20
 						},
@@ -2852,6 +2897,9 @@
 					},
 					"required": ["type"],
 					"additionalProperties": false
+				},
+				{
+					"$ref": "#/$defs/AutomationBatchNode"
 				},
 				{
 					"$ref": "#/$defs/AutomationModelNode"
@@ -2991,9 +3039,6 @@
 				},
 				{
 					"$ref": "#/$defs/AutomationEachNode"
-				},
-				{
-					"$ref": "#/$defs/AutomationBatchNode"
 				},
 				{
 					"$ref": "#/$defs/AutomationTransformNode"

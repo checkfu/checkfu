@@ -29,6 +29,7 @@ import { namedKeyScopes, ApiCaller, Authentication, endpointAccess, operationSco
 import type { ERRORS } from "./Api.ts"
 import { FailedKeyLimiter, LOOKUP_SECONDS, makeFailedKeys } from "./FailedAuthentication.ts"
 import { reject } from "./HttpHelpers.ts"
+import { memberScopes } from "./MemberScopes.ts"
 import { makeSessionTokenVerifier, SessionTokenGrant } from "./SessionTokenAuth.ts"
 
 export const NAMED_KEY_PREFIX = "cfk_"
@@ -64,38 +65,28 @@ export const CallerKeyCheck = Context.Reference<Effect.Effect<boolean> | null>(
 const keepUnlessRefused = (check: Effect.Effect<boolean>) =>
 	check.pipe(Effect.catchDefect(() => Effect.succeed(true)))
 
-/** The scopes the authenticated caller's key is limited to; `null` when it may use every one. */
-const CallerScopes = Context.Reference<ReadonlyArray<string> | null>("@checkfu/api/CallerScopes", {
-	defaultValue: () => null,
+/** What limits a caller; `scopes` is `null` when it may use every one. */
+interface CallerLimits {
+	readonly scopes: ReadonlyArray<string> | null
+	/** The role of the member a key belongs to. */
+	readonly role?: MemberRole
+	/** Whether the caller holds an app's sign-in rather than the key itself. */
+	readonly delegated?: boolean
+}
+const CallerScopes = Context.Reference<CallerLimits>("@checkfu/api/CallerScopes", {
+	defaultValue: () => ({ scopes: null }),
 })
 
 export const ActingMember = Context.Reference<string | null>("@checkfu/api/ActingMember", {
 	defaultValue: () => null,
 })
-const memberScopes = (role: MemberRole, scopes: ReadonlyArray<string> | null) => {
-	switch (role) {
-		case "owner":
-		case "admin":
-			return scopes
-		case "viewer":
-			return (scopes ?? namedKeyScopes()).filter((scope) => scope.endsWith(":read"))
-		case "member":
-			return (scopes ?? namedKeyScopes()).filter(
-				(scope) =>
-					scope.endsWith(":read") ||
-					["sessions:write", "agents:write", "automations:write"].includes(scope),
-			)
-	}
-}
 type NamedAuthResult =
-	| {
+	| (CallerLimits & {
 			readonly caller: "named"
 			readonly memberId?: string | null
 			readonly workspaceId: WorkspaceId | null
 			readonly keyId: string
-			/** null for a key that may use every scope */
-			readonly scopes: ReadonlyArray<string> | null
-	  }
+	  })
 	| { readonly caller: "expired"; readonly keyId: string; readonly expiresAt: number }
 	| { readonly caller: "none" }
 
@@ -120,14 +111,14 @@ const currentKey = (
 		if (state.expires_at !== null && state.expires_at <= now) {
 			return { caller: "expired", keyId: state.id, expiresAt: state.expires_at }
 		}
-		let scopes = state.scopes
+		let limits: CallerLimits = { scopes: state.scopes }
 		if (state.member_id !== undefined && state.member_id !== null) {
 			const member =
 				readMember ?? (yield* client.directory.activeMember(state.workspace_id, state.member_id))
 			if (!member) {
 				return NO_CALLER
 			}
-			scopes = memberScopes(member.role, scopes)
+			limits = { scopes: memberScopes(member.role, state.scopes), role: member.role }
 		}
 		if (state.last_used_at === null || now - state.last_used_at >= NAMED_KEY_USE_INTERVAL_MS) {
 			yield* client.directory.recordNamedApiKeyUse(state.id)
@@ -136,7 +127,7 @@ const currentKey = (
 			caller: "named",
 			keyId: state.id,
 			workspaceId: isWorkspaceId(state.workspace_id) ? WorkspaceId.make(state.workspace_id) : null,
-			scopes,
+			...limits,
 			memberId: state.member_id ?? null,
 		}
 	})
@@ -207,7 +198,9 @@ const makeDashboardAccess = Effect.gen(function* () {
 			return auth.caller === "named"
 				? {
 						session,
-						auth: delegated ? { ...auth, scopes: delegatedScopes(token, auth.scopes) } : auth,
+						auth: delegated
+							? { ...auth, scopes: delegatedScopes(token, auth.scopes), delegated }
+							: auth,
 					}
 				: null
 		})
@@ -388,19 +381,29 @@ const presentedCredential = (own: string) =>
 		return ""
 	})
 
-const missingScope = (scope: string) =>
-	reject(
-		403,
-		`This call needs the ${scope} scope. The API key was made without it, or the role of its workspace member does not allow it.`,
-	)
+const missingScope = (scope: string, { role, delegated }: CallerLimits) => {
+	const byRole = role === undefined ? null : memberScopes(role, null)
+	const cause =
+		byRole !== null && !byRole.includes(scope)
+			? `Your role in this workspace is ${role}, which does not allow it.`
+			: delegated
+				? "The access given to this app does not include it."
+				: "The API key was made without it."
+	return reject(403, `This call needs the ${scope} scope. ${cause}`)
+}
+
+const requireWithin = (scope: string, limits: CallerLimits) =>
+	limits.scopes === null || limits.scopes.includes(scope)
+		? Effect.void
+		: missingScope(scope, limits)
 
 /** Whether the caller's key has a scope that only part of an answer needs. */
 export const callerMay = (scope: string) =>
-	Effect.map(CallerScopes, (scopes) => scopes === null || scopes.includes(scope))
+	Effect.map(CallerScopes, ({ scopes }) => scopes === null || scopes.includes(scope))
 
 /** Refuses a caller whose key lacks a scope that only part of an operation needs. */
 export const requireScope = (scope: string) =>
-	Effect.flatMap(callerMay(scope), (may) => (may ? Effect.void : missingScope(scope)))
+	Effect.flatMap(CallerScopes, (limits) => requireWithin(scope, limits))
 
 /** Refuses a caller who could not save an artifact themselves when a mount would let the agent save it. */
 export const requireMountScopes = (
@@ -415,12 +418,11 @@ const admit = (
 	endpoint: HttpApiEndpoint.Top,
 	group: HttpApiGroup.Top,
 	key: "root_key" | "named_key",
-	scopes: ReadonlyArray<string> | null = null,
+	limits: CallerLimits = { scopes: null },
 ) => {
 	const accepted = endpointAccess(endpoint) ?? []
 	if (accepted.includes(key)) {
-		const scope = operationScope(group, endpoint)
-		return scopes === null || scopes.includes(scope) ? Effect.void : missingScope(scope)
+		return requireWithin(operationScope(group, endpoint), limits)
 	}
 	const summary = Context.getOption(endpoint.annotations, OpenApi.Summary).pipe(
 		Option.map((text) => `${text.charAt(0).toLowerCase()}${text.slice(1)}`),
@@ -471,7 +473,7 @@ const authenticationLayer = <R>(
 					}
 					const presented = yield* presentedCredential(Redacted.value(credential))
 					if (presented.startsWith(SESSION_TOKEN_PREFIX)) {
-						const { claims, unrevoked } = yield* verifySessionToken(presented, endpoint)
+						const { claims, checks } = yield* verifySessionToken(presented, endpoint)
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "session"),
 							Effect.provideService(
@@ -479,7 +481,13 @@ const authenticationLayer = <R>(
 								WorkspaceId.make(claims.tenantId),
 							),
 							Effect.provideService(SessionTokenGrant, claims),
-							Effect.provideService(CallerKeyCheck, keepUnlessRefused(unrevoked)),
+							Effect.provideService(
+								CallerKeyCheck,
+								Effect.map(
+									Effect.forEach(checks, keepUnlessRefused, { concurrency: 2 }),
+									(answers) => !answers.includes(false),
+								),
+							),
 							Effect.provideService(AuditActor, claims.sessionId),
 						)
 					}
@@ -530,11 +538,11 @@ const authenticationLayer = <R>(
 						)
 					}
 					yield* failedKeys.worked(keyHash)
-					yield* admit(endpoint, group, "named_key", named.scopes)
+					yield* admit(endpoint, group, "named_key", named)
 					return yield* handler.pipe(
 						Effect.provideService(ApiCaller, named.caller),
 						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
-						Effect.provideService(CallerScopes, named.scopes),
+						Effect.provideService(CallerScopes, named),
 						Effect.provideService(ActingMember, named.memberId ?? null),
 						Effect.provideService(AuditActor, named.memberId ?? named.keyId),
 						Effect.provideService(

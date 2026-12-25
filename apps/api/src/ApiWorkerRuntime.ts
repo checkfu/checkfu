@@ -471,6 +471,7 @@ const apiWorkerGraph = Layer.mergeAll(
 			),
 			ArtifactStoreLive,
 			FileStoreLive,
+			ProviderCredentialRegistryLive,
 			ModelImageSupportLive,
 			PlacedObjectHost,
 			InboundSecretsLive,

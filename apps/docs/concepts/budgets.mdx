@@ -106,6 +106,8 @@ A field the key may not read is left out.
 
 `cost_micro_usd` is the known cost. A request whose model has no price, such as one on a custom provider, adds nothing to it: it is counted in `unpriced_requests` (in `totals`, each group and each series bucket) and its entry has `unpriced: true`, as a session's own usage counts it.
 
+Questions to the decision model have no known price either. They are recorded with a cost of `0` and are not counted in `unpriced_requests`, because they would otherwise make a blocking budget refuse later requests. With `group_by=model`, the decision model's group shows how many there were and how many tokens they read.
+
 <CodeGroup>
 
 ```ts TypeScript
@@ -120,7 +122,7 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/usage?group_by=model&from=2026-12
 
 </CodeGroup>
 
-`groups` holds at most 100 values, those with the highest cost first, and has no next page. `totals` always counts every request.
+`groups` holds at most 100 values, those with the highest cost first, and has no next page. When it leaves others out, the answer has `groups_truncated: true`; `totals` still counts every request. To read an agent that is left out, filter by `agent_id`. For a person, use the runs, as [below](#cost-per-person).
 
 `GET /v1/usage` also answers `machine.duration_ms` and `agent.duration_ms`, the machine time and agent time under the same filters. `GET /v1/usage/series` returns `hour` (last 35 days) or `day` (default, 400 days) buckets, each with its `machine` and `agent` time.
 

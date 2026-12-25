@@ -5,9 +5,8 @@ import {
 	hasAutomationSessionInputs,
 	overrideAutomationSessionInputs,
 } from "@checkfu/domain/Automation"
-import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
+import { ARCHIVED, LISTED } from "@checkfu/domain/Listing"
 import { ADMISSION_WAIT_MS, MAX_PENDING_USER_MESSAGES } from "@checkfu/sdk/Limits"
-import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
@@ -36,6 +35,7 @@ import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import {
+	CONTEXT_CHANGE_REQUEST_PREFIX,
 	isContextChangeRequest,
 	ASK_USER_TOOL,
 	conversationName,
@@ -44,6 +44,7 @@ import {
 } from "@checkfu/pi/session-protocol"
 import type {
 	ContextChange,
+	PublishedTurn,
 	RunVerification,
 	RunVerifyStep,
 	TurnOutput,
@@ -58,6 +59,7 @@ import type {
 	RunnerReturnCustomToolResultResult,
 	RunnerSteerQueuedMessageInput,
 	RunnerSteerQueuedMessageResult,
+	SessionObjectShape,
 } from "./SessionDoDef.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
 import {
@@ -96,7 +98,6 @@ import type {
 	TenantAdmissionPlace,
 	TenantAgentVersionRecord,
 	TenantEnvironmentRecord,
-	TenantListingUpsertRow,
 	TenantWebhookPage,
 } from "../Tenant/TenantStore.ts"
 import { workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
@@ -116,6 +117,7 @@ import { SessionEventBus } from "./SessionEventBus.ts"
 import {
 	SessionRecoveryTickMs,
 	acceptsModelRequest,
+	budgetReportTurn,
 	checkSpendAdmission,
 	isStoppedBySpend,
 	isAutoDrainableStopReason,
@@ -131,10 +133,11 @@ import {
 	decodeSessionExtendedContext,
 	decodeSessionResourcesJson,
 	decodeSessionRuntimeJson,
+	retainPublishedTurn,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
-import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
+import { MAX_EVENT_PAGE_LIMIT, queuedInputEventId } from "./SessionStore.ts"
 import type {
 	EndTurnSegmentInput,
 	SessionEventRow,
@@ -168,41 +171,6 @@ const replyBlocks = (
 	}
 	return offset >= text.length && content.length > 1 ? content : [{ type: "text", text }]
 }
-
-const makeSessionListingRow = (input: {
-	readonly id: string
-	readonly workspace_id: string
-	readonly created_at: number
-	readonly status: number
-	readonly agent_id?: string | null
-	readonly session_agent_version?: number | null
-	readonly session_title_search?: string | null
-	readonly deployment_id?: string | null
-	readonly session_status?: string | null
-	readonly session_status_seq?: number | null
-	readonly session_requires_action?: number | null
-}): TenantListingUpsertRow => ({
-	kind: "session",
-	id: input.id,
-	workspace_id: input.workspace_id,
-	created_at: input.created_at,
-	agent_id: input.agent_id ?? null,
-	status: input.status,
-	resource_created_at: null,
-	resource_name_search: null,
-	resource_name_version: null,
-	session_agent_version: input.session_agent_version ?? null,
-	session_title_search: input.session_title_search ?? null,
-	file_name_search: null,
-	file_session_id: null,
-	deployment_id: input.deployment_id ?? null,
-	run_trigger: null,
-	run_has_error: null,
-	run_status: null,
-	session_status: input.session_status ?? null,
-	session_status_seq: input.session_status_seq ?? null,
-	session_requires_action: input.session_requires_action ?? null,
-})
 
 // A turn the spend limit stops keeps what it left in its outputs, like one that replies.
 const savesOutputs = (stopReason: StopReason): boolean =>
@@ -239,6 +207,19 @@ const shouldDrainQueue = (stopReason: StopReason): boolean =>
 	stopReason.type === "tool_limit" ||
 	stopReason.type === "retries_exhausted" ||
 	stopReason.type === "interrupted"
+
+const SentMessage = Schema.Struct({
+	content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
+	images: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+	actor: Schema.optionalKey(Schema.String),
+})
+const decodeSentMessage = Schema.decodeUnknownOption(Schema.fromJsonString(SentMessage))
+/** An image's own ID differs between the two, so images only count. */
+const sameMessage = (a: typeof SentMessage.Type, b: typeof SentMessage.Type) =>
+	a.actor === b.actor &&
+	(a.images?.length ?? 0) === (b.images?.length ?? 0) &&
+	a.content.length === b.content.length &&
+	a.content.every(({ text }, index) => text === b.content[index]?.text)
 
 export type { OpenSessionInput } from "./SessionState.ts"
 
@@ -286,11 +267,22 @@ type MessageQueue =
 	| { readonly reason: "running_turn" }
 	| { readonly reason: "running_session_limit"; readonly position: number }
 
+/** The limit that refused the summary of a context change. `unknown`: it could not be read, or holds no longer. */
+export type SummaryRefusal =
+	| {
+			readonly limit: "workspace"
+			readonly reason: BudgetStop["reason"]
+			readonly budget: NonNullable<BudgetStop["budget"]>
+	  }
+	| { readonly limit: "automation_run" | "session"; readonly reason: BudgetStop["reason"] }
+	| { readonly limit: "unknown" }
+
 /** Service interface coordinating session turns, messaging, tool actions, and spend accounting. */
 export interface SessionRunnerService {
+	/** `existed` when the session was there already: it keeps its settings, and nothing of `input` is applied. */
 	readonly openSession: (
 		input: OpenSessionInput,
-	) => Effect.Effect<SessionViewSnapshot, WorkspaceModelUnset>
+	) => Effect.Effect<SessionViewSnapshot & { readonly existed: boolean }, WorkspaceModelUnset>
 	readonly getSession: (
 		sessionId: string,
 		workspaceId?: WorkspaceId,
@@ -317,6 +309,8 @@ export interface SessionRunnerService {
 			readonly actor?: string
 			/** The same in every try; a later `sendUserMessage` with it finds this message. */
 			readonly event_id?: string
+			/** The ID v0.0.9 gave this message: one stored under it with the same content is this message. */
+			readonly former_event_id?: string
 			readonly traceparent?: string
 		}>
 		/** The JSON Schema the first turn's reply must match. */
@@ -399,8 +393,7 @@ export interface SessionRunnerService {
 		| { readonly status: "running" }
 		| { readonly status: "no_context" }
 		| { readonly status: "unavailable" }
-		| { readonly status: "budget_reached" }
-		| { readonly status: "budget_unavailable" }
+		| { readonly status: "spend_refused"; readonly by: SummaryRefusal }
 	>
 	readonly sendUserInterrupt: (input: {
 		readonly session_id: SessionId
@@ -457,8 +450,12 @@ export interface SessionRunnerService {
 	) => Effect.Effect<void>
 	/** Starts the turn of a session waiting for a running slot once the workspace has one for it; true when it no longer waits. */
 	readonly admitQueued: (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<boolean>
-	/** Drops the messages of a session whose wait in the admission queue ran out. */
-	readonly expireAdmission: (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<void>
+	/** Drops the messages whose hour in the admission queue ended; the session keeps its place for the others. */
+	readonly expireAdmission: (
+		sessionId: SessionId,
+		workspaceId: WorkspaceId,
+		nowMs: number,
+	) => Effect.Effect<void>
 	/** Answers every call of the waiting turn whose answer is overdue as unanswered. */
 	readonly expireUnansweredActions: (
 		sessionId: SessionId,
@@ -630,11 +627,19 @@ const resolveAutomationUnattended = (
  */
 const noopEnsureTurnActive: SessionRunnerService["ensureTurnActive"] = () => Effect.void
 
+const runSpendReport = (sessionId: string, spend: SessionCoreState["spend"], turn: number) => ({
+	payer_id: sessionId,
+	turn,
+	spent_micro_usd: spend.settledMicroUsd,
+	unpriced_requests: spend.unpricedRequests,
+})
+
 /** Tells the Automation run whose budget holds a Session what it has spent, and asks whether it may go on. */
 const reportToRun = (
 	runId: string | undefined,
 	sessionId: string,
-	{ spend, turn }: SessionCoreState,
+	spend: SessionCoreState["spend"],
+	turn: number,
 ): Effect.Effect<RunBudgetStanding> =>
 	runId === undefined
 		? Effect.succeed("open")
@@ -642,13 +647,105 @@ const reportToRun = (
 				const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
 				return automations === undefined
 					? "budget_unavailable"
-					: yield* runBudgetStanding(automations, runId, {
-							payer_id: sessionId,
-							turn,
-							spent_micro_usd: spend.settledMicroUsd,
-							unpriced_requests: spend.unpricedRequests,
-						})
+					: yield* runBudgetStanding(automations, runId, runSpendReport(sessionId, spend, turn))
 			}).pipe(Effect.catchDefect(() => Effect.succeed("budget_unavailable" as const)))
+
+// Names the budget a budget stop came from, read when the stop is written. None blocking means the
+// session's own spend limit stopped the turn; a workspace that cannot answer names none.
+const budgetStopOf = (
+	tenants: Pick<TenantClientService, "forTenant">,
+	workspaceId: string,
+	agentId: string,
+	sessionId: SessionId,
+	stop: "budget_reached" | "budget_unavailable",
+): Effect.Effect<BudgetStop | null> =>
+	tenants
+		.forTenant(WorkspaceId.make(workspaceId))
+		.blockingWorkspaceBudget({
+			workspace_id: workspaceId,
+			agent_id: agentId,
+			session_id: sessionId,
+		})
+		.pipe(
+			Effect.map((found): BudgetStop =>
+				found === null
+					? {
+							reason: stop === "budget_reached" ? "limit_reached" : "unpriced_request",
+							budget: null,
+						}
+					: {
+							reason: found.reason,
+							budget: {
+								id: BudgetId.make(found.budget.id),
+								name: found.budget.name,
+								scope_kind: found.budget.scope_kind,
+							},
+						},
+			),
+			Effect.catchDefect(() => Effect.succeed(null)),
+			Effect.orElseSucceed(() => null),
+		)
+/** Which limit refused the summary of a context change, asked in the order the request itself was. */
+const summaryRefusal = (
+	deps: {
+		readonly sessions: SessionClientService
+		readonly tenants: Pick<TenantClientService, "forTenant">
+	},
+	sessionId: SessionId,
+	{ meta, state, details }: SessionSnapshot,
+	stop: "budget_reached" | "budget_unavailable",
+): Effect.Effect<SummaryRefusal> =>
+	Effect.gen(function* () {
+		const workspace = yield* budgetStopOf(
+			deps.tenants,
+			meta.tenantId,
+			meta.agentId,
+			sessionId,
+			stop,
+		)
+		if (workspace === null) {
+			return { limit: "unknown" as const }
+		}
+		if (workspace.budget !== null) {
+			return { limit: "workspace" as const, reason: workspace.reason, budget: workspace.budget }
+		}
+		const runId = decodeSessionExtendedContext(details.system_context_json).budget_run_id
+		const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
+		if (runId !== undefined && automations !== undefined) {
+			const run = yield* runBudgetStanding(
+				automations,
+				runId,
+				runSpendReport(
+					sessionId,
+					state.spend,
+					budgetReportTurn(CONTEXT_CHANGE_REQUEST_PREFIX, state.turn),
+				),
+			)
+			if (run === "budget_reached" || run === "budget_unavailable") {
+				return {
+					limit: "automation_run" as const,
+					reason:
+						run === "budget_reached" ? ("limit_reached" as const) : ("unpriced_request" as const),
+				}
+			}
+		}
+		const children = yield* deps.sessions.forSession(sessionId).listSubagentSessions()
+		const own = checkSpendAdmission({
+			...state.spend,
+			tenantBudgetBlocked: false,
+			settledMicroUsd:
+				state.spend.settledMicroUsd + (yield* subagentsSettledSpend(deps.sessions, children)),
+		})
+		return own.ok
+			? { limit: "unknown" as const }
+			: {
+					limit: "session" as const,
+					reason:
+						own.stopReason === "budget_reached"
+							? ("limit_reached" as const)
+							: ("unpriced_request" as const),
+				}
+	}).pipe(Effect.catchDefect(() => Effect.succeed({ limit: "unknown" as const })))
 
 const toPreloadedWebhookPage = (
 	workspaceId: string,
@@ -716,40 +813,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
 
-	// Names the budget a budget stop came from, read when the stop is written. None blocking means the
-	// session's own spend limit stopped the turn; a workspace that cannot answer names none.
-	const budgetStopOf = (
-		workspaceId: string,
-		agentId: string,
-		sessionId: SessionId,
-		stop: "budget_reached" | "budget_unavailable",
-	): Effect.Effect<BudgetStop | null> =>
-		tenants
-			.forTenant(WorkspaceId.make(workspaceId))
-			.blockingWorkspaceBudget({
-				workspace_id: workspaceId,
-				agent_id: agentId,
-				session_id: sessionId,
-			})
-			.pipe(
-				Effect.map((found): BudgetStop =>
-					found === null
-						? {
-								reason: stop === "budget_reached" ? "limit_reached" : "unpriced_request",
-								budget: null,
-							}
-						: {
-								reason: found.reason,
-								budget: {
-									id: BudgetId.make(found.budget.id),
-									name: found.budget.name,
-									scope_kind: found.budget.scope_kind,
-								},
-							},
-				),
-				Effect.catchDefect(() => Effect.succeed(null)),
-				Effect.orElseSucceed(() => null),
-			)
 	const bus = yield* SessionEventBus
 	const repoClientOpt = yield* Effect.serviceOption(RepoClient)
 	const harnessOpt = yield* Effect.serviceOption(Harness)
@@ -823,7 +886,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			sessionWebhookEvent(
 				workspaceId,
 				sessionId,
-				{ seq: row.seq, occurred_at: row.createdAt },
+				{ seq: row.seq, occurred_at: row.createdAt, turn: row.turn },
 				eventType,
 			),
 		)
@@ -840,7 +903,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 		agentId: string,
 		agentVersion: number,
 		environmentId: string,
-		includeWebhooks: boolean,
 		claimSessionId: string,
 		// A queued follow-up is counted but never refused, so its inputs are not stranded.
 		refusable = true,
@@ -874,8 +936,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				archiveAfterTurns = workspace.event_archive_after_turns
 				queues ||= admission === "workspace_default" && workspace.queue_when_full
 			}
-			const webhookLimit =
-				includeWebhooks && Option.isSome(webhookEventsOpt) ? WEBHOOK_FANOUT_PAGE_SIZE : null
+			const webhookLimit = Option.isSome(webhookEventsOpt) ? WEBHOOK_FANOUT_PAGE_SIZE : null
 			const nowMs = yield* Clock.currentTimeMillis
 			const ctx = yield* tenants.forTenant(workspaceId).readTurnContext({
 				workspace_id: workspaceId,
@@ -941,12 +1002,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 		workspaceId: string,
 		sessionId: string,
 		status: string,
-		turn: number,
 		requiresAction: boolean,
 		listingStatus: number,
-		title?: string | null,
-		agentId?: string,
-		agentVersion?: number,
 	) =>
 		Effect.gen(function* () {
 			const nowMs = yield* Clock.currentTimeMillis
@@ -954,18 +1011,28 @@ export const makeSessionRunner = Effect.gen(function* () {
 			yield* tenant
 				.recordListingRows(
 					[
-						makeSessionListingRow({
+						{
+							kind: "session",
 							id: sessionId,
 							workspace_id: workspaceId,
 							created_at: nowMs,
-							agent_id: agentId ?? null,
+							agent_id: null,
 							status: listingStatus,
-							session_agent_version: agentVersion ?? null,
-							session_title_search: title === undefined ? null : listingSearchKey(title ?? ""),
+							resource_created_at: null,
+							resource_name_search: null,
+							resource_name_version: null,
+							session_agent_version: null,
+							session_title_search: null,
+							file_name_search: null,
+							file_session_id: null,
+							deployment_id: null,
+							run_trigger: null,
+							run_has_error: null,
+							run_status: null,
 							session_status: status,
 							session_status_seq: nowMs,
 							session_requires_action: requiresAction ? 1 : 0,
-						}),
+						},
 					],
 					[],
 				)
@@ -1116,17 +1183,111 @@ export const makeSessionRunner = Effect.gen(function* () {
 				).pipe(Effect.asVoid)
 	}
 
+	const StoredUserMessagePayload = Schema.fromJsonString(
+		Schema.Struct({
+			content: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						type: Schema.String,
+						text: Schema.optionalKey(Schema.String),
+					}),
+				),
+			),
+			images: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						file_id: Schema.String,
+						media_type: Schema.Literals(["image/gif", "image/jpeg", "image/png", "image/webp"]),
+					}),
+				),
+			),
+		}),
+	)
+	const decodeStoredUserMessagePayload = Schema.decodeUnknownOption(StoredUserMessagePayload)
+	const decodeStoredActor = Schema.decodeUnknownOption(
+		Schema.fromJsonString(Schema.Struct({ actor: Schema.optionalKey(Schema.String) })),
+	)
+
+	const readTurnMessages = (
+		stub: ReturnType<typeof sessions.forSession>,
+		turn: number,
+	): Effect.Effect<ReadonlyArray<QueuedTurnMessage>> =>
+		Effect.gen(function* () {
+			const page = yield* stub
+				.readTurnEvents(turn, ["user.message"])
+				.pipe(Effect.catchDefect(() => Effect.succeed([])))
+			const messages: Array<QueuedTurnMessage> = []
+			for (const row of page) {
+				if (row.type !== "user.message") {
+					continue
+				}
+				const decoded = decodeStoredUserMessagePayload(row.payloadJson)
+				if (Option.isNone(decoded)) {
+					continue
+				}
+				const text = (decoded.value.content ?? [])
+					.filter((block) => block.type === "text" && block.text !== undefined)
+					.map((block) => block.text ?? "")
+					.join("\n")
+				messages.push({
+					event_id: row.eventId,
+					text,
+					images: decoded.value.images ?? [],
+				})
+			}
+			return messages
+		})
+
+	/** The turn's messages. Only the object that started the turn has them in memory; a later one reads its log. */
+	const turnInputs = (
+		sessionId: SessionId,
+		turn: number,
+	): Effect.Effect<ReadonlyArray<QueuedTurnMessage>> =>
+		Effect.gen(function* () {
+			const key = `${sessionId}:${turn}`
+			const known = activeTurnInputs.get(key)
+			if (known !== undefined && known.length > 0) {
+				return known
+			}
+			const stored = yield* readTurnMessages(sessions.forSession(sessionId), turn)
+			activeTurnInputs.set(key, stored)
+			return stored
+		})
+
+	/** Turns stored without what the user asked read it from the log, within what a session retains. */
+	const withUserText = (
+		sessionId: SessionId,
+		published: ReadonlyArray<PublishedTurn>,
+	): Effect.Effect<ReadonlyArray<PublishedTurn>> =>
+		published.every(({ user }) => user !== "")
+			? Effect.succeed(published)
+			: Effect.reduce(
+					published,
+					(): ReadonlyArray<PublishedTurn> => [],
+					(kept, { turn, user, assistant }) =>
+						Effect.gen(function* () {
+							const asked =
+								user === ""
+									? (yield* readTurnMessages(sessions.forSession(sessionId), turn)).map(
+											({ text }) => text,
+										)
+									: [user]
+							return retainPublishedTurn(kept, turn, asked, assistant)
+						}),
+				)
+
 	const executeTurn = (
 		sessionId: SessionId,
 		turn: number,
 		segment: number,
-		batch: ReadonlyArray<QueuedTurnMessage>,
+		started: ReadonlyArray<QueuedTurnMessage> | null,
 		existingRequestId?: string | null,
 		preloadedReads?: PreloadedTurnReadsValue,
 		freshDispatch = false,
 		openedBy?: string | null,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
+			const batch = started ?? (yield* turnInputs(sessionId, turn))
 			const setup = yield* withSessionLock(
 				sessionId,
 				Effect.gen(function* () {
@@ -1289,7 +1450,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(runtime === undefined ? {} : { runtime }),
 				...(runtime === undefined && ext.seed_published !== true
 					? {}
-					: { published: ext.published ?? [] }),
+					: { published: yield* withUserText(sessionId, ext.published ?? []) }),
 				...(isFreshDispatch ? { fresh_dispatch: true as const } : {}),
 				...(ext.output_contracts?.[String(turn)] === undefined
 					? {}
@@ -1434,7 +1595,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 				first?.type === "needs_budget_stop"
 					? yield* stub.endTurnSegment({
 							...input,
-							budgetStop: yield* budgetStopOf(workspaceId, first.agentId, sessionId, first.reason),
+							budgetStop: yield* budgetStopOf(
+								tenants,
+								workspaceId,
+								first.agentId,
+								sessionId,
+								first.reason,
+							),
 						})
 					: first
 			if (end === null || end.type === "needs_budget_stop") {
@@ -1459,7 +1626,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const written = yield* endSegment(sessionId, workspaceId, input)
 					if (written?.type === "paused") {
-						yield* syncTenantIndex(workspaceId, sessionId, "idle", turn, true, LISTED)
+						yield* syncTenantIndex(workspaceId, sessionId, "idle", true, LISTED)
 					}
 					const last = written?.events.at(-1)
 					if (terminal && last !== undefined) {
@@ -1531,6 +1698,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 						},
 					})
 					const steerPrefix = `${turnOperationId(turn)}:steer:`
+					const lateInputs = reply.late_steers?.map((steer) =>
+						steer.startsWith(steerPrefix) ? steer.slice(steerPrefix.length) : steer,
+					)
 					const end = yield* endSegment(sessionId, workspaceId, {
 						turn,
 						segment,
@@ -1542,15 +1712,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 								reply.stop_reason.type === "refusal" || reply.stop_reason.type === "tool_limit"
 									? reply.stop_reason.type
 									: "end_turn",
-							input: (activeTurnInputs.get(`${sessionId}:${turn}`) ?? []).map((m) => m.text),
+							input: (yield* turnInputs(sessionId, turn))
+								.filter(({ event_id }) => lateInputs?.includes(event_id) !== true)
+								.map((m) => m.text),
 							text: reply.text,
-							...(reply.late_steers === undefined
-								? {}
-								: {
-										lateInputs: reply.late_steers.map((steer) =>
-											steer.startsWith(steerPrefix) ? steer.slice(steerPrefix.length) : steer,
-										),
-									}),
+							...(lateInputs === undefined ? {} : { lateInputs }),
 							...(reply.output === undefined ? {} : { output: reply.output }),
 							...(reply.verification === undefined ? {} : { verification: reply.verification }),
 							...(reply.timing === undefined ? {} : { timing: reply.timing }),
@@ -1574,15 +1740,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 		sessionId: SessionId,
 		turn: number,
 		segment: number,
-		batch: ReadonlyArray<QueuedTurnMessage>,
+		started: ReadonlyArray<QueuedTurnMessage> | null,
 		existingRequestId?: string | null,
 		preloadedReads?: PreloadedTurnReadsValue,
 		freshDispatch = false,
 		openedBy?: string | null,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
-			if (batch.length > 0) {
-				activeTurnInputs.set(`${sessionId}:${turn}`, batch)
+			if (started !== null) {
+				activeTurnInputs.set(`${sessionId}:${turn}`, started)
 			}
 			const startedAt = yield* Clock.currentTimeMillis
 			const holder: TurnFiberHolder = { fiber: undefined }
@@ -1590,7 +1756,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				turn,
 				segment,
-				batch,
+				started,
 				existingRequestId,
 				preloadedReads,
 				freshDispatch,
@@ -1607,61 +1773,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const fiber = yield* forkBackground(work, scope)
 			holder.fiber = fiber
 			activeTurnEntries.set(sessionId, { fiber, startedAt })
-		})
-
-	const StoredUserMessagePayload = Schema.fromJsonString(
-		Schema.Struct({
-			content: Schema.optionalKey(
-				Schema.Array(
-					Schema.Struct({
-						type: Schema.String,
-						text: Schema.optionalKey(Schema.String),
-					}),
-				),
-			),
-			images: Schema.optionalKey(
-				Schema.Array(
-					Schema.Struct({
-						file_id: Schema.String,
-						media_type: Schema.Literals(["image/gif", "image/jpeg", "image/png", "image/webp"]),
-					}),
-				),
-			),
-		}),
-	)
-	const decodeStoredUserMessagePayload = Schema.decodeUnknownOption(StoredUserMessagePayload)
-	const decodeStoredActor = Schema.decodeUnknownOption(
-		Schema.fromJsonString(Schema.Struct({ actor: Schema.optionalKey(Schema.String) })),
-	)
-
-	const readTurnMessages = (
-		stub: ReturnType<typeof sessions.forSession>,
-		turn: number,
-	): Effect.Effect<ReadonlyArray<QueuedTurnMessage>> =>
-		Effect.gen(function* () {
-			const page = yield* stub
-				.readTurnEvents(turn, ["user.message"])
-				.pipe(Effect.catchDefect(() => Effect.succeed([])))
-			const messages: Array<QueuedTurnMessage> = []
-			for (const row of page) {
-				if (row.type !== "user.message") {
-					continue
-				}
-				const decoded = decodeStoredUserMessagePayload(row.payloadJson)
-				if (Option.isNone(decoded)) {
-					continue
-				}
-				const text = (decoded.value.content ?? [])
-					.filter((block) => block.type === "text" && block.text !== undefined)
-					.map((block) => block.text ?? "")
-					.join("\n")
-				messages.push({
-					event_id: row.eventId,
-					text,
-					images: decoded.value.images ?? [],
-				})
-			}
-			return messages
 		})
 
 	const recoverSessionFromAlarm: SessionRunnerService["recoverSessionFromAlarm"] = (
@@ -1709,16 +1820,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 								segment = next
 							}
 						}
-						const cachedBatch = activeTurnInputs.get(`${sessionId}:${state.turn}`)
-						const batch =
-							cachedBatch !== undefined && cachedBatch.length > 0
-								? cachedBatch
-								: yield* readTurnMessages(stub, state.turn)
 						return {
 							kind: "resume" as const,
 							turn: state.turn,
 							segment,
-							batch,
 							existingRequestId: details.open_model_request_id,
 							stopped: details.interrupted ? runningTurnOf(snapshot) : stopped,
 						}
@@ -1741,7 +1846,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					sessionId,
 					action.turn,
 					action.segment,
-					action.batch,
+					null,
 					action.existingRequestId,
 				)
 				// The reply it left behind, if any, still ends the turn; nothing new is admitted into it.
@@ -1803,36 +1908,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return yield* drainPendingIntoTurn(sessionId, workspaceId, true)
 		})
 
-	const expireAdmission: SessionRunnerService["expireAdmission"] = (sessionId, workspaceId) =>
+	const expireAdmission: SessionRunnerService["expireAdmission"] = (
+		sessionId,
+		workspaceId,
+		nowMs,
+	) =>
 		withSessionLock(
 			sessionId,
 			Effect.gen(function* () {
-				const stub = sessions.forSession(sessionId)
-				const left = yield* tenants.forTenant(workspaceId).leaveAdmissionQueue(sessionId)
-				const snapshot = yield* stub.getSnapshot()
-				if (!left || snapshot === null || snapshot.state.status !== "idle") {
-					return
+				if (!(yield* sessions.forSession(sessionId).dropLateInputs(nowMs))) {
+					yield* tenants.forTenant(workspaceId).leaveAdmissionQueue(sessionId)
 				}
-				const dropped = yield* stub.clearPendingInputs()
-				const first = dropped[0]
-				if (first === undefined) {
-					return
-				}
-				const turn = snapshot.state.turn
-				yield* appendAndPublish(sessionId, {
-					eventId: submittedSessionEventId(sessionId, `admission-timeout:${first}`),
-					turn,
-					type: "session.error",
-					payload: {
-						type: "session.error",
-						turn,
-						error: {
-							type: ERROR_CODES.admissionTimeout,
-							message: `${dropped.length} message(s) waited ${ADMISSION_WAIT_MS / 60_000} minutes for a running slot and were dropped: ${dropped.join(", ")}.`,
-							retry_status: { type: "exhausted" },
-						},
-					},
-				})
 			}),
 		)
 
@@ -1860,7 +1946,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						snapshot.meta.agentId,
 						snapshot.meta.agentVersion,
 						snapshot.meta.environmentId,
-						true,
 						sessionId,
 						refusable,
 					)
@@ -1909,8 +1994,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return true
 		})
 
-	const openSession: SessionRunnerService["openSession"] = (given) =>
-		Effect.gen(function* () {
+	const openSession: SessionRunnerService["openSession"] = Effect.fnUntraced(function* (given) {
+		/** Names this call to the object, which undoes only the session this call opened. */
+		const opener = yield* nextUuid()
+		return yield* Effect.gen(function* () {
 			const inherited =
 				given.model_spend_limit_micro_usd ?? given.agent_default_model_spend_limit_micro_usd
 			const input: OpenSessionInput =
@@ -1927,36 +2014,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					: input.automation_run !== undefined
 						? yield* resolveAutomationUnattended(input.automation_run)
 						: undefined
-			yield* stub.init({
-				sessionId: input.session_id,
-				tenantId: input.workspace_id,
-				agentId: input.agent_id,
-				agentVersion: input.agent_version,
-				environmentId: input.environment_id,
-				harness: input.harness,
-				model: isWorkspaceModelAlias(input.model)
-					? (workspaceModel?.id ?? input.model)
-					: input.model,
-				...(input.lineage_id === undefined ? {} : { lineageId: input.lineage_id }),
-				...(input.ref_name === undefined ? {} : { refName: input.ref_name }),
-				...(input.parent_session_id === undefined
-					? {}
-					: { parentSessionId: input.parent_session_id }),
-				...(input.model_spend_limit_micro_usd === undefined
-					? {}
-					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
-				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
-				opening: true,
-				...(input.ends === undefined ? {} : { ends: input.ends }),
-			})
 			const fork = input.inherited === undefined ? undefined : input.idempotency
-			if (input.idempotency !== undefined && fork === undefined) {
-				yield* stub.claimIdempotency({
-					key_hash: input.idempotency.key_hash,
-					fingerprint: input.idempotency.fingerprint,
-					result_json: input.idempotency.result_json ?? "{}",
-				})
-			}
 			const ext: SessionExtendedContext = {
 				...DEFAULT_EXTENDED_CONTEXT,
 				...(input.model_spend_limit_micro_usd !== undefined &&
@@ -1973,6 +2031,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				vault_ids: input.vault_ids,
 				...(input.automation_run === undefined ? {} : { automation_run: input.automation_run }),
 				...(input.budget_run_id === undefined ? {} : { budget_run_id: input.budget_run_id }),
+				...(input.ends_run_id === undefined ? {} : { ends_run_id: input.ends_run_id }),
 				...(input.key === undefined ? {} : { key: input.key }),
 				...(input.channel_conversation === undefined
 					? {}
@@ -1998,17 +2057,42 @@ export const makeSessionRunner = Effect.gen(function* () {
 									}),
 						}),
 			}
-			yield* stub.patchDetails({
-				title: input.title,
-				metadata_json: input.metadata_json,
-				overrides_json: input.overrides_json ?? "{}",
-				resources_json: JSON.stringify(input.resources),
-				system_context_json: JSON.stringify(ext),
-				runtime_json: input.runtime === undefined ? null : JSON.stringify(input.runtime),
-				model_spend_limit_json:
-					input.model_spend_limit_micro_usd === undefined
-						? null
-						: JSON.stringify({ micro_usd: input.model_spend_limit_micro_usd }),
+			const { opened } = yield* stub.init({
+				sessionId: input.session_id,
+				tenantId: input.workspace_id,
+				agentId: input.agent_id,
+				agentVersion: input.agent_version,
+				environmentId: input.environment_id,
+				harness: input.harness,
+				model: isWorkspaceModelAlias(input.model)
+					? (workspaceModel?.id ?? input.model)
+					: input.model,
+				...(input.lineage_id === undefined ? {} : { lineageId: input.lineage_id }),
+				...(input.ref_name === undefined ? {} : { refName: input.ref_name }),
+				...(input.parent_session_id === undefined
+					? {}
+					: { parentSessionId: input.parent_session_id }),
+				...(input.model_spend_limit_micro_usd === undefined
+					? {}
+					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
+				...(input.head_commit_id === undefined ? {} : { headCommitId: input.head_commit_id }),
+				opening: opener,
+				...(input.ends === undefined ? {} : { ends: input.ends }),
+				...(input.idempotency === undefined || fork !== undefined
+					? {}
+					: { idempotency: input.idempotency }),
+				details: {
+					title: input.title,
+					metadata_json: input.metadata_json,
+					overrides_json: input.overrides_json ?? "{}",
+					resources_json: JSON.stringify(input.resources),
+					system_context_json: JSON.stringify(ext),
+					runtime_json: input.runtime === undefined ? null : JSON.stringify(input.runtime),
+					model_spend_limit_json:
+						input.model_spend_limit_micro_usd === undefined
+							? null
+							: JSON.stringify({ micro_usd: input.model_spend_limit_micro_usd }),
+				},
 			})
 			if (input.inherited === undefined) {
 				yield* lifecycleBoundary("create.publish", input.session_id)
@@ -2027,10 +2111,38 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (snapshot === null) {
 				return yield* Effect.die(new Error(`Failed to read opened session ${input.session_id}`))
 			}
-			return snapshot
+			return { ...snapshot, existed: !opened }
 		}).pipe(
-			Effect.onError(() => Effect.ignoreCause(sessions.forSession(given.session_id).abandonOpen())),
+			Effect.onError(() =>
+				Effect.ignoreCause(sessions.forSession(given.session_id).abandonOpen(opener)),
+			),
 		)
+	})
+
+	/** The turn v0.0.9 started with these messages, when it did: its IDs were the same for every request. */
+	const turnSentBefore = Effect.fnUntraced(function* (
+		stub: Pick<SessionObjectShape, "getRunForEvent" | "readTurnEvents">,
+		messages: ReadonlyArray<{
+			readonly former_event_id?: string
+			readonly payload: typeof SentMessage.Type
+		}>,
+	) {
+		const id = messages.at(-1)?.former_event_id
+		const run = id === undefined ? null : yield* stub.getRunForEvent(id)
+		if (run === null) {
+			return undefined
+		}
+		const events = yield* stub.readTurnEvents(run.turn, ["user.message"])
+		return messages.every(({ former_event_id, payload }) => {
+			const sent = events.find(({ eventId }) => eventId === former_event_id)
+			return (
+				sent !== undefined &&
+				Option.exists(decodeSentMessage(sent.payloadJson), (stored) => sameMessage(stored, payload))
+			)
+		})
+			? run.turn
+			: undefined
+	})
 
 	const sendInitialMessages: SessionRunnerService["sendInitialMessages"] = (input) =>
 		Effect.gen(function* () {
@@ -2067,17 +2179,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return null
 					}
 					if (state.turn > 0 || state.status !== "idle" || (yield* stub.countPendingInputs()) > 0) {
-						const stored = yield* stub.getRunForEvent(last.id)
-						return stored === null
-							? "overtaken"
-							: { alreadyStarted: true as const, turn: stored.turn }
+						const turn =
+							(yield* stub.getRunForEvent(last.id))?.turn ?? (yield* turnSentBefore(stub, messages))
+						return turn === undefined ? "overtaken" : { alreadyStarted: true as const, turn }
 					}
 					const turnCtx = yield* readTurnStartContext(
 						input.workspace_id,
 						meta.agentId,
 						meta.agentVersion,
 						meta.environmentId,
-						true,
 						input.session_id,
 					)
 					if (turnCtx.paused) {
@@ -2338,6 +2448,28 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const nowMs = yield* Clock.currentTimeMillis
 					const eventId =
 						input.event_id ?? sessionEventId(input.session_id, `${nowMs}_${yield* nextUuid()}`)
+					// Asked ahead of every refusal, and of what a steer or a turn would do with the message again.
+					const taken = input.event_id === undefined ? null : yield* stub.findInput(eventId)
+					const alreadyTaken = (event: SessionEventRow, started: boolean) =>
+						Effect.gen(function* () {
+							if (runnerKey !== undefined && input.event_id !== undefined) {
+								yield* stub.claimIdempotency({
+									key_hash: runnerKey,
+									fingerprint: input.event_id,
+									result_json: JSON.stringify({ event, turn: event.turn, started }),
+								})
+							}
+							return {
+								result: { status: "ok" as const, event, turn: event.turn, started },
+								fork: null,
+							}
+						})
+					if (taken?.status === "dropped") {
+						return { result: { status: "terminated" as const }, fork: null }
+					}
+					if (taken?.status === "taken") {
+						return yield* alreadyTaken(taken.event, taken.event.turn <= snapshot.state.turn)
+					}
 					const eventPayload = {
 						type: "user.message",
 						content: input.blocks ?? [{ type: "text", text: input.text }],
@@ -2359,11 +2491,16 @@ export const makeSessionRunner = Effect.gen(function* () {
 							snapshot.meta.agentId,
 							snapshot.meta.agentVersion,
 							snapshot.meta.environmentId,
-							true,
 							input.session_id,
 							true,
 							input.admission,
 						)
+						if (
+							taken !== null &&
+							(turnCtx.paused || (turnCtx.limited !== null && turnCtx.admission === null))
+						) {
+							return yield* alreadyTaken(taken.event, false)
+						}
 						if (turnCtx.paused) {
 							return { result: { status: "workspace_paused" as const }, fork: null }
 						}
@@ -2381,12 +2518,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 							runningClaimSeq = turnCtx.runningClaimSeq
 						}
 					} else if (yield* tenants.workspacePaused(input.workspace_id)) {
-						return { result: { status: "workspace_paused" as const }, fork: null }
+						return taken === null
+							? { result: { status: "workspace_paused" as const }, fork: null }
+							: yield* alreadyTaken(taken.event, false)
 					}
 					// A text message told to steer reaches the model before the running turn's next call, instead of
 					// waiting for the turn to end. Steered only once the harness admits it, so a refusal or failure queues it.
 					let steeredTurn: number | undefined
 					if (
+						taken === null &&
 						input.while_running === "steer" &&
 						input.output === undefined &&
 						input.verify === undefined &&
@@ -2435,26 +2575,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return { result: refusalOf(submitted), fork: null }
 					}
 					if (submitted.status === "duplicate") {
-						if (runnerKey !== undefined && input.event_id !== undefined) {
-							yield* stub.claimIdempotency({
-								key_hash: runnerKey,
-								fingerprint: input.event_id,
-								result_json: JSON.stringify({
-									event: submitted.event,
-									turn: submitted.turn,
-									started: submitted.started,
-								}),
-							})
-						}
-						return {
-							result: {
-								status: "ok" as const,
-								event: submitted.event,
-								turn: submitted.turn,
-								started: submitted.started,
-							},
-							fork: null,
-						}
+						return yield* alreadyTaken(submitted.event, submitted.started)
 					}
 					const event = submitted.event
 					if (event === null) {
@@ -2477,7 +2598,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 									: { reason: "running_session_limit", position: admission.position }
 						if (queue?.reason === "running_session_limit") {
 							yield* appendAndPublish(input.session_id, {
-								eventId: submittedSessionEventId(input.session_id, `status-queued:${eventId}`),
+								eventId: queuedInputEventId(input.session_id, eventId),
 								// The turn it waits for has no events yet; a dropped message must not leave it one.
 								turn: snapshot.state.turn,
 								type: "session.status_queued",
@@ -2634,7 +2755,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const changeContext: SessionRunnerService["changeContext"] = (input) =>
 		withSessionLock(
 			input.session_id,
-			executeChangeContext({ sessions, turns: turnExecutor }, input),
+			executeChangeContext({ sessions, tenants, turns: turnExecutor }, input),
 		)
 
 	const sendUserInterrupt: SessionRunnerService["sendUserInterrupt"] = (input) =>
@@ -2706,14 +2827,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							usage: EMPTY_MODEL_USAGE,
 							ending: { type: "dismissed" },
 						})
-						yield* syncTenantIndex(
-							input.workspace_id,
-							input.session_id,
-							"idle",
-							state.turn,
-							false,
-							LISTED,
-						)
+						yield* syncTenantIndex(input.workspace_id, input.session_id, "idle", false, LISTED)
 						yield* storeReceipt
 						return {
 							result: { status: "ok" as const, event },
@@ -2797,7 +2911,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					answer.status,
 					"session.status_run_started",
 				)
-				yield* syncTenantIndex(workspaceId, sessionId, "running", input.turn, false, LISTED)
+				yield* syncTenantIndex(workspaceId, sessionId, "running", false, LISTED)
 			}
 			return answer
 		})
@@ -2841,12 +2955,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				}),
 			)
 			if (fork !== null) {
-				yield* forkTurnExecution(
-					sessionId,
-					fork.turn,
-					fork.segment,
-					activeTurnInputs.get(`${sessionId}:${fork.turn}`) ?? [],
-				)
+				yield* forkTurnExecution(sessionId, fork.turn, fork.segment, null)
 			}
 		})
 
@@ -2940,12 +3049,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				}),
 			)
 			if (outcome.fork !== null) {
-				yield* forkTurnExecution(
-					input.session_id,
-					outcome.fork.turn,
-					outcome.fork.segment,
-					activeTurnInputs.get(`${input.session_id}:${outcome.fork.turn}`) ?? [],
-				)
+				yield* forkTurnExecution(input.session_id, outcome.fork.turn, outcome.fork.segment, null)
 			}
 			return outcome.result
 		})
@@ -3039,12 +3143,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				}),
 			)
 			if (outcome.fork !== null) {
-				yield* forkTurnExecution(
-					input.session_id,
-					outcome.fork.turn,
-					outcome.fork.segment,
-					activeTurnInputs.get(`${input.session_id}:${outcome.fork.turn}`) ?? [],
-				)
+				yield* forkTurnExecution(input.session_id, outcome.fork.turn, outcome.fork.segment, null)
 			}
 			return outcome.result
 		})
@@ -3103,7 +3202,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							)
 					}
 					yield* lifecycleBoundary("archive.tenant_index", sessionId)
-					yield* syncTenantIndex(workspaceId, sessionId, "terminated", state.turn, false, ARCHIVED)
+					yield* syncTenantIndex(workspaceId, sessionId, "terminated", false, ARCHIVED)
 					return { found: true as const, justArchived: true as const }
 				}),
 			)
@@ -3265,7 +3364,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const run = yield* reportToRun(
 				decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
 				input.session_id,
-				snapshot.state,
+				snapshot.state.spend,
+				budgetReportTurn(input.request_id, snapshot.state.turn),
 			)
 			if (run === "budget_reached" || run === "budget_unavailable") {
 				return yield* refuse(run)
@@ -3315,7 +3415,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const { settledAt, transition } = settledRequest
 			const stateAfter = transition.state
 			// A report that is lost is sent again with the request's debit.
-			yield* reportToRun(input.budget_run_id, input.session_id, stateAfter)
+			yield* reportToRun(
+				input.budget_run_id,
+				input.session_id,
+				stateAfter.spend,
+				budgetReportTurn(input.request_id, stateAfter.turn),
+			)
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)
 			const budgetSettlement =
@@ -3400,6 +3505,7 @@ export const SessionRunnerLive = Layer.effect(SessionRunner, makeSessionRunner)
 const executeChangeContext = (
 	deps: {
 		readonly sessions: SessionClientService
+		readonly tenants: Pick<TenantClientService, "forTenant">
 		readonly turns: Pick<TurnExecutorService, "changeContext"> | undefined
 	},
 	input: Parameters<SessionRunnerService["changeContext"]>[0],
@@ -3429,6 +3535,12 @@ const executeChangeContext = (
 			.pipe(Effect.option)
 		if (Option.isNone(changed)) {
 			return { status: "unavailable" as const }
+		}
+		if (changed.value === "budget_reached" || changed.value === "budget_unavailable") {
+			return {
+				status: "spend_refused" as const,
+				by: yield* summaryRefusal(deps, input.session_id, snapshot, changed.value),
+			}
 		}
 		return { status: changed.value }
 	})
@@ -3680,7 +3792,10 @@ export const makeSessionRunnerRemote = (
 		Effect.flatMap(sessions.forSession(input.session_id).runnerOpenSession(input), (opened) =>
 			"refused" in opened
 				? Effect.fail(new WorkspaceModelUnset({ message: opened.refused }))
-				: Effect.succeed(buildSessionViewSnapshot(opened.meta, opened.state, opened.details)),
+				: Effect.succeed({
+						...buildSessionViewSnapshot(opened.meta, opened.state, opened.details),
+						existed: opened.existed === true,
+					}),
 		)
 
 	return {
@@ -3708,7 +3823,7 @@ export const makeSessionRunnerRemote = (
 			sessions.forSession(sessionId).runnerDeleteSession(sessionId, workspaceId),
 		forkSession: (input) =>
 			executeForkSession({ sessions, tenants, repos, turns, openSession }, input),
-		changeContext: (input) => executeChangeContext({ sessions, turns }, input),
+		changeContext: (input) => executeChangeContext({ sessions, tenants, turns }, input),
 		waitForTurnSettlement: (sessionId, turn, timeout = "120 seconds") => {
 			const timeoutMs = Math.max(0, Duration.toMillis(Duration.fromInputUnsafe(timeout)))
 			return Effect.map(

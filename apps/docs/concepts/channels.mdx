@@ -3,7 +3,7 @@ title: "Channels"
 description: "Connect an Agent to Slack, Discord, Telegram, WhatsApp, Messenger, LINE, GitHub, Linear, SMS, or a custom bridge."
 ---
 
-An Inbound Channel (`/v1/inbound_channels`) connects one Agent to one installation of a chat platform — a Slack app, Telegram or Discord bot, Messenger page, WhatsApp business number, SMS number, comment thread, or custom bridge. One binding and one callback URL serve every admitted user, giving each conversation its own Session and message queue.
+An Inbound Channel (`/v1/inbound_channels`) connects one Agent to one installation of a chat platform — a Slack app, Telegram or Discord bot, Messenger page, WhatsApp business number, SMS number, comment thread, or custom bridge. One channel and its one address (`receiver_url`), where the platform sends messages, serve every admitted user, giving each conversation its own Session and message queue.
 
 A channel is created with the `agent_id` and `environment_id` its conversations' Sessions run with. Unlike `POST /v1/sessions`, it does not fall back to the workspace's default Environment, so both are required.
 
@@ -50,6 +50,8 @@ sequenceDiagram
 - `{ "type": "any" }` (default): Admits everyone who can message the installation (bounded by platform rules, workspace budgets, and the channel queue: 128 pending messages total, 32 per conversation, `429` beyond).
 - `{ "type": "listed", "ids": ["..."] }`: Admits 1–256 vendor user IDs (or E.164 phone numbers for SMS); all others are ignored.
 - `{ "type": "linked" }`: Admits only senders with a [channel identity](#sender-identities).
+
+A burst costs money: each waiting message can start a paid turn of its own, so 128 messages waiting across a channel's conversations can become 128 paid turns. To cap what they spend, set a [blocking budget](/concepts/budgets#how-blocking-budgets-work) on the Agent or the workspace. The Agent's `default_model_spend_limit_micro_usd` limits each conversation's Session.
 
 ## Sender identities
 
@@ -138,6 +140,8 @@ Turn either on or off for a live channel with `POST /v1/inbound_channels/{id}`; 
 - **WhatsApp / Messenger**: Require `signing_secret` (Meta app secret) and a separate `verification_token` (16–512 printable ASCII chars) for webhook challenge verification.
 - **GitHub / Linear comment threads**: Subscribe to issue comment webhooks; comments authored by the bot's own credential are ignored to prevent loops. In GitHub, set the webhook's content type to `application/json`: a form-encoded delivery is refused with `401`, even when the secret is right. GitHub does not send a refused delivery again by itself, so [redeliver it](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/redelivering-webhooks) in GitHub after you fix the cause.
 
+Known limit: a channel reads the files of one message at a time, and its other conversations wait meanwhile. A chat platform that does not answer for a file holds the channel for up to a minute in each try, and for about 100 seconds when a message has several such files.
+
 ## Update, test, and inspect events
 
 - **Update** (`POST /v1/inbound_channels/{id}` / `checkfu inbound-channels update`): Changes `agent_id`, `environment_id`, `agent_updates`, `senders`, `sender_vaults` or `connection_requests`, or finishes a pending Slack channel. Changing the Agent or Environment starts a fresh Session on each conversation's next message while preserving conversations and identities.
@@ -147,19 +151,21 @@ Turn either on or off for a live channel with `POST /v1/inbound_channels/{id}`; 
 
 An `ignored` or `failed` event carries the reason:
 
-| `reason`                 | Outcome   | Meaning                                                                                                                                                                                                                                                                                                                       |
-| :----------------------- | :-------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sender_not_admitted`    | `ignored` | The channel's `senders` setting does not admit whoever wrote the message, or the message names no sender in a conversation a Session already holds.                                                                                                                                                                           |
-| `not_covered`            | `ignored` | The sender is admitted, but the message is not in a conversation this channel answers.                                                                                                                                                                                                                                        |
-| `queue_full`             | `failed`  | The channel already holds 128 pending messages, or the conversation 32. The delivery is answered with `429`, and GitHub does not send it again by itself.                                                                                                                                                                     |
-| `session_unavailable`    | `failed`  | The conversation's Session is terminated or could not be found or started, or its Workspace is paused.                                                                                                                                                                                                                        |
-| `credential_unavailable` | `failed`  | The credential the channel replies with is gone or no longer the one the channel was given, or the chat platform answered `401`.                                                                                                                                                                                              |
-| `message_expired`        | `failed`  | The message could not be handed to a Session within 10 minutes of arriving, or its reply could not be sent within 24 hours. When a Session takes nothing for 10 minutes, every message waiting in its conversation ends this way, up to 32, though each delivery was answered with `200`. The person in the chat is not told. |
-| `message_too_long`       | `failed`  | The message is over 16,384 characters, so no Session gets it. The person in the chat is not told why.                                                                                                                                                                                                                         |
-| `reply_refused`          | `failed`  | The chat platform refused the reply with another `4xx`.                                                                                                                                                                                                                                                                       |
-| `reply_throttled`        | `failed`  | The chat platform kept answering `429`. A reply is tried 5 more times, within 24 hours of the message.                                                                                                                                                                                                                        |
-| `reply_unavailable`      | `failed`  | The chat platform kept answering `5xx`, or the channel's credential could not be checked so nothing was sent, through the same tries.                                                                                                                                                                                         |
-| `reply_unconfirmed`      | `failed`  | The send got no answer. The reply may have arrived, so it is not sent again.                                                                                                                                                                                                                                                  |
+| `reason`                 | Outcome   | Meaning                                                                                                                                                                                                                                                                                                                                             |
+| :----------------------- | :-------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sender_not_admitted`    | `ignored` | The channel's `senders` setting does not admit whoever wrote the message, when it arrives or when its turn comes, or the message names no sender in a conversation a Session already holds.                                                                                                                                                         |
+| `not_covered`            | `ignored` | The sender is admitted, but the message is not in a conversation this channel answers.                                                                                                                                                                                                                                                              |
+| `queue_full`             | `failed`  | The channel already holds 128 pending messages, or the conversation 32. The delivery is answered with `429`, and GitHub does not send it again by itself.                                                                                                                                                                                           |
+| `session_unavailable`    | `failed`  | The conversation's Session is terminated or could not be found or started, or its Workspace is paused.                                                                                                                                                                                                                                              |
+| `credential_unavailable` | `failed`  | The credential the channel replies with is gone or no longer the one the channel was given, or the chat platform answered `401`.                                                                                                                                                                                                                    |
+| `message_expired`        | `failed`  | The message could not be handed to a Session within 10 minutes of arriving, or its reply could not be sent within 24 hours. When a Session takes nothing for 10 minutes, every message waiting in its conversation ends this way, up to 32, though each delivery was answered with `200`. The person in the chat is not told.                       |
+| `message_too_long`       | `failed`  | The message is over 16,384 characters, so no Session gets it. Discord tells the person so; other chats do not.                                                                                                                                                                                                                                      |
+| `reply_refused`          | `failed`  | The chat platform refused the reply with another `4xx`.                                                                                                                                                                                                                                                                                             |
+| `reply_throttled`        | `failed`  | The chat platform kept answering `429`. A reply is tried 10 more times over about 18 minutes, or longer when the platform asks for longer waits, within 24 hours of the message.                                                                                                                                                                    |
+| `reply_unavailable`      | `failed`  | The chat platform kept answering `5xx`, or the channel's credential could not be checked so nothing was sent, through the same tries. A platform that posts a reply and still answers `5xx` can show it once per try, up to 11 times. A reply to a [signed bridge](#custom-channels-and-signed-bridges) carries the same `webhook-id` on every try. |
+| `reply_unconfirmed`      | `failed`  | The send got no answer. The reply may have arrived, so it is not sent again.                                                                                                                                                                                                                                                                        |
+
+While a reply is tried again, later messages of the conversation still start their turns, and their replies wait so that the conversation reads in order. On Discord a reply does not wait in the first 14 minutes after its message, because it may be lost later. Other conversations are not held up.
 
 ## Custom channels and signed bridges
 
@@ -185,3 +191,9 @@ export async function readReply(request: Request, space: string, secret: string)
 	return readChannelBridgeReply(request, { secret, space })
 }
 ```
+
+## Next steps
+
+- [Add a chat channel](/guides/add-a-channel): set one up from the CLI, Dashboard, project files, or API.
+- [Build on your users' accounts](/guides/build-on-your-users-accounts): let each sender connect their own accounts.
+- [Budgets](/concepts/budgets): limit what conversations may spend.

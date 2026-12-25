@@ -103,6 +103,7 @@ interface AutomationBody {
 	readonly revision: number
 	readonly run_count: number
 	readonly last_run_at: string | null
+	readonly last_run?: { readonly id: string; readonly run: number; readonly outcome: string }
 	readonly upcoming_runs_at: ReadonlyArray<string>
 	readonly archived_at: string | null
 }
@@ -209,6 +210,7 @@ const run = async <A>(
 	body: (
 		apiFetch: ApiFetch,
 		fireRunAlarm: ReturnType<typeof makePiDurableTestLayer>["automationClient"]["fireRunAlarm"],
+		fireSessionAlarm: (sessionId: string) => Effect.Effect<void>,
 	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
 	now: () => number = () => Date.parse(NOW),
 	systemOneNetwork?: typeof fetch,
@@ -225,7 +227,7 @@ const run = async <A>(
 		readonly respond?: Parameters<typeof makePiDurableTestLayer>[0]
 	} = {},
 ): Promise<A> => {
-	const { layer, closeAll, automationClient } = makePiDurableTestLayer(respond, {
+	const { layer, closeAll, automationClient, sessionClient } = makePiDurableTestLayer(respond, {
 		...harness,
 		...(automationHttpNetwork === undefined ? {} : { automationHttpNetwork }),
 		...(systemOneNetwork === undefined
@@ -247,7 +249,13 @@ const run = async <A>(
 		return await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler
-				return yield* body(apiFetch, automationClient.fireRunAlarm)
+				return yield* body(apiFetch, automationClient.fireRunAlarm, (sessionId) =>
+					Effect.promise(() =>
+						sessionClient
+							.controllerFor(sessionId)
+							.fireAlarm(sessionClient.scheduledAlarms.get(sessionId)),
+					),
+				)
 			}).pipe(
 				(eff) =>
 					deadlineSeconds === undefined
@@ -1087,6 +1095,62 @@ it("previews only the selected workflow step using sample outputs", { timeout: 3
 				step: { node: "removed" },
 			})
 			expect(absent.status).toBe(400)
+
+			const absentIn = Effect.fnUntraced(function* (body: unknown) {
+				const { status, body: preview } = yield* call<{
+					readonly absent_references?: ReadonlyArray<unknown>
+				}>(apiFetch, "POST", "/v1/automations/test", body)
+				expect(status, JSON.stringify(preview)).toBe(200)
+				return preview.absent_references
+			})
+			expect(selected.body).not.toHaveProperty("absent_references")
+			expect(yield* absentIn({ ...graph, trigger, step: { node: "check" } })).toEqual([
+				{ node: "check", path: "nodes.source.output.ready" },
+			])
+			expect(
+				yield* absentIn({
+					start: "pick",
+					nodes: {
+						pick: {
+							type: "transform",
+							items: "{{trigger.body.rows}}",
+							operation: {
+								type: "map",
+								fields: { some: "{{trigger.item.note}}", none: "{{trigger.item.nmae}}" },
+							},
+							then: { out: "route", error: null },
+						},
+						route: {
+							type: "if",
+							cases: [
+								{ when: { all: [{ value: "{{trigger.body.vip}}", op: "exists" }] }, then: null },
+							],
+							else: "done",
+						},
+						done: {
+							type: "end",
+							result:
+								"{{ trigger.body.ordr }} {{trigger.body.ordr}} {{trigger#/body/a~1b}} {{trigger.body.empty}} {{trigger.body.nothing}} {{trigger.body.rows.0.note}} {{trigger.body.rows.5}} {{nodes.pick.output.0.none}}",
+						},
+					},
+					trigger: {
+						body: { order: 7, empty: "", nothing: null, rows: [{ note: "a" }, { name: "b" }] },
+					},
+				}),
+			).toEqual([
+				{ node: "pick", path: "trigger.item.nmae" },
+				{ node: "done", path: "trigger.body.ordr" },
+				{ node: "done", path: "trigger#/body/a~1b" },
+				{ node: "done", path: "trigger.body.rows.5" },
+			])
+			expect(
+				yield* absentIn({
+					start: "ask",
+					nodes: { ask: { type: "agent" } },
+					text: "Look at {{trigger.body.tilte}}",
+					trigger,
+				}),
+			).toEqual([{ node: "ask", path: "trigger.body.tilte" }])
 		}),
 	),
 )
@@ -7171,6 +7235,127 @@ it("keeps the original turn outcome across all run reads after many later turns 
 				expect(list.body.data).toMatchObject([{ id: run.body.id, first_turn: expected }])
 			}
 		}),
+	))
+
+const untilLastRun = (apiFetch: ApiFetch, automationId: string, run: number) =>
+	call<AutomationBody>(apiFetch, "GET", `/v1/automations/${automationId}`).pipe(
+		Effect.repeat({
+			schedule: Schedule.spaced("20 millis"),
+			times: 100,
+			until: ({ body }) => body.last_run?.run === run,
+		}),
+		Effect.map(({ body }) => body.last_run),
+	)
+
+it("says on an Automation how its newest ended run did, an agent's turn included", () => {
+	let refuse = false
+	return run(
+		(apiFetch, _fireRunAlarm, fireSessionAlarm) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Morning report",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Write the report."),
+				})
+				expect(created.body).not.toHaveProperty("last_run")
+				const { id } = created.body
+				const fire = () =>
+					Effect.gen(function* () {
+						const fired = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
+						const session = fired.body.session_id!
+						yield* waitForSession(
+							apiFetch,
+							session,
+							({ status, turn }) => status === "idle" && turn === 1,
+						)
+						yield* fireSessionAlarm(session)
+						return fired
+					})
+
+				const first = yield* fire()
+				expect(yield* untilLastRun(apiFetch, id, 1)).toMatchObject({
+					id: first.body.id,
+					run: 1,
+					outcome: "succeeded",
+				})
+
+				refuse = true
+				const second = yield* fire()
+				const failed = yield* untilLastRun(apiFetch, id, 2)
+				expect(failed).toMatchObject({ id: second.body.id, run: 2, outcome: "failed" })
+				const run = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${second.body.id}`)
+				expect(run.body).toMatchObject({ status: "started", first_turn: { status: "failed" } })
+
+				const automation = (yield* AutomationClient).forAutomation(id)
+				yield* automation.recordRunEnd(first.body.id, "succeeded")
+				yield* automation.recordRunEnd(second.body.id, "failed")
+				const list = yield* call<{ data: ReadonlyArray<AutomationBody> }>(
+					apiFetch,
+					"GET",
+					"/v1/automations",
+				)
+				expect(list.body.data.map(({ last_run }) => last_run)).toEqual([failed])
+
+				refuse = false
+				yield* sendAndSettle(apiFetch, second.body.session_id!, ["Try again."], 2)
+				yield* fireSessionAlarm(second.body.session_id!)
+				expect(yield* untilLastRun(apiFetch, id, 2)).toEqual(failed)
+
+				const archived = yield* call(apiFetch, "POST", `/v1/automations/${id}/archive`)
+				expect(archived.status).toBe(200)
+				yield* automation.recordRunEnd(`arun_${id}_3`, "cancelled")
+				expect(yield* untilLastRun(apiFetch, id, 2)).toEqual(failed)
+			}),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{
+			respond: async (model) => {
+				const reply = makeAssistantReply(model, null, "The report.", 4, 2)
+				return refuse ? { ...reply, stopReason: "error", rawStopReason: "refusal" } : reply
+			},
+		},
+	)
+})
+
+it("does not take an agent step in the middle for the end of its workflow run", () =>
+	run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Write and publish",
+					start: "write",
+					nodes: {
+						write: {
+							type: "agent",
+							agent: { type: "agent", id: agentId, version: 1 },
+							environment_id: environmentId,
+							prompt: "Write it",
+							then: { done: "publish", needs_action: null, error: null },
+						},
+						publish: {
+							type: "http",
+							method: "GET",
+							url: "https://publisher.example.com/article",
+							then: { out: "done", error: null },
+						},
+						done: { type: "end" },
+					},
+				})
+				expect(created.status, JSON.stringify(created.body)).toBe(201)
+				yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${created.body.id}/run`)
+				yield* settledRuns(apiFetch, created.body.id, 1)
+				expect(yield* untilLastRun(apiFetch, created.body.id, 1)).toMatchObject({
+					outcome: "failed",
+				})
+			}),
+		undefined,
+		undefined,
+		async () => new Response(null, { status: 404 }),
 	))
 
 it("runs an on-demand automation and adds or clears its schedule cleanly", () =>

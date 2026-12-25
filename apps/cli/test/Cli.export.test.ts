@@ -22,6 +22,7 @@ const rows = (result: CliRunResult) => {
 		readonly file: string
 		readonly action?: string
 		readonly kind?: string
+		readonly reason?: string
 		readonly id: string
 	}>
 }
@@ -213,6 +214,52 @@ describe("checkfu export (KIR-876)", () => {
 			),
 		))
 
+	it("advises a lockfile for a second workspace that works as printed", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const fileSystem = NodeFileSystem.layer
+					yield* cli.run(["environments", "create", "--name", "Office"])
+					const above = yield* fs.makeTempDirectoryScoped()
+					const project = path.relative(path.resolve(), path.join(above, "project"))
+					rows(yield* cli.run(["export", project, "--include", "environments"], { fileSystem }))
+					const second = yield* cli.run(["workspaces", "create", "--name", "second"])
+					const inSecond = {
+						fileSystem,
+						env: {
+							CHECKFU_API_KEY: TEST_API_KEY,
+							CHECKFU_WORKSPACE: (JSON.parse(second.stdout) as { readonly id: string }).id,
+						},
+					}
+					const printedLock = (text: string) =>
+						JSON.parse(/--lock-file ("[^"]+")/u.exec(text)?.[1] ?? '""') as string
+					const [blocked] = rows(yield* cli.run(["apply", project, "--dry-run"], inSecond))
+					const advised = printedLock(blocked?.reason ?? "")
+					expect(advised).toBe(path.join(project, "checkfu-lock.second.json"))
+					const misplaced = yield* cli.run(
+						[
+							"apply",
+							project,
+							"--lock-file",
+							path.join(above, "checkfu-lock.second.json"),
+							"--dry-run",
+						],
+						inSecond,
+					)
+					expect(misplaced.stderr).toContain("nested project")
+					for (const lock of [advised, printedLock(misplaced.stderr)]) {
+						const plan = rows(
+							yield* cli.run(["apply", project, "--lock-file", lock, "--dry-run"], inSecond),
+						)
+						expect(new Set(plan.map(({ action }) => action))).toEqual(new Set(["create"]))
+					}
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it(
 		"copies a workflow with its agent, environment, vault and child into a second workspace",
 		{ timeout: 20_000 },
@@ -231,7 +278,9 @@ describe("checkfu export (KIR-876)", () => {
 							})
 						yield* write("agents/writer.yaml", { name: "Writer", model: "fixture-model" })
 						yield* write("environments/base.yaml", { name: "Base" })
+						yield* write("environments/step.yaml", { name: "Step" })
 						yield* write("vaults/ops.yaml", { display_name: "Ops" })
+						yield* write("vaults/step.yaml", { display_name: "Step" })
 						yield* write("automations/child.yaml", {
 							name: "Child",
 							start: "done",
@@ -247,7 +296,17 @@ describe("checkfu export (KIR-876)", () => {
 									type: "agent",
 									agent: "../agents/writer.yaml",
 									prompt: "Write about {{trigger.body.title}}",
-									then: { done: "delegate", needs_action: null, error: null },
+									environment_id: "../environments/step.yaml",
+									vault_ids: ["../vaults/ops.yaml", "../vaults/step.yaml"],
+									then: { done: "many", needs_action: null, error: null },
+								},
+								many: {
+									type: "batch",
+									agent: "../agents/writer.yaml",
+									items: "{{trigger.body.titles}}",
+									prompt: "Write about {{trigger.item}}",
+									environment_id: "../environments/step.yaml",
+									then: { out: "delegate", error: null },
 								},
 								delegate: {
 									type: "run",
@@ -299,7 +358,15 @@ describe("checkfu export (KIR-876)", () => {
 							environment_id: idOf(copied, "./environments/base.yaml"),
 							vault_ids: [idOf(copied, "./vaults/ops.yaml")],
 							nodes: {
-								write: { agent: { id: idOf(copied, "./agents/writer.yaml") } },
+								write: {
+									agent: { id: idOf(copied, "./agents/writer.yaml") },
+									environment_id: idOf(copied, "./environments/step.yaml"),
+									vault_ids: [
+										idOf(copied, "./vaults/ops.yaml"),
+										idOf(copied, "./vaults/step.yaml"),
+									],
+								},
+								many: { environment_id: idOf(copied, "./environments/step.yaml") },
 								delegate: { automation_id: idOf(copied, "./automations/child.yaml") },
 							},
 						})
@@ -622,7 +689,7 @@ describe("checkfu export (KIR-876)", () => {
 						unchanged,
 					)
 
-					expect(actions(yield* apply("checkfu-lock.second.json", "--yes"))).toEqual([
+					expect(actions(yield* apply("checkfu-lock.second.json", "--yes", "--force"))).toEqual([
 						"create ./agents/keeper.yaml",
 						"create ./memory_stores/notes.yaml",
 					])

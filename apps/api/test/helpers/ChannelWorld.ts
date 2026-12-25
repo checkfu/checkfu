@@ -5,6 +5,7 @@ import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
 import type { Stub } from "alchemy/Workers/ObjectHost"
 import { storageCallbacks } from "alchemy/Workers/StorageCallbacks"
 import * as Context from "effect/Context"
+import type * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Ref from "effect/Ref"
@@ -15,9 +16,14 @@ import { expect } from "vitest"
 import { makeApiHandler } from "../../src/Http/Router.ts"
 import type { ChannelImageDownload } from "../../src/Connection/VaultChannelFile.ts"
 import { InboundChannels, InboundChannelsLive } from "../../src/Incoming/InboundChannels.ts"
+import { SessionRunner } from "../../src/Session/SessionRunner.ts"
 import { InboundChannelVault } from "../../src/Incoming/InboundChannelVault.ts"
+import type { ChannelSendFailure } from "../../src/Incoming/InboundChannelVault.ts"
 import { InboundSecrets } from "../../src/Incoming/InboundSecrets.ts"
 import { makeMemoryObjectStorage } from "../../src/MemoryObjectStorage.ts"
+import type { SessionClient } from "../../src/Session/SessionClient.ts"
+import { ProviderCredentialRegistry } from "../../src/Connection/ProviderCredentialRegistry.ts"
+import type { ProviderCredentialAdminCalls } from "../../src/Connection/ProviderCredentialRegistry.ts"
 import type { WorkspaceDeletionServices } from "../../src/Workspaces/WorkspaceDeletion.ts"
 import {
 	AUTH_HEADERS,
@@ -39,6 +45,7 @@ type Methods = Readonly<Record<string, (...args: ReadonlyArray<unknown>) => Effe
 const objectHost = Effect.gen(function* () {
 	const scope = yield* Scope.Scope
 	const runtime = yield* RuntimeContext
+	const own = yield* Effect.context()
 	const objects = new Map<
 		string,
 		{
@@ -88,7 +95,10 @@ const objectHost = Effect.gen(function* () {
 										return call === undefined
 											? Effect.die(new Error(`No method ${method}`))
 											: call(...args)
-									}),
+									}).pipe(
+										// An object runs apart from its caller, so it sees none of the caller's services.
+										Effect.updateContext((_: Context.Context<never>) => own),
+									),
 						},
 					),
 			})
@@ -122,6 +132,15 @@ export const inWorld = async (
 		readonly checks: { before: Effect.Effect<void> }
 		/** What the chat platform answers when an attachment is read. */
 		readonly attachments: { read: Effect.Effect<ChannelImageDownload> }
+		/** What the chat platform and the credential's vault answer when a reply is sent. */
+		readonly platform: {
+			access: "active" | "unavailable" | "ended"
+			answers: (reply: string) => ChannelSendFailure | undefined
+			/** What the agent says in its next turn. */
+			says: () => string
+			/** Runs once a session took a message, before the channel hears of it. */
+			taken: Effect.Effect<void>
+		}
 		readonly call: (
 			method: string,
 			path: string,
@@ -129,22 +148,39 @@ export const inWorld = async (
 			workspace?: string,
 		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
 		readonly deliver: (path: string, secret: string, raw: string) => Effect.Effect<number>
-	}) => Effect.Effect<void, never, WorkspaceDeletionServices>,
+	}) => Effect.Effect<void, never, Digest.Digest | SessionClient | WorkspaceDeletionServices>,
+	/** The model keys and provider addresses that workspaces save. */
+	saved: ProviderCredentialAdminCalls | null = null,
 ) => {
 	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-		makeAssistantReply(model, null, "ok", 1, 1),
+		makeAssistantReply(model, null, platform.says(), 1, 1),
 	)
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
+	const platform: World["platform"] = {
+		access: "active",
+		answers: () => undefined,
+		says: () => "ok",
+		taken: Effect.void,
+	}
 	const attachments: World["attachments"] = { read: Effect.succeed({ status: "refused" }) }
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const host = yield* objectHost
+				const runner = yield* SessionRunner
 				const context = yield* Layer.build(
 					InboundChannelsLive.pipe(
 						Layer.provide([
 							host.layer,
+							Layer.succeed(SessionRunner, {
+								...runner,
+								sendUserMessage: (input) =>
+									Effect.tap(runner.sendUserMessage(input), () =>
+										Effect.suspend(() => platform.taken),
+									),
+							}),
+							Layer.succeed(ProviderCredentialRegistry, saved),
 							Layer.succeed(InboundSecrets, {
 								seal: (id, value) => Effect.succeed(`${id}/${value}`),
 								open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
@@ -158,7 +194,7 @@ export const inWorld = async (
 											installation: { team: "TLOCAL", botUser: "UBOT" },
 										},
 									),
-								active: () => Effect.succeed("active" as const),
+								active: () => Effect.sync(() => platform.access),
 								typing: () => Effect.succeed(false),
 								file: () => Effect.suspend(() => attachments.read),
 								reply: (
@@ -168,7 +204,12 @@ export const inWorld = async (
 									content: string | { readonly text: string },
 								) =>
 									Effect.sync(() => {
-										replies.push(typeof content === "string" ? content : content.text)
+										const text = typeof content === "string" ? content : content.text
+										const failure = platform.answers(text)
+										if (failure !== undefined) {
+											return failure
+										}
+										replies.push(text)
 										return {
 											status: "sent",
 											messageId: `17600000${replies.length}.000001`,
@@ -184,6 +225,7 @@ export const inWorld = async (
 				}
 				const { fetch } = yield* makeApiHandler.pipe(
 					Effect.provideService(InboundChannels, channels),
+					Effect.provideService(ProviderCredentialRegistry, saved),
 				)
 				yield* body({
 					host,
@@ -191,6 +233,7 @@ export const inWorld = async (
 					replies,
 					checks,
 					attachments,
+					platform,
 					call: (method, path, payload, workspace) =>
 						Effect.gen(function* () {
 							const response = yield* sendRequest(fetch, {
@@ -233,7 +276,7 @@ export const inWorld = async (
 
 export type World = Parameters<Parameters<typeof inWorld>[0]>[0]
 
-export const message = (id: string, user: string, text: string) =>
+export const message = (id: string, user: string, text: string, thread?: string) =>
 	JSON.stringify({
 		type: "event_callback",
 		api_app_id: "ALOCAL",
@@ -243,7 +286,15 @@ export const message = (id: string, user: string, text: string) =>
 		authorizations: [
 			{ team_id: "TLOCAL", user_id: "UBOT", is_bot: true, is_enterprise_install: false },
 		],
-		event: { type: "message", channel_type: "im", channel: `D${user}`, user, text, ts: id },
+		event: {
+			type: "message",
+			channel_type: "im",
+			channel: `D${user}`,
+			user,
+			text,
+			ts: id,
+			...(thread === undefined ? {} : { thread_ts: thread }),
+		},
 	})
 
 export const openWorkspace = ({ call }: World, name: string) =>

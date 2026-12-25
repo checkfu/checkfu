@@ -7,7 +7,8 @@ import {
 	triggerDedupeKey,
 } from "@checkfu/domain/Automation"
 import type { AutomationDelivery } from "@checkfu/domain/Automation"
-import { AutomationPlatformTrigger } from "@checkfu/sdk/Schemas"
+import { decodeSavedOutputs } from "@checkfu/domain/Outputs"
+import { AutomationPlatformTrigger, MAX_AUTOMATION_EACH_ITEMS } from "@checkfu/sdk/Schemas"
 import { resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -29,6 +30,32 @@ import type { PlatformPage } from "./PlatformDispatch.ts"
 
 const sourceUnavailable = new Error("Platform source unavailable")
 const unavailableSource = () => Effect.die(sourceUnavailable)
+
+// An `each` step takes this many items.
+const MAX_LISTED_FILES = MAX_AUTOMATION_EACH_ITEMS
+// Paths can be long, and a delivery holds 64 KiB.
+const MAX_LISTED_FILES_BYTES = 32 * 1024
+const utf8 = new TextEncoder()
+
+/** The files a turn saved, as the run it starts reads them: as many as fit, and how many there are. */
+export const savedFilesOfTurn = (turn: number, savedJson: string) => {
+	const saved = decodeSavedOutputs(savedJson).filter((file) => file.turn === turn)
+	const files: Array<{ readonly id: string; readonly path: string }> = []
+	let bytes = 0
+	for (const { file_id: id, path } of saved.slice(0, MAX_LISTED_FILES)) {
+		bytes += utf8.encode(JSON.stringify({ id, path })).byteLength
+		if (bytes > MAX_LISTED_FILES_BYTES) {
+			break
+		}
+		files.push({ id, path })
+	}
+	return {
+		turn,
+		files,
+		file_count: saved.length,
+		files_truncated: files.length < saved.length,
+	}
+}
 
 /** Starts a run of every Automation in the workspace that a platform event triggers, page by page. */
 export const makePlatformEventDispatch = ({
@@ -147,12 +174,29 @@ export const makePlatformEventDispatch = ({
 				}
 			}
 
+			const outputs =
+				event.eventType === "session.outputs_recorded" && event.originTurn !== undefined
+					? savedFilesOfTurn(
+							event.originTurn,
+							(yield* sessions
+								.forSession(event.resourceId)
+								.getSessionOutputs(event.originTurn)
+								.pipe(Effect.catchDefect(unavailableSource)))?.saved_json ?? "[]",
+						)
+					: undefined
+			if (outputs?.file_count === 0) {
+				return []
+			}
 			const body = {
 				id: event.eventId,
 				type: event.eventType,
 				occurred_at: DateTime.formatIso(DateTime.makeUnsafe(event.occurredAt)),
 				resource: { id: event.resourceId, type: event.resourceType },
 				...(producer === undefined ? {} : { automation_id: producer }),
+				...(event.originSessionId === undefined || event.originTurn === undefined
+					? {}
+					: { session_id: event.originSessionId, turn: event.originTurn }),
+				...outputs,
 			}
 			const delivery: AutomationDelivery = {
 				source: "platform",

@@ -308,6 +308,8 @@ type NodeResourceReference = {
 	| { readonly kind: "agent"; readonly key: "agent_id" }
 	| { readonly kind: "automation"; readonly key: "automation_id" }
 	| { readonly kind: "memory_store"; readonly key: "memory_store_id" }
+	| { readonly kind: "environment"; readonly key: "environment_id" }
+	| { readonly kind: "vault"; readonly key: "vault_ids"; readonly index: number }
 )
 
 type WebhookFilterReference = {
@@ -389,12 +391,18 @@ const withFieldAt = (
 	value: Schema.Json,
 ): Schema.JsonObject => {
 	const inner = object[field]
+	if (isJsonArray(inner) && rest.length === 1) {
+		return withField(object, field, inner.with(Number(rest[0]), value))
+	}
 	return withField(
 		object,
 		field,
 		rest.length > 0 && isJsonObject(inner) ? withFieldAt(inner, rest, value) : value,
 	)
 }
+
+const stepPath = (reference: NodeResourceReference): ReadonlyArray<string> =>
+	reference.key === "vault_ids" ? [reference.key, String(reference.index)] : [reference.key]
 
 /** The body with an ID in place of each subagent and memory store named by its file, so it decodes before those exist. */
 export const withPendingAgentReferences = (body: Schema.JsonObject): Schema.JsonObject => {
@@ -432,7 +440,19 @@ const stepResources = (
 		return []
 	}
 	const at = { field: "node_resource", node, within } as const
-	const { type, memory_store_id, agent_id, automation_id } = action
+	const { type, memory_store_id, agent_id, automation_id, environment_id, vault_ids } = action
+	if (type === "agent" || type === "batch") {
+		return [
+			...(resourceFile(environment_id)
+				? [{ ...at, kind: "environment", key: "environment_id", target: environment_id } as const]
+				: []),
+			...(isJsonArray(vault_ids) ? vault_ids : []).flatMap((target, index) =>
+				resourceFile(target)
+					? [{ ...at, kind: "vault", key: "vault_ids", index, target } as const]
+					: [],
+			),
+		]
+	}
 	if (type === "memory" && resourceFile(memory_store_id)) {
 		return [{ ...at, kind: "memory_store", key: "memory_store_id", target: memory_store_id }]
 	}
@@ -592,18 +612,32 @@ export interface AppliedReference {
 	readonly version?: number
 }
 
-const referencedId = ({ key }: NodeResourceReference, id: string) =>
-	key === "automation_id"
-		? { automation_id: AutomationId.make(id) }
-		: key === "agent_id"
-			? { agent_id: id }
-			: { memory_store_id: id }
+const referencedId = (
+	{ key }: Exclude<NodeResourceReference, { readonly key: "vault_ids" }>,
+	id: string,
+) => {
+	switch (key) {
+		case "automation_id":
+			return { automation_id: AutomationId.make(id) }
+		case "agent_id":
+			return { agent_id: id }
+		case "environment_id":
+			return { environment_id: id }
+		case "memory_store_id":
+			return { memory_store_id: id }
+	}
+}
 
 const withStepId = (
 	node: AutomationNode,
 	reference: NodeResourceReference,
 	id: string,
 ): AutomationNode => {
+	if (reference.key === "vault_ids") {
+		return node.type === "agent"
+			? { ...node, vault_ids: node.vault_ids?.with(reference.index, VaultId.make(id)) ?? [] }
+			: node
+	}
 	const field = referencedId(reference, id)
 	if (node.type === "each") {
 		return { ...node, do: { ...node.do, ...field } }
@@ -886,7 +920,7 @@ export const loadProject = (
 				const boundary = path.join(parent, projectLockfileName)
 				if ((yield* fileType(boundary)) !== undefined) {
 					return yield* usageError(
-						`${file}: this path belongs to a nested project. Run apply there or use --lock-file ${JSON.stringify(boundary)}.`,
+						`${file}: this path belongs to a nested project. Run apply there or use --lock-file ${JSON.stringify(path.join(parent, path.basename(lockFile)))}.`,
 					)
 				}
 				parent = path.dirname(parent)
@@ -976,7 +1010,7 @@ export const loadProject = (
 						reference.field === "node_agent"
 							? `nodes.${reference.node}.agent`
 							: reference.field === "node_resource"
-								? ["nodes", reference.node, ...reference.within, reference.key].join(".")
+								? ["nodes", reference.node, ...reference.within, ...stepPath(reference)].join(".")
 								: reference.field === "filters"
 									? `filters.${reference.key}`
 									: reference.field === "subagent"
@@ -1005,8 +1039,8 @@ export const loadProject = (
 									})
 								: withFieldAt(
 										nodes,
-										[reference.node, ...reference.within, reference.key],
-										`${reference.kind}_pending`,
+										[reference.node, ...reference.within, ...stepPath(reference)],
+										reference.kind === "vault" ? "vlt_pending" : `${reference.kind}_pending`,
 									)
 					}
 					continue

@@ -425,6 +425,24 @@ it(
 		),
 )
 
+it("reads the run of a workflow's message from the message's id", () => {
+	expect(runOfWorkflowMessage("workflow-message/arun_auto_0a1b_12/notify_2")).toBe(
+		"arun_auto_0a1b_12",
+	)
+	expect(runOfWorkflowMessage("workflow-message/sess_auto_0a1b_12_3_notify")).toBe(
+		"arun_auto_0a1b_12",
+	)
+	expect(runOfWorkflowMessage("workflow-message/sess_auto_0a1b_12")).toBe("arun_auto_0a1b_12")
+	expect(runOfWorkflowMessage("workflow-message/sess_wfbranch_0a1b_first")).toBe("wfbranch_0a1b")
+	expect(runOfWorkflowMessage("workflow-message/wfbranch_0a1b/notify")).toBe("wfbranch_0a1b")
+	expect(runOfWorkflowMessage("workflow-revision/arun_auto_0a1b_12/check_2/1")).toBe(
+		"arun_auto_0a1b_12",
+	)
+	expect(runOfWorkflowMessage("workflow-revision/wfbranch_0a1b/check/1")).toBe("wfbranch_0a1b")
+	expect(runOfWorkflowMessage("workflow-later/arun_auto_0a1b_12")).toBeUndefined()
+	expect(runOfWorkflowMessage("evt_auto_0a1b_12")).toBeUndefined()
+})
+
 it(
 	"starts another Automation once for a File or Artifact a step saves, and never its own",
 	{
@@ -468,21 +486,3 @@ it(
 			}),
 		),
 )
-
-it("reads the run of a workflow's message from the message's id", () => {
-	expect(runOfWorkflowMessage("workflow-message/arun_auto_0a1b_12/notify_2")).toBe(
-		"arun_auto_0a1b_12",
-	)
-	expect(runOfWorkflowMessage("workflow-message/sess_auto_0a1b_12_3_notify")).toBe(
-		"arun_auto_0a1b_12",
-	)
-	expect(runOfWorkflowMessage("workflow-message/sess_auto_0a1b_12")).toBe("arun_auto_0a1b_12")
-	expect(runOfWorkflowMessage("workflow-message/sess_wfbranch_0a1b_first")).toBe("wfbranch_0a1b")
-	expect(runOfWorkflowMessage("workflow-message/wfbranch_0a1b/notify")).toBe("wfbranch_0a1b")
-	expect(runOfWorkflowMessage("workflow-revision/arun_auto_0a1b_12/check_2/1")).toBe(
-		"arun_auto_0a1b_12",
-	)
-	expect(runOfWorkflowMessage("workflow-revision/wfbranch_0a1b/check/1")).toBe("wfbranch_0a1b")
-	expect(runOfWorkflowMessage("workflow-later/arun_auto_0a1b_12")).toBeUndefined()
-	expect(runOfWorkflowMessage("evt_auto_0a1b_12")).toBeUndefined()
-})

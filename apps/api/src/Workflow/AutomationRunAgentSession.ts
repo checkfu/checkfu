@@ -16,7 +16,6 @@ import {
 	erasedOutputRead,
 	renderStartingMessage,
 	startingMessage,
-	triggerContext,
 } from "@checkfu/domain/Automation"
 import type { MessageRefusal } from "../Session/SessionDoDef.ts"
 import type { AutomationId } from "@checkfu/domain/Automation"
@@ -35,7 +34,7 @@ import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type { AutomationConfigRecord, AutomationDetailsRecord } from "./AutomationStore.ts"
-import { toDomainTrigger, parseRunPosition } from "./AutomationRunRecords.ts"
+import { storedTriggerContext, parseRunPosition } from "./AutomationRunRecords.ts"
 import type { StoredRunTrigger, StoredRunPosition } from "./AutomationRunRecords.ts"
 import type { makeRunUsage } from "./AutomationRunUsage.ts"
 
@@ -136,6 +135,8 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		readonly itemSpendLimit?: number
 		readonly itemOutputSchema?: Schema.JsonObject
 		readonly budgeted: boolean
+		/** The run ends here, so it ends as this Session's first turn does. */
+		readonly endsRun?: boolean
 	}): Effect.fn.Return<
 		| {
 				readonly opened: true
@@ -197,12 +198,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		if (erased !== undefined) {
 			return { opened: false as const, ...erased }
 		}
-		const context = () =>
-			triggerContext({
-				trigger: toDomainTrigger(params.trigger.trigger_type),
-				scheduled_at: params.trigger.scheduled_at,
-				...(params.trigger.delivery === undefined ? {} : { delivery: params.trigger.delivery }),
-			})
+		const context = () => storedTriggerContext(params.trigger)
 		const rendered =
 			params.itemPrompt === undefined
 				? renderStartingMessage(promptText, context, params.steps)
@@ -252,6 +248,8 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		// A Session reused by key spends for several runs, so no one run's budget holds it.
 		const budgetedRun =
 			params.budgeted && sessionKey === undefined ? { budget_run_id: params.rootRunId } : {}
+		const endedRun =
+			params.endsRun === true && sessionKey === undefined ? { ends_run_id: params.runId } : {}
 		// The same for every drive of the step, so the Session keeps one message.
 		const eventId = `workflow-message/${params.candidateSessionId}`
 		const sessionName = sessionKey === undefined ? "session" : "reused session"
@@ -439,6 +437,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 							node: params.nodeId,
 						},
 						...budgetedRun,
+						...endedRun,
 						agent_id: agentId,
 						agent_version: agentVersion,
 						environment_id: environmentId,
@@ -548,6 +547,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 					node: params.nodeId,
 				},
 				...budgetedRun,
+				...endedRun,
 			})
 			.pipe(Effect.result)
 		if (Result.isFailure(opened)) {

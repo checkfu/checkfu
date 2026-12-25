@@ -58,13 +58,13 @@ checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md
 
 ## Sessions
 
-`checkfu run "<prompt>"` starts a run on a new Session (or `--session ID`) with `POST /v1/sessions/{id}/runs`, waits for it to settle, and prints the reply. Its JSON output is that `session_run`. Flags: `--agent ID|NAME` (an existing Agent; a name that matches none exits `4`, one that matches several exits `2`; without it, reuses or creates an Agent named `default`), `--environment ID`, `--session ID`, `--model MODEL`, `--timeout SECONDS` (default `60`). Exits with code `3` if the turn pauses for a tool answer or approval. A turn that ends any other way than a reply or a refusal (an error, a spend limit, a terminated Session) prints why on `stderr` and exits non-zero: `6` when the model provider rejected its key, `1` otherwise. The run's `error` holds the error that ended a failed run (`type`, `message`); with `--transform` or raw output, such a turn prints nothing on `stdout`.
+`checkfu run "<prompt>"` starts a run on a new Session (or `--session ID`) with `POST /v1/sessions/{id}/runs`, waits for it to settle, and prints the reply. Its JSON output is that `session_run`. Flags: `--agent ID|NAME` (an existing Agent; a name that matches none exits `4`, one that matches several exits `2`; without it, reuses or creates an Agent named `default`), `--environment ID`, `--session ID`, `--model MODEL`, `--timeout SECONDS` (default `60`). Exits with code `3` if the turn pauses for a tool answer or approval. A turn that ends any other way than a reply (a refusal, an error, a spend limit, a terminated Session) prints why on `stderr` and exits non-zero: `6` when the model provider rejected its key, `1` otherwise. The text of a refusal still goes to `stdout`. The run's `error` holds the error that ended a failed run (`type`, `message`); with `--transform` or raw output, such a run prints nothing on `stdout`.
 
 If the Agent search repeats a page token or still has more results after 20 pages, `checkfu run` exits with code `2` before choosing or creating an Agent. This also applies to the default Agent. Pass `--agent ID` to skip the name search.
 
-The timeout includes submitting the prompt and waiting for a reply. Exit code `7` on timeout means the CLI stopped waiting. The turn may still be running. Check `checkfu sessions:runs list --session-id ID` before sending the prompt again.
+The timeout covers the whole command: finding the Agent, opening the Session, sending the prompt and waiting for a reply. Exit code `7` on timeout means the CLI stopped waiting. When the message says that the prompt was not sent, run the command again. Otherwise the turn may still be running. Check `checkfu sessions:runs list --session-id ID` before sending the prompt again.
 
-`checkfu sessions wait --session-id ID` returns when nothing more happens in the Session: no turn runs or is about to start, and no subagent or background process is still working. It prints the last run as JSON. It exits `0` when that run completed, `3` when it waits for an approval or a tool result, and `7` when `--timeout SECONDS` passes first. A failed run exits with the code `checkfu run` uses for it.
+`checkfu sessions wait --session-id ID` returns when nothing more happens in the Session: no turn runs or is about to start, and no subagent or background process is still working. It prints the last run as JSON. It exits `0` when that run ended with a reply, `3` when it waits for an approval or a tool result, and `7` when `--timeout SECONDS` passes first. A run that was refused or failed exits with the code `checkfu run` uses for it.
 
 `checkfu sessions connect [SESSION_ID]` (or `--session-id ID`, `--after SEQ`) streams a Session and sends each line as a `user.message`. Messages print to `stdout`; tool calls, thinking, and status print to `stderr`. In a terminal it replays the Session from the start; with piped input it starts at the Session's end and echoes the user and system messages on `stderr`, so `stdout` holds only the agent's replies to the piped lines. `--after 0` replays everything.
 
@@ -151,5 +151,7 @@ Every HTTP API endpoint has a matching CLI command. Path parameters become flags
 | `143` | `SIGTERM`                                                       |
 
 After exit code `7`, repeat a command that only reads, one that got a `429`, or one you sent with your own `--idempotency-key`. Any other write may have been done: check before you repeat it.
+
+A request that gets no answer for ten minutes ends with exit code `7`. The time grows with what is uploaded, and a stream or a wait that has started is not cut.
 
 API errors print to `stderr` as `Error: API error (<status> <type>): <message> [request_id: <id>]`.

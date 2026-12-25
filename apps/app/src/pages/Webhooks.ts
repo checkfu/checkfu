@@ -16,7 +16,7 @@ import { ApiError, apiRequest, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonWebhook, JsonWebhookDelivery } from "../webhooks-api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
+import { FocusOnMount, focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { signInSearch } from "../return-to.ts"
 import { DestinationInput } from "./WebhookDestinationInput.ts"
@@ -27,6 +27,10 @@ const WebhookRegistration = Component.lazy("WebhookRegistration", () =>
 
 const WebhookSigningSecret = Component.lazy("WebhookSigningSecret", () =>
 	import("./WebhookSigningSecret.ts").then(({ WebhookSigningSecret }) => WebhookSigningSecret),
+)
+
+const WebhookEventsEditor = Component.lazy("WebhookEventsEditor", () =>
+	import("./WebhookEventsEditor.ts").then(({ WebhookEventsEditor }) => WebhookEventsEditor),
 )
 
 const styles = stylex.create({
@@ -89,6 +93,7 @@ const Delivery = Schema.Struct({
 	completed: Schema.NullOr(Schema.String),
 })
 
+const EventsTrigger = Html.ref("Webhooks.eventsTrigger", "button")
 const DeleteTrigger = Html.ref("Webhooks.deleteTrigger", "button")
 const DeliveryAction = Schema.Literals(["pause", "resume"])
 
@@ -336,6 +341,9 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	ClickedRetryReceipt: {},
 	ClickedEditDestination: {},
 	ClickedCancelDestination: {},
+	ClickedEditEvents: {},
+	ClosedEvents: {},
+	SavedEvents: {},
 	ChangedEditedDestination: { value: Schema.String },
 	SubmittedDestination: {},
 	SavedDestination: {},
@@ -553,6 +561,7 @@ export const Webhooks = Html.component({
 			}),
 		),
 		destinationSaved: Schema.Boolean,
+		editingEvents: Schema.Boolean,
 		deletion: Deletion,
 		deletionError: Schema.NullOr(Schema.String),
 		rotation: Rotation,
@@ -624,6 +633,7 @@ export const Webhooks = Html.component({
 			deliveryActionError: null,
 			editingDestination: null,
 			destinationSaved: false,
+			editingEvents: false,
 			deletion: "closed",
 			deletionError: null,
 			rotation: "closed",
@@ -786,6 +796,13 @@ export const Webhooks = Html.component({
 					destinationSaved: false,
 				})
 			},
+			ClickedEditEvents: ($) => $.evolve({ editingEvents: true, destinationSaved: false }),
+			ClosedEvents: ($) => $.evolve({ editingEvents: false }).run(focusWhenLost(EventsTrigger)),
+			SavedEvents: ($) =>
+				$.evolve({ editingEvents: false }).run(
+					ReloadWebhook.make({ target: $.props }),
+					focusWhenLost(EventsTrigger),
+				),
 			ClickedCancelDestination: ($) =>
 				$.model.editingDestination?.saving === true
 					? $.model
@@ -893,6 +910,7 @@ export const Webhooks = Html.component({
 				deliveryActionError,
 				editingDestination,
 				destinationSaved,
+				editingEvents,
 				deletion,
 				deletionError,
 				rotation,
@@ -970,6 +988,11 @@ export const Webhooks = Html.component({
 													name === "" ? host : `${host} · ${name}`,
 												),
 										},
+										{
+											key: "id",
+											heading: "ID",
+											cell: ({ id }) => h.span.attrs(sx(ui.codeMuted)).children(shortId(id)),
+										},
 										{ key: "status", heading: "Status", cell: ({ status }) => status },
 									],
 								}),
@@ -1013,7 +1036,8 @@ export const Webhooks = Html.component({
 					rotationNeedsTab(rotation) ||
 					deliveryAction !== null ||
 					deletion !== "closed" ||
-					editingDestination !== null
+					editingDestination !== null ||
+					editingEvents
 				const editedUrl =
 					editingDestination === null ? null : parsePublicHttpsWebhookUrl(editingDestination.value)
 				const history = Option.getOrUndefined(AsyncResult.value(queries.history))
@@ -1120,6 +1144,28 @@ export const Webhooks = Html.component({
 									.attrs({ "aria-label": "Receives", ...sx(styles.section) })
 									.children(
 										h.h2.attrs(sx(ui.medium)).children("Receives"),
+										editingEvents
+											? WebhookEventsEditor(h, {
+													key: props.endpoint,
+													props: { endpoint: props.endpoint, events: details.eventTypes },
+													onEmit: {
+														Saved: () => WebhooksMessage.SavedEvents(),
+														Closed: () => WebhooksMessage.ClosedEvents(),
+													},
+													fallback: (result) =>
+														AsyncResult.isFailure(result)
+															? Callout(h, "error", [
+																	"Could not load the event list. Reload the page and try again.",
+																])
+															: Loading(h, "Loading events…"),
+												})
+											: h.div.children(
+													Button(h, { variant: "outline", size: "sm" })
+														.ref(EventsTrigger)
+														.disabled(busy)
+														.on("click", WebhooksMessage.ClickedEditEvents())
+														.children("Edit events"),
+												),
 										h.dl
 											.attrs(sx(styles.facts, ui.body))
 											.children(

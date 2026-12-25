@@ -67,7 +67,7 @@ export const CheckfuCli = RootCommand.pipe(
 	]),
 )
 
-/** The groups that belong to a resource: those under it, as `webhooks:deliveries`, the list of eval runs, which is under the eval set, and `agents` for the source files of `agent`. */
+/** The groups that belong to a resource: those under it, as `webhooks:deliveries`, the list of eval runs, which is under the eval set, `agents` for the source files of `agent`, and the workspace that has the files an agent wrote for `files`. */
 const nestedGroups = (path: ReadonlyArray<string> = []) =>
 	path.length === 2
 		? CheckfuCli.subcommands
@@ -76,7 +76,8 @@ const nestedGroups = (path: ReadonlyArray<string> = []) =>
 					({ name }) =>
 						name.startsWith(`${path[1]}:`) ||
 						(path[1] === "eval-runs" && name === "eval-sets:runs") ||
-						(path[1] === "agent" && name === "agents"),
+						(path[1] === "agent" && name === "agents") ||
+						(path[1] === "files" && name === "sessions:workspace"),
 				)
 		: []
 
@@ -193,6 +194,61 @@ const idFlagHint = (
 		: undefined
 }
 
+/** The global flags that take their value as the next argument. */
+const GLOBAL_VALUE_FLAGS = new Set([
+	"--base-url",
+	"--format",
+	"--transform",
+	"--log-level",
+	"--completions",
+])
+
+/** The command words up to the first that names no command when help is asked for, or undefined. The parser would answer with the help of the group before it, as if nothing were wrong. */
+const unknownCommandWithHelp = (args: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
+	if (!args.some((arg) => arg === "--help" || arg === "-h")) {
+		return undefined
+	}
+	const words = args.filter(
+		(arg, at) => !arg.startsWith("-") && !GLOBAL_VALUE_FLAGS.has(args[at - 1] ?? ""),
+	)
+	let group: Command.Command.Any = CheckfuCli
+	for (const [at, word] of words.entries()) {
+		const commands = group.subcommands.flatMap((entry) => entry.commands)
+		if (commands.length === 0) {
+			return undefined
+		}
+		const next = commands.find(({ name }) => name === word)
+		if (next === undefined) {
+			return words.slice(0, at + 1)
+		}
+		group = next
+	}
+	return undefined
+}
+
+/** Where to look for a group that does not exist under a resource that does, as `sessions:files`. */
+const groupHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined => {
+	if (only?._tag !== "UnknownSubcommand" || only.parent?.length !== 1) {
+		return undefined
+	}
+	const [resource] = only.subcommand.split(":")
+	return resource !== only.subcommand &&
+		CheckfuCli.subcommands.some(({ commands }) => commands.some(({ name }) => name === resource))
+		? `${COMMAND} ${resource} --help lists the commands and groups of ${resource}.`
+		: undefined
+}
+
+/** How to find the ID that an answer of the API misses. */
+const missingIdHint = (message: string): string | undefined => {
+	if (message.includes("choose an Environment for this node")) {
+		return `${COMMAND} environments list shows the IDs of your Environments. Pass one as --environment-id.`
+	}
+	const agent = /\): Agent (.+) not found\./u.exec(message)?.[1]
+	return agent === undefined || agent.startsWith("agent_")
+		? undefined
+		: `An agent is named by its ID here. ${COMMAND} agents list shows the IDs of your agents.`
+}
+
 /** What to type instead of `webhooks deliveries` or `webhooks redeliver`. */
 const nestedGroupHint = (errors: ReadonlyArray<CliError.CliError>): string | undefined => {
 	const [only] = errors
@@ -211,11 +267,65 @@ const nestedGroupHint = (errors: ReadonlyArray<CliError.CliError>): string | und
 	return match === undefined ? undefined : `Did you mean ${root} ${match}?`
 }
 
+/** What to type instead of `agents delete`: a resource whose history stays is archived. */
+const archiveHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined =>
+	only?._tag === "UnknownSubcommand" &&
+	only.subcommand === "delete" &&
+	CheckfuCli.subcommands
+		.flatMap(({ commands }) => commands)
+		.find(({ name }) => name === only.parent?.[1])
+		?.subcommands.some(({ commands }) => commands.some(({ name }) => name === "archive")) === true
+		? `Did you mean ${only.parent?.join(" ")} archive?`
+		: undefined
+
+/** What to type instead of `login https://...`. */
+const loginUrlHint = (
+	[only]: ReadonlyArray<CliError.CliError>,
+	args: ReadonlyArray<string>,
+): string | undefined =>
+	only?._tag === "UnexpectedArgument" &&
+	args[0] === "login" &&
+	URL.canParse(only.arguments[0] ?? "")
+		? `Did you mean ${COMMAND} --base-url ${only.arguments[0]} login?`
+		: undefined
+
 /** How a project starts, for `checkfu init`. */
 const initHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined =>
 	only?._tag === "UnknownSubcommand" && only.subcommand === "init" && only.parent?.length === 1
 		? `A project needs no init. Write a file such as agents/reviewer.yaml and run ${COMMAND} apply, or write the workspace into files with ${COMMAND} export project. See https://docs.checkfu.com/guides/agents-as-code`
 		: undefined
+
+const TIME_RANGE_COMMANDS = new Set([
+	"activity list",
+	"audit export",
+	"audit list",
+	"runs list",
+	"usage list",
+	"usage series",
+])
+const TIME_RANGE_FLAGS = new Map([
+	["--created-after", "--from"],
+	["--after", "--from"],
+	["--since", "--from"],
+	["--start", "--from"],
+	["--created-before", "--to"],
+	["--before", "--to"],
+	["--until", "--to"],
+	["--end", "--to"],
+])
+
+/** What to type instead of `runs list --created-after`. */
+const timeRangeHint = (errors: ReadonlyArray<CliError.CliError>): string | undefined => {
+	const flags = new Set(
+		errors.flatMap((error) =>
+			error._tag === "UnrecognizedOption" &&
+			TIME_RANGE_COMMANDS.has(error.command?.slice(1).join(" ") ?? "")
+				? (TIME_RANGE_FLAGS.get(error.option) ?? [])
+				: [],
+		),
+	)
+	return flags.size === 0 ? undefined : `Did you mean ${[...flags].join(" and ")}?`
+}
 
 /** Where a secret goes when it was given as a flag, which would leave it in the shell's history. */
 const secretFlagHint = (errors: ReadonlyArray<CliError.CliError>): string | undefined => {
@@ -258,7 +368,9 @@ export const runCli = (
 				"--version prints the version of checkfu and takes no value. The command's --help lists the flag for a version, such as --current-version.",
 			)
 		}
-		return yield* Command.runWith(CheckfuCli, { version: CLI_VERSION })(given)
+		return yield* Command.runWith(CheckfuCli, { version: CLI_VERSION })(
+			unknownCommandWithHelp(given) ?? given,
+		)
 	}).pipe(
 		Effect.provide(StdioPresenterLive),
 		Effect.catch((error) =>
@@ -268,11 +380,16 @@ export const runCli = (
 						if (error.errors.length === 0) {
 							return
 						}
+						const given = args ?? (yield* (yield* Stdio.Stdio).args)
 						const hint =
 							initHint(error.errors) ??
 							nestedGroupHint(error.errors) ??
+							groupHint(error.errors) ??
+							archiveHint(error.errors) ??
+							loginUrlHint(error.errors, given) ??
 							secretFlagHint(error.errors) ??
-							idFlagHint(error.errors, args ?? (yield* (yield* Stdio.Stdio).args))
+							timeRangeHint(error.errors) ??
+							idFlagHint(error.errors, given)
 						if (hint !== undefined) {
 							yield* writeStderrLine(hint)
 						}
@@ -286,6 +403,10 @@ export const runCli = (
 					return yield* usageError(error.message)
 				}
 				yield* writeStderrLine(`Error: ${error.message}`)
+				const missingId = missingIdHint(error.message)
+				if (missingId !== undefined) {
+					yield* writeStderrLine(missingId)
+				}
 				const hint = Option.map(yield* Ref.get(yield* ServerInUse), (server) =>
 					serverHint(error, server),
 				)

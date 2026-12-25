@@ -2,9 +2,18 @@ import {
 	AutomationDelivery,
 	PlatformAutomationOrigin,
 	WorkflowStateWrites,
+	triggerContext,
 } from "@checkfu/domain/Automation"
-import type { AutomationSessionPosition } from "@checkfu/domain/Automation"
-import { AutomationRunStep, AutomationWorkflowUsage, NonNegativeInt } from "@checkfu/sdk/Schemas"
+import type {
+	AutomationSessionPosition,
+	AutomationTriggerContext,
+} from "@checkfu/domain/Automation"
+import {
+	AutomationLastRunOutcome,
+	AutomationRunStep,
+	AutomationWorkflowUsage,
+	NonNegativeInt,
+} from "@checkfu/sdk/Schemas"
 import type { AutomationSchedule } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -24,6 +33,7 @@ const MAX_STATE_KEYS = 32
 const MAX_STATE_BYTES = 64 * 1024
 const MAX_STATE_KEY_LENGTH = 128
 const INTERNAL_STATS_CURSOR_KEY = "$internal:stats"
+export const LAST_RUN_KEY = "$internal:last_run"
 export const AWAITING_RECEIPT_KEY = "$internal:awaiting_receipt"
 
 const PublicRunStatusSchema = Schema.Union([
@@ -307,6 +317,14 @@ const StoredRunRecoveryMetaSchema = Schema.Struct({
 	source_run_id: Schema.optionalKey(Schema.String),
 })
 
+/** How the Automation's last ended run ended. */
+const StoredLastRun = Schema.Struct({
+	run: Schema.Int,
+	outcome: AutomationLastRunOutcome,
+	ended_at: Schema.Int,
+})
+export const decodeStoredLastRun = Schema.decodeUnknownOption(Schema.fromJsonString(StoredLastRun))
+
 const AutomationInternalStatsSchema = Schema.Struct({
 	last_run_at: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 	started_count: Schema.optionalKey(Schema.Finite),
@@ -384,6 +402,16 @@ export const toDomainTrigger = (
 	}
 	return "manual"
 }
+
+/** What a run's templates and conditions read of the trigger that started it. */
+export const storedTriggerContext = (
+	trigger: Pick<StoredRunTrigger, "trigger_type" | "scheduled_at" | "delivery">,
+): AutomationTriggerContext =>
+	triggerContext({
+		trigger: toDomainTrigger(trigger.trigger_type),
+		scheduled_at: trigger.scheduled_at,
+		delivery: trigger.delivery,
+	})
 
 export interface StoredRunRecoverySource {
 	readonly run_id: string
@@ -515,12 +543,16 @@ export interface AutomationInternalStats {
 	readonly workflow_usage?: AutomationWorkflowUsage
 	/** The last poll, kept apart from these counters and written only by the poll alarm. */
 	readonly last_poll?: PollState
+	/** How the newest ended run ended, written only by the Automation's object. */
+	readonly last_run?: typeof StoredLastRun.Type
 }
 
 const parseAutomationStats = (
 	raw: string | null | undefined,
 	rawPoll: string | null | undefined,
+	rawLastRun?: string | null,
 ): AutomationInternalStats => {
+	const lastRun = Option.getOrUndefined(decodeStoredLastRun(rawLastRun))
 	const parsed = raw ? Option.getOrUndefined(decodeAutomationStatsJson(raw)) : undefined
 	const lastPoll = rawPoll ? Option.getOrUndefined(decodePollState(rawPoll)) : undefined
 	return {
@@ -530,6 +562,7 @@ const parseAutomationStats = (
 		delivery_erasure_revision: parsed?.delivery_erasure_revision ?? 0,
 		...(parsed?.workflow_usage === undefined ? {} : { workflow_usage: parsed.workflow_usage }),
 		...(lastPoll === undefined ? {} : { last_poll: lastPoll }),
+		...(lastRun === undefined ? {} : { last_run: lastRun }),
 	}
 }
 
@@ -545,11 +578,11 @@ export const readAutomationStats = (stub: AutomationStub): Effect.Effect<Automat
 /** All a list row needs, in one call to the Automation's object. */
 export const readAutomationRecord = (stub: AutomationStub) =>
 	Effect.map(
-		stub.getRecord([INTERNAL_STATS_CURSOR_KEY, POLL_STATE_KEY, AWAITING_RECEIPT_KEY]),
-		({ config, details, cursors: [raw, rawPoll, awaitingReceipt] }) => ({
+		stub.getRecord([INTERNAL_STATS_CURSOR_KEY, POLL_STATE_KEY, AWAITING_RECEIPT_KEY, LAST_RUN_KEY]),
+		({ config, details, cursors: [raw, rawPoll, awaitingReceipt, rawLastRun] }) => ({
 			config,
 			details,
-			stats: parseAutomationStats(raw, rawPoll),
+			stats: parseAutomationStats(raw, rawPoll, rawLastRun),
 			awaitingReceipt: awaitingReceipt === "1",
 		}),
 	)

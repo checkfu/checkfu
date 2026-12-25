@@ -74,6 +74,7 @@ import type {
 	TenantAgentVersionRecord,
 	TenantListingUpsertRow,
 } from "../Tenant/TenantStore.ts"
+import { settledVersion } from "../Session/UnpinnedVersion.ts"
 import {
 	declaredMcpServers,
 	declaredTools,
@@ -173,8 +174,9 @@ const interval = (count: number, n: number) => {
 	const center = p + (z * z) / (2 * n)
 	const margin = z * Math.sqrt((p * (1 - p) + (z * z) / (4 * n)) / n)
 	return {
-		low: Math.max(0, (center - margin) / (1 + (z * z) / n)),
-		high: Math.min(1, (center + margin) / (1 + (z * z) / n)),
+		// Exact at the ends, where rounding leaves a trace.
+		low: count === 0 ? 0 : (center - margin) / (1 + (z * z) / n),
+		high: count === n ? 1 : (center + margin) / (1 + (z * z) / n),
 	}
 }
 
@@ -494,7 +496,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			if (head === null || head.status !== "active" || head.workspace_id !== workspaceId) {
 				return yield* reject(400, `Subagent ${entry.agent_id} is not an active agent.`)
 			}
-			const version = entry.version ?? head.version
+			const version = entry.version ?? settledVersion(head)
 			if (version > head.version) {
 				return yield* reject(400, `Subagent ${entry.agent_id} has no version ${version}.`)
 			}
@@ -1300,7 +1302,15 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								next,
 							))
 						) {
-							return yield* reject(409, "The agent changed or already has an active experiment.")
+							const active = yield* tenant.getExperiment(workspace, id)
+							return yield* reject(
+								409,
+								active?.state === "draft"
+									? "The agent already has a planned experiment. Apply or discard it first."
+									: active?.state === "running"
+										? "The agent already has a running experiment. Promote or discard it first."
+										: "The agent changed. Read it and plan the experiment again.",
+							)
 						}
 						return yield* changedExperiment(key)
 					}
@@ -1309,6 +1319,19 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return yield* reject(409, "Read the current experiment before confirming a change.")
 					}
 					const confirmation = payload.confirmation
+					if (payload.type === "promote" && current.state === "draft") {
+						return yield* reject(409, "Apply the planned experiment before you promote it.")
+					}
+					if (payload.type === "undo" && current.state !== "promoted") {
+						return yield* reject(409, "Only a promoted experiment can be undone.")
+					}
+					if (
+						(payload.type === "apply" && current.state === "running") ||
+						(payload.type !== "undo" &&
+							(current.state === "promoted" || current.state === "discarded"))
+					) {
+						return yield* reject(409, `This experiment is already ${current.state}.`)
+					}
 					if (payload.type === "apply") {
 						const draft = decodeAgentDraft(head.draft_json)
 						if (
@@ -1342,11 +1365,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							return yield* reject(409, "The experiment cannot make this change.")
 						}
 					} else {
-						if (
-							head.version !== current.candidate ||
-							(payload.type === "undo" ? current.state !== "promoted" : current.state !== "running")
-						) {
-							return yield* reject(409, "The experiment or published agent changed.")
+						if (head.version !== current.candidate) {
+							return yield* reject(
+								409,
+								`Version ${head.version} was published after the candidate. Roll back to version ${current.baseline} instead.`,
+							)
 						}
 						const baseline = yield* tenant.getAgentVersionV2(id, current.baseline)
 						if (!baseline || baseline.workspace_id !== workspace) {

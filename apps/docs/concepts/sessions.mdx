@@ -65,7 +65,7 @@ Every event carries a monotonic `seq` for [resuming streams](/guides/resume-a-st
 `GET /v1/sessions/{session_id}` answers two fields that a list leaves out:
 
 - `settled` is `true` when nothing more happens until someone acts: no turn runs or is about to start, no subagent Session runs, and no background process runs. A Session that waits for an approval is settled too. `checkfu sessions wait --session-id "$SESSION_ID"` returns at that point.
-- `machine`, once the Session has used one, says whether its machine is asleep or awake. For an awake one, `reason` is `command`, `background_process` or `idle_timer`, and `sleeps_at` is when it stops if no more work reaches it (null while a command runs). Reading a Session does not wake its machine or keep it up.
+- `machine`, once the Session has used one, says whether its machine is `asleep`, `awake` or `unknown`. For an awake one, `reason` is `command`, `background_process` or `idle_timer`, and `sleeps_at` is when it stops if no more work reaches it (null while a command runs). It is `unknown` when its self-hosted runner has not called for more than 45 seconds: `runner_seen_at` says when it last did, and `settled` does not wait for that machine. Start the runner again to reach it. Reading a Session does not wake its machine or keep it up.
 
 ### Steer with a waiting message
 
@@ -250,7 +250,7 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs
 - **A message from anyone ends the wait**: a `user.message` ends a turn that waits on `requires_action`, whoever sends it. The waiting calls never run, and a later answer to them is refused with `409`. If another person's message should not do that, have your app hold it back until the Session has left `requires_action`.
 - **Anyone may stop a turn**: a `user.interrupt` stops the running turn whoever it was started for, and its `actor` says who stopped it.
 - **Session tokens**: a [session token](#session-tokens) names its person when you mint it, so a browser does not send `actor`.
-- **Per person**: `GET /v1/runs?actor=user_42` lists one person's runs, and `GET /v1/runs?group_by=actor` gives the runs and model cost of the 100 people with the most runs. For everyone's cost, [add up the runs](/concepts/budgets#cost-per-person).
+- **Per person**: `GET /v1/runs?actor=user_42` lists one person's runs, and `GET /v1/runs?group_by=actor` gives the runs and model cost of the 100 people with the most runs, with `groups_truncated: true` when there are more. For everyone's cost, [add up the runs](/concepts/budgets#cost-per-person).
 - **Tool servers**: the caller token sent to a tool server that asks for one carries the turn's `actor` ([caller tokens](/concepts/tools#tell-a-tool-server-who-is-calling)).
 
 ### Search a person's earlier Sessions
@@ -431,5 +431,11 @@ In the Dashboard, open **Issues** to resolve, ignore or reopen an issue. These s
 ## Archive and delete
 
 - **Archive** (`checkfu sessions archive --session-id "$SESSION_ID"`): Stops running turns and discards `/workspace`, the sandbox container, and repository tokens. Event history and saved outputs remain readable. While the machine is still being stopped, the Session carries `stopping: true`; its last `session.machine_used` can arrive until that is gone, so read the Session until then if you count machine time before a delete.
-- **Delete** (`checkfu sessions delete --session-id "$SESSION_ID"`): Archives the Session, erases its event log and runtime state, and returns `404` thereafter. Saved output Files remain independent resources. A `503` with `x-should-retry: true` means runtime cleanup was unreachable — retry the same delete. A model call that was running is still recorded in the workspace's usage: with its price if that arrives within 15 minutes, otherwise as an [unpriced request](/concepts/budgets#how-blocking-budgets-work), which can stop later requests under a blocking budget.
+- **Delete** (`checkfu sessions delete --session-id "$SESSION_ID"`): Archives the Session, erases its event log and runtime state, and returns `404` thereafter. Images sent as `base64` in its messages are deleted too, unless something else uses their File: a fork, a request that names the `file_id`, or a download link. Saved output Files remain independent resources. [Subagent](/concepts/agents#subagents) Sessions it started are archived, not deleted, and so are theirs: they keep their event history, and each can be deleted by its own ID. `GET /v1/sessions?metadata=parent_session_id=<id>` lists the ones a Session started. A `503` with `x-should-retry: true` means runtime cleanup was unreachable — retry the same delete. A model call that was running is still recorded in the workspace's usage: with its price if that arrives within 15 minutes, otherwise as an [unpriced request](/concepts/budgets#how-blocking-budgets-work), which can stop later requests under a blocking budget.
 - **What stays after a delete**: records for reporting, which hold no messages, replies or tool inputs. `GET /v1/runs` lists the Session's runs for 90 days after they finished, with the Session and Agent ID, times, status, token counts, cost and `actor`. Daily usage totals (`GET /v1/usage`) keep the Session ID and `actor` for 400 days. `actor` is what your app sent, so it can be an email address: send your own user ID if you do not want one kept.
+
+## Next steps
+
+- [Resume a stream](/guides/resume-a-stream): follow a Session from your app without losing an event.
+- [Add an agent to your app](/guides/add-an-agent-to-your-app): run Sessions for your users.
+- [Budgets](/concepts/budgets): limit what Sessions may spend.

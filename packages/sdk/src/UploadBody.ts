@@ -1,3 +1,4 @@
+import { joinBytes } from "./JoinBytes.ts"
 import { CheckfuConfigError } from "./ErrorClasses.ts"
 import {
 	MAX_ARTIFACT_CONTENT_TYPE_LENGTH,
@@ -19,7 +20,7 @@ export type Uploadable =
 	| ArrayBuffer
 
 export interface UploadFileParams {
-	/** The file's bytes. A file never changes after upload. */
+	/** The file's bytes, or a `Blob`, `File`, `Response` or stream of them, not a path: read a local file first. A file never changes after upload. */
 	readonly body: Uploadable
 	/** Inferred from a `File` name, a read stream's path or a `Response` URL when omitted. */
 	readonly filename?: string | undefined
@@ -169,13 +170,7 @@ const collectCapped = async (chunks: AsyncIterable<unknown>): Promise<Uint8Array
 	} catch (error) {
 		throw error instanceof CheckfuConfigError ? error : unreadable(error)
 	}
-	const bytes = new Uint8Array(size)
-	let offset = 0
-	for (const part of parts) {
-		bytes.set(part, offset)
-		offset += part.byteLength
-	}
-	return bytes
+	return joinBytes(parts)
 }
 
 async function* readChunks(
