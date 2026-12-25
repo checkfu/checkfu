@@ -38,7 +38,7 @@ export const describeResource = (resource: SessionResourceItem): ResourceSummary
 			return {
 				label: RESOURCE_LABELS[resource.type],
 				name: resource.name,
-				detail: `v${resource.version}`,
+				detail: `v${resource.version}${resource.type === "artifact" && resource.access === "read_write" ? " · writable" : ""}`,
 			}
 		case "file":
 			return {

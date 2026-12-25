@@ -62,6 +62,7 @@ const draftFor = (resource: ResourceInput): ResourceDraft => {
 				artifactId: resource.artifact_id,
 				version: resource.version === undefined ? "" : String(resource.version),
 				mountPath: resource.mount_path ?? "",
+				...(resource.access === "read_write" ? { access: resource.access } : {}),
 			}
 		case "skill":
 			return {
