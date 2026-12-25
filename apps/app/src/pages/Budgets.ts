@@ -55,6 +55,7 @@ const styles = stylex.create({
 		whiteSpace: "normal",
 		overflowWrap: "anywhere",
 	},
+	budgetName: { minWidth: { default: "10rem", [screen.compact]: 0 } },
 	stacked: { display: "flex", flexDirection: "column", gap: space.xs },
 	loadMore: { alignSelf: "flex-start" },
 })
@@ -63,6 +64,7 @@ const CreateTrigger = Html.ref("Budgets.createTrigger", "button")
 const EditTrigger = Html.ref("Budgets.editTrigger", "button")
 const PauseTrigger = Html.ref("Budgets.pauseTrigger", "button")
 const ArchiveTrigger = Html.ref("Budgets.archiveTrigger", "button")
+const CancelButton = Html.ref("Budgets.cancel", "button")
 const NameInput = Html.ref("Budgets.name", "input")
 const ignoreFocusResult = () => Component.noop
 
@@ -578,7 +580,7 @@ export const Budgets = Html.component({
 					: $.evolve({
 							task: Task.Form({ budget: task.budget, draft: task.draft, stops }),
 							saving: false,
-						})
+						}).run(HtmlCommand.focus(CancelButton, ignoreFocusResult))
 			},
 			ConfirmedArchive: ($) => {
 				const { task, saving } = $.model
@@ -782,6 +784,7 @@ export const Budgets = Html.component({
 												: "Save and stop requests",
 								),
 							Button(h, { variant: "outline" })
+								.ref(CancelButton)
 								.disabled(saving)
 								.on("click", Message.Closed())
 								.children("Cancel"),
@@ -845,7 +848,8 @@ export const Budgets = Html.component({
 								{
 									key: "name",
 									heading: "Name",
-									cell: ({ name }) => h.span.attrs(sx(styles.name)).children(name),
+									cell: ({ name }) =>
+										h.span.attrs(sx(styles.name, styles.budgetName)).children(name),
 								},
 								{
 									key: "scope",

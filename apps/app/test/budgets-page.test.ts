@@ -233,6 +233,9 @@ it("says what a stricter limit stops, and saves it only when asked again", async
 	const update = { path: "/v1/budgets/bdg_all", body: { hard_limit: 10_000_000 } }
 	const preview = { ...update, body: { ...update.body, dry_run: true } }
 	expect(writes(sent)).toEqual([preview])
+	await waitFor(() =>
+		expect(document.activeElement).toBe(page.getByRole("button", { name: "Cancel" })),
+	)
 
 	await type(limit, "11")
 	expect(page.queryByText(/2 running sessions/u)).toBeNull()
