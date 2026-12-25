@@ -1013,6 +1013,19 @@ describe("workspace machine", () => {
 		expect([...state.disk!.staged.keys()]).toEqual([])
 	})
 
+	it("opens its machine once to be saved and read before it stops", async () => {
+		const read: Array<string> = []
+		const { machine, state, content } = makeMachine(undefined, {
+			stopping: async (inMachine) => {
+				read.push(await inMachine((sandbox) => sandbox.readTextFile("/probe")))
+			},
+		})
+		await content(machine)
+		const { openAttempts } = state
+		await machine.sleep()
+		expect([state.openAttempts - openAttempts, read]).toEqual([1, [""]])
+	})
+
 	it("lets no call near the machine while it is saved, and waits for the ones under way", async () => {
 		const { machine, state, content, saved } = makeMachine()
 		await content(machine)

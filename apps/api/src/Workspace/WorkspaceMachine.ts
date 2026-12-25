@@ -879,7 +879,7 @@ export const makeWorkspaceMachine = (options: {
 		mode: "sleep" | "checkpoint",
 		signal?: AbortSignal,
 		message = `workspace ${mode}`,
-	): Promise<void> => {
+	): Promise<Sandbox> => {
 		attached = undefined
 		const enteredAt = clock()
 		await Promise.allSettled(calls)
@@ -952,6 +952,7 @@ export const makeWorkspaceMachine = (options: {
 				throw error
 			}
 		}
+		return sandbox
 	}
 
 	/** Whether the machine stopped by itself. One that cannot be asked is taken to run. */
@@ -960,7 +961,9 @@ export const makeWorkspaceMachine = (options: {
 		return (
 			phase === "awake" &&
 			options.sandboxes.gone !== undefined &&
-			(await run(options.sandboxes.gone(options.key, incarnation)).catch(() => false))
+			(await run(
+				options.sandboxes.gone(options.key, incarnation).pipe(Effect.timeout(PROBE_MS)),
+			).catch(() => false))
 		)
 	}
 
@@ -988,8 +991,9 @@ export const makeWorkspaceMachine = (options: {
 			})
 			return
 		}
+		let sandbox: Sandbox
 		try {
-			await saveWorkspace("sleep")
+			sandbox = await saveWorkspace("sleep")
 		} catch (error) {
 			// A machine whose save keeps failing is not kept running for ever: it is let go, and
 			// the next call is told that it works from the last save that succeeded.
@@ -1015,7 +1019,6 @@ export const makeWorkspaceMachine = (options: {
 			})
 			return
 		}
-		const { sandbox } = await settle()
 		await options.stopping?.((call) => run(call(sandbox)))
 		await run(options.sandboxes.remove(options.key))
 		write(machineSlept(record()))
