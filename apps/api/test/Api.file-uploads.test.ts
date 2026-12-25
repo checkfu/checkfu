@@ -67,6 +67,7 @@ const withFiles = <A>(
 		readonly store: World["fileStore"]
 		readonly storage: FileStore["Service"]
 		readonly retryDeletes: (at: number) => Effect.Effect<void>
+		readonly expired: ReadonlyArray<string>
 		readonly call: (
 			method: string,
 			path: string,
@@ -112,6 +113,7 @@ const withFiles = <A>(
 			Effect.gen(function* () {
 				const storage = yield* FileStore
 				const transfers: Array<{ readonly range: ByteRange | undefined; size: number }> = []
+				const expired: Array<string> = []
 				const runPurge = Effect.runPromiseWith(yield* Effect.context<never>())
 				const purge = (id: string) =>
 					beforePurge === undefined
@@ -149,8 +151,12 @@ const withFiles = <A>(
 						Effect.promise(() =>
 							tenantClient.runAlarms(DEFAULT_WORKSPACE_ID, at, {
 								purge: (_, id) => runPurge(purge(id)),
+								announceExpired: async ({ id }) => {
+									expired.push(id)
+								},
 							}),
 						).pipe(Effect.asVoid),
+					expired,
 					transfers,
 					call: (method, path, headers) =>
 						sendRequest(apiFetch, { method, path, headers: { ...AUTH_HEADERS, ...headers } }),
@@ -596,7 +602,7 @@ describe("Files API", () => {
 			}),
 		))
 
-	it("deletes a file and erases its bytes when its lifetime ends", () => {
+	it("refuses a file from the moment its lifetime ends", () => {
 		let now = Date.parse("2026-01-05T12:00:00.000Z")
 		return withFiles(
 			({ call, upload, store }) =>
@@ -633,6 +639,30 @@ describe("Files API", () => {
 					expect(
 						(yield* json<{ data: ReadonlyArray<FileBody> }>(yield* call("GET", "/v1/files"))).data,
 					).toEqual([kept])
+				}),
+			undefined,
+			() => now,
+		)
+	})
+
+	it("deletes a file whose lifetime ended without anyone asking for it", () => {
+		let now = Date.parse("2026-01-05T12:00:00.000Z")
+		return withFiles(
+			({ upload, store, retryDeletes, expired }) =>
+				Effect.gen(function* () {
+					const file = (query: string) => Effect.flatMap(upload(query, bytesOf(8)), json<FileBody>)
+					const expiring = yield* file("filename=a.txt&expires_in_seconds=3600")
+					const kept = yield* file("filename=b.txt")
+					now += 3_600_000 - 1
+					yield* retryDeletes(now)
+					expect(expired).toEqual([])
+					expect(store.objects.size).toBe(2)
+					now += 1
+					yield* retryDeletes(now)
+					expect(expired).toEqual([expiring.id])
+					yield* retryDeletes(now + 60_000)
+					expect([...store.objects.keys()]).toEqual([contentKey(kept.id)])
+					expect(expired).toEqual([expiring.id])
 				}),
 			undefined,
 			() => now,
@@ -705,17 +735,27 @@ describe("Files API", () => {
 		)
 	})
 
-	it("takes the content type from the query, then the filename, then a default", () =>
+	it("takes the content type from the query, then the header, then the filename, then a default", () =>
 		withFiles(({ upload }) =>
 			Effect.gen(function* () {
-				const typeOf = (query: string) =>
+				const typeOf = (query: string, header = "application/octet-stream") =>
 					Effect.map(
-						Effect.flatMap(upload(query, bytesOf(4)), json<FileBody>),
+						Effect.flatMap(upload(query, bytesOf(4), { "content-type": header }), json<FileBody>),
 						(file) => file.content_type,
 					)
 				expect(yield* typeOf("filename=notes.md")).toBe("text/markdown")
 				expect(yield* typeOf("filename=notes.md&content_type=text%2Fplain")).toBe("text/plain")
 				expect(yield* typeOf("filename=data")).toBe("application/octet-stream")
+				expect(yield* typeOf("filename=data", "text/csv; charset=utf-8")).toBe(
+					"text/csv; charset=utf-8",
+				)
+				expect(yield* typeOf("filename=notes.md", "text/plain")).toBe("text/plain")
+				expect(yield* typeOf("filename=data&content_type=text%2Fplain", "text/csv")).toBe(
+					"text/plain",
+				)
+				for (const untyped of ["application/x-www-form-urlencoded", "not a type"]) {
+					expect(yield* typeOf("filename=notes.md", untyped), untyped).toBe("text/markdown")
+				}
 			}),
 		))
 

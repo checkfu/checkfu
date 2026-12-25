@@ -1,6 +1,9 @@
 import { spawnSync } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { sandboxContainerImage } from "@checkfu/pi/container-image"
 import * as Effect from "effect/Effect"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -236,6 +239,92 @@ describe("a self_hosted environment runs its sessions' machines on `checkfu runn
 			expect(await exited(stopping)).toBe(0)
 			expect(containers()).toEqual([])
 			expect(runnerLogs.join("")).not.toContain(key)
+		},
+	)
+
+	it(
+		"gives sessions the folders named on the runner's command line, and writes only to a writable one",
+		{
+			timeout: 600_000,
+			tags: ["acceptance"],
+		},
+		async () => {
+			const folder = mkdtempSync(join(tmpdir(), "checkfu-host-"))
+			const nested = join(folder, "docs", "nested")
+			const onLinux = process.platform === "linux"
+			try {
+				const docs = join(folder, "docs")
+				const out = join(folder, "out")
+				mkdirSync(nested, { recursive: true })
+				mkdirSync(out)
+				if (onLinux) {
+					const mounted = spawnSync("sudo", ["-n", "mount", "-t", "tmpfs", "tmpfs", nested], {
+						encoding: "utf8",
+					})
+					expect(mounted.status, mounted.stderr).toBe(0)
+				}
+				writeFileSync(join(docs, "note.txt"), "from the host")
+				const running = startRunner(image, ["--mount", `${docs}:docs`, "--mount", `${out}:out:rw`])
+				const session = await helpers.createSession()
+				const outputs = await turn(session.id, 1, "Use the mounted folders.", [
+					{
+						kind: "tool_call",
+						name: "bash",
+						arguments: {
+							command:
+								"ls /mnt/host; cat /mnt/host/docs/note.txt; echo; touch /mnt/host/docs/new 2>&1 || true; touch /mnt/host/docs/nested/new 2>&1 || true; echo written > /mnt/host/out/report.txt && echo workspace > /workspace/a.txt && cat /mnt/host/out/report.txt",
+						},
+					},
+				])
+				expect(outputs.join("\n")).toContain("docs\nout\nfrom the host\n")
+				expect(outputs.join("\n").match(/Read-only file system/gu)).toHaveLength(2)
+				expect(outputs.join("\n")).toContain("written")
+				expect(readFileSync(join(out, "report.txt"), "utf8")).toBe("written\n")
+				expect(statSync(join(out, "report.txt")).uid).toBe(process.getuid?.())
+				const machine = () =>
+					spawnSync("docker", ["ps", "-aq", "--filter", `label=checkfu.session=${session.id}`], {
+						encoding: "utf8",
+					}).stdout.trim()
+				const left = machine()
+				expect(left).not.toBe("")
+				const capabilities = spawnSync(
+					"docker",
+					["inspect", "-f", '{{join .HostConfig.CapAdd " "}}', left],
+					{ encoding: "utf8" },
+				).stdout.trim()
+				// GitHub's user has the agent's id already, so the image's user is given another one here.
+				const renumbered = spawnSync(
+					"docker",
+					[
+						"run",
+						"--rm",
+						"--cap-drop=ALL",
+						...capabilities.split(" ").map((capability) => `--cap-add=${capability}`),
+						"--security-opt=no-new-privileges",
+						image,
+						"sh",
+						"-c",
+						"usermod --non-unique --uid 4321 agent && chown agent /workspace && stat -c %u /workspace",
+					],
+					{ encoding: "utf8" },
+				)
+				expect(renumbered.stdout, renumbered.stderr).toBe("4321\n")
+
+				running.kill("SIGKILL")
+				await exited(running)
+				expect(machine()).toBe(left)
+				const restarted = startRunner(image, ["--mount", `${docs}:docs`])
+				await expect.poll(machine, { timeout: 60_000 }).toBe("")
+				restarted.kill("SIGINT")
+				restarted.kill("SIGINT")
+				expect(await exited(restarted)).toBe(0)
+				expect(containers()).toEqual([])
+			} finally {
+				if (onLinux) {
+					spawnSync("sudo", ["-n", "umount", nested])
+				}
+				rmSync(folder, { recursive: true, force: true })
+			}
 		},
 	)
 

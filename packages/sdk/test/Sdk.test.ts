@@ -171,6 +171,7 @@ describe("stable JSON retry", () => {
 					idempotencyKey?: string
 					headers?: Readonly<Record<string, string>>
 				}) => Promise<void>,
+				post: (idempotencyKey: string) => Promise<void>,
 			) => {
 				for (const options of [
 					{ idempotencyKey: "business-界" },
@@ -186,6 +187,11 @@ describe("stable JSON retry", () => {
 						/^Invalid idempotencyKey: must be valid text for an HTTP header\.$/,
 					)
 				}
+				const generic = post("business\u007fkey")
+				await expect(generic).rejects.toBeInstanceOf(BadRequestError)
+				await expect(generic).rejects.toThrow(
+					/^Invalid idempotencyKey: must be valid text for an HTTP header\.$/,
+				)
 				expect(adapterCalls).toBe(0)
 				await create()
 				expect(adapterCalls).toBe(2)
@@ -196,21 +202,38 @@ describe("stable JSON retry", () => {
 			if (facade === "promise") {
 				const client = new Checkfu(config)
 				try {
-					await check(async (options) => {
-						await client.agents.create(body, options)
-					})
+					await check(
+						async (options) => {
+							await client.agents.create(body, options)
+						},
+						async (idempotencyKey) => {
+							await client.post("/v1/agents", { body, idempotencyKey })
+						},
+					)
 				} finally {
 					await client.close()
 				}
 			} else {
 				const runtime = ManagedRuntime.make(CheckfuClient.layerFetch(config))
 				try {
-					await check((options) =>
-						runtime.runPromise(
-							Effect.asVoid(
-								Effect.flatMap(CheckfuClient, (client) => client.agents.create(body, options)),
+					await check(
+						(options) =>
+							runtime.runPromise(
+								Effect.asVoid(
+									Effect.flatMap(CheckfuClient, (client) => client.agents.create(body, options)),
+								),
 							),
-						),
+						(idempotencyKey) =>
+							runtime.runPromise(
+								Effect.asVoid(
+									Effect.flatMap(CheckfuClient, (client) =>
+										client.request(
+											{ method: "POST", path: "/v1/agents", body },
+											{ idempotencyKey },
+										),
+									),
+								),
+							),
 					)
 				} finally {
 					await runtime.dispose()
@@ -675,6 +698,20 @@ const invalidateDuration = ({ value }: Duration.Duration) => {
 	} else if (value._tag === "Nanos") {
 		value.nanos = 0n
 	}
+}
+
+/** Every string reachable from a value through its own properties, the hidden ones included. */
+const reachableText = (value: unknown, seen = new Set<object>()): ReadonlyArray<string> => {
+	if (typeof value === "string") {
+		return [value]
+	}
+	if (typeof value !== "object" || value === null || seen.has(value)) {
+		return []
+	}
+	seen.add(value)
+	return Object.values(Object.getOwnPropertyDescriptors(value)).flatMap((property) =>
+		reachableText(property.value, seen),
+	)
 }
 
 const makeEffectLayer = (
@@ -2522,6 +2559,41 @@ describe("@checkfu/sdk", () => {
 			} finally {
 				await client.close()
 			}
+		})
+
+		it("keeps what a list answers beside its items on each page", async () => {
+			const totals = (requests: number) => ({
+				requests,
+				unpriced_requests: 0,
+				cost_micro_usd: requests * 10,
+			})
+			await using client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseURL: "http://localhost:1337",
+				fetch: async (input, init) => {
+					const next = new URL(toWebRequest(input, init).url).searchParams.get("page") === null
+					return jsonResponse({
+						workspace_id: "ws_1",
+						totals: totals(next ? 1 : 2),
+						groups: [{ key: "model-a" }],
+						data: [],
+						next_page: next ? "2" : null,
+					})
+				},
+			})
+			const page = await client.usage.list({ group_by: "model" })
+			expect(page).toMatchObject({
+				workspace_id: "ws_1",
+				totals: totals(1),
+				groups: [{ key: "model-a" }],
+			})
+			const second = await page.getNextPage()
+			expect(second.totals).toEqual(totals(2))
+			const seen: Array<unknown> = []
+			for await (const each of page.iterPages()) {
+				seen.push(each.totals)
+			}
+			expect(seen).toEqual([totals(1), totals(2)])
 		})
 
 		it("supports EventStream eager 404 rejection, direct for-await, tee(), controller.abort, and toReadableStream", async () => {
@@ -6569,6 +6641,43 @@ describe("requests the SDK sends", () => {
 		} finally {
 			await client.close()
 			await failing.close()
+		}
+	})
+
+	it("name the type of a key function's answer and never keep the answer", async () => {
+		const secret = "ck_live_held_by_the_answer"
+		const wrongShape = (): Promise<string> =>
+			Promise.resolve({ value: secret } as unknown as string)
+		const fetch = async () => jsonResponse({ data: [], next_page: null })
+		const client = new Checkfu({ apiKey: wrongShape, maxRetries: 0, fetch })
+		const runtime = ManagedRuntime.make(
+			CheckfuClient.layerFetch({
+				apiKey: wrongShape,
+				baseURL: "http://localhost:1337",
+				maxRetries: 0,
+				fetch,
+			}),
+		)
+		const textOf = (failure: unknown): string =>
+			failure instanceof APIConnectionError
+				? reachableText(failure).join("\n")
+				: "not a connection error"
+		try {
+			for (const text of [
+				await client.agents.list().then(() => "no failure", textOf),
+				await runtime.runPromise(
+					Effect.map(
+						Effect.flip(Effect.flatMap(CheckfuClient, (sdk) => sdk.agents.list())),
+						textOf,
+					),
+				),
+			]) {
+				expect(text).toContain("The apiKey function returned a value of type object.")
+				expect(text).not.toContain(secret)
+			}
+		} finally {
+			await client.close()
+			await runtime.dispose()
 		}
 	})
 

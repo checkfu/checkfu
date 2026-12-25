@@ -13,7 +13,7 @@ import {
 	providerRequiredSecretEnvs,
 	shouldBindCloudflareAiGateway,
 	MODEL_RETIREMENTS,
-	retiredModelReplacement,
+	modelRetirement,
 } from "@checkfu/pi/providers"
 import type { ModelRetirement, ProviderSpec } from "@checkfu/pi/providers"
 import { AlchemyContext } from "alchemy/AlchemyContext"
@@ -23,6 +23,7 @@ import { Stage } from "alchemy/Stage"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import * as ConfigProvider from "effect/ConfigProvider"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
@@ -170,7 +171,6 @@ export const configuredApiCustomProviders = Effect.gen(function* () {
 
 /** Env var holding the JSON list of provider IDs with configured deployment credentials. */
 export const CONFIGURED_PROVIDERS_ENV = "CHECKFU_CONFIGURED_PROVIDERS"
-const DEEPSEEK_API_KEY_ENV = "DEEPSEEK_API_KEY"
 
 /** Catalog providers run with saved credentials, so a deployment binds no key for them. */
 export const deploymentKeyedProviders = (
@@ -210,12 +210,9 @@ export const configuredProviderIdsFromEnv = (
 }
 
 const providersWithCredentials = (customProviders: ReadonlyArray<ProviderSpec>, bound: boolean) =>
-	Effect.gen(function* () {
-		const env = yield* loadProviderEnv(allProviders(customProviders))
-		const deepSeek = yield* Effect.orDie(optionalSecret(DEEPSEEK_API_KEY_ENV))
-		const ids = configuredProviderIdsFromEnv(env, customProviders, bound)
-		return deepSeek === null ? ids : [...new Set([...ids, "deepseek"])].sort()
-	})
+	Effect.map(loadProviderEnv(allProviders(customProviders)), (env) =>
+		configuredProviderIdsFromEnv(env, customProviders, bound),
+	)
 
 /**
  * The stage env file a deploy was told to use (`--env-file`). Named, a deploy plans its providers
@@ -271,14 +268,33 @@ export const configuredProviderIds = Effect.gen(function* () {
 	return yield* providersWithCredentials(yield* configuredApiCustomProviders, false)
 }).pipe(Effect.orDie)
 
-/** The models their providers have retired, each with the model to move to. */
+/** The models their providers retire, each with its day and the model to move to. */
 export const ModelRetirements = Context.Reference<ReadonlyArray<ModelRetirement>>(
 	"@checkfu/api/ModelRetirements",
 	{ defaultValue: () => MODEL_RETIREMENTS },
 )
 
-/** The model to use instead of a retired one, or undefined when the model is not retired. */
-export const replacementForRetired = (modelId: string) =>
+/** When the model's provider stops serving it and what to use instead, or undefined when no day is published. */
+export const retirementOf = (modelId: string) =>
 	Effect.gen(function* () {
-		return retiredModelReplacement(modelId, yield* ModelRetirements)
+		const found = modelRetirement(modelId, yield* ModelRetirements)
+		if (found === undefined) {
+			return undefined
+		}
+		// The provider names a day and no hour or time zone. Twelve hours past midnight UTC the day has ended everywhere.
+		const day = DateTime.makeUnsafe(`${found.retiresOn}T00:00:00Z`)
+		return {
+			replaced_by: found.replacedBy,
+			retires_on: found.retiresOn,
+			retired: DateTime.isLessThanOrEqualTo(
+				DateTime.add(day, { days: 1, hours: 12 }),
+				yield* DateTime.now,
+			),
+		}
 	})
+
+/** The model to use instead of a retired one, or undefined when its provider still serves the model. */
+export const replacementForRetired = (modelId: string) =>
+	Effect.map(retirementOf(modelId), (found) =>
+		found?.retired === true ? found.replaced_by : undefined,
+	)

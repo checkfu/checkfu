@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync } from "node:fs"
+import { stripVTControlCharacters } from "node:util"
 import * as Schema from "effect/Schema"
 import { parse } from "yaml"
 import { DEFAULT_STEP_TIMEOUT } from "./LegDurations.ts"
@@ -9,6 +10,9 @@ const RED_TITLE = "main is red: CI"
 const FLAKE_TITLE = "CI flakes on main"
 export const MAX_LEGS = 6
 const MAX_BISECT_LEGS = 2
+const MAX_NAMED_TESTS = 5
+const FAILED_TEST = " FAIL  "
+const ESCAPE = String.fromCharCode(27)
 export const MAX_CANDIDATES = 6
 export const BROWSER_STEP_TIMEOUT = 30
 export const JOURNEY_STEP_TIMEOUT = 10
@@ -329,25 +333,51 @@ export interface Report {
 	readonly culprits: ReadonlyArray<string>
 }
 
-export const report = (state: State, all: ReadonlyArray<Result>): Report => {
+// Vitest names each failed test on a line of its own. gh prints the escape character as "^[".
+export const failedTests = (log: string): ReadonlyArray<string> => [
+	...new Set(
+		stripVTControlCharacters(log.replaceAll("^[", ESCAPE))
+			.split("\n")
+			.flatMap((line) => {
+				const at = line.indexOf(FAILED_TEST)
+				return at < 0 ? [] : [line.slice(at + FAILED_TEST.length).trim()]
+			}),
+	),
+]
+
+const withTests = (line: string, tests: ReadonlyArray<string>): string =>
+	[
+		line,
+		...tests.slice(0, MAX_NAMED_TESTS).map((test) => `  - \`${test.replaceAll("`", "'")}\``),
+		...(tests.length > MAX_NAMED_TESTS ? [`  - and ${tests.length - MAX_NAMED_TESTS} more`] : []),
+	].join("\n")
+
+export const report = (
+	state: State,
+	all: ReadonlyArray<Result>,
+	tests: ReadonlyMap<string, ReadonlyArray<string>> = new Map(),
+): Report => {
 	const flakes: Array<string> = []
-	const red: Array<string> = state.notRerun.map((name) => `- \`${name}\`: not rerun`)
+	const red: Array<string> = state.notRerun.map((name) =>
+		withTests(`- \`${name}\`: not rerun`, tests.get(name) ?? []),
+	)
 	const culprits = new Set<string>()
 	for (const name of state.failed) {
 		const outcome = classify(state, all, name)
+		const say = (line: string) => withTests(line, tests.get(name) ?? [])
 		if (outcome === "flake") {
-			flakes.push(`- \`${name}\` failed at ${state.tip} and passed when rerun`)
+			flakes.push(say(`- \`${name}\` failed at ${state.tip} and passed when rerun`))
 		} else if (outcome === "pre-existing") {
-			red.push(`- \`${name}\`: fails again, and now fails at the last green commit too`)
+			red.push(say(`- \`${name}\`: fails again, and now fails at the last green commit too`))
 		} else if (outcome === "unknown") {
-			red.push(`- \`${name}\`: fails again; no result at the last green commit`)
+			red.push(say(`- \`${name}\`: fails again; no result at the last green commit`))
 		} else {
 			const commit = culprit(state, all, name)
 			if (commit === undefined) {
-				red.push(`- \`${name}\`: broken since the last green commit; no single commit found`)
+				red.push(say(`- \`${name}\`: broken since the last green commit; no single commit found`))
 			} else {
 				culprits.add(commit)
-				red.push(`- \`${name}\`: broken by ${commit}`)
+				red.push(say(`- \`${name}\`: broken by ${commit}`))
 			}
 		}
 	}
@@ -357,7 +387,11 @@ export const report = (state: State, all: ReadonlyArray<Result>): Report => {
 const Jobs = Schema.Array(
 	Schema.Struct({
 		jobs: Schema.Array(
-			Schema.Struct({ name: Schema.String, conclusion: Schema.NullOr(Schema.String) }),
+			Schema.Struct({
+				id: Schema.Finite,
+				name: Schema.String,
+				conclusion: Schema.NullOr(Schema.String),
+			}),
 		),
 	}),
 )
@@ -395,7 +429,7 @@ const need = (name: string): string => {
 	return value
 }
 
-const jobsOf = (repository: string, run: string): ReadonlyArray<Job> =>
+const jobsOf = (repository: string, run: string) =>
 	Schema.decodeSync(Schema.fromJsonString(Jobs))(
 		exec("gh", [
 			"api",
@@ -404,6 +438,17 @@ const jobsOf = (repository: string, run: string): ReadonlyArray<Job> =>
 			`repos/${repository}/actions/runs/${run}/jobs?per_page=100`,
 		]),
 	).flatMap((page) => page.jobs)
+
+// A log that cannot be read leaves the report without test names.
+const testsOf = (repository: string, job: number): ReadonlyArray<string> => {
+	try {
+		return failedTests(
+			exec("gh", ["run", "view", "--repo", repository, "--job", String(job), "--log-failed"]),
+		)
+	} catch {
+		return []
+	}
+}
 
 const output = (values: Readonly<Record<string, string>>) => {
 	for (const [key, value] of Object.entries(values)) {
@@ -511,7 +556,16 @@ if (import.meta.main) {
 					exec("gh", ["issue", "close", open, "--comment", `Green again at ${state.tip}: ${run}`])
 				}
 			} else if (state.signal === "red") {
-				const found = report(state, all)
+				const named = new Set([...state.failed, ...state.notRerun])
+				const found = report(
+					state,
+					all,
+					new Map(
+						jobsOf(repository, need("RUN_ID"))
+							.filter((job) => named.has(job.name))
+							.map((job) => [job.name, testsOf(repository, job.id)]),
+					),
+				)
 				const footer = `Run: ${run}\nReruns: ${triage}`
 				if (found.flakes.length > 0) {
 					record(FLAKE_TITLE, `${found.flakes.join("\n")}\n\n${footer}`)
