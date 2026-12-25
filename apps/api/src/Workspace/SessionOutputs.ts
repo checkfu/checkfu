@@ -1,4 +1,3 @@
-import { sha256Hex } from "../Sha256Hex.ts"
 import {
 	MAX_OUTPUT_ENTRIES,
 	MAX_OUTPUT_FILES,
@@ -67,9 +66,8 @@ interface OutputHash {
 export interface OutputFiles {
 	readonly list: (limit: number) => Promise<ReadonlyArray<typeof OutputEntry.Type>>
 	readonly read: (path: string, limit: number) => Promise<Uint8Array<ArrayBuffer>>
-	readonly inspect?: (path: string, limit: number) => Promise<Uint8Array<ArrayBuffer> | "too_large">
-	readonly hash?: (path: string, limit: number) => Promise<OutputHash | "too_large">
-	readonly readRange?: (
+	readonly hash: (path: string, limit: number) => Promise<OutputHash | "too_large">
+	readonly readRange: (
 		path: string,
 		offset: number,
 		length: number,
@@ -199,10 +197,6 @@ export const makeStoredOutputFiles = (
 			return entries
 		},
 		read: async (path, limit) => readOutput(locateOutput(path), limit),
-		inspect: async (path, limit) => {
-			const output = locateOutput(path)
-			return output.size > limit ? "too_large" : readOutput(output, limit)
-		},
 		hash: async (path, limit) => {
 			const output = locateOutput(path)
 			if (output.size > limit) {
@@ -258,14 +252,10 @@ const changedDuringCapture = (error: unknown): boolean =>
 	["ENOENT", "ENOTDIR", "EAGAIN"].some((code) => hasCode(error, code))
 
 export const makeSessionOutputs = (
-	files: {
+	files: Omit<OutputFiles, "list"> & {
 		readonly list: (
 			limit: number,
 		) => Promise<ReadonlyArray<Pick<typeof OutputEntry.Type, "path" | "type">>>
-		readonly read: OutputFiles["read"]
-		readonly inspect?: OutputFiles["inspect"]
-		readonly hash?: OutputFiles["hash"]
-		readonly readRange?: OutputFiles["readRange"]
 	},
 	options?: { readonly maxFileBytes?: number },
 ) => {
@@ -331,36 +321,18 @@ export const makeSessionOutputs = (
 
 			const listed: Array<OutputFile> = []
 			for (const path of ordered.slice(0, MAX_OUTPUT_FILES)) {
-				if (files.hash !== undefined) {
-					const hashed = await files.hash(path, maxFileBytes).catch((error: unknown) => {
-						if (changedDuringCapture(error)) {
-							return null
-						}
-						throw error
-					})
-					if (hashed === null) {
-						skipped.push({ path, reason: "Changed while it was being read." })
-					} else if (hashed === "too_large" || hashed.size > maxFileBytes) {
-						skipped.push({ path, reason: `Larger than ${maxFileBytes} bytes.` })
-					} else {
-						listed.push({ path, sha256: hashed.sha256, size: hashed.size })
-					}
-					continue
-				}
-				const bytes = await (
-					files.inspect?.(path, maxFileBytes) ?? files.read(path, maxFileBytes + 1)
-				).catch((error: unknown) => {
+				const hashed = await files.hash(path, maxFileBytes).catch((error: unknown) => {
 					if (changedDuringCapture(error)) {
 						return null
 					}
 					throw error
 				})
-				if (bytes === null) {
+				if (hashed === null) {
 					skipped.push({ path, reason: "Changed while it was being read." })
-				} else if (bytes === "too_large" || bytes.byteLength > maxFileBytes) {
+				} else if (hashed === "too_large" || hashed.size > maxFileBytes) {
 					skipped.push({ path, reason: `Larger than ${maxFileBytes} bytes.` })
 				} else {
-					listed.push({ path, sha256: await sha256Hex(bytes), size: bytes.byteLength })
+					listed.push({ path, sha256: hashed.sha256, size: hashed.size })
 				}
 			}
 			if (skipped.length > MAX_OUTPUT_FILES) {
@@ -405,15 +377,7 @@ export const makeSessionOutputs = (
 				if (offset !== undefined || length !== undefined) {
 					const start = offset ?? 0
 					const span = length ?? size - start
-					const bytes = await (
-						files.readRange !== undefined
-							? files.readRange(path, start, span)
-							: files
-									.read(path, size + 1)
-									.then((all) =>
-										all.byteLength === size ? all.subarray(start, start + span) : null,
-									)
-					).catch((error: unknown) => {
+					const bytes = await files.readRange(path, start, span).catch((error: unknown) => {
 						if (changedDuringCapture(error)) {
 							return null
 						}

@@ -9,7 +9,11 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
-import { automationRunId, automationRunPosition } from "@checkfu/domain/Automation"
+import {
+	automationRunId,
+	automationRunPosition,
+	decodeAutomationPolling,
+} from "@checkfu/domain/Automation"
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
@@ -25,8 +29,10 @@ import {
 	INITIAL_RUN_SCHEMA,
 } from "./AutomationMigrations.ts"
 import * as Semaphore from "effect/Semaphore"
+import { nextScheduledAt } from "./AutomationScheduleFiring.ts"
 import type {
 	RunStepInput,
+	AutomationDetailsRecord,
 	AutomationDraftRecord,
 	AutomationVersionRecord,
 } from "./AutomationRuntimeStore.ts"
@@ -167,6 +173,35 @@ type Publication = RevisionGuard & {
 	readonly draft?: DraftGuard
 }
 
+type Creation = {
+	readonly automationId: string
+	readonly workspace: string
+	readonly parentSessionId: string | null
+	readonly scheduleCron: string | null
+	readonly metadata: string
+	readonly definition: Publication["definition"]
+	readonly marks: Readonly<Record<string, string>>
+}
+
+export const SCHEDULE_JOB = "automation_schedule_tick"
+export const POLL_JOB = "automation_poll_tick"
+const POLL_JOB_ID = "automation:poll-tick"
+
+/** The alarm that fires the slot `scheduledAt`, which a retried job's due time no longer shows. */
+export const scheduleJob = (dueAt: number, scheduledAt: number) => ({
+	jobId: "automation:schedule-tick",
+	kind: SCHEDULE_JOB,
+	dueAt,
+	payload: { scheduledAt },
+	policy: "retry" as const,
+})
+export const pollJob = (dueAt: number) => ({
+	jobId: POLL_JOB_ID,
+	kind: POLL_JOB,
+	dueAt,
+	policy: "retry" as const,
+})
+
 const ERASED_TABLES = [
 	"automation_meta",
 	"automation_details",
@@ -279,6 +314,56 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			runtimeStore.saveDraft(input.base, input.next)
 			return true
 		})
+	/** Arms what starts an active Automation, in the transaction of the change that needs it. */
+	const armAlarms = ({ schedule_json, polling_json }: AutomationDetailsRecord) => {
+		const nowMs = now()
+		const next = nextScheduledAt(schedule_json, nowMs)
+		if (next !== undefined) {
+			saveAlarmJob(sql, scheduleJob(next, next))
+		}
+		const polling = decodeAutomationPolling(polling_json ?? undefined)
+		if (polling === undefined) {
+			return
+		}
+		const dueAt = nowMs + polling.every_seconds * 1000
+		// A poll already due may be running with the configuration it read before, so it does not count.
+		const waiting = sqlOne(
+			sql,
+			"SELECT 1 FROM alarm_jobs WHERE job_id = ? AND due_at > ? AND due_at <= ?",
+			POLL_JOB_ID,
+			nowMs,
+			dueAt,
+		)
+		if (waiting === undefined) {
+			saveAlarmJob(sql, pollJob(dueAt))
+		}
+	}
+
+	const create = (input: Creation) =>
+		sql.transaction(() => {
+			const { name, graph_json, ...fields } = input.definition
+			const config = upsertConfig({
+				automationId: input.automationId,
+				tenantId: input.workspace,
+				name,
+				status: "active",
+				graphJson: graph_json,
+				scheduleCron: input.scheduleCron,
+			})
+			const details = runtimeStore.patchDetailsInTransaction({
+				...fields,
+				metadata_json: input.metadata,
+				parent_session_id: input.parentSessionId,
+				revision: 1,
+			})
+			runtimeStore.recordVersion({ ...input.definition, version: 1 })
+			for (const [key, value] of Object.entries(input.marks)) {
+				setPollingCursor(key, value)
+			}
+			armAlarms(details)
+			return { config, details }
+		})
+
 	const publishRevision = (input: Publication) =>
 		sql.transaction(() => {
 			const config = guarded(input)
@@ -305,6 +390,9 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			if (input.draft) {
 				runtimeStore.saveDraft(0, input.draft.next)
 			}
+			if (next.status === "active") {
+				armAlarms(details)
+			}
 			return { kind: "committed", config: next, details } as const
 		})
 
@@ -315,10 +403,12 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			if (config === null || config.status === "archived") {
 				return null
 			}
-			return {
-				config: upsertConfig({ ...config, status: pause_reason === null ? "active" : "paused" }),
-				details: runtimeStore.patchDetailsInTransaction({ pause_reason }),
+			const status = pause_reason === null ? "active" : "paused"
+			const details = runtimeStore.patchDetailsInTransaction({ pause_reason })
+			if (status === "active") {
+				armAlarms(details)
 			}
+			return { config: upsertConfig({ ...config, status }), details }
 		})
 
 	const archive = (input: {
@@ -588,6 +678,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 	return {
 		...runtimeStore,
 		changeDraft,
+		create,
 		publishRevision,
 		serializeRevision: Semaphore.makeUnsafe(1).withPermits(1),
 		beginPlatformEdit: () => {

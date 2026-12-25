@@ -118,6 +118,57 @@ const validateNoSecrets = (
 	}
 }
 
+/** The JSON a schema accepts, written as a TypeScript type. A secret or a field no value fits is left out. */
+const typeText = (
+	schema: Json | undefined,
+	components: JsonRecord,
+	seen: ReadonlySet<string> = new Set(),
+): string => {
+	if (!isJsonRecord(schema)) {
+		return "unknown"
+	}
+	const text = (child: Json | undefined) => typeText(child, components, seen)
+	const ref = schema["$ref"]
+	if (typeof ref === "string") {
+		const name = ref.slice(SCHEMA_REF_PREFIX.length)
+		return seen.has(name) ? name : typeText(components[name], components, new Set([...seen, name]))
+	}
+	const members = schema["anyOf"] ?? schema["oneOf"]
+	if (isJsonArray(members)) {
+		return [...new Set(members.map(text))].join(" | ")
+	}
+	if (isJsonArray(schema["enum"])) {
+		return schema["enum"].map((value) => JSON.stringify(value)).join(" | ")
+	}
+	if (schema["const"] !== undefined) {
+		return JSON.stringify(schema["const"])
+	}
+	if (schema["type"] === "array") {
+		const item = text(schema["items"])
+		return item.includes(" | ") ? `(${item})[]` : `${item}[]`
+	}
+	const properties = schema["properties"]
+	if (isJsonRecord(properties)) {
+		const required = schema["required"]
+		const fields = Object.entries(properties)
+			.filter(
+				([, field]) =>
+					!(isJsonRecord(field) && "not" in field) && !isSecret(field, components, new Set()),
+			)
+			.map(
+				([name, field]) =>
+					`${name}${isJsonArray(required) && required.includes(name) ? "" : "?"}: ${text(field)}`,
+			)
+		return `{ ${fields.join(", ")} }`
+	}
+	if (schema["type"] === "object") {
+		const value = schema["additionalProperties"]
+		return `Record<string, ${isJsonRecord(value) ? text(value) : "unknown"}>`
+	}
+	const type = schema["type"]
+	return typeof type === "string" ? type : "unknown"
+}
+
 interface Parameter {
 	readonly name: string
 	readonly in: string
@@ -317,6 +368,7 @@ const projectOperation = (
 		new Set(),
 	)
 
+	const { query, body } = properties
 	return {
 		name: exposure.name,
 		title: method.summary,
@@ -324,6 +376,8 @@ const projectOperation = (
 		method: toMcpHttpMethod(httpMethod, label),
 		path: method.path,
 		readOnly,
+		...(query === undefined ? {} : { query: typeText(query, components) }),
+		...(body === undefined ? {} : { body: typeText(body, components) }),
 		...(idempotencyHeader === undefined
 			? {}
 			: {

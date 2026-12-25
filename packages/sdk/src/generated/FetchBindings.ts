@@ -1691,7 +1691,7 @@ export class BudgetsResource {
 		)
 	}
 
-	/** Update a budget's name, thresholds, or enforcement action. */
+	/** Update a budget's name, thresholds, or enforcement action. dry_run previews the change. */
 	update(
 		budgetId: PromiseOperationTypes["budgets.update"]["path"]["budget_id"],
 		params: PromiseOperationTypes["budgets.update"]["body"],
@@ -6171,6 +6171,7 @@ export type JsonCustomTool = {
 	readonly description: string
 	readonly input_schema: { readonly [key: string]: JsonValue }
 	readonly url?: string
+	readonly deferred?: boolean
 }
 export type JsonOpenApiSignInCredential = {
 	readonly id: string
@@ -6307,6 +6308,7 @@ export type JsonAgentToolset = {
 		readonly name: JsonBuiltinToolName
 		readonly enabled?: boolean
 		readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+		readonly take_replies?: boolean
 	}>
 }
 export type JsonBrowserToolName = "browser" | "request_browser_handoff"
@@ -6371,6 +6373,7 @@ export type JsonAgentToolInput =
 			readonly description: string
 			readonly input_schema: { readonly [key: string]: JsonValue }
 			readonly url?: string
+			readonly deferred?: boolean
 	  }
 	| {
 			readonly operations: ReadonlyArray<{
@@ -6489,6 +6492,7 @@ export type JsonAgentToolInput =
 				readonly name: JsonBuiltinToolName
 				readonly enabled?: boolean
 				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+				readonly take_replies?: boolean
 			}>
 	  }
 	| {
@@ -6651,6 +6655,7 @@ export type JsonAgentToolInputInput =
 			readonly description: string
 			readonly input_schema: { readonly [key: string]: JsonValue }
 			readonly url?: string | undefined
+			readonly deferred?: boolean | undefined
 	  }
 	| {
 			readonly operations: ReadonlyArray<{
@@ -6811,6 +6816,7 @@ export type JsonAgentToolInputInput =
 						readonly name: JsonBuiltinToolNameInput
 						readonly enabled?: boolean | undefined
 						readonly permission_policy?: { readonly type: JsonPermissionPolicyInput } | undefined
+						readonly take_replies?: boolean | undefined
 				  }>
 				| undefined
 	  }
@@ -6891,11 +6897,18 @@ export type JsonMessageAgentBodyInput = {
 	readonly wait?: boolean | undefined
 	readonly timeout_ms?: number | undefined
 }
+export type JsonSessionRunStatus =
+	| "queued"
+	| "running"
+	| "requires_action"
+	| "completed"
+	| "stopped"
+	| "failed"
 export type JsonAgentMessageResource = {
 	readonly type: "agent_message"
 	readonly session_id: string
 	readonly run_id: string
-	readonly status: "queued" | "running" | "requires_action" | "completed" | "stopped" | "failed"
+	readonly status: JsonSessionRunStatus
 	readonly text: string | null
 }
 export type JsonPublishAgentBodyInput = { readonly version?: number | undefined }
@@ -8841,6 +8854,8 @@ export type JsonUpdateBudgetBodyInput = {
 	readonly soft_limit?: number | undefined
 	readonly hard_limit?: number | undefined
 	readonly action?: "alert" | "block" | undefined
+	readonly dry_run?: boolean | undefined
+	readonly reason?: string | undefined
 }
 export type JsonCodingTaskInputInput = {
 	readonly source_task?: string | undefined
@@ -8858,13 +8873,6 @@ export type JsonCodingTaskInputInput = {
 	readonly budget_micro_usd: number
 	readonly credential?: string | undefined
 }
-export type JsonSessionRunStatus =
-	| "queued"
-	| "running"
-	| "requires_action"
-	| "completed"
-	| "stopped"
-	| "failed"
 export type JsonFileOrigin =
 	| { readonly type: "upload" }
 	| {
@@ -9409,6 +9417,10 @@ export type JsonTestInboundChannelInput = {
 	readonly text: string
 	readonly timeout_ms?: number | undefined
 }
+export type JsonRequiresActionStopReason = {
+	readonly type: "requires_action"
+	readonly event_ids: ReadonlyArray<string>
+}
 export type JsonStopReason = {
 	readonly type:
 		| "end_turn"
@@ -9418,10 +9430,6 @@ export type JsonStopReason = {
 		| "budget_unavailable"
 		| "refusal"
 		| "tool_limit"
-}
-export type JsonRequiresActionStopReason = {
-	readonly type: "requires_action"
-	readonly event_ids: ReadonlyArray<string>
 }
 export type JsonTurnCost = {
 	readonly micro_usd: number | null
@@ -10356,7 +10364,7 @@ export type JsonSessionStatusIdleEvent = {
 	readonly type: "session.status_idle"
 	readonly created_at: string
 	readonly processed_at: string | null
-	readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason
+	readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason
 	readonly turn: number
 	readonly stop_details: {
 		readonly type: "refusal"
@@ -11629,14 +11637,16 @@ export interface PromiseOperationTypes {
 				readonly first_turn?: {
 					readonly status: JsonAutomationRunFirstTurnStatus
 					readonly stop_reason:
-						| "end_turn"
-						| "interrupted"
-						| "retries_exhausted"
-						| "budget_reached"
-						| "budget_unavailable"
-						| "refusal"
-						| "tool_limit"
-						| "requires_action"
+						| (
+								| "end_turn"
+								| "interrupted"
+								| "retries_exhausted"
+								| "budget_reached"
+								| "budget_unavailable"
+								| "refusal"
+								| "tool_limit"
+								| "requires_action"
+						  )
 						| null
 					readonly event_seq: number
 					readonly updated_at: string
@@ -11769,14 +11779,16 @@ export interface PromiseOperationTypes {
 			readonly first_turn?: {
 				readonly status: JsonAutomationRunFirstTurnStatus
 				readonly stop_reason:
-					| "end_turn"
-					| "interrupted"
-					| "retries_exhausted"
-					| "budget_reached"
-					| "budget_unavailable"
-					| "refusal"
-					| "tool_limit"
-					| "requires_action"
+					| (
+							| "end_turn"
+							| "interrupted"
+							| "retries_exhausted"
+							| "budget_reached"
+							| "budget_unavailable"
+							| "refusal"
+							| "tool_limit"
+							| "requires_action"
+					  )
 					| null
 				readonly event_seq: number
 				readonly updated_at: string
@@ -12677,14 +12689,16 @@ export interface PromiseOperationTypes {
 				readonly first_turn?: {
 					readonly status: JsonAutomationRunFirstTurnStatus
 					readonly stop_reason:
-						| "end_turn"
-						| "interrupted"
-						| "retries_exhausted"
-						| "budget_reached"
-						| "budget_unavailable"
-						| "refusal"
-						| "tool_limit"
-						| "requires_action"
+						| (
+								| "end_turn"
+								| "interrupted"
+								| "retries_exhausted"
+								| "budget_reached"
+								| "budget_unavailable"
+								| "refusal"
+								| "tool_limit"
+								| "requires_action"
+						  )
 						| null
 					readonly event_seq: number
 					readonly updated_at: string
@@ -12783,14 +12797,16 @@ export interface PromiseOperationTypes {
 			readonly first_turn?: {
 				readonly status: JsonAutomationRunFirstTurnStatus
 				readonly stop_reason:
-					| "end_turn"
-					| "interrupted"
-					| "retries_exhausted"
-					| "budget_reached"
-					| "budget_unavailable"
-					| "refusal"
-					| "tool_limit"
-					| "requires_action"
+					| (
+							| "end_turn"
+							| "interrupted"
+							| "retries_exhausted"
+							| "budget_reached"
+							| "budget_unavailable"
+							| "refusal"
+							| "tool_limit"
+							| "requires_action"
+					  )
 					| null
 				readonly event_seq: number
 				readonly updated_at: string
@@ -12820,6 +12836,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12847,6 +12870,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12880,6 +12910,13 @@ export interface PromiseOperationTypes {
 				readonly soft_threshold_reached: boolean
 				readonly hard_threshold_reached: boolean
 				readonly blocked_by_unpriced_request: boolean
+				readonly effect?: {
+					readonly daily_average_units: number | null
+					readonly reaches_limit_at: string | null
+					readonly blocks_now: boolean
+					readonly running_sessions: ReadonlyArray<string>
+					readonly running_automation_runs: ReadonlyArray<string>
+				}
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
@@ -12909,6 +12946,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12936,6 +12980,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12963,6 +13014,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12990,6 +13048,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -14293,7 +14358,7 @@ export interface PromiseOperationTypes {
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
-			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -15023,7 +15088,7 @@ export interface PromiseOperationTypes {
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
-			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -16465,7 +16530,7 @@ export interface PromiseOperationTypes {
 						readonly type: "session.status_idle"
 						readonly created_at: string
 						readonly processed_at: string | null
-						readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason
+						readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason
 						readonly turn: number
 						readonly stop_details: {
 							readonly type: "refusal"
@@ -17038,7 +17103,7 @@ export interface PromiseOperationTypes {
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
-			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -17088,7 +17153,7 @@ export interface PromiseOperationTypes {
 				readonly turn: number
 				readonly status: JsonSessionRunStatus
 				readonly actor: string | null
-				readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+				readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
 				readonly held_by?: JsonStopReason | null
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
@@ -17128,7 +17193,7 @@ export interface PromiseOperationTypes {
 			readonly turn: number
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
-			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null

@@ -406,6 +406,12 @@ export const CustomTool = Schema.Struct({
 	description: NonEmptyString.check(Schema.isMaxLength(MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH)),
 	input_schema: Schema.JsonObject,
 	url: Schema.optionalKey(CustomToolUrl),
+	deferred: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Offer the tool to the model only after tool_search finds it, by its name or description. Until then its input_schema takes no room in the model's context. Default false.",
+		}),
+	),
 })
 export type CustomTool = typeof CustomTool.Type
 
@@ -685,7 +691,25 @@ export const AgentToolset = Schema.Struct({
 			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on.",
 	}),
 	configs: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields }))
+		Schema.Array(
+			Schema.Struct({
+				name: BuiltinToolName,
+				...PermissionConfig.fields,
+				take_replies: Schema.optionalKey(
+					Schema.Boolean.annotate({
+						description:
+							"Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false.",
+					}),
+				),
+			}).check(
+				Schema.makeFilter(
+					({ name, take_replies }) =>
+						take_replies === undefined ||
+						name === "send_channel_message" ||
+						`take_replies is a setting of send_channel_message, not ${name}.`,
+				),
+			),
+		)
 			.check(Schema.isMaxLength(BUILTIN_TOOL_NAMES.length))
 			.annotate({
 				description:
@@ -1647,21 +1671,35 @@ export type ImageInputBlock = typeof ImageInputBlock.Type
 export const InputBlock = Schema.Union([TextBlock, ImageInputBlock])
 export type InputBlock = typeof InputBlock.Type
 
-export const StopReason = Schema.Struct({
-	type: Schema.Literals([
-		"end_turn",
-		"interrupted",
-		"retries_exhausted",
-		"budget_reached",
-		"budget_unavailable",
-		"refusal",
-		"tool_limit",
-	]),
-})
+/**
+ * The values a response field has today, open to ones a later release adds: a client passes a new value on
+ * instead of failing the whole response. Its type and its JSON schema still name the known values. For
+ * responses only; a request keeps the strict list, so a typo is refused.
+ */
+export const mayGrow = <const L extends ReadonlyArray<string>>(known: Schema.Literals<L>) =>
+	Schema.String.check(
+		Schema.makeFilter(() => true, {
+			...known.ast.annotations,
+			toJsonSchema: () => ({ enum: known.literals }),
+			knownValues: known.ast,
+		}),
+	) as Schema.Codec<L[number], string>
+
+const StopReasonType = Schema.Literals([
+	"end_turn",
+	"interrupted",
+	"retries_exhausted",
+	"budget_reached",
+	"budget_unavailable",
+	"refusal",
+	"tool_limit",
+])
+
+export const StopReason = Schema.Struct({ type: mayGrow(StopReasonType) })
 export type StopReason = typeof StopReason.Type
 
 export const IdleStopReason = Schema.Struct({
-	type: Schema.Literals([...StopReason.fields.type.literals, "requires_action"]),
+	type: mayGrow(Schema.Literals([...StopReasonType.literals, "requires_action"])),
 })
 export type IdleStopReason = typeof IdleStopReason.Type
 
@@ -1749,7 +1787,7 @@ export const TraceParent = Schema.String.check(
 export type TraceParent = typeof TraceParent.Type
 
 export const RetryStatus = Schema.Struct({
-	type: Schema.Literals(["retrying", "exhausted", "terminal"]),
+	type: mayGrow(Schema.Literals(["retrying", "exhausted", "terminal"])),
 })
 export type RetryStatus = typeof RetryStatus.Type
 
@@ -2050,7 +2088,7 @@ export const SessionEventFields = {
 		subagent_usage: Schema.Struct({ input_tokens: NonNegativeInt, output_tokens: NonNegativeInt }),
 	},
 	"session.machine_used": {
-		reason: MachineUseReason,
+		reason: mayGrow(MachineUseReason),
 		machine: MachineTime,
 	},
 } as const
@@ -2490,7 +2528,7 @@ export const SessionSnapshot = Schema.Struct({
 	}),
 	id: SessionId,
 	type: Schema.Literal("session"),
-	status: SessionStatus,
+	status: mayGrow(SessionStatus),
 	requires_action: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description: "Whether a turn is waiting for a tool approval or result.",
@@ -4428,6 +4466,30 @@ export type BudgetAction = typeof BudgetAction.Type
 export const BudgetStatus = Schema.Literals(["active", "paused", "archived"])
 export type BudgetStatus = typeof BudgetStatus.Type
 
+/** What a change to a budget would do, as a dry run answers it. */
+export const BudgetEffect = Schema.Struct({
+	daily_average_units: Schema.NullOr(NonNegativeInt).annotate({
+		description:
+			"What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes.",
+	}),
+	reaches_limit_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
+		description:
+			"When spend reaches hard_limit at that average. Null when it already has, when the window ends first, when nothing was used, and when the budget is not active.",
+	}),
+	blocks_now: Schema.Boolean.annotate({
+		description: "Whether the budget would refuse model requests as soon as the change is saved.",
+	}),
+	running_sessions: Schema.Array(SessionId).annotate({
+		description:
+			"Running sessions whose next model request would be refused, at most 100. Empty unless blocks_now is true.",
+	}),
+	running_automation_runs: Schema.Array(Schema.String).annotate({
+		description:
+			"Running automation runs a workspace budget would stop, at most 100. For another scope, the sessions they run are in running_sessions.",
+	}),
+})
+export type BudgetEffect = typeof BudgetEffect.Type
+
 export const Budget = Schema.Struct({
 	id: BudgetId,
 	type: Schema.Literal("budget"),
@@ -4449,6 +4511,9 @@ export const Budget = Schema.Struct({
 		description:
 			"A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends",
 	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+	effect: Schema.optionalKey(BudgetEffect).annotate({
+		description: "What the change would do. Present only in the answer to an update with dry_run.",
+	}),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),

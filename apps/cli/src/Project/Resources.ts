@@ -466,6 +466,11 @@ export const automationDependencyIds = (body: {
 				return [action.agent_id]
 			case "message":
 				return [action.session_id]
+			case "batch":
+				return [
+					...(action.agent === undefined ? [] : [action.agent.id]),
+					...(action.environment_id === undefined ? [] : [action.environment_id]),
+				]
 			case "agent":
 				return [
 					...(action.agent === undefined ? [] : [action.agent.id]),

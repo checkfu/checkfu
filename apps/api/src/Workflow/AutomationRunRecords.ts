@@ -247,6 +247,7 @@ const StoredRunProgressSchema = Schema.Struct({
 	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
 	branch_steps: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(AutomationRunStep))),
 	inherited_steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
+	next: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 
 const StoredRunRecoveryMetaSchema = Schema.Struct({
@@ -446,6 +447,8 @@ export interface StoredRunProgress {
 	readonly steps: ReadonlyArray<AutomationRunStep>
 	readonly branch_steps?: Readonly<Record<string, ReadonlyArray<AutomationRunStep>>>
 	readonly inherited_steps?: ReadonlyArray<AutomationRunStep>
+	/** The node after the last step, or null when that step was the run's last. */
+	readonly next?: string | null
 }
 
 export interface StoredRunRecoveryMeta {
@@ -584,6 +587,7 @@ export const parseRunProgress = (raw: string): StoredRunProgress => {
 		steps: parsed.steps ?? [],
 		...(parsed.branch_steps === undefined ? {} : { branch_steps: parsed.branch_steps }),
 		...(parsed.inherited_steps === undefined ? {} : { inherited_steps: parsed.inherited_steps }),
+		...(parsed.next === undefined ? {} : { next: parsed.next }),
 	}
 }
 
