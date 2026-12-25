@@ -58,6 +58,18 @@ it.each([
 		const { layer, closeAll, tenantClient } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
 			{
+				// From the fourth model call on, no run answers about its budget.
+				wrapAutomationClient: (client) => ({
+					...client,
+					forRun: (runId) => {
+						const run = client.forRun(runId)
+						return {
+							...run,
+							reportBudgetSpend: (report) =>
+								prompts.length < 4 ? run.reportBudgetSpend(report) : Effect.die("out of reach"),
+						}
+					},
+				}),
 				webhookAutoDrain: true,
 				webhookSender: {
 					send: ({ body }) =>
@@ -218,6 +230,15 @@ it.each([
 							],
 						})
 						expect(prompts).toHaveLength(3)
+						expect(yield* runOnce(parent.body.id)).toMatchObject({
+							result: "refused",
+							steps: [
+								{ node: "delegate", exit: "out", output: { result: "answered" } },
+								{ node: "again", exit: "error", error: { type: "budget_unavailable" } },
+								{},
+							],
+						})
+						expect(prompts).toHaveLength(4)
 						return
 					}
 					const hook = yield* call("POST", "/v1/webhooks", {
