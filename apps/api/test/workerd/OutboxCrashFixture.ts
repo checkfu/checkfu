@@ -20,7 +20,8 @@ import { ArtifactBucket } from "../../src/Artifacts/ArtifactBucket.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { PlacedObjectHost } from "../../src/PlacedDurableObjects.ts"
 import { RepoClient, RepoClientLocalLive } from "../../src/Repo/RepoClient.ts"
-import { RepoLineageDO, RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
+import { RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
+import { RepoLineageDO } from "../../src/Repo/RepoWorkerDef.ts"
 import { lineageBlobKey } from "../../src/Repo/RepoStore.ts"
 import {
 	SessionDO,
@@ -31,7 +32,8 @@ import { SessionClient, SessionClientLive } from "../../src/Session/SessionClien
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
 import { decodeSessionExtendedContext } from "../../src/Session/SessionSnapshotCodec.ts"
 import { MAX_INLINE_TOOL_RESULT_BYTES } from "../../src/Session/SessionStore.ts"
-import { TenantDO, TenantDOLive, TenantBytePurge } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDOLive, TenantBytePurge } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 
 const WORKSPACE_ID = "ws_outbox_crash"

@@ -134,6 +134,7 @@ import type {
 	WorkspaceBudgetAdmission,
 } from "./TenantStore.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
+import { TenantDO } from "./TenantWorkerDef.ts"
 
 /** Strict cross-object input payload schema for `TenantDO.readTurnContext`. */
 export const TenantTurnContextInputSchema = Schema.Struct({
@@ -1192,9 +1193,6 @@ export type TenantObjectShape = {
 	}) => Effect.Effect<TenantAutomationResourceClaimResult>
 	readonly clearAutomationResourceRefs: (automationId: string) => Effect.Effect<void>
 }
-
-/** Durable Object binding for tenant metadata, resources, vaults, budgets, API keys, and audit trails. */
-export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
 
 /** Lets Tenant alarms ask the byte owner to purge a tombstoned resource and confirm completion. */
 export const TenantBytePurge = Context.Reference<(kind: ByteKind, id: string) => Promise<void>>(
