@@ -496,6 +496,8 @@ const agentTurnRingMs = (runningMs: number) => Math.min(15_000, 2000 + Math.floo
 const runEventType = (status: AutomationRunSettlement["public_status"]) =>
 	status === "started" ? "automation_run.succeeded" : (`automation_run.${status}` as const)
 
+const DELETING: ReadonlySet<string> = new Set(["erasing", "erased"])
+
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const remoteAutomations = yield* AutomationClient
 	// A drive inside a run's own object calls the object directly, never through its stub.
@@ -4048,7 +4050,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					: config.status === "paused" && !allowPaused
 						? { status: "paused" as const }
 						: (yield* tenants.workspacePaused(input.workspace_id))
-							? { status: "workspace_paused" as const }
+							? {
+									status: "workspace_paused" as const,
+									deleting: DELETING.has(
+										(yield* tenants.directory.getWorkspace(input.workspace_id))?.status ?? "erased",
+									),
+								}
 							: undefined
 			if (refusal !== undefined) {
 				// A copy of an event that has its run is answered with it, whatever was stopped since.

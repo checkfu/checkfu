@@ -56,12 +56,14 @@ describe("the schedule alarm after a firing", () => {
 
 	it("moves to the next occurrence once the slot started its run or already had one", () => {
 		for (const result of [started, { status: "duplicate", run_id: "arun_auto_1_1" }] as const) {
-			expect(scheduleRearm({ started: result, scheduledAt: DUE, following })).toEqual({
+			expect(scheduleRearm({ started: result, scheduledAt: DUE, following, nowMs: DUE })).toEqual({
 				type: "arm",
 				dueAt: following,
 				scheduledAt: following,
 			})
-			expect(scheduleRearm({ started: result, scheduledAt: DUE, following: null })).toEqual({
+			expect(
+				scheduleRearm({ started: result, scheduledAt: DUE, following: null, nowMs: DUE }),
+			).toEqual({
 				type: "exhausted",
 			})
 		}
@@ -69,15 +71,24 @@ describe("the schedule alarm after a firing", () => {
 
 	it("retries a slot refused for capacity until the next occurrence is due", () => {
 		const refused = (retry_at_ms: number) => ({ status: "at_capacity", retry_at_ms }) as const
-		expect(scheduleRearm({ started: refused(DUE + 5000), scheduledAt: DUE, following })).toEqual({
+		expect(
+			scheduleRearm({ started: refused(DUE + 5000), scheduledAt: DUE, following, nowMs: DUE }),
+		).toEqual({
 			type: "arm",
 			dueAt: DUE + 5000,
 			scheduledAt: DUE,
 		})
 		expect(
-			scheduleRearm({ started: refused(DUE + 5000), scheduledAt: DUE, following: null }),
+			scheduleRearm({
+				started: refused(DUE + 5000),
+				scheduledAt: DUE,
+				following: null,
+				nowMs: DUE,
+			}),
 		).toEqual({ type: "arm", dueAt: DUE + 5000, scheduledAt: DUE })
-		expect(scheduleRearm({ started: refused(following), scheduledAt: DUE, following })).toEqual({
+		expect(
+			scheduleRearm({ started: refused(following), scheduledAt: DUE, following, nowMs: DUE }),
+		).toEqual({
 			type: "arm",
 			dueAt: following,
 			scheduledAt: following,
@@ -85,21 +96,50 @@ describe("the schedule alarm after a firing", () => {
 	})
 
 	it("keeps the next occurrence when the start fails or the workspace is paused", () => {
-		for (const result of ["failed", { status: "workspace_paused" }] as const) {
-			expect(scheduleRearm({ started: result, scheduledAt: DUE, following })).toEqual({
+		for (const result of ["failed", { status: "workspace_paused", deleting: false }] as const) {
+			expect(scheduleRearm({ started: result, scheduledAt: DUE, following, nowMs: DUE })).toEqual({
 				type: "arm",
 				dueAt: following,
 				scheduledAt: following,
 			})
 		}
-		expect(scheduleRearm({ started: "failed", scheduledAt: DUE, following: null })).toEqual({
+		expect(
+			scheduleRearm({ started: "failed", scheduledAt: DUE, following: null, nowMs: DUE }),
+		).toEqual({
 			type: "retry",
 		})
 	})
 
+	it("keeps a one-time slot of a paused workspace, waiting longer each time up to 15 minutes", () => {
+		const minute = 60_000
+		const paused = { status: "workspace_paused", deleting: false } as const
+		const waits: Array<number> = []
+		let nowMs = DUE
+		for (let tries = 0; tries < 7; tries++) {
+			const rearm = scheduleRearm({ started: paused, scheduledAt: DUE, following: null, nowMs })
+			if (rearm.type !== "arm") {
+				throw new Error(`The slot was given up: ${rearm.type}.`)
+			}
+			expect(rearm.scheduledAt).toBe(DUE)
+			waits.push((rearm.dueAt - nowMs) / minute)
+			nowMs = rearm.dueAt
+		}
+		expect(waits).toEqual([1, 1, 2, 4, 8, 15, 15])
+		expect(
+			scheduleRearm({
+				started: { ...paused, deleting: true },
+				scheduledAt: DUE,
+				following: null,
+				nowMs: DUE,
+			}),
+		).toEqual({ type: "stop" })
+	})
+
 	it("is not armed again for an Automation paused, archived or deleted meanwhile", () => {
 		for (const status of ["paused", "archived", "not_found"] as const) {
-			expect(scheduleRearm({ started: { status }, scheduledAt: DUE, following })).toEqual({
+			expect(
+				scheduleRearm({ started: { status }, scheduledAt: DUE, following, nowMs: DUE }),
+			).toEqual({
 				type: "stop",
 			})
 		}
