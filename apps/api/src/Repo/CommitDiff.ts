@@ -4,7 +4,7 @@ import { FILE_HEADERS_ONLY, createTwoFilesPatch } from "diff"
 import * as Effect from "effect/Effect"
 import { textOf } from "./RefMerge.ts"
 import type { RepoStub } from "./RepoClient.ts"
-import { SESSION_STATE_DIRECTORY } from "../Workspace/WorkspacePolicy.ts"
+import { SESSION_STATE_DIRECTORY } from "../WorkspacePaths.ts"
 import { isSymlinkMode } from "./RepoStore.ts"
 import type { DiffEntry } from "./RepoStore.ts"
 

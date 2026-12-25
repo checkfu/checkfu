@@ -6803,7 +6803,7 @@ it(
 					},
 				})
 			const nameless = yield* signed(privately("1750000000.000004", "Who am I?", "U HUMAN"))
-			expect(yield* json(nameless)).toEqual({ status: "accepted" })
+			expect(yield* json(nameless)).toEqual({ status: "ignored" })
 			expect(yield* ask(privately("1750000000.000005", "It is me", "UHUMAN"))).toMatchObject({
 				text: "Reply to It is me",
 			})

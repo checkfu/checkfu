@@ -1676,6 +1676,7 @@ describe("saving the next version of a mounted artifact", () => {
 					for (const [path, body] of [
 						["/v1/sessions", { ...opened, resources: [writable(id)] }],
 						[`/v1/sessions/${writer.id}/fork`, {}],
+						[`/v1/sessions/${writer.id}/replay`, { turn: 1 }],
 						["/v1/automations", automation],
 					] as const) {
 						const send = (headers: Record<string, string>) =>
