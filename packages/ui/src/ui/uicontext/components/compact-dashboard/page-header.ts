@@ -78,6 +78,6 @@ export const PageHeader = <
 			options.details,
 			options.description === undefined
 				? null
-				: h.p.attrs(sx(ui.hint)).children(options.description),
+				: h.p.attrs(sx(ui.hint, ui.breakAnywhere)).children(options.description),
 		)
 }
