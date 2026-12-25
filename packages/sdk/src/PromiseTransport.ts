@@ -22,6 +22,7 @@ import {
 	attemptMayBeDone,
 	computeRetryDelayMs,
 	connectionFailureMessage,
+	hasRequestKey,
 	idempotencyKeyRefusal,
 	isRedirectStatus,
 	keyFunctionAnswerError,
@@ -519,6 +520,7 @@ export const fetchOnce = async (
 	request: PreparedRequest,
 	signal: AbortSignal,
 	socket?: (url: string, headers: Headers, signal: AbortSignal) => Promise<Response>,
+	safeToRepeat = false,
 ): Promise<Response> => {
 	const { config } = runtime
 	const send = config.fetch ?? ((input, init) => globalThis.fetch(input, init))
@@ -564,7 +566,7 @@ export const fetchOnce = async (
 		}
 		throw new TransportFailure(
 			new APIConnectionError({
-				message: connectionFailureMessage(error, describe),
+				message: connectionFailureMessage(error, describe, safeToRepeat),
 				cause: error,
 			}),
 		)
@@ -605,6 +607,9 @@ export const sendRequest = async <A>(
 	const maxRetries = resolveMaxRetries(options?.maxRetries, config.maxRetries)
 	const timeoutMs = resolveTimeoutMs(options?.timeout, config.timeoutMs)
 	const describe = `${request.method} ${config.baseURL}${request.path}`
+	// The caller can repeat a write with its own key. It never sees a generated one.
+	const callerKeyed = hasRequestKey(options)
+	const uncertainMethod = callerKeyed ? undefined : request.method
 
 	const attempt = async (): Promise<SentResponse<A>> => {
 		const { controller, release } = linkSignals([signal, lifecycle])
@@ -614,7 +619,7 @@ export const sendRequest = async <A>(
 			timer = setTimeout(() => controller.abort(TIMEOUT), timeoutMs)
 		}
 		try {
-			const response = await fetchOnce(runtime, request, controller.signal)
+			const response = await fetchOnce(runtime, request, controller.signal, undefined, callerKeyed)
 			received = response
 			if (!accept(response.status)) {
 				throw await errorFromResponse(
@@ -644,7 +649,7 @@ export const sendRequest = async <A>(
 					})
 				}
 				throw new APIConnectionTimeoutError({
-					message: timeoutMessage(formatMillis(timeoutMs ?? 0), request.method),
+					message: timeoutMessage(formatMillis(timeoutMs ?? 0), uncertainMethod),
 				})
 			}
 			if (controller.signal.aborted) {
@@ -675,7 +680,7 @@ export const sendRequest = async <A>(
 				) {
 					throw mayBeDone ? afterUncertainAttempt(failure) : failure
 				}
-				mayBeDone ||= attemptMayBeDone(failure, request.method)
+				mayBeDone ||= attemptMayBeDone(failure, uncertainMethod)
 				const retryAfterMs =
 					isAPIStatusError(failure) && failure.headers !== undefined
 						? parseRetryAfterMs(Object.fromEntries(failure.headers), Date.now())

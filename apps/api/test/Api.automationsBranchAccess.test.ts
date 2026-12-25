@@ -92,7 +92,7 @@ const pollUntil = <A>(
 const run = async <A>(
 	body: (
 		api: ReturnType<typeof makeClient> & {
-			reads: { id: string; meta: number; details: number }
+			reads: { id: string; count: number }
 			/** objects that refuse their next `eraseContents`, as one of the release before does */
 			updating: Set<string>
 			/** runs read as v0.0.9 left them when their delivery was deleted: marked, with all they held */
@@ -110,7 +110,7 @@ const run = async <A>(
 		return await Effect.runPromise(
 			Effect.gen(function* () {
 				const client = yield* AutomationClient
-				const reads = { id: "", meta: 0, details: 0 }
+				const reads = { id: "", count: 0 }
 				const updating = new Set<string>()
 				const marked = new Set<string>()
 				const cursors = new Set<string>()
@@ -138,27 +138,25 @@ const run = async <A>(
 											? Effect.die(new ObjectUpdating({ method: "eraseContents" }))
 											: stub.eraseContents(),
 									),
-								getRun: () =>
+								getRecord: () =>
 									Effect.suspend(() => {
 										if (id === reads.id) {
-											reads.meta++
+											reads.count++
 										}
-										return stub.getRun()
-									}),
-								getDetails: () =>
-									Effect.suspend(() => {
-										if (id === reads.id) {
-											reads.details++
-										}
-										return stub
-											.getDetails()
-											.pipe(
-												Effect.map((details) =>
-													marked.has(id)
-														? { ...details, delivery_sealed: true, delivery_erased: true }
-														: details,
-												),
-											)
+										return stub.getRecord().pipe(
+											Effect.map((record) =>
+												marked.has(id)
+													? {
+															...record,
+															details: {
+																...record.details,
+																delivery_sealed: true,
+																delivery_erased: true,
+															},
+														}
+													: record,
+											),
+										)
 									}),
 							}
 						},
@@ -573,9 +571,9 @@ describe("Automation branch access and top-level run node validation", () => {
 					}
 
 					const readOnce = Effect.fnUntraced(function* (path: string) {
-						Object.assign(api.reads, { id: runAStart.body.id, meta: 0, details: 0 })
+						Object.assign(api.reads, { id: runAStart.body.id, count: 0 })
 						const response = yield* api.get<RunBody>(path)
-						expect(api.reads).toMatchObject({ meta: 1, details: 1 })
+						expect(api.reads).toMatchObject({ count: 1 })
 						return response
 					})
 					const alias = `/v1/automations/${wsANestedAuto.body.id}/runs/1`

@@ -16,6 +16,7 @@ import {
 	calibrateDecision,
 	criteriaArtifactRead,
 	decodeAutomationPolling,
+	decodeGraph,
 	encodeAutomationPolling,
 	encodePlatformAutomationConfig,
 	hasAutomationSessionInputs,
@@ -641,19 +642,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					continue
 				}
 				seen.add(branchId)
-				const stub = automations.forRun(branchId)
-				const meta = yield* stub.getRun()
+				const { meta, details } = yield* automations.forRun(branchId).getRecord()
 				if (
 					meta === null ||
 					meta.tenantId !== ws ||
 					meta.status === "completed" ||
 					meta.status === "failed" ||
-					meta.status === "cancelled"
+					meta.status === "cancelled" ||
+					details.cancel_requested
 				) {
-					continue
-				}
-				const details = yield* stub.getDetails()
-				if (details.cancel_requested) {
 					continue
 				}
 				const pos = parseRunPosition(details.position_json)
@@ -681,12 +678,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (position === undefined) {
 				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
 			}
-			const stub = automations.forRun(raw)
-			const meta = yield* stub.getRun()
+			const { meta, details } = yield* automations.forRun(raw).getRecord()
 			if (meta === null || meta.tenantId !== ws || meta.automationId !== position.id) {
 				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
 			}
-			const details = yield* stub.getDetails()
 			if (!details.delivery_sealed) {
 				return { position, meta, details }
 			}
@@ -913,7 +908,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const { meta, details } = record
 			const base = yield* expandRun(record)
 			const withRec = yield* withRecoveryCandidate(base, meta, details)
-			const run = yield* withOutputPreviews(withRec)
+			const limited = Option.exists(
+				decodeGraph(meta.graphJson || undefined),
+				(graph) => graph.run_budget_micro_usd !== undefined,
+			)
+			const budget = limited ? yield* automations.forRun(meta.runId).getBudgetUse() : null
+			const run = yield* withOutputPreviews(budget === null ? withRec : { ...withRec, budget })
 			if (branch_id === undefined) {
 				const outcome = parseRunOutcome(meta.outputsJson)
 				const hasStored =

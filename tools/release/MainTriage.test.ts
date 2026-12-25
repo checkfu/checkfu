@@ -71,6 +71,10 @@ it("reruns a leg with the command and step limit ci.yml gives it", () => {
 		machineImages: "true",
 	})
 	expect(named("journeys (browser)")?.chrome).not.toBe("")
+	expect(named("journeys (browser-dashboard)")).toMatchObject({
+		machineImages: "false",
+		chrome: named("journeys (browser)")?.chrome,
+	})
 	expect(ci).toContain(
 		`timeout-minutes: \${{ startsWith(matrix.group, 'browser') && ${BROWSER_STEP_TIMEOUT} || ${JOURNEY_STEP_TIMEOUT} }}`,
 	)

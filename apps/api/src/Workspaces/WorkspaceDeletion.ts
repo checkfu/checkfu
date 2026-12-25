@@ -11,6 +11,7 @@ import { eraseMemoryVersions } from "../MemoryAccess.ts"
 import type { RepoClient } from "../Repo/RepoClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import { EnvironmentLayerObjects } from "../Workspace/EnvironmentLayerObjects.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 
 const DELETION_PAGE_SIZE = 25
@@ -59,6 +60,7 @@ export const firstWorkspaceDeletionStep = (workspaceId: WorkspaceId): WorkspaceD
 export type WorkspaceDeletionServices =
 	| FileStore
 	| ArtifactStore
+	| EnvironmentLayerObjects
 	| TenantClient
 	| SessionRunner
 	| AutomationRunExecutor
@@ -73,8 +75,8 @@ export type WorkspaceDeletionServices =
  * erased, so no late step writes one back. Channels go before the vaults, whose credentials end their
  * registrations at the vendor, and the vaults wait until every channel has confirmed.
  * Seals must settle before record erasure.
- * The records phase waits for all File and Artifact owners, including pending purges, before
- * deleting usage, audit and every other record of the workspace. A null result means no more work is needed. Every page is safe to repeat, and each deletes only what the listing still holds, so a
+ * The records phase waits for all File and Artifact owners, including pending purges, and erases the
+ * setup layers of the workspace's Environments, before deleting usage, audit and every other record of the workspace. A null result means no more work is needed. Every page is safe to repeat, and each deletes only what the listing still holds, so a
  * walk that restarts from any page reaches the same end.
  */
 export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: WorkspaceDeletionStep) {
@@ -203,6 +205,17 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 			{ concurrency: 4, discard: true },
 		)
 		return next("records")
+	}
+	// A rebuild still running can store a layer behind this walk. The bucket expires that one.
+	const environments = yield* tenant.pageEnvironmentIds(workspaceId, step.after, DELETION_PAGE_SIZE)
+	const layers = yield* EnvironmentLayerObjects
+	yield* Effect.forEach(environments, ({ id }) => layers.erase(id), {
+		concurrency: 4,
+		discard: true,
+	})
+	const last = environments.at(-1)
+	if (environments.length === DELETION_PAGE_SIZE && last !== undefined) {
+		return { ...step, after: last, step: step.step + 1 }
 	}
 	yield* tenant.eraseWorkspaceRecords(workspaceId)
 	yield* lifecycleBoundary("workspace_delete.directory", workspaceId)
