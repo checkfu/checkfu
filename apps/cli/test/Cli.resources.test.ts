@@ -291,6 +291,25 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("answers help and a missing ID at once while a stdin pipe stays open", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const open = { stdin: Stream.never, stdinIsTerminal: false }
+				const help = yield* cli
+					.run(["vaults:credentials", "create", "--help"], open)
+					.pipe(Effect.timeout("1500 millis"))
+				expect(help.exitCode).toBe(0)
+				expect(help.stdout).toContain("vaults:credentials create --vault-id ID < body.yaml")
+				expect(help.stdout).toContain('{"auth":{"type":"environment_variable","name":"<name>"')
+				const missing = yield* cli
+					.run(["agents", "update", "--name", "Two"], open)
+					.pipe(Effect.timeout("1500 millis"))
+				expect(missing.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(missing.stderr).toContain("--agent-id")
+			}),
+		),
+	)
 	it.live("names the closest webhook event type before all of them", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

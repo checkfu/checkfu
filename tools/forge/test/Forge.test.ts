@@ -27,7 +27,7 @@ import * as OpenApi from "effect/http-api/OpenApi"
 import * as Schema from "effect/Schema"
 import { generateApplySchemas } from "../src/ApplySchemas.ts"
 import { generateCliFiles } from "../src/CliTransformer.ts"
-import { numberMinimums } from "../src/JsonShapes.ts"
+import { readBounds } from "../src/JsonShapes.ts"
 import { generateDocsTables, sessionFilterTable } from "../src/DocsTables.ts"
 import { REPO_ROOT, runGenerate, runGenerateCommand } from "../src/Generate.ts"
 import { exportDeterministicOpenApiJson } from "../src/OpenApiExport.ts"
@@ -2272,7 +2272,7 @@ describe("Cloudflare Forge pipeline", () => {
 	it("shows how to write a JSON flag whose objects need a type", () => {
 		const openApi = exportDeterministicOpenApiJson()
 		const commands =
-			generateCliFiles(parse(openApi), numberMinimums(openApi)).find(
+			generateCliFiles(parse(openApi), readBounds(openApi)).find(
 				(file) => file.path === "Commands.ts",
 			)?.content ?? ""
 		const helpOf = (command: string, flag: string): string => {
@@ -2306,6 +2306,18 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(shapesIn(helpOf("sessions:events send", "event"))).toContain('{"type":"user.interrupt"}')
 		expect(helpOf("automations create", "nodes")).toMatch(/Types: (?:\w+, )*agent(?:, \w+)*$/u)
 		expect(helpOf("agents create", "metadata")).not.toMatch(/Shape|Types:/u)
+		const command = '"command":"checkfu vaults:credentials create --vault-id ID < body.yaml",'
+		const example = commands.slice(commands.indexOf(command) + command.length)
+		const [, text = '""'] = /^"description":("(?:[^"\\]|\\.)*")/u.exec(example) ?? []
+		const [auth = ""] = String(JSON.parse(text)).replace("body.yaml holds ", "").split(" or ")
+		expect(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(auth)).toEqual({
+			auth: {
+				type: "static_secret",
+				scope: { match: "exact", targets: ["<targets>"] },
+				send: { type: "header", name: "<name>", value: "<value>" },
+				token: "<token>",
+			},
+		})
 	})
 
 	it("repeats every query field a method lists as repeatable", () => {

@@ -12,6 +12,7 @@ import { errorMessage } from "../api.ts"
 import { workflowApi } from "../workflow-api.ts"
 import { workspaceRunLabels } from "../automation-run-label.ts"
 import { automationRunPath } from "../automation-run-path.ts"
+import { focusIsFree } from "../effect-ui/FocusOnMount.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
 import {
 	ListWorkspaceWorkflowRuns,
@@ -81,7 +82,7 @@ const FocusAnswer = Mount.make(
 				const focused = document.activeElement
 				if (
 					link.isConnected &&
-					(focused === document.body || focused?.getAttribute("data-approval-run") === scopeId)
+					(focusIsFree(document) || focused?.getAttribute("data-approval-run") === scopeId)
 				) {
 					link.focus()
 				}
