@@ -185,6 +185,7 @@ const probeLive = OutboxWakeProbe.make(
 					},
 					traces: {
 						sealTraceHeaders: () => Effect.succeed(null),
+						rewrapTraceHeaders: () => Effect.succeed({ status: "skipped" }),
 						sendTrace: (_workspace, id) =>
 							Effect.sync(() => {
 								traces.push(id)
