@@ -1,5 +1,5 @@
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
-import { MessageAgentBody } from "@checkfu/sdk/Api"
+import { CreateSessionRunBody, CreateStatelessRunBody, MessageAgentBody } from "@checkfu/sdk/Api"
 import { idempotencyHeaderError } from "@checkfu/sdk/IdempotencyKey"
 import { MAX_ARTIFACT_BODY_BYTES } from "@checkfu/sdk/Schemas"
 import * as McpProtocol from "effect/ai/McpProtocol"
@@ -85,17 +85,35 @@ const parseCanonicalApiPath = (raw: string) =>
 	})
 
 const decodeMessageBody = Schema.decodeUnknownOption(MessageAgentBody)
+const decodeSessionRunBody = Schema.decodeUnknownOption(CreateSessionRunBody)
+const decodeStatelessRunBody = Schema.decodeUnknownOption(CreateStatelessRunBody)
 
-const responseBudget = (operation: GeneratedToolDescriptor, body: Schema.Json | undefined) => {
-	if (operation.name !== "agents_message") {
-		return TOOL_RESPONSE_TIMEOUT
+/** How long the API holds a request while a run goes on: only three operations do, and only for a body they accept. */
+const heldWait = (operation: GeneratedToolDescriptor, body: Schema.Json | undefined): number => {
+	const strict = { onExcessProperty: "error" } as const
+	switch (operation.name) {
+		case "agents_message":
+			return Option.match(decodeMessageBody(body, strict), {
+				onNone: () => 0,
+				onSome: (message) => (message.wait === false ? 0 : (message.timeout_ms ?? 60_000)),
+			})
+		case "sessions_createRun":
+			return Option.match(decodeSessionRunBody(body, strict), {
+				onNone: () => 0,
+				onSome: (run) => (run.wait === true ? (run.timeout_ms ?? 30_000) : 0),
+			})
+		case "runs_create":
+			return Option.match(decodeStatelessRunBody(body, strict), {
+				onNone: () => 0,
+				onSome: (run) => run.timeout_ms ?? 30_000,
+			})
+		default:
+			return 0
 	}
-	const message = decodeMessageBody(body, { onExcessProperty: "error" })
-	if (Option.isNone(message) || message.value.wait === false) {
-		return TOOL_RESPONSE_TIMEOUT
-	}
-	return TOOL_RESPONSE_TIMEOUT + (message.value.timeout_ms ?? 60_000)
 }
+
+const responseBudget = (operation: GeneratedToolDescriptor, body: Schema.Json | undefined) =>
+	TOOL_RESPONSE_TIMEOUT + heldWait(operation, body)
 
 const executeOneCall = (
 	client: HttpClient.HttpClient,
@@ -113,7 +131,7 @@ const executeOneCall = (
 	},
 	readOnly: boolean,
 	index?: number,
-): Effect.Effect<Schema.JsonObject, Schema.Json> =>
+): Effect.Effect<Schema.JsonObject, Readonly<Record<string, Schema.Json>>> =>
 	Effect.gen(function* () {
 		const scopedClient = HttpClient.withScope(client)
 		const request = HttpClientRequest.make(call.method)(call.path).pipe(
@@ -131,7 +149,8 @@ const executeOneCall = (
 		let successful = false
 		const unknownOutcome = () =>
 			noUsableReply(
-				readOnly,
+				call.operation.readOnly ||
+					(call.operation.idempotent && call.operation.idempotencyKey === undefined),
 				call.operation.idempotencyKey !== undefined && call.idempotencyKey !== undefined,
 				successful,
 				index,
@@ -206,10 +225,8 @@ const executeInOrder = (
 				if (calls.length === 1) {
 					return yield* Effect.fail(outcome.failure)
 				}
-				const failure = outcome.failure
 				const answer: Schema.JsonObject = {
-					type: "error",
-					error: isApiError(failure) ? { ...failure.error } : failure,
+					...outcome.failure,
 					results,
 					failed_call: { index, method: call.method, path: call.path },
 					not_run: calls.slice(index + 1).map(({ method, path }) => ({ method, path })),
@@ -268,11 +285,12 @@ const QUERY_FILLER = new Set([
 	"with",
 ])
 
-/** The words of a query that can match an endpoint. */
+/** The words of a query that can match an endpoint, without the punctuation a sentence puts around them. */
 const queryTerms = (query: string): ReadonlyArray<string> =>
 	query
 		.toLowerCase()
 		.split(/\s+/u)
+		.map((term) => term.replaceAll(/^[^\w/{]+|[^\w/}]+$/gu, ""))
 		.filter((term) => term.length > 0 && !QUERY_FILLER.has(term))
 
 /**
