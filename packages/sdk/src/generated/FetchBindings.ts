@@ -450,7 +450,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. */
+	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
 	update(
 		agentId: PromiseOperationTypes["agents.update"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.update"]["body"],
@@ -1286,7 +1286,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue. */
+	/** Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue. */
 	pause(
 		automationId: PromiseOperationTypes["automations.pause"]["path"]["automation_id"],
 		options?: PromiseRequestOptions<never>,
