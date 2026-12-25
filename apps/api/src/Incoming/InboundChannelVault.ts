@@ -217,7 +217,14 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			return { status: "uncertain" }
 		}
 		if (!parsed.ok) {
-			return { status: parsed.reconnect === true ? "credential" : "uncertain" }
+			return {
+				status:
+					parsed.reconnect === true
+						? "credential"
+						: parsed.no_effect === true
+							? "unavailable"
+							: "uncertain",
+			}
 		}
 		return statuses.includes(parsed.status)
 			? {
