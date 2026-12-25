@@ -27,10 +27,10 @@ export const SessionRecoveryTickMs = Context.Reference<number>(
 	{ defaultValue: () => RECOVERY_TICK_INTERVAL_MS },
 )
 /** Settled-spend multiplier above the spend limit that triggers runaway session abort. */
-export const RUNAWAY_SPEND_MULTIPLIER = 2
+const RUNAWAY_SPEND_MULTIPLIER = 2
 
 /** Coarse lifecycle state of a session state machine. */
-export type SessionLifecycleStatus = "idle" | "running" | "paused" | "terminated"
+type SessionLifecycleStatus = "idle" | "running" | "paused" | "terminated"
 
 /** Terminal reason explaining why a session turn stopped. */
 export type SessionStopReason =
@@ -72,7 +72,7 @@ export interface SessionSpendState {
 }
 
 /** In-flight tool invocation tracked on the active session turn. */
-export interface OpenToolCall {
+interface OpenToolCall {
 	readonly callId: string
 	readonly toolName: string
 	readonly startedAt: number
@@ -603,6 +603,7 @@ export interface OpenSessionInput {
 	/** The workspace commit the session's machine starts from: a subagent's, its parent's last save. */
 	readonly head_commit_id?: string
 	readonly automation_run?: SessionExtendedContext["automation_run"]
+	readonly budget_run_id?: string
 	readonly channel_conversation?: string
 	/** The one vault where a link the person in the conversation is handed saves their account. */
 	readonly connect_vault?: string

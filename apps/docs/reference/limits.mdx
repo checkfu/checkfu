@@ -3,7 +3,7 @@ title: "Limits"
 description: "Every size, count, timeout, rate, and retention limit Checkfu enforces."
 ---
 
-Limits are identical across deployments. Exceeding a limit fails with `400`, `409` (resource storage caps such as memories per store or credentials per vault), `413`, or `429`, with the error message naming the limit. Lengths are in characters unless marked bytes.
+Limits are identical across deployments, except where a row names a deployment setting. Exceeding a limit fails with `400`, `409` (resource storage caps such as memories per store or credentials per vault), `413`, or `429`, and the error message names the limit, except on `413`, which says only that the body is too large. Lengths are in characters unless marked bytes.
 
 ## Request bodies
 
@@ -51,7 +51,7 @@ Limits are identical across deployments. Exceeding a limit fails with `400`, `40
 | `requires_action_timeout_seconds`       | 60 to 2,592,000 seconds (30 days); omit for unlimited |
 | Approval deny message                   | 4,096                                                 |
 | Environment `name` / `description`      | 256 / 1,024                                           |
-| Environment setup packages / script     | 64 packages / 16,384 characters                       |
+| Environment setup packages / script     | 64 packages per package manager / 16,384 characters   |
 | Environment variables                   | 100 (name 128 characters, value 4,096 characters)     |
 | Environment setup steps                 | 50 (command 16,384 characters, `cwd` 1,024)           |
 | Environment files                       | 100 (256 KiB each, 1 MiB together)                    |
@@ -85,6 +85,7 @@ Custom tools cannot reuse reserved names (`read`, `ls`, `find`, `grep`, `write`,
 | Imported messages per call                | 1,000                                                                                            |
 | Queued messages during a turn             | 32 (33rd returns `429`)                                                                          |
 | Tool calls per turn                       | 500                                                                                              |
+| Tool calls per turn, set by the Agent     | 1 to 1,000 (`max_tool_calls_per_turn`)                                                           |
 | `bash` timeout                            | 120 seconds default, 600 max                                                                     |
 | Image returned to the model               | 1,048,576 bytes                                                                                  |
 | Turn deadline                             | 60 minutes from start or resume, or the Agent's `turn_timeout_seconds` (`model_request_timeout`) |
@@ -95,32 +96,32 @@ Custom tools cannot reuse reserved names (`read`, `ls`, `find`, `grep`, `write`,
 
 ## Session workspace and outputs
 
-| Limit                                                 | Value                                                       |
-| :---------------------------------------------------- | :---------------------------------------------------------- |
-| Files listed / compared / patch size in run diff      | 1,000 / 100 / 1 MiB (max 256 KiB/file)                      |
-| Saved workspace file read / search read               | 1 MiB / 4 MiB (100 matches/entries max)                     |
-| `find` entries / restore commit depth                 | 100,000 entries / 10,000 commits                            |
-| Single committed file / dependency cache archive      | 512 MiB / 2 GiB                                             |
-| Machine idle timeout (`idle_timeout_seconds`)         | 60 to 3,600 seconds (default 600)                           |
-| Machine kept awake by processes (`max_awake_seconds`) | 60 to 86,400 seconds (default 21,600)                       |
-| Process started by the API (`max_seconds`)            | 1 to 86,400 seconds (default 3,600)                         |
-| `/mnt/session/outputs` files / scanned entries        | 500 files / 4,000 entries (100 MiB/file, 512-char dir path) |
+| Limit                                                 | Value                                                                         |
+| :---------------------------------------------------- | :---------------------------------------------------------------------------- |
+| Files listed / compared / patch size in run diff      | 1,000 / 100 / 1 MiB (max 256 KiB/file)                                        |
+| Saved workspace file read / search read               | 1 MiB / 4 MiB (100 matches/entries max)                                       |
+| `find` entries / restore commit depth                 | 100,000 entries / 10,000 commits                                              |
+| Single committed file / dependency cache archive      | 512 MiB / 2 GiB                                                               |
+| Machine idle timeout (`idle_timeout_seconds`)         | 60 to 3,600 seconds (default 600, or the deployment's `CHECKFU_MACHINE_IDLE`) |
+| Machine kept awake by processes (`max_awake_seconds`) | 60 to 86,400 seconds (default 21,600)                                         |
+| Process started by the API (`max_seconds`)            | 1 to 86,400 seconds (default 3,600)                                           |
+| `/mnt/session/outputs` files / scanned entries        | 500 files / 4,000 entries (100 MiB/file, 512-char dir path)                   |
 
 Files over 512 MiB are skipped from incremental commits and captured in the sleep archive instead. Container memory/disk follow [`instance_type`](/concepts/environments#machine-size-and-idle-timeout) (`4 GiB / 8 GB` to `12 GiB / 20 GB`).
 
 ## Memory Stores, Files, and Artifacts
 
-| Limit                                          | Value                                                    |
-| :--------------------------------------------- | :------------------------------------------------------- |
-| Memory Store `name` / `description`            | 256 / 1,024                                              |
-| Memories per store                             | 1,000 (over it returns `409`)                            |
-| Memory content / path                          | 100,000 bytes / 256                                      |
-| File size / `filename` / `content_type`        | 100 MiB / 255 / 128                                      |
-| File TTL (`expires_in_seconds`)                | 3,600 seconds (1 hour) to 31,536,000 seconds (365 days)  |
-| Artifact `name` / files per version            | 256 / 1,000 (`100 MiB` per file, `1 GiB` per version)    |
-| Artifact inline content (file / request)       | 1 MiB / 4 MiB (upload larger files via `POST /v1/files`) |
-| Artifact path / content type / `artifact.json` | 512 / 128 / 65,536 bytes                                 |
-| `save_artifact` tool                           | 256 files, 8 MiB each, 64 MiB total                      |
+| Limit                                    | Value                                                    |
+| :--------------------------------------- | :------------------------------------------------------- |
+| Memory Store `name` / `description`      | 256 / 1,024                                              |
+| Memories per store                       | 1,000 (over it returns `409`)                            |
+| Memory content / path                    | 100,000 bytes / 256                                      |
+| File size / `filename` / `content_type`  | 100 MiB in one request, 500 MiB in parts / 255 / 128     |
+| File TTL (`expires_in_seconds`)          | 3,600 seconds (1 hour) to 31,536,000 seconds (365 days)  |
+| Artifact `name` / files per version      | 256 / 1,000 (`100 MiB` per file, `1 GiB` per version)    |
+| Artifact inline content (file / request) | 1 MiB / 4 MiB (upload larger files via `POST /v1/files`) |
+| Artifact path / content type             | 512 / 128                                                |
+| `save_artifact` tool                     | 256 files, 8 MiB each, 64 MiB total                      |
 
 ## Vaults, Automations, Channels, and Webhooks
 

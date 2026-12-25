@@ -66,7 +66,7 @@ export const makeSessionTokenVerifier = Effect.gen(function* () {
 					? null
 					: yield* Effect.promise(() => verifySessionToken(token, secret, nowSec))
 			if (claims === null) {
-				return yield* reject(401, "Invalid or expired session token.")
+				return yield* reject(401, "Invalid or expired session token. Mint a new one.")
 			}
 			// a token issued before its session's tokens were revoked opens nothing
 			const unrevoked = Option.isNone(tenants)
@@ -91,7 +91,7 @@ export const makeSessionTokenVerifier = Effect.gen(function* () {
 })
 
 /** Refuses a session token that carries none of the scopes. */
-export const requireSessionTokenScope = (
+const requireSessionTokenScope = (
 	claims: SessionTokenClaims,
 	scopes: ReadonlyArray<SessionTokenScope>,
 ) =>

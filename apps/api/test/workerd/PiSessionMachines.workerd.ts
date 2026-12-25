@@ -4,7 +4,8 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { Checkfu, accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
-import { MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
+import { MAX_WORKSPACE_RUNNING_SESSIONS } from "@checkfu/sdk/Limits"
+import { DEFAULT_WORKSPACE_ID, MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
 import { NOT_RECORDED } from "@checkfu/pi/session-protocol"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -40,6 +41,7 @@ import { codingJourney } from "./CodingJourney.ts"
 import { machineStartBudgets } from "./MachineStartBudget.ts"
 import { scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
 import { sessionInterruptionJourney } from "./SessionInterruptionJourney.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const reach = (host: string) =>
 	`curl -sS -m 20 --resolve ${host}:443:10.255.255.1 -w ' status=%{http_code}' https://${host}/api/ping`
@@ -187,7 +189,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 		const createdAgent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Seeded receipt owner",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 		})
 		const fileResponse = await uploadFile(
 			"filename=seeded.txt",
@@ -1185,6 +1187,86 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			)
 			expect(await replyAfterTurn(fork.id, "Look again.", fork.turn + 1)).toContain(both)
 			expect(await changesOf(fork.id, fork.turn + 1)).toEqual([])
+		},
+	)
+
+	it(
+		"keeps the clone out of the first run's diff when the turn before it was taken back",
+		{ timeout: 300_000, tags: ["acceptance"] },
+		async () => {
+			const repo = "/workspace/skipped"
+			const busy = Promise.withResolvers<void>()
+			fakeOpenAI.setHandler(async (req) => {
+				if (req.lastUserText === "Hold the slot.") {
+					await busy.promise
+				}
+				return req.lastUserText === "Add a file." && req.toolOutputs.length === 0
+					? {
+							kind: "tool_call",
+							name: "bash",
+							arguments: { command: "echo new > added.txt", cwd: repo },
+						}
+					: { kind: "reply", text: "Done." }
+			})
+			const limit = async (max_running_sessions: number) =>
+				expect(
+					(
+						await apiJson(`/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+							method: "POST",
+							body: { limits: { max_running_sessions } },
+						})
+					).status,
+				).toBe(200)
+			const send = async (id: string, text: string, actor: string) =>
+				expect(
+					(
+						await apiJson(`/v1/sessions/${id}/events`, {
+							method: "POST",
+							body: { events: [{ ...userMessage(text), actor, admission: "queue" }] },
+						})
+					).status,
+				).toBe(200)
+			const slot = await createSession()
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agentId,
+				environment_id: environmentId,
+				resources: [
+					{
+						type: "github_repository",
+						url: "https://github.com/acme/api",
+						mount_path: repo,
+						authorization_token: TEST_GITHUB_TOKEN,
+					},
+				],
+			})
+			try {
+				await limit(1)
+				await send(slot.id, "Hold the slot.", "alice")
+				await send(session.id, "Never mind.", "alice")
+				const waiting = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+					`/v1/sessions/${session.id}/inputs`,
+				)
+				await send(session.id, "Add a file.", "bob")
+				const cancelled = await apiJson(
+					`/v1/sessions/${session.id}/inputs/${waiting.body.data[0]?.id}`,
+					{ method: "DELETE" },
+				)
+				expect(cancelled.status).toBe(200)
+			} finally {
+				busy.resolve()
+				await limit(MAX_WORKSPACE_RUNNING_SESSIONS)
+			}
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 2, 240_000)
+			const runs = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				`/v1/sessions/${session.id}/runs`,
+			)
+			expect(runs.body.data).toHaveLength(1)
+			const diff = await apiJson<{ readonly files: ReadonlyArray<{ readonly path: string }> }>(
+				`/v1/sessions/${session.id}/runs/${runs.body.data[0]?.id}/diff`,
+			)
+			expect(
+				diff.body.files.map(({ path }) => path).filter((path) => !path.startsWith(`${repo}/.git/`)),
+			).toEqual([`${repo}/added.txt`])
 		},
 	)
 
@@ -3209,7 +3291,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 		const triggeredAgent = await apiJson<{ readonly id: string }>("/v1/agents", {
 			method: "POST",
-			body: { name: "Webhook Fanout Agent", model: "gpt-4o-mini" },
+			body: { name: "Webhook Fanout Agent", model: TEST_MODEL },
 		})
 		expect(triggeredAgent.status).toBe(201)
 
@@ -3255,7 +3337,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			try {
 				const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 					name: "MCP Agent",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					mcp_servers: [
 						{ type: "url", name: "secure", url: secure.url },
 						{ type: "url", name: "open", url: open.url },
@@ -3409,7 +3491,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			try {
 				const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 					name: "Revoked MCP Agent",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					mcp_servers: [{ type: "url", name: "secure", url: secure.url }],
 					tools: [
 						{
@@ -3508,7 +3590,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			})
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Scripted MCP Agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				mcp_servers: [
 					{ type: "url", name: "raw", url: raw.url },
 					{ type: "url", name: "huge", url: huge.url },
@@ -3638,7 +3720,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		}
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Billing agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			tools: [
 				{
 					type: "openapi_toolset",
@@ -3734,7 +3816,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		try {
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Asking Agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				mcp_servers: [{ type: "url", name: "open", url: open.url }],
 				tools: [
 					{
@@ -3853,7 +3935,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				})
 				const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 					name: "Booking Agent",
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					mcp_servers: [{ type: "url", name: "air", url: asking.url }],
 					tools: [
 						{
@@ -3945,7 +4027,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			})
 			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 				name: "Booking Agent",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				mcp_servers: [{ type: "url", name: "air", url: asking.url }],
 				tools: [
 					{

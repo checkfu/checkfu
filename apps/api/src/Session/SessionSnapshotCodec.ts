@@ -52,6 +52,8 @@ export interface SessionExtendedContext {
 		readonly branch_id?: string
 		readonly node: string
 	}
+	/** The Automation run whose budget holds this Session, a subagent's too. */
+	readonly budget_run_id?: string
 	readonly key?: string
 	readonly channel_conversation?: string
 	/** The one vault where a link the person in the conversation is handed saves their account. */
@@ -156,6 +158,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	machine_credentials: Schema.optionalKey(Schema.Array(StoredMachineCredentialSchema)),
 	vault_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	automation_run: Schema.optionalKey(StoredAutomationRunSchema),
+	budget_run_id: Schema.optionalKey(Schema.String),
 	key: Schema.optionalKey(Schema.String),
 	channel_conversation: Schema.optionalKey(Schema.String),
 	connect_vault: Schema.optionalKey(Schema.String),
@@ -221,6 +224,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		machine_credentials: record.machine_credentials ?? [],
 		vault_ids: record.vault_ids ?? [],
 		...(automationRun === undefined ? {} : { automation_run: automationRun }),
+		...(record.budget_run_id === undefined ? {} : { budget_run_id: record.budget_run_id }),
 		...(record.key === undefined ? {} : { key: record.key }),
 		...(record.channel_conversation === undefined
 			? {}
@@ -261,7 +265,7 @@ const MAX_RETAINED_TURNS = 16
 const MAX_RETAINED_CHARACTERS = 32_768
 
 /** Appends a completed turn exchange to retained history within turn and character budgets. */
-export const retainPublishedTurn = (
+const retainPublishedTurn = (
 	history: ReadonlyArray<PublishedTurn>,
 	turn: number,
 	input: ReadonlyArray<string>,
@@ -326,12 +330,11 @@ export const contextAfterReply = (
 }
 
 /** The user side of an exchange whose imported conversation opened with the assistant. */
-export const IMPORTED_OPENING = "(The conversation continues from before this point.)"
+const IMPORTED_OPENING = "(The conversation continues from before this point.)"
 /** The assistant side of an imported exchange the conversation never answered. */
-export const IMPORTED_NO_REPLY = "(No reply.)"
+const IMPORTED_NO_REPLY = "(No reply.)"
 /** The user side of the exchange that carries an import's summary. */
-export const IMPORTED_SUMMARY_REQUEST =
-	"Summarize the conversation before the messages that follow."
+const IMPORTED_SUMMARY_REQUEST = "Summarize the conversation before the messages that follow."
 
 /**
  * The exchanges a session's first turn seeds its conversation with after an import: the summary, then
@@ -422,7 +425,7 @@ const decodeModelSpendLimitOpt = Schema.decodeUnknownOption(
 )
 
 /** Decodes a serialized model spend limit in micro-USD, falling back to `fallback` when absent. */
-export const decodeModelSpendLimitMicroUsd = (
+const decodeModelSpendLimitMicroUsd = (
 	raw: string | null,
 	fallback?: number,
 ): number | undefined => {

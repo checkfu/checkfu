@@ -1,7 +1,7 @@
 import type { ApiCalls } from "../src/ApiCalls.ts"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
-import { describe, expect, it } from "@effect/vitest"
+import { describe, expect, it, vi } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
@@ -167,7 +167,7 @@ describe("Named API keys", () => {
 	})
 
 	it("revokes dashboard credentials and follows role changes without exposing keys", async () => {
-		await run((call, _tenants, dashboard) =>
+		await run((call, { directory }, dashboard) =>
 			Effect.gen(function* () {
 				const open = (key: string) => dashboard({ type: "open", key })
 				expect(yield* open("wrong")).toBeNull()
@@ -235,7 +235,13 @@ describe("Named API keys", () => {
 				expect((yield* call("GET", "/v1/api_keys", undefined, bearer(access))).status).toBe(403)
 				const headers = bearer(token)
 				expect(yield* open(token)).toBeNull()
+				const reads = (["getDashboard", "getNamedApiKey", "activeMember"] as const).map((method) =>
+					vi.spyOn(directory, method),
+				)
+				expect(yield* dashboard({ type: "inspect", token })).toMatchObject({ type: "active" })
 				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(200)
+				// The dashboard's own check and the request's: one read of the directory each.
+				expect(reads.map(({ mock }) => mock.calls.length)).toEqual([2, 0, 0])
 				expect(
 					(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" }, headers)).status,
 				).toBe(403)
@@ -616,7 +622,8 @@ describe("Named API keys", () => {
 				expect(sent.status).toBe(403)
 				expect(decodeError(sent.body).error).toMatchObject({
 					type: "permission_error",
-					message: "This API key does not have the sessions:write scope.",
+					message:
+						"This call needs the sessions:write scope. The API key was made without it, or the role of its workspace member does not allow it.",
 				})
 				expect((yield* call("GET", "/v1/agents", undefined, asReader)).status).toBe(403)
 
@@ -665,6 +672,31 @@ describe("Named API keys", () => {
 		)
 	})
 
+	it("tells a caller without a key how to send one, and gives every wrong key the same answer", async () => {
+		await run((call) =>
+			Effect.gen(function* () {
+				const refusal = (headers: Readonly<Record<string, string>>) =>
+					Effect.map(call("GET", "/v1/auth/verify", undefined, headers), (res) => {
+						expect(res.status).toBe(401)
+						return decodeError(res.body).error.message
+					})
+				const noKey =
+					"No API key was sent. Send it as Authorization: Bearer <key> or in the x-api-key header."
+				expect(yield* refusal({})).toBe(noKey)
+				expect(yield* refusal({ "x-api-key": "" })).toBe(noKey)
+
+				const archived = decodeKey((yield* call("POST", "/v1/api_keys", { name: "old" })).body)
+				yield* call("POST", `/v1/api_keys/${archived.id}/archive`)
+				for (const secret of [archived.secret ?? "", `cfk_${"A".repeat(43)}`, "not-a-key"]) {
+					expect(yield* refusal(bearer(secret))).toBe("Invalid or missing API key.")
+				}
+				expect(yield* refusal(bearer("ses_tok_none"))).toBe(
+					"Invalid or expired session token. Mint a new one.",
+				)
+			}),
+		)
+	})
+
 	it("serves project routes with the root key when API-key storage is omitted", async () => {
 		const base = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
@@ -680,6 +712,7 @@ describe("Named API keys", () => {
 			"budgets",
 			"usage",
 			"audit",
+			"activity",
 		])
 		const projectApi = HttpApi.make(CheckfuApi.identifier)
 			.add(health, ...Object.values(projectGroups))

@@ -29,9 +29,10 @@ import type { CloudflareDecisionInput } from "./CloudflareDecisionGateway.ts"
 
 export const SYSTEM_ONE_KEY_ENV = "TYPESAFE_API_KEY"
 export const SYSTEM_ONE_KEY_MESSAGE = `Set ${SYSTEM_ONE_KEY_ENV} on the deployment or select a saved credential with provider_credential_id.`
-export const JUDGMENT_CREDENTIAL_REJECTED = "judgment_credential_rejected"
+const JUDGMENT_CREDENTIAL_REJECTED = "judgment_credential_rejected"
+/** The model refused the question itself, so the same question is refused again. */
 export const JUDGMENT_REQUEST_REFUSED = "judgment_request_refused"
-export const JUDGMENT_FAILED = "judgment_failed"
+const JUDGMENT_FAILED = "judgment_failed"
 
 const ANSWER = "answer"
 const RETRIES = 2
@@ -129,6 +130,7 @@ const refused = (error_type: string, message: string, unrecoverable: boolean) =>
 
 const RETRYABLE = "retryable"
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504, 529])
+const REFUSED_QUESTION_STATUS_CODES = new Set([400, 404, 413, 422])
 
 const refusalOf = (
 	status: number,
@@ -143,14 +145,13 @@ const refusalOf = (
 	if (RETRYABLE_STATUS_CODES.has(status)) {
 		return RETRYABLE
 	}
-	if (status >= 500) {
-		return refused(JUDGMENT_FAILED, `The decision model failed (HTTP ${status}).`, false)
-	}
-	return refused(
-		JUDGMENT_REQUEST_REFUSED,
-		`The decision model refused the question (HTTP ${status}).`,
-		false,
-	)
+	return REFUSED_QUESTION_STATUS_CODES.has(status)
+		? refused(
+				JUDGMENT_REQUEST_REFUSED,
+				`The decision model refused the question (HTTP ${status}).`,
+				false,
+			)
+		: refused(JUDGMENT_FAILED, `The decision model failed (HTTP ${status}).`, false)
 }
 
 export const SystemOneJudgmentLive = Judgment.toLayer(

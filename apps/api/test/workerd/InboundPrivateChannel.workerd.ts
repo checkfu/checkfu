@@ -6,6 +6,7 @@ import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 interface BotRequest {
 	readonly chat_id?: string | number
@@ -126,7 +127,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Private channel agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Private channel agent", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Private channel environment" }),
 				api.createResource("/v1/vaults", { display_name: "Private channel vault" }),
 			])
@@ -356,7 +357,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Telegram agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Telegram agent", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Telegram environment" }),
 				api.createResource("/v1/vaults", { display_name: "Telegram vault" }),
 			])

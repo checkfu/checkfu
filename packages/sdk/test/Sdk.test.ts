@@ -28,6 +28,8 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
 import {
+	SessionRunResource,
+	SessionRunStatus,
 	AgentResource,
 	AutomationRunResource,
 	CreateSessionBody,
@@ -4864,6 +4866,50 @@ describe("@checkfu/sdk", () => {
 					null,
 					"retry",
 				])
+			}),
+		)
+
+		it.live("passes on a stop reason and a status this release does not know", () =>
+			Effect.gen(function* () {
+				const frame = (
+					seq: number,
+					type: string,
+					fields: Readonly<Record<string, Schema.Json>>,
+				) => {
+					const event = {
+						id: `sevt_${seq}`,
+						seq,
+						created_at: "2026-12-24T00:00:00.000Z",
+						processed_at: "2026-12-24T00:00:00.000Z",
+						type,
+						turn: seq,
+						...fields,
+					}
+					return sseFrame(event)
+				}
+				const waiting = { type: "requires_action", event_ids: ["sevt_call"] }
+				const fetch = async () =>
+					new Response(
+						frame(1, "session.status_idle", { stop_reason: { type: "sleeping" } }) +
+							frame(2, "session.status_idle", { stop_reason: waiting }) +
+							frame(3, "session.error", {
+								error: { type: "new_error", message: "m", retry_status: { type: "paused" } },
+							}) +
+							sseFrame(sampleArchivedEvent(4)),
+						{ headers: { "content-type": "text/event-stream" } },
+					)
+				yield* Effect.gen(function* () {
+					const client = yield* CheckfuClient
+					const events = yield* Stream.runCollect(client.sessions.events.stream("sess_1"))
+					expect(events).toMatchObject([
+						{ type: "session.status_idle", stop_reason: { type: "sleeping" } },
+						{ type: "session.status_idle", stop_reason: waiting },
+						{ type: "session.error", error: { retry_status: { type: "paused" } } },
+						{ type: "session.archived" },
+					])
+				}).pipe(Effect.provide(makeEffectLayer(fetch)))
+				expect(Schema.is(SessionRunResource.fields.status)("hibernated")).toBe(true)
+				expect(Schema.is(SessionRunStatus)("hibernated")).toBe(false)
 			}),
 		)
 

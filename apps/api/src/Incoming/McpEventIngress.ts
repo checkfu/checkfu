@@ -24,14 +24,14 @@ import { McpEventRunner } from "./McpEventRunner.ts"
 import { McpEventSigning } from "./McpEventSigning.ts"
 import { verifyBoundMcpEventCallback } from "./VerifyMcpEventCallback.ts"
 
-export interface PortableMcpEventArgumentHint {
+interface PortableMcpEventArgumentHint {
 	readonly type: "string" | "boolean" | "integer" | "number"
 	readonly description?: string
 	readonly required?: boolean
 	readonly enum?: ReadonlyArray<string | number | boolean>
 }
 
-export interface PortableMcpEventEditorHint {
+interface PortableMcpEventEditorHint {
 	readonly name: string
 	readonly summary?: string
 	readonly arguments?: Readonly<Record<string, PortableMcpEventArgumentHint>>
@@ -115,6 +115,12 @@ export const makeMcpEventIngress = (
 			return yield* retrieve(workspace, id)
 		})
 
+		// These follow the stored row in other objects, so a repeated create runs them again.
+		const start = Effect.fnUntraced(function* (workspace: WorkspaceId, id: string) {
+			yield* tenants.directory.registerMcpEventSubscriptionDirectory(id, workspace)
+			yield* runner.onConfigured(workspace, id)
+		})
+
 		const create = Effect.fnUntraced(function* (
 			workspace: WorkspaceId,
 			randomId: string,
@@ -133,6 +139,9 @@ export const makeMcpEventIngress = (
 				parsedAddress === null ? payload.mcp_server_url : new URL(parsedAddress).href
 			const existing = yield* known(workspace, id, payload, normalizedAddress)
 			if (existing !== null) {
+				if (existing !== "conflict" && existing.status === "ready") {
+					yield* start(workspace, id)
+				}
 				return existing
 			}
 			if (Option.isNone(origin) || discovery === null) {
@@ -177,7 +186,7 @@ export const makeMcpEventIngress = (
 			if (Option.isNone(valid)) {
 				return "unsupported" as const
 			}
-			const configured = yield* tenants.forTenant(workspace).configureMcpEventSubscription({
+			yield* tenants.forTenant(workspace).configureMcpEventSubscription({
 				id,
 				configuration: {
 					workspace_id: workspace,
@@ -192,18 +201,20 @@ export const makeMcpEventIngress = (
 					reconcile_by_subscribe: profile.reconcileBySubscribe,
 				},
 			})
-			yield* tenants.directory.registerMcpEventSubscriptionDirectory(id, workspace)
-			if (configured.configured) {
-				yield* runner.onConfigured(workspace, id)
-			}
+			yield* start(workspace, id)
 			return yield* known(workspace, id, payload, profile.address)
 		})
 		const revoke = Effect.fnUntraced(function* (workspace: WorkspaceId, id: string) {
 			if ((yield* retrieve(workspace, id)) === null) {
 				return null
 			}
-			const revoked = yield* tenants.forTenant(workspace).revokeMcpEventSubscription(id)
-			if (revoked.revoked) {
+			const { subscription } = yield* tenants.forTenant(workspace).revokeMcpEventSubscription(id)
+			// A repeated revoke starts the cleanup that an earlier one stored and did not start.
+			if (
+				subscription?.status === "revoked" &&
+				subscription.cleanup === "unclaimed" &&
+				subscription.lease !== null
+			) {
 				yield* runner.onRevoked(workspace, id)
 			}
 			return yield* retrieve(workspace, id)

@@ -5,13 +5,13 @@ description: "Build workflows that run on demand, on a schedule, or in response 
 
 An Automation is a workflow that runs on demand, on a schedule, or when an event arrives. Each step can use the delivery and outputs from earlier steps. A workflow can check a condition, call a service, and return a result without a model call. Add an `agent` node when a step needs to open a [Session](/concepts/sessions).
 
-Use the CLI and SDK that match your deployed server revision. CLI 0.0.3 supports the legacy single-Agent definition in `checkfu apply` and recognizes the `started` and `failed` run statuses. SDK 0.0.3 requires an Agent, Environment and starting message in the Automation response. Update both clients to author workflows and read Automations with unset defaults. See [Update Checkfu](/self-hosting/deploy#update-and-roll-back).
+Use the CLI and SDK that match your deployed server revision. See [Update Checkfu](/self-hosting/deploy#update-and-roll-back).
 
 Use **Build a workflow** in the Dashboard or supply `start` and `nodes` in the API or a project file. This example checks a report's delivery for a title and returns it. It runs on demand without an Agent or a model call.
 
 To start with an app, select **Choose an app trigger** on the new Automation page. For a polling integration, select its setup action in the catalog and create the workflow. Then choose a polling recipe and a matching Vault credential in Trigger settings. The polling trigger starts after you save those settings.
 
-Save a unique create key with the intended request before you send it. For a shell workflow, generate it once with `uuidgen > .report-create-key`. Load the same file when retrying after a restart.
+Save a unique create key with the intended request before you send it. For a shell workflow, generate it once with `uuidgen > .report-title-create-key`. Load the same file when retrying after a restart. Each Automation you create needs its own key: the scheduled example below reads `.report-create-key`.
 
 <CodeGroup>
 
@@ -46,7 +46,7 @@ console.log(automation.id)
 ```
 
 ```sh CLI workflow
-export AUTOMATION_CREATE_KEY="$(cat .report-create-key)"
+export AUTOMATION_CREATE_KEY="$(cat .report-title-create-key)"
 checkfu automations create --idempotency-key "${AUTOMATION_CREATE_KEY:?Load the saved create key}" \
   --name "Read a report title" <<'JSON'
 {
@@ -71,7 +71,7 @@ Run the example with input such as `{"title":"Weekly inventory"}` to get that ti
 
 An Agent, Environment and starting message are optional defaults for a workflow. Each `agent` node needs all three and can inherit them or supply its own. When you omit the graph, the Automation uses a single Agent step and requires all three defaults.
 
-Cron expressions run in the supplied IANA time zone. For example, `0 9 * * 1-5` in `America/New_York` fires at 09:00 on weekdays, including daylight saving changes. An Automation that starts with an `agent` node can fire at most once per clock hour. A workflow that starts with another node can fire as often as once per minute. Use `*/5 * * * *` to fire every five minutes. To remove its schedule, update it with `schedule: null`.
+Cron expressions run in the supplied IANA time zone. For example, `0 9 * * 1-5` in `America/New_York` fires at 09:00 on weekdays, including daylight saving changes. An Automation that starts with an `agent` node can fire at most once per clock hour. A workflow that starts with another node can fire as often as once per minute. Use `*/5 * * * *` to fire every five minutes. If the deployment is down when firings come due, the first missed one runs once it is back and the others are skipped. To remove its schedule, update it with `schedule: null`.
 
 ## Run an Agent on a schedule
 
@@ -152,8 +152,6 @@ Ask the Agent to schedule a specific check and say when it should message you. F
 The `resolve_follow_up_tool` Session tool returns the declaration for an eligible MCP tool or OpenAPI operation, including its Vault references. The Agent can put that declaration in the script's tools map. Credential values stay in the Vault.
 
 Each Session can manage up to three live follow-ups. The Session timeline records the scheduling tool call and the Automation ID it returned. The Automation shows its creating Session. Archive the Automation to stop its schedule. Archiving or deleting the creating Session also archives its follow-ups.
-
-The native verification with Harnesses 0.0.37 created a follow-up and delivered one message on each of the eight harnesses. The suite records Grok Build first-turn retry exhaustion when it occurs before the harness calls the connector.
 
 ## Conditions and decisions
 
@@ -269,11 +267,11 @@ A `tool` node uses a vault credential for a public HTTPS target. Give an MCP tar
 
 ### Generate text or JSON with a model
 
-A `model` step sends one prompt to an OpenRouter model using a provider credential from the Automation's workspace. It returns text directly as `{{nodes.<id>.output}}` and records token counts when the provider reports them. A model step opens no Session and has no tools. Preview stops at the model step before sending its prompt.
+A `model` step sends one prompt to a model through a provider credential in the Automation's workspace whose provider serves Chat Completions. It returns text directly as `{{nodes.<id>.output}}` and records token counts when the provider reports them. A model step opens no Session and has no tools. Preview stops at the model step before sending its prompt.
 
 If Checkfu loses the reply after the request may have reached the provider, the step takes the `error` exit with `workflow_model_outcome_unconfirmed`. Checkfu sends at most one model request for that step, including after a Worker restart.
 
-A model step's request counts toward the workspace's budgets and appears in workspace usage with the Automation and run IDs. List a single Automation's requests with `GET /v1/usage?automation_id=<id>`. The cost is the amount OpenRouter reports billing for the reply. If the reply arrives but fails validation, its cost still counts. A `decide` step counts the tokens it reads in the same way. Its service does not report a price, so it counts as no spend.
+A model step's request counts toward the workspace's budgets and appears in workspace usage with the Automation and run IDs. List a single Automation's requests with `GET /v1/usage?automation_id=<id>`. The cost is the amount the provider states for the reply, or the model's listed token price when the reply states none. If the reply arrives but fails validation, its cost still counts. A `decide` step counts the tokens it reads in the same way. Its service does not report a price, so it counts as no spend.
 
 The run's model and decision requests follow the same budget rules as a Session's requests:
 
@@ -288,7 +286,7 @@ start: summarize
 nodes:
   summarize:
     type: model
-    model: openai/gpt-4o-mini
+    model: openai/gpt-6-luna
     provider_credential_id: pcrd_00000000000000000000000000000000
     prompt: "Summarize this report in one sentence: {{trigger.body.report}}"
     output_schema:
@@ -532,9 +530,9 @@ checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"
 
 </CodeGroup>
 
-Set `AUTOMATION_RUN_KEY` from your saved key when using the SDK.
+Set `AUTOMATION_RUN_KEY` from your saved key when using the SDK. In the CLI, `automations run` prints the run; its `id` is the `AUTOMATION_RUN_ID` the later commands take.
 
-`POST /v1/automations/{automation_id}/run` returns a `201` queued receipt with its run `id` and reserved `session_id`. For an automation without a workflow, `automationRuns.retrieve(queued.id)` (`GET /v1/automation_runs/{automation_run_id}`) waits briefly for the Session opening to settle and returns `503` while still starting, which the SDK retries automatically.
+`POST /v1/automations/{automation_id}/run` returns a `201` queued receipt with its run `id`. Its `session_id` is the Session the run opens for an Automation without a workflow, and `null` for a workflow, whose `agent` steps open their own Sessions. For an automation without a workflow, `automationRuns.retrieve(queued.id)` (`GET /v1/automation_runs/{automation_run_id}`) waits briefly for the Session opening to settle and returns `503` while still starting, which the SDK retries automatically.
 
 A workflow is `queued` after admission and `running` while it evaluates steps. Run details can show the current `running` or `waiting` status and recorded steps before the workflow settles. A `waiting` run shows its node and deadline in `wait`. A `started` run opened its terminal agent session. A `succeeded` run finished the graph and can carry a `result` from an `end` node. A `skipped` run followed an exit that stops the path. A `failed` run carries an `error`. Later firings can finish while an earlier run waits. Use `steps` to read the path and probabilities. An admitted Agent step records its Session ID and pinned Agent revision. [Automation webhooks](/concepts/webhooks#events) report run transitions.
 
@@ -542,7 +540,7 @@ If a Worker loses the response to an HTTP write or a tool call, the workflow tak
 
 To run a saved delivery again, select **Rerun**. The new run uses the current published workflow and records the original run ID in `rerun_of`. For a skipped delivery with a default Agent step, select **Run anyway** to start directly at that step.
 
-When the workflow has no `agent` nodes, `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID"` starts at the workflow entry. When it has a single `agent` node or one named `agent`, omitting `--start` starts at that Agent step. Use `--start worth` to choose a different entry or to resolve which node to run when there are multiple Agent steps with no default. References to steps before the chosen node render empty. The API, SDK and MCP use the same `start` option.
+When the workflow has no `agent` nodes, `checkfu automation-runs rerun --automation-run-id "$AUTOMATION_RUN_ID"` starts at the workflow entry. When it has a single `agent` node or one named `agent`, omitting `--start` starts at that Agent step. Use `--start <node>` with a node ID from your workflow to choose a different entry or to resolve which node to run when there are multiple Agent steps with no default. References to steps before the chosen node render empty. The API, SDK and MCP use the same `start` option.
 
 For a failed run whose final step was an unguarded GET, HEAD, or an idempotent tool, open the run and choose **Resume from** the failed step. Recovery uses the original published revision, delivery, and prior outputs. The new trace starts at the failed step and links to the source run in `recovered_from`. Each source run can queue one recovery. Recovery requires the original inputs to remain available and rejects any path that could revisit a completed step. You can also use `checkfu automation-runs recover --automation-run-id "$AUTOMATION_RUN_ID"`, `client.automationRuns.recover(runId)`, or the `automationRuns_recover` MCP tool.
 
@@ -563,6 +561,8 @@ checkfu automation-runs list --automation-id "$AUTOMATION_ID" --trigger-type man
 checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"
 checkfu sessions retrieve --session-id "$SESSION_ID"
 ```
+
+`SESSION_ID` is the run's `session_id`, or the Session ID an `agent` step records in the run's `steps`.
 
 ## Pause and archive
 

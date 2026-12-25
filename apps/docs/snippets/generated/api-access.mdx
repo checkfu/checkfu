@@ -5,6 +5,7 @@
 | `POST`   | `/connect/{token}`                                                               | `connect_link`                           |                              |                                   |
 | `GET`    | `/connect/callback/{issuer}`                                                     | `connect_link`                           |                              |                                   |
 | `GET`    | `/health`                                                                        | `anyone`                                 |                              |                                   |
+| `GET`    | `/v1/activity`                                                                   | `root_key`, `named_key`                  | `activity:read`              |                                   |
 | `POST`   | `/v1/agents/{agent_id}/archive`                                                  | `root_key`, `named_key`                  | `agents:write`               |                                   |
 | `GET`    | `/v1/agents/{agent_id}/eval_suggestions`                                         | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `GET`    | `/v1/agents/{agent_id}/experiment`                                               | `root_key`, `named_key`                  | `agents:read`                |                                   |

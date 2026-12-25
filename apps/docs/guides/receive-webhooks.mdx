@@ -9,7 +9,13 @@ Checkfu signs every [Webhook](/concepts/webhooks) delivery with HMAC-SHA256 usin
 import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu() // reads CHECKFU_WEBHOOK_SECRET, or pass { webhookSecret }
-const event = await client.webhooks.unwrap(rawBody, request.headers)
+
+export async function handleWebhook(request: Request): Promise<Response> {
+	const rawBody = new Uint8Array(await request.arrayBuffer())
+	const event = await client.webhooks.unwrap(rawBody, request.headers)
+	console.log(event.id, event.data.type)
+	return new Response(null, { status: 204 })
+}
 ```
 
 - `client.webhooks.verifySignature(rawBody, headers)` checks the signature without parsing JSON.
@@ -127,7 +133,7 @@ export function webhookHandler(
 ```ts server.ts
 import { createServer } from "node:http"
 import Checkfu from "@checkfu/sdk"
-import { createReceiver, normallyCompletedTurn, webhookHandler } from "./receiver"
+import { createReceiver, normallyCompletedTurn, webhookHandler } from "./receiver.ts"
 
 const secret = process.env.CHECKFU_WEBHOOK_SECRET ?? ""
 if (!secret.startsWith("whsec_")) throw new Error("Set CHECKFU_WEBHOOK_SECRET.")
@@ -151,7 +157,7 @@ const receive = createReceiver(secret, async (event, signal) => {
 			)
 		}
 	} else if (event.data.type === "automation_run.failed") {
-		const run = await client.automationRuns.retrieve(event.data.id, options)
+		const run = await client.automationRuns.retrieve(event.data.id, {}, options)
 		console.log("Automation run failed:", run.id)
 	}
 })
@@ -161,7 +167,7 @@ createServer(webhookHandler(receive)).listen(3000, "127.0.0.1", () =>
 )
 ```
 
-Start the receiver with your signing secret and API credentials:
+Start the receiver with your signing secret and API credentials. The secret is in the answer to the webhook's creation (see [Webhooks](/concepts/webhooks#register-a-webhook)), so for a first local run, follow [Test locally](#test-locally) to get a public URL and register it:
 
 ```sh
 export CHECKFU_WEBHOOK_SECRET="whsec_..."
@@ -174,12 +180,12 @@ npx tsx server.ts
 
 - **Answer within 10 seconds.** Return `204` once handled (or durably enqueued); return `503` on transient failures so Checkfu retries with exponential backoff.
 - **Never redirect.** Any `3xx` response disables the Webhook immediately.
-- **Deduplicate deliveries.** Retries and manual redeliveries reuse the same `webhook-id`. The Assistant example shares in-flight sends and remembers up to 2,048 successful check-ins for 14 days per instance. A restart or eviction loses that history. In production, coordinate deliveries in a durable inbox. If the channel accepted a send but its reply was lost, reconcile the outcome before retrying.
+- **Deduplicate deliveries.** Retries and manual redeliveries reuse the same `webhook-id`. The receiver above shares in-flight deliveries and remembers up to 2,048 handled `webhook-id` values for 14 days per process. A restart loses that history. In production, record deliveries in a durable inbox.
 - **Fetch current state.** Notifications can arrive out of order or after a Session moves to another turn—always read the resource from the API and deduplicate completion work by `(session_id, turn)`.
 
 ## Test locally
 
-Checkfu delivers only to public HTTPS URLs (and skips outbound delivery under `bun run dev`). Expose your local server with a tunnel such as `cloudflared tunnel --url http://127.0.0.1:3000`, register `<tunnel-url>/checkfu`, and send a synthetic test event:
+Checkfu delivers only to public HTTPS URLs (and skips outbound delivery under `bun run dev`). Expose your local server with a tunnel such as `cloudflared tunnel --url http://127.0.0.1:3000`, register `<tunnel-url>/checkfu` as a [Webhook](/concepts/webhooks#register-a-webhook), keep its `id` as `WEBHOOK_ID` and its `signing_secret` as `CHECKFU_WEBHOOK_SECRET`, and send a synthetic test event:
 
 ```sh
 checkfu webhooks test --webhook-id "$WEBHOOK_ID"

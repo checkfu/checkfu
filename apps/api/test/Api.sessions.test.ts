@@ -4449,7 +4449,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const wireRefused = yield* create("fragmented", fragmentedBody)
 					expect(wireRefused.status).toBe(413)
 					expect(yield* Effect.promise(() => wireRefused.json())).toMatchObject({
-						error: { message: "Request body is too large." },
+						error: { message: `Request body exceeds ${MAX_SESSION_BODY_BYTES} bytes.` },
 					})
 
 					const automationBody = (text: string) => ({

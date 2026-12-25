@@ -25,14 +25,14 @@ sequenceDiagram
 	**Webhook-backed custom tools need no stream processor.** If your backend exposes a public HTTPS
 	endpoint, set `url` on the custom tool definition and Checkfu will POST calls directly—accepting a
 	synchronous `2xx` result or an asynchronous `202` followed by `POST /v1/sessions/{session_id}
-	/tool_callbacks/{tool_use_id}`. See [Custom tools](/concepts/tools#custom-tools). Use the
+	/tool_callbacks/{custom_tool_use_id}`. See [Custom tools](/concepts/tools#custom-tools). Use the
 	stream-driven `resumeToolCalls` pattern below when your server runs behind a firewall or prefers
 	pulling calls over SSE.
 </Tip>
 
 ## Create the Agent
 
-Give the Agent a custom tool that your server runs:
+Export `CHECKFU_BASE_URL` and `CHECKFU_API_KEY`, then give the Agent a custom tool that your server runs. Keep the `id` of the answer as `AGENT_ID`:
 
 ```sh
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
@@ -267,13 +267,14 @@ createServer(async (req, res) => {
 			res.writeHead(404).end()
 		}
 	} catch (error) {
-		if (!res.headersSent)
-			res.writeHead(error instanceof Checkfu.APIError ? error.status : 500).end(String(error))
+		// An APIError without a status means that Checkfu could not be reached.
+		const status = error instanceof Checkfu.APIError ? (error.status ?? 502) : 500
+		if (!res.headersSent) res.writeHead(status).end(String(error))
 	}
 }).listen(3000, "127.0.0.1", () => console.log("Listening on http://127.0.0.1:3000"))
 ```
 
-Install the SDK, export `CHECKFU_BASE_URL` and `CHECKFU_API_KEY`, and run the server:
+Install the SDK and run the server with the Agent's ID. `ENVIRONMENT_ID` is the ID of an [Environment](/concepts/environments), for example from `checkfu environments create --name support --transform id -r`:
 
 ```sh
 npm install @checkfu/sdk
@@ -294,7 +295,7 @@ You will see the tool call, the `requires_action` pause, your server's tool resu
 
 ## Stream events to the browser
 
-`relaySession` sets each SSE frame's `id` to `event.seq`, so `EventSource` sends `Last-Event-ID` on reconnect and resumes with no gaps. When an archived Session has no events left after that cursor, the relay returns `204` too. Close `EventSource` on `session.archived`:
+`relaySession` sets each SSE frame's `id` to `event.seq`, so `EventSource` sends `Last-Event-ID` on reconnect and resumes with no gaps. When an archived or terminated Session has no events left after that cursor, the relay returns `204`, and `EventSource` stops reconnecting. Close `EventSource` on `session.archived`:
 
 ```js
 const source = new EventSource(`/sessions/${sessionId}/events`)

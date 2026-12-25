@@ -720,6 +720,26 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		expect(f.grants.read(credential)).toEqual({ type: "unavailable" })
 	})
 
+	it("renews from an answer with null fields and no token type, and keeps the refresh token it had", async () => {
+		const f = fixture({
+			fetch: async () =>
+				Response.json({ access_token: reply.access_token, refresh_token: null, expires_in: null }),
+		})
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: reply.access_token },
+		})
+		expect(f.sent).toHaveLength(1)
+		expect(f.grants.read(credential)).toMatchObject({
+			type: "held",
+			grant: {
+				lifecycle: { phase: "ready" },
+				access_token: reply.access_token,
+				refresh_token: original.refresh_token,
+				expires_at: null,
+			},
+		})
+	})
+
 	it("discards a late refresh after revocation commits before custody is erased", async ({
 		task,
 	}) => {

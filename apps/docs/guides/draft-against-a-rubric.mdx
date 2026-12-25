@@ -7,4 +7,4 @@ Use the **Draft until it passes** [recipe](/guides/automation-workflow-recipes),
 
 Open the run and select **draft**. The trace shows both criteria and their scores for each attempt. A failed check sends a revision request to the same Session. The workflow allows three attempts. If both checks pass, the draft becomes the run result. If the Agent needs input or the final draft misses a criterion, the run directs you to review the Session.
 
-Edit the questions in **Criteria** to state observable requirements for your task. The checks use the Agent's reply text.
+The editor lists the questions under **Output checks**. To change them, select **Edit workflow YAML** and edit `criteria.checks` on the `draft` step so each states an observable requirement for your task. The checks use the Agent's reply text.

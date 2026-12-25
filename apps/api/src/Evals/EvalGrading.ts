@@ -24,11 +24,11 @@ const unfinished = (run: SessionRunResource): string => {
 
 type TextGrader = Exclude<EvalGrader, { readonly type: "rubric" | "code" | "json_schema" }>
 /** A grader the reply's JSON is checked against. */
-export type JsonSchemaGrader = Extract<EvalGrader, { readonly type: "json_schema" }>
+type JsonSchemaGrader = Extract<EvalGrader, { readonly type: "json_schema" }>
 /** A grader a model answers. */
-export type RubricGrader = Extract<EvalGrader, { readonly type: "rubric" }>
+type RubricGrader = Extract<EvalGrader, { readonly type: "rubric" }>
 /** A grader a script answers. */
-export type CodeGrader = Extract<EvalGrader, { readonly type: "code" }>
+type CodeGrader = Extract<EvalGrader, { readonly type: "code" }>
 
 /** What the case gives a rubric or a script: its input, its expected text and the reply. */
 export interface GradedReply {
@@ -78,7 +78,7 @@ const gradeText = (grader: TextGrader, evalCase: EvalCase, text: string): EvalGr
 
 /**
  * Grades a settled run: a run that did not complete fails, and a completed one passes when every grader does.
- * Later when a model or a script could not answer now.
+ * Later when a model or a script could not answer now; the graders after it are not asked.
  */
 export const gradeRun = (
 	graders: ReadonlyArray<EvalGrader>,
@@ -100,29 +100,32 @@ export const gradeRun = (
 		expected: evalCase.expected ?? null,
 		reply: run.text ?? "",
 	}
-	return Effect.map(
-		Effect.forEach(graders, (grader): Effect.Effect<Judged> => {
-			switch (grader.type) {
-				case "rubric":
-					return judges.rubric(grader, reply)
-				case "code":
-					return judges.code(grader, reply)
-				case "json_schema":
-					return judges.json(grader, reply)
-				default:
-					return Effect.succeed({
-						_tag: "Graded",
-						grade: gradeText(grader, evalCase, reply.reply),
-					})
+	const judge = (grader: EvalGrader): Effect.Effect<Judged> => {
+		switch (grader.type) {
+			case "rubric":
+				return judges.rubric(grader, reply)
+			case "code":
+				return judges.code(grader, reply)
+			case "json_schema":
+				return judges.json(grader, reply)
+			default:
+				return Effect.succeed({
+					_tag: "Graded",
+					grade: gradeText(grader, evalCase, reply.reply),
+				})
+		}
+	}
+	return Effect.gen(function* () {
+		const grades: Array<EvalGrade> = []
+		for (const grader of graders) {
+			const judged = yield* judge(grader)
+			if (judged._tag === "Later") {
+				return judged
 			}
-		}),
-		(judged) => {
-			const grades = judged.flatMap((one) => (one._tag === "Graded" ? [one.grade] : []))
-			return grades.length === judged.length
-				? { _tag: "Graded" as const, grades }
-				: { _tag: "Later" as const }
-		},
-	)
+			grades.push(judged.grade)
+		}
+		return { _tag: "Graded" as const, grades }
+	})
 }
 
 /** Where one case of an eval run stands: its run and grades when it started, or why it could not. */

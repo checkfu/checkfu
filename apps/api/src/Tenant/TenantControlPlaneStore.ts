@@ -19,7 +19,7 @@ import {
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 
 const WORKSPACE_COLUMNS =
-	"id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, event_archive_after_turns, revision, created_at, updated_at, archived_at"
+	"id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, queue_when_full, event_archive_after_turns, revision, created_at, updated_at, archived_at"
 const API_KEY_COLUMNS =
 	"id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes, member_id, created_by_member"
 const BUDGET_COLUMNS =
@@ -31,21 +31,21 @@ export const AUDIT_RECORD_COLUMNS =
 	"id, workspace_id, sequence, action, actor_id, resource_id, detail_json, previous_head_hash, content_hash, head_hash, redaction_target_record_id, redaction_original_hash, redaction_replacement_hash, occurred_at_ms"
 
 /** Default workspace identifier used as the directory `TenantDO` key. */
-export const DEFAULT_WORKSPACE_ID_VALUE = "ws_default"
+const DEFAULT_WORKSPACE_ID_VALUE = "ws_default"
 /** Display name assigned to the auto-provisioned default workspace. */
-export const DEFAULT_WORKSPACE_NAME_VALUE = "Default"
+const DEFAULT_WORKSPACE_NAME_VALUE = "Default"
 /** Grace window in milliseconds during which a rotated webhook secret remains valid. */
-export const WEBHOOK_SECRET_ROTATION_GRACE_MS = 86_400_000
+const WEBHOOK_SECRET_ROTATION_GRACE_MS = 86_400_000
 /** Failure duration window in milliseconds before a failing webhook is automatically disabled. */
-export const SUSTAINED_FAILURE_DISABLE_WINDOW_MS = 86_400_000
+const SUSTAINED_FAILURE_DISABLE_WINDOW_MS = 86_400_000
 /** Retention window in milliseconds for `webhook_outcome_dedup` rows, matching the 14-day delivery retention window. */
 export const WEBHOOK_OUTCOME_DEDUP_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const WEBHOOK_OUTCOME_DEDUP_PRUNE_BATCH = 500
 /** Settled-spend multiplier over hard limit that triggers runaway budget abort. */
-export const RUNAWAY_BUDGET_ABORT_MULTIPLIER = 2
+const RUNAWAY_BUDGET_ABORT_MULTIPLIER = 2
 
 /** Lifecycle status of a tenant workspace. */
-export type WorkspaceStatusValue = "active" | "archived" | "erasing" | "erased"
+type WorkspaceStatusValue = "active" | "archived" | "erasing" | "erased"
 
 /**
  * Whether blocking budgets let a model request start: none priced in money applies (`open`), one
@@ -76,6 +76,8 @@ export type TenantWorkspaceRecord = {
 	readonly requests_per_minute: WorkspaceRequestsPerMinute
 	/** Sessions that may run a turn at once. */
 	readonly max_running_sessions: number
+	/** Whether a message that does not say waits for a slot while that many run. */
+	readonly queue_when_full: boolean
 	/** Settled turns a session keeps inline before older ones move to the archive; null keeps all. */
 	readonly event_archive_after_turns: number | null
 	readonly revision: number
@@ -181,7 +183,7 @@ export type TenantWorkspaceBudgetWindowKind = "daily" | "monthly" | "lifetime"
 /** Enforcement action taken when a workspace budget reaches its limit. */
 export type TenantWorkspaceBudgetAction = "alert" | "block"
 /** Lifecycle status of a workspace budget. */
-export type TenantWorkspaceBudgetStatus = "active" | "paused" | "archived"
+type TenantWorkspaceBudgetStatus = "active" | "paused" | "archived"
 
 /** Input for atomically debiting matching active workspace budgets and checking runaway thresholds. */
 export interface TenantSettleWorkspaceBudgetsInput {
@@ -208,7 +210,7 @@ export interface TenantSettleWorkspaceBudgetsInput {
  * settlement in the workspace takes the pending alerts under its own request id, so the callers that publish
  * a settlement's alerts publish these too, and an outbox that delivers the settlement again delivers them again.
  */
-export const STORAGE_ALERT_PENDING = "storage_count"
+const STORAGE_ALERT_PENDING = "storage_count"
 
 /** A budget's spend reached its soft or hard limit in a window; it is told once per window and limit. */
 export interface TenantBudgetAlert {
@@ -279,7 +281,7 @@ export type TenantBudgetCreateResult =
 	| { readonly ok: false; readonly error: "already_exists" | "idempotency_reused" | "invalid" }
 
 /** Operational status of a workspace webhook endpoint. */
-export type TenantWebhookStatus =
+type TenantWebhookStatus =
 	| "active"
 	| "paused"
 	| "disabled_redirect"
@@ -399,7 +401,7 @@ export const computeBudgetPeriodKey = (
 }
 
 /** Converts a calendar budget period key into a monotonically comparable numeric sort order. */
-export const computeCalendarPeriodOrder = (key: string): number => {
+const computeCalendarPeriodOrder = (key: string): number => {
 	if (!/^[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?$/u.test(key)) {
 		return 0
 	}
@@ -431,6 +433,7 @@ const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
 		stop_completed_at: rowNumber(row, "stop_completed_at"),
 		requests_per_minute: decodeRequestsPerMinute(rowNumber(row, "requests_per_minute")),
 		max_running_sessions: rowNumber(row, "max_running_sessions"),
+		queue_when_full: rowNumber(row, "queue_when_full") !== 0,
 		event_archive_after_turns: rowNullableNumber(row, "event_archive_after_turns"),
 		revision: rowNumber(row, "revision"),
 		created_at: rowNumber(row, "created_at"),
@@ -707,6 +710,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					stop_completed_at: 0,
 					requests_per_minute: DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
 					max_running_sessions: DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
+					queue_when_full: false,
 					event_archive_after_turns: null,
 					revision: 1,
 					created_at: ts,
@@ -726,6 +730,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly limits?: {
 			readonly requests_per_minute?: WorkspaceRequestsPerMinute
 			readonly max_running_sessions?: number
+			readonly when_full?: "reject" | "queue"
 		}
 		/** Undefined keeps the setting; null turns the archive off. */
 		readonly event_archive_after_turns?: number | null
@@ -753,6 +758,10 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const admitted = paused === existing.paused && reason === existing.admission_reason
 			const requestsPerMinute = input.limits?.requests_per_minute ?? existing.requests_per_minute
 			const maxRunningSessions = input.limits?.max_running_sessions ?? existing.max_running_sessions
+			const queueWhenFull =
+				input.limits?.when_full === undefined
+					? existing.queue_when_full
+					: input.limits.when_full === "queue"
 			const archiveAfterTurns =
 				input.event_archive_after_turns === undefined
 					? existing.event_archive_after_turns
@@ -764,6 +773,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				admitted &&
 				requestsPerMinute === existing.requests_per_minute &&
 				maxRunningSessions === existing.max_running_sessions &&
+				queueWhenFull === existing.queue_when_full &&
 				archiveAfterTurns === existing.event_archive_after_turns
 			) {
 				return { ok: true as const, workspace: existing }
@@ -774,7 +784,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const stopCompletedAt = paused ? existing.stop_completed_at : 0
 			const nextRevision = existing.revision + 1
 			sql.exec(
-				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, stop_requested_at = ?, stop_completed_at = ?, requests_per_minute = ?, max_running_sessions = ?, event_archive_after_turns = ?, revision = ?, updated_at = ? WHERE id = ?",
+				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, stop_requested_at = ?, stop_completed_at = ?, requests_per_minute = ?, max_running_sessions = ?, queue_when_full = ?, event_archive_after_turns = ?, revision = ?, updated_at = ? WHERE id = ?",
 				nextName,
 				normalizeSearchKey(nextName),
 				nextDescription,
@@ -786,6 +796,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				stopCompletedAt,
 				requestsPerMinute,
 				maxRunningSessions,
+				queueWhenFull ? 1 : 0,
 				archiveAfterTurns,
 				nextRevision,
 				ts,
@@ -805,6 +816,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					stop_completed_at: stopCompletedAt,
 					requests_per_minute: requestsPerMinute,
 					max_running_sessions: maxRunningSessions,
+					queue_when_full: queueWhenFull,
 					event_archive_after_turns: archiveAfterTurns,
 					revision: nextRevision,
 					updated_at: ts,
@@ -2587,10 +2599,12 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			webhookId,
 		).map(decodeWebhookSubscriptionEntry)
 
+	const members = makeMembership(sql, now, createNamedApiKey)
+
 	return {
 		getWorkspace,
-		...makeMembership(sql, now, createNamedApiKey),
-		...makeDashboardStore(sql, now),
+		...members,
+		...makeDashboardStore(sql, now, getNamedApiKey, members.activeMember),
 		ensureDefaultWorkspace,
 		createWorkspace,
 		updateWorkspace,
@@ -2652,6 +2666,3 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		listWebhookSubscriptionHistory,
 	}
 }
-
-/** Return type of `makeTenantControlPlaneStore` exposing control-plane table operations. */
-export type TenantControlPlaneStore = ReturnType<typeof makeTenantControlPlaneStore>

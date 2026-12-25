@@ -299,6 +299,16 @@ describe("Checkfu Code Mode MCP server", () => {
 						id: 3,
 						result: { content: [{ type: "text", text: expect.stringContaining("200") }] },
 					})
+					expect(
+						await (await rpc("tools/call", { name: "list_agents" }, protocolVersion, 8)).json(),
+					).toMatchObject({
+						id: 8,
+						error: {
+							code: -32_602,
+							message:
+								'Unknown tool "list_agents". The tools are search, execute_read, execute_write, message.',
+						},
+					})
 					expect((await rpc("initialize", init, "2026-07-28", 4)).status).toBe(400)
 					expect(
 						(
@@ -545,6 +555,9 @@ describe("Checkfu Code Mode MCP server", () => {
 				expect(missingAuth.status).toBe(401)
 				expect(missingAuth.headers.get("www-authenticate")).toBe("Bearer")
 				expect(missingAuth.headers.get("cache-control")).toBe("no-store")
+				expect(yield* Effect.promise(() => missingAuth.json())).toMatchObject({
+					error: { message: expect.stringContaining("No API key was sent.") },
+				})
 
 				const invalidAuth = yield* fetch(
 					listToolsRequest("/mcp", { authorization: "Bearer ck_invalid" }),
@@ -567,6 +580,9 @@ describe("Checkfu Code Mode MCP server", () => {
 					),
 				)
 				expect(oversized.status).toBe(413)
+				expect(yield* Effect.promise(() => oversized.text())).toContain(
+					`Request body exceeds ${MAX_MCP_BODY_BYTES} bytes.`,
+				)
 
 				const authorized = yield* fetch(
 					listToolsRequest("/mcp", { authorization: `Bearer ${TEST_API_KEY}` }),

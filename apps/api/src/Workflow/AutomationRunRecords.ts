@@ -84,6 +84,7 @@ const StoredRunTriggerSchema = Schema.Struct({
 	is_inline_branch: Schema.optionalKey(Schema.Boolean),
 	root_run_id: Schema.optionalKey(Schema.String),
 	ancestors: Schema.optionalKey(Schema.Array(Schema.String)),
+	parent_budget_run_id: Schema.optionalKey(Schema.String),
 	start_node: Schema.optionalKey(Schema.String),
 	recovery: Schema.optionalKey(StoredRunRecoverySourceSchema),
 	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
@@ -224,6 +225,7 @@ export const StoredRunPositionSchema = Schema.Struct({
 				visit: Schema.optionalKey(Schema.Finite),
 				agent: Schema.optionalKey(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
 				since: Schema.optionalKey(Schema.Finite),
+				criteria: AutomationRunStep.fields.criteria,
 			}),
 		),
 	),
@@ -246,6 +248,7 @@ const StoredRunProgressSchema = Schema.Struct({
 	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
 	branch_steps: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(AutomationRunStep))),
 	inherited_steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
+	next: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 
 const StoredRunRecoveryMetaSchema = Schema.Struct({
@@ -391,6 +394,8 @@ export interface StoredRunTrigger {
 	readonly is_inline_branch?: boolean
 	readonly root_run_id?: string
 	readonly ancestors?: ReadonlyArray<string>
+	/** The nearest run above this one that has a budget, which this run's spend also counts toward. */
+	readonly parent_budget_run_id?: string
 	readonly start_node?: string
 	readonly recovery?: StoredRunRecoverySource
 	readonly platform_origin?: PlatformAutomationOrigin
@@ -428,6 +433,8 @@ export interface StoredRunPosition {
 		readonly agent?: { readonly id: string; readonly version: number }
 		/** When the turn was sent, which its step's timeout counts from. */
 		readonly since?: number
+		/** How the turns before this one met the step's criteria; this one revises the last. */
+		readonly criteria?: AutomationRunStep["criteria"]
 	} | null
 	/** The batch step whose items' Sessions run; any drive takes it up from its kept items. */
 	readonly active_batch?: { readonly node: string; readonly visit: number } | null
@@ -443,6 +450,8 @@ export interface StoredRunProgress {
 	readonly steps: ReadonlyArray<AutomationRunStep>
 	readonly branch_steps?: Readonly<Record<string, ReadonlyArray<AutomationRunStep>>>
 	readonly inherited_steps?: ReadonlyArray<AutomationRunStep>
+	/** The node after the last step, or null when that step was the run's last. */
+	readonly next?: string | null
 }
 
 export interface StoredRunRecoveryMeta {
@@ -543,6 +552,9 @@ export const parseRunTrigger = (raw: string): StoredRunTrigger | null => {
 		...(parsed.is_inline_branch === undefined ? {} : { is_inline_branch: parsed.is_inline_branch }),
 		...(parsed.root_run_id === undefined ? {} : { root_run_id: parsed.root_run_id }),
 		...(parsed.ancestors === undefined ? {} : { ancestors: parsed.ancestors }),
+		...(parsed.parent_budget_run_id === undefined
+			? {}
+			: { parent_budget_run_id: parsed.parent_budget_run_id }),
 		...(parsed.start_node === undefined ? {} : { start_node: parsed.start_node }),
 		...(parsed.recovery === undefined ? {} : { recovery: parsed.recovery }),
 		...(parsed.platform_origin === undefined ? {} : { platform_origin: parsed.platform_origin }),
@@ -578,6 +590,7 @@ export const parseRunProgress = (raw: string): StoredRunProgress => {
 		steps: parsed.steps ?? [],
 		...(parsed.branch_steps === undefined ? {} : { branch_steps: parsed.branch_steps }),
 		...(parsed.inherited_steps === undefined ? {} : { inherited_steps: parsed.inherited_steps }),
+		...(parsed.next === undefined ? {} : { next: parsed.next }),
 	}
 }
 
@@ -608,7 +621,7 @@ export const encodeAutomationScheduleJson = (
 		| null,
 ): string | null => (schedule === null ? null : JSON.stringify(schedule))
 
-export const fitsAutomationStateValues = (values: Schema.JsonObject): boolean => {
+const fitsAutomationStateValues = (values: Schema.JsonObject): boolean => {
 	const text = JSON.stringify(values)
 	if (utf8.encode(text).byteLength > MAX_STATE_BYTES) {
 		return false

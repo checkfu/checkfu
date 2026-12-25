@@ -314,16 +314,16 @@ export const actionsExtension = (
 	waitsForAResult: (name: string) => boolean = () => false,
 	unattended: () => Unattended | undefined = () => undefined,
 	markToolLimit?: () => void,
-): Extension =>
-	defineExtension({
+): Extension => {
+	const place = (call: ToolHookCall, taskId: number) =>
+		(call.parent === undefined || calls.admit(call.parent.taskId)) && calls.admit(taskId)
+	return defineExtension({
 		name: "checkfu.actions",
 		hooks: [
 			hook(ToolTask, {
 				beforeTool: async (call, api, context) => {
 					const toolOf = await subagentToolOf(api, baseToolOf, context)
-					const placed = () =>
-						(call.parent === undefined || calls.admit(call.parent.taskId)) &&
-						calls.admit(api.taskId)
+					const placed = () => place(call, api.taskId)
 					const exhausted = () => {
 						markToolLimit?.()
 						return blockAtGate(
@@ -395,6 +395,10 @@ export const actionsExtension = (
 							)
 				},
 				afterTool: async (call, result, api, context) => {
+					// A call refused before it could run counts too, or a model repeating one would never stop.
+					if (markToolLimit !== undefined && !place(call, api.taskId)) {
+						markToolLimit()
+					}
 					const toolOf = await subagentToolOf(api, baseToolOf, context)
 					const waited = (await api.memo(ACTION_MEMO, context)) !== undefined
 					// Pi reports an interrupted execution intent on recovery and never reruns it.
@@ -438,6 +442,7 @@ export const actionsExtension = (
 			}),
 		],
 	})
+}
 
 /** Checks whether tool result details indicate the call paused for user confirmation or input. */
 export const waitedOnAnAnswer = (details: unknown): boolean =>
@@ -482,6 +487,7 @@ export const customToolsExtension = (tools: ReadonlyArray<CustomTool>): Extensio
 			name: tool.name,
 			description: tool.description,
 			parameters: tool.input_schema,
+			...(tool.deferred === true ? { deferred: true } : {}),
 			callers: ["model"],
 			replay: "safe",
 			execute: async (args, api, context) => {

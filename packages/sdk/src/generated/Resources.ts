@@ -62,6 +62,14 @@ const snapshotPaginationQuery = <Query extends object>(
 }
 
 export interface CheckfuOperations {
+	readonly "activity.list": OperationShape<
+		EndpointParams<"activity", "list">,
+		RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		RequestBody<"activity", "list">,
+		EndpointSuccess<"activity", "list">,
+		EndpointJsonSuccess<"activity", "list">,
+		EndpointJsonBody<"activity", "list">
+	>
 	readonly "agents.archive": OperationShape<
 		EndpointParams<"agents", "archive">,
 		RelaxOptionalProps<EndpointQuery<"agents", "archive">>,
@@ -2320,6 +2328,83 @@ export interface CheckfuOperations {
 
 export type CheckfuOperationId = keyof CheckfuOperations
 export type Op<K extends CheckfuOperationId> = CheckfuOperations[K]
+
+export class EffectActivityResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"activity", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"activity", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"activity", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"activity", "list"> | WithResponse<EndpointSuccess<"activity", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("activity.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.activity.list", "idempotent", options, () =>
+					this.#runtime.raw.activity.list({
+						query: {
+							...(params?.["from"] === undefined ? {} : { from: params["from"] }),
+							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
+							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
+							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
+							...(params?.["actor"] === undefined ? {} : { actor: params["actor"] }),
+							...(params?.["include"] === undefined ? {} : { include: params["include"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"activity", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"activity", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"activity", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+}
 
 export class EffectAgentsVersionsResource {
 	readonly #runtime: EffectSdkRuntime
@@ -6202,7 +6287,7 @@ export class EffectBudgetsResource {
 		)
 	}
 
-	/** Update a budget's name, thresholds, or enforcement action. */
+	/** Update a budget's name, thresholds, or enforcement action. dry_run previews the change. */
 	update(
 		budgetId: PathParam<"budgets", "update", "budget_id">,
 		params: RequestBody<"budgets", "update">,
@@ -7179,33 +7264,33 @@ export class EffectEvalRunsResource {
 		)
 	}
 
-	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. */
+	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
 	create(
 		params: RequestBody<"sessions", "createEvalRun">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "createEvalRun">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createEvalRun">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "createEvalRun">, CheckfuSdkError>
 	create(
 		params: RequestBody<"sessions", "createEvalRun">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"sessions", "createEvalRun">
 		| WithResponse<EndpointSuccess<"sessions", "createEvalRun">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("evalRuns.create", options), () =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.evalRuns.create",
-					"pre-commit-only",
-					options,
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.sessions.createEvalRun({
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: requestPayload("sessions", "createEvalRun", params),
 							responseMode: "decoded-and-response",
 						}),
@@ -11554,7 +11639,7 @@ export class EffectRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: RequestBody<"sessions", "createStatelessRun">,
 		options: WithResponseRequestOptions<never>,
@@ -16381,6 +16466,7 @@ export class EffectWorkspacesResource {
 }
 
 export class EffectResources {
+	readonly activity: EffectActivityResource
 	readonly agents: EffectAgentsResource
 	readonly apiKeys: EffectApiKeysResource
 	readonly artifacts: EffectArtifactsResource
@@ -16416,6 +16502,7 @@ export class EffectResources {
 	readonly workspaces: EffectWorkspacesResource
 
 	constructor(runtime: EffectSdkRuntime) {
+		this.activity = new EffectActivityResource(runtime)
 		this.agents = new EffectAgentsResource(runtime)
 		this.apiKeys = new EffectApiKeysResource(runtime)
 		this.artifacts = new EffectArtifactsResource(runtime)

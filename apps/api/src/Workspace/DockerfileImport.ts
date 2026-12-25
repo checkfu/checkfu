@@ -6,7 +6,7 @@ import type {
 } from "@checkfu/sdk/Schemas"
 
 /** A Dockerfile line the importer could not turn into environment config. */
-export interface UnmappedLine {
+interface UnmappedLine {
 	readonly line: number
 	readonly instruction: string
 	readonly reason: string

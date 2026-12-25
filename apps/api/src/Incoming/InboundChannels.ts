@@ -137,6 +137,7 @@ import {
 import type { KeySet, TokenGrant } from "./TokenChannels.ts"
 import { readBearer } from "../Connection/TokenResponse.ts"
 import type { Bearer } from "../Connection/TokenResponse.ts"
+import { slackMentionAdmission } from "./SlackMention.ts"
 
 type PendingInput = Omit<
 	CreateInboundChannel,
@@ -276,6 +277,8 @@ interface Service {
 		conversationId: string,
 		text: string,
 		agentId: string | null,
+		/** The session the message's replies go to, in a thread the message starts. */
+		takeFor: SessionId | null,
 	) => Effect.Effect<ChannelSend>
 	/** The public origin links to this deployment open under, or null when no request has shown it. */
 	readonly apiOrigin: (id: string, workspace: WorkspaceId) => Effect.Effect<string | null>
@@ -382,7 +385,7 @@ interface Conversation {
 }
 
 /** One step of a delivery through the channel. It never holds message content. */
-export interface ChannelEvent {
+interface ChannelEvent {
 	readonly id: string
 	readonly outcome: "received" | "deduplicated" | "ignored" | "replied" | "failed"
 	readonly at: number
@@ -447,10 +450,26 @@ interface IdentityPage {
 }
 
 type ChannelSend =
-	| { readonly status: "sent"; readonly id: string; readonly createdAt: number }
+	| {
+			readonly status: "sent"
+			readonly id: string
+			readonly conversationId: string
+			readonly createdAt: number
+			/** Whether the message started a thread whose replies go to the session that sent it. */
+			readonly takesReplies: boolean
+	  }
 	| { readonly status: "rate_limited"; readonly retryAt: number }
 	| { readonly status: "too_long"; readonly limit: number }
-	| { readonly status: "not_found" | "unrelated" | "unavailable" | "refused" }
+	| {
+			/** `uncertain` had no answer, so the message may have been posted. */
+			readonly status:
+				| "not_found"
+				| "unrelated"
+				| "unavailable"
+				| "refused"
+				| "uncertain"
+				| "no_thread"
+	  }
 
 interface SendWindow {
 	readonly start: number
@@ -611,6 +630,7 @@ const DISCORD_APPLICATION_LIMIT = 64 * 1024
 const CONVERSATION = "conversation:"
 const conversationKey = (id: string) => `${CONVERSATION}${id}`
 const sendWindowKey = (id: string) => `send-window:${id}`
+const takenKey = (id: string) => `taken:${id}`
 const IDENTITY = "identity:"
 const EVENT = "event:"
 const EVENT_COUNT = "event-count"
@@ -1375,6 +1395,25 @@ const channelObject = Effect.gen(function* () {
 				return yield* identityFor(owned, sender)
 			})
 
+			/** The session that takes a thread's messages, while it runs for the channel's agent. */
+			const holderOf = Effect.fnUntraced(function* (owned: Binding, thread: string) {
+				const key = takenKey(yield* conversationIdOf(digest, owned.channel.id, thread))
+				const taken = yield* storage.get<SessionId>(key)
+				if (taken === undefined) {
+					return null
+				}
+				const holder = yield* sessionRunner.getSession(taken, owned.workspaceId)
+				if (
+					holder !== null &&
+					holder.agent_id === owned.channel.agent_id &&
+					holder.status !== "terminated"
+				) {
+					return taken
+				}
+				yield* storage.delete(key)
+				return null
+			})
+
 			const sessionFor = Effect.fnUntraced(function* (
 				owned: Binding,
 				job: Pick<DeliveryJob, "thread" | "kind" | "sender" | "address">,
@@ -2137,7 +2176,8 @@ const channelObject = Effect.gen(function* () {
 				if (owned.channel.senders?.type === "linked" && !(yield* admitsSender(owned, job.sender))) {
 					return null
 				}
-				const session = yield* sessionFor(owned, job)
+				const holder = yield* holderOf(owned, job.thread)
+				const session = holder ?? (yield* sessionFor(owned, job))
 				if (session === "retry") {
 					return "retry"
 				}
@@ -2233,6 +2273,14 @@ const channelObject = Effect.gen(function* () {
 					text,
 					...(image === null ? {} : { images: [image] }),
 					event_id: commandId,
+					// Several people can write to one that took the thread: each message names its own sender, and
+					// joins a running turn only when that turn is the same person's.
+					...(holder === null
+						? {}
+						: {
+								steers_own_turn_only: true as const,
+								...(job.sender === undefined ? {} : { actor: job.sender }),
+							}),
 					while_running: "steer",
 				})
 				if (
@@ -3857,7 +3905,14 @@ const channelObject = Effect.gen(function* () {
 				}
 				let queued = false
 				let acknowledgement: string | undefined
-				for (const event of deliveries) {
+				for (const received of deliveries) {
+					const admission: ChannelDelivery["admission"] =
+						received.admission ??
+						(signedDirectChannel(owned.channel.type)
+							? slackMentionAdmission(request.body)
+							: undefined)
+					const event: ChannelDelivery =
+						admission === undefined ? received : { ...received, admission }
 					for (const action of event.actions ?? []) {
 						acknowledgement = action.acknowledgement ?? acknowledgement
 						if (yield* admitPress(owned, action, pressAddress(action), now)) {
@@ -4297,6 +4352,7 @@ const channelObject = Effect.gen(function* () {
 				conversationId: string,
 				text: string,
 				agentId: string | null,
+				takeFor: SessionId | null,
 			): Effect.fn.Return<ChannelSend> {
 				const owned = yield* binding
 				const conversation = yield* storage.get<Conversation>(conversationKey(conversationId))
@@ -4312,6 +4368,14 @@ const channelObject = Effect.gen(function* () {
 				}
 				if (text.length > route.maxReplyCharacters) {
 					return { status: "too_long", limit: route.maxReplyCharacters }
+				}
+				const { address } = conversation
+				// Only an installed app's channel answers in a thread named after the message above it.
+				if (
+					takeFor !== null &&
+					(address === undefined || !signedDirectChannel(owned.channel.type))
+				) {
+					return { status: "no_thread" }
 				}
 				const now = yield* Clock.currentTimeMillis
 				const retryAt = yield* storage.transaction(
@@ -4339,19 +4403,52 @@ const channelObject = Effect.gen(function* () {
 				const key = `channel:${owned.channel.id}:message:${id}`
 				const sent =
 					owned.channel.type === "discord"
-						? yield* replyDiscord(owned, conversation.address, text, key, undefined)
+						? yield* replyDiscord(owned, address, text, key, undefined)
 						: yield* deliverText(
 								owned,
 								route,
 								conversation.thread,
-								conversation.address,
+								takeFor !== null && address !== undefined ? { ...address, thread: null } : address,
 								text,
 								key,
 								[owned.channel.id, id],
 							)
-				return sent.status === "sent"
-					? { status: "sent", id, createdAt: now }
-					: { status: "refused" }
+				if (sent.status !== "sent") {
+					return { status: sent.status === "uncertain" ? "uncertain" : "refused" }
+				}
+				if (takeFor === null || address === undefined || sent.messageId === undefined) {
+					return { status: "sent", id, conversationId, createdAt: now, takesReplies: false }
+				}
+				const thread = `${address.space}:${sent.messageId}`
+				const taken: Conversation = {
+					id: yield* conversationIdOf(digest, owned.channel.id, thread),
+					thread,
+					kind: conversation.kind,
+					session: takeFor,
+					lastActivityAt: now,
+					address: { ...address, thread: sent.messageId },
+				}
+				// The message is posted by now, so a thread that could not be recorded is still a sent message.
+				const recorded = yield* storage
+					.transaction(
+						Effect.andThen(
+							storage.put(conversationKey(taken.id), taken),
+							storage.put(takenKey(taken.id), takeFor),
+						),
+					)
+					.pipe(
+						Effect.as(true),
+						Effect.catchCause((cause) =>
+							Effect.as(Effect.logError("A thread's holder was not recorded", cause), false),
+						),
+					)
+				return {
+					status: "sent",
+					id,
+					conversationId: recorded ? taken.id : conversationId,
+					createdAt: now,
+					takesReplies: recorded,
+				}
 			})
 			return {
 				enroll: (id: string) => reportDefects(Effect.orDie(storage.put(enrolledKey(id), true))),
@@ -4541,7 +4638,8 @@ const channelObject = Effect.gen(function* () {
 					conversationId: string,
 					text: string,
 					agentId: string | null,
-				) => reportDefects(Effect.orDie(send(workspace, conversationId, text, agentId))),
+					takeFor: SessionId | null,
+				) => reportDefects(Effect.orDie(send(workspace, conversationId, text, agentId, takeFor))),
 				apiOrigin: (workspace: WorkspaceId) =>
 					reportDefects(
 						Effect.orDie(
@@ -4751,7 +4849,7 @@ export const InboundChannelsLive = Layer.effect(
 				callPlacedObject<ChannelIdentity | null>(objects, id, "identity", workspace, identityId),
 			deleteIdentity: (id, workspace, identityId) =>
 				callPlacedObject<boolean>(objects, id, "deleteIdentity", workspace, identityId),
-			send: (id, workspace, conversationId, text, agentId) =>
+			send: (id, workspace, conversationId, text, agentId, takeFor) =>
 				callPlacedObject<ChannelSend>(
 					objects,
 					id,
@@ -4760,6 +4858,7 @@ export const InboundChannelsLive = Layer.effect(
 					conversationId,
 					text,
 					agentId,
+					takeFor,
 				),
 			apiOrigin: (id, workspace) =>
 				callPlacedObject<string | null>(objects, id, "apiOrigin", workspace),

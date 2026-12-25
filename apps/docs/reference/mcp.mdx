@@ -110,7 +110,9 @@ console.log(result.structuredContent)
 | Protocol revision | `2025-03-26`, `2025-06-18`, `2025-11-25` and `2026-07-28`                                               |
 | Body & timeouts   | Max request body `16,248,832` bytes; `5s` auth verification timeout; `60s` per API call                 |
 
-The 2025 revisions use `initialize`. Send the agreed revision in `MCP-Protocol-Version` on subsequent posts. A 2025 request without that header uses the March format. The March revision also accepts batches of up to 20 messages. The 2026 revision uses `server/discover`. No session cookie or sticky routing is needed.
+The 2025 revisions use `initialize`. Send the agreed revision in `MCP-Protocol-Version` on subsequent posts. A 2025 request without that header uses the March format. The March revision also accepts batches of up to 20 messages, and returns a tool's result only as JSON text in `content`, without `structuredContent`. The 2026 revision uses `server/discover`. No session cookie or sticky routing is needed.
+
+On the 2025 revisions, a request must send `Content-Type: application/json` (otherwise `415`), accept both `application/json` and `text/event-stream` (otherwise `406`), and carry no `Origin` header (a browser page gets `403`).
 
 Missing or invalid credentials return `401`; if `ApiWorker` cannot verify the key within five seconds, `McpWorker` returns `503`.
 
@@ -127,7 +129,7 @@ With write access, send a `tools/call` request using the Agent ID in place of `<
 }
 ```
 
-Each call starts a new Session unless you include a `key` in `arguments`. Use the same key from the first message onward to continue that conversation. Sending the same input twice with that key submits two messages.
+Each call starts a new Session unless you include a `key` in `arguments`. Use the same key from the first message onward to continue that conversation. Add `actor` to name the [person](/concepts/sessions#actors) the message is from. Sending the same input twice with that key submits two messages.
 
 Save `session_id` and `run_id` from `structuredContent`. When `status` is `completed`, read the reply in `text`. If the run is still `queued` or `running`, check it with `execute_read` using the arguments below. If it `requires_action`, read the same run to find the confirmation or tool result the Agent needs.
 
@@ -139,11 +141,11 @@ Replace both placeholders, including braces, with the returned IDs. See [Message
 
 ## Code Mode tools
 
-| Tool            | Arguments                                                                                                                         | Behavior                                                                                                                                                                                                                                                         |
-| :-------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search`        | `query?`, `method?`, `path_prefix?`, `offset?`, `limit?` (`1`–`25`, default `10`)                                                 | An endpoint can match just one search term. For example, changing `agents` to `agents list webhooks` can bring in webhook operations and reorder results. Use `method` and `path_prefix` to narrow the search. Returns the `total` and ranked `endpoints` array. |
-| `execute_read`  | `calls`: `1`–`20` items of `{ method, path, query? }`                                                                             | Accepts `GET` only so clients can auto-approve reads safely. Any write method fails before any call runs.                                                                                                                                                        |
-| `execute_write` | `endpoints`: `1`–`20` items of `{ method, path }`; `calls`: `1`–`20` items of `{ method, path, query?, body?, idempotency_key? }` | Validates every call against `endpoints` **before executing anything**. Marked `destructiveHint: true`, since it can delete. Clients display `endpoints` for approval; undeclared calls fail immediately.                                                        |
+| Tool            | Arguments                                                                                                                         | Behavior                                                                                                                                                                                                                                                                                                  |
+| :-------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search`        | `query?`, `method?`, `path_prefix?`, `offset?`, `limit?` (`1`–`25`, default `10`)                                                 | An endpoint can match just one search term. For example, changing `agents` to `agents list webhooks` can bring in webhook operations and reorder results. Use `method` and `path_prefix` to narrow the search. Returns the `total` and ranked `endpoints`, each with the types of its `query` and `body`. |
+| `execute_read`  | `calls`: `1`–`20` items of `{ method, path, query? }`                                                                             | Accepts `GET` only so clients can auto-approve reads safely. Any write method fails before any call runs.                                                                                                                                                                                                 |
+| `execute_write` | `endpoints`: `1`–`20` items of `{ method, path }`; `calls`: `1`–`20` items of `{ method, path, query?, body?, idempotency_key? }` | Validates every call against `endpoints` **before executing anything**. Marked `destructiveHint: true`, since it can delete. Clients display `endpoints` for approval; undeclared calls fail immediately.                                                                                                 |
 
 - Search ignores case and common filler words. Matching more terms improves rank, with a bonus for naming an operation. A word in the name carries more weight than one in the description alone.
 - Paths must be canonical concrete paths starting with `/v1/` (for example `/v1/sessions/sess_123/runs`), with no `..`, duplicate slashes, or query strings embedded in `path`.
@@ -152,6 +154,10 @@ Replace both placeholders, including braces, with the returned IDs. See [Message
 - Check `idempotencyKey` on each endpoint returned by `search`. The value `"optional"` means the call accepts `idempotency_key`, and `"required"` means you must supply it. If the field is absent, omit the key. If a batch fails, keep completed results and retry only the failed call with the same arguments and key when advised. Without a key, check the resource before retrying.
 - Unknown argument keys are rejected.
 - A failed call returns `isError: true` with the [API error envelope](/reference/errors). Responses larger than `200,000` characters fail with `invalid_request_error` on reads or `response_too_large` on writes (the write itself was accepted—read the resource before retrying).
+
+### Read what an endpoint takes
+
+`search` writes the `query` and `body` of each endpoint as a TypeScript type, where `?` marks a field you may leave out. A long body shows `{...}` in place of its nested objects. Search for the endpoint's `name`, such as `{"query":"agents_createAgent","limit":1}`, to see the whole type.
 
 ### Page through search results
 

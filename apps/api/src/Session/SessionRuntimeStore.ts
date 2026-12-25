@@ -231,11 +231,11 @@ const pushColumn = (
 /** The `session_idempotency` key of the request that created the session, kept for as long as the session is. */
 export const sessionCreateKey = (idempotencyKey: string): string => `create:${idempotencyKey}`
 /** Retention window (24 hours) for the other `session_idempotency` rows, which dedupe sent events. */
-export const SESSION_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000
+const SESSION_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000
 /** Maximum number of expired `session_idempotency` rows pruned per maintenance batch. */
-export const SESSION_IDEMPOTENCY_PRUNE_BATCH = 200
+const SESSION_IDEMPOTENCY_PRUNE_BATCH = 200
 /** Minimum elapsed time between automatic write-path `session_idempotency` prune sweeps. */
-export const SESSION_IDEMPOTENCY_PRUNE_INTERVAL_MS = 60 * 60 * 1000
+const SESSION_IDEMPOTENCY_PRUNE_INTERVAL_MS = 60 * 60 * 1000
 
 /** Creates the SQLite store managing session details, confirmations, outputs, requests, and idempotency. */
 export const makeSessionRuntimeStore = (
@@ -738,6 +738,3 @@ export const makeSessionRuntimeStore = (
 		eraseRuntimeTables,
 	}
 }
-
-/** Return type of `makeSessionRuntimeStore` exposing runtime table operations. */
-export type SessionRuntimeStore = ReturnType<typeof makeSessionRuntimeStore>

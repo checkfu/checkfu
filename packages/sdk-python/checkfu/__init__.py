@@ -26,7 +26,9 @@ _KEY = r"[a-zA-Z_]\w*"
 _NAME = rf'"{_KEY}"'
 _PATH = rf"\n  at (?:{_KEY}|\[[0-9]+\])(?:\.{_KEY}|\[[0-9]+\])*"
 _VALIDATION = re.compile(
-    rf"(?:Model ID must not be blank\.|Expected (?:string|a value with a length of at least [0-9]+)){_PATH}"
+    r"(?:Model ID must not be blank\.|Expected (?:(?!, got )[\w ,.'\"|()-])+)"
+    rf"(?:{_PATH})?"
+    rf"|Unknown query parameter {_KEY}; did you mean {_KEY}\?"
     rf"|(?:Missing field {_NAME}\."
     rf"|Unknown field {_NAME}\.(?: Did you mean {_NAME}\?| Expected (?:one of )?{_NAME}(?:, {_NAME})*\.)?)"
     rf"(?:{_PATH})?",
@@ -67,6 +69,10 @@ class APIError(Exception):
             if len(message) <= 512 and _VALIDATION.fullmatch(message):
                 summary += ": " + " ".join(message.split())
         super().__init__(summary)
+
+    def __reduce__(self):
+        # The default calls __init__ with the text, which breaks a failure raised in another process.
+        return Exception.__new__, (type(self), *self.args), self.__dict__
 
 
 class AuthenticationError(APIError):
@@ -129,6 +135,11 @@ def _decode(response):
     return response.json() if response.content else None
 
 
+def _query(params):
+    """Leave out what is None, which httpx would send as an empty value."""
+    return {k: v for k, v in params.items() if v is not None} if isinstance(params, Mapping) else params
+
+
 def _request(route, *ids, body=None, params=None, idempotency_key=None):
     method, path, kind, supports_key, _ = route
     if body is not None and kind != "body":
@@ -147,7 +158,7 @@ def _request(route, *ids, body=None, params=None, idempotency_key=None):
         headers["Idempotency-Key"] = idempotency_key
     if kind == "stream":
         headers["Accept"] = "text/event-stream"
-    return dict(method=method, url=path, params=params, json=body, headers=headers)
+    return dict(method=method, url=path, params=_query(params), json=body, headers=headers)
 
 
 def _repeatable(route, *_, idempotency_key=None, **__):
@@ -175,11 +186,20 @@ def _upload_parts(upload, data):
         yield dict(method="PUT", url=path, headers=headers, content=data[at:at + size])
 
 
+def _buffer(data):
+    return data if isinstance(data, bytes) else bytes(memoryview(data))
+
+
 def _upload_end(data):
     return {"sha256": hashlib.sha256(data).hexdigest()}
 
 
-_CONTENT = ("GET", "/v1/files/{file_id}/content", "query", False, True)
+# Calls that answer raw bytes. The generated table holds the ones that answer JSON or events.
+_DOWNLOADS = {
+    "files.download": "/v1/files/{file_id}/content",
+    "artifacts.versions.download": "/v1/artifacts/{artifact_id}/versions/{version}/content",
+    "sessions.workspace.download": "/v1/sessions/{session_id}/workspace/files/raw",
+}
 
 
 def _check_stream(response):
@@ -232,7 +252,7 @@ class _Follower:
 
     def __init__(self, *args, params=None, **kwargs):
         self._request = _request(*args, **kwargs)
-        self._params = httpx.QueryParams(params)
+        self._params = httpx.QueryParams(_query(params))
         after = self._params.get("after", "")
         self._seq = int(after) if after.isdecimal() else None
         self._failures = 0
@@ -310,17 +330,17 @@ class _Client:
             headers["X-Checkfu-Workspace"] = workspace
         base = url.copy_with(raw_path=url.raw_path.rstrip(b"/").removesuffix(b"/v1"))
         self._http = self._transport(base_url=base, headers=headers, timeout=timeout)
-        for name, route in _ROUTES.items():
+        downloads = {name: ("GET", path, "bytes", False, True) for name, path in _DOWNLOADS.items()}
+        calls = {"stream": self._stream, "bytes": self._download}
+        for name, route in {**_ROUTES, **downloads}.items():
             *groups, operation = name.split(".")
             resource = self
             for group in groups:
                 if not hasattr(resource, group):
                     setattr(resource, group, SimpleNamespace())
                 resource = getattr(resource, group)
-            call = self._stream if route[2] == "stream" else self._call
-            setattr(resource, operation, partial(call, route))
+            setattr(resource, operation, partial(calls.get(route[2], self._call), route))
         self.files.upload = self._upload
-        self.files.download = self._download
 
 
 class Checkfu(_Client):
@@ -362,14 +382,14 @@ class Checkfu(_Client):
 
     def _upload(self, data, **fields):
         """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
+        data = _buffer(data)
         upload = self.files.create_upload(body={**fields, "size": len(data)})
         for part in _upload_parts(upload, data):
             _check(self._send(part))
         return self.files.complete_upload(upload["id"], body=_upload_end(data))
 
-    def _download(self, file_id):
-        """Return a file's bytes."""
-        response = self._send(_request(_CONTENT, file_id))
+    def _download(self, *args, **kwargs):
+        response = self._send(_request(*args, **kwargs))
         _check(response)
         return response.content
 
@@ -436,14 +456,14 @@ class AsyncCheckfu(_Client):
 
     async def _upload(self, data, **fields):
         """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
+        data = _buffer(data)
         upload = await self.files.create_upload(body={**fields, "size": len(data)})
         for part in _upload_parts(upload, data):
             _check(await self._send(part))
         return await self.files.complete_upload(upload["id"], body=_upload_end(data))
 
-    async def _download(self, file_id):
-        """Return a file's bytes."""
-        response = await self._send(_request(_CONTENT, file_id))
+    async def _download(self, *args, **kwargs):
+        response = await self._send(_request(*args, **kwargs))
         _check(response)
         return response.content
 

@@ -25,7 +25,7 @@ import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
-import { EvalSettlement } from "../Evals/EvalSettlement.ts"
+import { EvalSettlement, isLastEvalTry } from "../Evals/EvalSettlement.ts"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
 import type { ConnectionExecutorService } from "../Connection/CredentialCustody.ts"
@@ -75,7 +75,7 @@ import type {
 import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
-import { decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
+import { decodeSessionExtendedContext, decodeSessionRuntimeJson } from "./SessionSnapshotCodec.ts"
 import {
 	RECOVERY_TICK_INTERVAL_MS,
 	SessionRecoveryTickMs,
@@ -86,6 +86,7 @@ import {
 	decodeSessionStatusSyncOutboxPayload,
 	decodeSessionTimeUsageOutboxPayload,
 	decodeIdleWebhook,
+	decodeEvalSettlementOutboxPayload,
 	decodeSessionRunSummaryOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
@@ -119,9 +120,9 @@ export const DELETION_CLEANUP_JOB_ID = "session:deletion-cleanup"
 /** Stable `alarm_jobs.kind` for a session's durable deletion cleanup alarm. */
 export const DELETION_CLEANUP_JOB_KIND = "session_deletion_cleanup"
 /** Stable `alarm_jobs.job_id` for stopping an archived session's turn and discarding its workspace. */
-export const ARCHIVE_TEARDOWN_JOB_ID = "session:archive-teardown"
+const ARCHIVE_TEARDOWN_JOB_ID = "session:archive-teardown"
 /** Stable `alarm_jobs.kind` for stopping an archived session's turn and discarding its workspace. */
-export const ARCHIVE_TEARDOWN_JOB_KIND = "session_archive_teardown"
+const ARCHIVE_TEARDOWN_JOB_KIND = "session_archive_teardown"
 const ADMISSION_JOB_ID = "session:admission-wait"
 const ADMISSION_JOB_KIND = "session_admission_wait"
 const ACTION_EXPIRY_JOB_ID = "session:action-expiry"
@@ -140,9 +141,9 @@ const TOOL_URL_UNAVAILABLE = "This deployment cannot call a custom tool's URL."
 const callbackToken = (): string =>
 	`tcb_${Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("")}`
 /** Stable `alarm_jobs.job_id` for finishing or undoing a session that is not yet published. */
-export const CREATION_JOB_ID = "session:creation"
+const CREATION_JOB_ID = "session:creation"
 /** Stable `alarm_jobs.kind` for finishing or undoing a session that is not yet published. */
-export const CREATION_JOB_KIND = "session_creation"
+const CREATION_JOB_KIND = "session_creation"
 // An operation still running in this isolate finishes its own teardown; its alarm job waits this
 // long before taking over, and takes over at once in an isolate that never saw the operation.
 const INLINE_TEARDOWN_HOLD_MS = 120_000
@@ -1353,6 +1354,7 @@ export const makeSessionObjectController = (
 	const deliverOutboxItem = async (
 		tenantClient: TenantClientService,
 		item: SessionOutboxItem,
+		nowMs: number,
 	): Promise<void> => {
 		if (item.kind === "newer_release") {
 			throw new Error(
@@ -1444,16 +1446,6 @@ export const makeSessionObjectController = (
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
 			)
-			if (run.evalRunId !== undefined && options.evalSettlement !== undefined) {
-				await runEffect(
-					options.evalSettlement.deliver({
-						workspaceId: run.workspaceId,
-						evalRunId: run.evalRunId,
-						sessionId: run.sessionId,
-						getRunForEvent: store().getRunForEvent,
-					}),
-				)
-			}
 			if (run.parentSessionId !== undefined) {
 				await runEffect(tellParent(run.parentSessionId, run))
 			}
@@ -1464,6 +1456,27 @@ export const makeSessionObjectController = (
 					),
 				)
 			}
+			// Its own item, so a grader that is asked again holds up nothing above. Last, so a retry above
+			// does not queue it twice; after the run index, which says whether the eval run's cases have settled.
+			if (run.evalRunId !== undefined) {
+				store().enqueueEvalSettlement(
+					{ workspaceId: run.workspaceId, sessionId: run.sessionId, evalRunId: run.evalRunId },
+					nowMs,
+				)
+				// Started now: this flush may still wait for a slow webhook. The alarm delivers it if this fails.
+				const settling = flushAndSchedule(nowMs).catch(() => undefined)
+				options.waitUntil?.(settling)
+			}
+			return
+		}
+		if (item.kind === "eval_settlement") {
+			await runEffect(
+				options.evalSettlement?.deliver({
+					...decodeEvalSettlementOutboxPayload(item.payloadJson),
+					lastTry: isLastEvalTry(item, nowMs),
+					getRunForEvent: store().getRunForEvent,
+				}) ?? Effect.void,
+			)
 			return
 		}
 		if (item.kind === "usage_settlement") {
@@ -1549,7 +1562,7 @@ export const makeSessionObjectController = (
 		}
 		try {
 			return await currentStore.flushTenantOutbox(
-				(item) => deliverOutboxItem(tenantClient, item),
+				(item) => deliverOutboxItem(tenantClient, item, nowMs),
 				nowMs,
 				{
 					observe: (item, sample) =>
@@ -1693,6 +1706,8 @@ export const makeSessionObjectController = (
 				) {
 					return
 				}
+				// The calls below reach a harness that may not answer; what the session has yet to report goes first.
+				await flushAndSchedule(nowMs)
 				await executeArchiveTeardown()
 			},
 			[RECOVERY_JOB_KIND]: async () => {
@@ -1817,6 +1832,10 @@ export const makeSessionObjectController = (
 					...(input.cost_reported === true ? { cost_reported: true } : {}),
 					...(input.cached === undefined ? {} : { cached: input.cached }),
 					record_workspace_budgets: input.record_workspace_budgets === true,
+					budget_run_id:
+						snapshot === null
+							? undefined
+							: decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
 					now_ms: nowMs,
 				})
 				return settled
@@ -1843,6 +1862,7 @@ export const makeSessionObjectController = (
 		getMeta: () => Effect.sync(() => store().getMeta()),
 		getState: () => Effect.sync(() => store().getState()),
 		getSnapshot: () => Effect.sync(getSnapshot),
+		getSettledSpend: () => Effect.sync(() => store().getSettledSpend()),
 		slot: () => Effect.sync(() => store().slot()),
 		failInterruptedTurn: (fence) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2080,6 +2100,7 @@ export const makeSessionObjectController = (
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
+		getFirstTurn: () => Effect.sync(() => store().getFirstTurn()),
 		readTurnEvents: (turn, payloadTypes) =>
 			Effect.promise(() => store().readTurnEvents(turn, payloadTypes)),
 		getRunCommits: (turn) => Effect.sync(() => store().getRunCommits(turn)),
@@ -2620,6 +2641,7 @@ export const SessionDOLive = SessionDO.make(
 					getMeta: controller.getMeta,
 					getState: controller.getState,
 					getSnapshot: controller.getSnapshot,
+					getSettledSpend: controller.getSettledSpend,
 					slot: controller.slot,
 					applyAction: controller.applyAction,
 					failInterruptedTurn: controller.failInterruptedTurn,
@@ -2647,6 +2669,7 @@ export const SessionDOLive = SessionDO.make(
 					getRun: controller.getRun,
 					getRunForEvent: controller.getRunForEvent,
 					getTurnActor: controller.getTurnActor,
+					getFirstTurn: controller.getFirstTurn,
 					readTurnEvents: controller.readTurnEvents,
 					getRunCommits: controller.getRunCommits,
 					listRuns: controller.listRuns,

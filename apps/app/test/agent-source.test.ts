@@ -280,7 +280,7 @@ it.each(Object.entries(starterDefinitions))(
 		const file = new URL(`../../../examples/${id}/agents/agent.yaml`, import.meta.url)
 		const example = codec.parseAgentDefinition(readFileSync(file, "utf8"))
 		const model = "chosen-dashboard-model"
-		expect(normalizeAgentCreateBody(example).model.id).toBe("o3")
+		expect(normalizeAgentCreateBody(example).model.id).toBe("gpt-6.2-sol")
 		expect(normalizeAgentCreateBody(bodyOf(starterDraft(starter, model)))).toEqual(
 			normalizeAgentCreateBody({ ...example, model }),
 		)
@@ -293,6 +293,7 @@ const limits = {
 	stream_idle_timeout_seconds: 30,
 	requires_action_timeout_seconds: 120,
 	max_identical_tool_calls: 5,
+	max_tool_calls_per_turn: 40,
 }
 const mounts = {
 	memory_stores: [

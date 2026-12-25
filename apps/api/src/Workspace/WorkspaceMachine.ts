@@ -15,7 +15,7 @@ import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { startServices, readServices } from "./MachineServices.ts"
 import type { EnvironmentConfig, AgentGitIdentity } from "@checkfu/sdk/Schemas"
-import { AGENT_UNIX_USER, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
+import { AGENT_UNIX_USER } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
 import { asMachineSetup, currentTurnSignal, noteMachineSetup } from "./CallSignal.ts"
 import {
@@ -312,7 +312,7 @@ const AGENT_COMMIT_FAILURES = "machine-agent-commit-failures"
 /** The machine, by incarnation, whose image runs no workspace agent: it saves archives. */
 const AGENT_ABSENT = "machine-agent-absent"
 /** After this many agent commits fail in a row, saves are known to miss the workspace's history. */
-export const AGENT_COMMIT_FAILURE_LIMIT = 3
+const AGENT_COMMIT_FAILURE_LIMIT = 3
 const SLEEP_SAVE_ATTEMPTS = 4
 const SLEEP_RETRY_MS = 60_000
 
@@ -406,7 +406,6 @@ const MACHINE_UNREACHABLE =
 const REOPEN_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000]
 /** How long a fresh machine's workspace agent is given to answer, since the machine starts it in the background. */
 const AGENT_PROBE_DELAYS_MS = [250, 500, 1000, 2000]
-const KILLED_EXIT_CODE = 137
 
 /** A session's machine could not be started; the message is the platform's reason. */
 export class MachineStartFailed extends Data.TaggedError("MachineStartFailed")<{
@@ -1108,6 +1107,14 @@ export const makeWorkspaceMachine = (options: {
 		}
 	}
 
+	const agentEnvironment = () => ({
+		HOME: AGENT_HOME,
+		...AGENT_PACKAGE_ENV,
+		USER: AGENT_UNIX_USER,
+		LOGNAME: AGENT_UNIX_USER,
+		...options.environment?.(),
+	})
+
 	const storedSetup = (): StoredSetup | undefined => options.store.get<StoredSetup>(SETUP)
 	let setupTurn: Promise<unknown> = Promise.resolve()
 	const setUp = (signal?: AbortSignal): Promise<void> => {
@@ -1364,11 +1371,7 @@ export const makeWorkspaceMachine = (options: {
 								settings.internal === true
 									? { ...DEFAULT_GIT_IDENTITY, ...settings.env }
 									: {
-											HOME: AGENT_HOME,
-											...AGENT_PACKAGE_ENV,
-											USER: AGENT_UNIX_USER,
-											LOGNAME: AGENT_UNIX_USER,
-											...options.environment?.(),
+											...agentEnvironment(),
 											...gitEnvironment(options.gitIdentity?.()),
 											...settings.env,
 										},
@@ -1389,10 +1392,7 @@ export const makeWorkspaceMachine = (options: {
 			) {
 				await commitCommand(ranIn)
 			}
-			const { deadline, cut } = commandReport(stderr)
-			const timedOut =
-				(exitCode === TIMED_OUT && deadline !== false) ||
-				(exitCode === KILLED_EXIT_CODE && deadline === true)
+			const { timedOut, cut } = commandReport(exitCode, stderr)
 			const text = [
 				...(stdout.trimEnd() === "" ? [] : [stdout.trimEnd()]),
 				...(interrupted()
@@ -1436,11 +1436,7 @@ export const makeWorkspaceMachine = (options: {
 								lines: COMMAND_OUTPUT_LINES,
 								markStderr: true,
 								env: {
-									HOME: AGENT_HOME,
-									...AGENT_PACKAGE_ENV,
-									USER: AGENT_UNIX_USER,
-									LOGNAME: AGENT_UNIX_USER,
-									...options.environment?.(),
+									...agentEnvironment(),
 									...DEFAULT_GIT_IDENTITY,
 									...step.env,
 								},
@@ -1451,10 +1447,7 @@ export const makeWorkspaceMachine = (options: {
 					signal,
 					{ seconds },
 				)
-				const { deadline } = commandReport(stderr)
-				const timedOut =
-					(exitCode === TIMED_OUT && deadline !== false) ||
-					(exitCode === KILLED_EXIT_CODE && deadline === true)
+				const { timedOut } = commandReport(exitCode, stderr)
 				return {
 					status: timedOut ? "timed_out" : exitCode === 0 ? "passed" : "failed",
 					exit_code: timedOut ? null : exitCode,
@@ -1491,13 +1484,7 @@ export const makeWorkspaceMachine = (options: {
 					sandbox.exec([...argv], {
 						cwd: settings.cwd,
 						timeout: settings.seconds * 1000,
-						env: {
-							HOME: AGENT_HOME,
-							...AGENT_PACKAGE_ENV,
-							USER: AGENT_UNIX_USER,
-							LOGNAME: AGENT_UNIX_USER,
-							...options.environment?.(),
-						},
+						env: agentEnvironment(),
 						user: AGENT_UNIX_USER,
 					}),
 				signal,

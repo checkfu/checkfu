@@ -113,6 +113,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getMeta: w0("getMeta", c.getMeta),
 				getState: w0("getState", c.getState),
 				getSnapshot: w0("getSnapshot", c.getSnapshot),
+				getSettledSpend: w0("getSettledSpend", c.getSettledSpend),
 				slot: w0("slot", c.slot),
 				applyAction: w1("applyAction", c.applyAction),
 				failInterruptedTurn: w1("failInterruptedTurn", c.failInterruptedTurn),
@@ -140,6 +141,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getRun: w1("getRun", c.getRun),
 				getRunForEvent: w1("getRunForEvent", c.getRunForEvent),
 				getTurnActor: w1("getTurnActor", c.getTurnActor),
+				getFirstTurn: w0("getFirstTurn", c.getFirstTurn),
 				readTurnEvents: w2("readTurnEvents", c.readTurnEvents),
 				getRunCommits: w1("getRunCommits", c.getRunCommits),
 				listRuns: w1("listRuns", c.listRuns),
@@ -413,6 +415,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							"getMeta",
 							"getState",
 							"getSnapshot",
+							"getSettledSpend",
 							"getDetails",
 							"patchDetails",
 							"applyAction",
@@ -1432,7 +1435,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						expect(
 							yield* recorded.pipe(
 								Effect.repeat({
-									until: (seen) => seen.parent.length > 0,
+									until: (seen) => seen.parent.length > 0 && seen.evals.length > 0,
 									times: 100,
 									schedule: Schedule.spaced("5 millis"),
 								}),

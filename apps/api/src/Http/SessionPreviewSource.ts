@@ -19,12 +19,18 @@ export const keepSessionPreviews = (watch: () => Stream.Stream<PreviewPacket>) =
 		Stream.forever,
 	)
 
+/** Whether an event of this type can change the turn or the request whose preview is open; what an agent says or does cannot. */
+export const movesPreview = (type: string): boolean =>
+	type.startsWith("session.") || type.startsWith("span.model_request_") || type === "user.interrupt"
+
 export interface SessionPreviewOrder {
 	readonly preview: (packet: PreviewPacket) => ReadonlyArray<PreviewPacket["event"]>
 	readonly advance: (
 		seq: number,
 		snapshot: Pick<SessionViewSnapshot, "turn" | "preview"> | null,
 	) => ReadonlyArray<PreviewPacket["event"]>
+	/** The event a preview led to was sent, so nothing of that preview may follow it. */
+	readonly committed: (eventId: string) => void
 }
 
 export const sessionPreviewOrder = (
@@ -35,18 +41,14 @@ export const sessionPreviewOrder = (
 	let turn = 0
 	let state: SessionViewSnapshot["preview"] | undefined
 	const offsets = new Map<string, number>()
+	const finished = new Set<string>()
 	let waiting: Array<PreviewPacket> = []
 	const requestId = ({ turn, segment }: PreviewRequest) =>
 		`${segmentKey(id, turn, segment)}:req:${segment}`
 	const accept = ({ event, offset }: PreviewPacket): ReadonlyArray<PreviewPacket["event"]> => {
 		if (event.type === "event_start") {
 			const { id, type } = event.event
-			if (
-				id === state?.finished_message_id ||
-				id === state?.finished_thinking_id ||
-				offsets.has(id) ||
-				!types.includes(type)
-			) {
+			if (finished.has(id) || offsets.has(id) || !types.includes(type)) {
 				return []
 			}
 			if (offsets.size >= 32) {
@@ -86,12 +88,7 @@ export const sessionPreviewOrder = (
 			const next = snapshot.preview
 			if (next.request_id !== state?.request_id) {
 				offsets.clear()
-			}
-			if (next.finished_message_id !== null) {
-				offsets.delete(next.finished_message_id)
-			}
-			if (next.finished_thinking_id !== null) {
-				offsets.delete(next.finished_thinking_id)
+				finished.clear()
 			}
 			if (
 				snapshot.turn === turn &&
@@ -118,6 +115,10 @@ export const sessionPreviewOrder = (
 			}
 			waiting = stillWaiting
 			return ready
+		},
+		committed: (eventId: string) => {
+			offsets.delete(eventId)
+			finished.add(eventId)
 		},
 	}
 }

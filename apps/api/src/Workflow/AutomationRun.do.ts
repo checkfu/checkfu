@@ -28,6 +28,8 @@ import type {
 	RunBatchItem,
 	RunBatchItemState,
 	RunForkBranchRecord,
+	RunBudgetAnswer,
+	RunBudgetReport,
 	RunModelSpend,
 	RunModelUsage,
 	RunStepRecord,
@@ -40,22 +42,22 @@ import { withObjectLogs } from "../ObjectLogs.ts"
 /** Stable `alarm_jobs.job_id` for an automation run's recovery tick alarm. */
 export const RUN_RECOVERY_JOB_ID = "automation-run:recovery"
 /** Stable `alarm_jobs.kind` for an automation run's recovery tick alarm. */
-export const RUN_RECOVERY_JOB_KIND = "automation_run_recovery"
+const RUN_RECOVERY_JOB_KIND = "automation_run_recovery"
 /** Stable `alarm_jobs.kind` for an automation run's per-wait timeout/delay alarm. */
 export const WAIT_TIMEOUT_JOB_KIND = "automation_run_wait_timeout"
 /** Stable `alarm_jobs.job_id` for the alarm that drives an automation run's next piece. */
-export const RUN_DRIVE_JOB_ID = "automation-run:drive"
+const RUN_DRIVE_JOB_ID = "automation-run:drive"
 /** Stable `alarm_jobs.kind` for the alarm that drives an automation run's next piece. */
 export const RUN_DRIVE_JOB_KIND = "automation_run_drive"
 
 /** Stable `alarm_jobs.job_id` for the alarm that delivers a run's model usage to its workspace. */
 export const RUN_SETTLE_JOB_ID = "automation-run:settle"
 
-export const RUN_SETTLE_JOB_KIND = "automation_run_settle"
+const RUN_SETTLE_JOB_KIND = "automation_run_settle"
 
-export const RUN_USAGE_JOB_ID = "automation-run:usage"
+const RUN_USAGE_JOB_ID = "automation-run:usage"
 /** Stable `alarm_jobs.kind` for the alarm that delivers a run's model usage to its workspace. */
-export const RUN_USAGE_JOB_KIND = "automation_run_usage"
+const RUN_USAGE_JOB_KIND = "automation_run_usage"
 
 /** Strict zero-default payload stored in `alarm_jobs.payload_json` for wait timeout/delay jobs. */
 export const AutomationWaitTimeoutPayload = Schema.Struct({
@@ -97,7 +99,7 @@ const decodeRecoveryPositionWait = Schema.decodeUnknownOption(
 )
 
 /** Payload delivered by `AutomationRunDO` alarms to re-drive the executor after wait resolution. */
-export interface AutomationRunWaitResumeInput {
+interface AutomationRunWaitResumeInput {
 	readonly runId: string
 	readonly waitId: string
 	readonly resolution: string
@@ -204,6 +206,8 @@ export type AutomationRunObjectShape = {
 	 */
 	readonly recordModelUsage: (usage: RunModelUsage, priced: boolean) => Effect.Effect<RunModelSpend>
 	readonly getModelSpend: () => Effect.Effect<RunModelSpend>
+	/** Records what a Session or a child run has spent, when given, and answers whether this run's own budget allows another model request. */
+	readonly reportBudgetSpend: (report?: RunBudgetReport) => Effect.Effect<RunBudgetAnswer>
 	/**
 	 * Ends the run; false when it had already ended. Its settlement is delivered again from the alarm
 	 * until `settled` clears it. Not `finishRun`, which v0.0.9 has with other arguments.
@@ -573,6 +577,7 @@ export const makeAutomationRunObjectController = (
 				}),
 			),
 		getModelSpend: () => Effect.sync(() => store().getModelSpend()),
+		reportBudgetSpend: (report) => Effect.sync(() => store().reportBudgetSpend(report)),
 		endRun: ({ settlement, ...finish }) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -696,6 +701,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					isDispatchClaimed: controller.isDispatchClaimed,
 					recordModelUsage: controller.recordModelUsage,
 					getModelSpend: controller.getModelSpend,
+					reportBudgetSpend: controller.reportBudgetSpend,
 					endRun: controller.endRun,
 					settled: controller.settled,
 					getDetails: controller.getDetails,

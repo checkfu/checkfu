@@ -39,9 +39,10 @@ import { makeOAuthCredentials } from "./OAuthCredentials.ts"
 import { makeOAuthAuthorizations } from "./OAuthAuthorizations.ts"
 import { makeOAuthOwner } from "./OAuthOwner.ts"
 import type { OAuthConnectionStart } from "./OAuthCalls.ts"
-import { CustodyCipher, canSealCustody, sumRewrapResults } from "./CustodyCipher.ts"
+import { CustodyCipher, canSealCustody, holderSweep, sumRewrapResults } from "./CustodyCipher.ts"
 import type {
 	CustodyEncryption,
+	CustodyHolderSweep,
 	CustodyRewrapDirection,
 	CustodyRewrapResult,
 } from "./CustodyCipher.ts"
@@ -112,7 +113,7 @@ export const rewrapPlaintextProviderCredentials = (
 	})
 }
 
-export const rewrapPlaintextOAuthClients = (
+const rewrapPlaintextOAuthClients = (
 	sql: CustodySql,
 	encryption: CustodyEncryption,
 ): CustodyRewrapResult => {
@@ -348,6 +349,37 @@ const makeConnection = connectionInit.pipe(
 			}
 			return (signInsMade ??= makeConnectSignIns(sql, Date.now, encryption()))
 		}
+		const rewrapHeld = (direction: CustodyRewrapDirection): CustodyRewrapResult => {
+			if (state.raw.id.name === PROVIDER_CREDENTIAL_REGISTRY) {
+				const result = openProviders().rewrap(direction)
+				if (direction !== "open") {
+					providersRewrapped = true
+				}
+				return result
+			}
+			if (state.raw.id.name === CALLER_SIGNING_KEYS) {
+				return callerSigning().rewrap(direction)
+			}
+			if (state.raw.id.name === OAUTH_CLIENT_REGISTRY) {
+				const result = openOAuthClients().rewrap(direction)
+				if (direction !== "open") {
+					oauthClientsRewrapped = true
+				}
+				return result
+			}
+			const result = sql.transaction(() =>
+				sumRewrapResults([
+					openCustody().rewrap(direction),
+					openGrants().rewrap(direction),
+					openAttempts().rewrap(direction),
+					signIns().rewrap(direction),
+				]),
+			)
+			if (direction !== "open") {
+				vaultRewrapped = true
+			}
+			return result
+		}
 		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 			runAttemptExpiryAlarm(attempts(), storage)
 		return Effect.succeed({
@@ -480,37 +512,8 @@ const makeConnection = connectionInit.pipe(
 					return credentials().status(credentialId)
 				}),
 			alarm,
-			rewrapSecrets: (direction: CustodyRewrapDirection): Effect.Effect<CustodyRewrapResult> =>
-				Effect.sync(() => {
-					if (state.raw.id.name === PROVIDER_CREDENTIAL_REGISTRY) {
-						const result = openProviders().rewrap(direction)
-						if (direction !== "open") {
-							providersRewrapped = true
-						}
-						return result
-					}
-					if (state.raw.id.name === CALLER_SIGNING_KEYS) {
-						return callerSigning().rewrap(direction)
-					}
-					if (state.raw.id.name === OAUTH_CLIENT_REGISTRY) {
-						const result = openOAuthClients().rewrap(direction)
-						if (direction !== "open") {
-							oauthClientsRewrapped = true
-						}
-						return result
-					}
-					const result = sql.transaction(() =>
-						sumRewrapResults([
-							openCustody().rewrap(direction),
-							openGrants().rewrap(direction),
-							openAttempts().rewrap(direction),
-						]),
-					)
-					if (direction !== "open") {
-						vaultRewrapped = true
-					}
-					return result
-				}),
+			rewrapSecrets: (direction: CustodyRewrapDirection): Effect.Effect<CustodyHolderSweep> =>
+				Effect.sync(() => holderSweep(cipher, rewrapHeld(direction))),
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest)
 				const response = yield* Effect.promise(() =>

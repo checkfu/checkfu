@@ -42,6 +42,7 @@ const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 	stream_idle_timeout_seconds: "stream idle timeout",
 	requires_action_timeout_seconds: "action timeout",
 	max_identical_tool_calls: "identical tool call limit",
+	max_tool_calls_per_turn: "tool call limit",
 	memory_stores: "memory stores",
 	handoff_tools: "handoff tools",
 	skills: "skills",

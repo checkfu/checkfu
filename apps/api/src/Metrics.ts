@@ -11,7 +11,6 @@ import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 
 export type TurnOutcomeKind = "completed" | "paused" | "failed" | "interrupted" | "unreachable"
@@ -19,10 +18,6 @@ export type TurnOutcomeKind = "completed" | "paused" | "failed" | "interrupted" 
 export type ToolMetricName = BuiltinToolName | "custom" | "mcp"
 
 export type ToolFailureReason = NonNullable<ToolCall["rejected"]> | "unconfirmed" | "error"
-
-export type RejectionAggregate = string
-
-export type RejectionName = string
 
 export interface MetricsService {
 	readonly turnFinished: (turn: {
@@ -46,9 +41,10 @@ export interface MetricsService {
 		readonly tool: ToolMetricName
 		readonly reason: ToolFailureReason
 	}) => Effect.Effect<void>
+	/** One 4xx answer of the API, by the `type` and `code` of its error. */
 	readonly commandRejected: (rejected: {
-		readonly aggregate: RejectionAggregate
-		readonly rejection: RejectionName
+		readonly type: string
+		readonly code: string
 	}) => Effect.Effect<void>
 	readonly deliveryObserved: (
 		kind: SessionOutboxItem["kind"] | "session" | "webhook",
@@ -101,8 +97,7 @@ export const makeMetrics = <E>(write: (point: DataPoint) => Effect.Effect<void, 
 			record("turn_first_token", [harness, outcome], ms),
 		turnFirstTool: ({ harness, outcome, ms }) => record("turn_first_tool", [harness, outcome], ms),
 		toolCallFailed: ({ tool, reason }) => record("tool_call_failed", [tool, reason], 1),
-		commandRejected: ({ aggregate, rejection }) =>
-			record("command_rejected", [aggregate, rejection], 1),
+		commandRejected: ({ type, code }) => record("command_rejected", [type, code], 1),
 		deliveryObserved: (kind, sample) =>
 			record(
 				"delivery_observed",
@@ -151,13 +146,3 @@ export const toolFailuresOf = (
 	toolCallsOf(events).flatMap((call) =>
 		call.is_error ? [{ tool: toolMetricName(call), reason: toolFailureReason(call) }] : [],
 	)
-
-type CommandRejection = {
-	readonly aggregate: RejectionAggregate
-	readonly rejection: RejectionName
-}
-
-export const commandRejectionOf = (error: unknown): CommandRejection | undefined =>
-	Predicate.hasProperty(error, "_tag") && typeof error._tag === "string"
-		? { aggregate: "domain", rejection: error._tag }
-		: undefined
