@@ -4,11 +4,20 @@ import type { RuntimeContext } from "alchemy/RuntimeContext"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schedule from "effect/Schedule"
-import { MAX_AGENT_SYSTEM_LENGTH, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
+import * as TestClock from "effect/testing/TestClock"
+import {
+	DEFAULT_WORKSPACE_ID,
+	MAX_AGENT_SYSTEM_LENGTH,
+	WORKSPACE_HEADER,
+} from "@checkfu/sdk/Schemas"
 import { apiError, RequestId } from "@checkfu/sdk/Api"
 import { ARCHIVED, LISTED, LIST_PAGE_MAX } from "@checkfu/domain/Listing"
-import { LIST_PAGE_BYTES, makeLister, pageBytesWith } from "../src/Http/Listing.ts"
+import { LIST_PAGE_BYTES, hydratePage, makeLister, pageBytesWith } from "../src/Http/Listing.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { ObjectUpdating } from "../src/Placement.ts"
+import { readFiles } from "../src/Tenant/TenantClient.ts"
+import type { TenantStub } from "../src/Tenant/TenantClient.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import {
 	AUTH_HEADERS,
 	extractLastUserText,
@@ -96,6 +105,98 @@ const create = (apiFetch: ApiFetch, path: string, body: unknown) =>
 	)
 
 describe("List endpoints", () => {
+	it.effect("stops loading rows once the page is full", () =>
+		Effect.gen(function* () {
+			const loaded: Array<number> = []
+			const page = yield* hydratePage(
+				Array.from({ length: LIST_PAGE_MAX }, (_, row) => row),
+				(row) =>
+					Effect.sync(() => {
+						loaded.push(row)
+						return row % 2 === 0 ? { row } : null
+					}),
+				LIST_PAGE_BYTES,
+				3,
+			)
+			expect(page).toEqual({
+				data: [{ row: 0 }, { row: 2 }, { row: 4 }],
+				lastHandled: 5,
+				firstOmitted: 6,
+			})
+			expect(loaded.length).toBeLessThan(LIST_PAGE_MAX / 2)
+		}),
+	)
+
+	it.effect(
+		"reads a page's files in one call, and one by one from a workspace on the previous release",
+		() => {
+			const tenants = makeTenantClientMemory()
+			const tenant = tenants.service.forTenant(DEFAULT_WORKSPACE_ID)
+			const calls: Array<string> = []
+			const counted = (getFiles: TenantStub["getFiles"]): TenantStub => ({
+				...tenant,
+				getFile: (id) =>
+					Effect.suspend(() => {
+						calls.push(id)
+						return tenant.getFile(id)
+					}),
+				getFiles: (ids) =>
+					Effect.suspend(() => {
+						calls.push(`${ids.length} files`)
+						return getFiles(ids)
+					}),
+			})
+			const store = (id: string, expires_in_seconds: number) =>
+				Effect.gen(function* () {
+					const reserved = yield* tenant.reserveFile({ id, workspace_id: DEFAULT_WORKSPACE_ID })
+					if (reserved.status !== "reserved") {
+						return yield* Effect.die(new Error(reserved.status))
+					}
+					yield* tenant.createFile({
+						id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						reservation: reserved.reservation,
+						filename: id,
+						content_type: "text/plain",
+						size: 1,
+						sha256: "0".repeat(64),
+						origin_session_id: "",
+						origin_turn: 0,
+						origin_path: "",
+						expires_in_seconds,
+						internal: false,
+					})
+				})
+			return Effect.gen(function* () {
+				yield* store("file_kept", 0)
+				yield* store("file_ended", 3600)
+				yield* store("file_deleted", 0)
+				yield* tenant.deleteFile("file_deleted")
+				yield* TestClock.adjust("2 hours")
+				const ids = ["file_kept", "file_ended", "file_deleted", "file_missing"]
+				for (const [stub, expected] of [
+					[counted(tenant.getFiles), ["4 files"]],
+					[
+						counted(() => Effect.die(new ObjectUpdating({ method: "getFiles" }))),
+						["4 files", ...ids],
+					],
+				] as const) {
+					const files = yield* readFiles(stub, [...ids, "file_kept"])
+					expect(new Map([...files].map(([id, { status }]) => [id, status]))).toEqual(
+						new Map([
+							["file_kept", "ready"],
+							["file_ended", "deleted"],
+							["file_deleted", "deleted"],
+						]),
+					)
+					expect(calls.splice(0)).toEqual(expected)
+					expect((yield* readFiles(stub, [])).size).toBe(0)
+					expect(calls).toEqual([])
+				}
+			}).pipe(Effect.ensuring(Effect.sync(() => tenants.close())))
+		},
+	)
+
 	it("refuses a query parameter close to a declared one, naming the one it meant, and ignores names far from any", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {

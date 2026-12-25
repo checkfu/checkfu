@@ -870,6 +870,7 @@ export type TenantObjectShape = {
 	readonly deleteAutomationDirectory: (automationId: string) => Effect.Effect<void>
 	// ─── Files ───────────────────────────────────────────────────────────────
 	readonly getFile: (id: string) => Effect.Effect<TenantFileRecord | null>
+	readonly getFiles: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<TenantFileRecord>>
 	readonly reserveFile: (input: {
 		readonly id: string
 		readonly workspace_id: string
@@ -1803,6 +1804,7 @@ export const TenantDOLive = TenantDO.make(
 				deleteAutomationDirectory: (automationId) =>
 					Effect.sync(() => store().deleteAutomationDirectory(automationId)),
 				getFile: (id) => Effect.sync(() => store().getFile(id)),
+				getFiles: (ids) => Effect.sync(() => store().getFiles(ids)),
 				reserveFile: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().reserveFile({ ...input, now_ms: nowMs }),
