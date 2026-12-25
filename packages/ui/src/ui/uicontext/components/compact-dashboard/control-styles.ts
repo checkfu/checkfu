@@ -101,6 +101,8 @@ export const controlStyles = stylex.create({
 		borderColor: `color-mix(in oklab, ${color.danger} 30%, transparent)`,
 		color: color.danger,
 		backgroundColor: `color-mix(in oklab, ${color.danger} 10%, transparent)`,
+		// The API names the refused field on a line of its own.
+		whiteSpace: "pre-line",
 	},
 })
 

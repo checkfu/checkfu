@@ -19,7 +19,6 @@ const runGroup = (group: Group, full: boolean) => {
 	const { cwd, script, filter, files } = groups[group]
 	const candidate = candidateRecordInput()
 	const env = {
-		CHECKFU_PROVE: "1",
 		...(candidate === undefined
 			? {}
 			: { CHECKFU_RELEASE_CANDIDATES: resolve(candidate.recordPath) }),

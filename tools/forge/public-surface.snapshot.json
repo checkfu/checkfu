@@ -19208,9 +19208,9 @@
 				"requestBody": {
 					"required": false,
 					"contentTypes": ["application/json"],
-					"fields": ["scopes", "ttl_seconds"],
+					"fields": ["actor", "scopes", "ttl_seconds"],
 					"requiredFields": [],
-					"schemaHash": "0e850b453df9d7813e01f089ba1eba76ea4fa74f525a7a0ec4fe6fe348dce9a5"
+					"schemaHash": "67c07b2609a5dd25402bb7e3165be0dc69e5cd3f206f426c2e19b847ea2dec6f"
 				},
 				"responses": {
 					"201": {
@@ -34930,6 +34930,12 @@
 			"command": "checkfu sessions create-token",
 			"args": [],
 			"flags": [
+				{
+					"name": "actor",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
 				{
 					"name": "scopes",
 					"aliases": [],

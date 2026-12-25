@@ -96,14 +96,40 @@ const requireSessionTokenScope = (
 		? Effect.void
 		: reject(403, `This session token needs the ${scopes.join(" or ")} scope.`)
 
-/** Refuses the events a session token may not send: system messages, and events outside its scopes. */
-export const authorizeSessionTokenEvents = (events: ReadonlyArray<{ readonly type: string }>) =>
+const requireTokenActor = (grant: SessionTokenClaims, named: string | undefined, where: string) =>
+	named === undefined || named === grant.actor
+		? Effect.void
+		: reject(
+				403,
+				`${where} names a person this session token was not minted for. Mint a token with actor set to that person.`,
+			)
+
+/** The input as its sender: for the person a session token was minted for, or as given with an API key. */
+export const asTokenActor = <T extends object>(
+	input: T,
+): Effect.Effect<T | (T & { readonly actor: string })> =>
+	Effect.map(SessionTokenGrant, (grant) =>
+		grant?.actor === undefined ? input : { ...input, actor: grant.actor },
+	)
+
+/** A session token's message steers only a turn of the token's own person, or of no one when it has none. */
+export const sessionTokenSteering = Effect.map(SessionTokenGrant, (grant) =>
+	grant === null ? {} : { steers_own_turn_only: true as const },
+)
+
+/**
+ * Refuses the events a session token may not send: system messages, events outside its scopes, and events
+ * that name anyone but its own person.
+ */
+export const authorizeSessionTokenEvents = (
+	events: ReadonlyArray<{ readonly type: string; readonly actor?: string }>,
+) =>
 	Effect.gen(function* () {
 		const grant = yield* SessionTokenGrant
 		if (grant === null) {
 			return
 		}
-		for (const event of events) {
+		for (const [index, event] of events.entries()) {
 			if (event.type === "system.message") {
 				return yield* reject(403, "A session token cannot send system.message events.")
 			}
@@ -113,14 +139,25 @@ export const authorizeSessionTokenEvents = (events: ReadonlyArray<{ readonly typ
 					? ["actions:respond"]
 					: ["events:write"],
 			)
+			yield* requireTokenActor(grant, event.actor, `events[${index}]`)
 		}
 	})
 
-/** Refuses a run a session token may not start: one with a verify command, which runs in the session's machine. */
-export const authorizeSessionTokenRun = (run: { readonly verify?: unknown }) =>
+/**
+ * Refuses a run a session token may not start: one with a verify command, which runs in the session's
+ * machine, and one that names anyone but its own person.
+ */
+export const authorizeSessionTokenRun = (run: {
+	readonly verify?: unknown
+	readonly actor?: string
+}) =>
 	Effect.gen(function* () {
 		const grant = yield* SessionTokenGrant
-		if (grant !== null && run.verify !== undefined) {
+		if (grant === null) {
+			return
+		}
+		if (run.verify !== undefined) {
 			return yield* reject(403, "A session token cannot start a run with verify; use an API key.")
 		}
+		yield* requireTokenActor(grant, run.actor, "The run")
 	})

@@ -1,3 +1,4 @@
+import type { CreateSessionRunBody } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
@@ -20,13 +21,21 @@ type ApiFetch = Parameters<typeof sendRequest>[0]
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` })
 
-const mint = (apiFetch: ApiFetch, sessionId: string, scopes?: ReadonlyArray<string>) =>
+const mint = (
+	apiFetch: ApiFetch,
+	sessionId: string,
+	scopes?: ReadonlyArray<string>,
+	actor?: string,
+) =>
 	Effect.gen(function* () {
 		const res = yield* sendRequest(apiFetch, {
 			method: "POST",
 			path: `/v1/sessions/${sessionId}/token`,
 			headers: AUTH_HEADERS,
-			body: scopes === undefined ? {} : { scopes },
+			body: {
+				...(scopes === undefined ? {} : { scopes }),
+				...(actor === undefined ? {} : { actor }),
+			},
 		})
 		expect(res.status).toBe(201)
 		return ((yield* Effect.promise(() => res.json())) as { readonly token: string }).token
@@ -55,17 +64,28 @@ const message = (text: string) => ({
 	events: [{ type: "user.message", content: [{ type: "text", text }] }],
 })
 
+const withApi = <E>(
+	reply: Parameters<typeof makePiDurableTestLayer>[0],
+	use: (apiFetch: ApiFetch) => Effect.Effect<void, E>,
+	options?: Parameters<typeof makePiDurableTestLayer>[1],
+) => {
+	const { layer, closeAll } = makePiDurableTestLayer(reply, options)
+	return Effect.runPromise(
+		Effect.flatMap(makeApiHandler, ({ fetch }) => use(fetch)).pipe(
+			Effect.provideService(SessionTokenSigningSecret, SECRET),
+			Effect.scoped,
+			Effect.provide(layer),
+			Effect.ensuring(Effect.promise(closeAll)),
+		),
+	)
+}
+
 describe("Session tokens", () => {
-	it("reach their own session's events and runs, and nothing else", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "Done", 8, 4),
-		)
-		try {
-			await Effect.runPromise(
+	it("reach their own session's events and runs, and nothing else", () =>
+		withApi(
+			async (model) => makeAssistantReply(model, null, "Done", 8, 4),
+			(apiFetch) =>
 				Effect.gen(function* () {
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(SessionTokenSigningSecret, SECRET),
-					)
 					const own = yield* createIdleSession(apiFetch)
 					const other = yield* createIdleSession(apiFetch)
 					const token = yield* mint(apiFetch, own.id)
@@ -125,23 +145,14 @@ describe("Session tokens", () => {
 							[WORKSPACE_HEADER]: "ws_other",
 						})).status,
 					).toBe(403)
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
+				}),
+		))
 
-	it("acts only within its scopes, and not once expired or altered", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "Done", 8, 4),
-		)
-		try {
-			await Effect.runPromise(
+	it("acts only within its scopes, and not once expired or altered", () =>
+		withApi(
+			async (model) => makeAssistantReply(model, null, "Done", 8, 4),
+			(apiFetch) =>
 				Effect.gen(function* () {
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(SessionTokenSigningSecret, SECRET),
-					)
 					const session = yield* createIdleSession(apiFetch)
 					const base = `/v1/sessions/${session.id}`
 					const confirmation = {
@@ -231,23 +242,14 @@ describe("Session tokens", () => {
 					)
 					expect(ended).toBe("ended")
 					expect((yield* Clock.currentTimeMillis) - openedAt).toBeLessThan(4000)
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
+				}),
+		))
 
-	it("answers a page on another origin on the routes a session token can call, and only those", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "Done", 8, 4),
-		)
-		try {
-			await Effect.runPromise(
+	it("answers a page on another origin on the routes a session token can call, and only those", () =>
+		withApi(
+			async (model) => makeAssistantReply(model, null, "Done", 8, 4),
+			(apiFetch) =>
 				Effect.gen(function* () {
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(SessionTokenSigningSecret, SECRET),
-					)
 					const session = yield* createIdleSession(apiFetch)
 					const token = yield* mint(apiFetch, session.id, ["events:read"])
 					const origin = { origin: "https://myapp.example" }
@@ -290,23 +292,14 @@ describe("Session tokens", () => {
 					})
 					expect(listed.status).toBe(200)
 					expect(listed.headers.get("access-control-allow-origin")).toBeNull()
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
+				}),
+		))
 
-	it("refuses an empty scopes list, and gives every scope only when scopes is left out", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "Done", 8, 4),
-		)
-		try {
-			await Effect.runPromise(
+	it("refuses an empty scopes list, and gives every scope only when scopes is left out", () =>
+		withApi(
+			async (model) => makeAssistantReply(model, null, "Done", 8, 4),
+			(apiFetch) =>
 				Effect.gen(function* () {
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(SessionTokenSigningSecret, SECRET),
-					)
 					const session = yield* createIdleSession(apiFetch)
 					const mintWith = (body: unknown) =>
 						Effect.gen(function* () {
@@ -329,10 +322,78 @@ describe("Session tokens", () => {
 					expect(defaulted.body.scopes).toEqual(["events:read", "events:write", "actions:respond"])
 					const narrow = yield* mintWith({ scopes: ["events:read"] })
 					expect(narrow.body.scopes).toEqual(["events:read"])
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
+				}),
+		))
+
+	it("speaks only for the person it was minted for", () => {
+		const question = {
+			question: "Which region?",
+			options: [
+				{ label: "Europe", value: "eu" },
+				{ label: "Asia", value: "asia" },
+			],
 		}
+		return withApi(
+			async (model, context) => {
+				const last = context.messages.at(-1)
+				const text = last?.role === "user" ? JSON.stringify(last.content) : ""
+				const reply = makeAssistantReply(model, null, "Done", 3, 2)
+				return text.includes("Ask")
+					? {
+							...reply,
+							content: [{ type: "toolCall", id: "ask-1", name: "ask_user", arguments: question }],
+							stopReason: "toolUse",
+						}
+					: reply
+			},
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { id } = yield* createIdleSession(apiFetch, undefined, {
+						tools: [{ type: "agent_toolset", configs: [{ name: "ask_user", enabled: true }] }],
+					})
+					const base = `/v1/sessions/${id}`
+					const alice = yield* mint(apiFetch, id, undefined, "alice")
+					const bob = yield* mint(apiFetch, id, undefined, "bob")
+					const unbound = yield* mint(apiFetch, id)
+					const send = (token: string, event: unknown) =>
+						call(apiFetch, token, "POST", `${base}/events`, { events: [event] })
+					const run = (
+						token: string,
+						prompt: string,
+						fields: Partial<CreateSessionRunBody> = { wait: true },
+					) => call(apiFetch, token, "POST", `${base}/runs`, { prompt, ...fields })
+
+					const hello = message("Hi").events[0]
+					for (const token of [bob, unbound]) {
+						for (const refused of [
+							yield* send(token, { ...hello, actor: "alice" }),
+							yield* run(token, "Hi", { actor: "alice" }),
+						]) {
+							expect(refused.status).toBe(403)
+							expect(JSON.stringify(refused.body)).toContain("Mint a token with actor")
+						}
+					}
+					expect((yield* run(bob, "Hi")).body).toMatchObject({ turn: 1, actor: "bob" })
+					expect((yield* run(unbound, "Hi")).body).toMatchObject({ turn: 2, actor: null })
+
+					expect((yield* run(alice, "Ask")).body).toMatchObject({
+						status: "requires_action",
+						actor: "alice",
+					})
+					const events = yield* call(
+						apiFetch,
+						unbound,
+						"GET",
+						`${base}/events?types[]=agent.custom_tool_use`,
+					)
+					const { data } = events.body as { readonly data: ReadonlyArray<{ readonly id: string }> }
+					const answer = { type: "user.answer", question_id: data[0]?.id, selection: ["eu"] }
+					for (const token of [bob, unbound]) {
+						expect((yield* send(token, answer)).status).toBe(403)
+					}
+					expect((yield* send(alice, answer)).status).toBe(200)
+				}),
+			{ mcpTools: [] },
+		)
 	})
 })
