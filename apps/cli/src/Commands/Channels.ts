@@ -405,6 +405,18 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 			)
 		}
 		if (channel === undefined) {
+			const given: Readonly<Record<string, string>> = Option.getOrElse(input.setting, () => ({}))
+			const known = (entry.api?.settings ?? []).map(({ id }) => id)
+			const unknown = Object.keys(given).filter((id) => !known.includes(id))
+			if (unknown.length > 0) {
+				return yield* usageError(
+					`${name} has no setting ${unknown.join(", ")}. ${
+						known.length === 0
+							? "It takes no --setting."
+							: `Pass --setting with one of: ${known.join(", ")}.`
+					}`,
+				)
+			}
 			const environments = yield* listAll((page) =>
 				client.api.environments
 					.list({ query: { limit: 100, ...(page === undefined ? {} : { page }) } })
@@ -447,7 +459,6 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 					)
 				}
 
-				const given: Readonly<Record<string, string>> = Option.getOrElse(input.setting, () => ({}))
 				const settings: Record<string, string> = {}
 				for (const setting of entry.api?.settings ?? []) {
 					const value = Object.hasOwn(given, setting.id) ? given[setting.id] : undefined

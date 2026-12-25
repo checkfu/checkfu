@@ -427,6 +427,26 @@ describe("checkfu channels add", () => {
 				expect(half.exitCode).toBe(USAGE_EXIT_CODE)
 				expect(half.stderr).toContain("Pass --token-env and --signing-secret-env together")
 
+				const setting = yield* cli.run(
+					[
+						"channels",
+						"add",
+						"telegram",
+						"--agent",
+						"Support",
+						"--environment",
+						"Cloud",
+						"--token-env",
+						"BOT_TOKEN",
+						"--setting",
+						"domian=example.com",
+						"--no-wait",
+					],
+					{ ...options, env: env({ BOT_TOKEN: TOKEN }) },
+				)
+				expect(setting.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(setting.stderr).toContain("Telegram has no setting domian.")
+
 				expect(fake.calls("POST", /./u)).toEqual([])
 			}),
 		),
