@@ -191,6 +191,17 @@ const previousTenants = (client: TenantClient["Service"]): TenantClient["Service
 			Effect.map(client.directory.getWorkspace(id), (row) =>
 				row === null ? null : without(row, ...WORKSPACE_SETTINGS),
 			),
+		updateWorkspace: ({ limits, ...input }) =>
+			Effect.map(
+				client.directory.updateWorkspace({
+					...without(input, ...WORKSPACE_SETTINGS),
+					...(limits === undefined ? {} : { limits: without(limits, "when_full") }),
+				}),
+				(update) =>
+					update.ok
+						? { ...update, workspace: without(update.workspace, ...WORKSPACE_SETTINGS) }
+						: update,
+			),
 	},
 	forTenant: (id) => {
 		const object = client.forTenant(id)
@@ -668,15 +679,26 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 		)
 	})
 
-	it("sets a workspace's default model, or asks to try again", async () => {
+	it.each([
+		{ default_model: { id: "openai/gpt-4o-mini" } },
+		{ default_fast_model: { id: "openai/gpt-4o-mini" } },
+		{ default_model: null },
+		{ limits: { when_full: "queue" } },
+	])("saves a workspace's %o, or asks to try again", async (setting) => {
 		await withApi(({ send }) =>
 			Effect.gen(function* () {
 				const path = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`
-				const set = yield* send("POST", path, { default_model: { id: "openai/gpt-4o-mini" } })
-				expect([set.status, set.retry]).toEqual(
-					release === "the previous" ? [503, "true"] : [200, null],
-				)
-				expect((yield* send("POST", path, { name: "Main" })).status).toBe(200)
+				const saved = yield* send("POST", path, setting)
+				if (release === "the previous") {
+					expect([saved.status, saved.retry]).toEqual([503, "true"])
+				} else {
+					expect(saved.status).toBe(200)
+					expect(saved.body).toMatchObject(setting)
+				}
+				const known = { name: "Main", limits: { max_running_sessions: 3 } }
+				const other = yield* send("POST", path, known)
+				expect(other.status).toBe(200)
+				expect(other.body).toMatchObject(known)
 			}),
 		)
 	})

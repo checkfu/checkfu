@@ -166,16 +166,12 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 		const checkedModel = (
 			alias: WorkspaceModelAlias,
 			asked: UpdateWorkspaceBody["default_model"],
-			current: WorkspaceModel | null | undefined,
+			current: WorkspaceModel | null,
 			id: WorkspaceId,
 		) =>
 			Effect.gen(function* () {
 				if (asked === undefined) {
 					return undefined
-				}
-				// A tenant object of v0.0.9 has no such setting, and would drop it and answer 200.
-				if (current === undefined) {
-					return yield* Effect.die(new ObjectUpdating({ method: "updateWorkspace" }))
 				}
 				if (asked === null) {
 					if (current !== null) {
@@ -385,6 +381,17 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 						Effect.gen(function* () {
 							const { state, updated } = yield* Effect.gen(function* () {
 								const state = yield* requireLive(params.workspace_id)
+								// A tenant object of v0.0.9 has none of these, and would drop them and answer 200.
+								if (
+									!Object.hasOwn(state, "queue_when_full") &&
+									[
+										payload.limits?.when_full,
+										payload.default_model,
+										payload.default_fast_model,
+									].some((setting) => setting !== undefined)
+								) {
+									return yield* Effect.die(new ObjectUpdating({ method: "updateWorkspace" }))
+								}
 								const nextName =
 									payload.name === undefined || payload.name === null ? null : payload.name.trim()
 								const nextDescription =
