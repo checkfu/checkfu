@@ -1,4 +1,5 @@
 import type { FileId } from "@checkfu/domain/File"
+import type { SessionId } from "@checkfu/domain/Session"
 import { LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -26,6 +27,8 @@ export interface NewFile {
 	readonly size: number
 	readonly expires_in_seconds?: number
 	readonly internal?: boolean
+	/** The session whose message the image was sent inside; the file goes with it until something else names it. */
+	readonly image_of_session?: SessionId
 }
 
 export type StoreFileOutcome =
@@ -70,6 +73,7 @@ export interface FileCommit {
 	readonly bytes: StoredBytes
 	readonly expires_in_seconds: number
 	readonly internal: boolean
+	readonly image_of_session?: SessionId
 }
 
 /** Writes the file record for bytes stored under a reservation, and announces it. */
@@ -112,6 +116,9 @@ export const makeCommitFile = Effect.gen(function* () {
 					origin_path: origin?.path ?? "",
 					expires_in_seconds: file.expires_in_seconds,
 					internal: file.internal,
+					...(file.image_of_session === undefined
+						? {}
+						: { image_of_session: file.image_of_session }),
 				}),
 			),
 			Effect.onError(() => releaseReservation(workspaceId, id, reservation)),
@@ -240,6 +247,7 @@ export const makeStoreFile = Effect.gen(function* () {
 			bytes,
 			expires_in_seconds: file.expires_in_seconds ?? 0,
 			internal: file.internal ?? false,
+			...(file.image_of_session === undefined ? {} : { image_of_session: file.image_of_session }),
 		}
 		if (reservation !== null) {
 			if (options?.beforeCommit !== undefined) {
