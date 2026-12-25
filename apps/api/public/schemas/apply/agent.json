@@ -139,7 +139,7 @@
 				"additionalProperties": false
 			},
 			"maxItems": 20,
-			"description": "MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>."
+			"description": "MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only."
 		},
 		"tools": {
 			"type": "array",

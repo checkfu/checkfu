@@ -18,6 +18,7 @@ import {
 	startingMessage,
 	triggerContext,
 } from "@checkfu/domain/Automation"
+import type { MessageRefusal } from "../Session/SessionDoDef.ts"
 import type { AutomationId } from "@checkfu/domain/Automation"
 import { SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -253,11 +254,40 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 			params.budgeted && sessionKey === undefined ? { budget_run_id: params.rootRunId } : {}
 		// The same for every drive of the step, so the Session keeps one message.
 		const eventId = `workflow-message/${params.candidateSessionId}`
-		const keyedSessionGone = {
+		const sessionName = sessionKey === undefined ? "session" : "reused session"
+		const sessionGone = {
 			opened: false as const,
 			error_type: RESOURCE_UNAVAILABLE,
-			message: "The reused session was archived or deleted before it got the message.",
+			message: `The ${sessionName} was archived or deleted before it got the message.`,
 			unrecoverable: false,
+		}
+		const refusedBy = (refusal: MessageRefusal) => {
+			switch (refusal.status) {
+				case "workspace_paused":
+					return {
+						opened: false as const,
+						error_type: ERROR_CODES.workspacePaused,
+						message: "The workspace is paused and is not starting new work.",
+						unrecoverable: false,
+					}
+				case "queue_full":
+					return {
+						opened: false as const,
+						...(refusal.awaiting_action === true
+							? {
+									error_type: ERROR_CODES.sessionAwaitingAction,
+									message: `The ${sessionName} is waiting for an action and takes no message.`,
+								}
+							: {
+									error_type: ERROR_CODES.sessionQueueFull,
+									message: `The ${sessionName} has too many waiting messages.`,
+								}),
+						unrecoverable: false,
+					}
+				case "not_found":
+				case "terminated":
+					return sessionGone
+			}
 		}
 		const sendToKeyed = Effect.fnUntraced(function* () {
 			const sent = yield* whenRunningSlotFrees(
@@ -281,36 +311,14 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 					}
 				case "concurrency_limited":
 					return runningLimitReached(sent.limit)
-				case "workspace_paused":
-					return {
-						opened: false as const,
-						error_type: ERROR_CODES.workspacePaused,
-						message: "The workspace is paused and is not starting new work.",
-						unrecoverable: false,
-					}
-				case "queue_full":
-					return {
-						opened: false as const,
-						...(sent.awaiting_action === true
-							? {
-									error_type: ERROR_CODES.sessionAwaitingAction,
-									message: "The reused session is waiting for an action and takes no message.",
-								}
-							: {
-									error_type: ERROR_CODES.sessionQueueFull,
-									message: "The reused session has too many waiting messages.",
-								}),
-						unrecoverable: false,
-					}
-				case "not_found":
-				case "terminated":
-					return keyedSessionGone
+				default:
+					return refusedBy(sent)
 			}
 		})
 		if (sessionKey !== undefined) {
 			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
 			if (existing === null && (yield* sessions.forSession(sessionId).slot()) === "deleted") {
-				return keyedSessionGone
+				return sessionGone
 			}
 			if (existing !== null && existing.turn > 0) {
 				const opener = existing.automation_run
@@ -401,6 +409,9 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 			// Its first turn has started already: by an earlier drive of this step, or by another run.
 			if (sessionKey !== undefined && !sent.started) {
 				return yield* sendToKeyed()
+			}
+			if (sent.refused !== undefined) {
+				return refusedBy(sent.refused)
 			}
 			return {
 				opened: true as const,

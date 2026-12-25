@@ -201,6 +201,7 @@ import {
 	decodeCopyFileArguments,
 	workspaceOutputLimits,
 } from "./WorkspaceTools.ts"
+import { answered, failed } from "./ToolText.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import type { ToolResultFile } from "@checkfu/pi/workspace"
 import { callSignal, machineTime, noteMachineTime, withCallSignal } from "./CallSignal.ts"
@@ -414,11 +415,6 @@ const pause = (ms: number, signal: AbortSignal): Promise<void> =>
 			{ once: true },
 		)
 	})
-
-const failed = (text: string): WorkspaceToolResult => ({
-	content: [{ type: "text", text }],
-	isError: true,
-})
 
 const isMachinePath = (path: string, roots: ReadonlyArray<string>): boolean =>
 	roots.some((root) => path === root || path.startsWith(`${root}/`))
@@ -1765,10 +1761,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						try {
 							noteLocalWrite()
 							await onActive((on) => copyMountedFile(on.fs, copy.value, signal))
-							return {
-								content: [{ type: "text", text: `Copied to ${copy.value.path}.` }],
-								isError: false,
-							}
+							return answered(`Copied to ${copy.value.path}.`)
 						} catch (error) {
 							return failed(messageOf(error))
 						}

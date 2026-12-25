@@ -53,6 +53,7 @@ import type {
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
 import type {
 	CustomToolResultSource,
+	MessageRefusal,
 	RunnerReturnCustomToolResultResult,
 	RunnerSteerQueuedMessageInput,
 	RunnerSteerQueuedMessageResult,
@@ -316,6 +317,7 @@ export interface SessionRunnerService {
 		readonly started: boolean
 		readonly turn: number
 		readonly concurrency_limited?: { readonly limit: number }
+		readonly refused?: MessageRefusal
 	}>
 	readonly sendUserMessage: (input: {
 		readonly session_id: SessionId
@@ -2034,7 +2036,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return null
 					}
 					const { meta, state, details } = snapshot
-					if (details.deleted || details.archived || state.status === "terminated") {
+					if (details.deleted) {
 						return null
 					}
 					if (state.turn > 0 || state.status !== "idle" || (yield* stub.countPendingInputs()) > 0) {
@@ -2052,7 +2054,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						input.session_id,
 					)
 					if (turnCtx.paused) {
-						return null
+						return { refused: { status: "workspace_paused" as const } }
 					}
 					if (turnCtx.limited !== null) {
 						return { limited: turnCtx.limited }
@@ -2146,9 +2148,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (sent.status === "concurrency_limited") {
 						return { started: false, turn: 0, concurrency_limited: { limit: sent.limit } }
 					}
-					turn = sent.status === "ok" ? sent.turn : 0
+					if (sent.status !== "ok") {
+						return { started: false, turn: 0, refused: sent }
+					}
+					turn = sent.turn
 				}
 				return { started: false, turn }
+			}
+			if ("refused" in started) {
+				return { started: false, turn: 0, refused: started.refused }
 			}
 			if ("limited" in started) {
 				return { started: false, turn: 0, concurrency_limited: { limit: started.limited } }

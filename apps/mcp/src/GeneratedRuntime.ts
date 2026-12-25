@@ -19,6 +19,8 @@ export interface GeneratedToolDescriptor {
 	readonly query?: string
 	/** The TypeScript type of the JSON body the operation takes. */
 	readonly body?: string
+	/** What the fields at the top of the body mean, a line for each. */
+	readonly bodyFields?: string
 	readonly idempotencyKey?: "required" | "optional"
 	readonly idempotent: boolean
 	readonly destructive: boolean

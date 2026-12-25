@@ -490,7 +490,16 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(rootHelp.stdout).toContain("environments")
 					expect(rootHelp.stdout).toContain("sessions")
 					expect(rootHelp.stdout).toContain("sessions:events")
-					expect(rootHelp.stdout).toContain("Exit codes")
+					expect(rootHelp.stdout).toMatch(/START HERE:\n +login .*RESOURCES:\n.*EXIT CODES\n/su)
+					expect(rootHelp.stdout).not.toContain("Secrets are never written")
+					expect(rootHelp.stdout.split("powershell")).toHaveLength(2)
+					const agentsHelp = (yield* cli.run(["agents", "--help"], { env: {} })).stdout
+					expect(agentsHelp).toMatch(
+						/ message +Send one message to an agent and return its answer\n/u,
+					)
+					expect(agentsHelp).not.toMatch(/accepts flags|--completions/u)
+					const messageHelp = yield* cli.run(["agents", "message", "--help"], { env: {} })
+					expect(messageHelp.stdout).toContain("A repeat with the same Idempotency-Key")
 					expect(rootHelp.stdout).toContain(`${NOT_FOUND_EXIT_CODE}  Resource not found`)
 					expect(rootHelp.stdout).toContain("130  Interrupted")
 					expect(rootHelp.stdout.toLowerCase()).not.toContain("beta")
@@ -836,6 +845,15 @@ describe("CLI help, errors, and resource commands", () => {
 					const missing = yield* cli.run(["agents", "list", "--transform", "data.0.missing"])
 					expect(missing.exitCode).toBe(0)
 					expect(missing.stdout.trim()).toBe("null")
+					const missingRaw = yield* cli.run([
+						"agents",
+						"list",
+						"--transform",
+						"data.0.missing",
+						"-r",
+					])
+					expect(missingRaw.exitCode).toBe(0)
+					expect(missingRaw.stdout.trim()).toBe("")
 					for (const [expression, part] of [
 						["data.#(name==x).id", "#(name==x)"],
 						["data.@reverse", "@reverse"],

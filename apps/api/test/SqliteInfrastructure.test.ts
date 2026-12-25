@@ -57,6 +57,29 @@ describe("a transaction within a transaction, as a Durable Object runs one", () 
 	})
 })
 
+it("refuses the search patterns and the number of bound values that a Durable Object refuses", () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		sql.exec("CREATE TABLE items (id TEXT PRIMARY KEY)")
+		sql.exec("INSERT INTO items (id) VALUES ('a')")
+		const like = (length: number) => () =>
+			sql.exec("SELECT id FROM items WHERE id LIKE ?", "a".repeat(length))
+		const bind = (count: number) => () => {
+			const values = Array.from({ length: count }, () => "a")
+			return sql.exec(
+				`SELECT id FROM items WHERE id IN (${values.map(() => "?").join()})`,
+				...values,
+			)
+		}
+		expect(like(50)()).toEqual([])
+		expect(like(51)).toThrow("LIKE or GLOB pattern too complex")
+		expect(bind(100)()).toEqual([{ id: "a" }])
+		expect(bind(101)).toThrow("too many SQL variables")
+	} finally {
+		close()
+	}
+})
+
 describe("SQLite DO Migrations and AlarmJobs multiplexer", () => {
 	it("applies append-only migrations monotonically, is idempotent, and opens newer data down to its compatibility floor", () => {
 		const { sql, close } = makeTestDoSql()

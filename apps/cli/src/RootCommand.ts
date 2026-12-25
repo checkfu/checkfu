@@ -34,7 +34,7 @@ const SharedFlags = {
 	),
 	format: Flag.Literals("format", OUTPUT_FORMATS).pipe(
 		Flag.withDefault("auto"),
-		Flag.withDescription("Output format: auto, json, jsonl, yaml, pretty, raw"),
+		Flag.withDescription("Output format"),
 	),
 	transform: Flag.String("transform").pipe(
 		Flag.withMetavar("EXPR"),
@@ -53,27 +53,28 @@ const SharedFlags = {
 	rawOutput: Flag.Boolean("raw-output").pipe(
 		Flag.withAlias("r"),
 		Flag.withDefault(false),
-		Flag.withDescription("Write string results directly without JSON quotes"),
+		Flag.withDescription(
+			"Write string results directly without JSON quotes, and nothing for a missing value",
+		),
 	),
 } as const
 
+/** The last section of the root help. */
+export const EXIT_CODES = [
+	"EXIT CODES",
+	`  ${SUCCESS_EXIT_CODE}  Success`,
+	`  ${FAILURE_EXIT_CODE}  Other failure`,
+	`  ${USAGE_EXIT_CODE}  Invalid arguments or configuration`,
+	`  ${ACTION_REQUIRED_EXIT_CODE}  Action required`,
+	`  ${NOT_FOUND_EXIT_CODE}  Resource not found`,
+	`  ${CONFLICT_EXIT_CODE}  Conflict or precondition failed`,
+	`  ${AUTH_EXIT_CODE}  Authentication or permission denied`,
+	`  ${RETRY_EXIT_CODE}  Transient service or network failure`,
+	`  ${INTERRUPTED_EXIT_CODE}  Interrupted`,
+].join("\n")
+
 export const RootCommand = Command.make("checkfu").pipe(
-	Command.withDescription(
-		[
-			"Run managed agents in sessions and on a schedule",
-			"",
-			"Exit codes",
-			`  ${SUCCESS_EXIT_CODE}  Success`,
-			`  ${FAILURE_EXIT_CODE}  Other failure`,
-			`  ${USAGE_EXIT_CODE}  Invalid arguments or configuration`,
-			`  ${ACTION_REQUIRED_EXIT_CODE}  Action required`,
-			`  ${NOT_FOUND_EXIT_CODE}  Resource not found`,
-			`  ${CONFLICT_EXIT_CODE}  Conflict or precondition failed`,
-			`  ${AUTH_EXIT_CODE}  Authentication or permission denied`,
-			`  ${RETRY_EXIT_CODE}  Transient service or network failure`,
-			`  ${INTERRUPTED_EXIT_CODE}  Interrupted`,
-		].join("\n"),
-	),
+	Command.withDescription("Run managed agents in sessions and on a schedule"),
 	Command.withSharedFlags(SharedFlags),
 )
 
