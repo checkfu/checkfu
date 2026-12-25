@@ -19,6 +19,7 @@ import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./Sess
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
 import { subagentsSettledSpend } from "./SubagentSpend.ts"
+import { settledVersion } from "./UnpinnedVersion.ts"
 import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 import {
 	DEFAULT_SUBAGENT_WAIT_SECONDS,
@@ -29,6 +30,14 @@ import {
 
 /** The metadata key naming the session whose turn started a subagent session. Only Checkfu writes it. */
 export const SUBAGENT_PARENT_KEY = "parent_session_id"
+
+const subagentMessageId = (turn: number, taskId: number) => `subagent_message_${turn}_${taskId}`
+
+/** The turn in which the parent sent this message, when it is one a parent sent. */
+export const parentTurnOfSubagentMessage = (eventId: string): number | undefined => {
+	const turn = /^subagent_message_(\d+)_/u.exec(eventId)?.[1]
+	return turn === undefined ? undefined : Number(turn)
+}
 const MAX_READ_EVENTS = 50
 const MAX_ANSWER_LENGTH = 16_384
 const MAX_EVENT_TEXT_LENGTH = 2000
@@ -202,7 +211,10 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					const version =
 						tenant === undefined
 							? null
-							: yield* tenant.getAgentVersionV2(entry.agent_id, entry.version ?? head.version)
+							: yield* tenant.getAgentVersionV2(
+									entry.agent_id,
+									entry.version ?? settledVersion(head),
+								)
 					if (version === null) {
 						continue
 					}
@@ -407,7 +419,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 					session_id: SessionId.make(request.subagent_id),
 					workspace_id: workspaceId,
 					text: request.text,
-					event_id: `subagent_message_${turn}_${taskId}`,
+					event_id: subagentMessageId(turn, taskId),
 					traceparent: yield* traceparent,
 				})
 				return sent.status === "ok"

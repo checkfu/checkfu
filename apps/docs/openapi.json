@@ -5917,7 +5917,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions.",
+				"description": "Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 				"summary": "Update an agent",
 				"requestBody": {
 					"content": {
@@ -26777,7 +26777,7 @@
 												"additionalProperties": false
 											}
 										],
-										"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
+										"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
 									},
 									"environment_id": {
 										"type": "string",
@@ -29206,7 +29206,7 @@
 												"type": "null"
 											}
 										],
-										"description": "New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type \"agent\", id, and version. Send null to clear it."
+										"description": "New default Agent for agent nodes that do not select one: an ID to pin the latest version (the baseline while an experiment runs), or an object with type \"agent\", id, and version. Send null to clear it."
 									},
 									"environment_id": {
 										"anyOf": [
@@ -31169,7 +31169,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
+				"description": "Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue.",
 				"summary": "Pause an automation",
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "pause",
@@ -50054,7 +50054,7 @@
 								"additionalProperties": false
 							}
 						],
-						"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
+						"description": "Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run."
 					},
 					"environment_id": {
 						"type": "string",
@@ -59852,7 +59852,7 @@
 								"additionalProperties": false
 							}
 						],
-						"description": "The Agent that answers each item. Pass an ID for its latest version, or an object with type \"agent\", id, and a version or profile."
+						"description": "The Agent that answers each item. Pass an ID for its latest version (the baseline while an experiment runs), or an object with type \"agent\", id, and a version or profile."
 					},
 					"environment_id": {
 						"type": "string",
@@ -64208,6 +64208,11 @@
 							"$ref": "#/components/schemas/RunIndexGroup"
 						},
 						"description": "Runs per group_by value, most runs first, at most 100. Present only when group_by is set."
+					},
+					"groups_truncated": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "True when more than 100 groups match, so that groups leaves some out. Absent otherwise. Filter by agent_id or actor to read one that is left out, or page through data to add up all of them."
 					}
 				},
 				"required": ["data", "next_page"],
@@ -64306,6 +64311,11 @@
 							"$ref": "#/components/schemas/UsageGroup"
 						},
 						"description": "Totals per group_by value, highest cost first, at most 100. Present only when group_by is set. A null key holds requests that have no such resource."
+					},
+					"groups_truncated": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id or session_id to read one that is left out."
 					},
 					"data": {
 						"type": "array",
