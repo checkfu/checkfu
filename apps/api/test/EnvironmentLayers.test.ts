@@ -4,7 +4,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Effect from "effect/Effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { LayerObjects } from "../src/Workspace/EnvironmentLayers.ts"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
+import { memoryLayerObjects } from "./helpers/MemoryLayerObjects.ts"
 import {
 	baseFingerprint,
 	layerStatus,
@@ -60,25 +62,7 @@ describe("a machine's base image fingerprint", () => {
 })
 
 describe("environment build reporting", () => {
-	const memoryStore = () => {
-		const objects = new Map<string, Uint8Array>()
-		return layerStoreOf({
-			read: (key) => Promise.resolve(objects.get(key) ?? null),
-			write: (key, bytes) => {
-				objects.set(key, bytes)
-				return Promise.resolve()
-			},
-			remove: (key) => {
-				objects.delete(key)
-				return Promise.resolve()
-			},
-			claim: (key) => {
-				const free = !objects.has(key)
-				objects.set(key, objects.get(key) ?? new Uint8Array())
-				return Promise.resolve(free)
-			},
-		})
-	}
+	const memoryStore = () => layerStoreOf(memoryLayerObjects().layerObjects)
 	it("uses a prepared filesystem only for the published layer generation", async () => {
 		const store = memoryStore()
 		const plan = { script: "true" }
@@ -177,8 +161,9 @@ describe("environment build reporting", () => {
 			stdout: "",
 			stderr: "Read error (39) : premature end",
 		}
-		const setup = async (tested: ExecResult) => {
-			const store = memoryStore()
+		const setup = async (tested: ExecResult, broken: Partial<LayerObjects> = {}) => {
+			const memory = memoryLayerObjects()
+			const store = layerStoreOf({ ...memory.layerObjects, ...broken })
 			const prefix = layerPrefix("env", await planDigest(plan), fingerprint)
 			const write = async (generation: string, byte: number) => {
 				const manifest = { format: 1, generation, bytes: 1, parts: 1, seconds: 1 } as const
@@ -223,20 +208,94 @@ describe("environment build reporting", () => {
 					},
 				})
 			}
-			return { session, counts: () => ({ builds, most }) }
+			return { session, memory, prefix, counts: () => ({ builds, most }) }
 		}
 
-		it("is built again once, while other sessions wait for it", async () => {
-			const { session, counts } = await setup(damaged)
-			expect(await Promise.all([session(), session(), session()])).toEqual([
-				expect.objectContaining({ ok: true }),
-				expect.objectContaining({ ok: true }),
-				expect.objectContaining({ ok: true }),
-			])
+		/** Moves the clock on until the sessions are done; their digests take real time. */
+		const settled = async <A>(work: Promise<A>): Promise<A> => {
+			let done = false
+			const end = () => {
+				done = true
+			}
+			void work.then(end, end)
+			while (!done) {
+				await vi.advanceTimersByTimeAsync(100)
+				await new Promise<void>((resolve) => {
+					setImmediate(resolve)
+				})
+			}
+			return work
+		}
+		const fakeClock = () =>
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "Date"] })
+
+		it("is built again once, while many sessions wait and only read", async () => {
+			fakeClock()
+			const { session, counts, memory } = await setup(damaged)
+			const sessions = Promise.all(Array.from({ length: 20 }, session))
+			expect((await settled(sessions)).every((outcome) => outcome?.ok === true)).toBe(true)
 			expect(counts()).toEqual({ builds: 1, most: 1 })
-			expect(await session()).toMatchObject({ ok: true })
+			// Those who saw no claim at the same moment try once; nobody writes while waiting.
+			expect(memory.conditionalWrites.length).toBeLessThanOrEqual(21)
+			const before = memory.conditionalWrites.length
+			expect(await settled(session())).toMatchObject({ ok: true })
+			expect(memory.conditionalWrites).toHaveLength(before)
+		})
+
+		it("writes nothing while another session holds the claim, and takes over a lost one", async () => {
+			fakeClock()
+			const { session, counts, memory, prefix } = await setup(damaged)
+			await memory.layerObjects.writeIf(`${prefix}repair`, "another session", null)
+			const since = Date.now()
+			expect(await settled(session())).toMatchObject({ ok: true })
+			const [held, takenOver] = memory.conditionalWrites
+			expect(held?.body).toBe("another session")
+			expect(takenOver?.at).toBeGreaterThanOrEqual(since + 10 * 60_000)
 			expect(counts().builds).toBe(1)
-		}, 20_000)
+		})
+
+		it("leaves a claim that another session took over", async () => {
+			const memory = memoryLayerObjects()
+			const store = layerStoreOf(memory.layerObjects)
+			const lost = await store.claimRepair("layer/")
+			memory.uploaded.set("layer/repair", new Date(Date.now() - 11 * 60_000))
+			const taken = await store.claimRepair("layer/")
+			expect(taken).not.toBeNull()
+			await store.releaseRepair("layer/", lost ?? "")
+			expect(await store.claimRepair("layer/")).toBeNull()
+			await store.releaseRepair("layer/", taken ?? "")
+			expect(await store.claimRepair("layer/")).not.toBeNull()
+		})
+
+		it.each([
+			["claim", 0],
+			["release", 0],
+			["first read of a waiting session", 2],
+			["read after the claim", 3],
+		])("is still set up when one %s fails", async (failing, failingRead) => {
+			fakeClock()
+			const good = memoryLayerObjects()
+			let failed = 0
+			const refuse = () => {
+				failed += 1
+				return Promise.reject(new Error("429"))
+			}
+			let manifests = 0
+			const { session, counts } = await setup(damaged, {
+				...good.layerObjects,
+				writeIf: (key, body, etag) =>
+					failed === 0 && failing === (body === "" ? "release" : "claim")
+						? refuse()
+						: good.layerObjects.writeIf(key, body, etag),
+				read: (key) => {
+					manifests += key.endsWith("manifest.json") ? 1 : 0
+					return failed === 0 && manifests === failingRead ? refuse() : good.layerObjects.read(key)
+				},
+			})
+			expect(await settled(session())).toMatchObject({ ok: true })
+			expect(failed).toBe(1)
+			expect(counts().builds).toBe(1)
+		})
 
 		it.each([
 			["the archive is whole, as on a full disk", { exitCode: 0, stdout: "", stderr: "" }],

@@ -110,9 +110,10 @@ export interface LayerStore {
 	readonly failure: (prefix: string) => Promise<LayerFailure | null>
 	readonly writeFailure: (prefix: string, failure: LayerFailure) => Promise<void>
 	readonly clearFailure: (prefix: string) => Promise<void>
-	/** Takes the one right to build a layer again. False while another machine's session holds it. */
-	readonly claimRepair: (prefix: string) => Promise<boolean>
-	readonly releaseRepair: (prefix: string) => Promise<void>
+	/** Takes the one right to build a layer again, or returns null while another session holds it. */
+	readonly claimRepair: (prefix: string) => Promise<string | null>
+	/** Gives a claim back, unless another session took it over. */
+	readonly releaseRepair: (prefix: string, claim: string) => Promise<void>
 	readonly readPart: (prefix: string, part: number) => Promise<Uint8Array>
 	readonly writePart: (prefix: string, part: number, bytes: Uint8Array) => Promise<void>
 	readonly writeManifest: (prefix: string, manifest: LayerManifest) => Promise<void>
@@ -123,13 +124,20 @@ class LayerDamaged extends Data.TaggedError("LayerDamaged")<{
 	readonly message: string
 }> {}
 
+interface StoredObject {
+	readonly etag: string
+	readonly size: number
+	readonly uploaded: Date
+}
+
 /** The object operations a layer store is made of. */
 export interface LayerObjects {
 	readonly read: (key: string) => Promise<Uint8Array | null>
 	readonly write: (key: string, bytes: Uint8Array) => Promise<void>
 	readonly remove: (key: string) => Promise<void>
-	/** Creates an object, or replaces one older than `lostAfterMs`. False when a younger one is there. */
-	readonly claim: (key: string, lostAfterMs: number) => Promise<boolean>
+	readonly head: (key: string) => Promise<StoredObject | null>
+	/** Writes only while the object still has this etag, or none is there. Returns the new etag. */
+	readonly writeIf: (key: string, body: string, etag: string | null) => Promise<string | null>
 }
 
 const decodeBuild = Schema.decodeUnknownSync(Schema.fromJsonString(EnvironmentBuild))
@@ -152,8 +160,17 @@ export const layerStoreOf = (objects: LayerObjects): LayerStore => {
 		failure: (prefix) => decoded(layerFailureKey(prefix), decodeFailure),
 		writeFailure: (prefix, failure) => objects.write(layerFailureKey(prefix), json(failure)),
 		clearFailure: (prefix) => objects.remove(layerFailureKey(prefix)),
-		claimRepair: (prefix) => objects.claim(layerRepairKey(prefix), REPAIR_LOST_MS),
-		releaseRepair: (prefix) => objects.remove(layerRepairKey(prefix)),
+		claimRepair: async (prefix) => {
+			const key = layerRepairKey(prefix)
+			const held = await objects.head(key)
+			const free =
+				held === null || held.size === 0 || Date.now() - held.uploaded.getTime() >= REPAIR_LOST_MS
+			return free ? objects.writeIf(key, crypto.randomUUID(), held?.etag ?? null) : null
+		},
+		// R2 deletes without a condition, so a claim given back stays as an empty object.
+		releaseRepair: async (prefix, claim) => {
+			await objects.writeIf(layerRepairKey(prefix), "", claim)
+		},
 		readPart: async (prefix, part) => {
 			const bytes = await objects.read(layerPartKey(prefix, part))
 			if (bytes === null) {
@@ -547,15 +564,17 @@ export const provisionFromLayer = async (
 		await restoreLayer(sandbox, layerParts(store, prefix, manifest), signal)
 		return { ok: true, seconds: Math.round((provisioner.now() - started) / 1000) }
 	}
-	const build = async (): Promise<LayerManifest | SetupOutcome | undefined> => {
+	const recentFailure = async (): Promise<SetupOutcome | undefined> => {
 		const failure = await store.failure(prefix)
-		if (failure !== null && provisioner.now() < failure.retry_at) {
-			return {
-				ok: false,
-				step: failure.step,
-				tail: `${failure.tail}\n[Setup is tried again after ${new Date(failure.retry_at).toISOString()}, or at once when the environment changes.]`,
-			}
-		}
+		return failure !== null && provisioner.now() < failure.retry_at
+			? {
+					ok: false,
+					step: failure.step,
+					tail: `${failure.tail}\n[Setup is tried again after ${new Date(failure.retry_at).toISOString()}, or at once when the environment changes.]`,
+				}
+			: undefined
+	}
+	const build = async (): Promise<LayerManifest | SetupOutcome | undefined> => {
 		const built = await provisioner.build(plan)
 		if (built === undefined || signal?.aborted === true) {
 			return undefined
@@ -574,7 +593,7 @@ export const provisionFromLayer = async (
 	}
 	const stored = await store.manifest(prefix)
 	if (stored === null) {
-		const built = await build()
+		const built = (await recentFailure()) ?? (await build())
 		return built !== undefined && "parts" in built ? restore(built) : built
 	}
 	try {
@@ -584,16 +603,38 @@ export const provisionFromLayer = async (
 			throw error
 		}
 	}
-	while (!(await store.claimRepair(prefix))) {
+	const replaced = async (): Promise<LayerManifest | SetupOutcome | undefined> => {
+		const current = await store.manifest(prefix)
+		return current !== null && current.generation !== stored.generation ? current : recentFailure()
+	}
+	const waitUntil = provisioner.now() + REPAIR_LOST_MS
+	const readReplaced = () =>
+		replaced().catch((error: unknown) => {
+			if (provisioner.now() >= waitUntil) {
+				throw error
+			}
+			return "unread" as const
+		})
+	// Only reads repeat while a session waits: R2 refuses more than one write a second to a key.
+	for (;;) {
+		const found = await readReplaced()
+		if (found !== undefined && found !== "unread") {
+			return "parts" in found ? restore(found) : found
+		}
+		const claim = found === "unread" ? null : await store.claimRepair(prefix).catch(() => null)
+		if (claim !== null) {
+			let repaired: LayerManifest | SetupOutcome | "unread" | undefined
+			try {
+				// Another session may have ended its repair between the read and the claim.
+				repaired = (await readReplaced()) ?? (await build())
+			} finally {
+				// A claim that could not be given back runs out by itself.
+				await store.releaseRepair(prefix, claim).catch(() => undefined)
+			}
+			if (repaired !== "unread") {
+				return repaired !== undefined && "parts" in repaired ? restore(repaired) : repaired
+			}
+		}
 		await run(Effect.sleep(REPAIR_POLL_MS), signal)
 	}
-	let repaired: LayerManifest | SetupOutcome | undefined
-	try {
-		const current = await store.manifest(prefix)
-		repaired =
-			current !== null && current.generation !== stored.generation ? current : await build()
-	} finally {
-		await store.releaseRepair(prefix)
-	}
-	return repaired !== undefined && "parts" in repaired ? restore(repaired) : repaired
 }

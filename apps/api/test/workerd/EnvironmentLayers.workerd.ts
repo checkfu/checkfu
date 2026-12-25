@@ -13,28 +13,13 @@ import {
 import type { LayerStore } from "../../src/Workspace/EnvironmentLayers.ts"
 import { runSetup } from "../../src/Workspace/MachineSetup.ts"
 import type { MachineSetupPlan } from "../../src/Workspace/MachineSetup.ts"
+import { memoryLayerObjects } from "../helpers/MemoryLayerObjects.ts"
 import { IMAGE_BUILD, containerSandbox, docker } from "./ContainerSandbox.ts"
 import { machineStartBudgets } from "./MachineStartBudget.ts"
 
 const memoryStore = () => {
-	const objects = new Map<string, Uint8Array>()
-	const store = layerStoreOf({
-		read: (key) => Promise.resolve(objects.get(key) ?? null),
-		write: (key, bytes) => {
-			objects.set(key, bytes)
-			return Promise.resolve()
-		},
-		remove: (key) => {
-			objects.delete(key)
-			return Promise.resolve()
-		},
-		claim: (key) => {
-			const free = !objects.has(key)
-			objects.set(key, objects.get(key) ?? new Uint8Array())
-			return Promise.resolve(free)
-		},
-	})
-	return { store, objects }
+	const { objects, layerObjects } = memoryLayerObjects()
+	return { store: layerStoreOf(layerObjects), objects }
 }
 
 const sh = async (sandbox: Sandbox, script: string) =>
