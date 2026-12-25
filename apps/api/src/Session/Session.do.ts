@@ -2149,6 +2149,9 @@ export const makeSessionObjectController = (
 					const sessionId = localSessionId ?? currentStore.getSnapshot()?.meta.sessionId
 					if (sessionId !== undefined) {
 						localSessionId = sessionId
+						for (const row of result.status === "started" ? result.earlierEvents : []) {
+							yield* publishCommittedEventEffect(sessionId, row)
+						}
 						yield* publishCommittedEventEffect(sessionId, result.event)
 					}
 				}

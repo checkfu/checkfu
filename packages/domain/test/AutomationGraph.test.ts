@@ -17,6 +17,7 @@ import {
 	encodeGraph,
 	graphProblems,
 	renderStartingMessage,
+	expectedArtifactVersion,
 	renderTemplate,
 	triggerContext,
 	walkGraph,
@@ -1098,6 +1099,50 @@ describe("automation graph", () => {
 			"memory: use a SHA-256 content checksum.",
 			"artifact: use a path relative to the Artifact root.",
 		])
+	})
+
+	it("takes a number or a template as the version an Artifact save expects", () => {
+		const problems = (expected_version: unknown) => {
+			const graph = {
+				start: "read",
+				nodes: {
+					read: {
+						type: "artifact",
+						action: "read",
+						artifact_id: "art_report",
+						path: "report.md",
+						then: { out: "save", missing: null, error: null },
+					},
+					save: {
+						type: "artifact",
+						action: "save",
+						artifact_id: "art_report",
+						expected_version,
+						files: [{ path: "report.md", content: "Today" }],
+						then: { out: null, conflict: null, error: null },
+					},
+				},
+			}
+			return Option.map(decodeGraph(JSON.stringify(graph)), (decoded) => {
+				expect(JSON.parse(encodeGraph(decoded) ?? "")).toEqual(graph)
+				return graphProblems(decoded)
+			})
+		}
+		expect(problems(3)).toEqual(Option.some([]))
+		expect(problems("{{nodes.read.output.version}}")).toEqual(Option.some([]))
+		expect(problems("latest")).toEqual(
+			Option.some([
+				"save: use a whole number as the expected version, or a template that resolves to one.",
+			]),
+		)
+		expect(Option.getOrThrow(problems("{{nodes.gone.output.version}}"))).not.toEqual([])
+		expect(problems(0)).toEqual(Option.none())
+		expect(problems(1.5)).toEqual(Option.none())
+
+		expect([1, "12"].map(expectedArtifactVersion)).toEqual([1, 12])
+		for (const value of ["", "0", "-1", "1.5", "1e3", "01", " 2", "latest", '{"version":2}']) {
+			expect(expectedArtifactVersion(value)).toBeUndefined()
+		}
 	})
 
 	it("reads the trigger only for templated starting messages and keeps the message limit", () => {

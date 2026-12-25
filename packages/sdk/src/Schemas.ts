@@ -3993,7 +3993,10 @@ export const AutomationResourceNode = Schema.Union([
 	Schema.Struct({
 		...AutomationArtifactNode,
 		action: Schema.Literal("save"),
-		expected_version: PositiveInt,
+		expected_version: Schema.Union([PositiveInt, AutomationTemplate]).annotate({
+			description:
+				"The version this save replaces: a whole number, or a template that resolves to one, such as {{nodes.read.output.version}}.",
+		}),
 		files: Schema.Array(
 			Schema.Struct({
 				path: AutomationTemplate,

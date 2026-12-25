@@ -58,3 +58,41 @@ Use the CLI to list versions or retrieve a specific version's files with `--at-v
 checkfu artifacts:versions list --artifact-id "$ARTIFACT_ID"
 checkfu artifacts:versions retrieve --artifact-id "$ARTIFACT_ID" --at-version 2
 ```
+
+## Save a new version on every run of an Automation
+
+An Automation can read a file of an Artifact, change it and save the result as the next version. Take `expected_version` from the step that read the file, so that every run replaces the version it read:
+
+```yaml
+name: Add a line to the daily report
+schedule:
+  type: cron
+  expression: "0 7 * * *"
+  timezone: UTC
+start: read
+nodes:
+  read:
+    type: artifact
+    action: read
+    artifact_id: art_00000000000000000000000000000000
+    path: report.md
+    then: { out: change, missing: null, error: null }
+  change:
+    type: code
+    script: |
+      return nodes.read.output.content + "\n- Checked at " + trigger.scheduled_at
+    then: { out: save, error: null }
+  save:
+    type: artifact
+    action: save
+    artifact_id: art_00000000000000000000000000000000
+    expected_version: "{{nodes.read.output.version}}"
+    files:
+      - path: report.md
+        content: "{{nodes.change.output}}"
+    then: { out: null, conflict: null, error: null }
+```
+
+Replace the example ID with that of an Artifact that has a `report.md`. If the Artifact is at version 1, the first run saves version 2 and the next run reads version 2 and saves version 3. A fixed number works only once, because the Artifact has moved on by the next run.
+
+`files` is the whole version: a file you leave out is not part of it. If something else saves a version between the two steps, the save takes `conflict` and writes nothing. If the template does not resolve to a whole number, the step fails with `workflow_artifact_version_invalid` and writes nothing.
