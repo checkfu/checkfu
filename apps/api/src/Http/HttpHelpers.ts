@@ -43,6 +43,7 @@ import {
 	FileBodyLimit,
 	ArtifactBodyLimit,
 	ERROR_CODES,
+	ERRORS,
 	EventBatchBodyLimit,
 	MemoryBodyLimit,
 	OmittableBody,
@@ -235,11 +236,18 @@ export const present = <A, S extends HandlerErrorStatus>(
 		: Effect.succeed(value)
 }
 
+type Forbidden = (typeof ERRORS)[403]["Type"]
+type Handled<E> = Exclude<E, Forbidden>
+const isForbidden = Schema.is(ERRORS[403])
+
+/** Answers a handler's failures as API errors. A missing scope found while handling keeps its 403. */
 export const handled = <A, E, R>(
 	effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, HandlerError, R> =>
-	effect.pipe(
-		Effect.catch((error) =>
+): Effect.Effect<A, HandlerError | Exclude<E, Handled<E>>, R> =>
+	Effect.catchIf(
+		effect,
+		(error): error is Handled<E> => !isForbidden(error),
+		(error) =>
 			Effect.flatMap(currentRequestId, (request_id) => {
 				const mapped = toApiError(error, request_id)
 				return statusOf(mapped) === 500
@@ -249,7 +257,6 @@ export const handled = <A, E, R>(
 						)
 					: Effect.fail(mapped)
 			}),
-		),
 	)
 
 export interface RetryHintState {

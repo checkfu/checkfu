@@ -268,7 +268,9 @@ describe("the save_artifact tool", () => {
 			return textOf(result)
 		}
 		const one = new Map<string, number | "symlink">([["/workspace/site/index.html", 1]])
-		expect(await refusal(one, { name: "Site" })).toContain("needs a name and a directory")
+		expect(await refusal(one, { name: "Site" })).toContain(
+			"needs a directory, and a name or save_to",
+		)
 		expect(await refusal(one, { name: "Site", directory: "site" })).toContain("absolute path")
 		expect(await refusal(one, { name: "Site", directory: "/workspace/../mnt/files" })).toContain(
 			"Choose a directory",
