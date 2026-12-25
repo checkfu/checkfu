@@ -165,7 +165,11 @@ def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict
         event = json.loads(body)
     except ValueError as error:
         raise WebhookVerificationError("Malformed webhook event") from error
-    if not isinstance(event, dict) or event.get("type") != "event":
+    data = event.get("data") if isinstance(event, dict) and event.get("type") == "event" else None
+    if not isinstance(data, dict) or not all(
+        isinstance(value, str) and value
+        for value in (event.get("id"), event.get("created_at"), data.get("type"), data.get("id"))
+    ):
         raise WebhookVerificationError("Expected a webhook event")
     return event
 
