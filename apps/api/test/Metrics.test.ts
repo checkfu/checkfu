@@ -4,15 +4,16 @@ import type { DataPoint } from "@alchemy.run/cloudflare/AnalyticsEngine"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { statusOf } from "../src/Http/Api.ts"
-import { handled } from "../src/Http/HttpHelpers.ts"
+import { MAX_REQUEST_BODY_BYTES } from "../src/Http/HttpHelpers.ts"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import { Metrics, deliveryObservations, makeMetrics, toolFailuresOf } from "../src/Metrics.ts"
 import {
-	Metrics,
-	deliveryObservations,
-	commandRejectionOf,
-	makeMetrics,
-	toolFailuresOf,
-} from "../src/Metrics.ts"
+	AUTH_HEADERS,
+	createIdleSession,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
 
 const recordingSink = (points: Array<DataPoint>) =>
 	Layer.succeed(
@@ -29,7 +30,7 @@ it.effect("writes each metric as one data point named by its index", () =>
 			yield* metrics.turnFirstToken({ harness: "pi", outcome: "completed", ms: 300 })
 			yield* metrics.turnFirstTool({ harness: "pi", outcome: "paused", ms: 900 })
 			yield* metrics.toolCallFailed({ tool: "bash", reason: "error" })
-			yield* metrics.commandRejected({ aggregate: "Session", rejection: "SessionTerminated" })
+			yield* metrics.commandRejected({ type: "conflict_error", code: "session_awaiting_action" })
 		}).pipe(Effect.provide(recordingSink(points)))
 		expect(points).toEqual([
 			{
@@ -50,7 +51,7 @@ it.effect("writes each metric as one data point named by its index", () =>
 			{ indexes: ["tool_call_failed"], blobs: ["tool_call_failed", "bash", "error"], doubles: [1] },
 			{
 				indexes: ["command_rejected"],
-				blobs: ["command_rejected", "Session", "SessionTerminated"],
+				blobs: ["command_rejected", "conflict_error", "session_awaiting_action"],
 				doubles: [1],
 			},
 		])
@@ -62,8 +63,8 @@ it.effect("never fails the caller when the sink cannot write", () =>
 		const metrics = makeMetrics(() => Effect.fail({ _tag: "DatasetError" as const }))
 		yield* metrics.toolCallFailed({ tool: "mcp", reason: "blocked" })
 		yield* makeMetrics(() => Effect.die(new Error("binding missing"))).commandRejected({
-			aggregate: "decision",
-			rejection: "AgentArchivedError",
+			type: "conflict_error",
+			code: "resource_archived",
 		})
 	}),
 )
@@ -105,39 +106,55 @@ it("names failed tools only from the built-in list", () => {
 	])
 })
 
-it("names a rejection by its tag for tagged errors and ignores untagged errors", () => {
-	expect(commandRejectionOf({ _tag: "SessionTerminated" })).toEqual({
-		aggregate: "domain",
-		rejection: "SessionTerminated",
-	})
-	expect(commandRejectionOf({ _tag: "AgentArchivedError" })).toEqual({
-		aggregate: "domain",
-		rejection: "AgentArchivedError",
-	})
-	expect(commandRejectionOf({ _tag: "CommandIdReused" })).toEqual({
-		aggregate: "domain",
-		rejection: "CommandIdReused",
-	})
-	expect(commandRejectionOf(new Error("boom"))).toBeUndefined()
-	expect(commandRejectionOf("boom")).toBeUndefined()
-})
-
-it.effect("counts a rejection the HTTP layer maps to an error response", () =>
-	Effect.gen(function* () {
-		const points: Array<DataPoint> = []
-		const error = yield* Effect.flip(
-			handled(Effect.fail({ _tag: "CommandIdReused" as const })),
-		).pipe(Effect.annotateLogs("request_id", "req_1"), Effect.provide(recordingSink(points)))
-		expect(statusOf(error)).toBe(409)
-		expect(points).toEqual([
-			{
-				indexes: ["command_rejected"],
-				blobs: ["command_rejected", "domain", "CommandIdReused"],
-				doubles: [1],
-			},
-		])
-	}),
-)
+it("counts every 4xx answer of the API once, by its error's type and code", async () => {
+	const points: Array<DataPoint> = []
+	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "ok", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler.pipe(Effect.provide(recordingSink(points)))
+				const { id } = yield* createIdleSession(fetch)
+				const answers: Array<readonly [number, unknown]> = []
+				const call = (method: string, path: string, body?: unknown, headers = AUTH_HEADERS) =>
+					Effect.gen(function* () {
+						const before = points.length
+						const response = yield* sendRequest(fetch, { method, path, headers, body })
+						answers.push([
+							response.status,
+							points.slice(before).map(({ indexes, blobs }) => [indexes?.[0], ...(blobs ?? [])]),
+						])
+					})
+				yield* call("GET", `/v1/sessions/${id}`)
+				yield* call("POST", `/v1/sessions/${id}/archive`)
+				yield* call("POST", `/v1/sessions/${id}/events`, {
+					events: [{ type: "user.message", content: [{ type: "text", text: "Hello" }] }],
+				})
+				yield* call("GET", "/v1/sessions/sess_missing")
+				yield* call("GET", "/v1/nothing")
+				yield* call("POST", "/v1/environments", { name: 1 })
+				yield* call("POST", "/v1/environments", { name: "x".repeat(MAX_REQUEST_BODY_BYTES) })
+				yield* call("GET", `/v1/sessions/${id}`, undefined, { authorization: "Bearer wrong" })
+				const counted = (type: string, code = "none") => [
+					["command_rejected", "command_rejected", type, code],
+				]
+				expect(answers).toEqual([
+					[200, []],
+					[200, []],
+					[409, counted("conflict_error")],
+					[404, counted("not_found_error", "resource_not_found")],
+					[404, counted("not_found_error", "route_not_found")],
+					[400, counted("invalid_request_error")],
+					[413, counted("payload_too_large")],
+					[401, counted("authentication_error")],
+				])
+			}).pipe(Effect.scoped, Effect.provide(layer)),
+		)
+	} finally {
+		await closeAll()
+	}
+}, 20_000)
 
 it.effect("reports bounded delivery dimensions and never retries a broken metric sink", () =>
 	Effect.gen(function* () {

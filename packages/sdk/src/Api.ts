@@ -1853,7 +1853,7 @@ export type WhileRunning = typeof WhileRunning.Type
 /** Schema for what a message does when the workspace already runs as many sessions as it may. */
 export const Admission = Schema.Literals(["reject", "queue"]).annotate({
 	description:
-		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
+		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
 })
 /** Decoded choice for a message that meets the workspace's running-session limit. */
 export type Admission = typeof Admission.Type
@@ -9074,7 +9074,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run a prompt without keeping a session")
 			.annotate(
 				OpenApi.Description,
-				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools.",
+				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "runs",
@@ -13244,6 +13244,7 @@ export const UpdateWorkspaceBody = Schema.Struct({
 		Schema.Struct({
 			requests_per_minute: Schema.optionalKey(WorkspaceRequestsPerMinute),
 			max_running_sessions: Schema.optionalKey(WorkspaceMaxRunningSessions),
+			when_full: Schema.optionalKey(Schema.Literals(["reject", "queue"])),
 		}).annotate({
 			description:
 				"Change the workspace's request rate or concurrent running-session ceiling. Root API key only. An omitted field keeps its value. The default workspace's request rate cannot change.",
@@ -13915,6 +13916,16 @@ export const UpdateBudgetBody = Schema.Struct({
 	action: Schema.optionalKey(
 		BudgetAction.annotate({ description: 'Updated hard-limit action: "alert" or "block".' }),
 	),
+	dry_run: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description: "Answer with the budget as it would be, and with its effect, and save nothing.",
+		}),
+	),
+	reason: Schema.optionalKey(
+		Schema.String.check(isNotBlank("Reason"), Schema.isMaxLength(500)).annotate({
+			description: "Why the budget changes, kept in the audit log.",
+		}),
+	),
 })
 /** Decoded request body type for updating a usage budget. */
 export type UpdateBudgetBody = typeof UpdateBudgetBody.Type
@@ -13986,7 +13997,10 @@ const Budgets = HttpApiGroup.make("budgets")
 			error: [...BodyErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Update a budget")
-			.annotate(OpenApi.Description, "Update a budget's name, thresholds, or enforcement action.")
+			.annotate(
+				OpenApi.Description,
+				"Update a budget's name, thresholds, or enforcement action. dry_run previews the change.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "budgets",
 				"x-forge-method-name": "update",

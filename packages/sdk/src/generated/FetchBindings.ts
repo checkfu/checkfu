@@ -1691,7 +1691,7 @@ export class BudgetsResource {
 		)
 	}
 
-	/** Update a budget's name, thresholds, or enforcement action. */
+	/** Update a budget's name, thresholds, or enforcement action. dry_run previews the change. */
 	update(
 		budgetId: PromiseOperationTypes["budgets.update"]["path"]["budget_id"],
 		params: PromiseOperationTypes["budgets.update"]["body"],
@@ -3972,7 +3972,7 @@ export class RunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: PromiseOperationTypes["runs.create"]["body"],
 		options?: PromiseRequestOptions<never>,
@@ -6308,6 +6308,7 @@ export type JsonAgentToolset = {
 		readonly name: JsonBuiltinToolName
 		readonly enabled?: boolean
 		readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+		readonly take_replies?: boolean
 	}>
 }
 export type JsonBrowserToolName = "browser" | "request_browser_handoff"
@@ -6491,6 +6492,7 @@ export type JsonAgentToolInput =
 				readonly name: JsonBuiltinToolName
 				readonly enabled?: boolean
 				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+				readonly take_replies?: boolean
 			}>
 	  }
 	| {
@@ -6814,6 +6816,7 @@ export type JsonAgentToolInputInput =
 						readonly name: JsonBuiltinToolNameInput
 						readonly enabled?: boolean | undefined
 						readonly permission_policy?: { readonly type: JsonPermissionPolicyInput } | undefined
+						readonly take_replies?: boolean | undefined
 				  }>
 				| undefined
 	  }
@@ -8847,6 +8850,8 @@ export type JsonUpdateBudgetBodyInput = {
 	readonly soft_limit?: number | undefined
 	readonly hard_limit?: number | undefined
 	readonly action?: "alert" | "block" | undefined
+	readonly dry_run?: boolean | undefined
+	readonly reason?: string | undefined
 }
 export type JsonCodingTaskInputInput = {
 	readonly source_task?: string | undefined
@@ -10138,6 +10143,7 @@ export type JsonWorkspaceStatus = "active" | "archived" | "erasing" | "erased"
 export type JsonWorkspaceLimits = {
 	readonly requests_per_minute: 3000 | 15_000 | 60_000
 	readonly max_running_sessions: number
+	readonly when_full: "reject" | "queue"
 }
 export type JsonWorkspaceEventArchiveAfterTurns = number | null
 export type JsonCreateWorkspaceBodyInput = {
@@ -10162,6 +10168,7 @@ export type JsonUpdateWorkspaceBodyInput = {
 		| {
 				readonly requests_per_minute?: 3000 | 15_000 | 60_000 | undefined
 				readonly max_running_sessions?: number | undefined
+				readonly when_full?: "reject" | "queue" | undefined
 		  }
 		| undefined
 	readonly event_archive_after_turns?: number | null | undefined
@@ -12817,6 +12824,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12844,6 +12858,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12877,6 +12898,13 @@ export interface PromiseOperationTypes {
 				readonly soft_threshold_reached: boolean
 				readonly hard_threshold_reached: boolean
 				readonly blocked_by_unpriced_request: boolean
+				readonly effect?: {
+					readonly daily_average_units: number | null
+					readonly reaches_limit_at: string | null
+					readonly blocks_now: boolean
+					readonly running_sessions: ReadonlyArray<string>
+					readonly running_automation_runs: ReadonlyArray<string>
+				}
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
@@ -12906,6 +12934,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12933,6 +12968,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12960,6 +13002,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -12987,6 +13036,13 @@ export interface PromiseOperationTypes {
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
 			readonly blocked_by_unpriced_request: boolean
+			readonly effect?: {
+				readonly daily_average_units: number | null
+				readonly reaches_limit_at: string | null
+				readonly blocks_now: boolean
+				readonly running_sessions: ReadonlyArray<string>
+				readonly running_automation_runs: ReadonlyArray<string>
+			}
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null

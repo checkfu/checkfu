@@ -13,7 +13,7 @@ import {
 	placedStub,
 } from "../../src/Placement.ts"
 import { SessionDO } from "../../src/Session/SessionDoDef.ts"
-import { TenantDO } from "../../src/Tenant/Tenant.do.ts"
+import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantWorker } from "../../src/Tenant/TenantWorker.ts"
 
 export class MixedProbe extends Cloudflare.Worker<MixedProbe, Record<never, never>>()(

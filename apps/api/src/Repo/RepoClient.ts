@@ -5,12 +5,11 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
 import { orDieObjectUpdating, placedStub, placement } from "../Placement.ts"
-import { RepoLineageDO } from "./RepoLineage.do.ts"
 import type { RepoLineageShape } from "./RepoLineage.do.ts"
 import { commitOutcome, readTreeOf } from "./RepoStore.ts"
 import { readTreeChanges } from "./TreeChunks.ts"
 import type { RepoStore } from "./RepoStore.ts"
-import { RepoWorker } from "./RepoWorkerDef.ts"
+import { RepoLineageDO, RepoWorker } from "./RepoWorkerDef.ts"
 
 /** RPC stub shape exposed by a `RepoLineageDO` instance. */
 export type RepoStub = RepoLineageShape

@@ -1,5 +1,10 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { RepoLineageDO } from "./RepoLineage.do.ts"
+import type { RepoLineageShape } from "./RepoLineage.do.ts"
+
+/** Lean Durable Object owning content-addressed trees, commits, refs, and blob indexes per lineage. */
+export class RepoLineageDO extends Cloudflare.DurableObject<RepoLineageDO, RepoLineageShape>()(
+	"RepoLineageDO",
+) {}
 
 /**
  * Lean standalone Worker hosting RepoLineageDO (<300 KiB bundle closure).
