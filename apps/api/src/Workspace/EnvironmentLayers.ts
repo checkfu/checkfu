@@ -189,6 +189,14 @@ export const planDigest = async (plan: MachineSetupPlan): Promise<string> => {
 	return sha256Hex(canonical)
 }
 
+// Setup stops after five minutes and packing after LAYER_MS, so a build this old lost its builder.
+const BUILD_LOST_MS = 2 * LAYER_MS
+const INTERRUPTED_BUILD = {
+	state: "failed",
+	error_code: "start",
+	log_tail: "The build was interrupted or the machine was unavailable.",
+} as const
+
 const buildKey = async (id: string, plan: MachineSetupPlan) =>
 	`${ENVIRONMENT_LAYER_ROOT}${id}/${await planDigest(plan)}/build.json`
 
@@ -197,12 +205,20 @@ export const layerStatus = async (
 	store: LayerStore,
 	id: string,
 	plan: MachineSetupPlan,
-): Promise<EnvironmentBuild> =>
-	(await store.status(await buildKey(id, plan))) ?? {
-		state: "never_built",
-		started_at: null,
-		finished_at: null,
+): Promise<EnvironmentBuild> => {
+	const build = await store.status(await buildKey(id, plan))
+	if (build?.state === "pending") {
+		const lost = Date.parse(build.started_at) + BUILD_LOST_MS
+		if (Date.now() >= lost) {
+			return {
+				...INTERRUPTED_BUILD,
+				started_at: build.started_at,
+				finished_at: new Date(lost).toISOString(),
+			}
+		}
 	}
+	return build ?? { state: "never_built", started_at: null, finished_at: null }
+}
 
 const logTail = (text: string, env: Readonly<Record<string, string>>) => {
 	let clean = text
@@ -240,15 +256,14 @@ export const trackLayerBuild = async (
 			key,
 			result?.ok === true
 				? { state: "ready", ...times }
-				: {
-						state: "failed",
-						...times,
-						error_code: result?.step ?? "start",
-						log_tail:
-							result === undefined
-								? "The build was interrupted or the machine was unavailable."
-								: logTail(result.tail, env),
-					},
+				: result === undefined
+					? { ...INTERRUPTED_BUILD, ...times }
+					: {
+							state: "failed",
+							...times,
+							error_code: result.step,
+							log_tail: logTail(result.tail, env),
+						},
 		)
 	}
 }
