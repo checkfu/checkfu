@@ -1,3 +1,4 @@
+import { sha256Hex } from "../Sha256Hex.ts"
 import { MetricWriter } from "../MetricWriter.ts"
 import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
 import { deliverTrace, queueTraces } from "./TraceOutbox.ts"
@@ -133,12 +134,6 @@ const TOOL_URL_DEADLINE_MS = 120_000
 const TOOL_URL_CUT_OFF =
 	"The call to the tool's URL was cut off before it answered. It may have taken effect."
 const TOOL_URL_UNAVAILABLE = "This deployment cannot call a custom tool's URL."
-
-const sha256Hex = async (text: string): Promise<string> =>
-	Array.from(
-		new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
-		(byte) => byte.toString(16).padStart(2, "0"),
-	).join("")
 
 const callbackToken = (): string =>
 	`tcb_${Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("")}`
