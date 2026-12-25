@@ -79,7 +79,7 @@ export const ProcessToolArguments = {
 			}),
 		),
 		pattern: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)).annotate({
-			description: "An extended regular expression one line of new output must match.",
+			description: "A JavaScript regular expression one line of new output must match.",
 		}),
 		timeout_seconds: Schema.optionalKey(
 			Schema.Int.check(
@@ -173,10 +173,11 @@ state() { if [ -s "$d/$1.exit" ]; then echo "exited $(cat "$d/$1.exit")"; elif a
 // A stopped process keeps only its .stopped mark, so a later call can say it was stopped.
 const GONE = `[ -e "$d/$id.pid" ] || { if [ -e "$d/$id.stopped" ]; then echo stopped; else echo missing; fi; exit 0; }`
 
-// The state is read before the size, so output of a process seen as ended is all there.
+// The state is read before the size, so output of a process seen as ended is all there. A read ends before a
+// character it would cut: a byte from 128 to 191 goes on with the UTF-8 character before it.
 const READ = `d=${dir}; id=$1; offset=$2; ${GONE}
 ${STATE}
-now=$(state "$id"); size=$(($(wc -c <"$d/$id.log"))); left=$((size - offset)); [ "$left" -ge 0 ] || left=0; [ "$left" -le ${READ_BYTES} ] || left=${READ_BYTES}
+now=$(state "$id"); size=$(($(wc -c <"$d/$id.log"))); left=$((size - offset)); [ "$left" -ge 0 ] || left=0; [ "$left" -le ${READ_BYTES} ] || { left=${READ_BYTES}; for i in 1 2 3; do next=$(($(tail -c +$((offset + left + 1)) "$d/$id.log" | head -c 1 | od -An -tu1))); [ "$next" -ge 128 ] && [ "$next" -lt 192 ] || break; left=$((left - 1)); done; }
 echo "$now $size $((offset < size ? offset + left : size))"; tail -c +$((offset + 1)) "$d/$id.log" | head -c "$left"`
 
 const WRITE = `d=${dir}; id=$1; ${GONE}
@@ -550,7 +551,9 @@ export const runProcessTool = async (
 			try {
 				pattern = new RegExp(decoded.pattern, "u")
 			} catch {
-				return failed(`The pattern ${decoded.pattern} is not a valid regular expression.`)
+				return failed(
+					`The pattern ${decoded.pattern} is not a valid JavaScript regular expression. Escape only characters with a meaning in one, and write \\d or [0-9] for a digit.`,
+				)
 			}
 			const from = decoded.offset ?? 0
 			let offset = from
@@ -570,7 +573,7 @@ export const runProcessTool = async (
 				seen = (seen + read.text).slice(-READ_BYTES)
 				if (matched !== undefined) {
 					return answered(
-						`${decoded.process_id} printed a matching line: ${matched}\nOutput since the watch began (from offset ${from}):\n${seen}`,
+						`${decoded.process_id} printed a matching line: ${matched}\nRead or watch on from offset ${offset}.\nOutput since the watch began (from offset ${from}):\n${seen}`,
 					)
 				}
 				const allRead = read.next >= read.size
