@@ -555,7 +555,7 @@ it.skipIf(!required && !chrome)(
 						)
 						await click("button", "Send")
 						await contains(
-							"Choose an active model credential on the agent and start a new session.",
+							"Choose an active one for the agent, or for the workspace's default model if the agent uses it, and start a new session.",
 						)
 						await contains(answer)
 						await waitForSession(session, (state) => state.status === "idle" && state.turn === 3)

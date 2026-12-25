@@ -128,7 +128,7 @@ Tools set to `always_ask`, from an MCP server, an OpenAPI toolset or the built-i
 
 ### Model spend limits
 
-Set `run_budget_micro_usd` on an Automation to limit what one run may spend on models, in millionths of a US dollar. The limit counts the run's `model` and `decide` steps, the Sessions its `agent` and `batch` steps start, their subagents, and the runs its `run` and `parallel` steps start. Once the run has spent it, each further model request is refused: a step fails and a Session's turn ends with `budget_reached`. Requests already sent finish and count, so the spend can pass the limit by the requests in flight. A request with no known price stops the next one with `budget_unavailable`. An Automation without the field has no such limit.
+Set `run_budget_micro_usd` on an Automation to limit what one run may spend on models, in millionths of a US dollar. The limit counts the run's `model`, `consolidate` and `decide` steps, the Sessions its `agent` and `batch` steps start, their subagents, and the runs its `run` and `parallel` steps start. Once the run has spent it, each further model request is refused: a step fails and a Session's turn ends with `budget_reached`. Requests already sent finish and count, so the spend can pass the limit by the requests in flight. A request with no known price stops the next one with `budget_unavailable`. An Automation without the field has no such limit.
 
 ```sh
 checkfu automations update --automation-id "$AUTOMATION_ID" --run-budget-micro-usd 250000
@@ -285,8 +285,8 @@ A model step's request counts toward the workspace's budgets and appears in work
 
 The run's model and decision requests follow the same budget rules as a Session's requests:
 
-- When a blocking budget is spent, a `model` or `decide` step takes its `error` exit with `budget_reached` and sends no request.
-- While a blocking budget applies, a model request with no reported cost makes the run's later `model` and `decide` steps take their `error` exit with `budget_unavailable`. An unconfirmed request also counts as having no reported cost.
+- When a blocking budget is spent, a `model`, `consolidate` or `decide` step takes its `error` exit with `budget_reached` and sends no request.
+- While a blocking budget applies, a model request with no reported cost makes the run's later `model`, `consolidate` and `decide` steps take their `error` exit with `budget_unavailable`. An unconfirmed request also counts as having no reported cost.
 - When one of the run's requests takes a blocking budget's spend to twice its limit, the run fails with `budget_exceeded` before its next step. Requests already sent finish first.
 
 Use `output_schema` for JSON. Set `additionalProperties: false` on each object and list every property in `required`. The schema supports nested objects, arrays, strings, numbers, integers, booleans and null. Use a model that supports strict structured output. If the reply fails validation, the step takes its `error` exit.
