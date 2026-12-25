@@ -113,9 +113,42 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 	expect(agents.textContent).toContain("$2.80 + 1 unpriced")
 	expect(agents.textContent).toContain("$0.20")
 	expect(agents.textContent).toContain("No agent")
+	expect(page.queryByText(/highest cost/u)).toBeNull()
 
 	await click(page.getByRole("button", { name: "Last 30 days" }))
 	await waitFor(() => expect(page.location().url).toBe("/usage?days=30"))
+})
+
+it("says when the agent table leaves agents out of the totals above it", async () => {
+	const summary = {
+		workspace_id: "wrk_1",
+		totals: totals(101, 101, 1_010_000),
+		machine: { duration_ms: 0 },
+		agent: { duration_ms: 0 },
+	}
+	stubApi(({ path }) => ({
+		body: path.startsWith("/v1/usage/series?")
+			? { ...summary, granularity: "day", buckets: [] }
+			: path.startsWith("/v1/usage?")
+				? {
+						...summary,
+						groups: Array.from({ length: 100 }, (_, n) => ({
+							key: `agent_${n}`,
+							...totals(1, 1, 10_000),
+						})),
+						groups_truncated: true,
+						data: [],
+						next_page: null,
+					}
+				: { data: [], next_page: null },
+	}))
+	const page = await mountView("/usage", (container) =>
+		BrowserHost.mountEffect(Usage, Effect.succeed({}), container),
+	)
+	const note = await page.findByText(
+		"Only the 100 agents with the highest cost are listed. The totals above include every agent.",
+	)
+	expect(note.closest("section")?.getAttribute("aria-label")).toBe("By agent")
 })
 
 it("reads a window from the address, 7 days when it names none, and starts it at midnight UTC", () => {
