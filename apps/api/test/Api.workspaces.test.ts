@@ -91,10 +91,21 @@ describe("Workspaces API and X-Checkfu-Workspace middleware", () => {
 					role: "viewer",
 				})
 				expect(invite.status).toBe(201)
+				const again = { identifier: "Reader@example.test", display_name: "Reader", role: "viewer" }
+				expect(yield* call("POST", path + "/invites", again)).toMatchObject({
+					status: 409,
+					body: { error: { message: expect.stringContaining("reader@example.test is already") } },
+				})
 				const pending = yield* list()
 				expect(pending).toMatchObject({
 					status: 200,
 					body: { data: [{ identifier: "reader@example.test" }] },
+				})
+				const member = { ...again, identifier: "writer@example.test" }
+				expect((yield* call("POST", path + "/members", member)).status).toBe(201)
+				expect(yield* call("POST", path + "/members", member)).toMatchObject({
+					status: 409,
+					body: { error: { message: expect.stringContaining("writer@example.test is already") } },
 				})
 				expect((yield* call("POST", path + "/archive")).status).toBe(200)
 				expect((yield* list()).status).toBe(404)
