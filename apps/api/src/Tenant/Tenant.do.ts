@@ -1249,8 +1249,21 @@ export const TenantDOLive = TenantDO.make(
 			let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
 			let retentionAlarmArmed = false
 
-			const store = () => (storeInstance ??= makeTenantStore(sql))
 			const alarms = () => (alarmsInstance ??= makeAlarmJobs(sql, alarmPlatform))
+			const store = () => {
+				if (storeInstance === undefined) {
+					storeInstance = makeTenantStore(sql)
+					// A migration plans jobs without setting the alarm that runs them.
+					state.raw.waitUntil(
+						Effect.runPromise(
+							Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+								Effect.promise(() => alarms().resume(nowMs)),
+							),
+						),
+					)
+				}
+				return storeInstance
+			}
 
 			const ensureRetentionAlarmArmed = async (nowMs: number): Promise<void> => {
 				if (retentionAlarmArmed) {
