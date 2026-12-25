@@ -5,7 +5,7 @@ import { BrowserHost } from "effect/ui/html"
 import { waitFor } from "@testing-library/dom"
 import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
-import { editBudgetLimit, parseBudgetLimit } from "../src/budget-format.ts"
+import { BUDGET_METRICS, editBudgetLimit, parseBudgetLimit } from "../src/budget-format.ts"
 import { Budgets } from "../src/pages/Budgets.ts"
 import { choose, click, mountView, stubApi, submit, type } from "./native-dom.ts"
 
@@ -180,6 +180,7 @@ it("sends only what an edit changed, and keeps the form with the reason when it 
 	await click(await page.findByRole("button", { name: "Edit Everything" }))
 	const limit = page.getByLabelText<HTMLInputElement>("Limit in US dollars")
 	expect(limit.value).toBe("50")
+	expect(page.getByRole<HTMLButtonElement>("button", { name: "Save budget" }).disabled).toBe(true)
 	await type(limit, "1,000")
 	expect(page.getByText(/Enter a number above 0/u)).toBeTruthy()
 	await type(limit, "75")
@@ -190,7 +191,57 @@ it("sends only what an edit changed, and keeps the form with the reason when it 
 	await submit(limit.closest("form"))
 	await waitFor(() => expect(page.queryByLabelText("Name")).toBeNull())
 	const update = { path: "/v1/budgets/bdg_all", body: { hard_limit: 75_000_000 } }
-	expect(writes(sent)).toEqual([update, update])
+	const preview = { ...update, body: { ...update.body, dry_run: true } }
+	expect(writes(sent)).toEqual([preview, preview, update])
+})
+
+it("says so when the key may not read the running work a change stops", async () => {
+	serve([budget("bdg_all", "Everything")], () => ({
+		body: {
+			...budget("bdg_all", "Everything", { action: "block", hard_limit: 10_000_000 }),
+			effect: { reaches_limit_at: null, blocks_now: true },
+		},
+	}))
+	const page = await open()
+	await click(await page.findByRole("button", { name: "Edit Everything" }))
+	const action = page.getByLabelText<HTMLSelectElement>("At the limit")
+	await choose(action, "block")
+	await submit(action.closest("form"))
+	expect((await page.findByText(/saving stops new model requests at once/u)).textContent).toContain(
+		"Your key cannot see all the running work this affects.",
+	)
+})
+
+it("says what a stricter limit stops, and saves it only when asked again", async () => {
+	const saved = budget("bdg_all", "Everything", { action: "block", hard_limit: 10_000_000 })
+	const effect = {
+		daily_average_units: 1_000_000,
+		reaches_limit_at: null,
+		blocks_now: true,
+		running_sessions: ["sesn_1", "sesn_2"],
+		running_automation_runs: ["run_1"],
+	}
+	const sent = serve([budget("bdg_all", "Everything", { action: "block" })], (_, body) => ({
+		body: (body as { dry_run?: boolean }).dry_run === true ? { ...saved, effect } : saved,
+	}))
+	const page = await open()
+	await click(await page.findByRole("button", { name: "Edit Everything" }))
+	const limit = page.getByLabelText<HTMLInputElement>("Limit in US dollars")
+	await type(limit, "10")
+	await submit(limit.closest("form"))
+	await page.findByText(/2 running sessions and 1 running automation run\./u)
+	const update = { path: "/v1/budgets/bdg_all", body: { hard_limit: 10_000_000 } }
+	const preview = { ...update, body: { ...update.body, dry_run: true } }
+	expect(writes(sent)).toEqual([preview])
+
+	await type(limit, "11")
+	expect(page.queryByText(/2 running sessions/u)).toBeNull()
+	await type(limit, "10")
+	await submit(limit.closest("form"))
+	await page.findByRole("button", { name: "Save and stop requests" })
+	await submit(limit.closest("form"))
+	await waitFor(() => expect(page.queryByLabelText("Name")).toBeNull())
+	expect(writes(sent)).toEqual([preview, preview, update])
 })
 
 it("pauses a budget at once and archives it only after a confirmation", async () => {
@@ -214,6 +265,7 @@ it("reads a limit in the unit a person types and writes it back the same", () =>
 	const cases = [
 		["25.5", "total_spend_micro_usd", 25_500_000],
 		["200000", "total_tokens", 200_000],
+		["5000000000", "total_tokens", 5_000_000_000],
 		["2.5", "agent_ms", 9_000_000],
 		["1.5", "storage_bytes", 1_610_612_736],
 	] as const
@@ -225,4 +277,9 @@ it("reads a limit in the unit a person types and writes it back the same", () =>
 		expect(parseBudgetLimit(text, "total_spend_micro_usd")).toBeUndefined()
 	}
 	expect(parseBudgetLimit("1.5", "total_tokens")).toBeUndefined()
+	expect([0.5, 2.25, 10.5].map((gb) => BUDGET_METRICS.storage_bytes.show(gb * 1024 ** 3))).toEqual([
+		"512 MB",
+		"2.25 GB",
+		"10.5 GB",
+	])
 })

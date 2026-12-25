@@ -6,13 +6,7 @@ import {
 	budgetsResume,
 	budgetsUpdate,
 } from "@checkfu/sdk/fetch"
-import {
-	BudgetAction,
-	BudgetMetric,
-	BudgetScopeKind,
-	BudgetWindowKind,
-	MAX_BUDGET_NAME_LENGTH,
-} from "@checkfu/sdk/Schemas"
+import type { MAX_BUDGET_NAME_LENGTH } from "@checkfu/sdk/Schemas"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { shortId } from "@checkfu/ui/format"
@@ -59,6 +53,19 @@ const EditTrigger = Html.ref("Budgets.editTrigger", "button")
 const ArchiveTrigger = Html.ref("Budgets.archiveTrigger", "button")
 const NameInput = Html.ref("Budgets.name", "input")
 const ignoreFocusResult = () => Component.noop
+
+// Loading the SDK's schemas for these would put the page over its cold JavaScript limit.
+const NAME_LENGTH: typeof MAX_BUDGET_NAME_LENGTH = 120
+const BudgetScopeKind = Schema.Literals(["workspace", "agent", "session"])
+const BudgetMetric = Schema.Literals([
+	"total_spend_micro_usd",
+	"total_tokens",
+	"machine_ms",
+	"agent_ms",
+	"storage_bytes",
+])
+const BudgetWindowKind = Schema.Literals(["daily", "monthly", "lifetime"])
+const BudgetAction = Schema.Literals(["alert", "block"])
 
 const Budget = Schema.Struct({
 	id: Schema.String,
@@ -177,26 +184,35 @@ const Write = UiSchema.TaggedEnum({
 	Archive: { id: Schema.String },
 })
 
+const updateBody = ({ name, limit, action }: typeof Write.cases.Update.Type) => ({
+	...(name === undefined ? {} : { name }),
+	...(limit === undefined ? {} : { hard_limit: limit }),
+	...(action === undefined ? {} : { action }),
+})
+
 /** The write a form asks for, or undefined while it cannot be saved. An edit sends only what changed. */
 const writeOf = (
 	budget: typeof Budget.Type | null,
 	draft: typeof Draft.Type,
 ): typeof Write.Type | undefined => {
 	const name = draft.name.trim()
-	if (name === "" || Array.from(name).length > MAX_BUDGET_NAME_LENGTH) {
+	if (name === "" || Array.from(name).length > NAME_LENGTH) {
 		return undefined
 	}
 	const limit = parseBudgetLimit(draft.limit, draft.metric)
 	if (budget !== null) {
 		const sameLimit = draft.limit === editBudgetLimit(budget.limit, budget.metric)
-		return sameLimit || limit !== undefined
-			? Write.Update({
-					id: budget.id,
-					...(name === budget.name ? {} : { name }),
-					...(sameLimit || limit === undefined ? {} : { limit }),
-					...(draft.action === budget.action ? {} : { action: draft.action }),
-				})
-			: undefined
+		if (!sameLimit && limit === undefined) {
+			return undefined
+		}
+		const changed = {
+			...(name === budget.name ? {} : { name }),
+			...(sameLimit || limit === undefined || limit === budget.limit ? {} : { limit }),
+			...(draft.action === budget.action ? {} : { action: draft.action }),
+		}
+		return Object.keys(changed).length === 0
+			? undefined
+			: Write.Update({ id: budget.id, ...changed })
 	}
 	const target = draft.scope === "workspace" ? null : draft.target.trim()
 	return limit === undefined || target === ""
@@ -274,9 +290,34 @@ class ListBudgets extends Query.InfiniteService<ListBudgets>()("dashboard/ListBu
 	)
 }
 
+/** The running work a change stops at once, as many of each as the API lists. Null when the key may not read them. */
+const Stops = Schema.Struct({
+	sessions: Schema.NullOr(Schema.Int),
+	runs: Schema.NullOr(Schema.Int),
+})
+const countOf = (ids: ReadonlyArray<string> | undefined) => ids?.length ?? null
+const STOPS_LISTED = 100
+const counted = (count: number | null, one: string, many: string): ReadonlyArray<string> =>
+	count === null || count === 0
+		? []
+		: [`${count < STOPS_LISTED ? "" : "at least "}${count} ${count === 1 ? one : many}`]
+const stopsText = ({ sessions, runs }: typeof Stops.Type): string => {
+	const work = [
+		...counted(sessions, "running session", "running sessions"),
+		...counted(runs, "running automation run", "running automation runs"),
+	].join(" and ")
+	return `This limit is already reached, so saving stops new model requests at once.${
+		work === "" ? "" : ` That includes ${work}.`
+	}${
+		sessions === null || runs === null
+			? " Your key cannot see all the running work this affects."
+			: ""
+	}`
+}
+
 const Task = UiSchema.TaggedEnum({
 	Idle: {},
-	Form: { budget: Schema.NullOr(Budget), draft: Draft },
+	Form: { budget: Schema.NullOr(Budget), draft: Draft, stops: Schema.NullOr(Stops) },
 	Archive: { id: Schema.String },
 })
 const Message = UiSchema.TaggedEnum({
@@ -292,10 +333,40 @@ const Message = UiSchema.TaggedEnum({
 	Closed: {},
 	Submitted: {},
 	ConfirmedArchive: {},
+	Previewed: { write: Write, stops: Schema.NullOr(Stops) },
 	Saved: {},
 	FailedSave: { message: Schema.String },
 })
 type Message = typeof Message.Type
+
+class PreviewBudget extends Command.Service<PreviewBudget>()("dashboard/PreviewBudget", {
+	args: { write: Write.cases.Update },
+	success: Message,
+}) {
+	static readonly layer = this.toLayer(({ write }) =>
+		Effect.promise(async (signal) => {
+			try {
+				const { effect } = await apiRequest(budgetsUpdate, {
+					path: { budget_id: write.id },
+					body: { ...updateBody(write), dry_run: true },
+					signal,
+				})
+				return Message.Previewed({
+					write,
+					stops:
+						effect?.blocks_now === true
+							? {
+									sessions: countOf(effect.running_sessions),
+									runs: countOf(effect.running_automation_runs),
+								}
+							: null,
+				})
+			} catch (error) {
+				return Message.FailedSave({ message: errorMessage(error) })
+			}
+		}),
+	)
+}
 
 class SaveBudget extends Command.Service<SaveBudget>()("dashboard/SaveBudget", {
 	args: { write: Write },
@@ -323,11 +394,7 @@ class SaveBudget extends Command.Service<SaveBudget>()("dashboard/SaveBudget", {
 					case "Update":
 						await apiRequest(budgetsUpdate, {
 							path: { budget_id: write.id },
-							body: {
-								...(write.name === undefined ? {} : { name: write.name }),
-								...(write.limit === undefined ? {} : { hard_limit: write.limit }),
-								...(write.action === undefined ? {} : { action: write.action }),
-							},
+							body: updateBody(write),
 							signal,
 						})
 						break
@@ -408,9 +475,10 @@ export const Budgets = Html.component({
 			ClickedCreate: ($) =>
 				$.model.saving
 					? $.model
-					: $.evolve({ task: Task.Form({ budget: null, draft: newDraft }), error: null }).run(
-							HtmlCommand.focus(NameInput, ignoreFocusResult),
-						),
+					: $.evolve({
+							task: Task.Form({ budget: null, draft: newDraft, stops: null }),
+							error: null,
+						}).run(HtmlCommand.focus(NameInput, ignoreFocusResult)),
 			ClickedEdit: ($, { budget }) =>
 				$.model.saving
 					? $.model
@@ -426,6 +494,7 @@ export const Budgets = Html.component({
 									limit: editBudgetLimit(budget.limit, budget.metric),
 									action: budget.action,
 								},
+								stops: null,
 							}),
 							error: null,
 						}).run(HtmlCommand.focus(NameInput, ignoreFocusResult)),
@@ -448,7 +517,11 @@ export const Budgets = Html.component({
 				return task._tag !== "Form" || saving
 					? $.model
 					: $.evolve({
-							task: Task.Form({ budget: task.budget, draft: changeDraft(task.draft, change) }),
+							task: Task.Form({
+								budget: task.budget,
+								draft: changeDraft(task.draft, change),
+								stops: null,
+							}),
 							error: null,
 						})
 			},
@@ -461,9 +534,25 @@ export const Budgets = Html.component({
 			Submitted: ($) => {
 				const { task, saving } = $.model
 				const write = task._tag === "Form" ? writeOf(task.budget, task.draft) : undefined
-				return write === undefined || saving
-					? $.model
-					: $.evolve({ saving: true, error: null }).run(SaveBudget.make({ write }))
+				if (write === undefined || saving) {
+					return $.model
+				}
+				const started = $.evolve({ saving: true, error: null })
+				return write._tag === "Update" &&
+					(write.limit !== undefined || write.action !== undefined) &&
+					task._tag === "Form" &&
+					task.stops === null
+					? started.run(PreviewBudget.make({ write }))
+					: started.run(SaveBudget.make({ write }))
+			},
+			Previewed: ($, { write, stops }) => {
+				const { task } = $.model
+				return stops === null || task._tag !== "Form"
+					? $.run(SaveBudget.make({ write }))
+					: $.evolve({
+							task: Task.Form({ budget: task.budget, draft: task.draft, stops }),
+							saving: false,
+						})
 			},
 			ConfirmedArchive: ($) => {
 				const { task, saving } = $.model
@@ -509,7 +598,7 @@ export const Budgets = Html.component({
 							options.map(([id, label]) => h.option.key(id).attr("value", id).children(label)),
 						),
 				])
-			const form = (budget: typeof Budget.Type | null, draft: typeof Draft.Type) => {
+			const form = ({ budget, draft, stops }: typeof Task.cases.Form.Type) => {
 				const stored = draft.metric === "storage_bytes"
 				const savable = writeOf(budget, draft) !== undefined
 				const { unit } = BUDGET_METRICS[draft.metric]
@@ -533,7 +622,7 @@ export const Budgets = Html.component({
 								.attrs({
 									...attrs,
 									value: draft.name,
-									maxlength: String(MAX_BUDGET_NAME_LENGTH),
+									maxlength: String(NAME_LENGTH),
 									autocomplete: "off",
 								})
 								.disabled(saving)
@@ -651,10 +740,19 @@ export const Budgets = Html.component({
 							(value) => edited(DraftChange.Action({ value })),
 						),
 						error === null ? null : Callout(h, "error", [error]),
+						stops === null ? null : Callout(h, "error", [stopsText(stops)]),
 						h.div.attrs(sx(styles.actions)).children(
-							Button(h, { type: "submit" })
+							Button(h, { type: "submit", variant: stops === null ? "default" : "destructive" })
 								.disabled(saving || !savable)
-								.children(saving ? "Saving…" : budget === null ? "Create budget" : "Save budget"),
+								.children(
+									saving
+										? "Saving…"
+										: budget === null
+											? "Create budget"
+											: stops === null
+												? "Save budget"
+												: "Save and stop requests",
+								),
 							Button(h, { variant: "outline" })
 								.disabled(saving)
 								.on("click", Message.Closed())
@@ -679,7 +777,7 @@ export const Budgets = Html.component({
 										.children("Create budget"),
 								],
 				}),
-				task._tag === "Form" ? form(task.budget, task.draft) : null,
+				task._tag === "Form" ? form(task) : null,
 				task._tag === "Idle" && error !== null ? Callout(h, "error", [error]) : null,
 				loadError === undefined
 					? null
@@ -831,6 +929,7 @@ export const Budgets = Html.component({
 			ListBudgets.layer,
 			AgentNames.layer,
 			ListWorkspaceItems.layer,
+			PreviewBudget.layer,
 			SaveBudget.layer,
 			ReloadBudgets.layer,
 		]),
