@@ -295,7 +295,7 @@ const isPending = (channel: InboundChannel) => channel.registration?.status === 
 
 const pendingRefusal = (channel: InboundChannel) =>
 	new CliFailure({
-		message: `Channel ${channel.id} is not pending (registration: ${channel.registration?.status ?? channel.resource_state ?? "unknown"}). Only a channel created before its app is finished; delete this one and add it again to change its app.`,
+		message: `Channel ${channel.id} is not pending (registration: ${channel.registration?.status ?? channel.resource_state ?? "unknown"}). Only a pending channel can be finished. To change its app, revoke it with \`${COMMAND} inbound-channels revoke --channel-id ${channel.id}\` and add it again.`,
 		exitCode: CONFLICT_EXIT_CODE,
 	})
 

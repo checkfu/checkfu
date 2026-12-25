@@ -533,6 +533,22 @@ describe("managed deployment lifecycle", () => {
 		)
 	})
 
+	it("says which flag gives --edge a stage of its own, before downloads", async () => {
+		const directory = await temporary()
+		const f = await fixture()
+		for (const stage of ["live", "production"]) {
+			await expect(
+				prepareManaged(directory, { operation: "deploy", edge: true, stage }, f.options, signal()),
+			).rejects.toThrow(
+				`--edge deploys main to a development stage of its own, not to "${stage}". Pass \`--stage <name>\``,
+			)
+		}
+		await expect(
+			prepareManaged(directory, { operation: "deploy", edge: true }, f.options, signal()),
+		).rejects.toThrow('not to "live". Pass `--stage <name>`')
+		expect(f.calls).toEqual([])
+	})
+
 	it("isolates stages and refuses unknown or implicit destruction before downloads", async () => {
 		const directory = await temporary()
 		const f = await fixture()

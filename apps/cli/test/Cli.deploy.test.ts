@@ -28,7 +28,7 @@ import {
 	prepareDestroy,
 	readRevisions,
 } from "../src/Deployment/Revision.ts"
-import { COMMAND, invocation } from "../src/Invocation.ts"
+import { COMMAND, LOGIN_COMMAND, invocation } from "../src/Invocation.ts"
 import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
 
 const DEPLOYED_URL = "https://checkfu.example.workers.dev"
@@ -2309,6 +2309,7 @@ describe("saved connection", () => {
 				interceptFetch: underPrefix,
 			})
 			expect(edited.errorMessage).toContain("not in the form it is saved in")
+			expect(edited.errorMessage).toContain(`Run \`${LOGIN_COMMAND}\``)
 		}),
 	)
 
@@ -2510,6 +2511,7 @@ describe("saved connection", () => {
 				},
 			})
 			expect(ignored.errorMessage).toContain("Missing CHECKFU_API_KEY")
+			expect(ignored.errorMessage).toContain(`\`${LOGIN_COMMAND}\``)
 		}),
 	)
 
