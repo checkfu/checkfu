@@ -5215,6 +5215,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								while_running: payload.while_running ?? null,
 								output_schema: outputSchema ?? null,
 								output_schema_retries: payload.output_schema_retries ?? null,
+								...(payload.verify === undefined ? {} : { verify: payload.verify }),
+								...(payload.model_spend_limit_micro_usd === undefined
+									? {}
+									: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
 							}),
 							result_json: "{}",
 						})
@@ -5367,14 +5371,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* run.pipe(
 						Effect.catch((error) =>
 							Effect.gen(function* () {
+								// Another request with the key may have answered and deleted the session while this one waited on it.
+								const kept = yield* tenant.keyedRun(key.key_hash)
+								if (kept !== null && kept.attempt_id === key.attempt_id && kept.answer !== null) {
+									return yield* keptRunAnswer(kept.answer)
+								}
 								if (isFirst) {
 									yield* tenant.releaseRun(key)
 									return yield* Effect.fail(error)
-								}
-								// The first request may have answered and deleted the session while this one waited on it.
-								const kept = yield* tenant.keyedRun(key.key_hash)
-								if (kept !== null && kept.answer !== null) {
-									return yield* keptRunAnswer(kept.answer)
 								}
 								const slot = yield* slotOf(
 									SessionId.make(
