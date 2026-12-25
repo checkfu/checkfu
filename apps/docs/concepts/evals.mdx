@@ -74,7 +74,7 @@ You do not have to poll. A [webhook](/concepts/webhooks) subscribed to `eval_run
 
 `cost_micro_usd` counts the model requests of the cases' own sessions. A `rubric` grader also asks the decision model one question per case, so a full set of 100 cases and five rubrics asks 500 questions. Each counts as one model request in workspace usage, by the tokens it reads. The decision model reports no price, so a question adds nothing to a cost.
 
-While a blocking [budget](/concepts/budgets#how-blocking-budgets-work) is spent, no question is asked and the run stays `running` until there is room. Grades are kept case by case. When one grader of a case cannot be asked, all graders of that case are asked again at the next try, at most 12 times in the hour after the last case settles.
+While a blocking [budget](/concepts/budgets#how-blocking-budgets-work) is spent, no question is asked and the run stays `running` until there is room. Each grader is asked once per case: its answer is kept as it comes, and a later try asks only the graders that have not answered.
 
 ### Try instructions without saving a version
 
