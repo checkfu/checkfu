@@ -2161,10 +2161,11 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 		const script = { called: "mcp__docs__ping", offered: [] as Array<ReadonlyArray<string>> }
 		const first = await turnSession("sess_turn_restart", pinging(script), {}, mcpFetch)
 		try {
-			expect((await first.run(1, naming([server("docs", "always_allow")], [lookup]))).ok).toBe(true)
-			expect(counted.pings).toBe(1)
-			expect((await first.run(2, naming([]))).ok).toBe(true)
-			expect(counted.pings).toBe(1)
+			const docs = server("docs", "always_allow")
+			const notes = server("notes", "always_allow")
+			expect((await first.run(1, naming([docs, notes], [lookup]))).ok).toBe(true)
+			expect((await first.run(2, naming([docs]))).ok).toBe(true)
+			expect(counted.pings).toBe(2)
 
 			const again = await turnSession(
 				"sess_turn_restart",
@@ -2174,8 +2175,9 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 				first.fakeDo,
 			)
 			expect((await again.run(3)).ok).toBe(true)
-			expect(counted.pings).toBe(1)
-			expect(script.offered.at(-1)).not.toContain("mcp__docs__ping")
+			expect(counted.pings).toBe(3)
+			expect(script.offered.at(-1)).toContain("mcp__docs__ping")
+			expect(script.offered.at(-1)).not.toContain("mcp__notes__ping")
 			expect(script.offered.at(-1)).not.toContain("lookup_ticket")
 		} finally {
 			first.fakeDo.close()
