@@ -19,6 +19,7 @@ import {
 	automationRunStepAnchor,
 	readAutomationRunNumber,
 } from "../automation-run-path.ts"
+import { focusIsFree } from "../effect-ui/FocusOnMount.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
 import { GetAutomation, GetAutomationRun } from "../effect-ui/AutomationReads.ts"
@@ -160,7 +161,7 @@ const FocusApprovalReceipt = Mount.make(
 			document.defaultView?.requestAnimationFrame(() => {
 				const active = document.activeElement
 				const panel = receipt.parentElement
-				if (receipt.isConnected && (active === document.body || panel?.contains(active))) {
+				if (receipt.isConnected && (focusIsFree(document) || panel?.contains(active))) {
 					receipt.focus()
 				}
 			})
