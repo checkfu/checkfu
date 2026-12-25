@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { CallerClaims, durableSessionMcp } from "@checkfu/pi/mcp"
+import type { CallerClaims, DurableSessionMcp } from "@checkfu/pi/mcp"
 import type { HarnessSession } from "@checkfu/pi"
 import type { PiDurableBackend, SqliteTurnFence } from "@checkfu/pi/pi"
 import { makePiHarnessBackend as makeBackend, makePiSession } from "@checkfu/pi/pi"
@@ -66,7 +66,7 @@ type ErasableHarnessSession = HarnessSession & {
 	readonly eraseConversation: () => Effect.Effect<void>
 }
 
-type McpOptions = Parameters<typeof durableSessionMcp>
+type McpOptions = Parameters<DurableSessionMcp>
 
 type SessionAutomationMcp = (
 	session: string,
@@ -142,7 +142,7 @@ const guardedSessionMcp =
 		allowLoopback: boolean,
 		followUps: SessionAutomationMcp,
 		signCaller: (claims: CallerClaims) => Promise<string | null>,
-	): ReturnType<typeof durableSessionMcp> =>
+	): ReturnType<DurableSessionMcp> =>
 	async (session, admittedTurn, agentTools) => {
 		const { makeSessionMcp, vaultsOver } = await import("@checkfu/pi/mcp")
 		return makeSessionMcp({

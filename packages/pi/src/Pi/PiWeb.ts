@@ -147,6 +147,23 @@ const concatenated = (chunks: ReadonlyArray<Uint8Array>, size: number): Uint8Arr
 	return bytes
 }
 
+const META_CHARSET = /<meta[^>]+charset\s*=\s*["']?\s*([\w.:-]+)/iu
+
+/** A page's text in the charset its Content-Type names, else the one a meta tag at its start names, else UTF-8. */
+const decodedHtml = (bytes: Uint8Array, contentTypeParameters: ReadonlyArray<string>): string => {
+	const named = contentTypeParameters
+		.map((parameter) => parameter.split("="))
+		.find(([name]) => name?.trim().toLowerCase() === "charset")?.[1]
+	const charset =
+		named?.trim().replaceAll('"', "") ??
+		META_CHARSET.exec(new TextDecoder("latin1").decode(bytes.subarray(0, 1024)))?.[1]
+	try {
+		return new TextDecoder(charset).decode(bytes)
+	} catch {
+		return new TextDecoder().decode(bytes)
+	}
+}
+
 const joined = (
 	head: Uint8Array,
 	rest: ReadableStreamDefaultReader<Uint8Array>,
@@ -270,20 +287,21 @@ export const loadWebTools = async (
 	const direct = createDirectWebFetch({ binding: bindings.ai, fetch: guardedFetch })
 	// A body larger than a fetch may read goes on unchanged, so the fetch refuses it as it would any page.
 	const mainContentResponse = async (response: Response): Promise<Response> => {
-		const type = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
-		if (!response.ok || type !== "text/html" || response.body === null) {
+		const [type, ...parameters] = (response.headers.get("content-type") ?? "").split(";")
+		if (!response.ok || type?.trim().toLowerCase() !== "text/html" || response.body === null) {
 			return response
 		}
+		const { status, statusText } = response
 		const read = await readUpTo(response.body, DEFAULT_WEB_FETCH_MAX_BYTES)
-		const body =
-			read.rest === undefined
-				? mainContentHtml(new TextDecoder().decode(read.bytes))
-				: joined(read.bytes, read.rest)
-		return new Response(body, {
-			status: response.status,
-			statusText: response.statusText,
-			headers: response.headers,
-		})
+		if (read.rest !== undefined) {
+			const body = joined(read.bytes, read.rest)
+			return new Response(body, { status, statusText, headers: response.headers })
+		}
+		// The cut page goes on as UTF-8, whatever charset it came in.
+		const headers = new Headers(response.headers)
+		headers.set("content-type", "text/html; charset=utf-8")
+		const html = mainContentHtml(decodedHtml(read.bytes, parameters))
+		return new Response(html, { status, statusText, headers })
 	}
 	// The same fetch, with each HTML page cut to its main content before Workers AI converts it.
 	const extracting = createDirectWebFetch({

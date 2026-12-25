@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { MODEL_TEXT_LIMITS, boundModelOutput } from "../src/Pi/PiToolText.ts"
+import { boundModelOutput } from "../src/Pi/PiToolText.ts"
+import { MODEL_TEXT_LIMITS } from "../src/Protocol/Limits.ts"
 
 const WHAT = "The result of list_rows"
 const SAVED = "/workspace/.checkfu/tool-results/1/2/content.txt"
