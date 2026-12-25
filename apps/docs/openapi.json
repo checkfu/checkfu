@@ -64208,6 +64208,11 @@
 							"$ref": "#/components/schemas/RunIndexGroup"
 						},
 						"description": "Runs per group_by value, most runs first, at most 100. Present only when group_by is set."
+					},
+					"groups_truncated": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "True when more than 100 groups match, so that groups leaves some out. Absent otherwise. Filter by agent_id or actor to read one that is left out, or page through data to add up all of them."
 					}
 				},
 				"required": ["data", "next_page"],
@@ -64306,6 +64311,11 @@
 							"$ref": "#/components/schemas/UsageGroup"
 						},
 						"description": "Totals per group_by value, highest cost first, at most 100. Present only when group_by is set. A null key holds requests that have no such resource."
+					},
+					"groups_truncated": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id or session_id to read one that is left out."
 					},
 					"data": {
 						"type": "array",

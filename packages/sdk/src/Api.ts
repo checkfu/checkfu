@@ -2274,6 +2274,12 @@ export const ListRunIndexResponse = Schema.Struct({
 				"Runs per group_by value, most runs first, at most 100. Present only when group_by is set.",
 		}),
 	),
+	groups_truncated: Schema.optionalKey(
+		Schema.Literal(true).annotate({
+			description:
+				"True when more than 100 groups match, so that groups leaves some out. Absent otherwise. Filter by agent_id or actor to read one that is left out, or page through data to add up all of them.",
+		}),
+	),
 })
 /** A decoded answer of GET /v1/runs. */
 export type ListRunIndexResponse = typeof ListRunIndexResponse.Type
