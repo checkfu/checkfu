@@ -326,6 +326,7 @@ export type SessionObjectShape = {
 	}) => Effect.Effect<SessionEventRow>
 	readonly listEvents: (options?: {
 		readonly afterSeq?: number
+		readonly turn?: number
 		readonly limit?: number
 		readonly maxBytes?: number
 		readonly order?: "asc" | "desc"

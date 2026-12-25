@@ -2023,6 +2023,7 @@ FROM session_meta WHERE id=1`,
 	 */
 	const listEvents = (options?: {
 		readonly afterSeq?: number
+		readonly turn?: number
 		readonly limit?: number
 		readonly maxBytes?: number
 		readonly order?: "asc" | "desc"
@@ -2039,6 +2040,10 @@ FROM session_meta WHERE id=1`,
 		} else if (order === "asc") {
 			conditions.push("seq > ?")
 			params.push(0)
+		}
+		if (options?.turn !== undefined) {
+			conditions.push("turn = ?")
+			params.push(options.turn)
 		}
 		if (options?.types !== undefined && options.types.length > 0) {
 			conditions.push(`type IN (${options.types.map(() => "?").join(", ")})`)
