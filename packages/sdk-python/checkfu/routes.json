@@ -69,6 +69,7 @@
 	"audit.list": ["GET", "/v1/audit", "query", false, true],
 	"audit.verify": ["GET", "/v1/audit/verify", "query", false, true],
 	"audit.export": ["GET", "/v1/audit/export", "query", false, true],
+	"activity.list": ["GET", "/v1/activity", "query", false, true],
 	"agents.list_profiles": ["GET", "/v1/agents/{agent_id}/profiles", "query", false, true],
 	"agents.create_profile": ["POST", "/v1/agents/{agent_id}/profiles", "body", false, false],
 	"agents.get_profile": ["GET", "/v1/agents/{agent_id}/profiles/{name}", "query", false, true],

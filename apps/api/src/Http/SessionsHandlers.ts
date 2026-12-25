@@ -1044,7 +1044,8 @@ const decodeTurnContext = Schema.decodeUnknownOption(TurnContext)
 
 const isSessionEventType = Schema.is(SessionEventTypes.value)
 
-const serializeStoredEventRow = (
+/** A stored event as the API answers it. */
+export const serializeStoredEventRow = (
 	sessionId: SessionId,
 	row: SessionEventRow,
 	completedAt?: DateTime.Utc | null,
