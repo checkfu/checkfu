@@ -887,8 +887,8 @@ describe("Eval runs that settle with nobody reading them", () => {
 				readonly later: (ms: number) => Effect.Effect<void>
 				/** Lets this much time pass and delivers nothing. */
 				readonly pass: (ms: number) => Effect.Effect<void>
-				/** Deliveries still to be made, one that failed included. */
-				readonly pending: Effect.Effect<number>
+				/** Deliveries still to be made, with why one failed. */
+				readonly pending: Effect.Effect<ReadonlyArray<unknown>>
 				readonly announced: Effect.Effect<ReadonlyArray<string>>
 			}) => Effect.Effect<void>,
 			/** Called when grading reads another case's session; it may throw. */
@@ -912,6 +912,10 @@ describe("Eval runs that settle with nobody reading them", () => {
 				asked.push(reply)
 				return answer(reply, asked.length, sent)
 			}
+			// The session objects keep the Date.now they are made with, so the clock is replaced first.
+			const real = Date.now.bind(Date)
+			let ahead = 0
+			const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + ahead)
 			const { layer, closeAll, sessionClient } = makePiDurableTestLayer(
 				async (model, context) => {
 					replying += 1
@@ -938,9 +942,6 @@ describe("Eval runs that settle with nobody reading them", () => {
 					},
 				},
 			)
-			const real = Date.now.bind(Date)
-			let ahead = 0
-			const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + ahead)
 			try {
 				await Effect.runPromise(
 					Effect.gen(function* () {
@@ -1002,11 +1003,13 @@ describe("Eval runs that settle with nobody reading them", () => {
 								Effect.sync(() => {
 									ahead += ms
 								}),
-							pending: Effect.map(
-								Effect.forEach(sessions, (id) =>
-									sessionClient.controllerFor(id).pendingOutboxCount(),
+							pending: Effect.sync(() =>
+								sessions.flatMap((id) =>
+									sessionClient
+										.dbFor(id)
+										.prepare("SELECT kind, attempts, last_error FROM tenant_outbox ORDER BY seq")
+										.all(),
 								),
-								(counts) => counts.reduce((sum, count) => sum + count, 0),
 							),
 							announced: Effect.map(
 								call<{ readonly data: ReadonlyArray<{ readonly event_id: string }> }>(
@@ -1033,7 +1036,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 				yield* settle()
 				yield* later(0)
 				expect(asked.toSorted()).toEqual(cases)
-				expect(yield* pending).toBe(0)
+				expect(yield* pending).toEqual([])
 				expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
 			}),
 		),
@@ -1066,7 +1069,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 			Effect.gen(function* () {
 				yield* settle(() => asked.length === 9)
 				yield* later(HOUR - 2000)
-				expect(yield* pending).toBe(0)
+				expect(yield* pending).toEqual([])
 				const requests = asked.length
 				yield* later(HOUR)
 				expect(asked).toHaveLength(requests)
@@ -1296,7 +1299,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 					broken = true
 					yield* settle(() => failed > 0)
 					yield* later(HOUR - 2000)
-					expect(yield* pending).toBe(0)
+					expect(yield* pending).toEqual([])
 					const reads = failed
 					yield* later(HOUR)
 					expect(failed).toBe(reads)

@@ -3625,13 +3625,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			})
 
 		// Grades each case whose run has stopped; once every one has, the results are kept and not read again.
-		const gradeEvalRun = (workspaceId: WorkspaceId, id: string, local?: SettledCase) =>
+		const gradeEvalRun = (workspaceId: WorkspaceId, row: EvalRunRow, local?: SettledCase) =>
 			Effect.gen(function* () {
+				const { id } = row
 				const tenant = tenants.forTenant(workspaceId)
-				const row: EvalRunRow | null = yield* tenant.getEvalRun(workspaceId, id, local?.sessionId)
-				if (row === null) {
-					return yield* reject(404, `Eval run ${id} not found.`, { resource_id: id })
-				}
 				const set = yield* tenant.getEvalSet(workspaceId, row.eval_set_id, row.eval_set_version)
 				// Deleting a set takes its runs with it.
 				if (set === null) {
@@ -3813,17 +3810,33 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return { run, unanswered: read.some((one) => one.unanswered) }
 			}).pipe(Effect.provide(SystemOneJudgmentLive))
 		const readEvalRun = (workspaceId: WorkspaceId, id: string) =>
-			Effect.map(gradeEvalRun(workspaceId, id), ({ run }) => run)
+			Effect.gen(function* () {
+				const row = yield* tenants.forTenant(workspaceId).getEvalRun(workspaceId, id)
+				if (row === null) {
+					return yield* reject(404, `Eval run ${id} not found.`, { resource_id: id })
+				}
+				return (yield* gradeEvalRun(workspaceId, row)).run
+			})
 
 		const settlement = yield* Effect.serviceOption(EvalSettlement)
 		if (Option.isSome(settlement)) {
 			const context = yield* Effect.context<Effect.Services<ReturnType<typeof gradeEvalRun>>>()
 			settlement.value.bind((local) =>
-				gradeEvalRun(WorkspaceId.make(local.workspaceId), local.evalRunId, local).pipe(
+				Effect.gen(function* () {
+					const workspaceId = WorkspaceId.make(local.workspaceId)
+					const row = yield* tenants
+						.forTenant(workspaceId)
+						.getEvalRun(workspaceId, local.evalRunId, local.sessionId)
+					// Only the case that settles last finds the run; for the others there is nothing to do.
+					if (row === null) {
+						return
+					}
+					const { unanswered } = yield* gradeEvalRun(workspaceId, row, local)
 					// The outbox delivers a settlement that dies again, waiting longer each time.
-					Effect.flatMap(({ unanswered }) =>
-						unanswered ? Effect.die(new Error("A grader could not answer yet.")) : Effect.void,
-					),
+					return yield* unanswered
+						? Effect.die(new Error("A grader could not answer yet."))
+						: Effect.void
+				}).pipe(
 					Effect.catchDefect((defect) =>
 						local.lastTry
 							? Effect.logWarning("Eval run left for a read to finish", defect)
