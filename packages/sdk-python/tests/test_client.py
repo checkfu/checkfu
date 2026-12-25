@@ -1,14 +1,25 @@
 import base64
 import hashlib
 import hmac
+import io
 import json
+import pickle
 import unittest
 from functools import partial
 from unittest.mock import patch
 
 import httpx
 
-from checkfu import APIError, AsyncCheckfu, AuthenticationError, Checkfu, WebhookVerificationError, verify_webhook
+from checkfu import (
+    APIError,
+    AsyncCheckfu,
+    AuthenticationError,
+    Checkfu,
+    NotFoundError,
+    PermissionDeniedError,
+    WebhookVerificationError,
+    verify_webhook,
+)
 
 BODY = b'{"type":"event","id":"evt_test","data":{"type":"future.test"}}'
 KEY = b"fixture-signing-key"
@@ -130,6 +141,8 @@ class Configuration(unittest.TestCase):
 class Streams(unittest.IsolatedAsyncioTestCase):
     async def test_stream_responses(self):
         def respond(request):
+            if status == 200 and "after" in request.url.params:
+                return httpx.Response(204)
             return httpx.Response(status, headers=headers, content=body)
 
         config = dict(base_url="https://example.test", api_key="test")
@@ -156,8 +169,8 @@ class Streams(unittest.IsolatedAsyncioTestCase):
                         await read()
                     self.assertNotIn("Sign in", str(exc.exception))
                 headers = {"Content-Type": "Text/Event-Stream ; charset=utf-8"}
-                body = b'data: {"id":1}\n\n'
-                self.assertEqual(await read(), [{"id": 1}])
+                body = b'data: {"seq":1}\n\n'
+                self.assertEqual(await read(), [{"seq": 1}])
                 body = (
                     '\ufeffdata: {"seq":1,"text":"hello\ufeffworld"}\n\n'
                     'data: {"seq":2}\n\n'
@@ -195,6 +208,10 @@ class Errors(unittest.IsolatedAsyncioTestCase):
             ({"name": "test", "model": "   "}, 'Model ID must not be blank.\n  at model'),
             ({"name": "", "model": "test"}, 'Expected a value with a length of at least 1\n  at name'),
             ({"sytem": "test"}, 'Unknown field "sytem". Did you mean "system"?'),
+            ({"name": 1, "model": "test"}, "Expected string\n  at name"),
+            ({}, "Expected a value between 1 and 524288000\n  at size"),
+            ({}, 'Expected "active" | "archived"\n  at status'),
+            ({}, "Unknown query parameter limt; did you mean limit?"),
         ):
             envelope = {
                 "type": "error",
@@ -215,9 +232,58 @@ class Errors(unittest.IsolatedAsyncioTestCase):
             b'["fixture-secret"]',
             b'{"type":"error","error":"fixture-secret"}',
             b'{"type":"error","request_id":"req_test","error":{"type":"invalid_request_error","message":"fixture-secret"}}',
+            *(
+                json.dumps(
+                    {
+                        "type": "error",
+                        "request_id": "req_test",
+                        "error": {"type": "invalid_request_error", "message": message},
+                    }
+                ).encode()
+                for message in (
+                    "Expected string, got fixture-secret\n  at name",
+                    "Expected each repository mounted once: https://fixture-secret is mounted at a and at b",
+                    "Unknown query parameter fixture-secret; did you mean limit?",
+                )
+            ),
         ):
             error = APIError(httpx.Response(400, headers={"request-id": "req_test"}, content=content))
             self.assertEqual(str(error), "Checkfu returned HTTP 400 (request req_test)")
+
+    def test_error_survives_a_process_boundary(self):
+        body = {
+            "type": "error",
+            "request_id": "req_test",
+            "error": {"type": "not_found_error", "code": "resource_not_found", "message": "gone"},
+        }
+        error = NotFoundError(httpx.Response(404, headers={"request-id": "req_test"}, json=body))
+        copy = pickle.loads(pickle.dumps(error))
+        self.assertIs(type(copy), NotFoundError)
+        self.assertEqual((str(copy), vars(copy)), (str(error), vars(error)))
+
+    def test_names_the_reason_but_not_the_message(self):
+        def error(status, **detail):
+            body = {"type": "error", "request_id": "req_test", "error": {"message": "fixture-secret", **detail}}
+            with self.assertRaises(APIError) as raised:
+                transport = httpx.MockTransport(
+                    lambda _: httpx.Response(status, headers={"request-id": "req_test"}, json=body)
+                )
+                with patch.object(Checkfu, "_transport", staticmethod(partial(httpx.Client, transport=transport))):
+                    with Checkfu(base_url="https://example.test", api_key="test", max_retries=0) as client:
+                        client.agents.list()
+            return raised.exception
+
+        full = error(429, type="rate_limit_error", code="session_queue_full")
+        self.assertEqual(str(full), "Checkfu returned HTTP 429 session_queue_full (request req_test)")
+        self.assertEqual((full.type, full.code), ("rate_limit_error", "session_queue_full"))
+        taken = error(409, type="conflict_error")
+        self.assertEqual(str(taken), "Checkfu returned HTTP 409 conflict_error (request req_test)")
+        self.assertIsNone(taken.code)
+        denied = error(403, type="permission_error")
+        self.assertIsInstance(denied, PermissionDeniedError)
+        self.assertIsInstance(denied, AuthenticationError)
+        odd = error(409, type="conflict_error", code="Fixture-secret 1")
+        self.assertEqual(str(odd), str(taken))
 
 
 class Idempotency(unittest.IsolatedAsyncioTestCase):
@@ -269,7 +335,9 @@ class Streaming(unittest.IsolatedAsyncioTestCase):
 
             def respond(streamed):
                 return httpx.MockTransport(
-                    lambda _: httpx.Response(200, headers={"Content-Type": "text/event-stream"}, content=streamed())
+                    lambda request: httpx.Response(204)
+                    if "after" in request.url.params
+                    else httpx.Response(200, headers={"Content-Type": "text/event-stream"}, content=streamed())
                 )
 
             sync = partial(httpx.Client, transport=respond(lambda: iter(chunks)))
@@ -286,7 +354,7 @@ class Streaming(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(client._http.timeout, httpx.Timeout(600))
 
 
-class Calls(unittest.IsolatedAsyncioTestCase):
+class BothClients(unittest.IsolatedAsyncioTestCase):
     """Each case runs on both clients: `calls` maps a client to what it does, `answers` are the responses."""
 
     async def both(self, answers, call, **config):
@@ -320,11 +388,13 @@ class Calls(unittest.IsolatedAsyncioTestCase):
                         result = await result
                     elif hasattr(result, "__next__"):
                         result = list(result)
-                except (APIError, httpx.TransportError) as error:
+                except (APIError, TypeError, httpx.TransportError) as error:
                     result = error
                 runs.append((result, sent, waits))
         return runs
 
+
+class Calls(BothClients):
     async def test_repeats_a_safe_call_and_waits_as_told(self):
         answers = [
             dict(status_code=429, headers={"Retry-After": "7"}),
@@ -369,6 +439,48 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([request.url.params.get("page") for request in sent], [None, "p2", "p3"])
             self.assertEqual({request.url.params["limit"] for request in sent}, {"2"})
 
+    async def test_leaves_out_a_none_parameter(self):
+        page = dict(status_code=200, json={"data": [], "next_page": None})
+        listed = lambda api: api.agents.list(params={"limit": 1, "page": None, "include_archived": False})
+        for _, sent, _ in await self.both([page], listed):
+            self.assertEqual(dict(sent[0].url.params), {"limit": "1", "include_archived": "false"})
+        stream = lambda api: api.sessions.events.stream("ses_1", params={"after": None})
+        for _, sent, _ in await self.both([dict(status_code=204)], stream):
+            self.assertEqual(sent[0].url.query, b"")
+
+    async def test_refuses_what_is_not_bytes_before_it_creates_an_upload(self):
+        for wrong in ("text", io.BytesIO(b"file")):
+            for result, sent, _ in await self.both([], lambda api: api.files.upload(wrong, filename="a.txt")):
+                self.assertIsInstance(result, TypeError)
+                self.assertEqual(sent, [])
+
+    async def test_uploads_any_buffer(self):
+        answers = [
+            dict(status_code=201, json={"id": "file_1", "part_size": 3}),
+            *[dict(status_code=200, json={})] * 2,
+            dict(status_code=201, json={"id": "file_1"}),
+        ]
+        for buffer in (bytearray(b"abcd"), memoryview(b"abcd")):
+            for result, sent, _ in await self.both(answers, lambda api: api.files.upload(buffer, filename="a.txt")):
+                self.assertEqual(result, {"id": "file_1"})
+                self.assertEqual([request.content for request in sent[1:-1]], [b"abc", b"d"])
+
+    async def test_downloads_what_an_agent_made(self):
+        found = dict(status_code=200, headers={"Content-Type": "application/json"}, content=b"{}\n")
+        for call, url in (
+            (
+                lambda api: api.artifacts.versions.download("art_1", 2, params={"file": "docs/a b.json"}),
+                "/v1/artifacts/art_1/versions/2/content?file=docs%2Fa%20b.json",
+            ),
+            (
+                lambda api: api.sessions.workspace.download("ses_1", params={"path": "/workspace/a.json"}),
+                "/v1/sessions/ses_1/workspace/files/raw?path=%2Fworkspace%2Fa.json",
+            ),
+        ):
+            for result, sent, _ in await self.both([dict(status_code=503), found], call):
+                self.assertEqual((result, len(sent)), (b"{}\n", 2))
+                self.assertEqual(sent[1].url.raw_path.decode().replace("+", "%20"), url)
+
     async def test_uploads_in_parts_and_downloads(self):
         content = b"abcdefgh"
         answers = [
@@ -393,3 +505,69 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(json.loads(sent[-1].content), {"sha256": hashlib.sha256(content).hexdigest()})
         for result, _, _ in await self.both([dict(status_code=200, content=content)], lambda api: api.files.download("file_1")):
             self.assertEqual(result, content)
+
+    async def test_repeats_only_the_writes_the_api_calls_safe(self):
+        failed = dict(status_code=500)
+        done = dict(status_code=200, json={})
+        for once in (
+            lambda api: api.automations.reset_state("auto_1"),
+            lambda api: api.automations.save_draft("auto_1", body={}),
+            lambda api: api.memory_stores.memories.delete("store_1", "mem_1"),
+        ):
+            for result, sent, _ in await self.both([failed, done], once):
+                self.assertEqual((result.status, len(sent)), (500, 1))
+        for safe in (lambda api: api.webhooks.pause("wh_1"), lambda api: api.files.delete("file_1")):
+            for result, sent, _ in await self.both([failed, done], safe):
+                self.assertEqual((result, len(sent)), ({}, 2))
+
+
+def events(*items):
+    body = "".join(f"data: {json.dumps(item)}\n\n" for item in items).encode()
+    return dict(status_code=200, headers={"Content-Type": "text/event-stream"}, content=body)
+
+
+def numbered(*seqs):
+    return events(*({"seq": seq, "type": "agent.message"} for seq in seqs))
+
+
+class Reconnects(BothClients):
+    ended = dict(status_code=204)
+    follow = staticmethod(lambda api: api.sessions.events.stream("ses_1", params={"include": "thinking"}))
+
+    def seqs(self, result):
+        return [event["seq"] for event in result]
+
+    async def test_follows_past_a_closed_connection_without_repeats(self):
+        answers = [numbered(1, 2), numbered(2, 3), httpx.ReadError("reset"), numbered(4), self.ended]
+        for result, sent, waits in await self.both(answers, self.follow):
+            self.assertEqual(self.seqs(result), [1, 2, 3, 4])
+            self.assertEqual([r.url.params.get("after") for r in sent], [None, "2", "3", "3", "4"])
+            self.assertEqual({r.url.params["include"] for r in sent}, {"thinking"})
+            self.assertEqual((waits[:2], waits[3:]), ([0, 0], [0]))
+
+    async def test_starts_after_the_given_event(self):
+        for result, sent, _ in await self.both(
+            [numbered(7, 8), self.ended], lambda api: api.sessions.events.stream("ses_1", params={"after": 7})
+        ):
+            self.assertEqual(self.seqs(result), [8])
+            self.assertEqual([r.url.params["after"] for r in sent], ["7", "8"])
+
+    async def test_stops_at_the_archived_event(self):
+        for result, sent, _ in await self.both([events({"seq": 1, "type": "session.archived"})], self.follow):
+            self.assertEqual((self.seqs(result), len(sent)), ([1], 1))
+
+    async def test_a_break_in_the_middle_of_an_event_reads_it_again(self):
+        torn = numbered(1, 2)
+        torn["content"] = torn["content"][:-10]
+        for result, _, _ in await self.both([torn, numbered(2), self.ended], self.follow):
+            self.assertEqual(self.seqs(result), [1, 2])
+
+    async def test_raises_what_reconnecting_cannot_fix(self):
+        missing = dict(status_code=404, json={})
+        for result, sent, _ in await self.both([numbered(1), missing], self.follow):
+            self.assertEqual((result.status, len(sent)), (404, 2))
+        for result, sent, _ in await self.both([dict(status_code=503)] * 6, self.follow):
+            self.assertEqual((result.status, len(sent)), (503, 6))
+        for result, sent, _ in await self.both([events()] * 6, self.follow):
+            self.assertIsInstance(result, httpx.TransportError)
+            self.assertEqual(len(sent), 6)

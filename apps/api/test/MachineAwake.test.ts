@@ -26,7 +26,7 @@ interface FakeProcess {
 }
 
 /** A session whose machine is awake, on a clock that only the test moves. */
-const awakeSession = async (sessionId: string) => {
+const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awake") => {
 	vi.useFakeTimers({ toFake: ["Date"], now: BEGAN })
 	const machine = {
 		up: true,
@@ -107,7 +107,7 @@ const awakeSession = async (sessionId: string) => {
 			},
 		},
 	})
-	harness.kv.set("machine", { phase: "awake", incarnation: "1", notice: false })
+	harness.kv.set("machine", { phase, incarnation: phase === "awake" ? "1" : "", notice: false })
 	harness.kv.set("environment-config", {
 		turn: 1,
 		config: { type: "cloud", networking: { type: "unrestricted" } },
@@ -182,6 +182,40 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		expect(session.machine.up).toBe(false)
 		expect(session.reported("background_process")).toBe(6 * HOUR)
 		expect(new Set(session.uses.map(({ id }) => id)).size).toBe(session.uses.length)
+	})
+
+	it("says what keeps the machine up and when it stops, without keeping it up", async () => {
+		using session = await awakeSession("sess_says")
+		const read = () => Effect.runPromise(session.workspace.machineStatus("sess_says"))
+		await session.command(1000)
+		const idle = await read()
+		expect(idle).toEqual({
+			services: [],
+			machine: {
+				state: "awake",
+				reason: "idle_timer",
+				sleepsAt: BEGAN + 1000 + 10 * MINUTE,
+			},
+			working: false,
+		})
+
+		session.machine.runsFor = 30 * MINUTE
+		await session.tool("process_start", { command: "build" })
+		const started = Date.now()
+		await session.until(started + 20 * MINUTE)
+		expect(await read()).toMatchObject({
+			machine: { reason: "background_process", sleepsAt: started + 6 * HOUR },
+			working: true,
+		})
+		vi.setSystemTime(started + 31 * MINUTE)
+		expect(await read()).toMatchObject({ machine: { reason: "idle_timer" }, working: false })
+		await session.until(started + HOUR)
+		expect(session.machine.up).toBe(false)
+		expect(await read()).toEqual({
+			services: [],
+			machine: { state: "asleep" },
+			working: false,
+		})
 	})
 
 	it("ends within one idle check of a pause, also while the session waits for it", async () => {
@@ -332,5 +366,22 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		await Effect.runPromise(session.workspace.discard("sess_archived"))
 		expect(session.reported("background_process")).toBe(5 * MINUTE)
 		expect(session.machine.up).toBe(false)
+	})
+
+	it("stops a machine started ahead of a command that never comes after 30 seconds", async () => {
+		using session = await awakeSession("sess_prewarmed", "asleep")
+		await Effect.runPromise(session.workspace.prewarm(TURN, "on_tool_call"))
+		await session.until(BEGAN + 29_000)
+		expect(session.machine.up).toBe(true)
+		await session.until(BEGAN + MINUTE)
+		expect(session.machine.up).toBe(false)
+	})
+
+	it("keeps a machine started ahead for the whole idle time once a command used it", async () => {
+		using session = await awakeSession("sess_prewarm_used", "asleep")
+		await Effect.runPromise(session.workspace.prewarm(TURN, "on_tool_call"))
+		await session.command(1000)
+		await session.until(BEGAN + 5 * MINUTE)
+		expect(session.machine.up).toBe(true)
 	})
 })

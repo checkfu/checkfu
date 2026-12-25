@@ -237,14 +237,15 @@ describe("Code Mode MCP interoperability with @modelcontextprotocol/client", () 
 								readonly results: ReadonlyArray<{ readonly body: { readonly id: string } }>
 							}
 						).results[0]?.body.id
-						const message = async (input: string) => {
+						const message = async (input: string, actor?: string) => {
 							const answered = await client.callTool({
 								name: "message",
-								arguments: { agent_id: agentId, input, key: "thread-1" },
+								arguments: { agent_id: agentId, input, key: "thread-1", actor },
 							})
 							expect(answered.isError).not.toBe(true)
 							return answered.structuredContent as {
 								readonly session_id: string
+								readonly run_id: string
 								readonly status: string
 								readonly text: string | null
 							}
@@ -257,6 +258,14 @@ describe("Code Mode MCP interoperability with @modelcontextprotocol/client", () 
 							status: "completed",
 							text: "Echo: Again",
 						})
+						const { session_id, run_id } = await message("For Bob", "bob")
+						const run = await client.callTool({
+							name: "execute_read",
+							arguments: {
+								calls: [{ method: "GET", path: `/v1/sessions/${session_id}/runs/${run_id}` }],
+							},
+						})
+						expect(run.structuredContent).toMatchObject({ results: [{ body: { actor: "bob" } }] })
 					} finally {
 						await client.close()
 					}

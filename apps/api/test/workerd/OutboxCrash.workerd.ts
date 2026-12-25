@@ -1,13 +1,78 @@
 import { describe, expect, it } from "vitest"
+import type { Deliveries, TurnRun, WaitingTurnsStep } from "./OutboxCrashFixture.ts"
 import { outboxCrashFixture, parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
 
 const UNUSED_UPSTREAM = "http://127.0.0.1:1"
 const CRASH_TEST_TIMEOUT = 180_000
+const pauseMs = (ms: number) =>
+	new Promise<void>((resolve) => {
+		setTimeout(resolve, ms)
+	})
 
 const startOutboxWorker = (stage?: string) =>
 	startAlchemyDev(UNUSED_UPSTREAM, UNUSED_UPSTREAM, stage, {
 		fixture: outboxCrashFixture,
 	})
+
+const readJson = async <A = unknown>(
+	worker: { readonly baseUrl: string },
+	path: string,
+): Promise<A> => {
+	const response = await fetch(`${worker.baseUrl}${path}`)
+	const raw = await response.text()
+	expect(response.status, raw).toBe(200)
+	return parseResponseJson<A>("GET", path, response.status, raw)
+}
+
+const later = Array.from({ length: 21 }, (_, n) => `b${n}`)
+
+/** Sessions killed after their first turn is claimed and before it runs, and the runs that must follow. */
+const waitingTurns = {
+	"many messages of another sender wait": {
+		steps: [
+			{ send: "a", actor: "alice" },
+			...later.map((send) => ({ send, actor: "bob" })),
+			{ send: "c", actor: "carol" },
+		],
+		runs: [
+			{ turn: 1, actor: "alice", input: ["a"] },
+			{ turn: 2, actor: "bob", input: later },
+			{ turn: 3, actor: "carol", input: ["c"] },
+		],
+	},
+	"an earlier release queued a message behind a later turn": {
+		steps: [
+			{ send: "one", actor: "alice" },
+			{ send: "a", actor: "alice" },
+			{ send: "b", actor: "bob" },
+			{ sendOnOldRelease: "c", actor: "carol" },
+		],
+		runs: [
+			{ turn: 1, actor: "alice", input: ["one"] },
+			{ turn: 2, actor: "alice", input: ["a", "c"] },
+			{ turn: 3, actor: "bob", input: ["b"] },
+		],
+	},
+	"an earlier release queued a message for a turn that was taken back": {
+		steps: [
+			{ send: "one", actor: "alice" },
+			{ send: "a", actor: "alice" },
+			{ send: "b", actor: "bob" },
+			{ takeBack: "a" },
+			{ sendOnOldRelease: "c", actor: "carol" },
+			{ send: "d", actor: "dave" },
+		],
+		runs: [
+			{ turn: 1, actor: "alice", input: ["one"] },
+			{ turn: 2, actor: "carol", input: ["c"] },
+			{ turn: 3, actor: "bob", input: ["b"] },
+			{ turn: 4, actor: "dave", input: ["d"] },
+		],
+	},
+} satisfies Record<
+	string,
+	{ readonly steps: ReadonlyArray<WaitingTurnsStep>; readonly runs: ReadonlyArray<TurnRun> }
+>
 
 describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 	it(
@@ -134,6 +199,133 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 				expect(replayRes.status).toBe(200)
 				const afterReplay = await readStatus()
 				expect(afterReplay.ledgerRows).toHaveLength(1)
+			} finally {
+				await worker.stop()
+			}
+		},
+	)
+
+	it(
+		"runs every waiting message once, in its own sender's turn, after SIGKILL before the first turn ran",
+		{ timeout: CRASH_TEST_TIMEOUT },
+		async () => {
+			let worker = await startOutboxWorker()
+			try {
+				const call = async (name: string, steps?: ReadonlyArray<WaitingTurnsStep>) => {
+					const path = `/turns/${encodeURIComponent(name)}`
+					const response = await fetch(`${worker.baseUrl}${path}`, {
+						method: steps === undefined ? "GET" : "POST",
+						...(steps === undefined ? {} : { body: JSON.stringify(steps) }),
+					})
+					const raw = await response.text()
+					expect(response.status, raw).toBe(200)
+					return parseResponseJson<ReadonlyArray<TurnRun>>("GET", path, response.status, raw)
+				}
+				for (const [name, { steps }] of Object.entries(waitingTurns)) {
+					expect(await call(name, steps), name).toEqual([])
+				}
+				const { stage } = worker
+				await worker.crash()
+				worker = await startOutboxWorker(stage)
+				for (const [name, { runs }] of Object.entries(waitingTurns)) {
+					await expect
+						.poll(() => call(name), { timeout: 60_000, interval: 500, message: name })
+						.toEqual(runs)
+				}
+			} finally {
+				await worker.stop()
+			}
+		},
+	)
+
+	it(
+		"finishes an ended turn from the alarm stored with it when the object dies right after the commit",
+		{ timeout: CRASH_TEST_TIMEOUT },
+		async () => {
+			let worker = await startOutboxWorker()
+			try {
+				for (const kind of ["reply", "failure"]) {
+					expect(await readJson(worker, `/ending/cut?kind=${kind}`)).toEqual({
+						alarmBefore: null,
+						died: true,
+					})
+				}
+				const { stage } = worker
+				await worker.crash()
+				worker = await startOutboxWorker(stage)
+
+				// Reading wakes the objects but arms nothing: only an alarm stored with the ending can deliver.
+				const delivered = () => readJson(worker, "/ending/delivered")
+				const once = {
+					webhooks: [expect.stringMatching(/^evt_session_sess_ending_reply_\d+$/u)],
+					terminated: ["sess_ending_failure"],
+				}
+				await expect.poll(delivered, { timeout: 20_000 }).toEqual(once)
+				await pauseMs(8000)
+				expect(await delivered()).toEqual(once)
+			} finally {
+				await worker.stop()
+			}
+		},
+	)
+
+	it("writes nothing for a stale or repeated ending", { timeout: CRASH_TEST_TIMEOUT }, async () => {
+		const worker = await startOutboxWorker()
+		try {
+			for (const [kind, result] of [
+				["replied", "ended"],
+				["parked", "paused"],
+				["aborted", "ended"],
+			]) {
+				const repeated = await readJson<{ readonly queued: ReadonlyArray<number> }>(
+					worker,
+					`/ending/repeat?kind=${kind}`,
+				)
+				expect(repeated).toMatchObject({
+					results: [null, result, null],
+					events: ["span.model_request_end", "session.status_idle"],
+					usage: { input_tokens: 5, output_tokens: 3 },
+				})
+				expect(repeated.queued[2]).toBe(repeated.queued[1])
+			}
+		} finally {
+			await worker.stop()
+		}
+	})
+
+	it(
+		"runs the next turn while the webhook of the last one hangs or fails, and delivers each once",
+		{ timeout: CRASH_TEST_TIMEOUT },
+		async () => {
+			const worker = await startOutboxWorker()
+			try {
+				const read = (kind: string) => readJson<Deliveries>(worker, `/delivery/status?kind=${kind}`)
+				expect(await readJson(worker, "/delivery/turn?kind=succeeds&turn=1")).toBe(true)
+				// The webhook goes at once; the trace waits for the outbox alarm.
+				expect(await read("succeeds")).toMatchObject({ attempts: 1, traces: [] })
+				expect((await read("succeeds")).webhooks).toHaveLength(1)
+
+				for (const kind of ["hangs", "fails"]) {
+					expect(await readJson(worker, `/delivery/turn?kind=${kind}&turn=1`)).toBe(true)
+					// By now the outbox alarm has tried the first webhook as well.
+					await expect
+						.poll(async () => (await read(kind)).attempts, { timeout: 20_000 })
+						.toBeGreaterThan(1)
+					expect(await readJson(worker, `/delivery/turn?kind=${kind}&turn=2`)).toBe(true)
+					expect((await read(kind)).webhooks).toEqual([])
+				}
+				for (const kind of ["hangs", "fails"]) {
+					// A send that hangs is given up, so the alarm comes back to both webhooks.
+					await expect
+						.poll(async () => (await read(kind)).attempts, { timeout: 60_000 })
+						.toBeGreaterThan(4)
+					await readJson(worker, `/delivery/repair?kind=${kind}`)
+					await expect.poll(async () => (await read(kind)).pending, { timeout: 60_000 }).toBe(0)
+					const { webhooks, traces } = await read(kind)
+					expect(new Set(webhooks).size).toBe(2)
+					expect(webhooks).toHaveLength(2)
+					expect(traces).toEqual(["collector", "collector"])
+				}
 			} finally {
 				await worker.stop()
 			}

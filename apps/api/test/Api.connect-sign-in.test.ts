@@ -22,6 +22,7 @@ import {
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
+	TEST_API_KEY,
 } from "./helpers/ApiHarness.ts"
 import { makeOAuthClientTestStore } from "./helpers/OAuthClientTestStore.ts"
 import { makeVaultsTestLayer } from "./helpers/VaultsHarness.ts"
@@ -46,15 +47,20 @@ const world = async <A, E>(
 	) => Effect.Effect<A, E>,
 	definition: Parameters<typeof fakeService>[0] = github,
 	credential = "app",
+	origin = "http://localhost",
 ) => {
 	const vendor = fakeService(definition, { credentials: {}, oauth: { [credential]: CLIENT } })
 	const sent: Array<Request> = []
 	const store = makeOAuthClientTestStore()
 	const transcript: Array<string> = []
+	const cookies = new Map<string, string>()
 	const vaults = makeVaultsTestLayer()
 	const base = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "unused", 1, 1),
-		{ vaults: vaults.layer },
+		{
+			vaults: vaults.layer,
+			env: { CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_INBOUND_REGISTRATION_ORIGIN: origin },
+		},
 	)
 	try {
 		const result = await Effect.runPromise(
@@ -67,8 +73,10 @@ const world = async <A, E>(
 					}),
 				)
 				return yield* body(
-					(method, path, payload, headers = AUTH_HEADERS) =>
-						Effect.tap(
+					(method, path, payload, given = AUTH_HEADERS) => {
+						const cookie = [...cookies].map((pair) => pair.join("=")).join("; ")
+						const headers = { ...(cookie === "" ? {} : { cookie }), ...given }
+						return Effect.tap(
 							sendRequest(apiFetch, {
 								method,
 								path,
@@ -81,12 +89,17 @@ const world = async <A, E>(
 							}),
 							(response) =>
 								Effect.promise(async () => {
+									for (const set of response.headers.getSetCookie()) {
+										const [, name = "", value = ""] = /^([^=]+)=([^;]*)/u.exec(set) ?? []
+										cookies.set(name, value)
+									}
 									transcript.push(
 										await response.clone().text(),
 										JSON.stringify([...response.headers]),
 									)
 								}),
-						),
+						)
+					},
 					vendor,
 					sent,
 					vaults.grantOf,
@@ -137,13 +150,19 @@ const registerClient = (
 		return yield* json<{ id: string; redirect_uri: string }>(response)
 	})
 
-const html = (send: Send, method: string, path: string, form?: Record<string, string>) =>
+const html = (
+	send: Send,
+	method: string,
+	path: string,
+	form?: Record<string, string>,
+	headers = {},
+) =>
 	Effect.gen(function* () {
 		const response = yield* send(
 			method,
 			path,
 			form === undefined ? undefined : new URLSearchParams(form).toString(),
-			{},
+			headers,
 		)
 		const body = yield* Effect.promise(() => response.text())
 		expect(response.headers.get("cache-control")).toBe("no-store")
@@ -308,6 +327,27 @@ describe("Connect page OAuth sign-in", () => {
 				}),
 			gitlab,
 		)
+	})
+
+	it("ties a sign-in on an https deployment to a cookie only that origin can set", async () => {
+		const origin = "https://api.example.com"
+		const run = (send: Send, vendor: ReturnType<typeof fakeService>) =>
+			Effect.gen(function* () {
+				yield* registerClient(send)
+				const { path } = yield* setup(send, ["github"])
+				const form = new URLSearchParams({ service: "github", intent: "sign_in" }).toString()
+				const { headers } = yield* send("POST", path, form, {})
+				expect(headers.get("set-cookie")).toMatch(
+					/^__Host-checkfu_connect_[\w-]{43}=[\w-]{43}; Max-Age=600; Path=\/; HttpOnly; Secure; SameSite=Lax$/u,
+				)
+				const query = new URL(headers.get("location") ?? "").searchParams
+				const back = new URL(vendor.authorize("app", query).redirectUrl ?? "")
+				expect(back.origin).toBe(origin)
+				const callback = back.pathname + back.search
+				expect((yield* html(send, "GET", callback, undefined, { cookie: "" })).status).toBe(400)
+				expect((yield* html(send, "GET", callback)).status).toBe(200)
+			})
+		await world(run, github, "app", origin)
 	})
 
 	it("refuses to finish a sign-in while the workspace is paused", async () => {
@@ -566,6 +606,7 @@ describe("Connect page OAuth sign-in", () => {
 					service: "github",
 					nonce: "nonce",
 					token: yield* Effect.promise(() => connectTokenHash(live)),
+					browser: "browser",
 					exp: now - 1,
 				})
 				const callback = new URL(issued.searchParams.get("redirect_uri") ?? "")

@@ -9,11 +9,7 @@ import {
 } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { AgentGitIdentity, DEFAULT_MACHINE_MAX_AWAKE_SECONDS } from "@checkfu/sdk/Schemas"
-import type {
-	EnvironmentBuild,
-	EnvironmentServiceStatus,
-	EnvironmentConfig,
-} from "@checkfu/sdk/Schemas"
+import type { EnvironmentBuild, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import type { Workspace } from "@cloudflare/computer"
 import type { MachineScript } from "./ProcessTools.ts"
@@ -116,6 +112,7 @@ import { restoreWorkspace } from "./WorkspaceRestore.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
 import type {
+	MachineStatus,
 	ProcessAnswer,
 	ProcessCall,
 	RepositoryMount,
@@ -194,6 +191,8 @@ import { withObjectLogs } from "../ObjectLogs.ts"
 
 const DISCARDED = "discarded"
 const NEWEST_TURN = "newest-turn"
+/** The session's first turn, kept only when it is not turn 1. */
+const FIRST_TURN = "first-turn"
 const LOCAL_WRITES = "local-writes"
 const LOCAL_SAVE = "local-save"
 
@@ -221,6 +220,8 @@ const MOUNT_STATE = "mount-state"
 const STORAGE_SCOPE = "storage-scope"
 const SLEEP = "sleep"
 const AWAKE_MACHINE = "awake-machine"
+/** How long a prewarmed machine that no work uses stays up. */
+const UNUSED_PREWARM_MS = 30_000
 /** How soon a machine that was busy at its check is looked at again. */
 const RECHECK_MS = 60_000
 const FINISH_SAVE = "finish-save"
@@ -354,17 +355,18 @@ export const bindWorkspaceStorage = async (input: {
 
 /**
  * A session's first turn starts from the repositories its machine cloned. Saving that state and
- * recording it as the commit before turn 1 keeps the clone out of run 1's diff, which then holds
+ * recording it as the commit before that turn keeps the clone out of its run's diff, which then holds
  * only what the agent changed. Later turns have the saves of the turns before them.
  */
 export const saveCloneBaseline = async (input: {
 	readonly turn: number
+	readonly firstTurn: number
 	readonly repositories: number
 	readonly recorded: boolean
 	readonly checkpoint: () => Promise<void>
 	readonly record: (turn: number) => Promise<void>
 }): Promise<void> => {
-	if (input.turn !== 1 || input.repositories === 0 || input.recorded) {
+	if (input.turn !== input.firstTurn || input.repositories === 0 || input.recorded) {
 		return
 	}
 	await input.checkpoint()
@@ -472,9 +474,8 @@ export interface SessionWorkspaceShape {
 		token: TurnToken,
 		when: "on_tool_call" | "at_turn_start",
 	) => Effect.Effect<void>
-	readonly serviceStatus: (
-		sessionId: string,
-	) => Effect.Effect<ReadonlyArray<EnvironmentServiceStatus>>
+	/** What the machine is doing, read without waking it or counting as work in it. */
+	readonly machineStatus: (sessionId: string) => Effect.Effect<MachineStatus>
 	readonly environmentBuild: (
 		id: string,
 		config: EnvironmentConfig,
@@ -1185,6 +1186,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						},
 					)
 				}
+				const firstTurn = () => storage.kv.get<number>(FIRST_TURN) ?? 1
 				const recordCommit = async (turn: number, signal: AbortSignal): Promise<void> => {
 					const commitId = storage.kv.get<string>(AGENT_COMMIT)
 					if (commitId === undefined || storage.kv.get<string>(RECORDED_COMMIT) === commitId) {
@@ -1194,7 +1196,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					storage.kv.put(RECORDED_COMMIT, commitId)
 				}
 				const workspaceFetch = createWorkspaceFetch({
-					sessionId,
 					egress,
 					storageProxy,
 				})
@@ -1296,9 +1297,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					const clonedCount = repositories.length - unavailable.length
 					if (clonedCount > 0) {
 						await machine.setUp(signal)
-						// A save that fails leaves the clone in run 1's diff, which is a lesser fault than a failed turn.
+						// A save that fails leaves the clone in the first run's diff, which is a lesser fault than a failed turn.
 						await saveCloneBaseline({
 							turn,
+							firstTurn: firstTurn(),
 							repositories: clonedCount,
 							recorded: storage.kv.get<string>(RECORDED_COMMIT) !== undefined,
 							checkpoint: () => machine.checkpoint(signal),
@@ -1306,9 +1308,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}).catch((error: unknown) => {
 							if (!signal.aborted) {
 								fork(
-									Effect.logWarning("The cloned repository could not be saved before turn 1").pipe(
-										Effect.annotateLogs({ error: String(error) }),
-									),
+									Effect.logWarning(
+										"The cloned repository could not be saved before the first turn",
+									).pipe(Effect.annotateLogs({ error: String(error) })),
 								)
 							}
 						})
@@ -1900,6 +1902,48 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						void runPromise(Effect.logWarning("Pause not read", sessionId, error))
 						return false
 					})
+				/** When a machine that only processes hold stops at the latest. */
+				const heldUntil = (workedAt: number): number => {
+					const seconds =
+						environmentConfig()?.machine?.max_awake_seconds ?? DEFAULT_MACHINE_MAX_AWAKE_SECONDS
+					return workedAt + seconds * 1000
+				}
+				const machineStatus = async (): Promise<MachineStatus> => {
+					if (storage.kv.get(DISCARDED) === true || !machine.engaged()) {
+						return { services: [], machine: null, working: false }
+					}
+					if (machine.busy()) {
+						return {
+							services: await runPromise(machine.serviceStatus()),
+							machine: { state: "awake", reason: "command", sleepsAt: null },
+							working: true,
+						}
+					}
+					const untold = waking().length > 0
+					if (!machine.awake()) {
+						return { services: [], machine: { state: "asleep" }, working: untold }
+					}
+					noteAwake()
+					const { workedAt = Date.now(), processes = "none" } = awakeMachine() ?? {}
+					const [services, runs] = await Promise.all([
+						runPromise(machine.serviceStatus()),
+						// A machine that does not answer may still run one.
+						processes === "none"
+							? false
+							: machine.processesRun().then((answer) => answer !== false),
+					])
+					const idleUntil = workedAt + machineSize().idleMs
+					const held = runs || untold
+					return {
+						services,
+						machine: {
+							state: "awake",
+							reason: held ? "background_process" : "idle_timer",
+							sleepsAt: held ? Math.max(idleUntil, heldUntil(workedAt)) : idleUntil,
+						},
+						working: held,
+					}
+				}
 				/** How long until the machine is looked at again, or undefined when it is to sleep now. */
 				const nextCheck = async (
 					held: Awaited<ReturnType<typeof machine.shouldStayAwake>>,
@@ -1908,16 +1952,15 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (machine.busy() || held === "unanswered") {
 						return Math.min(idleMs, RECHECK_MS)
 					}
-					const quietMs = Date.now() - (awakeMachine()?.workedAt ?? 0)
+					const workedAt = awakeMachine()?.workedAt ?? 0
+					const quietMs = Date.now() - workedAt
 					if (quietMs < idleMs) {
 						return idleMs - quietMs
 					}
 					if (!held) {
 						return undefined
 					}
-					const seconds =
-						environmentConfig()?.machine?.max_awake_seconds ?? DEFAULT_MACHINE_MAX_AWAKE_SECONDS
-					const leftMs = seconds * 1000 - quietMs
+					const leftMs = heldUntil(workedAt) - Date.now()
 					if (leftMs > 0 && !(await workPaused())) {
 						return Math.min(idleMs, leftMs)
 					}
@@ -2070,7 +2113,16 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 							await fence.run(token, async (signal) => {
 								if (await machine.prewarm(signal)) {
-									await runObject(sleepAfter(Duration.seconds(30)))
+									const { idleMs } = machineSize()
+									const unusedMs = Math.min(UNUSED_PREWARM_MS, idleMs)
+									const now = Date.now()
+									storage.kv.put(AWAKE_MACHINE, {
+										workedAt: now + unusedMs - idleMs,
+										reportedTo: now,
+										processes: "none",
+										work: [],
+									} satisfies AwakeMachine)
+									await runObject(sleepAfter(Duration.millis(unusedMs)))
 								}
 							})
 						}),
@@ -2276,7 +2328,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 											return Promise.resolve<OutputsListing>({ ok: true, files: [], skipped: [] })
 										}
 										const task =
-											turn === 1
+											turn === firstTurn()
 												? mounted().find((repo) => repo.coding_task !== undefined)
 												: undefined
 										const held =
@@ -2318,7 +2370,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						),
 					stopTask: (token: TurnToken, taskId: WorkspaceTaskId) =>
 						Effect.promise(() => fence.stopTask(token, taskId)),
-					serviceStatus: machine.serviceStatus,
+					machineStatus: () => Effect.promise(machineStatus),
 					environmentBuild: (id: string, config: EnvironmentConfig, action: "read" | "rebuild") =>
 						Effect.promise(async () => {
 							const plan = machineSetupOf(config)
@@ -2350,6 +2402,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						Effect.promise(async () => {
 							if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
 								return INTERRUPTED
+							}
+							if (token.first === true) {
+								storage.kv.put(FIRST_TURN, token.turn)
 							}
 							if (gitIdentity === undefined) {
 								storage.kv.delete(GIT_IDENTITY)

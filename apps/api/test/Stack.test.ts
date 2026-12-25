@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "@effect/vitest"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import * as Alchemist from "alchemy/Alchemist"
+import * as Output from "alchemy/Output"
 import { State } from "alchemy/State"
 import * as Cause from "effect/Cause"
 import * as ConfigProvider from "effect/ConfigProvider"
@@ -57,6 +58,12 @@ const BASE_BUCKET = {
 		},
 	],
 }
+
+/** The Worker whose name a planned binding holds, or undefined when it holds none. */
+const hostNamed = (scriptName: unknown): string | undefined =>
+	Output.isPropExpr(scriptName) && Output.isResourceExpr(scriptName.expr)
+		? scriptName.expr.src.LogicalId
+		: undefined
 
 describe("Alchemy stack and worker entry", () => {
 	it("starts the API locally on the port the README and the CLI default name, with each internal Worker on its own port", async () => {
@@ -510,7 +517,12 @@ describe("Alchemy stack and worker entry", () => {
 					Effect.sync(() => vi.stubEnv("ALCHEMY_HOME", join(scratch, "home"))),
 					() => Effect.sync(() => vi.unstubAllEnvs()),
 				)
-				const { byWorker: counts, datasets } = yield* Alchemist.plan({
+				const {
+					byWorker: counts,
+					datasets,
+					hosts,
+					bound,
+				} = yield* Alchemist.plan({
 					stack: checkfuStack(Effect.void),
 					stage: "staging",
 					operation: "deploy",
@@ -519,11 +531,16 @@ describe("Alchemy stack and worker entry", () => {
 					Effect.map(({ native }) => {
 						const byWorker: Record<string, number> = {}
 						const datasets: Record<string, Array<string>> = {}
+						const hosts: Record<string, ReadonlySet<string>> = {}
+						const bound: Array<{ worker: string; className: string; host: string }> = []
 						for (const [id, entry] of Object.entries(native.resources)) {
 							if (entry.action !== "create" || !Cloudflare.Workers.isWorker(entry.resource)) {
 								continue
 							}
 							const exports = new Set(["default", ...Object.keys(entry.props.exports ?? {})])
+							// The plan cannot see what this Worker's raw entry module exports.
+							hosts[id] =
+								id === "CodemodeSandboxWorker" ? new Set(["CodemodeSandbox"]) : new Set(exports)
 							const retiring = new Set<string>()
 							// Workers with a raw entry module declare local classes through their bindings.
 							for (const { data } of entry.bindings) {
@@ -538,6 +555,11 @@ describe("Alchemy stack and worker entry", () => {
 									}
 									if (binding.type === "durable_object_namespace") {
 										expect(binding.renamedFrom, `${id} class ${binding.className}`).toBeUndefined()
+										bound.push({
+											worker: id,
+											className: binding.className,
+											host: hostNamed(binding.scriptName) ?? id,
+										})
 									}
 									if (
 										(binding.type === "durable_object_namespace" || binding.type === "workflow") &&
@@ -558,7 +580,7 @@ describe("Alchemy stack and worker entry", () => {
 							}
 							byWorker[id] = exports.size
 						}
-						return { byWorker, datasets }
+						return { byWorker, datasets, hosts, bound }
 					}),
 					Effect.scoped,
 					Effect.provide(Alchemist.layer()),
@@ -568,6 +590,16 @@ describe("Alchemy stack and worker entry", () => {
 						adopt: false,
 					}),
 				)
+				// `DurableObject.from` given a Worker's name instead of the Worker binds the caller's own.
+				expect(
+					bound.filter(({ className, host }) => hosts[host]?.has(className) !== true),
+					"Durable Object classes bound to a Worker that does not host them",
+				).toEqual([])
+				expect(bound).toContainEqual({
+					worker: "TenantWorker",
+					className: "FileObjects",
+					host: "ApiWorker",
+				})
 				expect(counts["ApiWorker"]).toBeGreaterThan(1)
 				expect(counts["PiHarnessWorker"]).toBeGreaterThan(1)
 				expect(datasets["ApiWorker"]).toContain("Metrics")

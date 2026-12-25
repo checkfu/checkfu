@@ -4,7 +4,8 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { Checkfu, accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
-import { MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
+import { MAX_WORKSPACE_RUNNING_SESSIONS } from "@checkfu/sdk/Limits"
+import { DEFAULT_WORKSPACE_ID, MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
 import { NOT_RECORDED } from "@checkfu/pi/session-protocol"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -1185,6 +1186,86 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			)
 			expect(await replyAfterTurn(fork.id, "Look again.", fork.turn + 1)).toContain(both)
 			expect(await changesOf(fork.id, fork.turn + 1)).toEqual([])
+		},
+	)
+
+	it(
+		"keeps the clone out of the first run's diff when the turn before it was taken back",
+		{ timeout: 300_000, tags: ["acceptance"] },
+		async () => {
+			const repo = "/workspace/skipped"
+			const busy = Promise.withResolvers<void>()
+			fakeOpenAI.setHandler(async (req) => {
+				if (req.lastUserText === "Hold the slot.") {
+					await busy.promise
+				}
+				return req.lastUserText === "Add a file." && req.toolOutputs.length === 0
+					? {
+							kind: "tool_call",
+							name: "bash",
+							arguments: { command: "echo new > added.txt", cwd: repo },
+						}
+					: { kind: "reply", text: "Done." }
+			})
+			const limit = async (max_running_sessions: number) =>
+				expect(
+					(
+						await apiJson(`/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+							method: "POST",
+							body: { limits: { max_running_sessions } },
+						})
+					).status,
+				).toBe(200)
+			const send = async (id: string, text: string, actor: string) =>
+				expect(
+					(
+						await apiJson(`/v1/sessions/${id}/events`, {
+							method: "POST",
+							body: { events: [{ ...userMessage(text), actor, admission: "queue" }] },
+						})
+					).status,
+				).toBe(200)
+			const slot = await createSession()
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agentId,
+				environment_id: environmentId,
+				resources: [
+					{
+						type: "github_repository",
+						url: "https://github.com/acme/api",
+						mount_path: repo,
+						authorization_token: TEST_GITHUB_TOKEN,
+					},
+				],
+			})
+			try {
+				await limit(1)
+				await send(slot.id, "Hold the slot.", "alice")
+				await send(session.id, "Never mind.", "alice")
+				const waiting = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+					`/v1/sessions/${session.id}/inputs`,
+				)
+				await send(session.id, "Add a file.", "bob")
+				const cancelled = await apiJson(
+					`/v1/sessions/${session.id}/inputs/${waiting.body.data[0]?.id}`,
+					{ method: "DELETE" },
+				)
+				expect(cancelled.status).toBe(200)
+			} finally {
+				busy.resolve()
+				await limit(MAX_WORKSPACE_RUNNING_SESSIONS)
+			}
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 2, 240_000)
+			const runs = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				`/v1/sessions/${session.id}/runs`,
+			)
+			expect(runs.body.data).toHaveLength(1)
+			const diff = await apiJson<{ readonly files: ReadonlyArray<{ readonly path: string }> }>(
+				`/v1/sessions/${session.id}/runs/${runs.body.data[0]?.id}/diff`,
+			)
+			expect(
+				diff.body.files.map(({ path }) => path).filter((path) => !path.startsWith(`${repo}/.git/`)),
+			).toEqual([`${repo}/added.txt`])
 		},
 	)
 

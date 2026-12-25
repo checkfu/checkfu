@@ -26,8 +26,8 @@ import {
 	parseRunProgress,
 	parseRunTrigger,
 	toDomainTrigger,
-} from "../Workflow/AutomationRunExecutor.ts"
-import type { AutomationInternalStats } from "../Workflow/AutomationRunExecutor.ts"
+} from "../Workflow/AutomationRunRecords.ts"
+import type { AutomationInternalStats } from "../Workflow/AutomationRunRecords.ts"
 import type {
 	AutomationConfigRecord,
 	AutomationDetailsRecord,
@@ -53,7 +53,7 @@ export interface AutomationRecordData {
 	readonly stats: AutomationInternalStats
 }
 
-export const agentResource = (id: string | null, version: number | null, profile?: string | null) =>
+const agentResource = (id: string | null, version: number | null, profile?: string | null) =>
 	id === null || id === "" || version === null || version <= 0
 		? null
 		: { id, version, ...(profile ? { profile } : {}) }
@@ -361,8 +361,6 @@ export function* runNumbers(
 
 export const RUN_HISTORY_BATCH_SIZE = 50
 export const RUN_HISTORY_MAX_BATCHES = 4
-
-export type ActiveRunStatus = "queued" | "running" | "waiting"
 
 export const present = (data: AutomationRecordData) =>
 	Effect.map(Clock.currentTimeMillis, (now) => automationResource(data, now))

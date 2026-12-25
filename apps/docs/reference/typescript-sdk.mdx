@@ -106,11 +106,22 @@ A Worker in the same Cloudflare account cannot `fetch` a `workers.dev` Checkfu d
 ```ts
 import Checkfu from "@checkfu/sdk"
 
-const client = new Checkfu({
-	baseURL: "https://<api-worker>.workers.dev",
-	apiKey: env.CHECKFU_API_KEY,
-	fetch: (input, init) => env.CHECKFU.fetch(input, init),
-})
+interface Env {
+	readonly CHECKFU_API_KEY: string
+	readonly CHECKFU: { readonly fetch: typeof fetch }
+}
+
+export default {
+	async fetch(_request: Request, env: Env): Promise<Response> {
+		const client = new Checkfu({
+			baseURL: "https://<api-worker>.workers.dev",
+			apiKey: env.CHECKFU_API_KEY,
+			fetch: (input, init) => env.CHECKFU.fetch(input, init),
+		})
+		const agents = await client.agents.list({ limit: 10 })
+		return Response.json(agents.data)
+	},
+}
 ```
 
 ## Resources
@@ -134,7 +145,7 @@ await client.agents.archive(agentId, { version: 2 })
 
 <SdkResources />
 
-- **Files & Artifacts:** `files.upload` accepts `Uploadable` inputs (use `toFile(data, filename, { type })` to wrap buffers/streams). `files.content` (alias `download`) and `artifacts.versions.content` return streamable `Response` objects; `.bytes` returns `Uint8Array`; `artifacts.versions.file` returns JSON text/base64.
+- **Files & Artifacts:** `files.upload({ body, filename?, content_type? })` takes the file as `body`: a `File`, `Blob`, `Response`, stream, `Uint8Array` or `ArrayBuffer` (use `toFile(data, filename, { type })` to give a buffer or stream a name). `files.content` (alias `download`) and `artifacts.versions.content` return streamable `Response` objects; `.bytes` returns `Uint8Array`; `artifacts.versions.file` returns JSON text/base64.
 - **Usage:** `client.sessions.usage.retrieve(sessionId)` returns totals; `client.sessions.usage.requests.list(sessionId)` pages individual model receipts.
 - **Escape hatch:** `client.get`, `post`, `put`, `patch`, `delete`, and `client.request({ method, path, query, body })` share auth, retries, timeouts, `APIPromise` / `withResponse()`, and error classes with typed resource methods.
 
@@ -154,8 +165,9 @@ Calling `getNextPage()` on the last page throws `CheckfuError`. If a server repe
 
 ```ts
 const { data, status, headers, requestId } = await client.agents.retrieve(agentId).withResponse()
-const result = yield * client.agents.retrieve(agentId, undefined, { withResponse: true }) // Effect
 ```
+
+In the Effect client, pass `{ withResponse: true }` as the last argument: `yield* client.agents.retrieve(agentId, undefined, { withResponse: true })`.
 
 - `withResponse()` returns both `requestId` and `request_id`; decoded JSON objects also carry a non-enumerable `_request_id` property.
 - Unary and paginated methods accept `headers` (a `null` record value removes a default header), `timeout`, `maxRetries`, `signal` (Promise client), and `idempotencyKey` (passing `idempotencyKey` to an unsupported route throws `CheckfuConfigError`).
@@ -187,7 +199,7 @@ For operations that support keys, `autoIdempotencyKey: true` reuses a generated 
 
 ## Local tools and crash-safe recovery
 
-- **`defineTool` + `runWithLocalTools`:** Quick in-process execution for scripts and prototypes. `execute(input, ctx)` receives parsed input and a `LocalToolContext`. Pass `parse` to validate inputs before execution.
+- **`defineTool` + `runWithLocalTools`:** Quick in-process execution for scripts and prototypes. `execute(input, ctx)` receives parsed input and a `LocalToolContext`. Pass `parse` to validate inputs before execution. When the turn waits for something no local tool answers, such as an approval, it returns with `stopReason: "requires_action"` and the calls in `pendingIds`. Pass `onRequiresAction(pendingIds)` to be told instead and keep following the turn until someone answers.
 - **`resumeToolCalls`:** Production-grade, crash-safe tool execution backed by an `ApplicationToolStore` with atomic claims and pause re-validation. See [Add an agent to your app](/guides/add-an-agent-to-your-app).
 
 ```ts
@@ -252,5 +264,15 @@ HTTP failures throw `CheckfuFetchError` with `status`, `type`, `code`, `requestI
 | `unwrapWebhookEvent(body, headers, { secret })`     | Verify and decode a Webhook payload (preserves unknown future event types).           |
 | `foldSessionEvents` / `outstandingCalls`            | Reduce Session events to turn state / list unanswered tool calls.                     |
 | `accumulateSessionEvent`                            | Build live text previews from SSE deltas ([Events](/reference/events#live-previews)). |
+
+To see where a Session's turn stands, fold its events into a state. Start from `emptySessionFold()`, and pass the last state to fold newer events into it:
+
+```ts
+import { emptySessionFold, foldSessionEvents, outstandingCalls } from "@checkfu/sdk"
+
+const { data: events } = await client.sessions.events.list(sessionId, { limit: 100 })
+const state = foldSessionEvents(emptySessionFold(), events)
+console.log(state.turn.status, [...outstandingCalls(state)])
+```
 
 See [SDK error classes](/reference/errors#sdk-error-classes) for every exported error class.

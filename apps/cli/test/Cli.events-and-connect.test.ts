@@ -1425,6 +1425,67 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	}, 30_000)
 
+	it.live("allows one waiting call and denies another from the terminal", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer({
+					asks: (args) =>
+						args.turn === 1
+							? ["deploy", "notify"].map((name) => ({
+									tool_use_id: `tu_${name}`,
+									name,
+									mcp_server_name: "docs",
+									input: { target: "prod" },
+								}))
+							: [],
+				})
+				const sessionId = yield* createReadySession(cli)
+				const deploy = `sevt_${sessionId}_tool_tu_deploy`
+				const notify = `sevt_${sessionId}_tool_tu_notify`
+				const shown = yield* Deferred.make<void>()
+				const replied = yield* Deferred.make<void>()
+				let stderr = ""
+				const result = yield* cli
+					.run(["sessions", "connect", "--session-id", sessionId], {
+						stdinIsTerminal: true,
+						terminalReads: [
+							Effect.succeed("deploy it"),
+							Deferred.await(shown).pipe(
+								Effect.andThen(Effect.sleep("100 millis")),
+								Effect.as("/allow"),
+							),
+							Effect.succeed(`/allow ${deploy}`),
+							Effect.succeed(`/deny ${notify} too loud`),
+							Deferred.await(replied).pipe(Effect.as("/exit")),
+						],
+						onStderrChunk: (chunk) => {
+							stderr += chunk
+							return stderr.includes(`/deny ${notify} [REASON]`)
+								? Deferred.succeed(shown, undefined).pipe(Effect.asVoid)
+								: Effect.void
+						},
+						onStdoutChunk: (chunk) =>
+							chunk.includes("Echo: deploy it")
+								? Deferred.succeed(replied, undefined).pipe(Effect.asVoid)
+								: Effect.void,
+					})
+					.pipe(Effect.timeout("20 seconds"))
+				expect(result.exitCode).toBe(0)
+				expect(result.stderr).toContain("Name the call to answer:")
+				expect(result.stderr).toContain(`Answer sent for ${notify}.`)
+				const history = JSON.parse(
+					(yield* cli.run(["sessions:events", "list", "--session-id", sessionId, "--limit", "100"]))
+						.stdout,
+				) as { data: Array<{ type: string }> }
+				expect(history.data.filter(({ type }) => type === "user.tool_confirmation")).toMatchObject([
+					{ tool_use_id: deploy, result: "allow" },
+					{ tool_use_id: notify, result: "deny", deny_message: "too loud" },
+				])
+				expect(history.data.filter(({ type }) => type === "user.message")).toHaveLength(1)
+			}),
+		),
+	)
+
 	it("opens inside a pause knowing what still waits, less the answers its cursor already covers", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

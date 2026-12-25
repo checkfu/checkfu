@@ -686,6 +686,15 @@ it.skipIf(!required && !chrome)(
 									await see("Status Paused")
 									expect((await owner.webhooks.retrieve(endpoint.id)).status).toBe("paused")
 									expect((await list()).data).toHaveLength(4)
+									await click("button", "Delete")
+									await see("Delete the webhook to events.example.org?")
+									await click("button", "Cancel")
+									expect((await owner.webhooks.retrieve(endpoint.id)).status).toBe("paused")
+									await click("button", "Delete")
+									await click("button", "Delete webhook")
+									await see("No webhook endpoints.")
+									expect(await evaluate<string>("location.pathname")).toBe("/webhooks")
+									expect((await owner.webhooks.list()).data).toEqual([])
 								}),
 							TEST_API_KEY,
 						)

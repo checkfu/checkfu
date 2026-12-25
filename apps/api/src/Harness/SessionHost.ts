@@ -22,6 +22,7 @@ import type * as Effect from "effect/Effect"
 import type { SessionHostCalls } from "./SessionHostCalls.ts"
 import type { McpListOutcome, VaultMcpRemote } from "@checkfu/pi/mcp"
 
+/** @public */
 export { TURN_CODE_UPDATE_STRATEGY } from "../Compatibility.ts"
 
 type Calls = typeof SessionHostCalls

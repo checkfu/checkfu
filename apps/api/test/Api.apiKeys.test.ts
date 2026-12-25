@@ -1,7 +1,7 @@
 import type { ApiCalls } from "../src/ApiCalls.ts"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
-import { describe, expect, it } from "@effect/vitest"
+import { describe, expect, it, vi } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
@@ -18,6 +18,7 @@ import {
 	AuthenticationLive,
 	NamedApiKeysEnabled,
 } from "../src/Http/ApiKeyAuth.ts"
+import { FailedKeyLimiter } from "../src/Http/FailedAuthentication.ts"
 import { ProjectHandlersLive, makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
 import { WorkspaceContext, WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
@@ -166,10 +167,24 @@ describe("Named API keys", () => {
 	})
 
 	it("revokes dashboard credentials and follows role changes without exposing keys", async () => {
-		await run((call, _tenants, dashboard) =>
+		await run((call, { directory }, dashboard) =>
 			Effect.gen(function* () {
 				const open = (key: string) => dashboard({ type: "open", key })
 				expect(yield* open("wrong")).toBeNull()
+				const attempts: Array<string> = []
+				const fromBusy = dashboard({
+					type: "open",
+					key: TEST_API_KEY,
+					address: "203.0.113.7",
+				}).pipe(
+					Effect.provideService(FailedKeyLimiter, {
+						failed: () => Effect.succeed(true),
+						lookUp: (caller) => Effect.sync(() => attempts.push(caller) <= 1),
+					}),
+				)
+				expect(yield* fromBusy).toMatchObject({ type: "opened" })
+				expect(yield* fromBusy).toEqual({ type: "limited", retry_after_seconds: 10 })
+				expect(attempts).toEqual(["sign-in 203.0.113.7", "sign-in 203.0.113.7"])
 				const owner = yield* open(TEST_API_KEY)
 				if (owner?.type !== "opened") {
 					throw new Error("sign-in failed")
@@ -220,7 +235,13 @@ describe("Named API keys", () => {
 				expect((yield* call("GET", "/v1/api_keys", undefined, bearer(access))).status).toBe(403)
 				const headers = bearer(token)
 				expect(yield* open(token)).toBeNull()
+				const reads = (["getDashboard", "getNamedApiKey", "activeMember"] as const).map((method) =>
+					vi.spyOn(directory, method),
+				)
+				expect(yield* dashboard({ type: "inspect", token })).toMatchObject({ type: "active" })
 				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(200)
+				// The dashboard's own check and the request's: one read of the directory each.
+				expect(reads.map(({ mock }) => mock.calls.length)).toEqual([2, 0, 0])
 				expect(
 					(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" }, headers)).status,
 				).toBe(403)
@@ -551,14 +572,17 @@ describe("Named API keys", () => {
 					(yield* call("POST", "/v1/api_keys", { name: "backend", workspace_id: workspace })).body,
 				)
 				const secret = pinned.secret ?? ""
-				for (const [method, path] of [
-					["POST", `/v1/workspaces/${workspace}/archive`],
-					["POST", `/v1/workspaces/${workspace}/restore`],
-					["DELETE", `/v1/workspaces/${workspace}`],
+				for (const [method, path, verb] of [
+					["POST", `/v1/workspaces/${workspace}/archive`, "archive"],
+					["POST", `/v1/workspaces/${workspace}/restore`, "restore"],
+					["DELETE", `/v1/workspaces/${workspace}`, "delete"],
 				] as const) {
 					const refused = yield* call(method, path, undefined, bearer(secret))
 					expect(refused.status, `${method} ${path}`).toBe(403)
-					expect(decodeError(refused.body).error.type).toBe("permission_error")
+					expect(decodeError(refused.body).error).toMatchObject({
+						type: "permission_error",
+						message: `Only the deployment's root API key can ${verb} a workspace.`,
+					})
 				}
 				expect(
 					(yield* call("GET", `/v1/workspaces/${workspace}`, undefined, bearer(secret))).status,

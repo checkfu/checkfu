@@ -26,6 +26,7 @@ const CopyReply = Component.lazy("CopyReply", () =>
 )
 
 const styles = stylex.create({
+	sender: { textTransform: "none" },
 	list: { display: "flex", flexDirection: "column", rowGap: space.page, overflowWrap: "anywhere" },
 	latest: { scrollMarginBlockEnd: "12rem" },
 	turnFooter: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.sm },
@@ -74,7 +75,7 @@ type BudgetStop = NonNullable<
 const budgetStopDescription = ({ reason, budget }: BudgetStop): string => {
 	if (budget === null) {
 		return reason === "limit_reached"
-			? "This session's spend limit was reached. Raise the limit to continue."
+			? "This session's spend limit was reached. Raise the limit, then send a message to continue."
 			: "A request of unknown price ran under this session's spend limit."
 	}
 	const named = `The ${budget.scope_kind} budget “${budget.name}”`
@@ -82,7 +83,7 @@ const budgetStopDescription = ({ reason, budget }: BudgetStop): string => {
 		reason === "limit_reached"
 			? `${named} reached its hard limit.`
 			: `${named} stopped it: a request of unknown price settled under it this window.`
-	} Raise its hard limit or pause it to continue.`
+	} Raise its hard limit with checkfu budgets update, or pause it with checkfu budgets pause, then send a message to continue.`
 }
 
 const textOf = (
@@ -150,13 +151,18 @@ const matchedText = <M>(
 
 function bubble<M>(
 	h: Html.H<M>,
-	speaker: "You" | "Agent",
+	speaker:
+		| { readonly type: "person"; readonly name: string | undefined }
+		| { readonly type: "agent" },
 	content: View.Children<M, never>,
 	truncated = false,
 	reply?: { readonly id: string; readonly text: string },
 ) {
-	const label = h.p.attrs(sx(ui.eyebrow)).children(speaker)
-	return h.div.attrs(sx(styles.stack, speaker === "You" && styles.panel)).children(
+	const name = speaker.type === "person" ? speaker.name : undefined
+	const label = h.p
+		.attrs(sx(ui.eyebrow, name !== undefined && styles.sender))
+		.children(name ?? (speaker.type === "person" ? "You" : "Agent"))
+	return h.div.attrs(sx(styles.stack, speaker.type === "person" && styles.panel)).children(
 		reply === undefined || reply.text.trim() === ""
 			? label
 			: h.div.attrs(sx(styles.turnFooter)).children(
@@ -204,7 +210,7 @@ function entry<M>(
 		case "system.message":
 			return h.p.attrs(sx(ui.controlHint, ui.preserveLines)).children(textOf(event.content, "\n"))
 		case "user.message":
-			return bubble(h, "You", [
+			return bubble(h, { type: "person", name: event.actor }, [
 				...matchedText(h, textOf(event.content, "\n"), match),
 				...event.content
 					.filter((part) => part.type === "image")
@@ -218,7 +224,7 @@ function entry<M>(
 			])
 		case "agent.message": {
 			const text = textOf(event.content)
-			return bubble(h, "Agent", matchedText(h, text, match), event.truncated === true, {
+			return bubble(h, { type: "agent" }, matchedText(h, text, match), event.truncated === true, {
 				id: event.id,
 				text,
 			})
@@ -515,6 +521,6 @@ export function SessionTranscript<M>(
 			rows.length === 0 ? h.li.attrs(sx(ui.hint)).children("No messages yet.") : rows,
 			preview === null || draft === ""
 				? null
-				: h.li.key(preview.id).children(bubble(h, "Agent", [draft])),
+				: h.li.key(preview.id).children(bubble(h, { type: "agent" }, [draft])),
 		)
 }

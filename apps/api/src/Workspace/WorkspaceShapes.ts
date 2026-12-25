@@ -2,6 +2,7 @@ import { RepositoryCheckout } from "@checkfu/domain/Session"
 import {
 	CodingTaskMount,
 	EnvironmentConfig,
+	EnvironmentServiceStatus,
 	RepositoryAccess,
 	RepositoryCloneDepth,
 	RepositorySparsePaths,
@@ -9,7 +10,11 @@ import {
 import * as Schema from "effect/Schema"
 import { MachineCredentialBinding } from "./MachineCredentials.ts"
 
-export const TurnToken = Schema.Struct({ turn: Schema.Finite })
+export const TurnToken = Schema.Struct({
+	turn: Schema.Finite,
+	/** Sent when the workspace is prepared for a session whose first turn is not turn 1. */
+	first: Schema.optionalKey(Schema.Literal(true)),
+})
 export type TurnToken = typeof TurnToken.Type
 
 export const RepositoryMount = Schema.Struct({
@@ -71,6 +76,25 @@ export const WorkspaceRestore = Schema.Union([
 	Schema.Struct({ status: Schema.Literals(["busy", "unknown_commit"]) }),
 ])
 export type WorkspaceRestore = typeof WorkspaceRestore.Type
+
+/** What a session's machine is doing, read without waking it. */
+export const MachineStatus = Schema.Struct({
+	services: Schema.Array(EnvironmentServiceStatus),
+	/** Null for a session that has used no machine. */
+	machine: Schema.NullOr(
+		Schema.Union([
+			Schema.Struct({ state: Schema.Literal("asleep") }),
+			Schema.Struct({
+				state: Schema.Literal("awake"),
+				reason: Schema.Literals(["command", "background_process", "idle_timer"]),
+				sleepsAt: Schema.NullOr(Schema.Finite),
+			}),
+		]),
+	),
+	/** Whether something runs in it, or the session is still to be told that something ended. */
+	working: Schema.Boolean,
+})
+export type MachineStatus = typeof MachineStatus.Type
 
 /** What a caller of the API asks of the background processes in a session's machine. */
 export const ProcessCall = Schema.Union([

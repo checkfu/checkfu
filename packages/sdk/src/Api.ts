@@ -221,6 +221,7 @@ import {
 	AgentDefaultModelSpendLimit,
 	AgentMemoryStores,
 	AgentMaxIdenticalToolCalls,
+	AgentMaxToolCallsPerTurn,
 	AgentStreamIdleTimeoutSeconds,
 	AgentTurnTimeoutSeconds,
 	MAX_AGENT_MEMORY_STORES,
@@ -1119,6 +1120,7 @@ export const CreateAgentBody = Schema.Struct({
 	turn_timeout_seconds: Schema.optionalKey(AgentTurnTimeoutSeconds),
 	stream_idle_timeout_seconds: Schema.optionalKey(AgentStreamIdleTimeoutSeconds),
 	max_identical_tool_calls: Schema.optionalKey(AgentMaxIdenticalToolCalls),
+	max_tool_calls_per_turn: Schema.optionalKey(AgentMaxToolCallsPerTurn),
 	handoff_tools: Schema.optionalKey(
 		HandoffTools.annotate({ description: HANDOFF_TOOLS_DESCRIPTION }),
 	),
@@ -1214,6 +1216,12 @@ export const UpdateAgentBody = Schema.Struct({
 	max_identical_tool_calls: Schema.optionalKey(
 		Schema.NullOr(AgentMaxIdenticalToolCalls).annotate({
 			description: "Replacement limit of identical tool calls in a row. null turns it off.",
+		}),
+	),
+	max_tool_calls_per_turn: Schema.optionalKey(
+		Schema.NullOr(AgentMaxToolCallsPerTurn).annotate({
+			description:
+				"Replacement limit of tool calls in a turn. null gives turns the usual limit again.",
 		}),
 	),
 	handoff_tools: Schema.optionalKey(
@@ -1770,6 +1778,12 @@ export const CreateSessionTokenBody = Schema.Struct({
 			description: "Token lifetime in seconds (60 to 86400, default 3600).",
 		}),
 	),
+	actor: Schema.optionalKey(
+		Actor.annotate({
+			description:
+				"The person the token speaks for. Its messages, runs and answers are recorded for that person, and naming anyone else is refused with 403. Left out, the token can name no one, and cannot answer for a turn that was started for a person.",
+		}),
+	),
 })
 /** Decoded request body type for minting a scoped session token. */
 export type CreateSessionTokenBody = typeof CreateSessionTokenBody.Type
@@ -2033,6 +2047,12 @@ export const SessionRunResource = Schema.Struct({
 		description:
 			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated.",
 	}),
+	held_by: Schema.optionalKey(
+		Schema.NullOr(StopReason).annotate({
+			description:
+				"Why a queued run does not start by itself: the stop reason of the run before it. It starts when the session gets another message; after a spend stop, raise the limit first. Null for every other run.",
+		}),
+	),
 	text: Schema.NullOr(Schema.String).annotate({
 		description:
 			"The text of the last message the agent wrote in the run. Null while it is queued or running, or when the agent wrote none.",
@@ -2295,6 +2315,7 @@ export const MessageAgentBody = Schema.Struct({
 				"Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session.",
 		}),
 	),
+	actor: Schema.optionalKey(Actor),
 	wait: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description:
@@ -2350,7 +2371,8 @@ export const EvalCase = Schema.Struct({
 	).annotate({ description: "The message the agent is sent." }),
 	expected: Schema.optionalKey(
 		Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)).annotate({
-			description: "The reply the exact_match and contains graders compare with.",
+			description:
+				"The reply the exact_match and contains graders compare with. A set with one of them needs it on every case.",
 		}),
 	),
 })
@@ -2689,7 +2711,7 @@ export const EvalRunComparison = Schema.Struct({
 	other: EvalRunSide,
 	better: Schema.Literals(["base", "other", "tie", "undecided"]).annotate({
 		description:
-			"The run with more passing cases, tie when both pass as many, undecided while either is running.",
+			"The run that passes more of the cases both ran, tie when both pass as many, undecided while either is running.",
 	}),
 	cases: Schema.Array(
 		Schema.Struct({
@@ -8970,7 +8992,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Mint a scoped session token")
 			.annotate(
 				OpenApi.Description,
-				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events.",
+				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -11387,6 +11409,7 @@ const Automations = HttpApiGroup.make("automations")
 	.middleware(Authentication)
 
 const apiKeys = ["root_key", "named_key"] as const
+const rootKey = ["root_key"] as const
 const linkLifetime = Schema.Int.check(Schema.isBetween({ minimum: 900, maximum: 86_400 })).annotate(
 	{
 		description: "Seconds until the link expires (900 to 86400)",
@@ -13582,12 +13605,14 @@ const Workspaces = HttpApiGroup.make("workspaces")
 				"x-checkfu-mcp": { name: "workspaces_updateWorkspace" },
 			}),
 	)
+	.annotateEndpoints(ApiAccess, apiKeys)
 	.add(
 		HttpApiEndpoint.post("archive", "/v1/workspaces/:workspace_id/archive", {
 			params: workspaceParams,
 			success: Workspace,
 			error: [...HandlerErrors, ERRORS[403]],
 		})
+			.annotate(ApiAccess, rootKey)
 			.annotate(OpenApi.Summary, "Archive a workspace")
 			.annotate(
 				OpenApi.Description,
@@ -13607,6 +13632,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 			success: Workspace,
 			error: [...HandlerErrors, ERRORS[403]],
 		})
+			.annotate(ApiAccess, rootKey)
 			.annotate(OpenApi.Summary, "Restore a workspace")
 			.annotate(OpenApi.Description, "Restore an archived workspace to active status.")
 			.annotate(OpenApi.Override, {
@@ -13623,6 +13649,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 			success: DeletedWorkspace,
 			error: [...HandlerErrors, ERRORS[403]],
 		})
+			.annotate(ApiAccess, rootKey)
 			.annotate(OpenApi.Summary, "Delete a workspace")
 			.annotate(
 				OpenApi.Description,
@@ -14289,8 +14316,6 @@ type CheckfuApiGroup =
 	| typeof HistoryStores
 	| typeof Runner
 
-const rootKey = ["root_key"] as const
-
 /** Complete Checkfu HTTP API definition aggregating all endpoint groups and middleware; each group says who may call it. */
 export const CheckfuApi: HttpApi.HttpApi<
 	"checkfu",
@@ -14305,7 +14330,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Invitation.annotateEndpoints(ApiAccess, ["invite_token"]),
 		InvitePage.annotateEndpoints(ApiAccess, ["anyone"]),
 		Members.annotateEndpoints(ApiAccess, rootKey),
-		Workspaces.annotateEndpoints(ApiAccess, apiKeys),
+		Workspaces,
 		ApiKeys.annotateEndpoints(ApiAccess, rootKey),
 		Custody.annotateEndpoints(ApiAccess, rootKey),
 		Budgets.annotateEndpoints(ApiAccess, apiKeys),

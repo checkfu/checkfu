@@ -51,12 +51,24 @@ it(
 
 			const started = await page(path, { service: "github", intent: "sign_in" })
 			expect(started.status).toBe(303)
+			// A development stack is served over plain http, where not every browser keeps a Secure cookie.
+			expect(started.cookie).toMatch(
+				/^checkfu_connect_[\w-]{43}=[\w-]{43}; Max-Age=600; Path=\/; HttpOnly; SameSite=Lax$/u,
+			)
 			const authorization = new URL(started.location ?? "")
 			expect(authorization.origin).toBe("https://github.com")
 			expect(authorization.searchParams.get("redirect_uri")).toBe(client.body.redirect_uri)
 			expect(authorization.searchParams.get("code_challenge_method")).toBe("S256")
 			const { redirectUrl } = vendor.authorize("app", authorization.searchParams)
 			const callback = new URL(redirectUrl ?? "")
+
+			// Another sign-in opened meanwhile leaves this one alone, and only this browser can finish it.
+			const beside = await page(path, { service: "github", intent: "sign_in" })
+			expect(beside.status).toBe(303)
+			const elsewhere = await page(`${callback.pathname}${callback.search}`, undefined, true)
+			expect(elsewhere.status).toBe(400)
+			expect(elsewhere.body).toContain("Start again from the link.")
+			expect(exchanges).toEqual([])
 
 			const done = await page(`${callback.pathname}${callback.search}`)
 			expect(done.status, done.body).toBe(200)
@@ -79,6 +91,11 @@ it(
 			expect(
 				saved.body.data.map(({ display_name, auth }) => ({ display_name, type: auth.type })),
 			).toEqual([{ display_name: "GitHub", type: "api_oauth" }])
+
+			const besideQuery = new URL(beside.location ?? "").searchParams
+			const second = new URL(vendor.authorize("app", besideQuery).redirectUrl ?? "")
+			expect((await page(`${second.pathname}${second.search}`)).status).toBe(200)
+			expect(exchanges.splice(1)).toHaveLength(1)
 
 			const forged = new URL(callback)
 			forged.searchParams.set("state", `${callback.searchParams.get("state") ?? ""}x`)

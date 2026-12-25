@@ -897,10 +897,14 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			},
 		],
 	})
+	const releaseSkill = Promise.withResolvers<void>()
 	const releaseOutputs = Promise.withResolvers<void>()
 	let requestedOutputs = false
 	const page = await open(async (input, init) => {
 		const url = new URL(typeof input === "string" || "href" in input ? String(input) : input.url)
+		if (url.pathname === `/v1/artifacts/${skill.id}/skill`) {
+			await releaseSkill.promise
+		}
 		if (/^\/v1\/sessions\/sess_[^/]+\/outputs$/u.test(url.pathname)) {
 			requestedOutputs = true
 			await releaseOutputs.promise
@@ -919,14 +923,19 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 		await choose(page.container, "Artifact", "Report input")
 		await click(button(page.container, "Skill"))
 		await choose(page.container, "Skill", "Report input")
-		await click(button(page.container, "Start session"))
 		await waitFor(() =>
 			expect(page.container.querySelector('[role="alert"]')?.textContent).toContain("SKILL.md"),
 		)
+		expect(button(page.container, "Start session").disabled).toBe(true)
+		await submit(page.container.querySelector("form"))
 		expect((await otherUser.sessions.list()).data).toHaveLength(0)
 		expect(field(page.container, "Title").value).toBe("Shared report")
 		expect(field(page.container, "Task").value).toBe(firstMessage)
 		await choose(page.container, "Skill", "Report skill")
+		await waitFor(() => expect(page.container.textContent).toContain("Checking Session setup…"))
+		expect(button(page.container, "Start session").disabled).toBe(true)
+		releaseSkill.resolve()
+		await waitFor(() => expect(button(page.container, "Start session").disabled).toBe(false))
 		await click(button(page.container, "Start session"))
 		await waitFor(
 			() => {
@@ -967,6 +976,7 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			})
 		})
 	} finally {
+		releaseSkill.resolve()
 		releaseOutputs.resolve()
 		await page.unmount()
 	}

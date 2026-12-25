@@ -27,10 +27,10 @@ export const SessionRecoveryTickMs = Context.Reference<number>(
 	{ defaultValue: () => RECOVERY_TICK_INTERVAL_MS },
 )
 /** Settled-spend multiplier above the spend limit that triggers runaway session abort. */
-export const RUNAWAY_SPEND_MULTIPLIER = 2
+const RUNAWAY_SPEND_MULTIPLIER = 2
 
 /** Coarse lifecycle state of a session state machine. */
-export type SessionLifecycleStatus = "idle" | "running" | "paused" | "terminated"
+type SessionLifecycleStatus = "idle" | "running" | "paused" | "terminated"
 
 /** Terminal reason explaining why a session turn stopped. */
 export type SessionStopReason =
@@ -42,8 +42,13 @@ export type SessionStopReason =
 	| "recovery_exhausted"
 	| "error"
 
+/** The stop reasons that keep queued messages waiting until the session gets another one. */
+export type HoldingStopReason = "refusal" | "budget_reached" | "budget_unavailable"
+
 /** Returns true when queued `pending_inputs` should auto-drain after a turn stops with `reason`. */
-export const isAutoDrainableStopReason = (reason: SessionStopReason | null): boolean =>
+export const isAutoDrainableStopReason = (
+	reason: SessionStopReason | null,
+): reason is Exclude<SessionStopReason, HoldingStopReason> | null =>
 	reason === null ||
 	reason === "end_turn" ||
 	reason === "interrupted" ||
@@ -67,7 +72,7 @@ export interface SessionSpendState {
 }
 
 /** In-flight tool invocation tracked on the active session turn. */
-export interface OpenToolCall {
+interface OpenToolCall {
 	readonly callId: string
 	readonly toolName: string
 	readonly startedAt: number
@@ -200,7 +205,12 @@ export const shouldAbortSessionSpend = (spend: SessionSpendState): boolean => {
 export type SessionAction =
 	| { readonly type: "input_steered" }
 	| { readonly type: "enqueue_input"; readonly inputId: string }
-	| { readonly type: "start_turn"; readonly runId: string }
+	| {
+			readonly type: "start_turn"
+			readonly runId: string
+			/** The turn the messages that start it were given; without one, the next. */
+			readonly turn?: number
+	  }
 	| {
 			readonly type: "tool_started"
 			readonly callId: string
@@ -280,7 +290,7 @@ export const reduceSession = (
 			const nextState: SessionCoreState = {
 				...state,
 				status: "running",
-				turn: state.turn + 1,
+				turn: action.turn ?? state.turn + 1,
 				activeRunId: action.runId,
 				stepsInTurn: 0,
 				openToolCalls: [],

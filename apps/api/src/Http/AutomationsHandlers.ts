@@ -76,9 +76,9 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { nodeVisitKey } from "../Workflow/AutomationRunExecutor.ts"
 import {
 	encodeAutomationScheduleJson,
-	nodeVisitKey,
 	parseAutomationScheduleJson,
 	parseRunOutcome,
 	openWaitOf,
@@ -87,11 +87,12 @@ import {
 	parseRunRecovery,
 	parseRunTrigger,
 	patchAutomationStats,
+	readAutomationRecord,
 	readAutomationStats,
 	readAutomationUserState,
 	resetAutomationUserState,
 	toDomainTrigger,
-} from "../Workflow/AutomationRunExecutor.ts"
+} from "../Workflow/AutomationRunRecords.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import {
 	makeWorkflowResourceAccess,
@@ -167,7 +168,7 @@ import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
-export const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
+const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/AutomationReadWaitTimeout",
 	{ defaultValue: () => "5 seconds" },
 )
@@ -395,16 +396,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		): Effect.Effect<AutomationRecordData, HandlerError> =>
 			Effect.gen(function* () {
 				const ws = workspaceId ?? (yield* CurrentWorkspace)
-				const stub = automations.forAutomation(id)
-				const { config, details } = yield* stub.getDefinition()
-				if (config === null || config.tenantId !== ws) {
+				const { config, details, stats, awaitingReceipt } = yield* readAutomationRecord(
+					automations.forAutomation(id),
+				)
+				if (config === null || config.tenantId !== ws || awaitingReceipt) {
 					return yield* reject(404, `Automation ${id} not found.`, { resource_id: id })
 				}
-				const awaitingReceipt = yield* stub.getPollingCursor("$internal:awaiting_receipt")
-				if (awaitingReceipt === "1") {
-					return yield* reject(404, `Automation ${id} not found.`, { resource_id: id })
-				}
-				const stats = yield* readAutomationStats(stub)
 				return { config, details, stats }
 			})
 
@@ -594,8 +591,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const page = yield* sessions
 				.forSession(id)
 				.listEvents({
+					turn: 1,
 					order: "desc",
-					limit: 32,
+					limit: 1,
 					types: ["session.status_running", "session.status_idle", "session.status_terminated"],
 				})
 				.pipe(
@@ -2005,93 +2003,23 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return yield* reject(409, "The automation changed. Reload it before trying again.")
 		})
 
-		const pause = Effect.fnUntraced(function* (id: AutomationId) {
+		const setPaused = Effect.fnUntraced(function* (id: AutomationId, paused: boolean) {
 			const workspaceId = yield* CurrentWorkspace
-			const current = yield* loadAutomation(id, workspaceId)
-			if (current.config.status === "archived") {
+			const { stats } = yield* loadAutomation(id, workspaceId)
+			const changed = yield* automations
+				.forAutomation(id)
+				.setPauseReason(paused ? PAUSED_MANUALLY : null)
+			if (changed === null) {
 				return yield* rejectArchived(`Automation ${id} is archived.`, id)
 			}
-			const stub = automations.forAutomation(id)
-			const updatedConfig = yield* stub.upsertConfig({
-				automationId: id,
-				tenantId: workspaceId,
-				name: current.config.name,
-				status: "paused",
-				graphJson: current.config.graphJson,
-				maxConcurrency: current.config.maxConcurrency,
-				reuseKey: current.config.reuseKey,
-				scheduleCron: current.config.scheduleCron,
-			})
-			const updatedDetails = yield* stub.patchDetails({ pause_reason: PAUSED_MANUALLY })
-			yield* tenants
-				.forTenant(workspaceId)
-				.recordListingRows(
-					[
-						makeAutomationListingRow({
-							id,
-							workspace_id: workspaceId,
-							created_at: updatedConfig.createdAt,
-							name: updatedConfig.name,
-							revision: updatedDetails.revision,
-							agent_id: updatedDetails.agent_id === "" ? null : updatedDetails.agent_id,
-							status: LISTED,
-							parent_session_id: updatedDetails.parent_session_id,
-						}),
-					],
-					[],
-				)
-				.pipe(Effect.ignore)
-			yield* publishAutomationEvent("automation.paused", id, workspaceId)
-			return yield* present({
-				config: updatedConfig,
-				details: updatedDetails,
-				stats: current.stats,
-			})
-		})
-
-		const unpause = Effect.fnUntraced(function* (id: AutomationId) {
-			const workspaceId = yield* CurrentWorkspace
-			const current = yield* loadAutomation(id, workspaceId)
-			if (current.config.status === "archived") {
-				return yield* rejectArchived(`Automation ${id} is archived.`, id)
-			}
-			const stub = automations.forAutomation(id)
-			const updatedConfig = yield* stub.upsertConfig({
-				automationId: id,
-				tenantId: workspaceId,
-				name: current.config.name,
-				status: "active",
-				graphJson: current.config.graphJson,
-				maxConcurrency: current.config.maxConcurrency,
-				reuseKey: current.config.reuseKey,
-				scheduleCron: current.config.scheduleCron,
-			})
-			const updatedDetails = yield* stub.patchDetails({ pause_reason: null })
-			yield* tenants
-				.forTenant(workspaceId)
-				.recordListingRows(
-					[
-						makeAutomationListingRow({
-							id,
-							workspace_id: workspaceId,
-							created_at: updatedConfig.createdAt,
-							name: updatedConfig.name,
-							revision: updatedDetails.revision,
-							agent_id: updatedDetails.agent_id === "" ? null : updatedDetails.agent_id,
-							status: LISTED,
-							parent_session_id: updatedDetails.parent_session_id,
-						}),
-					],
-					[],
-				)
-				.pipe(Effect.ignore)
-			yield* armAlarmsIfActive(id, "active", updatedDetails.schedule_json)
-			yield* publishAutomationEvent("automation.unpaused", id, workspaceId)
-			return yield* present({
-				config: updatedConfig,
-				details: updatedDetails,
-				stats: current.stats,
-			})
+			const { config, details } = changed
+			yield* armAlarmsIfActive(id, config.status, details.schedule_json)
+			yield* publishAutomationEvent(
+				paused ? "automation.paused" : "automation.unpaused",
+				id,
+				workspaceId,
+			)
+			return yield* present({ config, details, stats })
 		})
 
 		const archive = (
@@ -2679,8 +2607,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return automationVersionResource(params.automation_id, version)
 				}).pipe(handled),
 			)
-			.handle("pause", ({ params }) => pause(params.automation_id).pipe(handled))
-			.handle("unpause", ({ params }) => unpause(params.automation_id).pipe(handled))
+			.handle("pause", ({ params }) => setPaused(params.automation_id, true).pipe(handled))
+			.handle("unpause", ({ params }) => setPaused(params.automation_id, false).pipe(handled))
 			.handle("archive", ({ params, query, request }) =>
 				archive(params.automation_id, request, query.revision),
 			)

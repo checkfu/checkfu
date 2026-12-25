@@ -9,4 +9,4 @@ Choose an example, then follow the guide in its directory. Run `checkfu apply` f
 | [Research](research/) | Web search, fetch and extraction |
 | [Plain assistant](plain/) | Replies only |
 
-[Assistant](assistant/) is a runnable SDK application.
+[Assistant](assistant/) is a library example: a module to read and copy into your own app. It exports `createAssistant` and has no server or start command.

@@ -40,6 +40,7 @@ export const killedAtWrite = (db: DatabaseSync, at: number) => {
 		arm: () => {
 			armed = true
 		},
+		writes: () => writes,
 		/** Stops the count and says whether the object died. */
 		disarm: () => {
 			armed = false

@@ -1,3 +1,5 @@
+import { sha256Hex } from "../Sha256Hex.ts"
+import { previousReleaseCalls } from "./PreviousRelease.ts"
 import * as Context from "effect/Context"
 import { MetricWriter } from "../MetricWriter.ts"
 import { observeDatabase } from "../Sqlite/DatabasePressure.ts"
@@ -31,7 +33,6 @@ import {
 	armTenantStorageCount,
 	makeTenantStore,
 	runTenantAlarmJobs,
-	sha256Hex,
 } from "./TenantStore.ts"
 import type { TenantEvalStore } from "./TenantEvalStore.ts"
 import type {
@@ -963,6 +964,7 @@ export type TenantObjectShape = {
 		readonly turn_timeout_seconds?: number | null
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
+		readonly max_tool_calls_per_turn?: number | null
 		readonly handoff_tools?: string
 		readonly metadata_json: string
 		readonly idempotency_key_hash?: string
@@ -995,6 +997,7 @@ export type TenantObjectShape = {
 		readonly turn_timeout_seconds?: number | null
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
+		readonly max_tool_calls_per_turn?: number | null
 		readonly handoff_tools?: string
 		readonly experiment?: ExperimentChange
 		readonly clear_draft?: boolean
@@ -1891,6 +1894,10 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().claimAutomationResourceRefs(input)),
 				clearAutomationResourceRefs: (automationId) =>
 					Effect.sync(() => store().clearAutomationResourceRefs(automationId)),
+				...previousReleaseCalls(() => {
+					store()
+					return sql
+				}),
 			}).pipe(withObjectLogs(() => ({ workspace_id: state.raw.id.name })))
 		},
 	),

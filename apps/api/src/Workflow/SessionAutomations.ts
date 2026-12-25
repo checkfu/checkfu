@@ -44,9 +44,10 @@ import {
 } from "../Tenant/TenantResourceHelpers.ts"
 import { AutomationClient } from "./AutomationClient.ts"
 import {
+	AWAITING_RECEIPT_KEY,
 	encodeAutomationScheduleJson,
 	parseAutomationScheduleJson,
-} from "./AutomationRunExecutor.ts"
+} from "./AutomationRunRecords.ts"
 import { isSessionAutomationConnector } from "./SessionAutomationConnector.ts"
 import {
 	sessionAutomationScriptTool,
@@ -56,7 +57,6 @@ import {
 const MAX_SESSION_AUTOMATIONS = 3
 const MAX_LIVE_AUTOMATIONS = 100
 const CREATE_CMD_KEY = "$internal:create_cmd"
-const AWAITING_RECEIPT_KEY = "$internal:awaiting_receipt"
 
 const FollowUpId = Schema.Struct({ automation_id: AutomationId })
 const FollowUpKey = Schema.String.check(

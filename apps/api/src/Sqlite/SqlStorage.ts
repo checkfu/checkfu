@@ -2,7 +2,7 @@
 export type SqlBinding = string | number | null | Uint8Array
 
 /** Raw cell value types returned by Durable Object SQLite cursors. */
-export type SqlCellValue = string | number | bigint | null | Uint8Array | ArrayBuffer | undefined
+type SqlCellValue = string | number | bigint | null | Uint8Array | ArrayBuffer | undefined
 /** Single decoded row object keyed by SQL column name. */
 export type SqlRow = Readonly<Record<string, SqlCellValue>>
 

@@ -4,11 +4,13 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnTiming } from "@checkfu/domain/Session"
+import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
 import { interruptedByUser, sessionRunStatus } from "./SessionRunStatus.ts"
 import {
 	sessionEventId,
 	sessionRunId,
 	submittedSessionEventId,
+	addModelUsage,
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
 } from "@checkfu/domain/Session"
@@ -31,9 +33,11 @@ import {
 	decodeSessionExtendedContext,
 	decodeSessionRuntimeJson,
 	importedPublished,
+	contextAfterReply,
 	EMPTY_MODEL_USAGE,
 	EMPTY_PREVIEW_STATE,
 } from "./SessionSnapshotCodec.ts"
+import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
@@ -41,11 +45,13 @@ import {
 	checkRunSpendAdmission,
 	checkSpendAdmission,
 	initialSessionCoreState,
+	isAutoDrainableStopReason,
 	isStoppedBySpend,
 	reduceSession,
 } from "./SessionState.ts"
 import type {
 	ContainerRebuildSeed,
+	HoldingStopReason,
 	JournalStepSummary,
 	ModelAdmission,
 	SessionAction,
@@ -65,11 +71,11 @@ export const MAX_EVENT_PAGE_LIMIT = 200
 /** The step kind that records the commit saving a session's workspace at a turn, for its forks. */
 export const WORKSPACE_COMMIT_STEP = "workspace_commit"
 /** Maximum serialized byte budget returned in a single paginated `listEvents` response. */
-export const MAX_EVENT_PAGE_BYTES = 4 * 1024 * 1024
+const MAX_EVENT_PAGE_BYTES = 4 * 1024 * 1024
 /** Maximum number of pending outbox rows flushed to `TenantDO` in one batch. */
 export const MAX_OUTBOX_FLUSH_BATCH = 100
 /** Maximum concurrent R2 requests permitted per `SessionDO` invocation (Architecture Invariant #4). */
-export const MAX_SESSION_R2_CONCURRENCY = 6
+const MAX_SESSION_R2_CONCURRENCY = 6
 
 /** Canonical R2 prefix for oversized event and step spillover objects belonging to a session. */
 export const sessionSpilloverPrefix = (tenantId: string, sessionId: string): string =>
@@ -119,12 +125,12 @@ export const SessionDeletionMarkerPayload = Schema.Struct({
 export type SessionDeletionMarker = typeof SessionDeletionMarkerPayload.Type
 
 /** Strict JSON decoder for durable deletion markers stored in `SessionDO.session_deletion`. */
-export const decodeSessionDeletionMarker = Schema.decodeUnknownSync(
+const decodeSessionDeletionMarker = Schema.decodeUnknownSync(
 	Schema.fromJsonString(SessionDeletionMarkerPayload),
 )
 
 /** Strict JSON encoder for durable deletion markers stored in `SessionDO.session_deletion`. */
-export const encodeSessionDeletionMarker = Schema.encodeSync(
+const encodeSessionDeletionMarker = Schema.encodeSync(
 	Schema.fromJsonString(SessionDeletionMarkerPayload),
 )
 
@@ -182,7 +188,7 @@ export type SessionUsageSettlementOutboxPayload = typeof SessionUsageSettlementO
  * Payload of a `time_usage` row, keyed by the event that ended the time: a tool result's machine
  * time, or a turn's running stretch that a status_idle or status_terminated event closed.
  */
-export const SessionTimeUsageOutboxPayload = Schema.Struct({
+const SessionTimeUsageOutboxPayload = Schema.Struct({
 	eventId: Schema.String,
 	workspaceId: Schema.String,
 	sessionId: Schema.String,
@@ -195,7 +201,7 @@ export const SessionTimeUsageOutboxPayload = Schema.Struct({
 	occurredAt: Schema.Int,
 })
 /** Decoded outbox payload of a tool call's machine time or a turn's running time. */
-export type SessionTimeUsageOutboxPayload = typeof SessionTimeUsageOutboxPayload.Type
+type SessionTimeUsageOutboxPayload = typeof SessionTimeUsageOutboxPayload.Type
 
 /** Decodes a stored time usage outbox payload. */
 export const decodeSessionTimeUsageOutboxPayload = Schema.decodeUnknownSync(
@@ -264,12 +270,72 @@ export const decodeIdleWebhook = Schema.decodeUnknownSync(
 	),
 )
 
+/** A stored idle webhook, which the object sends as soon as the ending is committed. */
+export type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
+	readonly outboxSeq: number
+}
+
 /** A delayed failure may only close the segment and request it observed. */
 export interface TurnFailureFence {
 	readonly turn: number
 	readonly segment: number
 	readonly openRequestId: string | null
 }
+
+/** How a segment of the running turn is over. */
+type SegmentEnding =
+	| {
+			readonly type: "replied"
+			readonly stopReason: "end_turn" | "refusal" | "tool_limit"
+			readonly input: ReadonlyArray<string>
+			readonly text: string
+			readonly lateInputs?: ReadonlyArray<string>
+			readonly output?: TurnOutput
+			readonly verification?: RunVerification
+			readonly timing?: HarnessTurnTiming
+	  }
+	/** The harness waits for answers to tool calls. */
+	| { readonly type: "parked" }
+	| { readonly type: "aborted" }
+	| {
+			readonly type: "failed"
+			readonly error: { readonly type: string; readonly message: string }
+			readonly terminal: boolean
+	  }
+	/** The spend limit refused the segment before it started. */
+	| { readonly type: "refused" }
+	/** A person interrupted the turn while it was paused. */
+	| { readonly type: "dismissed" }
+
+/** One ending of an open segment, as the harness or a person caused it. */
+export interface EndTurnSegmentInput extends TurnFailureFence {
+	readonly usage: ModelUsage
+	readonly ending: SegmentEnding
+	/** The budget that stopped the turn, once `needs_budget_stop` asked for it. */
+	readonly budgetStop?: BudgetStop | null
+}
+
+/** What an ending became once the stored spend stop, interrupt and queued input were applied. */
+export type EndTurnSegmentResult =
+	| {
+			readonly type: "ended"
+			readonly stopReason: StopReason
+			readonly state: SessionCoreState
+			readonly events: ReadonlyArray<SessionEventRow>
+			readonly webhook: StoredIdleWebhook | null
+	  }
+	| {
+			readonly type: "paused" | "continues"
+			readonly state: SessionCoreState
+			readonly events: ReadonlyArray<SessionEventRow>
+			readonly webhook: StoredIdleWebhook | null
+	  }
+	/** Nothing is written: the workspace has to name the budget that stopped the turn. */
+	| {
+			readonly type: "needs_budget_stop"
+			readonly agentId: string
+			readonly reason: "budget_reached" | "budget_unavailable"
+	  }
 
 const TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE = 12
 const OUTBOX_KINDS = [
@@ -297,7 +363,7 @@ export const decodeSessionUsageSettlementOutboxPayload = Schema.decodeUnknownSyn
 )
 
 /** Strict zero-default schema for an image attachment inside a queued `pending_inputs` payload. */
-export const SessionPendingInputImageSchema = Schema.Struct({
+const SessionPendingInputImageSchema = Schema.Struct({
 	file_id: Schema.String,
 	media_type: Schema.Literals(["image/gif", "image/jpeg", "image/png", "image/webp"]),
 })
@@ -314,12 +380,12 @@ export const SessionPendingInputPayload = Schema.Struct({
 export type SessionPendingInputPayload = typeof SessionPendingInputPayload.Type
 
 /** Strict JSON decoder for queued user input rows stored in `SessionDO.pending_inputs`. */
-export const decodeSessionPendingInputPayload = Schema.decodeUnknownSync(
+const decodeSessionPendingInputPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(SessionPendingInputPayload),
 )
 
 /** Strict JSON encoder for queued user input rows stored in `SessionDO.pending_inputs`. */
-export const encodeSessionPendingInputPayload = Schema.encodeSync(
+const encodeSessionPendingInputPayload = Schema.encodeSync(
 	Schema.fromJsonString(SessionPendingInputPayload),
 )
 
@@ -422,6 +488,8 @@ export type SubmitUserInputResult =
 			readonly status: "queued"
 			readonly turn: number
 			readonly queueDepth: number
+			/** The session is idle and the messages waiting ahead of this one should start their turn now. */
+			readonly startsWaiting?: true
 			readonly state: SessionCoreState
 			readonly event: SessionEventRow | null
 	  }
@@ -458,6 +526,9 @@ const SpilloverMetaFieldsSchema = Schema.Struct({
 	traceparent: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 })
 const decodeSpilloverMetaFields = Schema.decodeUnknownOption(SpilloverMetaFieldsSchema)
+
+const actorOf = (payload: unknown): string | null =>
+	Option.getOrUndefined(decodeSpilloverMetaFields(payload))?.actor ?? null
 
 /** Minimal R2 byte storage port used by `SessionStore` for spillover and durable deletion cleanup. */
 export interface SessionSpilloverR2Port {
@@ -552,13 +623,16 @@ const SessionRunRecordSchema = Schema.Struct({
 })
 
 /** One turn of a session read as a run: where it stands and the events that describe its outcome. */
-export type SessionRunRecord = typeof SessionRunRecordSchema.Type
+export type SessionRunRecord = typeof SessionRunRecordSchema.Type & {
+	/** On a queued run that waits for another message: why the turn before it stopped. */
+	readonly heldBy?: HoldingStopReason
+}
 
 // A filtered page reads at most this many turns, then answers what it found with a cursor.
 const MAX_SESSION_RUN_FILTER_SCAN = 1000
 
 /** The tool whose successful call was the last of a turn that ended idle: a handoff when the agent lists it. */
-export const runHandoffCandidate = (run: SessionRunRecord): string | undefined =>
+const runHandoffCandidate = (run: SessionRunRecord): string | undefined =>
 	run.status === "settled" && run.settledBy?.type === "session.status_idle"
 		? (run.lastSucceeded?.name ?? undefined)
 		: undefined
@@ -602,7 +676,8 @@ const TURN_EVENTS_SQL = (() => {
 		`CASE WHEN type IN (${uses}, ${results}) THEN COALESCE(json_extract(payload_json, '$.tool_use_id'), json_extract(payload_json, '$.custom_tool_use_id')) END AS tool_use_id,`,
 		`CASE WHEN type IN (${uses}) THEN json_extract(payload_json, '$.name') END AS name,`,
 		`CASE WHEN type IN (${uses}) THEN json_extract(payload_json, '$.mcp_server_name') END AS server_name,`,
-		`CASE WHEN type IN (${results}) THEN json_extract(payload_json, '$.is_error') END AS is_error`,
+		`CASE WHEN type IN (${results}) THEN json_extract(payload_json, '$.is_error') END AS is_error,`,
+		"CASE WHEN type = 'user.message' THEN json_extract(payload_json, '$.actor') END AS actor",
 		"FROM events WHERE turn = ? ORDER BY seq ASC",
 	].join(" ")
 })()
@@ -838,7 +913,7 @@ const rewriteSpilloverPayloadJson = (payloadJson: string, newSpilloverKey: strin
  * stored record reads again. Messages stay inline for history search, session events for how turns
  * ended, and user events for retried inputs.
  */
-export const ARCHIVED_EVENT_TYPES = [
+const ARCHIVED_EVENT_TYPES = [
 	"agent.thinking",
 	"agent.tool_use",
 	"agent.tool_result",
@@ -853,7 +928,7 @@ export const ARCHIVED_PAYLOAD_JSON = '{"archived":true}'
 const ARCHIVED_TYPES_SQL = ARCHIVED_EVENT_TYPES.map((type) => `'${type}'`).join(", ")
 
 /** The most turns one call to `archiveTurns` moves, so a long backlog is worked off in steps. */
-export const MAX_ARCHIVED_TURNS_PER_CALL = 8
+const MAX_ARCHIVED_TURNS_PER_CALL = 8
 
 const ArchivedTurn = Schema.fromJsonString(
 	Schema.Struct({
@@ -973,6 +1048,8 @@ export const makeSessionStore = (
 	options?: {
 		readonly spillover?: SessionSpilloverR2Port
 		readonly now?: () => number
+		/** Whether the queued run waits for a running slot of its workspace, which starts it. */
+		readonly awaitingAdmission?: () => boolean
 	},
 ) => {
 	const now = options?.now ?? Date.now
@@ -1169,14 +1246,23 @@ export const makeSessionStore = (
 		kind: SessionOutboxItem["kind"],
 		payload: unknown,
 		ts: number = now(),
-	): void => {
-		sql.exec(
-			"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES (?, ?, ?, 0, ?, NULL)",
+	): number => {
+		const row = sqlOne(
+			sql,
+			"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES (?, ?, ?, 0, ?, NULL) RETURNING seq",
 			kind,
 			JSON.stringify(payload),
 			ts,
 			ts,
 		)
+		if (row === undefined) {
+			throw new Error("The outbox row was not stored")
+		}
+		return rowNumber(row, "seq")
+	}
+
+	const deleteOutboxRow = (seq: number): void => {
+		sql.exec("DELETE FROM tenant_outbox WHERE seq = ?", seq)
 	}
 
 	const recordRunStarted = (runId: string, turn: number, ts: number): void => {
@@ -1228,24 +1314,50 @@ export const makeSessionStore = (
 		)
 	}
 
+	// A turn takes messages of one sender. One that has to wait joins the last waiting turn when that turn is its
+	// sender's, and gets the turn after it when not, so messages keep the order they came in.
+	const turnForInput = (actor: string | null, currentTurn: number): number => {
+		const last = sqlOne(
+			sql,
+			"SELECT json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM pending_inputs p LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1",
+		)
+		if (last === undefined) {
+			return currentTurn + 1
+		}
+		const lastTurn = rowNumber(last, "turn")
+		return rowNullableString(last, "actor") === actor ? lastTurn : lastTurn + 1
+	}
+
 	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
-	// after its last model call. The late ones, or all of them when the turn ends without an answer, queue for the
-	// next turn in the order they arrived, as if they had never steered it, and their events move to that turn.
+	// after its last model call. The late ones, or all of them when the turn ends without an answer, queue for a
+	// later turn in the order they arrived, as if they had never steered it, and their events move to that turn.
 	const settleSteeredInputs = (
 		stopReason: SessionStopReason | null,
 		late: ReadonlyArray<string>,
 	): void => {
-		const requeue =
-			"INSERT INTO pending_inputs (input_id, payload_json, created_at) SELECT input_id, payload_json, created_at FROM steered_inputs"
-		const carry =
-			"UPDATE events SET turn = turn + 1 WHERE event_id IN (SELECT input_id FROM steered_inputs"
-		if (stopReason !== "end_turn" && stopReason !== "refusal") {
-			sql.exec(`${carry})`)
-			sql.exec(`${requeue} ORDER BY seq ASC`)
-		} else if (late.length > 0) {
-			const lateIds = `WHERE input_id IN (${late.map(() => "?").join(", ")})`
-			sql.exec(`${carry} ${lateIds})`, ...late)
-			sql.exec(`${requeue} ${lateIds} ORDER BY seq ASC`, ...late)
+		const answered = stopReason === "end_turn" || stopReason === "refusal"
+		if (!answered || late.length > 0) {
+			const steered = sqlAll(
+				sql,
+				"SELECT s.input_id, s.payload_json, s.created_at, json_extract(e.payload_json, '$.actor') AS actor FROM steered_inputs s LEFT JOIN events e ON e.event_id = s.input_id ORDER BY s.seq ASC",
+			)
+			for (const row of steered) {
+				const inputId = rowString(row, "input_id")
+				if (answered && !late.includes(inputId)) {
+					continue
+				}
+				const turn = turnForInput(rowNullableString(row, "actor"), getState().turn)
+				sql.exec("UPDATE events SET turn = ? WHERE event_id = ?", turn, inputId)
+				sql.exec(
+					"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+					inputId,
+					encodeSessionPendingInputPayload({
+						...decodeSessionPendingInputPayload(rowString(row, "payload_json")),
+						turn,
+					}),
+					rowNumber(row, "created_at"),
+				)
+			}
 		}
 		sql.exec("DELETE FROM steered_inputs")
 	}
@@ -1472,9 +1584,9 @@ export const makeSessionStore = (
 			) {
 				return null
 			}
-			const turn = snapshot.state.turn + 1
 			const payload = decodeSessionPendingInputPayload(rowString(row, "payload_json"))
 			const eventJson = rowString(row, "event_json")
+			const turn = turnForInput(actorOf(JSON.parse(eventJson)), snapshot.state.turn)
 			sql.exec(
 				"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
 				inputId,
@@ -1568,7 +1680,7 @@ export const makeSessionStore = (
 			}
 			const previous = sqlOne(
 				sql,
-				"SELECT COALESCE(MAX(created_at), 0) AS at FROM events WHERE turn = 0 AND type IN ('user.message', 'agent.message')",
+				"SELECT COALESCE(MAX(created_at), 0) AS at FROM events WHERE turn = 0 AND type IN ('user.message', 'agent.message') AND json_extract(payload_json, '$.imported') = 1",
 			)
 			const firstAt = input.messages[0]?.atMs
 			if (
@@ -1621,8 +1733,25 @@ export const makeSessionStore = (
 		return row === undefined ? 0 : rowNumber(row, "count")
 	}
 
+	// The settings a waiting run was sent with are kept by turn, so they go when nothing waits for that turn.
+	const clearRunSettings = (turn: number): void => {
+		sql.exec(
+			"UPDATE session_details SET system_context_json = json_remove(system_context_json, ?, ?, ?, ?) WHERE id = 1",
+			`$.output_contracts."${turn}"`,
+			`$.verify_steps."${turn}"`,
+			`$.replay_calls."${turn}"`,
+			`$.run_spend_limits."${turn}"`,
+		)
+	}
+
+	// A dropped message stays in the log at turn 0, which no run has: the next turn is not its sender's.
 	const clearPendingInputs = (): void => {
-		sql.exec("DELETE FROM pending_inputs")
+		sql.transaction(() => {
+			const waiting = new Set(listPendingInputs().map(({ payload }) => payload.turn))
+			sql.exec("UPDATE events SET turn = 0 WHERE event_id IN (SELECT input_id FROM pending_inputs)")
+			sql.exec("DELETE FROM pending_inputs")
+			waiting.forEach(clearRunSettings)
+		})
 	}
 
 	const cancelPendingInput = async (inputId: string): Promise<PendingInputCancellation> => {
@@ -1644,6 +1773,10 @@ export const makeSessionStore = (
 				return undefined
 			}
 			sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
+			const turn = rowNumber(queued, "turn")
+			if (!listPendingInputs().some(({ payload }) => payload.turn === turn)) {
+				clearRunSettings(turn)
+			}
 			const event = sqlOne(
 				sql,
 				"DELETE FROM events WHERE event_id = ? AND type = 'user.message' RETURNING spillover_r2_key",
@@ -1657,7 +1790,7 @@ export const makeSessionStore = (
 				sql,
 				"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message_cancelled', ?, NULL, ?, NULL, ?) RETURNING seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at",
 				`${inputId}_cancelled`,
-				rowNumber(queued, "turn"),
+				turn,
 				payloadJson,
 				textEncoder.encode(payloadJson).byteLength,
 				Math.floor(now()),
@@ -1896,6 +2029,7 @@ FROM session_meta WHERE id=1`,
 	 */
 	const listEvents = (options?: {
 		readonly afterSeq?: number
+		readonly turn?: number
 		readonly limit?: number
 		readonly maxBytes?: number
 		readonly order?: "asc" | "desc"
@@ -1912,6 +2046,10 @@ FROM session_meta WHERE id=1`,
 		} else if (order === "asc") {
 			conditions.push("seq > ?")
 			params.push(0)
+		}
+		if (options?.turn !== undefined) {
+			conditions.push("turn = ?")
+			params.push(options.turn)
 		}
 		if (options?.types !== undefined && options.types.length > 0) {
 			conditions.push(`type IN (${options.types.map(() => "?").join(", ")})`)
@@ -2062,13 +2200,16 @@ FROM session_meta WHERE id=1`,
 		let message: SessionEventRow | null = null
 		let error: SessionEventRow | null = null
 		let lastSucceeded: SessionRunToolCall | null = null
+		let actor: string | null | undefined
 		for (const row of sqlAll(sql, TURN_EVENTS_SQL, turn)) {
 			const seq = rowNumber(row, "seq")
 			const type = rowString(row, "type")
 			const event = rowNullableString(row, "payload_json") === null ? null : decodeEventRow(row)
 			firstSeq ??= seq
 			lastSeq = seq
-			if (type === "session.status_running") {
+			if (type === "user.message") {
+				actor = actor === undefined ? rowNullableString(row, "actor") : actor
+			} else if (type === "session.status_running") {
 				startedAt ??= rowNumber(row, "created_at")
 				settledBy = null
 			} else if (type === "session.status_idle") {
@@ -2114,7 +2255,7 @@ FROM session_meta WHERE id=1`,
 			error,
 			toolCalls: [...calls.values()].slice(0, MAX_SESSION_RUN_TOOL_CALLS),
 			toolCallCount: calls.size,
-			actor: getTurnActor(turn),
+			actor: actor ?? null,
 			lastSucceeded,
 		}
 	}
@@ -2223,7 +2364,7 @@ FROM session_meta WHERE id=1`,
 	const storeCutRuns = (lastTurn: number, firstCutTurn: number): void => {
 		for (let turn = firstCutTurn; turn <= lastTurn; turn += 1) {
 			const run = summarizeTurn(turn)
-			if (run.firstSeq !== null) {
+			if (!neverStarted(run, getState())) {
 				sql.exec(
 					"INSERT INTO run_records (turn, record_json) VALUES (?, ?) ON CONFLICT(turn) DO UPDATE SET record_json = excluded.record_json",
 					turn,
@@ -2241,10 +2382,19 @@ FROM session_meta WHERE id=1`,
 		return opening === undefined ? null : rowNullableString(opening, "actor")
 	}
 
+	/** The first turn with a message: 1, or a later one when the messages of every turn before it were taken back. */
+	const getFirstTurn = (): number => {
+		const row = sqlOne(
+			sql,
+			"SELECT MIN(turn) AS turn FROM events WHERE turn > 0 AND type = 'user.message'",
+		)
+		return (row === undefined ? null : rowNullableNumber(row, "turn")) ?? 1
+	}
+
 	const queuedRun = (turn: number, state: SessionCoreState): SessionRunRecord | null => {
 		const bounds = sqlOne(
 			sql,
-			"SELECT MIN(seq) AS first_seq, MAX(seq) AS last_seq FROM events WHERE turn = ?",
+			"SELECT MIN(seq) AS first_seq, MAX(seq) AS last_seq FROM events WHERE turn = ? AND type = 'user.message'",
 			turn,
 		)
 		const firstSeq = bounds === undefined ? null : rowNullableNumber(bounds, "first_seq")
@@ -2265,7 +2415,12 @@ FROM session_meta WHERE id=1`,
 			actor: getTurnActor(turn),
 		}
 		if (state.status !== "terminated") {
-			return queued
+			const stop = state.lastStopReason
+			return state.status !== "idle" ||
+				isAutoDrainableStopReason(stop) ||
+				options?.awaitingAdmission?.() === true
+				? queued
+				: { ...queued, heldBy: stop }
 		}
 		// Ending the session drops the messages still waiting for a turn, so their run stops without starting.
 		const ended = sqlOne(
@@ -2279,6 +2434,10 @@ FROM session_meta WHERE id=1`,
 			settledBy: ended === undefined ? null : decodeEventRow(ended),
 		}
 	}
+
+	/** Every message given this turn was taken back before it started, so no run has it. */
+	const neverStarted = (run: SessionRunRecord, state: SessionCoreState): boolean =>
+		run.startedAt === null && queuedRun(run.turn, state) === null
 
 	const storedRuns = (from: number, to: number): Map<number, SessionRunRecord> =>
 		new Map(
@@ -2295,7 +2454,7 @@ FROM session_meta WHERE id=1`,
 		state: SessionCoreState,
 		stored?: Map<number, SessionRunRecord>,
 	): SessionRunRecord | null => {
-		if (!Number.isSafeInteger(turn) || turn < 1 || turn > state.turn + 1) {
+		if (!Number.isSafeInteger(turn) || turn < 1) {
 			return null
 		}
 		if (turn > state.turn) {
@@ -2307,6 +2466,9 @@ FROM session_meta WHERE id=1`,
 			return settled
 		}
 		const run = summarizeTurn(turn)
+		if (!live && neverStarted(run, state)) {
+			return null
+		}
 		if (live) {
 			return state.status === "running" ? running(run) : run
 		}
@@ -2341,7 +2503,7 @@ FROM session_meta WHERE id=1`,
 		return {
 			lineageId: getMeta().lineageId,
 			// A fork may fall back to its inherited head for diffs. Only an explicit pre-turn save is a reusable checkout.
-			cloneCommitId: turn === 1 ? before : null,
+			cloneCommitId: turn === getFirstTurn() ? before : null,
 			fromCommitId: before ?? getState().headCommitId,
 			toCommitId: commitSavedBy(turn) ?? getState().headCommitId,
 		}
@@ -2372,6 +2534,16 @@ FROM session_meta WHERE id=1`,
 		return row === undefined ? null : getRun(rowNumber(row, "turn"))
 	}
 
+	// Messages that ended with their session wait in no queue, so the log says which turn they were given.
+	const newestRunTurn = (state: SessionCoreState): number => {
+		const last = sqlOne(
+			sql,
+			"SELECT MAX(turn) AS turn FROM events WHERE turn > ? AND type = 'user.message'",
+			state.turn,
+		)
+		return (last === undefined ? null : rowNullableNumber(last, "turn")) ?? state.turn
+	}
+
 	const listRuns = (options?: {
 		readonly afterTurn?: number
 		readonly limit?: number
@@ -2386,7 +2558,7 @@ FROM session_meta WHERE id=1`,
 		const state = snapshot.state
 		const order = options?.order ?? "asc"
 		const limit = Math.max(1, Math.min(MAX_SESSION_RUN_PAGE_SIZE, Math.floor(options?.limit ?? 20)))
-		const newest = queuedRun(state.turn + 1, state) === null ? state.turn : state.turn + 1
+		const newest = newestRunTurn(state)
 		const step = order === "asc" ? 1 : -1
 		const first =
 			options?.afterTurn === undefined ? (order === "asc" ? 1 : newest) : options.afterTurn + step
@@ -3084,6 +3256,283 @@ FROM session_meta WHERE id=1`,
 		}
 	}
 
+	const cancelPendingCalls = (turn: number): ReadonlyArray<string> =>
+		runtimeStore.listPendingToolConfirmations(turn).map((call) => {
+			runtimeStore.resolveToolConfirmation({ id: call.id, status: "cancelled" })
+			return call.tool_use_id
+		})
+
+	/** Writes the events and details of a segment that is over. The caller has changed the state in this transaction. */
+	const closeSegmentInTx = (
+		{ meta, details }: SessionSnapshot,
+		{ turn, segment, openRequestId }: TurnFailureFence,
+		closing: {
+			readonly usage: ModelUsage
+			readonly isError: boolean
+			readonly error?: { readonly type: string; readonly message: string; readonly retry: string }
+			readonly status?:
+				| { readonly type: "terminated"; readonly payload: object }
+				| { readonly type: "paused"; readonly payload: object }
+				| {
+						readonly type: "idle"
+						readonly payload: object
+						readonly run?: Pick<EventInput, "runOutput" | "runVerification" | "runTiming">
+				  }
+			readonly context?: (context: SessionExtendedContext) => SessionExtendedContext
+		},
+		atMs: number,
+	) => {
+		const events: Array<SessionEventRow> = []
+		const append = <Payload extends { readonly type: string }>(
+			prefix: string,
+			payload: Payload,
+			run?: Pick<EventInput, "runOutput" | "runVerification" | "runTiming">,
+		) => {
+			const eventId = submittedSessionEventId(meta.sessionId, `${prefix}:${turn}:${segment}`)
+			const json = JSON.stringify(payload)
+			const row = insertEvent(
+				{ eventId, turn, type: payload.type, payload, ...run },
+				json,
+				textEncoder.encode(json).byteLength,
+				null,
+			)
+			events.push(row)
+			return row
+		}
+		if (openRequestId !== null) {
+			append("req-end", {
+				type: "span.model_request_end",
+				turn,
+				request_seq: segment,
+				model_request_start_id: openRequestId,
+				model_usage: closing.usage,
+				is_error: closing.isError,
+			})
+		}
+		if (closing.error !== undefined) {
+			const { type, message, retry } = closing.error
+			append("err", {
+				type: "session.error",
+				turn,
+				error: { type, message, retry_status: { type: retry } },
+			})
+		}
+		const before = decodeSessionExtendedContext(details.system_context_json)
+		const context = {
+			...before,
+			usage: addModelUsage(before.usage, closing.usage),
+			turn_usage: addModelUsage(before.turn_usage, closing.usage),
+			preview: {
+				...EMPTY_PREVIEW_STATE,
+				stopped_request_id: openRequestId ?? before.preview.stopped_request_id,
+			},
+		}
+		const { status } = closing
+		const settled =
+			status === undefined
+				? undefined
+				: status.type === "terminated"
+					? append("term", {
+							type: "session.status_terminated",
+							turn,
+							...status.payload,
+						})
+					: append(
+							status.type === "paused" ? "pause" : "idle",
+							{
+								type: "session.status_idle",
+								turn,
+								...status.payload,
+								usage: context.turn_usage,
+							},
+							status.type === "idle" ? status.run : undefined,
+						)
+		const ended = status !== undefined && status.type !== "paused"
+		runtimeStore.patchDetails({
+			open_model_request_id: null,
+			...(ended ? { interrupted: false } : {}),
+			system_context_json: JSON.stringify({
+				...(closing.context?.(context) ?? context),
+				...(ended && settled !== undefined
+					? {
+							turn_completed_at: {
+								...before.turn_completed_at,
+								[String(turn)]: before.turn_completed_at?.[String(turn)] ?? settled.createdAt,
+							},
+						}
+					: {}),
+			}),
+		})
+		if (settled === undefined || status?.type === "terminated") {
+			return { events, webhook: null }
+		}
+		const webhook = {
+			sessionId: meta.sessionId,
+			workspaceId: meta.tenantId,
+			seq: settled.seq,
+			occurred_at: settled.createdAt,
+		}
+		return {
+			events,
+			webhook: { ...webhook, outboxSeq: enqueueOutbox("idle_webhook", webhook, atMs) },
+		}
+	}
+
+	/**
+	 * Ends or pauses the running turn in one write, or closes the segment when every answer it waits for is in.
+	 * The state decides what the ending becomes: a spend stop outranks an interrupt, and both outrank the harness.
+	 */
+	const endTurnSegment = (
+		input: EndTurnSegmentInput,
+		atMs: number = now(),
+	): EndTurnSegmentResult | null =>
+		sql.transaction(() => {
+			const snapshot = getSnapshot()
+			if (snapshot === null) {
+				return null
+			}
+			const { state, details, meta } = snapshot
+			const { turn, openRequestId, ending, usage } = input
+			if (details.archived || details.deleted || state.turn !== turn) {
+				return null
+			}
+			if (
+				state.status !== (ending.type === "dismissed" ? "paused" : "running") ||
+				// The id names the turn and the segment.
+				details.open_model_request_id !== openRequestId
+			) {
+				return null
+			}
+			const stopped = isStoppedBySpend(state)
+			const interrupted = !stopped && (ending.type === "dismissed" || details.interrupted)
+			const apply = (action: SessionAction) =>
+				applyActionInTx(action, atMs, {
+					state,
+					sessionId: meta.sessionId,
+					tenantId: meta.tenantId,
+				})
+
+			if (ending.type === "parked" && !stopped && !interrupted) {
+				const callIds = runtimeStore.listPendingToolConfirmations(turn).map((c) => c.tool_use_id)
+				const parked =
+					callIds.length === 0 ? state : apply({ type: "pause_for_action", callIds }).state
+				const closed = closeSegmentInTx(
+					snapshot,
+					input,
+					{
+						usage,
+						isError: false,
+						...(callIds.length === 0
+							? {}
+							: {
+									status: {
+										type: "paused",
+										payload: { stop_reason: { type: "requires_action" }, event_ids: callIds },
+									},
+								}),
+					},
+					atMs,
+				)
+				return { type: callIds.length === 0 ? "continues" : "paused", state: parked, ...closed }
+			}
+
+			const admission = checkSpendAdmission(state.spend)
+			const refusedBy =
+				ending.type === "refused" ||
+				(ending.type === "failed" && ending.error.type === "billing_error")
+					? admission.ok
+						? (state.spend.turnSpendStop ?? null)
+						: admission.stopReason
+					: null
+			const spendStop = stopped ? ("budget_reached" as const) : refusedBy
+			if (ending.type === "refused" && spendStop === null) {
+				return null
+			}
+			const terminal = ending.type === "failed" && ending.terminal
+			if (
+				spendStop !== null &&
+				!terminal &&
+				ending.type !== "refused" &&
+				input.budgetStop === undefined
+			) {
+				return { type: "needs_budget_stop", agentId: meta.agentId, reason: spendStop }
+			}
+			const replied = ending.type === "replied" ? ending : undefined
+			const failed = ending.type === "failed" && spendStop === null ? ending : undefined
+			const stopReason: StopReason = {
+				type:
+					spendStop ??
+					(failed !== undefined
+						? "retries_exhausted"
+						: replied === undefined || interrupted
+							? "interrupted"
+							: replied.stopReason),
+			}
+			const cancelledIds = replied === undefined ? cancelPendingCalls(turn) : []
+			const { state: next } = apply(
+				terminal
+					? { type: "archive" }
+					: {
+							type: "complete_turn",
+							stopReason:
+								spendStop ??
+								(failed !== undefined
+									? "error"
+									: replied === undefined || interrupted
+										? "interrupted"
+										: replied.stopReason === "refusal"
+											? "refusal"
+											: "end_turn"),
+							...(replied?.lateInputs === undefined ? {} : { lateInputs: replied.lateInputs }),
+						},
+			)
+			const cancelled = cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }
+			const closed = closeSegmentInTx(
+				snapshot,
+				input,
+				{
+					usage,
+					isError: replied === undefined && spendStop === null,
+					...(failed === undefined
+						? {}
+						: { error: { ...failed.error, retry: terminal ? "terminal" : "exhausted" } }),
+					status: terminal
+						? { type: "terminated", payload: cancelled }
+						: {
+								type: "idle",
+								payload: {
+									stop_reason: stopReason,
+									...(interrupted && stopReason.type === "interrupted"
+										? { interrupted_by_user: true }
+										: {}),
+									...(spendStop === null ||
+									input.budgetStop === undefined ||
+									input.budgetStop === null
+										? {}
+										: { budget_stop: input.budgetStop }),
+									...cancelled,
+								},
+								...(replied === undefined
+									? {}
+									: {
+											run: {
+												...(replied.output === undefined ? {} : { runOutput: replied.output }),
+												...(replied.verification === undefined
+													? {}
+													: { runVerification: replied.verification }),
+												...(replied.timing === undefined ? {} : { runTiming: replied.timing }),
+											},
+										}),
+							},
+					...(replied === undefined
+						? {}
+						: { context: (context) => contextAfterReply(context, turn, replied) }),
+				},
+				atMs,
+			)
+			return { type: "ended", stopReason, state: next, ...closed }
+		})
+
 	const failRunningTurn = (
 		fence: TurnFailureFence,
 		cause: "recovery_strike" | "abandon_interrupted_turn",
@@ -3096,7 +3545,6 @@ FROM session_meta WHERE id=1`,
 			}
 			const { state, details, meta } = snapshot
 			const { turn, openRequestId } = fence
-			const segment = Math.max(1, fence.segment)
 			if (
 				details.archived ||
 				details.deleted ||
@@ -3122,36 +3570,7 @@ FROM session_meta WHERE id=1`,
 					atMs,
 				)
 			}
-			const cancelledIds = runtimeStore.listPendingToolConfirmations(turn).map((call) => {
-				runtimeStore.resolveToolConfirmation({ id: call.id, status: "cancelled" })
-				return call.tool_use_id
-			})
-			const events: Array<SessionEventRow> = []
-			const append = <Payload extends { readonly type: string }>(
-				prefix: string,
-				payload: Payload,
-			) => {
-				const eventId = submittedSessionEventId(meta.sessionId, `${prefix}:${turn}:${segment}`)
-				const json = JSON.stringify(payload)
-				const row = insertEvent(
-					{ eventId, turn, type: payload.type, payload },
-					json,
-					textEncoder.encode(json).byteLength,
-					null,
-				)
-				events.push(row)
-				return row
-			}
-			if (openRequestId !== null) {
-				append("req-end", {
-					type: "span.model_request_end",
-					turn,
-					request_seq: segment,
-					model_request_start_id: openRequestId,
-					model_usage: EMPTY_MODEL_USAGE,
-					is_error: !stopped,
-				})
-			}
+			const cancelledIds = cancelPendingCalls(turn)
 			const failure =
 				cause === "recovery_strike"
 					? {
@@ -3159,47 +3578,24 @@ FROM session_meta WHERE id=1`,
 							message: "The run was sealed after 3 crash recovery strikes within 15 minutes.",
 						}
 					: { type: HARNESS_UNAVAILABLE, message: HARNESS_UNAVAILABLE_MESSAGE }
-			if (!stopped) {
-				append("err", {
-					type: "session.error",
-					turn,
-					error: { ...failure, retry_status: { type: "exhausted" } },
-				})
-			}
-			const context = decodeSessionExtendedContext(details.system_context_json)
-			const idle = append("idle", {
-				type: "session.status_idle",
-				turn,
-				stop_reason: { type: stopped ? "budget_reached" : "retries_exhausted" },
-				...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
-				usage: context.turn_usage,
-			})
-			runtimeStore.patchDetails({
-				open_model_request_id: null,
-				interrupted: false,
-				system_context_json: JSON.stringify({
-					...context,
-					preview: {
-						...EMPTY_PREVIEW_STATE,
-						stopped_request_id: openRequestId ?? context.preview.stopped_request_id,
-					},
-					turn_completed_at: {
-						...context.turn_completed_at,
-						[String(turn)]: context.turn_completed_at?.[String(turn)] ?? idle.createdAt,
-					},
-				}),
-			})
-			enqueueOutbox(
-				"idle_webhook",
+			const closed = closeSegmentInTx(
+				snapshot,
+				{ turn, segment: Math.max(1, fence.segment), openRequestId },
 				{
-					sessionId: meta.sessionId,
-					workspaceId: meta.tenantId,
-					seq: idle.seq,
-					occurred_at: idle.createdAt,
+					usage: EMPTY_MODEL_USAGE,
+					isError: !stopped,
+					...(stopped ? {} : { error: { ...failure, retry: "exhausted" } }),
+					status: {
+						type: "idle",
+						payload: {
+							stop_reason: { type: stopped ? "budget_reached" : "retries_exhausted" },
+							...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
+						},
+					},
 				},
 				atMs,
 			)
-			return { sessionId: meta.sessionId, events }
+			return { sessionId: meta.sessionId, events: closed.events }
 		})
 
 	const submitUserInput = async (
@@ -3338,6 +3734,7 @@ FROM session_meta WHERE id=1`,
 				}
 
 				const ts = atMs ?? now()
+				const actor = actorOf(input.eventPayload)
 				const insertUserMessageEvent = (turn: number): SessionEventRow | null => {
 					if (preparedEvent === undefined) {
 						return null
@@ -3377,8 +3774,12 @@ FROM session_meta WHERE id=1`,
 					const priorInputs = priorRows.map((row) =>
 						decodeSessionPendingInputPayload(rowString(row, "payload_json")),
 					)
-					const transition = reduceSession(before, { type: "start_turn", runId: input.runId })
-					if (transition.turnStarted) {
+					const turn = priorRows.length === 0 ? before.turn + 1 : turnForInput(actor, before.turn)
+					const joins = priorInputs.every((prior) => prior.turn === turn)
+					const transition = joins
+						? reduceSession(before, { type: "start_turn", runId: input.runId, turn })
+						: null
+					if (transition?.turnStarted === true) {
 						const lastPrior = priorRows.at(-1)
 						if (lastPrior !== undefined) {
 							sql.exec("DELETE FROM pending_inputs WHERE seq <= ?", rowNumber(lastPrior, "seq"))
@@ -3429,10 +3830,17 @@ FROM session_meta WHERE id=1`,
 				}
 
 				const currentDepth = countPendingInputs()
-				if (currentDepth >= input.maxPending) {
+				// An idle session starts the turn that waits ahead of this message, which makes room for it.
+				const startsWaiting = before.status === "idle" && input.awaitingAdmission !== true
+				if (currentDepth >= input.maxPending && !startsWaiting) {
 					return { status: "queue_full" as const, queue_length: currentDepth }
 				}
-				const targetTurn = before.turn + 1
+				const targetTurn = turnForInput(actor, before.turn)
+				// As for a message that comes due: what held the waiting messages back is over.
+				const state = startsWaiting ? { ...before, lastStopReason: null } : before
+				if (startsWaiting) {
+					sql.exec("UPDATE session_meta SET state_json = ? WHERE id = 1", JSON.stringify(state))
+				}
 				const payloadJson = encodeSessionPendingInputPayload({
 					event_id: input.inputId,
 					text: input.text,
@@ -3450,7 +3858,8 @@ FROM session_meta WHERE id=1`,
 					status: "queued" as const,
 					turn: targetTurn,
 					queueDepth: currentDepth + 1,
-					state: before,
+					...(startsWaiting ? { startsWaiting } : {}),
+					state,
 					event,
 				}
 			})
@@ -3492,17 +3901,18 @@ FROM session_meta WHERE id=1`,
 			if (details.deleted || details.archived || before.status !== "idle") {
 				return { claimed: false as const, inputs: [] }
 			}
-			const inputs = rows.map((row) =>
+			const waiting = rows.map((row) =>
 				decodeSessionPendingInputPayload(rowString(row, "payload_json")),
 			)
-			const transition = reduceSession(before, { type: "start_turn", runId: input.runId })
+			// The lowest turn, and only its rows: v0.0.9 may have queued one for it behind a later turn.
+			const turn = Math.min(...waiting.map((next) => next.turn))
+			const inputs = waiting.filter((next) => next.turn === turn)
+			const transition = reduceSession(before, { type: "start_turn", runId: input.runId, turn })
 			if (!transition.turnStarted) {
 				return { claimed: false as const, inputs: [] }
 			}
-			const lastRow = rows.at(-1)
-			const maxSeq = lastRow === undefined ? 0 : rowNumber(lastRow, "seq")
 			const ts = atMs ?? now()
-			sql.exec("DELETE FROM pending_inputs WHERE seq <= ?", maxSeq)
+			sql.exec("DELETE FROM pending_inputs WHERE json_extract(payload_json, '$.turn') = ?", turn)
 			sql.exec(
 				"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
 				JSON.stringify(transition.state),
@@ -3742,6 +4152,8 @@ FROM session_meta WHERE id=1`,
 		...runtimeStore,
 		settleModelRequest,
 		commitToolAnswer,
+		deleteOutboxRow,
+		endTurnSegment,
 		failRunningTurn,
 		migrationReport,
 		initSession,
@@ -3795,6 +4207,7 @@ FROM session_meta WHERE id=1`,
 		getRun,
 		getRunForEvent,
 		getTurnActor,
+		getFirstTurn,
 		readTurnEvents,
 		getRunCommits,
 		listRuns,

@@ -24,6 +24,7 @@ import {
 	DownloadSavedFile,
 } from "../effect-ui/SavedFileDownload.ts"
 import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
+import { byteSize } from "../artifact-view.ts"
 import { previewKind } from "../file-preview-kind.ts"
 
 const styles = stylex.create({
@@ -292,7 +293,7 @@ export const SessionOutput = Html.component({
 													h.p
 														.attrs(sx(ui.caption))
 														.children(
-															`${file.size.toLocaleString()} B`,
+															byteSize(file.size),
 															file.origin.type === "session"
 																? ` · Turn ${file.origin.turn} · ${file.origin.path}`
 																: "",

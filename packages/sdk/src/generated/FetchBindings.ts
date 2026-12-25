@@ -4856,7 +4856,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events. */
+	/** Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events. */
 	createToken(
 		sessionId: PromiseOperationTypes["sessions.createToken"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.createToken"]["body"],
@@ -6537,6 +6537,7 @@ export type JsonAgentDraft = {
 		readonly turn_timeout_seconds?: number | null
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
+		readonly max_tool_calls_per_turn?: number | null
 		readonly handoff_tools?: ReadonlyArray<string>
 	}
 }
@@ -6880,11 +6881,13 @@ export type JsonCreateAgentBodyInput = {
 	readonly turn_timeout_seconds?: number | undefined
 	readonly stream_idle_timeout_seconds?: number | undefined
 	readonly max_identical_tool_calls?: number | undefined
+	readonly max_tool_calls_per_turn?: number | undefined
 	readonly handoff_tools?: ReadonlyArray<string> | undefined
 }
 export type JsonMessageAgentBodyInput = {
 	readonly input: string
 	readonly key?: string | undefined
+	readonly actor?: string | undefined
 	readonly wait?: boolean | undefined
 	readonly timeout_ms?: number | undefined
 }
@@ -7029,6 +7032,7 @@ export type JsonUpdateAgentBodyInput = {
 	readonly turn_timeout_seconds?: number | null | undefined
 	readonly stream_idle_timeout_seconds?: number | null | undefined
 	readonly max_identical_tool_calls?: number | null | undefined
+	readonly max_tool_calls_per_turn?: number | null | undefined
 	readonly handoff_tools?: ReadonlyArray<string> | undefined
 }
 export type JsonApiKeyStatus = "active" | "archived"
@@ -9666,6 +9670,7 @@ export type JsonSessionTokenScopeInput =
 export type JsonCreateSessionTokenBodyInput = {
 	readonly scopes?: ReadonlyArray<JsonSessionTokenScopeInput> | undefined
 	readonly ttl_seconds?: number | undefined
+	readonly actor?: string | undefined
 }
 export type JsonSessionTokenScope =
 	| "events:read"
@@ -10073,6 +10078,7 @@ export type JsonWebhookEventSubscriptionInput =
 	| "automation_run.skipped"
 	| "automation_run.waiting"
 	| "automation_run.cancelled"
+	| "eval_run.completed"
 	| "artifact.created"
 	| "artifact.version_added"
 	| "artifact.deleted"
@@ -10618,6 +10624,7 @@ export type JsonWebhookEventType =
 	| "automation_run.skipped"
 	| "automation_run.waiting"
 	| "automation_run.cancelled"
+	| "eval_run.completed"
 	| "artifact.created"
 	| "artifact.version_added"
 	| "artifact.deleted"
@@ -10685,6 +10692,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -10726,6 +10734,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -10823,6 +10832,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -10874,6 +10884,7 @@ export interface PromiseOperationTypes {
 				readonly turn_timeout_seconds?: number
 				readonly stream_idle_timeout_seconds?: number
 				readonly max_identical_tool_calls?: number
+				readonly max_tool_calls_per_turn?: number
 				readonly handoff_tools?: ReadonlyArray<string>
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
@@ -10943,6 +10954,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -10976,6 +10988,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -11009,6 +11022,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -11042,6 +11056,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -11100,6 +11115,7 @@ export interface PromiseOperationTypes {
 			readonly turn_timeout_seconds?: number
 			readonly stream_idle_timeout_seconds?: number
 			readonly max_identical_tool_calls?: number
+			readonly max_tool_calls_per_turn?: number
 			readonly handoff_tools?: ReadonlyArray<string>
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
@@ -11134,6 +11150,7 @@ export interface PromiseOperationTypes {
 				readonly turn_timeout_seconds?: number
 				readonly stream_idle_timeout_seconds?: number
 				readonly max_identical_tool_calls?: number
+				readonly max_tool_calls_per_turn?: number
 				readonly handoff_tools?: ReadonlyArray<string>
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
@@ -14263,6 +14280,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
@@ -14992,6 +15010,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
@@ -15083,6 +15102,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -15210,6 +15237,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -15349,6 +15384,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -15505,6 +15548,14 @@ export interface PromiseOperationTypes {
 			readonly data: ReadonlyArray<{
 				readonly created_by_member?: string | null
 				readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+				readonly machine?:
+					| { readonly state: "asleep" }
+					| {
+							readonly state: "awake"
+							readonly reason: "command" | "background_process" | "idle_timer"
+							readonly sleeps_at: string | null
+					  }
+				readonly settled?: boolean
 				readonly id: string
 				readonly type: "session"
 				readonly status: JsonSessionStatus
@@ -15632,6 +15683,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -15759,6 +15818,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -15886,6 +15953,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -16007,6 +16082,14 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly created_by_member?: string | null
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
+			readonly machine?:
+				| { readonly state: "asleep" }
+				| {
+						readonly state: "awake"
+						readonly reason: "command" | "background_process" | "idle_timer"
+						readonly sleeps_at: string | null
+				  }
+			readonly settled?: boolean
 			readonly id: string
 			readonly type: "session"
 			readonly status: JsonSessionStatus
@@ -16942,6 +17025,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
@@ -16991,6 +17075,7 @@ export interface PromiseOperationTypes {
 				readonly status: JsonSessionRunStatus
 				readonly actor: string | null
 				readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+				readonly held_by?: JsonStopReason | null
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
 				readonly cost?: JsonTurnCost | null
@@ -17030,6 +17115,7 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonStopReason | JsonRequiresActionStopReason | null
+			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null

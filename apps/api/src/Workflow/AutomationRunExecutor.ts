@@ -1,10 +1,10 @@
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
+import { sha256Hex } from "../Sha256Hex.ts"
 import type { PlatformPage } from "./PlatformDispatch.ts"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import {
 	AGENT_UNAVAILABLE,
 	AGENT_UNAVAILABLE_MESSAGE,
-	AutomationDelivery,
 	AutomationId,
 	AutomationRunDeadline,
 	workflowRunDeadlineSeconds,
@@ -15,7 +15,6 @@ import {
 	Judgment,
 	JudgmentRefused,
 	NO_SESSION_INPUTS,
-	PlatformAutomationOrigin,
 	RESOURCE_UNAVAILABLE,
 	SessionInputs,
 	WORKFLOW_PARKED,
@@ -58,6 +57,7 @@ import {
 	automationRunPosition,
 } from "@checkfu/domain/Automation"
 import type {
+	AutomationDelivery,
 	AutomationBatchResult,
 	AutomationGraph,
 	AutomationGuardSnapshot,
@@ -72,10 +72,7 @@ import { MessageText, SessionId } from "@checkfu/domain/Session"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	AutomationPlatformTrigger,
-	AutomationRunStep,
-	AutomationWorkflowUsage,
 	MAX_AUTOMATION_CHILD_DEPTH,
-	MAX_AUTOMATION_CRITERIA_ATTEMPTS,
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	DEFAULT_AUTOMATION_BATCH_CONCURRENCY,
 	MAX_AUTOMATION_BATCH_CONCURRENCY,
@@ -83,16 +80,15 @@ import {
 	MAX_AUTOMATION_INLINE_OUTPUT_BYTES,
 	MAX_AUTOMATION_RUN_STEPS,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
-	NonNegativeInt,
 	PositiveInt,
 	ResourceId,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import type {
+	AutomationRunStep,
 	AutomationCriteria,
 	AutomationNode,
 	AutomationQuestion,
-	AutomationSchedule,
 } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
@@ -118,18 +114,16 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "./AutomationClient.ts"
 import { makeWorkflowConsolidation } from "./WorkflowConsolidation.ts"
-import { POLL_STATE_KEY, decodePollState, makeAutomationPoll } from "./AutomationPolling.ts"
-import type { PollState } from "./AutomationPolling.ts"
+import { makeAutomationPoll } from "./AutomationPolling.ts"
 import type { AutomationClientService, AutomationStub } from "./AutomationClient.ts"
 import { LocalAutomationRun } from "./AutomationRun.do.ts"
-import { AutomationRunExecutor } from "./AutomationRunExecutorService.ts"
+import { AutomationRunExecutor, startEventRun } from "./AutomationRunExecutorService.ts"
 import type {
 	AutomationRunExecutorService,
 	RecoverableStepCandidate,
 	StartAutomationRunInput,
 	StartAutomationRunResult,
 } from "./AutomationRunExecutorService.ts"
-import { decodeStoredOrThrow } from "../Sqlite/StoredValue.ts"
 import { ADMISSION_CHECK_INTERVAL_MS, deterministicScheduleSlotId } from "./AutomationStore.ts"
 import type {
 	AutomationConfigRecord,
@@ -140,6 +134,37 @@ import type {
 	AutomationRunMeta,
 	AutomationRunSettlement,
 } from "./AutomationStore.ts"
+import {
+	decodeSessionPositionJson,
+	decodeLightweightGraphJson,
+	decodeResolveWaitPayload,
+	decodeChildRunOutcomeJson,
+	toDomainTrigger,
+	patchAutomationStats,
+	parseRunTrigger,
+	parseRunOutcome,
+	parseRunPosition,
+	parseRunProgress,
+	parseRunRecovery,
+	readAutomationUserState,
+	commitAutomationUserState,
+} from "./AutomationRunRecords.ts"
+import type {
+	LightweightNode,
+	LightweightGraph,
+	PublicRunStatus,
+	DomainTriggerType,
+	StoredRunRecoverySource,
+	StoredRunTrigger,
+	StoredRunOutcome,
+	StoredActiveWait,
+	StoredPendingJoin,
+	StoredPendingParallelBranch,
+	StoredEachChildPriorItem,
+	StoredRunPosition,
+	StoredRunProgress,
+	StoredRunRecoveryMeta,
+} from "./AutomationRunRecords.ts"
 
 const RUNNING_SLOT_POLL = Duration.seconds(1)
 
@@ -171,21 +196,7 @@ const whenRunningSlotFrees = <A>(
 			)
 
 const utf8 = new TextEncoder()
-const MAX_STATE_KEYS = 32
-const MAX_STATE_BYTES = 64 * 1024
-const MAX_STATE_KEY_LENGTH = 128
 const DEFAULT_YES_NO_SURE_AT = 0.7
-const INTERNAL_STATE_REV_KEY = "$checkfu:rev"
-const INTERNAL_STATS_CURSOR_KEY = "$internal:stats"
-
-const sha256Hex = async (text: string): Promise<string> => {
-	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(text)))
-	let out = ""
-	for (const byte of digest) {
-		out += byte.toString(16).padStart(2, "0")
-	}
-	return out
-}
 
 export const nodeVisitKey = (node: string, visit: number): string =>
 	visit === 1 ? node : `${node}/${visit}`
@@ -200,354 +211,6 @@ const branchesOf = (steps: ReadonlyArray<AutomationRunStep>): ReadonlyArray<stri
 		Object.values(branch_runs ?? {}).filter((id) => id.startsWith("wfbranch_")),
 	)
 
-const PublicRunStatusSchema = Schema.Union([
-	Schema.Literal("queued"),
-	Schema.Literal("running"),
-	Schema.Literal("waiting"),
-	Schema.Literal("started"),
-	Schema.Literal("succeeded"),
-	Schema.Literal("skipped"),
-	Schema.Literal("failed"),
-	Schema.Literal("cancelled"),
-])
-
-const TriggerTypeSchema = Schema.Union([
-	Schema.Literal("manual"),
-	Schema.Literal("schedule"),
-	Schema.Literal("webhook"),
-	Schema.Literal("poll"),
-	Schema.Literal("mcp"),
-	Schema.Literal("platform"),
-	Schema.Literal("replay"),
-])
-
-const StoredRunRecoverySourceSchema = Schema.Struct({
-	run_id: Schema.String,
-	run: Schema.Finite,
-	node: Schema.String,
-	position: Schema.Finite,
-	branch: Schema.optionalKey(
-		Schema.Struct({
-			branch_id: Schema.String,
-			node: Schema.String,
-			position: Schema.Finite,
-		}),
-	),
-})
-
-const StoredRunTriggerSchema = Schema.Struct({
-	run: Schema.Finite,
-	automation_name: Schema.optionalKey(Schema.String),
-	automation_revision: Schema.optionalKey(Schema.Finite),
-	trigger_type: Schema.optionalKey(TriggerTypeSchema),
-	scheduled_at: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
-	delivery: Schema.optionalKey(AutomationDelivery),
-	trigger_payload: Schema.optionalKey(Schema.Json),
-	session_id: Schema.optionalKey(Schema.String),
-	agent_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	agent_version: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
-	environment_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	text: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	session_inputs: Schema.optionalKey(Schema.String),
-	rerun_of: Schema.optionalKey(Schema.Finite),
-	parent_run_id: Schema.optionalKey(Schema.String),
-	parent_wait_id: Schema.optionalKey(Schema.String),
-	parent_fork_node: Schema.optionalKey(Schema.String),
-	parent_branch_name: Schema.optionalKey(Schema.String),
-	parent_join_kind: Schema.optionalKey(
-		Schema.Union([
-			Schema.Literal("child"),
-			Schema.Literal("parallel"),
-			Schema.Literal("each_child"),
-		]),
-	),
-	is_inline_branch: Schema.optionalKey(Schema.Boolean),
-	root_run_id: Schema.optionalKey(Schema.String),
-	ancestors: Schema.optionalKey(Schema.Array(Schema.String)),
-	start_node: Schema.optionalKey(Schema.String),
-	recovery: Schema.optionalKey(StoredRunRecoverySourceSchema),
-	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
-})
-
-const StoredRunOutcomeSchema = Schema.Struct({
-	public_status: PublicRunStatusSchema,
-	result: Schema.optionalKey(Schema.String),
-	session_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	agent: Schema.optionalKey(
-		Schema.NullOr(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
-	),
-	error: Schema.optionalKey(
-		Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
-	),
-	stored_outputs: Schema.optionalKey(Schema.Boolean),
-})
-
-const StoredGuardSnapshotSchema = Schema.Struct({
-	answer: Schema.Union([
-		Schema.Literal("run"),
-		Schema.Literal("review"),
-		Schema.Literal("refuse"),
-		Schema.Literal("unsure"),
-	]),
-	probabilities: Schema.Record(Schema.String, Schema.Finite),
-	input_tokens: Schema.optionalKey(NonNegativeInt),
-})
-
-export const StoredActiveWaitSchema = Schema.Struct({
-	wait_id: Schema.String,
-	node: Schema.String,
-	kind: Schema.Union([
-		Schema.Literal("delay"),
-		Schema.Literal("approval"),
-		Schema.Literal("signal"),
-	]),
-	visit: Schema.optionalKey(Schema.Finite),
-	message: Schema.NullOr(Schema.String),
-	deadline_at: Schema.Finite,
-	token: Schema.optionalKey(Schema.String),
-	started_at: Schema.optionalKey(Schema.Finite),
-	guard: Schema.optionalKey(StoredGuardSnapshotSchema),
-})
-
-const StoredJudgmentFailureSchema = Schema.Struct({
-	error_type: Schema.String,
-	message: Schema.String,
-	unrecoverable: Schema.Boolean,
-})
-
-const StoredPendingParallelBranchSchema = Schema.Struct({
-	name: Schema.String,
-	kind: Schema.Union([Schema.Literal("inline"), Schema.Literal("child"), Schema.Literal("reused")]),
-	run_id: Schema.optionalKey(Schema.String),
-	deadline_at: Schema.optionalKey(Schema.Finite),
-	reused_output: Schema.optionalKey(Schema.Json),
-	start_error: Schema.optionalKey(StoredJudgmentFailureSchema),
-})
-
-const StoredEachChildPriorItemSchema = Schema.Union([
-	Schema.Struct({
-		ok: Schema.Literal(true),
-		output: Schema.Json,
-	}),
-	Schema.Struct({
-		ok: Schema.Literal(false),
-		error_type: Schema.String,
-		message: Schema.String,
-		unrecoverable: Schema.Boolean,
-	}),
-])
-
-export const StoredPendingJoinSchema = Schema.Union([
-	Schema.Struct({
-		kind: Schema.Literal("child"),
-		wait_id: Schema.String,
-		node: Schema.String,
-		visit: Schema.Finite,
-		started_at: Schema.Finite,
-		child_run_id: Schema.String,
-		deadline_at: Schema.Finite,
-	}),
-	Schema.Struct({
-		kind: Schema.Literal("parallel"),
-		wait_id: Schema.String,
-		fork_node_id: Schema.String,
-		node: Schema.String,
-		visit: Schema.Finite,
-		started_at: Schema.Finite,
-		timeout_round: Schema.Finite,
-		branches: Schema.Array(StoredPendingParallelBranchSchema),
-	}),
-	Schema.Struct({
-		kind: Schema.Literal("each_child"),
-		wait_id: Schema.String,
-		node: Schema.String,
-		visit: Schema.Finite,
-		started_at: Schema.Finite,
-		item_index: Schema.Finite,
-		child_run_id: Schema.String,
-		deadline_at: Schema.Finite,
-		prior_items: Schema.Array(StoredEachChildPriorItemSchema),
-	}),
-])
-
-const ChildRunOutcomeSchema = Schema.Struct({
-	status: Schema.Union([
-		Schema.Literal("started"),
-		Schema.Literal("skipped"),
-		Schema.Literal("succeeded"),
-		Schema.Literal("failed"),
-		Schema.Literal("cancelled"),
-	]),
-	result: Schema.optionalKey(Schema.String),
-	error: Schema.optionalKey(Schema.String),
-	error_type: Schema.optionalKey(Schema.String),
-	unrecoverable: Schema.optionalKey(Schema.Boolean),
-})
-
-const AutomationSessionPositionSchema = Schema.Struct({
-	after: Schema.NullOr(Schema.String),
-	pending: Schema.Array(Schema.String),
-})
-
-export const StoredRunPositionSchema = Schema.Struct({
-	public_status: Schema.optionalKey(PublicRunStatusSchema),
-	execution_deadline: Schema.optionalKey(Schema.Finite),
-	active_wait: Schema.optionalKey(Schema.NullOr(StoredActiveWaitSchema)),
-	pending_join: Schema.optionalKey(Schema.NullOr(StoredPendingJoinSchema)),
-	branch_ids: Schema.optionalKey(Schema.Array(Schema.String)),
-	active_session: Schema.optionalKey(
-		Schema.NullOr(
-			Schema.Struct({
-				session_id: Schema.String,
-				turn: Schema.Finite,
-				node: Schema.optionalKey(Schema.String),
-				visit: Schema.optionalKey(Schema.Finite),
-				agent: Schema.optionalKey(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
-				since: Schema.optionalKey(Schema.Finite),
-			}),
-		),
-	),
-	active_batch: Schema.optionalKey(
-		Schema.NullOr(Schema.Struct({ node: Schema.String, visit: Schema.Finite })),
-	),
-	session_cursors: Schema.optionalKey(
-		Schema.Record(Schema.String, AutomationSessionPositionSchema),
-	),
-	in_flight: Schema.optionalKey(
-		Schema.Struct({
-			node: Schema.String,
-			visit: Schema.Finite,
-			since: Schema.optionalKey(Schema.Finite),
-		}),
-	),
-})
-
-const StoredRunProgressSchema = Schema.Struct({
-	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
-	branch_steps: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(AutomationRunStep))),
-	inherited_steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
-})
-
-const StoredRunRecoveryMetaSchema = Schema.Struct({
-	recovery_run_id: Schema.optionalKey(Schema.String),
-	recovery_run: Schema.optionalKey(Schema.Finite),
-	source_run_id: Schema.optionalKey(Schema.String),
-})
-
-const AutomationInternalStatsSchema = Schema.Struct({
-	last_run_at: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
-	started_count: Schema.optionalKey(Schema.Finite),
-	skipped_count: Schema.optionalKey(Schema.Finite),
-	delivery_erasure_revision: Schema.optionalKey(Schema.Finite),
-	workflow_usage: Schema.optionalKey(AutomationWorkflowUsage),
-})
-
-const StoredScheduleSchema = Schema.Union([
-	Schema.Struct({
-		type: Schema.Literal("cron"),
-		expression: Schema.String,
-		timezone: Schema.String,
-	}),
-	Schema.Struct({
-		type: Schema.Literal("once"),
-		at: Schema.Finite,
-	}),
-])
-
-const LightweightNodeSchema = Schema.Struct({
-	type: Schema.String,
-	result: Schema.optionalKey(Schema.String),
-	key: Schema.optionalKey(Schema.String),
-	value: Schema.optionalKey(Schema.Json),
-	for: Schema.optionalKey(Schema.Finite),
-	then: Schema.optionalKey(
-		Schema.Struct({
-			out: Schema.optionalKey(Schema.NullOr(Schema.String)),
-		}),
-	),
-	branches: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
-})
-type LightweightNode = typeof LightweightNodeSchema.Type
-
-const LightweightGraphSchema = Schema.Struct({
-	start: Schema.String,
-	nodes: Schema.Record(Schema.String, LightweightNodeSchema),
-})
-type LightweightGraph = typeof LightweightGraphSchema.Type
-
-const ResolveWaitPayloadSchema = Schema.Struct({
-	resolution: Schema.optionalKey(Schema.String),
-	token: Schema.optionalKey(Schema.String),
-})
-
-const decodeAutomationStatsJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(AutomationInternalStatsSchema),
-)
-const decodeRunTriggerJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(StoredRunTriggerSchema),
-)
-const decodeRunOutcomeJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(StoredRunOutcomeSchema),
-)
-const decodeRunPositionJson = decodeStoredOrThrow(
-	Schema.fromJsonString(StoredRunPositionSchema),
-	"position_json",
-)
-const decodeRunProgressJson = decodeStoredOrThrow(
-	Schema.fromJsonString(StoredRunProgressSchema),
-	"progress_json",
-)
-const decodeRunRecoveryJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(StoredRunRecoveryMetaSchema),
-)
-const decodeStoredScheduleJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(StoredScheduleSchema),
-)
-const decodeJsonValue = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
-const decodeSessionPositionJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(AutomationSessionPositionSchema),
-)
-const decodeLightweightGraphJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(LightweightGraphSchema),
-)
-const decodeResolveWaitPayload = Schema.decodeUnknownOption(ResolveWaitPayloadSchema)
-const decodeChildRunOutcomeJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(ChildRunOutcomeSchema),
-)
-
-export type PublicRunStatus =
-	| "queued"
-	| "running"
-	| "waiting"
-	| "started"
-	| "succeeded"
-	| "skipped"
-	| "failed"
-	| "cancelled"
-
-export type DomainTriggerType = "schedule" | "manual" | "platform" | "poll"
-
-export const toDomainTrigger = (
-	triggerType: StartAutomationRunInput["trigger_type"] | string,
-): DomainTriggerType => {
-	if (triggerType === "schedule" || triggerType === "platform" || triggerType === "poll") {
-		return triggerType
-	}
-	return "manual"
-}
-
-export interface StoredRunRecoverySource {
-	readonly run_id: string
-	readonly run: number
-	readonly node: string
-	readonly position: number
-	readonly branch?: {
-		readonly branch_id: string
-		readonly node: string
-		readonly position: number
-	}
-}
-
 const runDefaults = (
 	current: AutomationDetailsRecord,
 	trigger: StoredRunTrigger | null,
@@ -555,181 +218,6 @@ const runDefaults = (
 	trigger?.agent_id
 		? { ...current, agent_id: trigger.agent_id, agent_version: trigger.agent_version ?? 0 }
 		: current
-
-export interface StoredRunTrigger {
-	readonly run: number
-	readonly automation_name: string
-	readonly automation_revision: number
-	readonly trigger_type: StartAutomationRunInput["trigger_type"]
-	readonly scheduled_at: number | null
-	readonly delivery?: AutomationDelivery
-	readonly trigger_payload?: unknown
-	readonly session_id: string
-	readonly agent_id: string | null
-	readonly agent_version: number | null
-	readonly environment_id: string | null
-	readonly text: string | null
-	readonly session_inputs?: string
-	readonly rerun_of?: number
-	readonly parent_run_id?: string
-	readonly parent_wait_id?: string
-	readonly parent_fork_node?: string
-	readonly parent_branch_name?: string
-	readonly parent_join_kind?: "child" | "parallel" | "each_child"
-	readonly is_inline_branch?: boolean
-	readonly root_run_id?: string
-	readonly ancestors?: ReadonlyArray<string>
-	readonly start_node?: string
-	readonly recovery?: StoredRunRecoverySource
-	readonly platform_origin?: PlatformAutomationOrigin
-}
-
-export interface StoredRunOutcome {
-	readonly public_status: PublicRunStatus
-	readonly result?: string
-	readonly session_id?: string | null
-	readonly agent?: { readonly id: string; readonly version: number } | null
-	readonly error?: { readonly type: string; readonly message: string } | null
-	readonly stored_outputs?: boolean
-}
-
-export type StoredActiveWait = typeof StoredActiveWaitSchema.Type
-export type StoredPendingJoin = typeof StoredPendingJoinSchema.Type
-export type StoredPendingParallelBranch = typeof StoredPendingParallelBranchSchema.Type
-export type StoredEachChildPriorItem = typeof StoredEachChildPriorItemSchema.Type
-
-export interface StoredRunPosition {
-	readonly public_status?: PublicRunStatus
-	readonly execution_deadline?: number
-	readonly active_wait?: StoredActiveWait | null
-	readonly pending_join?: StoredPendingJoin | null
-	readonly branch_ids?: ReadonlyArray<string>
-	/**
-	 * The session an agent step waits on, and its turn. Its node, visit and agent let a drive that
-	 * takes the run over read the same turn instead of starting another.
-	 */
-	readonly active_session?: {
-		readonly session_id: string
-		readonly turn: number
-		readonly node?: string
-		readonly visit?: number
-		readonly agent?: { readonly id: string; readonly version: number }
-		/** When the turn was sent, which its step's timeout counts from. */
-		readonly since?: number
-	} | null
-	/** The batch step whose items' Sessions run; any drive takes it up from its kept items. */
-	readonly active_batch?: { readonly node: string; readonly visit: number } | null
-	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
-	/**
-	 * The node whose action was last sent; a run re-driven after a Worker crash resumes here.
-	 * `since` is when the node was first marked, which is when its step began.
-	 */
-	readonly in_flight?: { readonly node: string; readonly visit: number; readonly since?: number }
-}
-
-export interface StoredRunProgress {
-	readonly steps: ReadonlyArray<AutomationRunStep>
-	readonly branch_steps?: Readonly<Record<string, ReadonlyArray<AutomationRunStep>>>
-	readonly inherited_steps?: ReadonlyArray<AutomationRunStep>
-}
-
-export interface StoredRunRecoveryMeta {
-	readonly recovery_run_id?: string
-	readonly recovery_run?: number
-	readonly source_run_id?: string
-}
-
-export interface AutomationInternalStats {
-	readonly last_run_at: number | null
-	readonly started_count: number
-	readonly skipped_count: number
-	readonly delivery_erasure_revision: number
-	readonly workflow_usage?: AutomationWorkflowUsage
-	/** The last poll, kept apart from these counters and written only by the poll alarm. */
-	readonly last_poll?: PollState
-}
-
-export const readAutomationStats = (stub: AutomationStub): Effect.Effect<AutomationInternalStats> =>
-	Effect.map(
-		Effect.all([
-			stub.getPollingCursor(INTERNAL_STATS_CURSOR_KEY),
-			stub.getPollingCursor(POLL_STATE_KEY),
-		]),
-		([raw, rawPoll]) => {
-			const parsed =
-				raw === null || raw === ""
-					? undefined
-					: Option.getOrUndefined(decodeAutomationStatsJson(raw))
-			const lastPoll =
-				rawPoll === null ? undefined : Option.getOrUndefined(decodePollState(rawPoll))
-			return {
-				last_run_at: parsed?.last_run_at ?? null,
-				started_count: parsed?.started_count ?? 0,
-				skipped_count: parsed?.skipped_count ?? 0,
-				delivery_erasure_revision: parsed?.delivery_erasure_revision ?? 0,
-				...(parsed?.workflow_usage === undefined ? {} : { workflow_usage: parsed.workflow_usage }),
-				...(lastPoll === undefined ? {} : { last_poll: lastPoll }),
-			}
-		},
-	)
-
-export const patchAutomationStats = (
-	stub: AutomationStub,
-	update: (current: AutomationInternalStats) => AutomationInternalStats,
-): Effect.Effect<AutomationInternalStats> =>
-	Effect.gen(function* () {
-		const current = yield* readAutomationStats(stub)
-		const next = update(current)
-		const { last_poll: _lastPoll, ...counters } = next
-		yield* stub.setPollingCursor(INTERNAL_STATS_CURSOR_KEY, JSON.stringify(counters))
-		return next
-	})
-
-export const parseRunTrigger = (raw: string): StoredRunTrigger | null => {
-	if (raw === "") {
-		return null
-	}
-	const parsed = Option.getOrUndefined(decodeRunTriggerJson(raw))
-	if (parsed === undefined) {
-		return null
-	}
-	return {
-		run: parsed.run,
-		automation_name: parsed.automation_name ?? "",
-		automation_revision: parsed.automation_revision ?? 1,
-		trigger_type: parsed.trigger_type ?? "manual",
-		scheduled_at: parsed.scheduled_at ?? null,
-		...(parsed.delivery === undefined ? {} : { delivery: parsed.delivery }),
-		...(parsed.trigger_payload === undefined ? {} : { trigger_payload: parsed.trigger_payload }),
-		session_id: parsed.session_id ?? "",
-		agent_id: parsed.agent_id ?? null,
-		agent_version: parsed.agent_version ?? null,
-		environment_id: parsed.environment_id ?? null,
-		text: parsed.text ?? null,
-		...(parsed.session_inputs === undefined ? {} : { session_inputs: parsed.session_inputs }),
-		...(parsed.rerun_of === undefined ? {} : { rerun_of: parsed.rerun_of }),
-		...(parsed.parent_run_id === undefined ? {} : { parent_run_id: parsed.parent_run_id }),
-		...(parsed.parent_wait_id === undefined ? {} : { parent_wait_id: parsed.parent_wait_id }),
-		...(parsed.parent_fork_node === undefined ? {} : { parent_fork_node: parsed.parent_fork_node }),
-		...(parsed.parent_branch_name === undefined
-			? {}
-			: { parent_branch_name: parsed.parent_branch_name }),
-		...(parsed.parent_join_kind === undefined ? {} : { parent_join_kind: parsed.parent_join_kind }),
-		...(parsed.is_inline_branch === undefined ? {} : { is_inline_branch: parsed.is_inline_branch }),
-		...(parsed.root_run_id === undefined ? {} : { root_run_id: parsed.root_run_id }),
-		...(parsed.ancestors === undefined ? {} : { ancestors: parsed.ancestors }),
-		...(parsed.start_node === undefined ? {} : { start_node: parsed.start_node }),
-		...(parsed.recovery === undefined ? {} : { recovery: parsed.recovery }),
-		...(parsed.platform_origin === undefined ? {} : { platform_origin: parsed.platform_origin }),
-	}
-}
-
-export const parseRunOutcome = (raw: string): StoredRunOutcome | null => {
-	if (raw === "") {
-		return null
-	}
-	return Option.getOrNull(decodeRunOutcomeJson(raw))
-}
 
 const MODEL_BUDGET_REACHED = {
 	error_type: "budget_reached",
@@ -745,132 +233,7 @@ const MODEL_PRICE_UNKNOWN = {
 		"An earlier model call of this run has no known price, so under a budget the model call was refused.",
 }
 
-export const parseRunPosition = (raw: string): StoredRunPosition => {
-	if (raw === "") {
-		return {}
-	}
-	return decodeRunPositionJson(raw)
-}
-
-/** An answered wait stays in the position until its step is saved, so a crashed run can resume it. */
-export const openWaitOf = (
-	meta: Pick<AutomationRunMeta, "status">,
-	position: StoredRunPosition,
-): StoredActiveWait | null => (meta.status === "waiting" ? (position.active_wait ?? null) : null)
-
-export const parseRunProgress = (raw: string): StoredRunProgress => {
-	if (raw === "") {
-		return { steps: [] }
-	}
-	const parsed = decodeRunProgressJson(raw)
-	return {
-		steps: parsed.steps ?? [],
-		...(parsed.branch_steps === undefined ? {} : { branch_steps: parsed.branch_steps }),
-		...(parsed.inherited_steps === undefined ? {} : { inherited_steps: parsed.inherited_steps }),
-	}
-}
-
-export const parseRunRecovery = (raw: string | null): StoredRunRecoveryMeta => {
-	if (raw === null || raw === "") {
-		return {}
-	}
-	return Option.getOrElse(decodeRunRecoveryJson(raw), () => ({}))
-}
-
-export const parseAutomationScheduleJson = (
-	raw: string | null,
-):
-	| { readonly type: "cron"; readonly expression: string; readonly timezone: string }
-	| { readonly type: "once"; readonly at: number }
-	| null => {
-	if (raw === null || raw === "") {
-		return null
-	}
-	return Option.getOrNull(decodeStoredScheduleJson(raw))
-}
-
-export const encodeAutomationScheduleJson = (
-	schedule:
-		| { readonly type: "cron"; readonly expression: string; readonly timezone: string }
-		| { readonly type: "once"; readonly at: number }
-		| AutomationSchedule
-		| null,
-): string | null => (schedule === null ? null : JSON.stringify(schedule))
-
-export const fitsAutomationStateValues = (values: Schema.JsonObject): boolean => {
-	const text = JSON.stringify(values)
-	if (utf8.encode(text).byteLength > MAX_STATE_BYTES) {
-		return false
-	}
-	const keys = Object.keys(values)
-	return (
-		keys.length <= MAX_STATE_KEYS &&
-		keys.every(
-			(key) => key.length > 0 && key.length <= MAX_STATE_KEY_LENGTH && !key.startsWith("$checkfu:"),
-		)
-	)
-}
-
-export const readAutomationUserState = (
-	stub: AutomationStub,
-): Effect.Effect<{ readonly revision: number; readonly values: Schema.JsonObject }> =>
-	Effect.map(stub.getStateValues(), (rawMap) => {
-		let revision = 0
-		const values: Record<string, Schema.Json> = {}
-		for (const [key, rawVal] of Object.entries(rawMap)) {
-			if (key === INTERNAL_STATE_REV_KEY) {
-				const parsedRev = Number(rawVal)
-				if (Number.isSafeInteger(parsedRev) && parsedRev >= 0) {
-					revision = parsedRev
-				}
-				continue
-			}
-			if (key.startsWith("$checkfu:")) {
-				continue
-			}
-			values[key] = Option.getOrElse(decodeJsonValue(rawVal), () => rawVal)
-		}
-		return { revision, values }
-	})
-
-export const commitAutomationUserState = (
-	stub: AutomationStub,
-	expectedRevision: number,
-	nextValues: Schema.JsonObject,
-): Effect.Effect<
-	| { readonly ok: true; readonly revision: number }
-	| { readonly ok: false; readonly reason: "conflict" | "over_budget" }
-> =>
-	Effect.gen(function* () {
-		if (!fitsAutomationStateValues(nextValues)) {
-			return { ok: false as const, reason: "over_budget" as const }
-		}
-		const current = yield* readAutomationUserState(stub)
-		if (current.revision !== expectedRevision) {
-			return { ok: false as const, reason: "conflict" as const }
-		}
-		const nextRevision = current.revision + 1
-		const hadDeletes = Object.keys(current.values).some((key) => !Object.hasOwn(nextValues, key))
-		if (hadDeletes) {
-			yield* stub.resetStateValues()
-		}
-		for (const [key, value] of Object.entries(nextValues)) {
-			yield* stub.setStateValue(key, JSON.stringify(value))
-		}
-		yield* stub.setStateValue(INTERNAL_STATE_REV_KEY, String(nextRevision))
-		return { ok: true as const, revision: nextRevision }
-	})
-
-export const resetAutomationUserState = (stub: AutomationStub): Effect.Effect<number> =>
-	Effect.gen(function* () {
-		const current = yield* readAutomationUserState(stub)
-		const nextRevision = current.revision + 1
-		yield* stub.resetStateValues()
-		yield* stub.setStateValue(INTERNAL_STATE_REV_KEY, String(nextRevision))
-		return nextRevision
-	})
-
-export const makeDeploymentRunListingRow = (input: {
+const makeDeploymentRunListingRow = (input: {
 	readonly id: string
 	readonly workspace_id: string
 	readonly created_at: number
@@ -1309,7 +672,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			[],
 		)
 	const syncRunListing = (...row: Parameters<typeof recordRunListing>) =>
-		recordRunListing(...row).pipe(Effect.ignore)
+		recordRunListing(...row).pipe(Effect.ignoreCause)
 
 	const makeOutputStorage = (
 		workspaceId: WorkspaceId,
@@ -1703,7 +1066,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			yield* sessionRunner
 				.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
-				.pipe(Effect.ignore)
+				.pipe(Effect.ignoreCause)
 			return {
 				exit: "error" as const,
 				session_id: sessionId,
@@ -1828,6 +1191,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			readonly guard?: AutomationGuardSnapshot
 		}
 		readonly resumedChild?: {
+			readonly waitId: string
 			readonly node: string
 			readonly visit: number
 			readonly startedAt: number
@@ -1837,6 +1201,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			>
 		}
 		readonly resumedEachChild?: {
+			readonly waitId: string
 			readonly node: string
 			readonly visit: number
 			readonly startedAt: number
@@ -1853,6 +1218,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			>
 		}
 		readonly resumedParallel?: {
+			readonly waitId: string
 			readonly node: string
 			readonly visit: number
 			readonly startedAt: number
@@ -2477,7 +1843,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								outputJson: JSON.stringify(completed),
 								error: completed.error?.message ?? null,
 							} as const
-							const wait = params.resumedWait
+							// what the run parked on stays in its position until the step it became is recorded
+							const wait =
+								params.resumedWait ??
+								params.resumedChild ??
+								params.resumedEachChild ??
+								params.resumedParallel
 							const consuming =
 								wait !== undefined &&
 								wait.node === completed.node &&
@@ -2486,7 +1857,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							if (consuming) {
 								const current = yield* runStub.getDetails()
 								const pos = parseRunPosition(current.position_json)
-								if (pos.active_wait?.wait_id !== wait.waitId || current.cancel_requested) {
+								if (
+									(pos.active_wait ?? pos.pending_join)?.wait_id !== wait.waitId ||
+									current.cancel_requested
+								) {
 									return yield* Effect.interrupt
 								}
 								checkpoint = {
@@ -2494,6 +1868,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									position_json: JSON.stringify({
 										...pos,
 										active_wait: null,
+										pending_join: null,
 										in_flight: afterWait,
 									}),
 								}
@@ -2942,11 +2317,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										},
 									}
 								}
-								if (
-									sent.status !== "ok" ||
-									sent.turn !== turn + 1 ||
-									sent.turn > MAX_AUTOMATION_CRITERIA_ATTEMPTS
-								) {
+								if (sent.status !== "ok" || sent.turn <= turn) {
 									return {
 										...reply,
 										exit: "error" as const,
@@ -3376,6 +2747,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								...cur,
 								public_status: "waiting",
 								active_wait: activeWait,
+								in_flight: { node: id, visit, since: nowMs },
 							}))
 							yield* runStub.openWait({
 								waitId,
@@ -3419,6 +2791,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								consumedResumedChild = true
 								return { join: Effect.fromResult(params.resumedChild.result) }
 							}
+							yield* markInFlight
 							const ancestors = [...(params.trigger.ancestors ?? []), params.automationId]
 							if (
 								ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
@@ -3439,11 +2812,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								mode === "iterate"
 									? `${nodeVisitKey(nodeName, visitNum)}/${childCtx?.itemIndex ?? 0}`
 									: nodeVisitKey(nodeName, visitNum)
-							const prepared = yield* prepareAndStartRun(
+							const prepared = yield* startChildRun(
 								{
 									automation_id: request.automation_id,
 									workspace_id: params.workspaceId,
 									trigger_type: "manual",
+									slot_id: `child:${params.runId}/${waitId}`,
 									delivery: { source: "manual", body: request.body },
 								},
 								{
@@ -3519,6 +2893,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								consumedResumedParallel = true
 								return params.resumedParallel.branches
 							}
+							yield* markInFlight
 							const nowMs = yield* Clock.currentTimeMillis
 							const forkWaitId = nodeVisitKey(forkInput.node, forkInput.visit)
 							const storedBranches: Array<StoredPendingParallelBranch> = []
@@ -3753,11 +3128,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									})
 									continue
 								}
-								const prepared = yield* prepareAndStartRun(
+								const prepared = yield* startChildRun(
 									{
 										automation_id: childRequest.automation_id,
 										workspace_id: params.workspaceId,
 										trigger_type: "manual",
+										slot_id: `child:${params.runId}/${forkWaitId}/${branch.name}`,
 										delivery: { source: "manual", body: childRequest.body },
 									},
 									{
@@ -4216,7 +3592,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				positionJson: JSON.stringify({
 					...settledPos,
 					active_wait: null,
-					pending_join: null,
+					// names the children the settlement of a cancelled run still has to stop
+					pending_join: publicStatus === "cancelled" ? (pos.pending_join ?? null) : null,
 					active_session: null,
 					active_batch: null,
 					public_status: publicStatus,
@@ -4333,6 +3710,29 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					automation_id: run.automationId,
 				})
 			}
+			if (publicStatus === "cancelled") {
+				yield* cancelChildren(run.runId)
+			}
+		})
+
+	// Tries every child before it fails, so that one out of reach leaves no other running. The run
+	// object's alarm then settles the run again.
+	const cancelChildren = (runId: string): Effect.Effect<void> =>
+		Effect.gen(function* () {
+			const details = yield* automations.forRun(runId).getDetails()
+			const { branch_ids, pending_join: join } = parseRunPosition(details.position_json)
+			const childIds = new Set(branch_ids)
+			if (join?.kind === "parallel") {
+				for (const branch of join.branches) {
+					if (branch.kind !== "reused" && branch.run_id !== undefined) {
+						childIds.add(branch.run_id)
+					}
+				}
+			} else if (join !== undefined && join !== null) {
+				childIds.add(join.child_run_id)
+			}
+			const exits = yield* Effect.forEach(childIds, (id) => Effect.exit(requestCancel(id)))
+			yield* Exit.asVoidAll(exits)
 		})
 
 	const settleRun: AutomationRunExecutorService["settleRun"] = ({ runId, settlement }) =>
@@ -4478,7 +3878,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				admission.admittedAt !== undefined &&
 				(yield* automations.forRun(admission.runId).getRun()) === null
 			) {
-				if (nowMs - admission.admittedAt >= ADMISSION_CHECK_INTERVAL_MS) {
+				// only its parent starts a child, so a start that is not this one was cut
+				if (
+					extra?.parent_run_id !== undefined ||
+					nowMs - admission.admittedAt >= ADMISSION_CHECK_INTERVAL_MS
+				) {
 					admission = yield* autoStub.admitRun({ ...request, cutAdmittedAt: admission.admittedAt })
 				}
 				if (!admission.admitted && admission.reason === "duplicate") {
@@ -4674,6 +4078,29 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		)
 	}
 
+	/** Starts a child run, or finds the one a parent started before it was cut and runs its step again. */
+	const startChildRun = (input: StartAutomationRunInput, extra: StartRunInternalExtra) =>
+		Effect.map(prepareAndStartRun(input, extra), (prepared) => {
+			if (prepared.status !== "duplicate") {
+				return prepared
+			}
+			const { run_id } = prepared
+			const child = automations.forRun(run_id)
+			const forkWork = () =>
+				Effect.gen(function* () {
+					const run = yield* child.getRun()
+					const trigger = parseRunTrigger(run?.triggerJson ?? "")
+					if (trigger === null || run?.status === "running" || run?.status === "waiting") {
+						yield* child.armDrive(0)
+						return
+					}
+					// it ended before its parent waited for it
+					const outcome = yield* readChildRunOutcome(run_id)
+					yield* forkBackground(notifyParentOfSettlement(run_id, trigger, outcome), scope)
+				})
+			return { status: "started" as const, run_id, forkWork }
+		})
+
 	const startRunInternal = (
 		input: StartAutomationRunInput,
 		extra?: StartRunInternalExtra,
@@ -4712,12 +4139,20 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (duplicate !== undefined) {
 				return { status: "fired" as const, run_id: duplicate.run_id }
 			}
-			const started = yield* startRunInternal({
-				automation_id: input.automation_id,
-				workspace_id: input.workspace_id,
-				trigger_type: "mcp",
-				delivery: input.delivery,
-			})
+			const started = yield* startEventRun(
+				startRunInternal({
+					automation_id: input.automation_id,
+					workspace_id: input.workspace_id,
+					trigger_type: "mcp",
+					delivery: input.delivery,
+					slot_id: input.receipt_id,
+				}),
+				Effect.map(
+					tenants.forTenant(input.workspace_id).getMcpEventSubscription(input.subscription_id),
+					(current) =>
+						current !== null && current.status !== "revoked" && current.status !== "erased",
+				),
+			)
 			if (started.status === "not_found" || started.status === "archived") {
 				return { status: "not_found" as const }
 			}
@@ -4725,7 +4160,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return { status: "conflict" as const }
 			}
 			if (started.status === "at_capacity" || started.status === "starting") {
-				return { status: "rate_limited" as const, retry_at_ms: started.retry_at_ms }
+				return started
 			}
 			yield* autoStub.recordMcpEventFiring({
 				firing_id: input.receipt_id,
@@ -4834,13 +4269,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? ({ status: "cancelled" } satisfies ChildRunOutcome)
 					: yield* readChildRunOutcome(pendingJoin.child_run_id)
 				const result = childOutcomeToResult(pendingJoin.child_run_id, childOutcome, input.timedOut)
-				yield* runStub.patchDetails({
-					position_json: JSON.stringify({
-						...position,
-						pending_join: null,
-						public_status: "running",
-					} satisfies StoredRunPosition),
-				})
 				const resumeWork = executeGraphRun({
 					runId: input.runId,
 					rootRunId,
@@ -4856,6 +4284,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						? {}
 						: { inheritedInputs: progress.inherited_steps }),
 					resumedChild: {
+						waitId: pendingJoin.wait_id,
 						node: pendingJoin.node,
 						visit: pendingJoin.visit,
 						startedAt: pendingJoin.started_at,
@@ -4897,13 +4326,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								unrecoverable: item.unrecoverable,
 							}),
 				)
-				yield* runStub.patchDetails({
-					position_json: JSON.stringify({
-						...position,
-						pending_join: null,
-						public_status: "running",
-					} satisfies StoredRunPosition),
-				})
 				const resumeWork = executeGraphRun({
 					runId: input.runId,
 					rootRunId,
@@ -4919,6 +4341,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						? {}
 						: { inheritedInputs: progress.inherited_steps }),
 					resumedEachChild: {
+						waitId: pendingJoin.wait_id,
 						node: pendingJoin.node,
 						visit: pendingJoin.visit,
 						startedAt: pendingJoin.started_at,
@@ -4944,6 +4367,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			let forkRows = yield* runStub.listForkBranches(pendingJoin.fork_node_id)
 			let rowByBranchId = new Map(forkRows.map((r) => [r.branchId, r] as const))
 
+			let waitId = pendingJoin.wait_id
 			if (input.timedOut) {
 				for (const branch of pendingJoin.branches) {
 					if (branch.kind === "reused" || branch.run_id === undefined) {
@@ -5019,19 +4443,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					if (!won) {
 						return
 					}
+					waitId = nextWaitId
 					forkRows = rechecked
 					rowByBranchId = new Map(forkRows.map((r) => [r.branchId, r] as const))
 				}
 			}
-
-			const refreshedPosition = parseRunPosition((yield* runStub.getDetails()).position_json)
-			yield* runStub.patchDetails({
-				position_json: JSON.stringify({
-					...refreshedPosition,
-					pending_join: null,
-					public_status: "running",
-				} satisfies StoredRunPosition),
-			})
 
 			const branchStepsMap: Record<string, ReadonlyArray<AutomationRunStep>> = {}
 			const reusedBranchesMap: Record<string, Schema.Json> = {}
@@ -5106,6 +4522,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? {}
 					: { inheritedInputs: progress.inherited_steps }),
 				resumedParallel: {
+					waitId,
 					node: pendingJoin.node,
 					visit: pendingJoin.visit,
 					startedAt: pendingJoin.started_at,
@@ -5233,6 +4650,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const sent = position.active_session
 			const progress = parseRunProgress(details.progress_json)
 			const begun = inFlight !== undefined || progress.steps.length > 0
+			// a drive cut before it opened the wait it is parked on takes its node up again
+			const parkedOn = (position.active_wait ?? position.pending_join)?.wait_id
+			const parked =
+				parkedOn !== undefined && !(how.recovering && (yield* runStub.getWait(parkedOn)) === null)
 			if (
 				details.cancel_requested ||
 				(inFlight === undefined
@@ -5243,8 +4664,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							position.active_batch?.node === inFlight.node &&
 							position.active_batch.visit === inFlight.visit
 						)) ||
-				(position.active_wait !== undefined && position.active_wait !== null) ||
-				(position.pending_join !== undefined && position.pending_join !== null) ||
+				parked ||
 				progress.steps.some(
 					(step) => step.node === inFlight?.node && (step.visit ?? 1) === inFlight.visit,
 				)
@@ -5392,18 +4812,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					{ discard: true },
 				)
 			}
-			const childIds = new Set<string>(pos.branch_ids ?? [])
-			if (pos.pending_join !== undefined && pos.pending_join !== null) {
-				if (pos.pending_join.kind === "child" || pos.pending_join.kind === "each_child") {
-					childIds.add(pos.pending_join.child_run_id)
-				} else {
-					for (const branch of pos.pending_join.branches) {
-						if (branch.kind !== "reused" && branch.run_id !== undefined) {
-							childIds.add(branch.run_id)
-						}
-					}
-				}
-			}
 			const fiber = activeRunFibers.get(runId)
 			if (fiber !== undefined) {
 				activeRunFibers.delete(runId)
@@ -5413,27 +4821,22 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (trigger === null) {
 				return { cancelled: false }
 			}
-			const cancelled = yield* settleRunOutcome(
-				{
-					runId,
-					automationId: AutomationId.make(meta.automationId),
-					workspaceId: WorkspaceId.make(meta.tenantId),
-					trigger,
-					createdAt: meta.createdAt,
-					isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
-				},
-				"cancelled",
-				"cancelled",
-				{ public_status: "cancelled" },
-				null,
-			)
-			if (!cancelled) {
-				return { cancelled: false }
+			return {
+				cancelled: yield* settleRunOutcome(
+					{
+						runId,
+						automationId: AutomationId.make(meta.automationId),
+						workspaceId: WorkspaceId.make(meta.tenantId),
+						trigger,
+						createdAt: meta.createdAt,
+						isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
+					},
+					"cancelled",
+					"cancelled",
+					{ public_status: "cancelled" },
+					null,
+				),
 			}
-			for (const childId of childIds) {
-				yield* requestCancel(childId).pipe(Effect.ignore)
-			}
-			return { cancelled: true }
 		})
 
 	const findFailedInlineLeaf = (

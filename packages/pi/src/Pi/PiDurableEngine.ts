@@ -75,7 +75,7 @@ import { machineTimeIn, outputCutIn, subagentSessionIn } from "../Workspace/PiWo
 import { detailsWereCut } from "./PiResultBounds.ts"
 import { filteredTool } from "./PiBrands.ts"
 import { REQUEST_CONNECTION_TOOL, disabledBuiltinTools } from "../Protocol/BuiltinTools.ts"
-import { decodeAgentTools } from "../Protocol/Connectors.ts"
+import { canReadAgentTools, decodeAgentTools } from "../Protocol/Connectors.ts"
 import { rejectionIn } from "./PiRejection.ts"
 import {
 	beginTurnUsage,
@@ -85,7 +85,7 @@ import {
 	settleTurnUsage,
 } from "./PiTurnUsage.ts"
 import { failedHarnessTurn, unavailableModelCredential } from "../Harness/HarnessTurn.ts"
-import { REPEATED_CALLS_MESSAGE, TOOL_LIMIT_MESSAGE } from "../Harness/ToolLimit.ts"
+import { REPEATED_CALLS_MESSAGE, toolLimitMessage } from "../Harness/ToolLimit.ts"
 import {
 	HarnessAnswerRefused,
 	mcpServerErrorKey,
@@ -172,7 +172,11 @@ interface AssistantTurn {
 type TurnSnapshotMode = "paused" | "done" | "model-error" | "unanswered" | "limited"
 
 /** A limit of the harness's own that ended the turn: too many tool calls, or one call repeated too often. */
-type TurnLimit = "tool_calls" | "repeated_calls"
+/** The reply of a turn one of its limits ended. */
+interface TurnLimit {
+	readonly text: string
+	readonly stop_reason: { readonly type: "tool_limit" | "refusal" }
+}
 
 interface TurnSnapshot {
 	readonly record: InputSubmission | undefined
@@ -397,7 +401,7 @@ const readTurnSnapshot = async (
 	const delegations = new Set<string>()
 	const delegatedBy = new Set<TaskId>()
 	// The event reader must not reserve execution slots for old transcripts or policy refusals.
-	const projected = turnCalls()
+	const projected = turnCalls(options.calls?.limit)
 	for (const taskId of options.calls?.admitted() ?? []) {
 		projected.admit(taskId)
 	}
@@ -1568,9 +1572,12 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 				settled.status === "paused"
 					? undefined
 					: backend.toolLimitReached?.(operationId) === true
-						? "tool_calls"
+						? {
+								text: toolLimitMessage((backend.turnCalls?.(turn) ?? turnCalls()).limit),
+								stop_reason: { type: "tool_limit" },
+							}
 						: backend.repeatedCallsReached?.(operationId) === true
-							? "repeated_calls"
+							? { text: REPEATED_CALLS_MESSAGE, stop_reason: { type: "refusal" } }
 							: undefined
 			const mode: TurnSnapshotMode =
 				settled.status === "paused"
@@ -1673,9 +1680,8 @@ const settledOutcome = (
 				ok: true,
 				reply: {
 					thinking: null,
-					text: limit === "tool_calls" ? TOOL_LIMIT_MESSAGE : REPEATED_CALLS_MESSAGE,
+					...limit,
 					...usage,
-					stop_reason: { type: limit === "tool_calls" ? "tool_limit" : "refusal" },
 				},
 			}
 		}
@@ -1846,6 +1852,12 @@ export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
 		if (refusal !== undefined) {
 			return failedHarnessTurn(refusal.error_type, refusal.message, true)
 		}
+	}
+	if (request.tools !== undefined && !canReadAgentTools(request.tools)) {
+		return failedHarnessTurn(
+			"agent_tools_unreadable",
+			"This release cannot read the agent's tools, so the turn did not start without them.",
+		)
 	}
 	const admitted = yield* admitPiTurn(backend, request)
 	if (admitted === "missing_model_credential") {

@@ -9,6 +9,8 @@ import { captureTurnOf } from "./session-capture.ts"
 const REFRESH_MS = 250
 
 const CHANGES_SNAPSHOT: ReadonlySet<SessionEventType> = new Set([
+	"user.message",
+	"user.message_cancelled",
 	"session.status_running",
 	"span.model_request_end",
 	"session.status_idle",

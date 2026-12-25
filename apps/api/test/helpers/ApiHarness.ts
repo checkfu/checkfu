@@ -43,6 +43,8 @@ import { WorkflowHttp, WorkflowModel, SessionInputsUnresolved } from "@checkfu/d
 import { makeAutomationModelService } from "../../src/Workflow/AutomationModel.ts"
 import type { WorkflowModelDispatch } from "../../src/Workflow/AutomationModel.ts"
 import { AutomationHttpNetwork, makeAutomationHttp } from "../../src/Workflow/AutomationHttp.ts"
+import { AutomationClient } from "../../src/Workflow/AutomationClient.ts"
+import type { AutomationClientService } from "../../src/Workflow/AutomationClient.ts"
 import { makeAutomationClientMemory } from "../../src/Workflow/AutomationClientMemory.ts"
 import { AutomationResourcesLive } from "../../src/Workflow/AutomationResources.ts"
 import { AutomationRunExecutorLive } from "../../src/Workflow/AutomationRunExecutor.ts"
@@ -126,6 +128,7 @@ import { restoreWorkspace } from "../../src/Workspace/WorkspaceRestore.ts"
 import { pinWorkspaceEnvironment } from "../../src/Workspace/WorkspaceShapes.ts"
 import { WORKSPACE_COMMIT_STEP } from "../../src/Session/SessionStore.ts"
 import type {
+	MachineStatus,
 	ProcessAnswer,
 	ProcessCall,
 	RepositoryMount,
@@ -445,6 +448,7 @@ export const makePiDurableTestLayer = (
 		executionEnv,
 		vaults,
 		wrapSessionClient,
+		wrapAutomationClient = (client) => client,
 		beforePrepare,
 		steer,
 		abortGrace = AbortGrace.defaultValue(),
@@ -459,12 +463,14 @@ export const makePiDurableTestLayer = (
 		workflowModelDispatch,
 		verify,
 		processes,
+		machineStatus,
 	}: {
 		readonly env?: Record<string, string>
 		readonly registry?: () => Registry
 		readonly executionEnv?: ExecutionEnv
 		readonly vaults?: typeof VaultsTestLive
 		readonly wrapSessionClient?: (client: SessionClientService) => SessionClientService
+		readonly wrapAutomationClient?: (client: AutomationClientService) => AutomationClientService
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
 		/** Answers for the harness when a message asks to steer the running turn; it refuses when omitted. */
 		readonly steer?: (text: string) => "steered" | "idle"
@@ -482,6 +488,8 @@ export const makePiDurableTestLayer = (
 		readonly verify?: (step: RunVerifyStep) => RunVerification
 		/** Answers calls about the machine's background processes; without it, the machine has none. */
 		readonly processes?: (call: ProcessCall, turn: number) => Promise<ProcessAnswer>
+		/** What a session's machine is doing; without it, sessions use none. */
+		readonly machineStatus?: () => MachineStatus
 	} = {},
 ) => {
 	const fetchMcp = mcpTools === undefined ? undefined : fixtureMcpFetch(mcpTools)
@@ -1035,7 +1043,9 @@ export const makePiDurableTestLayer = (
 				}),
 			prepareWorkspace: (sessionId, token, repositories, config, environmentId) =>
 				Effect.gen(function* (): Effect.fn.Return<WorkspacePreparation> {
-					workspaceCalls.push(`prepare ${sessionId} ${token.turn}`)
+					workspaceCalls.push(
+						`prepare ${sessionId} ${token.turn}${token.first === true ? " first" : ""}`,
+					)
 					yield* beforePrepare?.(token.turn) ?? Effect.void
 					if (refusedWorkspaces.has(sessionId)) {
 						return { ok: false, interrupted: true }
@@ -1091,6 +1101,7 @@ export const makePiDurableTestLayer = (
 							output_excerpt: "This test has no machine.",
 						},
 				),
+			...(machineStatus === undefined ? {} : { machineStatus: () => Effect.sync(machineStatus) }),
 			workspaceProcess: (_sessionId, token, call) =>
 				processes === undefined
 					? Effect.succeed({ type: "missing" as const })
@@ -1194,8 +1205,15 @@ export const makePiDurableTestLayer = (
 		interruptTimeout,
 		settleMargin: "50 millis",
 	})
-	const automationClient = makeAutomationClientMemory(undefined, { tenants: tenantClient.service })
+	const automationMemory = makeAutomationClientMemory(undefined, { tenants: tenantClient.service })
+	const automationService = wrapAutomationClient(automationMemory.service)
+	const automationClient = {
+		...automationMemory,
+		service: automationService,
+		layer: Layer.succeed(AutomationClient, automationService),
+	}
 	const admission = lateAdmissionRunner()
+	let liveWebhookEvents: WebhookEvents["Service"] | undefined
 	const evalSettlement = makeEvalSettlement()
 	const sessionClientMem = makeSessionClientMemory(undefined, {
 		evalSettlement,
@@ -1204,6 +1222,9 @@ export const makePiDurableTestLayer = (
 		teardown: late.teardown,
 		automations: automationClient.service,
 		admissionRunner: admission.runner,
+		webhookEvents: {
+			publish: (event) => Effect.suspend(() => liveWebhookEvents?.publish(event) ?? Effect.void),
+		},
 	})
 	const usageStore = makeUsageStoreMemory()
 	const auditStore = makeAuditStoreMemory()
@@ -1238,15 +1259,16 @@ export const makePiDurableTestLayer = (
 				).pipe(Layer.provide(webhookEvents))
 	// The run object delivers its usage to the workspace and publishes the alerts the debit raised.
 	const RunUsageDeliveryLive = Layer.effectDiscard(
-		Effect.map(WebhookEvents, (events) =>
+		Effect.map(WebhookEvents, (events) => {
+			liveWebhookEvents = events
 			automationClient.setUsageDelivery((usage) => {
 				const workspaceId = WorkspaceId.make(usage.workspace_id)
 				return tenantClient.service
 					.forTenant(workspaceId)
 					.recordUsageSettlement(usage)
 					.pipe(Effect.flatMap((alerts) => publishBudgetAlerts(events, workspaceId, alerts)))
-			}),
-		),
+			})
+		}),
 	).pipe(Layer.provide(WebhookEventsRuntimeLive))
 	const wrappedSessionService: SessionClientService = (() => {
 		const baseService: SessionClientService = {

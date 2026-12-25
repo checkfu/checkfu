@@ -61,7 +61,7 @@ import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import { AutomationRunExecutor, startEventRun } from "../Workflow/AutomationRunExecutorService.ts"
 import { catalogWebhookSetupOptions, catalogWebhookTiming } from "./CatalogWebhookPolicy.ts"
 import { customWebhook } from "./CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
@@ -347,7 +347,7 @@ const inboundObject = Effect.gen(function* () {
 				delivery?: AutomationDelivery,
 			): Effect.fn.Return<
 				| RunRef
-				| { readonly limited: true; readonly retry_at: number }
+				| { readonly limited: "at_capacity" | "starting"; readonly retry_at: number }
 				| { readonly paused: "workspace" | "automation" }
 				| null
 			> {
@@ -356,14 +356,17 @@ const inboundObject = Effect.gen(function* () {
 				if (cached !== undefined) {
 					return cached
 				}
-				const started = yield* executor.startRun({
-					automation_id: id,
-					workspace_id: workspaceId,
-					trigger_type: "webhook",
-					...(incoming_event === undefined ? {} : { trigger_payload: incoming_event }),
-					...(delivery === undefined ? {} : { delivery }),
-					slot_id: commandId,
-				})
+				const started = yield* startEventRun(
+					executor.startRun({
+						automation_id: id,
+						workspace_id: workspaceId,
+						trigger_type: "webhook",
+						...(incoming_event === undefined ? {} : { trigger_payload: incoming_event }),
+						...(delivery === undefined ? {} : { delivery }),
+						slot_id: commandId,
+					}),
+					Effect.map(loadBinding(bindingId), (current) => (current ?? null) !== null),
+				)
 				if (started.status === "not_found" || started.status === "archived") {
 					return null
 				}
@@ -374,7 +377,7 @@ const inboundObject = Effect.gen(function* () {
 					return { paused: "workspace" as const }
 				}
 				if (started.status === "at_capacity" || started.status === "starting") {
-					return { limited: true as const, retry_at: started.retry_at_ms }
+					return { limited: started.status, retry_at: started.retry_at_ms }
 				}
 				if (started.status === "duplicate") {
 					const ref: RunRef = {
@@ -403,7 +406,12 @@ const inboundObject = Effect.gen(function* () {
 				const run = yield* start(automation, workspaceId, id, delivery, incoming, received)
 				if (run !== null && "limited" in run) {
 					return {
-						...response(429, { error: "This automation reached its firing limit." }),
+						...response(429, {
+							error:
+								run.limited === "at_capacity"
+									? "This automation reached its firing limit."
+									: "The run for this delivery is still starting.",
+						}),
 						retry_at: run.retry_at,
 					}
 				}
@@ -415,11 +423,12 @@ const inboundObject = Effect.gen(function* () {
 								: "This automation is paused.",
 					})
 				}
-				return run === null
-					? response(404, { error: "Automation not found." })
-					: response(200, {
-							run_id: run.runId ?? automationRunId(automation, run.number),
-						})
+				if (run === null) {
+					return ((yield* loadBinding(id)) ?? null) === null
+						? missing
+						: response(404, { error: "Automation not found." })
+				}
+				return response(200, { run_id: run.runId ?? automationRunId(automation, run.number) })
 			})
 
 			const dispatchCatalogBatch = Effect.fnUntraced(function* (

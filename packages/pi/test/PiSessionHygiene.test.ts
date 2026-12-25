@@ -446,4 +446,89 @@ describe("PiSession turn setup", () => {
 			fakeDo.close()
 		}
 	}, 20_000)
+
+	it.each([
+		["a tool that runs", "bash", { n: 1 }],
+		["a tool that does not exist", "missing", { n: 1 }],
+		["arguments the tool does not take", "bash", { n: "one" }],
+	])(
+		"ends a turn at the limit its request names, and the next turn at its own (%s)",
+		async (_, name, args) => {
+			const fakeDo = makeTestObjectState(`sess_tool_limit_${name}_${typeof args.n}`)
+			let made = 0
+			const session = await Effect.runPromise(
+				makePiSession({
+					state: fakeDo.state,
+					providers: {
+						forSession: () =>
+							Effect.succeed({
+								createModels: () =>
+									makeScriptedPiModels(async (model) =>
+										++made > 8
+											? makeAssistantReply(model, null, "Done.", 1, 1)
+											: {
+													...makeAssistantReply(model, null, "", 1, 1),
+													content: [
+														{
+															type: "toolCall",
+															id: `call_${made}`,
+															name,
+															arguments: args,
+														},
+													],
+													stopReason: "toolUse",
+												},
+									),
+								pricingFor: () => ({ type: "unknown", reason: "price_unavailable" }) as const,
+								checkCredentials: () => ({ ok: true }) as const,
+							}),
+					},
+					workspace: () => ({
+						declarations: async () => [
+							{
+								name: "bash",
+								description: "Runs a command.",
+								parameters: {
+									type: "object" as const,
+									properties: { n: { type: "number" as const } },
+								},
+							},
+						],
+						enter: async () => true,
+						call: async () => ({ content: [{ type: "text", text: "a.txt" }], isError: false }),
+						saveToolResultFiles: async () => true,
+						writeScriptOutput: async () => undefined,
+					}),
+					codeMode: () => ({ execute: async () => undefined }),
+					usage: { begin: async () => undefined, settle: async () => undefined },
+				}),
+			)
+			const runTurn = (turn: number, maxToolCalls?: number) =>
+				Effect.runPromise(
+					session.runTurn({
+						operationId: `turn:${turn}`,
+						unpublishedOperationIds: [],
+						turn,
+						provider: "openai",
+						modelId: "gpt-4o-mini",
+						system: null,
+						text: "Go on.",
+						...(maxToolCalls === undefined ? {} : { maxToolCalls }),
+					}),
+				)
+			try {
+				expect(await runTurn(1, 3)).toMatchObject({
+					ok: true,
+					reply: {
+						text: expect.stringContaining("limit of 3 tool calls"),
+						stop_reason: { type: "tool_limit" },
+					},
+				})
+				expect(await runTurn(2)).toMatchObject({ ok: true, reply: { text: "Done." } })
+			} finally {
+				fakeDo.close()
+			}
+		},
+		20_000,
+	)
 })

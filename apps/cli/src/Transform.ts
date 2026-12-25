@@ -9,11 +9,11 @@ import {
 } from "./TerminalOutput.ts"
 
 export const OUTPUT_FORMATS = ["auto", "json", "jsonl", "yaml", "pretty", "raw"] as const
-export type OutputFormat = (typeof OUTPUT_FORMATS)[number]
+type OutputFormat = (typeof OUTPUT_FORMATS)[number]
 
-export type NormalizedPrimitive = string | number | boolean | null | undefined
-export type NormalizedArray = ReadonlyArray<NormalizedValue>
-export interface NormalizedObject {
+type NormalizedPrimitive = string | number | boolean | null | undefined
+type NormalizedArray = ReadonlyArray<NormalizedValue>
+interface NormalizedObject {
 	readonly [key: string]: NormalizedValue
 }
 export type NormalizedValue = NormalizedPrimitive | NormalizedArray | NormalizedObject
@@ -66,7 +66,7 @@ export const normalizeJsonValue = (value: unknown): NormalizedValue => {
 }
 
 /** A parsed --transform: a dotted path, optionally ending in a pick of named paths. */
-export interface TransformQuery {
+interface TransformQuery {
 	readonly path: ReadonlyArray<string>
 	readonly pick?: ReadonlyArray<{ readonly key: string; readonly path: ReadonlyArray<string> }>
 }

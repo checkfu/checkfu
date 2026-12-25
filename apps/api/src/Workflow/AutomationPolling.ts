@@ -24,6 +24,8 @@ const PollState = Schema.Struct({
 	cursor: Schema.NullOr(Schema.String),
 	at: Schema.Finite,
 	problem: Schema.NullOr(Schema.String),
+	/** When the last poll without a problem ran, kept while polls have one. */
+	settled_at: Schema.optionalKey(Schema.Finite),
 })
 export type PollState = typeof PollState.Type
 
@@ -49,7 +51,7 @@ const pollUrl = (url: string, parameter: string | undefined, cursor: string | nu
 }
 
 /** The last poll of the Automation's current polling configuration, if it has polled. */
-export const readPollState = (
+const readPollState = (
 	stub: AutomationStub,
 	pollingJson: string | null,
 ): Effect.Effect<PollState | undefined> =>
@@ -98,6 +100,7 @@ export const makeAutomationPoll = Effect.gen(function* () {
 				const stub = automations.forAutomation(input.automationId)
 				const previous = yield* readPollState(stub, pollingJson)
 				const cursor = previous?.cursor ?? null
+				const settledAt = previous?.settled_at ?? previous?.at ?? 0
 				const at = yield* Clock.currentTimeMillis
 				const call_id = `${input.automationId}/poll:${input.scheduledAt}`
 				const workspace_id = WorkspaceId.make(input.workspaceId)
@@ -166,8 +169,8 @@ export const makeAutomationPoll = Effect.gen(function* () {
 							automation_id: AutomationId.make(input.automationId),
 							workspace_id,
 							trigger_type: "poll",
-							// a poll repeated because its cursor was not saved finds the run it started
-							slot_id: `poll:${previous?.at ?? 0}:${pollingJson}:${page.cursor}`,
+							// a poll repeated because its cursor or its run's start was lost finds the run it started
+							slot_id: `poll:${settledAt}:${pollingJson}:${page.cursor}`,
 							delivery: { source: "poll", body: page.body },
 						}).pipe(Effect.catchCause(() => Effect.succeed({ status: "failed" as const })))
 						switch (started.status) {
@@ -189,7 +192,12 @@ export const makeAutomationPoll = Effect.gen(function* () {
 				const settled = yield* settle(yield* read)
 				yield* stub.setPollingCursor(
 					POLL_STATE_KEY,
-					JSON.stringify({ polling: pollingJson, at, ...settled } satisfies PollState),
+					JSON.stringify({
+						polling: pollingJson,
+						at,
+						...settled,
+						...(settled.problem === null ? {} : { settled_at: settledAt }),
+					} satisfies PollState),
 				)
 				return {
 					type: "arm",

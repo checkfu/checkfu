@@ -201,7 +201,13 @@ export const planProject = (
 								fields,
 							}
 						: hashOf(current) !== entry.hash && !options.force
-							? { file, action: "blocked", id: current.id, reason: remoteChanged(fields), fields }
+							? {
+									file,
+									action: "blocked",
+									id: current.id,
+									reason: remoteChanged(fields, definition),
+									fields,
+								}
 							: { file, action: "update", id: current.id, fields }
 			}
 			const blockedTarget = deferredReferences.find(({ target }) => blockedFiles.has(target))

@@ -131,6 +131,7 @@ it.live(
 			const tried = yield* call<{ readonly id: string }>("POST", "/v1/eval_sets", {
 				...suggested.body.set,
 				name: "Tried cases",
+				cases: suggested.body.set?.cases.map((one) => ({ ...one, expected: "any" })),
 				graders: [{ type: "exact_match" }],
 			})
 			expect(tried.status).toBe(201)

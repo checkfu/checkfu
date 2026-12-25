@@ -1,12 +1,18 @@
-import { emptySessionFold, foldSessionEvent, startsQueuedTurn } from "@checkfu/sdk/SessionFold"
+import {
+	emptySessionFold,
+	foldSessionEvent,
+	outstandingCalls,
+	startsQueuedTurn,
+} from "@checkfu/sdk/SessionFold"
 import type { SessionFold, SessionFoldEvent } from "@checkfu/sdk/SessionFold"
+import type { WaitingCall } from "./SessionsConnectAnswer.ts"
 
-export interface TurnFailure {
+interface TurnFailure {
 	readonly turn: number
 	readonly message: string
 }
 
-export interface TurnErrorSnapshot {
+interface TurnErrorSnapshot {
 	readonly turn: number
 	readonly message: string
 	readonly retryStatus: string | undefined
@@ -30,9 +36,7 @@ export const awaitingActionOf = (state: {
 const pausedTurnOf = (state: { readonly calls: SessionFold }): number | undefined =>
 	state.calls.turn.status === "paused" ? state.calls.turn.turn : undefined
 
-export const statusOf = (state: {
-	readonly calls: SessionFold
-}): "idle" | "running" | "terminated" =>
+const statusOf = (state: { readonly calls: SessionFold }): "idle" | "running" | "terminated" =>
 	state.calls.ended ? "terminated" : state.calls.turn.status === "running" ? "running" : "idle"
 
 export const observedTurnOf = (state: { readonly calls: SessionFold }): number =>
@@ -55,6 +59,8 @@ export interface ConnectState {
 	readonly sendInFlight: boolean
 	readonly latestTurnError: TurnErrorSnapshot | undefined
 	readonly calls: SessionFold
+	/** The waiting calls printed since the last typed line. */
+	readonly shownCalls: ReadonlyMap<string, WaitingCall>
 	readonly ended: boolean
 }
 
@@ -116,8 +122,36 @@ export const createInitialConnectState = (init: {
 	sendInFlight: false,
 	latestTurnError: undefined,
 	calls: init.calls ?? emptySessionFold("none"),
+	shownCalls: new Map(),
 	ended: init.ended,
 })
+
+export const markCallsShown = (
+	state: ConnectState,
+	calls: SessionFold,
+	toolUseIds: Iterable<string>,
+): ConnectState => {
+	const shownCalls = new Map(state.shownCalls)
+	for (const id of toolUseIds) {
+		const call = calls.calls.get(id)
+		if (call !== undefined) {
+			shownCalls.set(id, call)
+		}
+	}
+	return { ...state, shownCalls }
+}
+
+/** Starts a new typed line: only calls that still wait stay shown. */
+export const beginTypedLine = (state: ConnectState): readonly [ConnectState, ConnectState] => {
+	const waiting = outstandingCalls(state.calls)
+	return [
+		state,
+		{
+			...state,
+			shownCalls: new Map(Array.from(state.shownCalls).filter(([id]) => waiting.has(id))),
+		},
+	]
+}
 
 const recordFirstFailure = (
 	current: TurnFailure | undefined,

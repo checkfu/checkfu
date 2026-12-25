@@ -127,7 +127,7 @@ With write access, send a `tools/call` request using the Agent ID in place of `<
 }
 ```
 
-Each call starts a new Session unless you include a `key` in `arguments`. Use the same key from the first message onward to continue that conversation. Sending the same input twice with that key submits two messages.
+Each call starts a new Session unless you include a `key` in `arguments`. Use the same key from the first message onward to continue that conversation. Add `actor` to name the [person](/concepts/sessions#actors) the message is from. Sending the same input twice with that key submits two messages.
 
 Save `session_id` and `run_id` from `structuredContent`. When `status` is `completed`, read the reply in `text`. If the run is still `queued` or `running`, check it with `execute_read` using the arguments below. If it `requires_action`, read the same run to find the confirmation or tool result the Agent needs.
 
@@ -204,14 +204,15 @@ Signal waits use one-time tokens issued through the HTTP API or SDK and are not 
 
 Some HTTP routes are excluded from the MCP catalog (or unsuitable for JSON-RPC tool calls):
 
-| Operation                                                                                     | Use instead                                                                                                                                                                           |
-| :-------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Streaming SSE session events                                                                  | Page `GET /v1/sessions/{session_id}/events` with `execute_read`, or use the [SDK](/reference/typescript-sdk) / [CLI](/reference/cli).                                                 |
-| Raw binary File upload/download and Artifact `/content`                                       | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api). Read small text/base64 Artifact files via `GET /v1/artifacts/{artifact_id}/versions/{version}/file`.                |
-| Creating or rotating secrets (Vault credentials, provider keys, repo tokens, signing secrets) | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api).                                                                                           |
-| API key management and custody rewrap                                                         | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api) with the root key.                                                                         |
-| Raw inbound binding/channel creation and signal tokens                                        | Use the [Dashboard](/dashboard) or [HTTP API](/reference/http-api). Custody-backed MCP event subscriptions and read-only binding inspection remain available via `search`.            |
-| Budget changes and audit export                                                               | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api). Budgets, usage, the audit log and inbound channels can still be read with `execute_read`. |
+| Operation                                                                                     | Use instead                                                                                                                                                                |
+| :-------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Streaming SSE session events                                                                  | Page `GET /v1/sessions/{session_id}/events` with `execute_read`, or use the [SDK](/reference/typescript-sdk) / [CLI](/reference/cli).                                      |
+| Raw binary File upload/download and Artifact `/content`                                       | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api). Read small text/base64 Artifact files via `GET /v1/artifacts/{artifact_id}/versions/{version}/file`.     |
+| Creating or rotating secrets (Vault credentials, provider keys, repo tokens, signing secrets) | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api).                                                                                |
+| API key management                                                                            | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api) with the root key.                                                              |
+| Custody rewrap                                                                                | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api) with the root key.                                                                                        |
+| Raw inbound binding/channel creation and signal tokens                                        | Use the [Dashboard](/dashboard) or [HTTP API](/reference/http-api). Custody-backed MCP event subscriptions and read-only binding inspection remain available via `search`. |
+| Budget changes and audit export                                                               | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api). Budgets, usage, the audit log and inbound channels can still be read with `execute_read`.                |
 
 Every operation MCP refuses, generated from the API:
 

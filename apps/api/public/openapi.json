@@ -10120,8 +10120,7 @@
 					"name": "workspaces_deleteWorkspace"
 				},
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"],
-					"key_scope": "workspaces:write"
+					"principals": ["root_key"]
 				}
 			}
 		},
@@ -10742,8 +10741,7 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"],
-					"key_scope": "workspaces:write"
+					"principals": ["root_key"]
 				}
 			}
 		},
@@ -11364,8 +11362,7 @@
 				},
 				"x-checkfu-idempotent": true,
 				"x-checkfu-access": {
-					"principals": ["root_key", "named_key"],
-					"key_scope": "workspaces:write"
+					"principals": ["root_key"]
 				}
 			}
 		},
@@ -27118,6 +27115,12 @@
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+										},
 										"handoff_tools": {
 											"type": "array",
 											"items": {
@@ -29164,6 +29167,12 @@
 										"maximum": 100,
 										"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 									},
+									"max_tool_calls_per_turn": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 1000,
+										"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+									},
 									"handoff_tools": {
 										"type": "array",
 										"items": {
@@ -30462,6 +30471,12 @@
 														"minimum": 2,
 														"maximum": 100,
 														"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+													},
+													"max_tool_calls_per_turn": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 1000,
+														"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 													},
 													"handoff_tools": {
 														"type": "array",
@@ -32180,6 +32195,12 @@
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+										},
 										"handoff_tools": {
 											"type": "array",
 											"items": {
@@ -33867,6 +33888,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -35986,6 +36013,20 @@
 										],
 										"description": "Replacement limit of identical tool calls in a row. null turns it off."
 									},
+									"max_tool_calls_per_turn": {
+										"anyOf": [
+											{
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 1000,
+												"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Replacement limit of tool calls in a turn. null gives turns the usual limit again."
+									},
 									"handoff_tools": {
 										"type": "array",
 										"items": {
@@ -37253,6 +37294,12 @@
 														"minimum": 2,
 														"maximum": 100,
 														"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+													},
+													"max_tool_calls_per_turn": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 1000,
+														"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 													},
 													"handoff_tools": {
 														"type": "array",
@@ -38965,6 +39012,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -41012,6 +41065,12 @@
 										"maximum": 100,
 										"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
 									},
+									"max_tool_calls_per_turn": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 1000,
+										"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+									},
 									"handoff_tools": {
 										"type": "array",
 										"items": {
@@ -42229,6 +42288,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -43911,6 +43976,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -45708,6 +45779,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -47523,6 +47600,12 @@
 											"minimum": 2,
 											"maximum": 100,
 											"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+										},
+										"max_tool_calls_per_turn": {
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 1000,
+											"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
 										},
 										"handoff_tools": {
 											"type": "array",
@@ -85644,6 +85727,13 @@
 											},
 											"maxItems": 8
 										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -90918,6 +91008,13 @@
 														},
 														"maxItems": 8
 													},
+													"machine": {
+														"$ref": "#/components/schemas/SessionMachine"
+													},
+													"settled": {
+														"type": "boolean",
+														"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+													},
 													"id": {
 														"type": "string",
 														"minLength": 1,
@@ -94115,6 +94212,13 @@
 											},
 											"maxItems": 8
 										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -97248,6 +97352,13 @@
 												"additionalProperties": false
 											},
 											"maxItems": 8
+										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 										},
 										"id": {
 											"type": "string",
@@ -102264,6 +102375,13 @@
 											},
 											"maxItems": 8
 										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -106016,7 +106134,7 @@
 						}
 					}
 				},
-				"description": "Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events.",
+				"description": "Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. With actor, everything it sends is for that person; without, it can name no one. It cannot send system.message events.",
 				"summary": "Mint a scoped session token",
 				"requestBody": {
 					"content": {
@@ -106038,6 +106156,12 @@
 										"minimum": 60,
 										"maximum": 86400,
 										"description": "Token lifetime in seconds (60 to 86400, default 3600)."
+									},
+									"actor": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200,
+										"description": "The person the token speaks for. Its messages, runs and answers are recorded for that person, and naming anyone else is refused with 403. Left out, the token can name no one, and cannot answer for a turn that was started for a person."
 									}
 								},
 								"additionalProperties": false
@@ -111870,6 +111994,12 @@
 										"maxLength": 255,
 										"description": "Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session."
 									},
+									"actor": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200,
+										"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+									},
 									"wait": {
 										"type": "boolean",
 										"description": "When true (the default), holds the request until the run settles, asks for an answer, or timeout_ms passes."
@@ -111973,7 +112103,7 @@
 																	"expected": {
 																		"type": "string",
 																		"maxLength": 16384,
-																		"description": "The reply the exact_match and contains graders compare with."
+																		"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 																	}
 																},
 																"required": ["id", "input"],
@@ -114284,7 +114414,7 @@
 													"expected": {
 														"type": "string",
 														"maxLength": 16384,
-														"description": "The reply the exact_match and contains graders compare with."
+														"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 													}
 												},
 												"required": ["id", "input"],
@@ -114941,7 +115071,7 @@
 												"expected": {
 													"type": "string",
 													"maxLength": 16384,
-													"description": "The reply the exact_match and contains graders compare with."
+													"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 												}
 											},
 											"required": ["id", "input"],
@@ -115686,7 +115816,7 @@
 													"expected": {
 														"type": "string",
 														"maxLength": 16384,
-														"description": "The reply the exact_match and contains graders compare with."
+														"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 													}
 												},
 												"required": ["id", "input"],
@@ -116296,7 +116426,7 @@
 													"expected": {
 														"type": "string",
 														"maxLength": 16384,
-														"description": "The reply the exact_match and contains graders compare with."
+														"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 													}
 												},
 												"required": ["id", "input"],
@@ -116953,7 +117083,7 @@
 												"expected": {
 													"type": "string",
 													"maxLength": 16384,
-													"description": "The reply the exact_match and contains graders compare with."
+													"description": "The reply the exact_match and contains graders compare with. A set with one of them needs it on every case."
 												}
 											},
 											"required": ["id", "input"],
@@ -120269,7 +120399,7 @@
 										"better": {
 											"type": "string",
 											"enum": ["base", "other", "tie", "undecided"],
-											"description": "The run with more passing cases, tie when both pass as many, undecided while either is running."
+											"description": "The run that passes more of the cases both ran, tie when both pass as many, undecided while either is running."
 										},
 										"cases": {
 											"type": "array",
@@ -131552,6 +131682,13 @@
 											},
 											"maxItems": 8
 										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -136104,6 +136241,13 @@
 											},
 											"maxItems": 8
 										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1,
@@ -140518,6 +140662,13 @@
 												"additionalProperties": false
 											},
 											"maxItems": 8
+										},
+										"machine": {
+											"$ref": "#/components/schemas/SessionMachine"
+										},
+										"settled": {
+											"type": "boolean",
+											"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 										},
 										"id": {
 											"type": "string",
@@ -204857,6 +205008,7 @@
 												"automation_run.skipped",
 												"automation_run.waiting",
 												"automation_run.cancelled",
+												"eval_run.completed",
 												"artifact.created",
 												"artifact.version_added",
 												"artifact.deleted",
@@ -206857,6 +207009,7 @@
 												"automation_run.skipped",
 												"automation_run.waiting",
 												"automation_run.cancelled",
+												"eval_run.completed",
 												"artifact.created",
 												"artifact.version_added",
 												"artifact.deleted",
@@ -242421,6 +242574,49 @@
 					}
 				]
 			},
+			"SessionMachine": {
+				"anyOf": [
+					{
+						"type": "object",
+						"properties": {
+							"state": {
+								"type": "string",
+								"enum": ["asleep"]
+							}
+						},
+						"required": ["state"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"state": {
+								"type": "string",
+								"enum": ["awake"]
+							},
+							"reason": {
+								"type": "string",
+								"enum": ["command", "background_process", "idle_timer"],
+								"description": "What keeps the machine up. command: something runs in it now, or it is starting. background_process: a process left running holds it. idle_timer: nothing runs, and it waits for more work."
+							},
+							"sleeps_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "When the machine is saved and stopped if no more work reaches it. While a background process holds it, this is the latest time: the machine stops sooner when the process ends. Null while a command runs."
+							}
+						},
+						"required": ["state", "reason", "sleeps_at"],
+						"additionalProperties": false
+					}
+				],
+				"description": "The state of the session's machine. Present when one session is read and it has used a machine; lists leave it out."
+			},
 			"SessionWorkspaceCommit": {
 				"type": "object",
 				"properties": {
@@ -242734,6 +242930,33 @@
 							}
 						],
 						"description": "Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated."
+					},
+					"held_by": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": [
+											"end_turn",
+											"interrupted",
+											"retries_exhausted",
+											"budget_reached",
+											"budget_unavailable",
+											"refusal",
+											"tool_limit"
+										]
+									}
+								},
+								"required": ["type"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Why a queued run does not start by itself: the stop reason of the run before it. It starts when the session gets another message; after a spend stop, raise the limit first. Null for every other run."
 					},
 					"text": {
 						"anyOf": [
@@ -245580,6 +245803,20 @@
 								],
 								"description": "Replacement limit of identical tool calls in a row. null turns it off."
 							},
+							"max_tool_calls_per_turn": {
+								"anyOf": [
+									{
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 1000,
+										"description": "How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version."
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "Replacement limit of tool calls in a turn. null gives turns the usual limit again."
+							},
 							"handoff_tools": {
 								"type": "array",
 								"items": {
@@ -245864,6 +246101,7 @@
 									"automation_run.skipped",
 									"automation_run.waiting",
 									"automation_run.cancelled",
+									"eval_run.completed",
 									"artifact.created",
 									"artifact.version_added",
 									"artifact.deleted",

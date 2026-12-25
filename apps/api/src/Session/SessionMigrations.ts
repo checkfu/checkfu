@@ -196,4 +196,14 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"INSERT OR IGNORE INTO alarm_jobs (job_id, kind, due_at, payload_json, max_attempts) SELECT 'session:recovery-tick', 'session_recovery_tick', 0, 'null', 0 FROM session_meta m, session_details d WHERE json_extract(m.state_json, '$.status') = 'running' AND json_extract(m.state_json, '$.spend.tenantBudgetBlocked') = 1 AND d.open_model_request_id IS NOT NULL",
 		],
 	},
+	{
+		// A message dropped while it waited for a running slot belongs to no turn. One that still has a place in a
+		// turn that has not started moves out of the turns. A fork still being copied has turns past its own count
+		// that did start, and is left alone.
+		version: 27,
+		name: "dropped_messages_leave_the_next_turn",
+		statements: [
+			"UPDATE events SET turn = 0 WHERE type = 'user.message' AND turn > (SELECT json_extract(state_json, '$.turn') FROM session_meta WHERE json_extract(state_json, '$.status') <> 'terminated') AND event_id NOT IN (SELECT input_id FROM pending_inputs) AND NOT EXISTS (SELECT 1 FROM events AS r WHERE r.type = 'session.status_running' AND r.turn > (SELECT json_extract(state_json, '$.turn') FROM session_meta))",
+		],
+	},
 ]

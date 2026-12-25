@@ -69,6 +69,67 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	const custody = (locked: number, broken?: string) => {
+		const cursors: Array<string | undefined> = []
+		const pages = new Map([
+			[undefined, "signing_keys:"],
+			["signing_keys:", "vault:"],
+			["vault:", "vault:vlt_25"],
+			["vault:vlt_25", null],
+		])
+		const interceptFetch = async (_next: unknown, request: Request) => {
+			const { direction, cursor } = (await request.json()) as Record<string, string | undefined>
+			expect(direction).toBe("rotate")
+			cursors.push(cursor)
+			if (broken !== undefined && cursor === broken) {
+				return new Response("", { status: 503 })
+			}
+			return Response.json({
+				type: "custody_rewrap",
+				updated: 2,
+				skipped: 1,
+				locked: cursor === "vault:" ? locked : 0,
+				next_cursor: pages.get(cursor) ?? null,
+			})
+		}
+		return { cursors, interceptFetch }
+	}
+	const rotate = ["custody", "rewrap", "--direction", "rotate"]
+	it.live("sweeps every stored secret in one custody rewrap", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const { cursors, interceptFetch } = custody(0)
+				const swept = yield* cli.run(rotate, { interceptFetch })
+				expect(swept.exitCode, swept.stderr).toBe(0)
+				expect(cursors).toEqual([undefined, "signing_keys:", "vault:", "vault:vlt_25"])
+				expect(JSON.parse(swept.stdout)).toEqual({
+					type: "custody_rewrap",
+					updated: 8,
+					skipped: 4,
+					locked: 0,
+					next_cursor: null,
+				})
+			}),
+		),
+	)
+	it.live("fails a custody rewrap that leaves a secret locked or stops halfway", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const locked = yield* cli.run(rotate, custody(3))
+				expect(locked.exitCode).toBe(FAILURE_EXIT_CODE)
+				expect(JSON.parse(locked.stdout)).toMatchObject({ locked: 3, next_cursor: null })
+				expect(locked.stderr).toContain("Do not remove a key")
+				const stopped = yield* cli.run(rotate, custody(0, "vault:vlt_25"))
+				expect(stopped.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(stopped.stderr).toContain("--cursor 'vault:vlt_25'")
+				const rest = custody(0)
+				yield* cli.run([...rotate, "--cursor", "vault:vlt_25"], rest)
+				expect(rest.cursors).toEqual(["vault:vlt_25"])
+			}),
+		),
+	)
 	it.live("suggests the flag for an ID given on its own, and only for an ID", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -84,6 +145,20 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(missing.stderr).toContain("Missing required flag: --session-id")
 					expect(missing.stderr).not.toContain("Did you mean")
 				}
+			}),
+		),
+	)
+	it.live("says to send a secret on stdin when it is given as a flag, without repeating it", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const vault = ["vaults:credentials", "create", "--vault-id", "vlt_1"]
+				const refused = yield* cli.run([...vault, "--auth", '{"token":"private-value"}'])
+				expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(refused.stderr).toContain("auth can carry a secret: send it on stdin")
+				expect(refused.stderr).not.toContain("private-value")
+				const unknown = yield* cli.run([...vault, "--colour", "red"])
+				expect(unknown.stderr).not.toContain("can carry a secret")
 			}),
 		),
 	)

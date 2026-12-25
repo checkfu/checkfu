@@ -11,11 +11,9 @@ import { SessionClient } from "../src/Session/SessionClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient, AutomationClientLive } from "../src/Workflow/AutomationClient.ts"
 import type { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
-import {
-	makeAutomationRunExecutor,
-	readAutomationStats,
-} from "../src/Workflow/AutomationRunExecutor.ts"
+import { makeAutomationRunExecutor } from "../src/Workflow/AutomationRunExecutor.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
+import { readAutomationStats } from "../src/Workflow/AutomationRunRecords.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -88,7 +86,7 @@ const liveAutomations = (
 						"archive",
 						"changeDraft",
 						"dispatchPlatform",
-						"getDefinition",
+						"getRecord",
 						"pauseAfterRun",
 						"publishRevision",
 					]),
@@ -179,7 +177,7 @@ const previousTenants = (client: TenantClient["Service"]): TenantClient["Service
 				),
 			getAgentV2: (...args) =>
 				Effect.map(object.getAgentV2(...args), (agent) =>
-					agent === null ? null : without(agent, "model_fallbacks"),
+					agent === null ? null : without(agent, "model_fallbacks", "max_tool_calls_per_turn"),
 				),
 		}
 	},
@@ -549,11 +547,11 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 			Effect.gen(function* () {
 				const made = yield* send("POST", "/v1/eval_sets", {
 					name: "First",
-					cases: [{ id: "a", input: "Hello" }],
+					cases: [{ id: "a", input: "Hello", expected: "Hi" }],
 					graders: [{ type: "contains" }],
 				})
 				const saved = yield* send("POST", `/v1/eval_sets/${made.body.id}`, {
-					cases: [{ id: "b", input: "Hi" }],
+					cases: [{ id: "b", input: "Hi", expected: "Hello" }],
 				})
 				expect([saved.status, saved.body.version]).toEqual([200, 2])
 				const missing = yield* send("POST", "/v1/eval_sets/evset_000000000000000000000000", {

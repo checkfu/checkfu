@@ -13,12 +13,12 @@ export interface ArtifactVersionState {
 const has = (state: ArtifactVersionState | null, version: number): state is ArtifactVersionState =>
 	state !== null && state.status === "active" && version >= 1 && version <= state.version
 
-export interface VersionAt {
+interface VersionAt {
 	readonly manifest: string
 	readonly capabilities: string
 }
 
-export const ArtifactVersionAt = Effect.gen(function* () {
+const ArtifactVersionAt = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	return (
 		id: ArtifactId,
