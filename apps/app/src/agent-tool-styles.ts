@@ -82,13 +82,17 @@ export const toolStyles = stylex.create({
 	},
 	serverFields: {
 		display: "grid",
-		alignItems: "end",
+		alignItems: "start",
 		gap: space.md,
 		gridTemplateColumns: {
 			default: "minmax(0, 12rem) minmax(0, 1fr) auto",
 			[screen.compact]: "minmax(0, 1fr) auto",
 		},
 	},
+	// An error under one field leaves the fields beside it in place.
+	topAligned: { alignItems: "flex-start" },
+	// A field is its label, a gap and the input. This puts a button at the height of the input.
+	besideField: { marginTop: `calc(1.25rem + ${space.sm})` },
 	serverName: {
 		gridColumn: { default: null, [screen.compact]: "1 / -1" },
 	},
