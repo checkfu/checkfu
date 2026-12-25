@@ -1,5 +1,6 @@
 import { FileId } from "@checkfu/domain/File"
 import { SessionId } from "@checkfu/domain/Session"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
@@ -610,6 +611,58 @@ describe("An artifact the agent saves", () => {
 						ok: false,
 					})
 				}),
+		))
+
+	it("knows the workspace of what a cut save left, once it is saved again", () =>
+		withSessions((_apiFetch, { createSession }) =>
+			Effect.gen(function* () {
+				const session = yield* createSession
+				const tenants = yield* TenantClient
+				let offline = true
+				const register = <A>(write: Effect.Effect<A>) =>
+					Effect.suspend(() => (offline ? Effect.die(new Error("offline")) : write))
+				const cut = {
+					...tenants,
+					directory: {
+						...tenants.directory,
+						registerFileDirectory: (id: string, workspace: string) =>
+							register(tenants.directory.registerFileDirectory(id, workspace)),
+						registerArtifactDirectory: (id: string, workspace: string) =>
+							register(tenants.directory.registerArtifactDirectory(id, workspace)),
+					},
+				}
+				const saves = yield* SessionArtifactSaves.pipe(Effect.provideService(TenantClient, cut))
+				const { fetch } = yield* makeApiHandler.pipe(Effect.provideService(TenantClient, cut))
+				const again = <A>(save: Effect.Effect<A>) =>
+					Effect.gen(function* () {
+						offline = true
+						yield* Effect.exit(save)
+						offline = false
+						return yield* save
+					})
+				const file = yield* again(
+					saves.sessionFileSave(session.id, 1, captured("a.txt"), new TextEncoder().encode("a")),
+				)
+				if (!file.ok) {
+					throw new Error(file.message)
+				}
+				const files = [{ path: "a.txt", file_id: file.file_id }]
+				const saved = yield* again(saves.sessionArtifactSave(session.id, 1, "Report", files, ""))
+				const posted = yield* again(
+					sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/artifacts",
+						headers: { ...AUTH_HEADERS, "idempotency-key": "cut" },
+						body: { name: "Posted", files },
+					}),
+				)
+				const { lookupFileWorkspace, lookupArtifactWorkspace } = tenants.directory
+				expect([
+					yield* lookupFileWorkspace(file.file_id),
+					yield* lookupArtifactWorkspace(saved.ok ? saved.artifact_id : ""),
+					yield* lookupArtifactWorkspace((yield* json<ArtifactBody>(posted)).id),
+				]).toEqual([DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_ID])
+			}),
 		))
 
 	it("gives each competing first save its own version and bytes", () =>
