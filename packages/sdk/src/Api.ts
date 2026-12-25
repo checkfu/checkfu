@@ -11537,10 +11537,10 @@ const Automations = HttpApiGroup.make("automations")
 			success: Schema.Struct({ deleted: Schema.Literal(true) }),
 			error: HandlerErrors,
 		})
-			.annotate(OpenApi.Summary, "Delete the stored delivery from a finished Automation run")
+			.annotate(OpenApi.Summary, "Delete the stored data of a finished Automation run")
 			.annotate(
 				OpenApi.Description,
-				"Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries.",
+				"Remove the trigger body, step outputs of any size, result, batch items, answers to waits, and error messages of a finished run and its inline branches. The run history keeps each step's exit, times, output size, checksum, tokens, cost, and error type. The run can no longer be replayed, resumed, or used for calibration. Reruns, resumed runs, and child runs keep what was copied into them, and each has its own delete. A child run answers 409 until the run that started it has finished. Repeat an interrupted delete to finish it.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",
