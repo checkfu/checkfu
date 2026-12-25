@@ -285,8 +285,8 @@ const makeTenantClientLayer = <E, R>(
 					editingPlatform: (...args) => call("editingPlatform", (s) => s.editingPlatform(...args)),
 					indexPlatform: (...args) => call("indexPlatform", (s) => s.indexPlatform(...args)),
 					platformPage: (...args) => call("platformPage", (s) => s.platformPage(...args)),
-					recordListingRows: (rows, mounts) =>
-						call("recordListingRows", (s) => s.recordListingRows(rows, mounts)),
+					recordListingRows: (...args) =>
+						call("recordListingRows", (s) => s.recordListingRows(...args)),
 					pageListingRows: (filter, after, limit) =>
 						call("pageListingRows", (s) => s.pageListingRows(filter, after, limit)),
 					getListingRow: (kind, id, wsId) =>
@@ -728,7 +728,7 @@ export const makeTenantClientFromStores = (
 			editingPlatform: (...args) => Effect.sync(() => s().editingPlatform(...args)),
 			indexPlatform: (...args) => Effect.sync(() => s().indexPlatform(...args)),
 			platformPage: (...args) => Effect.sync(() => s().platformPage(...args)),
-			recordListingRows: (rows, mounts) => Effect.sync(() => s().recordListingRows(rows, mounts)),
+			recordListingRows: (...args) => Effect.sync(() => s().recordListingRows(...args)),
 			pageListingRows: (filter, after, limit) =>
 				Effect.sync(() => s().pageListingRows(filter, after, limit)),
 			getListingRow: (kind, id, wsId) => Effect.sync(() => s().getListingRow(kind, id, wsId)),

@@ -1,4 +1,5 @@
 import { ADMISSION_WAIT_MS } from "@checkfu/sdk/Limits"
+import { SessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
@@ -7,6 +8,7 @@ import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -117,7 +119,7 @@ const gatedModel = () => {
 
 const inWorld = async (
 	handler: Parameters<typeof makePiDurableTestLayer>[0],
-	body: (call: Call, hosted: Hosted) => Effect.Effect<void>,
+	body: (call: Call, hosted: Hosted) => Effect.Effect<void, never, SessionRunner>,
 ): Promise<void> => {
 	const base = makePiDurableTestLayer(handler)
 	try {
@@ -187,6 +189,26 @@ const tick = (hosted: Hosted, ids: ReadonlyArray<string>) =>
 			yield* Effect.promise(() => hosted.sessionClient.controllerFor(id).fireAlarm(at))
 		}
 	})
+
+it("keeps the slot of a running session that is asked to start its waiting message", async () => {
+	const model = gatedModel()
+	await inWorld(model.handler, (call) =>
+		Effect.gen(function* () {
+			const [first = "", second = ""] = yield* setUp(call, 1, 2)
+			const send = (session: string, text: string) =>
+				call("POST", `/v1/sessions/${session}/events`, { events: [message(text)] })
+			yield* send(first, "one")
+			yield* waitFor(call, first, "running", 1)
+			yield* send(first, "two")
+			const runner = yield* SessionRunner
+			expect(yield* runner.admitQueued(SessionId.make(first), DEFAULT_WORKSPACE_ID)).toBe(false)
+			expect(yield* send(second, "other")).toMatchObject(LIMITED)
+			model.releaseAll()
+			yield* waitFor(call, first, "idle", 2)
+			expect(model.asked).toEqual(["one", "two"])
+		}),
+	)
+})
 
 it(
 	"runs ten sessions sent work at once against a limit of five, the waiting ones in the order they joined",

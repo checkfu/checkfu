@@ -145,6 +145,17 @@ describe("Session tokens", () => {
 						})).status,
 					).toBe(403)
 					expect(
+						(yield* call(apiFetch, token, "POST", `${base}/events`, {
+							events: [
+								{
+									type: "user.message",
+									content: [{ type: "text", text: "Every day" }],
+									repeat: { expression: "0 9 * * *", timezone: "UTC" },
+								},
+							],
+						})).status,
+					).toBe(403)
+					expect(
 						(yield* call(apiFetch, token, "GET", `${base}/events`, undefined, {
 							[WORKSPACE_HEADER]: "ws_other",
 						})).status,

@@ -240,6 +240,7 @@ export const makeSessionClientFromStores = (
 							...(input.images.length === 0 ? {} : { images: input.images }),
 						},
 						scheduledFor: input.scheduled_for_ms,
+						repeat: input.repeat,
 						maxScheduled: MAX_SCHEDULED_USER_MESSAGES,
 						atMs: nowMs,
 					}),

@@ -7,6 +7,7 @@ import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { errorMessage } from "../api.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { RefreshSession, SessionKey } from "../effect-ui/SessionData.ts"
 import { sessionPanels } from "../session-panel-api.ts"
 import { SessionVersionFilter } from "./SessionVersionFilter.ts"
@@ -23,8 +24,11 @@ const Message = UiSchema.TaggedEnum({
 	Move: {},
 	Moved: { moved: Moved },
 	Refused: { error: Schema.String },
+	Outdated: {},
 	SignedOut: {},
 })
+
+const focusOutcome = FocusOnMount({ enabled: true, onlyWhenUnfocused: true })
 
 class MoveSession extends Command.Service<MoveSession>()("dashboard/MoveSessionVersion", {
 	args: { ...SessionKey, version: Schema.Int },
@@ -64,6 +68,10 @@ export const SessionVersionMove = Html.component({
 })
 	.make({
 		init: () => ({ open: false, chosen: null, pending: false, moved: null, error: null }),
+		onPropsChange: (props, previous) =>
+			props.version !== previous.version || (props.available && !previous.available)
+				? Message.Outdated()
+				: undefined,
 		update: {
 			Toggle: ($, { open }) => $.evolve({ open }),
 			Choose: ($, { version }) => $.evolve({ chosen: version, moved: null, error: null }),
@@ -86,6 +94,13 @@ export const SessionVersionMove = Html.component({
 				$.evolve({ pending: false, error }).run(
 					RefreshSession.make({ sessionId: $.props.sessionId }),
 				),
+			Outdated: ($) => {
+				const { moved } = $.model
+				return $.evolve({
+					error: null,
+					moved: moved?.version === $.props.version ? moved : null,
+				})
+			},
 			SignedOut: ($) => $.run(RefreshSession.make({ sessionId: $.props.sessionId })),
 		},
 		view: (h, { open, chosen, pending, moved, error }) => {
@@ -115,6 +130,7 @@ export const SessionVersionMove = Html.component({
 												props: {
 													id: agentId,
 													unset: "Choose a version",
+													current: version,
 													...(chosen === null ? {} : { version: chosen }),
 												},
 												onEmit: (event) =>
@@ -134,14 +150,20 @@ export const SessionVersionMove = Html.component({
 									moved === null
 										? null
 										: h.p
-												.attrs({ role: "status", ...sx(ui.body) })
+												.attrs({ role: "status", tabindex: "-1", ...sx(ui.body) })
+												.onMount(focusOutcome)
 												.children(
 													`Moved to version ${moved.version}.`,
 													moved.left.length === 0
 														? null
 														: ` No longer mounted: ${moved.left.join(", ")}.`,
 												),
-									error === null ? null : Callout(h, "error", [error]),
+									error === null
+										? null
+										: h.div
+												.attr("tabindex", "-1")
+												.onMount(focusOutcome)
+												.children(Callout(h, "error", [error])),
 								),
 				)
 		},

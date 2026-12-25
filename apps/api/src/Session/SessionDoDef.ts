@@ -24,7 +24,7 @@ import type {
 	TurnOutputContract,
 } from "@checkfu/pi/session-protocol"
 import type { BeginUsageInput, ModelUsageCalls, SettleUsageInput } from "@checkfu/pi/usage"
-import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { MessageRepeat, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
 import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
@@ -291,6 +291,8 @@ interface ScheduleUserMessageInput {
 	readonly blocks: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 	readonly images: SessionPendingInputPayload["images"]
 	readonly scheduled_for_ms: number
+	/** Sends the message again at each of these times; `scheduled_for_ms` is the first. */
+	readonly repeat?: MessageRepeat | undefined
 	readonly actor?: string
 	readonly traceparent?: string
 }
