@@ -70,6 +70,7 @@ it.skipIf(!required && !chrome)(
 							],
 							start: "route",
 							nodes,
+							run_budget_micro_usd: 5_000_000,
 						})
 						const retrieve = () => client.automations.retrieve(automation.id)
 						const pendingRefresh = Promise.withResolvers<void>()
@@ -185,7 +186,9 @@ it.skipIf(!required && !chrome)(
 							allowRefresh.resolve()
 						}
 						const { approval: _removed, ...remaining } = nodes
-						expect((await retrieve()).nodes).toEqual({
+						const edited = await retrieve()
+						expect(edited.run_budget_micro_usd).toBe(5_000_000)
+						expect(edited.nodes).toEqual({
 							...remaining,
 							done: { type: "end", result: "Request recorded" },
 							route: {

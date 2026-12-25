@@ -12,6 +12,7 @@ import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startTurnTelemetryCollector } from "./TurnTelemetryCollector.ts"
 import type { TurnTelemetryCollector, TurnTelemetrySnapshot } from "./TurnTelemetryCollector.ts"
 import { sleep, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const TRACKED = ["AutomationDO", "AutomationRunDO", "TenantDO"] as const
 type Tracked = (typeof TRACKED)[number]
@@ -75,7 +76,7 @@ beforeAll(async () => {
 		},
 	})
 	const [agent, environment] = await Promise.all([
-		createResource("/v1/agents", { name: "Automation budget", model: "gpt-4o-mini" }),
+		createResource("/v1/agents", { name: "Automation budget", model: TEST_MODEL }),
 		createResource("/v1/environments", { name: "Automation budget environment" }),
 	])
 	agentId = agent.id

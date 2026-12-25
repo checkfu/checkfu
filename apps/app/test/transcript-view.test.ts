@@ -57,8 +57,8 @@ describe("transcript view", () => {
 			(match) => match[0].replaceAll(/<[^>]+>/gu, ""),
 		)
 		expect(lines).toEqual([
-			"Turn 1 ended · The agent budget “Team spend” stopped it: a request of unknown price settled under it this window. Raise its hard limit with checkfu budgets update, or pause it with checkfu budgets pause, then send a message to continue.",
-			"Turn 2 ended · The workspace budget “All spend” reached its hard limit. Raise its hard limit with checkfu budgets update, or pause it with checkfu budgets pause, then send a message to continue.",
+			"Turn 1 ended · The agent budget “Team spend” stopped it: a request of unknown price settled under it this window. Raise its limit or pause it on the Budgets page, then send a message to continue.",
+			"Turn 2 ended · The workspace budget “All spend” reached its hard limit. Raise its limit or pause it on the Budgets page, then send a message to continue.",
 			"Turn 3 ended · This session's spend limit was reached. Raise the limit, then send a message to continue.",
 			"Turn 4 ended · Model spend could not be confirmed. Review Model usage before continuing.",
 		])

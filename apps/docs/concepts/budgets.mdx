@@ -3,7 +3,7 @@ title: "Budgets and usage"
 description: "Cap or alert on model spend, tokens, machine time and agent time per Workspace, Agent, or Session, and query usage rollups."
 ---
 
-Every model request made by a Session or Automation run is metered in its Workspace's usage. So is the time a Session's machine spends running tool calls, and the time its turns spend running. A Budget sums one of these over a window and either alerts or blocks new requests when it reaches `hard_limit`.
+Every model request made by a Session or Automation run is metered in its Workspace's usage. So is every question to the decision model, including an eval's `rubric` grader, a workflow preview, decision calibration and `POST /v1/decisions`. The time a Session's machine spends running tool calls and the time its turns spend running are metered too. A Budget sums one of these over a window and either alerts or blocks new requests when it reaches `hard_limit`.
 
 ## Create a budget
 
@@ -53,6 +53,8 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/budgets" \
 
 Reaching `soft_limit` or `hard_limit` emits `budget.threshold_reached` or `budget.exceeded` [webhooks](/concepts/webhooks) once per window (`period_key`, e.g. `2026-12`).
 
+In the Dashboard, open **Budgets** to create a budget, see how much of its limit is used, and change, pause or archive it. Before it saves a change that stops new model requests at once, it says so and asks again.
+
 ## How blocking budgets work
 
 Checkfu enforces actual settled spend with three hard guards:
@@ -77,6 +79,8 @@ A run's cap is checked before each model request: what the run has spent, its re
 
 Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and leave `soft_limit` out, a `soft_limit` at 80% of the old limit moves to 80% of the new one, even if you set it yourself. Any other `soft_limit` stays, or drops to the new `hard_limit` if it was higher. You can also pause or resume a budget with `/pause` and `/resume` (spend while paused is not counted); retire permanently with `/archive`.
 
+To see what a change would do before you save it, send the update with `dry_run: true` (`--dry-run` in the CLI). The answer is the budget as it would be, with `effect`: what its scope used per day over the last seven days (`daily_average_units`), when spend reaches `hard_limit` at that rate (`reaches_limit_at`), whether the budget would refuse model requests at once (`blocks_now`), and the running Sessions and Automation runs it would stop. Nothing is saved. An update can carry a `reason`, which is kept in the audit log.
+
 ## Read usage
 
 `GET /v1/usage` lists metered requests newest first with `totals`. Filter by `from`, `to`, `agent_id`, `session_id`, and `automation_id`, and pass `group_by` (`agent`, `model`, `session`, or `actor`) for grouped subtotals. `actor` groups by the person named on the message that opened the turn. A session's request names its model with the provider in front, such as `openrouter/anthropic/claude-sonnet-5.5`, so one model reached through two providers gives two subtotals.
@@ -86,10 +90,8 @@ Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and l
 <CodeGroup>
 
 ```ts TypeScript
-const usage = await client.get("/v1/usage", {
-	query: { group_by: "model", from: "2026-12-01T00:00:00Z" },
-})
-console.log(usage)
+const usage = await client.usage.list({ group_by: "model", from: "2026-12-01T00:00:00Z" })
+console.log(usage.totals, usage.groups)
 ```
 
 ```sh curl

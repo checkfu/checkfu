@@ -60,16 +60,14 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
-import * as HttpClientError from "effect/http/HttpClientError"
+import type * as HttpClientError from "effect/http/HttpClientError"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import type { CheckfuClient } from "../Client.ts"
 import {
-	apiErrorStatus,
 	formatClientError,
 	isApiErrorEnvelope,
-	isTransientHttpError,
-	isTransientHttpStatus,
+	isTransientClientError,
 	networkFailure,
 	usageError,
 } from "../Errors.ts"
@@ -341,6 +339,7 @@ export const configurationFields = (
 					...automationSessionDefaults,
 					...DEFAULT_AUTOMATION_GRAPH,
 					connections: {},
+					run_budget_micro_usd: null,
 					platform_triggers: [],
 					polling: null,
 					metadata: {},
@@ -609,9 +608,8 @@ export const readRemote = (api: CheckfuClient["api"], kind: ResourceKind, id: st
 	)
 
 const transientRead = (error: ClientError): boolean =>
-	isApiErrorEnvelope(error)
-		? error.error.type === "not_found_error" || isTransientHttpStatus(apiErrorStatus(error))
-		: HttpClientError.isHttpClientError(error) && isTransientHttpError(error)
+	(isApiErrorEnvelope(error) && error.error.type === "not_found_error") ||
+	isTransientClientError(error)
 
 export const confirmCreateReplay = (
 	api: CheckfuClient["api"],

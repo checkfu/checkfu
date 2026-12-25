@@ -6,10 +6,10 @@ import { callServedTool } from "./helpers/ServedTools.ts"
 const errorText = (result: Awaited<ReturnType<typeof callServedTool>>["result"]) =>
 	JSON.stringify(result.content)
 
-describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
-	it("rejects both mutating tools before dispatch under an OAuth read grant", async () => {
+describe("Code Mode MCP", () => {
+	it("rejects every mutating tool before dispatch under an OAuth read grant", async () => {
 		const token = "cfom_r_" + "x".repeat(43)
-		for (const name of ["message", "execute_write"]) {
+		for (const name of ["message", "execute_write", "delegate_task"]) {
 			const { result, calls } = await callServedTool(name, {}, undefined, token)
 			expect(errorText(result)).toContain("mcp:write")
 			expect(calls).toEqual([])
@@ -18,12 +18,14 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 			(await callServedTool("search", { query: "agents" }, undefined, token)).result.isError,
 		).not.toBe(true)
 	})
-	it("exposes its 4 tools with total descriptor payload under 6 KB", () => {
+	it("exposes its 6 tools with total descriptor payload under 6 KB", () => {
 		expect(CODE_MODE_TOOLS.map((t) => t.name)).toEqual([
 			"search",
 			"execute_read",
 			"execute_write",
 			"message",
+			"delegate_task",
+			"task_status",
 		])
 		expect(CODE_MODE_TOOLS[0]?.readOnly).toBe(true)
 		expect(CODE_MODE_TOOLS[1]?.readOnly).toBe(true)
@@ -31,6 +33,54 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 
 		const bytes = new TextEncoder().encode(JSON.stringify(CODE_MODE_TOOLS)).byteLength
 		expect(bytes).toBeLessThan(6 * 1024)
+	})
+
+	it("delegates a coding task and collects its change with the named tools alone", async () => {
+		const task = { type: "coding_task", id: "sess_task", status: "completed" }
+		const args = {
+			agent: "agent_1",
+			repository: "https://github.com/acme/api",
+			task: "Fix the typo.",
+			budget_micro_usd: 500_000,
+		}
+		const delegated = await callServedTool("delegate_task", args, () => ({
+			status: 201,
+			body: { ...task, status: "queued", artifacts: "pending" },
+		}))
+		expect(delegated.calls).toEqual([
+			{ method: "POST", path: "/v1/coding_tasks", body: { ...args, mode: "patch" } },
+		])
+		expect(delegated.result.structuredContent).toMatchObject({ id: "sess_task", status: "queued" })
+
+		for (const refused of [{ mode: "pr" }, { credential: "ghp_secret" }]) {
+			const { result, calls } = await callServedTool("delegate_task", { ...args, ...refused })
+			expect(result.isError).toBe(true)
+			expect(calls).toEqual([])
+		}
+
+		const change = "diff --git a/README.md b/README.md\n"
+		const collected = await callServedTool(
+			"task_status",
+			{ task_id: "sess_task", changes: "diff" },
+			({ path }) => ({
+				status: 200,
+				body: path.endsWith("/artifacts")
+					? { data: [{ id: "file_1" }] }
+					: path === "/v1/files/file_1/content"
+						? change
+						: { ...task, artifacts: "available" },
+			}),
+		)
+		expect(collected.result.structuredContent).toMatchObject({ ...task, changes: change })
+		expect(collected.queries[1]).toEqual([["kind", "diff"]])
+
+		const pending = await callServedTool(
+			"task_status",
+			{ task_id: "sess_task", changes: "diff" },
+			() => ({ status: 200, body: { ...task, artifacts: "pending" } }),
+		)
+		expect(pending.calls).toHaveLength(1)
+		expect(pending.result.structuredContent).not.toHaveProperty("changes")
 	})
 
 	it("pages through every matching endpoint in stable order", async () => {
@@ -165,6 +215,8 @@ describe("Code Mode MCP (search, execute_read, execute_write, message)", () => {
 			["list sessions", "sessions_listSessions"],
 			["create session", "sessions_createSession"],
 			["archive a session", "sessions_archiveSession"],
+			["How do I create a webhook?", "webhooks_createWebhook"],
+			["webhooks, delete.", "webhooks_deleteWebhook"],
 		] as const) {
 			const { result } = await callServedTool("search", { query, limit: 3 })
 			const found = result.structuredContent as {

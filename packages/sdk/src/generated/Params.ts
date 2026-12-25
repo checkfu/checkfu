@@ -3,6 +3,8 @@
 import type { StreamSessionEventsParams } from "../PromiseRuntime.ts"
 import type { PromiseOperationTypes } from "./FetchBindings.ts"
 
+/** Parameters for `activity.list`. */
+export type ActivityListParams = PromiseOperationTypes["activity.list"]["query"]
 /** Parameters for `agents.archive`. */
 export type AgentArchiveParams = PromiseOperationTypes["agents.archive"]["query"]
 /** Parameters for `agents.changeExperiment`. */
@@ -220,6 +222,9 @@ export type InboundChannelIdentitiesCreateParams =
 /** Parameters for `inboundChannels.identities.list`. */
 export type InboundChannelIdentitiesListParams =
 	PromiseOperationTypes["inboundChannels.identities.list"]["query"]
+/** Parameters for `inboundChannels.pairingCodes.create`. */
+export type InboundChannelPairingCodesCreateParams =
+	PromiseOperationTypes["inboundChannels.pairingCodes.create"]["body"]
 /** Parameters for `issues.list`. */
 export type IssueListParams = PromiseOperationTypes["issues.list"]["query"]
 /** Parameters for `issues.update`. */
@@ -277,6 +282,8 @@ export type ProviderCredentialListParams =
 /** Parameters for `providerCredentials.update`. */
 export type ProviderCredentialUpdateParams =
 	PromiseOperationTypes["providerCredentials.update"]["body"]
+/** Parameters for `runs.batch`. */
+export type RunBatchParams = PromiseOperationTypes["runs.batch"]["body"]
 /** Parameters for `runs.create`. */
 export type RunCreateParams = PromiseOperationTypes["runs.create"]["body"]
 /** Parameters for `runs.list`. */
@@ -430,6 +437,7 @@ export type WorkspaceMembersUpdateParams =
 
 /** The params type of each method that takes params, by operation id. */
 export interface ParamsByOperation {
+	readonly "activity.list": ActivityListParams
 	readonly "agents.archive": AgentArchiveParams
 	readonly "agents.changeExperiment": AgentChangeExperimentParams
 	readonly "agents.create": AgentCreateParams
@@ -528,6 +536,7 @@ export interface ParamsByOperation {
 	readonly "inboundChannels.update": InboundChannelUpdateParams
 	readonly "inboundChannels.identities.create": InboundChannelIdentitiesCreateParams
 	readonly "inboundChannels.identities.list": InboundChannelIdentitiesListParams
+	readonly "inboundChannels.pairingCodes.create": InboundChannelPairingCodesCreateParams
 	readonly "issues.list": IssueListParams
 	readonly "issues.update": IssueUpdateParams
 	readonly "memoryStores.archive": MemoryStoreArchiveParams
@@ -549,6 +558,7 @@ export interface ParamsByOperation {
 	readonly "providerCredentials.create": ProviderCredentialCreateParams
 	readonly "providerCredentials.list": ProviderCredentialListParams
 	readonly "providerCredentials.update": ProviderCredentialUpdateParams
+	readonly "runs.batch": RunBatchParams
 	readonly "runs.create": RunCreateParams
 	readonly "runs.list": RunListParams
 	readonly "sessions.compact": SessionCompactParams

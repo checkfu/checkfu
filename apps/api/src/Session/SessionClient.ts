@@ -68,6 +68,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			listScheduledInputs: () => call("listScheduledInputs", (s) => s.listScheduledInputs()),
 			scheduleUserMessage: (input) =>
 				call("scheduleUserMessage", (s) => s.scheduleUserMessage(input)),
+			wakeForProcess: (input) => call("wakeForProcess", (s) => s.wakeForProcess(input)),
+			resultTakenBy: (turn) => call("resultTakenBy", (s) => s.resultTakenBy(turn)),
 			countPendingInputs: () => call("countPendingInputs", (s) => s.countPendingInputs()),
 			recordSubagentSession: (sessionId, turn) =>
 				call("recordSubagentSession", (s) => s.recordSubagentSession(sessionId, turn)),
@@ -116,6 +118,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("receiveTenantBudgetStop", (s) => s.receiveTenantBudgetStop()),
 			getDetails: () => call("getDetails", (s) => s.getDetails()),
 			patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
+			selectRuntime: (next) => call("selectRuntime", (s) => s.selectRuntime(next)),
 			putToolConfirmation: (input) =>
 				call("putToolConfirmation", (s) => s.putToolConfirmation(input)),
 			getToolConfirmation: (id) => call("getToolConfirmation", (s) => s.getToolConfirmation(id)),
@@ -229,6 +232,8 @@ export const makeSessionClientFromStores = (
 						atMs: nowMs,
 					}),
 				),
+			wakeForProcess: ({ turn }) => Effect.sync(() => s().nextProcessWake(turn) === null),
+			resultTakenBy: (turn) => Effect.sync(() => s().resultTakenBy(turn)),
 			countPendingInputs: () => Effect.sync(() => s().countPendingInputs()),
 			recordSubagentSession: (sessionId, turn) =>
 				Effect.sync(() => s().recordSubagentSession(sessionId, turn)),
@@ -269,6 +274,7 @@ export const makeSessionClientFromStores = (
 				Effect.sync(() => s().applyAction({ type: "tenant_budget_stop" })),
 			getDetails: () => Effect.sync(() => s().getDetails()),
 			patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
+			selectRuntime: (next) => Effect.sync(() => s().selectRuntime(next)),
 			putToolConfirmation: (input) => Effect.sync(() => s().putToolConfirmation(input)),
 			getToolConfirmation: (id) => Effect.sync(() => s().getToolConfirmation(id)),
 			callToolUrl: () =>

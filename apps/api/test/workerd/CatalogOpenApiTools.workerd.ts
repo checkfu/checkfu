@@ -4,6 +4,7 @@ import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { startGitHubEmulator } from "./GitHubEmulator.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev, TEST_API_KEY, userMessage } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 it(
 	"gives an agent a catalog service's action through the SDK and the call reaches the service",
@@ -56,7 +57,7 @@ it(
 			})
 			const agent = await client.agents.create({
 				name: "Catalog issue opener",
-				model: "gpt-4o-mini",
+				model: TEST_MODEL,
 				tools: [{ ...toolset, default_config: { permission_policy: { type: "always_allow" } } }],
 			})
 			const [environment, vault] = await Promise.all([
