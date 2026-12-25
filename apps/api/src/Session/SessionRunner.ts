@@ -1703,32 +1703,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						}
 					}
 					if (state.status === "idle" && isAutoDrainableStopReason(state.lastStopReason)) {
-						const drained = yield* stub.drainPendingInputs({ runId: yield* nextUuid() })
-						if (!drained.claimed) {
-							return null
-						}
-						const runtime = decodeSessionRuntimeJson(drained.details.runtime_json)
-						const runRow = yield* appendAndPublish(sessionId, {
-							eventId: submittedSessionEventId(sessionId, `running:${drained.turn}`),
-							turn: drained.turn,
-							type: "session.status_running",
-							payload: {
-								type: "session.status_running",
-								turn: drained.turn,
-								...(runtime === undefined ? {} : { runtime }),
-							},
-						})
-						yield* publishSessionWebhook(
-							workspaceId,
-							sessionId,
-							runRow,
-							"session.status_run_started",
-						)
-						return {
-							kind: "drain" as const,
-							turn: drained.turn,
-							batch: drained.inputs,
-						}
+						return { kind: "drain" as const }
 					}
 					return null
 				}),
@@ -1752,16 +1727,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 				if (action.stopped !== null) {
 					yield* stopHarnessTurn(sessionId, workspaceId, action.stopped)
 				}
-			} else {
-				yield* forkTurnExecution(
-					sessionId,
-					action.turn,
-					1,
-					action.batch,
-					undefined,
-					undefined,
-					true,
-				)
+			} else if (!(yield* drainPendingIntoTurn(sessionId, workspaceId, true))) {
+				return
 			}
 			yield* retainInWorkerContext(
 				Effect.gen(function* () {
