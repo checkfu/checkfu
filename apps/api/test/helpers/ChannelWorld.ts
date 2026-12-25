@@ -49,7 +49,7 @@ const objectHost = Effect.gen(function* () {
 	const objects = new Map<
 		string,
 		{
-			readonly methods: Methods
+			methods: Methods
 			readonly storage: ReturnType<typeof makeMemoryObjectStorage>
 			readonly fire: Effect.Effect<void>
 		}
@@ -93,7 +93,11 @@ const objectHost = Effect.gen(function* () {
 									Effect.flatMap(open(name), (methods) => {
 										const call = methods[method]
 										return call === undefined
-											? Effect.die(new Error(`No method ${method}`))
+											? Effect.die(
+													new TypeError(
+														`The RPC receiver does not implement the method "${method}".`,
+													),
+												)
 											: call(...args)
 									}).pipe(
 										// An object runs apart from its caller, so it sees none of the caller's services.
@@ -115,6 +119,15 @@ const objectHost = Effect.gen(function* () {
 				JSON.stringify([...stored]),
 			),
 		names: () => [...objects.keys()],
+		/** Gives one object the methods of another release. */
+		release: (name: string, methodsOf: (methods: Methods) => Methods) =>
+			Effect.sync(() => {
+				const object = objects.get(name)
+				if (object === undefined) {
+					throw new Error(`No object ${name}`)
+				}
+				object.methods = methodsOf(object.methods)
+			}),
 		/** Takes a channel off its workspace's list, as one made or revoked before the list was kept. */
 		unlist: (workspace: string, id: string) =>
 			Effect.suspend(() => {

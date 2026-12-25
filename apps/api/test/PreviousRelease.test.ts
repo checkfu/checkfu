@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { describe, expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient, AutomationClientLive } from "../src/Workflow/AutomationClient.ts"
@@ -29,6 +30,7 @@ import {
 	makePiDurableTestLayer,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
+import { channelIn, inWorld, openWorkspace } from "./helpers/ChannelWorld.ts"
 
 // During a rollout an object answers in the shape of the release it still runs.
 const answers = <A>(value: unknown) => value as A
@@ -212,6 +214,9 @@ const previousTenants = (client: TenantClient["Service"]): TenantClient["Service
 			...object,
 			createWorkspaceBudget: (input) =>
 				Effect.map(object.createWorkspaceBudget(input), (created) => without(created, "created")),
+			getFiles: () => Effect.die(new ObjectUpdating({ method: "getFiles" })),
+			listEvalRuns: (workspaceId, evalSetId, { suggestion: _, ...options }) =>
+				object.listEvalRuns(workspaceId, evalSetId, options),
 			updateEvalSet: (input) =>
 				Effect.map(object.updateEvalSet(input), (update) =>
 					answers(update.status === "saved" ? update.row : null),
@@ -697,6 +702,109 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 					name: "Other",
 				})
 				expect(missing.status).toBe(404)
+			}),
+		)
+	})
+
+	it("suggests nothing from another agent's eval run", async () => {
+		await withApi(({ send }) =>
+			Effect.gen(function* () {
+				const idOf = (path: string, body: Payload) =>
+					Effect.map(send("POST", path, body), (made) => {
+						expect(made.status).toBeLessThan(300)
+						return made.body.id
+					})
+				const agent = { name: "One", model: "openai/gpt-4o-mini" }
+				const own = yield* idOf("/v1/agents", agent)
+				const other = yield* idOf("/v1/agents", { ...agent, name: "Other" })
+				const environment_id = yield* idOf("/v1/environments", { name: "Env" })
+				const eval_set_id = yield* idOf("/v1/eval_sets", {
+					name: "Set",
+					cases: [{ id: "a", input: "Hello", expected: "Done" }],
+					graders: [{ type: "contains" }],
+				})
+				const test = (agent_id: string) =>
+					idOf("/v1/eval_runs", { eval_set_id, agent_id, environment_id })
+				const baseline = Effect.map(
+					send("GET", `/v1/agents/${own}/instruction_suggestions?eval_set_id=${eval_set_id}`),
+					({ status, body }) => {
+						expect(status).toBe(200)
+						return answers<{ readonly baseline: { readonly eval_run_id: string } | null }>(body)
+							.baseline?.eval_run_id
+					},
+				)
+				yield* test(other)
+				expect(yield* baseline).toBeUndefined()
+				const run = yield* test(own)
+				yield* test(other)
+				expect(yield* baseline).toBe(run)
+			}),
+		)
+	})
+
+	it("keeps an exporter only when the workspace can still read all of them", async () => {
+		await withApi(({ send }) =>
+			Effect.gen(function* () {
+				const create = (protocol: string) =>
+					send("POST", "/v1/otel_exporters", {
+						name: "collector",
+						endpoint: "https://collector.example.com/v1/traces",
+						protocol,
+						sample_rate: 1,
+						enabled: true,
+						headers: {},
+					})
+				const made = yield* create("otlp_http_protobuf")
+				if (release === "the previous") {
+					expect([made.status, made.retry]).toEqual([503, "true"])
+				} else {
+					expect(made.status).toBe(201)
+				}
+				expect((yield* create("otlp_http_json")).status).toBe(201)
+				const listed = yield* send("GET", "/v1/otel_exporters")
+				expect(listed.body.data).toHaveLength(release === "the previous" ? 1 : 2)
+			}),
+		)
+	})
+
+	it.each([
+		{ agent_updates: "keep" },
+		{ sender_vaults: null },
+		{ sender_vaults: { type: "create" } },
+		{ connection_requests: null },
+		{ connection_requests: { type: "reply" } },
+	])("changes a channel's %o, or asks to try again", async (setting) => {
+		await inWorld((world) =>
+			Effect.gen(function* () {
+				const { workspace, make, target } = yield* openWorkspace(world, "Channel")
+				const { id } = channelIn(
+					yield* make("/v1/inbound_channels", {
+						...target,
+						signing_secret: "signing-secret-of-channel",
+					}),
+				)
+				if (release === "the previous") {
+					yield* world.host.release(id, ({ apiOrigin: _, update, ...methods }) => ({
+						...methods,
+						update: (owner, patch) =>
+							update?.(
+								owner,
+								without(
+									answers<object>(patch),
+									"agent_updates",
+									"sender_vaults",
+									"connection_requests",
+								),
+							) ?? Effect.void,
+					}))
+				}
+				const change = (body: Payload) =>
+					world.call("POST", `/v1/inbound_channels/${id}`, body, workspace)
+				const changed = yield* change(setting)
+				expect(changed.status, JSON.stringify(changed.body)).toBe(
+					release === "the previous" ? 503 : 200,
+				)
+				expect((yield* change({ agent_id: target.agent_id })).status).toBe(200)
 			}),
 		)
 	})

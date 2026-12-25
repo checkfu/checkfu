@@ -3447,7 +3447,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					issues.data,
 					agent.has_system ? agent.system : "",
 				)
-				const rows =
+				const listed =
 					set === null
 						? []
 						: yield* tenant.listEvalRuns(workspaceId, set.id, {
@@ -3459,6 +3459,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									systems: suggestions.map(({ system }) => system),
 								},
 							})
+				// A tenant object of v0.0.9 lists the set's newest runs, whichever agent they test.
+				const rows = listed.filter(
+					(run) =>
+						run.agent_id === agentId &&
+						run.agent_version === agent.version &&
+						run.eval_set_version === set?.version,
+				)
 				const read = yield* Effect.forEach(rows, ({ id }) => readEvalRun(workspaceId, id), {
 					concurrency: 4,
 				})
