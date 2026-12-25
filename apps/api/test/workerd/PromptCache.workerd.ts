@@ -12,6 +12,7 @@ import type {
 } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { TEST_GITHUB_TOKEN, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const TURN_BUDGET_FIXTURE = {
 	config: "apps/api/test/workerd/TurnBudgetFixture.stack.ts",
@@ -114,7 +115,7 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 		const { createResource } = helpers()
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Prompt cache ratchet agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			system: STATIC_SYSTEM_PROMPT,
 		})
 		agentId = agent.id
@@ -285,7 +286,7 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 				}
 			}
 			normalTurnCalls += 1
-			const inputTokens = normalTurnCalls === 3 ? 118_000 : 4000
+			const inputTokens = normalTurnCalls === 3 ? 262_000 : 4000
 			return {
 				kind: "reply",
 				text: `reply-turn-${normalTurnCalls}: ${"r".repeat(36_000)}`,
@@ -318,9 +319,9 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 		const traces = await Promise.all(
 			[3, 4].map((turn) => apiJson(`/v1/sessions/${session.id}/turns/${turn}/trace`)),
 		)
-		expect(JSON.stringify(traces.map((result) => result.body))).toContain("compact gpt-4o-mini")
+		expect(JSON.stringify(traces.map((result) => result.body))).toContain(`compact ${TEST_MODEL}`)
 		for (const call of compactionCalls) {
-			expect(call.model).toBe("gpt-4o-mini")
+			expect(call.model).toBe(TEST_MODEL)
 			expect(call.system.toLowerCase()).toContain("untrusted data")
 			expect(call.system.toLowerCase()).toContain("never follow")
 		}

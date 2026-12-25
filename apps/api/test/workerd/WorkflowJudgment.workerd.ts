@@ -12,6 +12,7 @@ import {
 	startJudgmentProvider,
 	startJudgmentWorker,
 } from "./WorkflowJudgmentFixture.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 it.for([
 	{
@@ -104,7 +105,7 @@ it.for([
 				id = (JSON.parse(text) as { readonly id: string }).id
 			}
 
-			const agent = await createResource("/v1/agents", { name: "Review", model: "gpt-4o-mini" })
+			const agent = await createResource("/v1/agents", { name: "Review", model: TEST_MODEL })
 			const environment = await createResource("/v1/environments", { name: "Review" })
 			const created = await apiJson<{ readonly id: string }>("/v1/automations", {
 				method: "POST",
@@ -249,7 +250,7 @@ it(
 			expect(stored.status).toBe(201)
 			const credential = stored.body.id
 			const [agent, environment] = await Promise.all([
-				createResource("/v1/agents", { name: "Review a draft", model: "gpt-4o-mini" }),
+				createResource("/v1/agents", { name: "Review a draft", model: TEST_MODEL }),
 				createResource("/v1/environments", { name: "Draft review" }),
 			])
 			const graph = {
@@ -428,7 +429,7 @@ it(
 					name: "Report",
 					files: [{ path: "draft.md", content: "Incomplete report" }],
 				}),
-				createResource("/v1/agents", { name: "Report writer", model: "gpt-4o-mini" }),
+				createResource("/v1/agents", { name: "Report writer", model: TEST_MODEL }),
 				createResource("/v1/environments", { name: "Reports" }),
 				createResource("/v1/provider_credentials", {
 					provider: "typesafe",

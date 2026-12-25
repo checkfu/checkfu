@@ -27,6 +27,7 @@ import {
 import { TenantDO, TenantDOLive } from "../../src/Tenant/Tenant.do.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 import { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 /** Workspace every session of the lifecycle kill fixture belongs to. */
 export const KILL_WORKSPACE_ID = WorkspaceId.make("ws_lifecycle_kills")
@@ -34,7 +35,7 @@ export const KILL_WORKSPACE_ID = WorkspaceId.make("ws_lifecycle_kills")
 export const KEPT_REF = "refs/heads/kept"
 const RUNTIME_JSON = JSON.stringify({
 	harness: "pi",
-	model: { id: "openai/gpt-4o-mini" },
+	model: { id: `openai/${TEST_MODEL}` },
 	generation: 1,
 })
 
@@ -179,7 +180,7 @@ export default LifecycleKillWorker.make(
 					environment_id: "env_kills",
 					harness: "pi",
 					agent_default_model_spend_limit_micro_usd: null,
-					model: "openai/gpt-4o-mini",
+					model: `openai/${TEST_MODEL}`,
 					title: "Kill me",
 					metadata_json: "{}",
 					resources: [],

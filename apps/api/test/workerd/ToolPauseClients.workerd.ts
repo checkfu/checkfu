@@ -13,6 +13,7 @@ import { clientGroup } from "../../../../tools/release/Journeys.ts"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startToolPauseFixture, toolPauseExample } from "./ToolPauseFixture.ts"
 import { TEST_API_KEY } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 const checkEvent = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.toCodecJson(SessionStreamEvent)),
@@ -203,7 +204,7 @@ it(
 				] as const
 				const body = (name: string): CreateAgentBody => ({
 					name,
-					model: "gpt-4o-mini",
+					model: TEST_MODEL,
 					tools: policy,
 				})
 				const path = await mkdtemp(join(installed.root, "workspace-policy-"))
@@ -212,7 +213,7 @@ it(
 					join(path, "agents", "visitor-desk.yaml"),
 					[
 						"name: Visitor desk from project",
-						"model: gpt-4o-mini",
+						`model: ${TEST_MODEL}`,
 						"tools:",
 						"  - type: agent_toolset",
 						"    default_config:",

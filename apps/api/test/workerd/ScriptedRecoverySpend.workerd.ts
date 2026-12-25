@@ -13,6 +13,7 @@ import { startTurnTelemetryCollector } from "./TurnTelemetryCollector.ts"
 import type { TurnTelemetryCollector } from "./TurnTelemetryCollector.ts"
 import { TEST_GITHUB_TOKEN, sleep, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 import type { SessionResource } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 // Longer than the recovery alarm's 30 s interval, so a due alarm has fired and finished.
 const UNWATCHED_MS = 45_000
@@ -64,7 +65,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		const { createResource } = helpers()
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Scripted recovery spend agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			system: "You follow scripted test instructions concisely.",
 			subagents: { max_concurrent: 3 },
 		})
@@ -104,7 +105,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 				body: { wait: true, timeout_ms: 60_000, ...body },
 			})
 
-		// One gpt-4o-mini request may cost several thousand micro-USD at its largest output; a 1,000 cap holds none.
+		// One request may cost several thousand micro-USD at its largest output; a 1,000 cap holds none.
 		const before = fakeOpenAI.requests.length
 		const capped = await run({ prompt: "[reply:must-not-run]", model_spend_limit_micro_usd: 1000 })
 		expect(capped.body).toMatchObject({
@@ -123,7 +124,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		// A cap that holds one request lets it go and settles under the cap.
 		const roomy = await run({
 			prompt: "[cost:0.001][reply:fits]",
-			model_spend_limit_micro_usd: 50_000,
+			model_spend_limit_micro_usd: 100_000,
 		})
 		expect(roomy.body).toMatchObject({ status: "completed", text: "fits" })
 
@@ -360,7 +361,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		)
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Stream idle agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			stream_idle_timeout_seconds: 5,
 		})
 		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
@@ -400,7 +401,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		)
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Repeating agent",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			max_identical_tool_calls: 3,
 		})
 		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
