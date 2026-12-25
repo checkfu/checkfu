@@ -677,6 +677,15 @@ export const BUILTIN_TOOL_NAMES = [
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
 export type BuiltinToolName = typeof BuiltinToolName.Type
 export const BUILTIN_TOOL_SERVER = "builtin"
+/** The tools an Agent with subagents gets besides the built-in ones. */
+export const SUBAGENT_TOOL_NAMES = [
+	"subagent_start",
+	"subagent_read",
+	"subagent_message",
+	"subagent_wait",
+	"subagent_stop",
+	"subagent_list",
+] as const
 
 export const AgentToolset = Schema.Struct({
 	type: Schema.Literal("agent_toolset"),

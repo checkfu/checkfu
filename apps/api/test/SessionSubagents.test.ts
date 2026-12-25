@@ -325,23 +325,28 @@ describe("subagent_start", () => {
 						payload: {},
 					}),
 				)
-				const reply = yield* sessionSubagent(
-					PARENT,
-					1,
-					0,
-					JSON.stringify({ op: "start", task: "Read p.txt." }),
-				).pipe(
-					Effect.provide([
-						Layer.succeed(SessionClient, memory.service),
-						Layer.succeed(RepoClient, repos.service),
-						Layer.succeed(SessionRunner, {
-							...runner,
-							sendUserMessage: () => Effect.succeed({ status: "ok" }) as never,
-						}),
-					]),
-				)
+				const ask = (request: Readonly<Record<string, string>>) =>
+					sessionSubagent(PARENT, 1, 0, JSON.stringify(request)).pipe(
+						Effect.provide([
+							Layer.succeed(SessionClient, memory.service),
+							Layer.succeed(RepoClient, repos.service),
+							Layer.succeed(SessionRunner, {
+								...runner,
+								sendUserMessage: () => Effect.succeed({ status: "ok" }) as never,
+							}),
+						]),
+					)
+				const reply = yield* ask({ op: "start", task: "Read p.txt." })
 				expect(reply.is_error, reply.text).toBe(false)
 				const childId = reply.text.match(/Started subagent (\S+)\./u)?.[1] ?? "missing"
+				// The files of a subagent are read from its own ref, and of no other session.
+				const files = yield* ask({ op: "merge", subagent_id: childId })
+				expect(files).toEqual({
+					text: "",
+					is_error: false,
+					workspace: { subagent_id: childId, ref_name: `refs/heads/subagent/${childId}` },
+				})
+				expect(yield* ask({ op: "diff", subagent_id: PARENT })).toMatchObject({ is_error: true })
 				return {
 					saved: saved.commit.commitId,
 					seed: memory.storeFor(childId).rebuildSeedForContainer(),
