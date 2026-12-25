@@ -64808,6 +64808,12 @@
 						"type": "string",
 						"maxLength": 1024
 					},
+					"memory_count": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991,
+						"description": "How many memories the store holds now, at most 1000. Missing when reading an older server."
+					},
 					"metadata": {
 						"type": "object",
 						"additionalProperties": {
