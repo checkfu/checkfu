@@ -78,6 +78,7 @@ import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import { mintSessionToken } from "../Session/SessionToken.ts"
+import { TokenSigning } from "../Session/TokenSigning.ts"
 import type { CustomToolResultSource } from "../Session/SessionDoDef.ts"
 import type { SessionTokenScope } from "../Session/SessionToken.ts"
 import {
@@ -255,7 +256,6 @@ import {
 	asTokenActor,
 	authorizeSessionTokenEvents,
 	authorizeSessionTokenRun,
-	makeSessionTokenSigningSecretResolver,
 	SessionTokenGrant,
 	sessionTokenSteering,
 } from "./SessionTokenAuth.ts"
@@ -1885,7 +1885,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const runner = yield* SessionRunner
 
 		const eventBus = yield* SessionEventBus
-		const resolveSessionTokenSecret = yield* makeSessionTokenSigningSecretResolver
+		const tokenSigning = yield* Effect.serviceOption(TokenSigning)
 		const customProviders = yield* configuredApiCustomProviders
 		const harness = yield* Harness
 		const workspaces = yield* Effect.serviceOption(SessionWorkspaces)
@@ -4741,9 +4741,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						"events:write",
 						"actions:respond",
 					]
-					const signingSecret = yield* resolveSessionTokenSecret()
-					if (signingSecret === null) {
-						yield* Effect.logError("Session token signing secret is not configured.")
+					const keys = Option.isNone(tokenSigning) ? [] : yield* tokenSigning.value("session")
+					if (keys.length === 0) {
+						yield* Effect.logError("Session token signing is not configured.")
 						return yield* reject(500, "Session token signing is not configured.")
 					}
 					const token = yield* Effect.promise(() =>
@@ -4756,7 +4756,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								iat,
 								exp,
 							},
-							signingSecret,
+							keys,
 						),
 					)
 					return {

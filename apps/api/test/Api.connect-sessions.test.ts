@@ -5,10 +5,8 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import * as Mac from "effect/crypto/Mac"
-import * as SecureRandom from "effect/crypto/SecureRandom"
 import { vi } from "vitest"
-import { connectSigningSecret, mintConnectToken } from "../src/Connection/ConnectToken.ts"
+import { mintConnectToken } from "../src/Connection/ConnectToken.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { CatalogCredentialNetwork } from "../src/Http/VaultsHandlers.ts"
 import {
@@ -18,7 +16,7 @@ import {
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
 import { makeVaultsTestLayer } from "./helpers/VaultsHarness.ts"
-import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
+import { TokenSigning, TokenSigningTest } from "../src/Session/TokenSigning.ts"
 
 const TOKEN = "connect_SECRET_do_not_leak_4f9a"
 const WRONG = "connect_WRONG_do_not_leak_77c1"
@@ -218,12 +216,9 @@ const credentials = (send: Send, vault: string) =>
 
 const minted = (claims: Parameters<typeof mintConnectToken>[0]) =>
 	Effect.gen(function* () {
-		const secret = yield* (yield* connectSigningSecret)()
-		return yield* Effect.promise(() => mintConnectToken(claims, secret))
-	}).pipe(
-		Effect.provide([WebhookSigningMasterKeyTest, Mac.layerWebCrypto]),
-		Effect.provide(SecureRandom.layerWebCrypto),
-	)
+		const keys = yield* (yield* TokenSigning)("connect")
+		return yield* Effect.promise(() => mintConnectToken(claims, keys))
+	}).pipe(Effect.provide(TokenSigningTest))
 
 describe("Connect pages", () => {
 	it("lists the allowed services, or shows the form when one is allowed or chosen", async () => {

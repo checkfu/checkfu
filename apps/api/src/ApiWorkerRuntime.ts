@@ -73,6 +73,7 @@ import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { SessionInputsLive } from "./Session/SessionInputs.ts"
+import { TokenSigningLive, tokenSigningEnv } from "./Session/TokenSigning.ts"
 import { SYSTEM_ONE_KEY_ENV, SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import { apiWorkerBrowserEnv } from "./Pi/PiBrowserBindings.ts"
 import { AutomationDOLive } from "./Workflow/Automation.do.ts"
@@ -163,6 +164,10 @@ const UsageStoreLive = TenantUsageStore.pipe(Layer.provide(TenantClientLive))
 const AuditStoreLive = TenantAuditStore.pipe(Layer.provide(TenantClientLive))
 
 const WebhookMasterKeyLive = WebhookSigningMasterKeyLive
+
+const TokenSigningRuntimeLive = TokenSigningLive.pipe(
+	Layer.provide([WebhookMasterKeyLive, Mac.layerWebCrypto]),
+)
 
 const WebhookDeliveriesLive = makeWebhookDeliveryStoreObjects(
 	Effect.map(Effect.serviceOption(Cloudflare.DurableObjectState), (native) =>
@@ -358,6 +363,7 @@ export const apiWorkerEnvProps = Effect.gen(function* () {
 		...(yield* turnTelemetryWorkerEnv),
 		...(yield* lifecycleKillWorkerEnv),
 		...(yield* apiWorkerBrowserEnv),
+		...(yield* tokenSigningEnv),
 	}
 	return {
 		...api,
@@ -377,6 +383,7 @@ const apiWorkerGraph = Layer.mergeAll(
 	WebhookDeliveriesLive,
 	WebhookEventsRuntimeLive,
 	WebhookMasterKeyLive,
+	TokenSigningRuntimeLive,
 	BrowserSourceLive,
 	PreviewSourceLive,
 	RunnerWorkLive,

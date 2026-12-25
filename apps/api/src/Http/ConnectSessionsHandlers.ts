@@ -14,8 +14,9 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { connectSigningSecret, readConnectToken } from "../Connection/ConnectToken.ts"
+import { readConnectToken } from "../Connection/ConnectToken.ts"
 import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
+import { TokenSigning } from "../Session/TokenSigning.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi, CreateCatalogCredentialBody, CreateCredentialBody, statusOf } from "./Api.ts"
 import { CONNECT_PAGE_STYLE, formPage, messagePage, servicesPage } from "./ConnectPage.ts"
@@ -116,7 +117,7 @@ const single = (params: URLSearchParams, name: string) => {
 export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
-		const signingSecret = yield* connectSigningSecret
+		const connectKeys = (yield* TokenSigning)("connect")
 		const credentials = yield* CredentialCreator
 		const registry = yield* OAuthClientRegistry
 		const network = yield* CatalogCredentialNetwork
@@ -171,8 +172,8 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 
 		const opened = Effect.fnUntraced(function* (token: string) {
 			const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
-			const secret = yield* signingSecret()
-			const claims = yield* Effect.promise(() => readConnectToken(token, secret, now))
+			const keys = yield* connectKeys
+			const claims = yield* Effect.promise(() => readConnectToken(token, keys, now))
 			if (claims === null) {
 				return page(401, unavailable)
 			}
@@ -255,7 +256,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			if (!begun) {
 				return page(429, signInChanged, returnToApp(session.return_url, "failed", { service }))
 			}
-			const secret = yield* signingSecret()
+			const keys = yield* connectKeys
 			const state = yield* Effect.promise(() =>
 				connect.signConnectState(
 					{
@@ -267,7 +268,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 						browser: browserHash,
 						exp: session.exp,
 					},
-					secret,
+					keys,
 				),
 			)
 			return seeOther(
@@ -303,8 +304,8 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				return page(400, signInRefused)
 			}
 			const { apiSignIn, connect } = yield* loadSignIn
-			const secret = yield* signingSecret()
-			const state = yield* Effect.promise(() => connect.readConnectState(stateText, secret))
+			const keys = yield* connectKeys
+			const state = yield* Effect.promise(() => connect.readConnectState(stateText, keys))
 			if (state === null || registry === null) {
 				return page(400, signInRefused)
 			}

@@ -1,6 +1,7 @@
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Layer from "effect/Layer"
+import { TokenSigningTest } from "../../src/Session/TokenSigning.ts"
 import { makeTenantClientMemory } from "../../src/Tenant/TenantClientMemory.ts"
 import type { TenantClient } from "../../src/Tenant/TenantClient.ts"
 import { makeWebhookDeliveryStoreMemory } from "../../src/Webhooks/WebhookDeliveryStoreMemory.ts"
@@ -20,6 +21,12 @@ export const makeWebhooksTestSupport = (
 		Layer.provide(WebhookSigningMasterKeyTest),
 		Layer.provide(macLayer),
 	)
-	const layer = Layer.mergeAll(tenantsLayer, deliveriesLayer, WebhookSigningMasterKeyTest, macLayer)
+	const layer = Layer.mergeAll(
+		tenantsLayer,
+		deliveriesLayer,
+		WebhookSigningMasterKeyTest,
+		TokenSigningTest,
+		macLayer,
+	)
 	return { layer, tenantsLayer, tenantClient: ownTenantClient, deliveriesLayer, deliveries }
 }
