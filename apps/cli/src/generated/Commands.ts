@@ -5318,7 +5318,7 @@ const automationsUnpauseCommand = CommandMake(
 		schedule: FlagString("schedule").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"New schedule to unpause with, or null to unpause without one. An omitted schedule stays as it is. (JSON, YAML, or @file)",
+				'New schedule to unpause with, or null to unpause without one. An omitted schedule stays as it is. (JSON, YAML, or @file). Shape, with the required fields: {"type":"cron"} or {"type":"once","at":"<at>"}',
 			),
 			FlagOptional,
 		),
