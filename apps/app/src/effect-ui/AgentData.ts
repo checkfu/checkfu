@@ -3,7 +3,7 @@ import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
 import { getActiveWorkspaceId } from "../workspace-selection.ts"
-import { listModels } from "../model-search-api.ts"
+import { listModels, readModel } from "../model-search-api.ts"
 import { Credential, listProviderCredentials } from "../model-provider-credentials.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
@@ -141,6 +141,22 @@ export class RefreshModels extends Command.Service<RefreshModels>()(
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** When the model's provider stops serving it, for the models the provider named a day for. */
+export class ModelRetirement extends Query.Service<ModelRetirement>()("dashboard/ModelRetirement", {
+	args: { id: Schema.String },
+	success: Schema.Struct({
+		unusable_reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		retires_on: Schema.optionalKey(Schema.String),
+		replaced_by: Schema.optionalKey(Schema.String),
+	}),
+	error: CollectionError,
+	staleTime: 300_000,
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({ try: (signal) => readModel(id, signal), catch: collectionError }),
+	)
 }
 
 export class AgentCredentials extends Query.Service<AgentCredentials>()(

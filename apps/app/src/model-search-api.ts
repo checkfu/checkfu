@@ -1,4 +1,4 @@
-import { modelsList } from "@checkfu/sdk/fetch"
+import { modelsList, modelsRetrieve } from "@checkfu/sdk/fetch"
 import { apiRequest as request, withSignal } from "./api.ts"
 
 export const listModels = (search: string, page?: string, signal?: AbortSignal) =>
@@ -9,3 +9,6 @@ export const listModels = (search: string, page?: string, signal?: AbortSignal) 
 		},
 		...withSignal(signal),
 	})
+
+export const readModel = (id: string, signal: AbortSignal) =>
+	request(modelsRetrieve, { path: { model_id: id }, signal })
