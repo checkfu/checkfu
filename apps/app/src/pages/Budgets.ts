@@ -345,8 +345,8 @@ const Message = UiSchema.TaggedEnum({
 	Submitted: {},
 	Confirmed: {},
 	Previewed: { write: Write, stops: Schema.NullOr(Stops) },
-	Saved: { write: Write },
-	FailedSave: { write: Write, message: Schema.String },
+	Saved: {},
+	FailedSave: { message: Schema.String },
 })
 type Message = typeof Message.Type
 
@@ -373,7 +373,7 @@ class PreviewBudget extends Command.Service<PreviewBudget>()("dashboard/PreviewB
 							: null,
 				})
 			} catch (error) {
-				return Message.FailedSave({ write, message: errorMessage(error) })
+				return Message.FailedSave({ message: errorMessage(error) })
 			}
 		}),
 	)
@@ -420,9 +420,9 @@ class SaveBudget extends Command.Service<SaveBudget>()("dashboard/SaveBudget", {
 						await apiRequest(budgetsArchive, { path: { budget_id: write.id }, signal })
 						break
 				}
-				return Message.Saved({ write })
+				return Message.Saved()
 			} catch (error) {
-				return Message.FailedSave({ write, message: errorMessage(error) })
+				return Message.FailedSave({ message: errorMessage(error) })
 			}
 		}),
 	)
@@ -444,20 +444,6 @@ const focusTrigger = (task: typeof Task.Type) =>
 			: task._tag === "Form" && task.budget !== null
 				? HtmlCommand.focus(EditTrigger.at(task.budget.id), ignoreFocusResult)
 				: HtmlCommand.focus(CreateTrigger, ignoreFocusResult)
-
-/** Returns the focus after a write, since its button could not hold it while it was disabled. */
-const focusAfter = (write: typeof Write.Type) => {
-	switch (write._tag) {
-		case "Update":
-			return HtmlCommand.focus(EditTrigger.at(write.id), ignoreFocusResult)
-		case "Pause":
-		case "Resume":
-			return HtmlCommand.focus(PauseTrigger.at(write.id), ignoreFocusResult)
-		case "Create":
-		case "Archive":
-			return HtmlCommand.focus(CreateTrigger, ignoreFocusResult)
-	}
-}
 
 export const Budgets = Html.component({
 	name: "Budgets",
@@ -602,12 +588,8 @@ export const Budgets = Html.component({
 							}),
 						)
 			},
-			Saved: ($, { write }) =>
-				$.evolve({ task: Task.Idle(), saving: false }).run(focusAfter(write)),
-			FailedSave: ($, { write, message }) => {
-				const failed = $.evolve({ saving: false, error: message })
-				return $.model.task._tag === "Idle" ? failed.run(focusAfter(write)) : failed
-			},
+			Saved: ($) => $.evolve({ task: Task.Idle(), saving: false }),
+			FailedSave: ($, { message }) => $.evolve({ saving: false, error: message }),
 		},
 		view: (h, { task, saving, error }) => {
 			const result = h.queries.budgets

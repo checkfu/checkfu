@@ -63,7 +63,7 @@ export const keepFocus = (main: HTMLElement) => {
 		if (held === null || document.activeElement !== document.body) {
 			return
 		}
-		if (held.isConnected && (held.matches(":disabled") || takesFocus(held))) {
+		if (held.isConnected && (held.closest(":disabled") !== null || takesFocus(held))) {
 			return
 		}
 		if (

@@ -176,6 +176,15 @@ export const click = async (element: HTMLElement): Promise<void> => {
 	await settle()
 }
 
+/** Moves to a control with Tab and activates it, as a person without a mouse does. */
+export const press = async (element: HTMLElement): Promise<void> => {
+	const from = document.activeElement ?? document.body
+	from.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }))
+	element.focus()
+	element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+	await click(element)
+}
+
 export const submit = async (form: HTMLFormElement | null | undefined): Promise<void> => {
 	if (form === null || form === undefined) {
 		throw new Error("No such form.")
