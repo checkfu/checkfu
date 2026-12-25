@@ -1,3 +1,4 @@
+import { GetRunningExperiment } from "../effect-ui/AgentExperimentRead.ts"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { credentialErrorFor } from "../session-errors.ts"
 import { lengthError } from "../text-limits.ts"
@@ -220,7 +221,7 @@ const SessionRequest = Schema.Struct({
 	agent: Schema.Struct({
 		type: Schema.Literal("agent"),
 		id: Schema.String,
-		version: Schema.Finite,
+		version: Schema.optionalKey(Schema.Finite),
 		overrides: Schema.optionalKey(SessionOverrideInput),
 	}),
 	environment_id: Schema.String,
@@ -531,6 +532,7 @@ const sessionState = (
 	queries: {
 		readonly agent: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
 		readonly owner: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
+		readonly experiment: Component.QueryResultOf<Component.QueryOne<typeof GetRunningExperiment>>
 		readonly mounts: Component.QueryResultOf<Component.QueryOne<typeof GetMountChecks>>
 		readonly environment: Component.QueryResultOf<
 			Component.QueryOne<typeof GetWorkspaceEnvironment>
@@ -552,7 +554,10 @@ const sessionState = (
 			(errorOf(queries.owner)?.unavailable === true ||
 				(owner !== undefined && owner.archived_at !== null)))
 	const checking =
-		queries.agent.waiting || (pinned && (queries.owner.waiting || owner === undefined))
+		queries.agent.waiting ||
+		queries.experiment.waiting ||
+		(pinned && (queries.owner.waiting || owner === undefined))
+	const experiment = pinned ? null : (valueOf(queries.experiment) ?? null)
 	const resources = resourcesOf(model, props.search)
 	const mounts = mountStatus(resources, valueOf(queries.mounts) ?? [], queries.mounts.waiting)
 	const credentials = valueOf(queries.credentials) ?? uncheckedCredentials
@@ -640,7 +645,8 @@ const sessionState = (
 					agent: {
 						type: "agent",
 						id: agent.id,
-						version: agentVersion,
+						// Without a version, the experiment decides which one the session gets.
+						...(experiment === null ? { version: agentVersion } : {}),
 						...(overrides === undefined ? {} : { overrides }),
 					},
 					environment_id: environmentId,
@@ -695,6 +701,7 @@ const sessionState = (
 		agentId,
 		ownerGone,
 		checking,
+		experiment,
 		resources,
 		resourceInputs,
 		mounts,
@@ -759,6 +766,19 @@ const SessionForm = Html.component({
 				props.pin === null || agentIdOf(model, props) !== props.pin.id
 					? undefined
 					: { id: props.pin.id },
+			dropPrevious: true,
+		},
+		experiment: {
+			query: GetRunningExperiment,
+			args: ({ model, props }) => {
+				const id = agentIdOf(model, props)
+				return id === "" ||
+					id === props.pin?.id ||
+					id === model.createdAgent?.id ||
+					props.agents.items.find((item) => item.id === id)?.version === 1
+					? undefined
+					: { id }
+			},
 			dropPrevious: true,
 		},
 		mounts: {
@@ -1353,6 +1373,13 @@ const SessionForm = Html.component({
 								onEmit: { ChangedRevision: Message.ChangedRevision },
 							})
 						: null,
+					kind === "agent" && info.experiment !== null
+						? h.p
+								.attrs(sx(ui.hint))
+								.children(
+									`Experiment running: this session gets v${info.experiment.candidate} or v${info.experiment.baseline}.`,
+								)
+						: null,
 					Button(h, { type: "button", variant: "outline", size: "sm", style: styles.choiceAction })
 						.ref(SetupTrigger.at(kind))
 						.on("click", Message.OpenedSetup({ kind }))
@@ -1649,6 +1676,7 @@ const SessionForm = Html.component({
 		Component.provide([
 			GetAgent.layer,
 			RefreshAgent.layer,
+			GetRunningExperiment.layer,
 			GetMountChecks.layer,
 			ReloadMountChecks.layer,
 			ListWorkspaceItems.layer,

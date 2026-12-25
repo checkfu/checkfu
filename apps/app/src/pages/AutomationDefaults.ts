@@ -6,6 +6,7 @@ import { sx } from "@checkfu/ui/sx"
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Schema } from "effect"
+import { GetRunningExperiment } from "../effect-ui/AgentExperimentRead.ts"
 import { GetAgent } from "../effect-ui/AgentReads.ts"
 import { Automation } from "../effect-ui/AutomationData.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
@@ -38,6 +39,14 @@ export const AutomationDefaults = Html.component({
 				props.archived || props.agent === null ? undefined : { id: props.agent.id },
 			dropPrevious: true,
 		},
+		experiment: {
+			query: GetRunningExperiment,
+			args: ({ props }) =>
+				props.archived || props.agent === null || props.agent.profile !== undefined
+					? undefined
+					: { id: props.agent.id },
+			dropPrevious: true,
+		},
 		environment: {
 			query: GetWorkspaceEnvironment,
 			args: ({ props }) =>
@@ -52,6 +61,9 @@ export const AutomationDefaults = Html.component({
 		view: (h) => {
 			const { agent, agentName, environment_id, busy } = h.props
 			const head = valueOf(h.queries.head)
+			const experiment = valueOf(h.queries.experiment)
+			// A candidate waits for its decision, so an Automation is offered the baseline.
+			const newest = experiment === undefined ? undefined : (experiment?.baseline ?? head?.version)
 			const environment = valueOf(h.queries.environment)
 			const link = (href: string, name: string) =>
 				routeLink(h, href, Event.Link({ href })).attrs(sx(ui.link)).children(name)
@@ -72,13 +84,13 @@ export const AutomationDefaults = Html.component({
 										: `profile ${agent.profile} · v${agent.version} when saved`,
 								),
 							agent.profile === undefined &&
-							head !== undefined &&
-							head.archived_at === null &&
-							head.version > agent.version
+							head?.archived_at === null &&
+							newest !== undefined &&
+							newest > agent.version
 								? Button(h, { size: "sm", variant: "outline" })
 										.disabled(busy)
-										.on("click", Event.Repin({ version: head.version }))
-										.children(`Use v${head.version}`)
+										.on("click", Event.Repin({ version: newest }))
+										.children(`Use v${newest}`)
 								: null,
 						])),
 				...(environment_id === null
@@ -92,4 +104,6 @@ export const AutomationDefaults = Html.component({
 			])
 		},
 	})
-	.pipe(Component.provide([GetAgent.layer, GetWorkspaceEnvironment.layer]))
+	.pipe(
+		Component.provide([GetAgent.layer, GetRunningExperiment.layer, GetWorkspaceEnvironment.layer]),
+	)
