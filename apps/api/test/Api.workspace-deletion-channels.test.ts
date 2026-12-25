@@ -116,6 +116,12 @@ const objectHost = Effect.gen(function* () {
 				JSON.stringify([...stored]),
 			),
 		names: () => [...objects.keys()],
+		/** Takes a channel off its workspace's list, as one made or revoked before the list was kept. */
+		unlist: (workspace: string, id: string) =>
+			Effect.suspend(() => {
+				const drop = objects.get(`directory:${workspace}`)?.methods.drop
+				return drop === undefined ? Effect.die(new Error("No directory")) : drop(id)
+			}),
 	}
 })
 
@@ -461,6 +467,36 @@ it(
 				expect((yield* Fiber.join(pending)).status).toBe(404)
 				for (const name of host.names()) {
 					expect(yield* host.held(name), name).not.toContain("late-signing-secret")
+				}
+			}),
+		),
+)
+
+it.each(["live", "revoked"])(
+	"erases a %s channel its workspace does not list, once it is revoked by id",
+	{ timeout: 90_000 },
+	(state) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { call, host } = world
+				const gone = yield* openWorkspace(world, "Unlisted")
+				const channel = yield* usedChannel(world, gone, "UOLD")
+				const revoke = Effect.map(
+					call("DELETE", channel.at, undefined, gone.workspace),
+					({ status }) => status,
+				)
+				if (state === "revoked") {
+					expect(yield* revoke).toBe(200)
+				}
+				yield* host.unlist(gone.workspace, channel.id)
+				expect(yield* host.held(`directory:${gone.workspace}`)).not.toContain(channel.id)
+				expect(yield* host.held(channel.id)).toContain(channel.user)
+
+				expect(yield* revoke).toBe(200)
+				expect((yield* call("DELETE", `/v1/workspaces/${gone.workspace}`)).status).toBe(200)
+				const left = yield* host.held(channel.id)
+				for (const text of [channel.user, channel.secret, "vault-fixture", "sess_"]) {
+					expect(left).not.toContain(text)
 				}
 			}),
 		),

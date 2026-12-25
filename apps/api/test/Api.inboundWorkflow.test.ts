@@ -4469,7 +4469,7 @@ it(
 			expect(refused).toMatchObject({ session_id: session, agent_version: 2 })
 			expect(refused?.message).toContain("cannot run on version 2 of its Agent")
 			expect(yield* read("GET", `/v1/sessions/${session}`)).not.toHaveProperty(
-				"refused_agent_version",
+				"refused_agent_update",
 			)
 
 			yield* post(binding.path, yield* signedNumberText("wamid.dGhyZWU=", "Three"))
@@ -4484,6 +4484,52 @@ it(
 			expect(yield* channel).not.toHaveProperty("refused_agent_update")
 		}),
 	),
+)
+
+it.each(["the channel", "a request"])(
+	"moves a conversation to a version once its refusal is repaired, when %s makes the move",
+	{ timeout: 90_000 },
+	(mover) =>
+		installationFixture(({ create, post, api, sessions, settle }) =>
+			Effect.gen(function* () {
+				const binding = yield* create(signedNumberInput)
+				const { read, channel, publish, version, moves } = followedChannel(api, binding.id)
+				const { agent_id: agentId, environment_id: environmentId } = yield* read<{
+					readonly agent_id: string
+					readonly environment_id: string
+				}>("GET", `/v1/inbound_channels/${binding.id}`)
+				yield* post(binding.path, yield* signedNumberText("wamid.b25l", "One"))
+				yield* settle(1)
+				const [session = ""] = yield* sessions(binding.id)
+
+				yield* publish(agentId, { tools: [{ type: "browser_toolset" }] })
+				yield* post(binding.path, yield* signedNumberText("wamid.dHdv", "Two"))
+				yield* settle(2)
+				const refused = (yield* channel).refused_agent_update
+				expect(refused).toMatchObject({ session_id: session, agent_version: 2 })
+				expect(refused?.message).toContain("environment has no browser")
+
+				yield* read("POST", `/v1/environments/${environmentId}`, {
+					config: { type: "cloud", browser: { type: "cloud" } },
+				})
+				if (mover === "a request") {
+					yield* read("POST", `/v1/sessions/${session}`, { agent_version: 2 })
+				} else {
+					yield* post(binding.path, yield* signedNumberText("wamid.dGhyZWU=", "Three"))
+					yield* settle(3)
+					expect(yield* version(session)).toBe(1)
+					const now = Date.now.bind(Date)
+					const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 60 * 60 * 1000)
+					yield* Effect.addFinalizer(() => Effect.sync(() => clock.mockRestore()))
+				}
+				expect((yield* channel).refused_agent_update).toEqual(refused)
+				yield* post(binding.path, yield* signedNumberText("wamid.Zm91cg==", "Four"))
+				yield* settle(mover === "a request" ? 3 : 4)
+				expect(yield* version(session)).toBe(2)
+				expect(yield* moves(session)).toEqual([[1, 2]])
+				expect(yield* channel).not.toHaveProperty("refused_agent_update")
+			}).pipe(Effect.scoped),
+		)(),
 )
 
 const textAccount = `AC${"0".repeat(32)}`
