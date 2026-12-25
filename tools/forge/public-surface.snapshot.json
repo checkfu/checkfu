@@ -4420,7 +4420,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "1c5bb0179fca0f4521b0a4526de8e4c0218cc13c25c121dddeca9bde91b0378b"
+						"schemaHash": "b477d35958725fb4de11b6d8c50aaa2a7643a90ce85a5be527eb32ac62ef0837"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4474,6 +4474,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -4512,7 +4513,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13519,6 +13520,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -13557,7 +13559,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13614,9 +13616,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["action", "hard_limit", "name", "soft_limit"],
+					"fields": ["action", "dry_run", "hard_limit", "name", "reason", "soft_limit"],
 					"requiredFields": [],
-					"schemaHash": "59b8f6ed0ee5f054b52f570eb58af07e8add9ae725d2f157fa81a0ddea41ce4c"
+					"schemaHash": "ed0ca950574577cef73b1c98757a6b1e990f405708c2aba021ba36172a65b4f5"
 				},
 				"responses": {
 					"200": {
@@ -13626,6 +13628,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -13664,7 +13667,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13726,6 +13729,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -13764,7 +13768,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13818,6 +13822,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -13856,7 +13861,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13910,6 +13915,7 @@
 							"archived_at",
 							"blocked_by_unpriced_request",
 							"created_at",
+							"effect",
 							"hard_limit",
 							"hard_threshold_reached",
 							"id",
@@ -13948,7 +13954,7 @@
 							"window_kind",
 							"workspace_id"
 						],
-						"schemaHash": "5ea1db09537cea99131663aed299ec6247a79228a5e075d9d5fb15332914eee4"
+						"schemaHash": "49be78405e634934830118ac04242d9a6fa26c4cc20cab260589a37008f475dd"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -22918,7 +22924,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "e8dd4185f0daa0c526a6848e7320078c41b3939c53e101d434e5970fb5e6a07c"
+				"schemaHash": "baa5e029aeb268b568f0a5e870d94746d67819aa8887a7e86480d7cb839b70dc"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23004,7 +23010,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "f49d5075c4b25a305a306de8fb51da3c8326ee3ded79e8970b3fb77d38a6e3f7"
+				"schemaHash": "c3043fd72bbf9c2d2c2fcc9e7b1be13bfc043cf33bccec83a2e32f1d567a3b1d"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -23292,7 +23298,7 @@
 					"usage"
 				],
 				"required": ["created_at", "id", "processed_at", "seq", "stop_reason", "turn", "type"],
-				"schemaHash": "b1380b6225ebcf9e6b7f3b789298b2bce7b60d9077a61ef548023e40257140d3"
+				"schemaHash": "986d83c01af576dda4f7d6a68f4ee62897c69f281bfa06059ec2182714fcfa6e"
 			},
 			"session.status_running": {
 				"fields": ["created_at", "id", "processed_at", "seq", "turn", "type"],
@@ -25215,6 +25221,7 @@
 					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
+					"BudgetEffect",
 					"BudgetId",
 					"BudgetMetric",
 					"BudgetName",
@@ -25524,6 +25531,7 @@
 					"MAX_WORKSPACE_DESCRIPTION_LENGTH",
 					"MAX_WORKSPACE_ID_LENGTH",
 					"MAX_WORKSPACE_NAME_LENGTH",
+					"mayGrow",
 					"McpServer",
 					"McpServerCredential",
 					"McpServerCredentialBindings",
@@ -25879,6 +25887,7 @@
 					"Budget",
 					"BudgetAction",
 					"BudgetCreateParams",
+					"BudgetEffect",
 					"BudgetId",
 					"BudgetListParams",
 					"BudgetMetric",
@@ -26876,6 +26885,7 @@
 					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
+					"BudgetEffect",
 					"BudgetId",
 					"BudgetMetric",
 					"BudgetName",
@@ -27149,6 +27159,7 @@
 					"MAX_WORKSPACE_DESCRIPTION_LENGTH",
 					"MAX_WORKSPACE_ID_LENGTH",
 					"MAX_WORKSPACE_NAME_LENGTH",
+					"mayGrow",
 					"McpServer",
 					"McpServerCredential",
 					"McpServerCredentialBindings",
@@ -27398,6 +27409,7 @@
 					"BrowserToolset",
 					"Budget",
 					"BudgetAction",
+					"BudgetEffect",
 					"BudgetId",
 					"BudgetMetric",
 					"BudgetScopeKind",
@@ -31674,6 +31686,12 @@
 					"type": "ID"
 				},
 				{
+					"name": "dry-run",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
+				},
+				{
 					"name": "hard-limit",
 					"aliases": [],
 					"required": false,
@@ -31681,6 +31699,12 @@
 				},
 				{
 					"name": "name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "reason",
 					"aliases": [],
 					"required": false,
 					"type": "string"
