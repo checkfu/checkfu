@@ -626,22 +626,22 @@ export const provisionFromLayer = async (
 		return current !== null && current.generation !== stored.generation ? current : recentFailure()
 	}
 	const waitUntil = provisioner.now() + REPAIR_LOST_MS
-	const readReplaced = () =>
-		replaced().catch((error: unknown) => {
-			if (provisioner.now() >= waitUntil) {
-				throw error
-			}
-			return "unread" as const
-		})
+	const whileWaiting = (error: unknown) => {
+		if (provisioner.now() >= waitUntil) {
+			throw error
+		}
+		return "refused" as const
+	}
+	const readReplaced = () => replaced().catch(whileWaiting)
 	// Only reads repeat while a session waits: R2 refuses more than one write a second to a key.
 	for (;;) {
 		const found = await readReplaced()
-		if (found !== undefined && found !== "unread") {
+		if (found !== undefined && found !== "refused") {
 			return "parts" in found ? restore(found) : found
 		}
-		const claim = found === "unread" ? null : await store.claimRepair(prefix).catch(() => null)
-		if (claim !== null) {
-			let repaired: LayerManifest | SetupOutcome | "unread" | undefined
+		const claim = found === "refused" ? found : await store.claimRepair(prefix).catch(whileWaiting)
+		if (claim !== null && claim !== "refused") {
+			let repaired: LayerManifest | SetupOutcome | "refused" | undefined
 			try {
 				// Another session may have ended its repair between the read and the claim.
 				repaired = (await readReplaced()) ?? (await build())
@@ -649,7 +649,7 @@ export const provisionFromLayer = async (
 				// A claim that could not be given back runs out by itself.
 				await store.releaseRepair(prefix, claim).catch(() => undefined)
 			}
-			if (repaired !== "unread") {
+			if (repaired !== "refused") {
 				return repaired !== undefined && "parts" in repaired ? restore(repaired) : repaired
 			}
 		}
