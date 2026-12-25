@@ -717,9 +717,6 @@ const CONVERSATION = "conversation:"
 const conversationKey = (id: string) => `${CONVERSATION}${id}`
 const sendWindowKey = (id: string) => `send-window:${id}`
 const takenKey = (id: string) => `taken:${id}`
-/** The newest agent version a conversation's session could not move to. */
-const REFUSED_VERSION = "refused-version:"
-const refusedVersionKey = (session: SessionId) => `${REFUSED_VERSION}${session}`
 const IDENTITY = "identity:"
 const PAIRING_OFFER = "pairing-code:"
 const PAIRING_TRIES = "pairing-tries"
@@ -1276,6 +1273,7 @@ const channelObject = Effect.gen(function* () {
 		pendingWindow,
 		audited,
 		moveSession,
+		sessionClient,
 	}
 }).pipe(
 	Effect.map((services) =>
@@ -1302,6 +1300,7 @@ const channelObject = Effect.gen(function* () {
 				pendingWindow,
 				audited,
 				moveSession,
+				sessionClient,
 			} = services
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
@@ -2689,39 +2688,35 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				const agent = yield* tenants.forTenant(owned.workspaceId).getAgentV2(owned.channel.agent_id)
-				if (agent === null || agent.status !== "active" || agent.version <= session.agent_version) {
-					return
-				}
-				const refusedKey = refusedVersionKey(sessionId)
-				if (((yield* storage.get<number>(refusedKey)) ?? 0) >= agent.version) {
+				if (
+					agent === null ||
+					agent.status !== "active" ||
+					agent.version <= Math.max(session.agent_version, session.refused_agent_version ?? 0)
+				) {
 					return
 				}
 				const outcome = yield* moveSession(session, agent.version)
+				if (outcome.type !== "refused" && outcome.type !== "moved") {
+					return
+				}
 				const refused =
-					outcome.type === "refused"
-						? {
+					outcome.type === "moved"
+						? undefined
+						: {
 								session_id: sessionId,
 								agent_version: agent.version,
 								message: outcome.message,
 								refused_at: yield* Clock.currentTimeMillis,
 							}
-						: undefined
-				if (refused === undefined && outcome.type !== "moved") {
-					return
-				}
 				yield* storage.transaction(
 					Effect.gen(function* () {
 						const current = yield* binding
-						if (current?.channel.agent_id !== owned.channel.agent_id) {
+						if (
+							current?.channel.agent_id !== owned.channel.agent_id ||
+							(refused === undefined &&
+								current.channel.refused_agent_update?.session_id !== sessionId)
+						) {
 							return
-						}
-						if (refused === undefined) {
-							yield* storage.delete(refusedKey)
-							if (current.channel.refused_agent_update?.session_id !== sessionId) {
-								return
-							}
-						} else {
-							yield* storage.put(refusedKey, refused.agent_version)
 						}
 						yield* storage.put(BINDING, {
 							...current,
@@ -2732,6 +2727,11 @@ const channelObject = Effect.gen(function* () {
 						} satisfies Binding)
 					}),
 				)
+				if (refused !== undefined) {
+					yield* sessionClient
+						.forSession(sessionId)
+						.patchSettings({}, { refused_agent_version: refused.agent_version })
+				}
 			})
 
 			const admitMessage = Effect.fnUntraced(function* (
@@ -5227,12 +5227,7 @@ const channelObject = Effect.gen(function* () {
 											}
 											yield* storage.put(REVOKED, workspace)
 											yield* storage.delete(BINDING)
-											for (const prefix of [
-												IDENTITY,
-												PAIRING_OFFER,
-												PAIRING_TRIES,
-												REFUSED_VERSION,
-											]) {
+											for (const prefix of [IDENTITY, PAIRING_OFFER, PAIRING_TRIES]) {
 												const linked = yield* storage.list({ prefix })
 												for (const key of linked.keys()) {
 													yield* storage.delete(key)

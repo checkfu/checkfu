@@ -221,6 +221,7 @@ export const SessionViewSnapshot = Schema.Struct({
 	turn_usage: ModelUsage,
 	resources_added_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.DateTimeUtc)),
 	workspace_model: Schema.optionalKey(WorkspaceModel),
+	refused_agent_version: Schema.optionalKey(Schema.Finite),
 })
 export type SessionViewSnapshot = typeof SessionViewSnapshot.Type
 

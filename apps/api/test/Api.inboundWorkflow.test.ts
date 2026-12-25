@@ -4467,6 +4467,9 @@ it(
 			const refused = (yield* channel).refused_agent_update
 			expect(refused).toMatchObject({ session_id: session, agent_version: 2 })
 			expect(refused?.message).toContain("cannot run on version 2 of its Agent")
+			expect(yield* read("GET", `/v1/sessions/${session}`)).not.toHaveProperty(
+				"refused_agent_version",
+			)
 
 			yield* post(binding.path, yield* signedNumberText("wamid.dGhyZWU=", "Three"))
 			yield* settle(3)
