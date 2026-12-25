@@ -143,6 +143,7 @@ export const runnerCommand = Command.make(
 				`Folder of this machine every session sees at /mnt/host/NAME, read-only unless :rw follows (up to ${MAX_HOST_MOUNTS} times)`,
 			),
 			Flag.atMost(MAX_HOST_MOUNTS),
+			Flag.withDefault([]),
 		),
 		memory: Flag.String("memory").pipe(
 			Flag.withMetavar("SIZE"),

@@ -34644,7 +34644,7 @@
 				{
 					"name": "mount",
 					"aliases": [],
-					"required": true,
+					"required": false,
 					"type": "PATH:NAME[:rw]"
 				},
 				{
