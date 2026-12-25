@@ -4,6 +4,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import { dashboardSession } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SseKeepaliveInterval } from "../src/Http/SessionsHandlers.ts"
 import { mintSessionToken } from "../src/Session/SessionToken.ts"
@@ -431,6 +432,7 @@ describe("Session tokens", () => {
 				readonly apiFetch: ApiFetch
 				readonly sessionId: string
 				readonly tokenOf: (scopes?: ReadonlyArray<string>) => Effect.Effect<string>
+				readonly tokenFrom: (credential: "sign-in" | "delegated") => Effect.Effect<string>
 				readonly serviceToken: string
 				readonly demote: Effect.Effect<void>
 				readonly remove: Effect.Effect<void>
@@ -522,10 +524,46 @@ describe("Session tokens", () => {
 							call(apiFetch, token, method, `/v1/sessions/${sessionId}/events`, body),
 							(answer) => answer.status,
 						)
+					const services =
+						yield* Effect.context<Effect.Services<ReturnType<typeof dashboardSession>>>()
+					const dashboard = (command: Parameters<typeof dashboardSession>[0]) =>
+						dashboardSession(command).pipe(Effect.provide(services))
+					const credentialOf = (credential: "sign-in" | "delegated") =>
+						Effect.gen(function* () {
+							const opened = yield* dashboard({ type: "open", key: memberKey })
+							if (opened?.type !== "opened") {
+								throw new Error("The member could not sign in")
+							}
+							if (credential === "sign-in") {
+								return opened.token
+							}
+							const grant = { binding: "client", proof: "challenge" }
+							const access = `cfoa_w_${"x".repeat(43)}`
+							expect(
+								yield* dashboard({
+									type: "authorize",
+									token: opened.token,
+									code: "code",
+									...grant,
+								}),
+							).toEqual({ type: "granted" })
+							expect(
+								yield* dashboard({
+									type: "exchange",
+									token: "code",
+									...grant,
+									access,
+									refresh: "refresh",
+								}),
+							).toEqual({ type: "granted" })
+							return access
+						})
 					yield* use({
 						apiFetch,
 						sessionId,
 						tokenOf: (scopes) => tokenWith(memberKey, scopes),
+						tokenFrom: (credential) =>
+							Effect.flatMap(credentialOf(credential), (from) => tokenWith(from)),
 						serviceToken: yield* tokenWith(serviceKey),
 						demote: Effect.asVoid(admin("PATCH", `${MEMBERS}/${member.id}`, { role: "viewer" })),
 						remove: Effect.asVoid(admin("DELETE", `${MEMBERS}/${member.id}`)),
@@ -563,6 +601,19 @@ describe("Session tokens", () => {
 					expect(yield* Effect.promise(() => session.json())).toMatchObject({ archived_at: null })
 				}),
 			))
+
+		it.each(["sign-in", "delegated"] as const)(
+			"stop when the member is removed, made with their %s credential",
+			(credential) =>
+				withMember(({ tokenFrom, remove, read, send }) =>
+					Effect.gen(function* () {
+						const token = yield* tokenFrom(credential)
+						expect([yield* read(token), yield* send(token)]).toEqual([200, 200])
+						yield* remove
+						expect([yield* read(token), yield* send(token)]).toEqual([401, 401])
+					}),
+				),
+		)
 
 		it("stop when the member's role no longer allows their scopes, and go on when it does", () =>
 			withMember(({ tokenOf, demote, read, send }) =>
