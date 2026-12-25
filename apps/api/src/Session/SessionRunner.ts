@@ -2067,7 +2067,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 							turn,
 						})
 					}
-					const runtime = decodeSessionRuntimeJson(details.runtime_json)
+					// Another model can be chosen until the turn is claimed, so the runtime is read after.
+					const runtime = decodeSessionRuntimeJson((yield* stub.getDetails()).runtime_json)
 					const runRow = yield* appendAndPublish(input.session_id, {
 						eventId: submittedSessionEventId(input.session_id, `running:${turn}`),
 						turn,

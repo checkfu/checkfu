@@ -818,7 +818,7 @@ describe("Webhooks HTTP API", () => {
 		}
 	})
 
-	it("records a webhook's creation, real changes, secret rotation and deletion in the audit log, never its secret", async () => {
+	it("records a webhook's creation, real changes, pauses, secret rotation and deletion in the audit log, never its secret", async () => {
 		const harness = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 5, 3),
 		)
@@ -852,6 +852,9 @@ describe("Webhooks HTTP API", () => {
 					expect(
 						(yield* call("POST", path, { url: "https://hooks.example.com/other" })).status,
 					).toBe(200)
+					for (const step of ["pause", "pause", "resume", "resume"]) {
+						expect((yield* call("POST", `${path}/${step}`)).status).toBe(200)
+					}
 					const rotated = yield* call("POST", `${path}/rotate_secret`)
 					expect(rotated.status).toBe(200)
 					expect((yield* call("DELETE", path)).status).toBe(200)
@@ -872,6 +875,7 @@ describe("Webhooks HTTP API", () => {
 							}>
 						}
 					).data.filter((record) => record.resource_id === created.body.id)
+					const other = { url: "https://hooks.example.com/other", event_types: ["*"] }
 					expect(records.map(({ action, detail }) => ({ action, detail })).toReversed()).toEqual([
 						{
 							action: "webhook.created",
@@ -881,12 +885,16 @@ describe("Webhooks HTTP API", () => {
 							action: "webhook.updated",
 							detail: {
 								from: { url: create.url, event_types: ["*"], status: "active" },
-								to: {
-									url: "https://hooks.example.com/other",
-									event_types: ["*"],
-									status: "active",
-								},
+								to: { ...other, status: "active" },
 							},
+						},
+						{
+							action: "webhook.updated",
+							detail: { from: { ...other, status: "active" }, to: { ...other, status: "paused" } },
+						},
+						{
+							action: "webhook.updated",
+							detail: { from: { ...other, status: "paused" }, to: { ...other, status: "active" } },
 						},
 						{ action: "webhook.secret_rotated", detail: { secret_revision: 2 } },
 						{ action: "webhook.deleted", detail: { url: "https://hooks.example.com/other" } },

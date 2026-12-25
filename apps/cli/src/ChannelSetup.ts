@@ -8,7 +8,15 @@ import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import type { CheckfuClient } from "./Client.ts"
-import { CliFailure, failure, isApiErrorEnvelope, formatClientError, usageError } from "./Errors.ts"
+import {
+	CliFailure,
+	apiErrorStatus,
+	failure,
+	formatClientError,
+	isApiErrorEnvelope,
+	isTransientHttpStatus,
+	usageError,
+} from "./Errors.ts"
 import { decodePayload } from "./Input.ts"
 
 /** The vault channel bot tokens are kept in when no other vault is named. */
@@ -204,7 +212,7 @@ export const forgetChannelToken = (
 			),
 		)
 
-/** A lost channel reply does not prove that the new credential is unused. */
+/** A refusal by the API proves that the new credential is unused; a lost channel reply does not. */
 export const attachChannelToken = <R>(
 	client: CheckfuClient,
 	vaultId: VaultId,
@@ -229,10 +237,14 @@ export const attachChannelToken = <R>(
 				Effect.onInterrupt(() => Console.error(recovery)),
 				Effect.catch((error) =>
 					Effect.gen(function* () {
-						if (isApiErrorEnvelope(error) && error.error.type === "invalid_request_error") {
-							yield* cleanup
+						if (isApiErrorEnvelope(error) && !isTransientHttpStatus(apiErrorStatus(error))) {
 							const refusal = formatClientError(error)
-							return yield* nextStep(refusal, advice(refusal.message))
+							const step = advice(refusal.message)
+							const removal = yield* Effect.result(cleanup)
+							return yield* nextStep(
+								refusal,
+								removal._tag === "Failure" ? `${step}\n${removal.failure.message}` : step,
+							)
 						}
 						const channels = yield* listAll((page) =>
 							client.api.inbound_channels

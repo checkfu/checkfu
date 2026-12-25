@@ -20993,6 +20993,102 @@
 							}
 						}
 					},
+					"413": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
 					"429": {
 						"description": "Error",
 						"content": {
@@ -69478,7 +69574,7 @@
 						}
 					}
 				},
-				"description": "Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
+				"description": "Change the agent, the environment, who may start a conversation, or whether senders get vaults and connect links. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
 				"summary": "Update a bound incoming channel",
 				"requestBody": {
 					"content": {
@@ -69543,6 +69639,44 @@
 											}
 										],
 										"description": "Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest."
+									},
+									"sender_vaults": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["create"]
+													}
+												},
+												"required": ["type"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it."
+									},
+									"connection_requests": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["reply"]
+													}
+												},
+												"required": ["type"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Turns the request_connection tool on, as create describes it, or off with null. A session opened before it was turned on does not get the tool. Turned off, sessions that have the tool can no longer make links with it."
 									},
 									"credential": {
 										"type": "object",
@@ -75646,6 +75780,49 @@
 												}
 											]
 										},
+										"runner": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"mounts": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																		"description": "The folder is at /mnt/host/<name> in the machine"
+																	},
+																	"access": {
+																		"type": "string",
+																		"enum": ["read_write", "read_only"]
+																	}
+																},
+																"required": ["name", "access"],
+																"additionalProperties": false
+															},
+															"maxItems": 8,
+															"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+														},
+														"seen_at": {
+															"type": "string"
+														}
+													},
+													"required": ["mounts", "seen_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1
@@ -76959,7 +77136,7 @@
 					"fileFields": ["description"],
 					"examples": [
 						{
-							"command": "checkfu environments create --name \"default\" --config '{\"type\":\"cloud\",\"networking\":{\"type\":\"unrestricted\"}}'",
+							"command": "checkfu environments create --name \"Open network\" --config '{\"type\":\"cloud\",\"networking\":{\"type\":\"unrestricted\"}}'",
 							"description": "Create a cloud environment"
 						}
 					]
@@ -77132,6 +77309,49 @@
 														"allOf": [
 															{
 																"description": "Latest setup build, included when retrieving a cloud environment with setup."
+															}
+														]
+													},
+													"runner": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"mounts": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"name": {
+																					"type": "string",
+																					"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																					"description": "The folder is at /mnt/host/<name> in the machine"
+																				},
+																				"access": {
+																					"type": "string",
+																					"enum": ["read_write", "read_only"]
+																				}
+																			},
+																			"required": ["name", "access"],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 8,
+																		"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+																	},
+																	"seen_at": {
+																		"type": "string"
+																	}
+																},
+																"required": ["mounts", "seen_at"],
+																"additionalProperties": false
+															},
+															{
+																"type": "null"
+															}
+														],
+														"allOf": [
+															{
+																"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
 															}
 														]
 													},
@@ -79071,6 +79291,49 @@
 												}
 											]
 										},
+										"runner": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"mounts": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																		"description": "The folder is at /mnt/host/<name> in the machine"
+																	},
+																	"access": {
+																		"type": "string",
+																		"enum": ["read_write", "read_only"]
+																	}
+																},
+																"required": ["name", "access"],
+																"additionalProperties": false
+															},
+															"maxItems": 8,
+															"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+														},
+														"seen_at": {
+															"type": "string"
+														}
+													},
+													"required": ["mounts", "seen_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1
@@ -80039,6 +80302,49 @@
 											"allOf": [
 												{
 													"description": "Latest setup build, included when retrieving a cloud environment with setup."
+												}
+											]
+										},
+										"runner": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"mounts": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																		"description": "The folder is at /mnt/host/<name> in the machine"
+																	},
+																	"access": {
+																		"type": "string",
+																		"enum": ["read_write", "read_only"]
+																	}
+																},
+																"required": ["name", "access"],
+																"additionalProperties": false
+															},
+															"maxItems": 8,
+															"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+														},
+														"seen_at": {
+															"type": "string"
+														}
+													},
+													"required": ["mounts", "seen_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
 												}
 											]
 										},
@@ -82472,6 +82778,49 @@
 												}
 											]
 										},
+										"runner": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"mounts": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																		"description": "The folder is at /mnt/host/<name> in the machine"
+																	},
+																	"access": {
+																		"type": "string",
+																		"enum": ["read_write", "read_only"]
+																	}
+																},
+																"required": ["name", "access"],
+																"additionalProperties": false
+															},
+															"maxItems": 8,
+															"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+														},
+														"seen_at": {
+															"type": "string"
+														}
+													},
+													"required": ["mounts", "seen_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
+												}
+											]
+										},
 										"id": {
 											"type": "string",
 											"minLength": 1
@@ -83971,6 +84320,49 @@
 											"allOf": [
 												{
 													"description": "Latest setup build, included when retrieving a cloud environment with setup."
+												}
+											]
+										},
+										"runner": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"mounts": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+																		"description": "The folder is at /mnt/host/<name> in the machine"
+																	},
+																	"access": {
+																		"type": "string",
+																		"enum": ["read_write", "read_only"]
+																	}
+																},
+																"required": ["name", "access"],
+																"additionalProperties": false
+															},
+															"maxItems": 8,
+															"description": "Folders of its machine the runner was started with. Every session of the environment sees them."
+														},
+														"seen_at": {
+															"type": "string"
+														}
+													},
+													"required": ["mounts", "seen_at"],
+													"additionalProperties": false
+												},
+												{
+													"type": "null"
+												}
+											],
+											"allOf": [
+												{
+													"description": "The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last."
 												}
 											]
 										},
@@ -130812,23 +131204,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -147151,8 +147540,8 @@
 							"description": "Stream all events as JSONL"
 						},
 						{
-							"command": "checkfu sessions:events stream --session-id sess_123 --after 5 --transform content.0.text -r",
-							"description": "Resume after sequence 5 and extract message text"
+							"command": "checkfu sessions:events stream --session-id sess_123 --after 5 --transform '{seq,type}'",
+							"description": "Resume after sequence 5 and print each event's number and type"
 						}
 					]
 				},
@@ -189497,23 +189886,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -189968,23 +190354,20 @@
 				"security": [],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -190920,7 +191303,7 @@
 							"minLength": 3,
 							"maxLength": 128,
 							"pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*(?:; ?[ -~]+)?$",
-							"description": "Media type; inferred from the filename extension when omitted"
+							"description": "Media type. When omitted, a raw upload's Content-Type header, unless that is application/octet-stream or application/x-www-form-urlencoded, and then the filename extension"
 						},
 						"required": false
 					},
@@ -193274,23 +193657,20 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -196174,23 +196554,20 @@
 				"security": [],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "The complete file; Content-Type names its media type",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
-								},
-								"x-effect-stream": {
-									"encoding": "uint8array"
 								}
 							}
 						}
 					},
 					"206": {
-						"description": "Requested byte range",
+						"description": "The requested byte range",
 						"content": {
-							"application/octet-stream": {
+							"*/*": {
 								"schema": {
 									"type": "string",
 									"format": "binary"
@@ -229120,6 +229497,54 @@
 							}
 						}
 					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
 					"429": {
 						"description": "Error",
 						"content": {
@@ -229290,6 +229715,27 @@
 										"minimum": 0,
 										"maximum": 25,
 										"description": "Seconds to wait for work before answering with no items (default 25)"
+									},
+									"mounts": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"name": {
+													"type": "string",
+													"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+													"description": "The folder is at /mnt/host/<name> in the machine"
+												},
+												"access": {
+													"type": "string",
+													"enum": ["read_write", "read_only"]
+												}
+											},
+											"required": ["name", "access"],
+											"additionalProperties": false
+										},
+										"maxItems": 8,
+										"description": "Folders of this machine the runner gives every session, at /mnt/host/<name> (default none)"
 									}
 								},
 								"required": ["runner_id"],
@@ -229580,6 +230026,54 @@
 												"type": {
 													"type": "string",
 													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
 												},
 												"message": {
 													"type": "string"
@@ -230117,6 +230611,54 @@
 												"type": {
 													"type": "string",
 													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
 												},
 												"message": {
 													"type": "string"

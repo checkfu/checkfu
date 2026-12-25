@@ -1,6 +1,6 @@
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_TITLE_LENGTH } from "@checkfu/sdk/Limits"
 import { Chip, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
+import { Button, Callout, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -18,10 +18,10 @@ import {
 	sessionPath,
 	sessionRecordedEventsTriggerId,
 } from "../session-navigation.ts"
-import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { captureTurnOf } from "../session-capture.ts"
 import { sessionTitle } from "../session-summary.ts"
-import { answerKindOf, askUserQuestion, pickedSelection, sessionCallsOf } from "../tool-calls.ts"
+import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../text-limits.ts"
+import { sessionCallsOf } from "../tool-calls.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import {
@@ -39,8 +39,8 @@ import {
 	sessionMessageBody,
 } from "../effect-ui/SessionImages.ts"
 import {
+	AnswerEdit,
 	AnswerKind,
-	answerEvent,
 	Submission,
 	submission,
 	SessionWrite,
@@ -71,32 +71,33 @@ import {
 } from "./SessionTranscript.ts"
 
 const ArchiveConfirmation = Component.lazy("SessionArchiveConfirmation", () =>
-	import("../effect-ui/ConfirmAction.ts").then(
-		({ SessionArchiveConfirmation }) => SessionArchiveConfirmation,
-	),
+	import("../effect-ui/ConfirmAction.ts").then((module) => module.SessionArchiveConfirmation),
 )
 const SessionResources = Component.lazy("SessionResources", () =>
-	import("./SessionResources.ts").then(({ SessionResources }) => SessionResources),
+	import("./SessionResources.ts").then((module) => module.SessionResources),
 )
 const SessionDiagnostics = Component.lazy("SessionDiagnostics", () =>
-	import("./SessionDiagnostics.ts").then(({ SessionDiagnostics }) => SessionDiagnostics),
+	import("./SessionDiagnostics.ts").then((module) => module.SessionDiagnostics),
+)
+const SessionRename = Component.lazy("SessionRename", () =>
+	import("./SessionRename.ts").then((module) => module.SessionRename),
 )
 const SessionQueue = Component.lazy("SessionQueue", () =>
-	import("./SessionQueue.ts").then(({ SessionQueue }) => SessionQueue),
+	import("./SessionQueue.ts").then((module) => module.SessionQueue),
 )
 const SessionFind = Component.lazy("SessionFind", () =>
-	import("./SessionFind.ts").then(({ SessionFind }) => SessionFind),
+	import("./SessionFind.ts").then((module) => module.SessionFind),
 )
 const SessionOutput = Component.lazy("SessionOutput", () =>
-	import("./SessionOutput.ts").then(({ SessionOutput }) => SessionOutput),
+	import("./SessionOutput.ts").then((module) => module.SessionOutput),
 )
 const SessionImagePicker = Component.lazy("SessionImagePicker", () =>
-	import("./SessionImagePicker.ts").then(({ SessionImagePicker }) => SessionImagePicker),
+	import("./SessionImagePicker.ts").then((module) => module.SessionImagePicker),
 )
 const DraftDiscardDialog = Component.lazy("DraftDiscardDialog", () =>
-	import("../effect-ui/DraftDiscardDialog.ts").then(({ DraftDiscardDialog }) => DraftDiscardDialog),
+	import("../effect-ui/DraftDiscardDialog.ts").then((module) => module.DraftDiscardDialog),
 )
-const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then(({ SignIn }) => SignIn))
+const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then((module) => module.SignIn))
 const ResourcesPanel = Html.ref("SessionDetail.resources", "section")
 const FilesPanel = Html.ref("SessionDetail.files", "section")
 const FindTrigger = Html.ref("SessionDetail.findTrigger", "button")
@@ -105,7 +106,6 @@ const Composer = Html.ref("SessionDetail.composer", "textarea")
 const ArchiveTrigger = Html.ref("SessionDetail.archiveTrigger", "button")
 const archiveConfirmationId = "session-archive-confirmation"
 const RenameTrigger = Html.ref("SessionDetail.renameTrigger", "button")
-const RenameInput = Html.ref("SessionDetail.renameInput", "input")
 const renameFormId = "session-rename"
 
 const requestBeforeHistory = (
@@ -118,13 +118,13 @@ const requestBeforeHistory = (
 
 const loadSessionInspector = () => import("./SessionInspectorSections.ts")
 const SessionInspectorSummary = Component.lazy("SessionInspectorSummary", () =>
-	loadSessionInspector().then(({ SessionInspectorSummary }) => SessionInspectorSummary),
+	loadSessionInspector().then((module) => module.SessionInspectorSummary),
 )
 const SessionUsage = Component.lazy("SessionUsage", () =>
-	loadSessionInspector().then(({ SessionUsage }) => SessionUsage),
+	loadSessionInspector().then((module) => module.SessionUsage),
 )
 const SessionAutomation = Component.lazy("SessionAutomation", () =>
-	loadSessionInspector().then(({ SessionAutomation }) => SessionAutomation),
+	loadSessionInspector().then((module) => module.SessionAutomation),
 )
 
 const desktop = "@media (min-width: 62rem)"
@@ -173,16 +173,6 @@ const styles = stylex.create({
 	eventPanel: { minWidth: 0, order: { default: 0, [wideEvents]: 1 } },
 	eventConversation: { display: { default: "none", [wideEvents]: "flex" } },
 	eventSettings: { display: { default: "flex", [wideEvents]: "none" } },
-	renameForm: {
-		display: "flex",
-		flexDirection: "column",
-		gap: space.md,
-		maxWidth: "28rem",
-		padding: space.lg,
-		borderRadius: radius.lg,
-		backgroundColor: color.muted,
-	},
-	renameActions: { display: "flex", flexWrap: "wrap", gap: space.sm },
 	inspector: {
 		minWidth: 0,
 		overflowWrap: "anywhere",
@@ -295,10 +285,7 @@ const Message = UiSchema.TaggedEnum({
 	ReviewArchive: {},
 	CancelArchive: {},
 	ConfirmArchive: {},
-	EditedField: { id: Schema.String, field: Schema.String, value: Schema.String },
-	EditAnswer: { id: Schema.String, text: Schema.String },
-	MarkFailed: { id: Schema.String, checked: Schema.Boolean },
-	PickOption: { id: Schema.String, value: Schema.String, picked: Schema.Boolean },
+	EditAnswer: { id: Schema.String, edit: AnswerEdit },
 	Answer: {
 		id: Schema.String,
 		kind: AnswerKind,
@@ -619,11 +606,9 @@ export const SessionDetail = Html.component({
 							? "Choose the interrupted image selection again."
 							: model.sendError,
 					}).run(
-						...(model.rename !== null
-							? [HtmlCommand.focus(RenameInput, () => Component.noop)]
-							: restoredAnswer === null
-								? [HtmlCommand.focus(Composer, () => Component.noop)]
-								: []),
+						...(model.rename === null && restoredAnswer === null
+							? [HtmlCommand.focus(Composer, () => Component.noop)]
+							: []),
 						refresh,
 						RestartSessionHistory.make({ sessionId }),
 						RefreshSessionOutputs.make(),
@@ -786,7 +771,7 @@ export const SessionDetail = Html.component({
 						? model
 						: $.evolve({
 								rename: { title: sessionTitle(session) ?? "", pending: false, error: null },
-							}).run(HtmlCommand.focus(RenameInput, () => Component.noop))
+							})
 				case "EditTitle":
 					return model.rename === null || model.rename.pending
 						? model
@@ -825,55 +810,30 @@ export const SessionDetail = Html.component({
 					return session === undefined || session.archived_at !== null || model.archive !== "review"
 						? model
 						: $.evolve({ archive: "pending" }).run(write(SessionWrite.Archive()))
-				case "EditedField":
-				case "EditAnswer":
-				case "MarkFailed": {
+				case "EditAnswer": {
 					const answer = answerOf(model.answers, message.id)
-					if (!open || !waiting.has(message.id) || answer.state !== "editing") {
-						return model
-					}
-					const next =
-						message._tag === "EditedField"
-							? { ...answer, fields: { ...answer.fields, [message.field]: message.value } }
-							: message._tag === "EditAnswer"
-								? { ...answer, draft: message.text }
-								: { ...answer, failed: message.checked }
-					return $.evolve({ answers: { ...model.answers, [message.id]: next } })
-				}
-				case "PickOption": {
-					const answer = answerOf(model.answers, message.id)
-					const call = fold.calls.get(message.id)
-					const question = call === undefined ? undefined : askUserQuestion(call)
-					if (
-						!open ||
-						!waiting.has(message.id) ||
-						answer.state !== "editing" ||
-						question === undefined
-					) {
-						return model
-					}
-					const selection = pickedSelection(
-						question,
-						answer.selection,
-						message.value,
-						message.picked,
-					)
-					return $.evolve({
-						answers: { ...model.answers, [message.id]: { ...answer, selection } },
-					})
+					return !open || !waiting.has(message.id) || answer.state !== "editing"
+						? model
+						: $.evolve({
+								answers: {
+									...model.answers,
+									[message.id]: {
+										...answer,
+										...message.edit,
+										fields: { ...answer.fields, ...message.edit.fields },
+									},
+								},
+							})
 				}
 				case "Answer": {
 					const { id, kind } = message
 					const answer = answerOf(model.answers, id)
-					const call = fold.calls.get(id)
 					const value = message.reply ?? answer.draft
 					if (
 						model.signInRequired ||
 						!open ||
 						!waiting.has(id) ||
-						call === undefined ||
 						answer.state !== "editing" ||
-						!answerKindOf(call).includes(kind) ||
 						(kind === "answer" &&
 							(answer.draft.length > MAX_RESULT_LENGTH ||
 								(answer.selection.length === 0 && answer.draft.trim() === ""))) ||
@@ -884,7 +844,9 @@ export const SessionDetail = Html.component({
 					}
 					const intent = submission(
 						answer.submission,
-						JSON.stringify(answerEvent(id, kind, value, answer.failed, answer.selection)),
+						JSON.stringify(
+							kind === "allow" ? kind : [kind, value, answer.failed, answer.selection],
+						),
 						message.candidate,
 					)
 					return $.evolve({
@@ -950,7 +912,7 @@ export const SessionDetail = Html.component({
 								? $.evolve({
 										signInRequired,
 										rename: { ...model.rename, pending: false, error },
-									}).run(HtmlCommand.focus(RenameInput, () => Component.noop))
+									})
 								: $.evolve({ rename: null }).run(
 										HtmlCommand.focus(RenameTrigger, () => Component.noop),
 									)
@@ -1034,8 +996,6 @@ export const SessionDetail = Html.component({
 			const archived = session.archived_at !== null
 			const rename = archived ? null : model.rename
 			const title = sessionTitle(session) ?? ""
-			const titleError =
-				rename === null ? undefined : lengthError(rename.title.trim(), MAX_TITLE_LENGTH)
 			const reviewingArchive = model.archive === "review" || model.archive === "pending"
 			const open = acceptsReply(session)
 			// Only a message that no turn has taken yet can be waiting, so other sessions are not asked.
@@ -1162,14 +1122,11 @@ export const SessionDetail = Html.component({
 				return {
 					draft: state.draft,
 					fields: state.fields,
-					editedField: (field: string, value: string) => Message.EditedField({ id, field, value }),
 					failed: state.failed,
 					selection: state.selection,
 					error: state.error,
 					disabled: state.state !== "editing",
-					changed: (text: string) => Message.EditAnswer({ id, text }),
-					markedFailed: (checked: boolean) => Message.MarkFailed({ id, checked }),
-					picked: (value: string, picked: boolean) => Message.PickOption({ id, value, picked }),
+					edited: (edit: AnswerEdit) => Message.EditAnswer({ id, edit }),
 					send: (kind: AnswerKind, reply?: string) =>
 						Message.Answer({
 							id,
@@ -1244,46 +1201,15 @@ export const SessionDetail = Html.component({
 				),
 				rename === null
 					? null
-					: h.form
-							.attrs({ id: renameFormId, "aria-label": "Rename session", ...sx(styles.renameForm) })
-							.on("submit", Message.SaveTitle())
-							.on("keydown", ({ key, composing }) =>
-								key === "Escape" && !composing ? Message.CancelRename() : undefined,
-							)
-							.children(
-								Field(
-									h,
-									{
-										id: "session-title",
-										label: "Session title",
-										description: "Leave blank to show Untitled session.",
-										...(titleError === undefined ? {} : { error: titleError }),
-									},
-									(attrs) => [
-										Input(h)
-											.ref(RenameInput)
-											.attrs({
-												...attrs,
-												maxlength: String(MAX_TITLE_LENGTH),
-												readonly: rename.pending ? "" : undefined,
-											})
-											.value(rename.title)
-											.on("input", ({ value }) => Message.EditTitle({ title: value })),
-									],
-								),
-								rename.error === null ? null : Callout(h, "error", [rename.error]),
-								h.div.attrs(sx(styles.renameActions)).children(
-									Button(h, { type: "submit", size: "sm" })
-										.disabled(
-											rename.pending || rename.title.trim() === title || titleError !== undefined,
-										)
-										.children(rename.pending ? "Saving…" : "Save title"),
-									Button(h, { variant: "ghost", size: "sm" })
-										.disabled(rename.pending)
-										.on("click", Message.CancelRename())
-										.children("Cancel"),
-								),
-							),
+					: SessionRename(h, {
+							props: { id: renameFormId, saved: title, ...rename },
+							onEmit: {
+								Edited: Message.EditTitle,
+								Saved: () => Message.SaveTitle(),
+								Cancelled: () => Message.CancelRename(),
+							},
+							fallback: () => h.p.attr("role", "status").children("Loading title field…"),
+						}),
 				!archived && reviewingArchive
 					? ArchiveConfirmation(h, {
 							props: {

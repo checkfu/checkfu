@@ -866,7 +866,12 @@ export const AutomationForm = Html.component({
 				schedule?.type === "once"
 					? onceIso === null
 						? []
-						: [{ at: onceIso, label: onceIso.replace("T", " ").replace(/(?:\.000)?Z$/u, " UTC") }]
+						: [
+								{
+									at: onceIso,
+									label: `${onceIso.replace("T", " ").replace(/(?:\.000)?Z$/u, " UTC")}, ${new Date(onceAt).toLocaleString()} in your time zone`,
+								},
+							]
 					: (valueOf(h.queries.schedule) ?? [])
 			const previewMessage =
 				model.trigger === "once"
