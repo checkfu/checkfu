@@ -1,3 +1,4 @@
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
@@ -16,6 +17,7 @@ import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
 import { WORKSPACE_COMMIT_STEP, makeSessionStore } from "../src/Session/SessionStore.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
+import { readTurnTrace } from "../src/Session/TurnTrace.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const PARENT = "sess_subagentparent"
@@ -71,6 +73,7 @@ const startSubagent = async (
 		}
 		const forked: Array<{ readonly sourceCommitId: string; readonly newRefName: string }> = []
 		const opened: Array<OpenSessionInput> = []
+		const sent: Array<Parameters<SessionRunnerService["sendUserMessage"]>[0]> = []
 		const repo: Partial<RepoStub> = {
 			forkRef: (input) => {
 				forked.push(input)
@@ -102,13 +105,27 @@ const startSubagent = async (
 							opened.push(input)
 							return Effect.succeed({}) as never
 						},
-						sendUserMessage: () => Effect.succeed({ status: "ok" }) as never,
+						sendUserMessage: (input) => {
+							sent.push(input)
+							return Effect.succeed({ status: "ok" }) as never
+						},
 					}),
 					Layer.mock(RepoClient, { forLineage: () => repo as RepoStub }),
 				]),
 			),
 		)
-		return { reply, forked, opened }
+		await store.appendEvent({
+			eventId: "evt_call",
+			turn: 1,
+			type: "agent.tool_use",
+			payload: { tool_use_id: "tu_1_0", name: "subagent_start" },
+		})
+		const trace = await Effect.runPromise(
+			Digest.Digest.use((digest) =>
+				readTurnTrace(digest, stores.forSession(PARENT), PARENT, 1),
+			).pipe(Effect.provide(Digest.layerWebCrypto)),
+		)
+		return { reply, forked, opened, sent, trace }
 	} finally {
 		close()
 	}
@@ -255,6 +272,17 @@ describe("subagent_start", () => {
 		expect(spent.opened).toEqual([])
 		const unlimited = await startSubagent([])
 		expect(unlimited.opened[0]?.model_spend_limit_micro_usd).toBeUndefined()
+	})
+
+	it("puts the child's turn under its own call in the parent's trace", async () => {
+		const { sent, trace } = await startSubagent([])
+		const call = trace?.resourceSpans[0]?.scopeSpans[0]?.spans.find(
+			({ name }) => name === "execute_tool subagent_start",
+		)
+		expect(call).toBeDefined()
+		expect(sent.map(({ traceparent }) => traceparent)).toEqual([
+			`00-${call?.traceId}-${call?.spanId}-01`,
+		])
 	})
 
 	it("says the child starts with an empty workspace when the parent has saved none", async () => {
