@@ -3339,6 +3339,10 @@ it(
 		const edits: Array<string> = []
 		const calls: Array<{ readonly url: string; readonly body?: string }> = []
 		const messages: Array<string> = []
+		/** The replies Discord showed in place of the deferred response. */
+		const shown: Array<string> = []
+		let throttled: string | undefined
+		let botMayPost = true
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
 			const text = extractLastUserText(context)
 			messages.push(text)
@@ -3358,9 +3362,10 @@ it(
 									url: request.url,
 									...(request.body === undefined ? {} : { body: request.body }),
 								})
+								const refused = !botMayPost && request.url.endsWith("/messages")
 								return {
-									ok: true,
-									status: 200,
+									ok: !refused,
+									status: refused ? 403 : 200,
 									body: JSON.stringify({ id: appId, verify_key: verifyKey }),
 									location: null,
 									content_type: "application/json",
@@ -3373,7 +3378,13 @@ it(
 							Layer.provide([
 								host.layer,
 								Layer.succeed(ChannelNetwork, async (input, init) => {
-									edits.push(new Request(input, init).url)
+									const request = new Request(input, init)
+									edits.push(request.url)
+									const { content } = (await request.json()) as { content: string }
+									if (content === throttled) {
+										return new Response(null, { status: 429 })
+									}
+									shown.push(content)
 									return Response.json({ id: "1" })
 								}),
 								Layer.succeed(InboundSecrets, {
@@ -3479,6 +3490,27 @@ it(
 						content: "Reply to Long task",
 						allowed_mentions: { parse: [] },
 					})
+
+					// Where the bot may not post, a reply arrives only while its own token works, so it is not held
+					// behind an earlier one that Discord keeps putting off.
+					botMayPost = false
+					throttled = "Reply to First"
+					yield* ask("1400000000000000003", "First")
+					for (let step = 0; step < 60 && edits.length === 0; step += 1) {
+						now += 1000
+						yield* host.fire
+						yield* Effect.sleep("50 millis")
+					}
+					yield* ask("1400000000000000004", "Second")
+					const posted = calls.length
+					for (let step = 0; step < 150 && calls.length === posted; step += 1) {
+						now += 10_000
+						yield* host.fire
+						yield* Effect.sleep("50 millis")
+					}
+					expect(messages).toEqual(["Long task", "First", "Second"])
+					expect(calls.at(-1)?.body).toContain("Reply to First")
+					expect(shown).toEqual(["Reply to Second"])
 				}).pipe(
 					(test) =>
 						Effect.clockWith((clock) =>
@@ -4810,18 +4842,25 @@ it(
 			expect(events).toEqual([failure("reply_refused", stored)])
 
 			outcomes.push(
-				...Array.from({ length: 6 }, () => ({ status: "throttled", retryAfterMs: 1 }) as const),
+				...Array.from({ length: 11 }, () => ({ status: "throttled", retryAfterMs: 1 }) as const),
 			)
 			yield* post(binding.path, yield* signedNumberText("wamid.bGltaXRlZA==", "Limited secret"))
-			yield* until(() => events.length === 2)
+			yield* until(() => attempts.length === 2)
+			const now = Date.now
+			let skipped = 0
+			const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + skipped)
+			yield* until(() => {
+				skipped += 5 * 60_000
+				return events.length === 2
+			}).pipe(Effect.ensuring(Effect.sync(() => clock.mockRestore())))
 			expect(events.at(-1)).toEqual(failure("reply_throttled", stored))
-			expect(attempts).toHaveLength(7)
+			expect(attempts).toHaveLength(12)
 
 			outcomes.push({ status: "uncertain" })
 			yield* post(binding.path, yield* signedNumberText("wamid.bG9zdA==", "Lost secret"))
 			yield* until(() => events.length === 3)
 			expect(events.at(-1)).toEqual(failure("reply_unconfirmed", stored))
-			expect(attempts).toHaveLength(8)
+			expect(attempts).toHaveLength(13)
 
 			expect((yield* api("POST", `/v1/agents/${binding.agent_id}/archive`)).status).toBe(200)
 			yield* post(

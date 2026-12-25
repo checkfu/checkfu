@@ -59,6 +59,19 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						expect(status).toBe(200)
 					},
 				),
+			/** A message in the thread that message `1` of the same person started. */
+			reply: (id: string, user = "UONE") =>
+				Effect.map(
+					world.deliver(
+						channel.path,
+						secret,
+						message(`1760000001.00000${id}`, user, `Message ${id}`, "1760000001.000001"),
+					),
+					(status) => {
+						expect(status).toBe(200)
+					},
+				),
+			passed: () => passed,
 			/** Lets the channel work while `minutes` of its clock go by. */
 			pass: (minutes: number) =>
 				world.host.fire.pipe(
@@ -87,6 +100,66 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 	})
 
 afterEach(() => vi.restoreAllMocks())
+
+it.each([
+	{ status: "throttled" },
+	{ status: "throttled", retryAfterMs: 1000 },
+	{ status: "unavailable" },
+] as const)(
+	"sends a reply once after the platform answers %o for five minutes, and runs a repeated delivery once",
+	{ timeout: 90_000 },
+	(failure) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, passed, log, turns } = yield* openChannel(world)
+				world.platform.answers = () => (passed() < 5 * 60_000 ? failure : undefined)
+				yield* say("1")
+				yield* say("1")
+				yield* pass(4)
+				yield* say("1")
+				yield* pass(6)
+				expect({
+					log: (yield* log).toSorted(),
+					replies: world.replies.length,
+					turns: yield* turns,
+				}).toEqual({
+					log: ["deduplicated", "deduplicated", "received", "replied"],
+					replies: 1,
+					turns: 1,
+				})
+			}),
+		),
+)
+
+it(
+	"answers a conversation in order after an outage of twelve minutes, and the others during it",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, pass, passed, log, turns } = yield* openChannel(world)
+				let answer = 0
+				world.platform.says = () => `Answer ${++answer}`
+				world.platform.answers = (text) =>
+					text === "Answer 1" && passed() < 12 * 60_000 ? { status: "throttled" } : undefined
+				yield* say("1")
+				yield* pass(1)
+				yield* reply("2")
+				yield* pass(1)
+				yield* reply("3")
+				yield* pass(1)
+				yield* say("4", "UTWO")
+				yield* pass(1)
+				expect(world.replies).toEqual(["Answer 4"])
+				yield* pass(11)
+				expect(world.replies).toEqual(["Answer 4", "Answer 1", "Answer 2", "Answer 3"])
+				expect(yield* turns).toBe(4)
+				expect((yield* log).filter((entry) => entry !== "received")).toEqual(
+					Array.from({ length: 4 }, () => "replied"),
+				)
+			}),
+		),
+)
 
 it.each(["listed", "linked"] as const)(
 	"starts nothing for a person whom a channel of %s senders stops admitting while the message waits",
