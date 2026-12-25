@@ -101,10 +101,21 @@ const errorCode = (error: unknown): string | undefined =>
 		? error.code
 		: undefined
 
+// No connection was made, so the server never got the request.
+const NEVER_SENT_CODES = new Set([
+	"ConnectionRefused",
+	"ECONNREFUSED",
+	"ENOTFOUND",
+	"EAI_AGAIN",
+	"UND_ERR_CONNECT_TIMEOUT",
+])
+
 /** What to say when a request got no answer. Bun puts the reason's code on the error, Node on its cause. */
 export const connectionFailureMessage = (error: unknown, methodAndUrl: string): string => {
 	const code = errorCode(error) ?? errorCode(error instanceof Error ? error.cause : undefined)
-	return `The connection failed${code === undefined ? "" : ` with ${code}`} (${methodAndUrl}). Check the address and your network.`
+	const mayBeDone =
+		!/^(?:GET|HEAD) /u.test(methodAndUrl) && (code === undefined || !NEVER_SENT_CODES.has(code))
+	return `The connection failed${code === undefined ? "" : ` with ${code}`} (${methodAndUrl}). Check the address and your network.${mayBeDone ? " It may have been done: look before you repeat it." : ""}`
 }
 
 export const isRedirectStatus = (status: number): boolean =>
