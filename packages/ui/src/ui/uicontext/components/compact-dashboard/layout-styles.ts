@@ -41,7 +41,7 @@ export const ui = stylex.create({
 		textTransform: "uppercase",
 	},
 	preserveLines: { whiteSpace: "pre-wrap" },
-	breakAnywhere: { wordBreak: "break-all" },
+	breakAnywhere: { overflowWrap: "anywhere" },
 	shrinkable: { minWidth: "0" },
 	fullWidth: { width: "100%" },
 	rightAligned: { textAlign: "right" },
