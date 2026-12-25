@@ -4,7 +4,6 @@ import * as Digest from "effect/crypto/Digest"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { decodeAgentSubagents } from "@checkfu/domain/Agent"
@@ -19,6 +18,7 @@ import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./Sess
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
 import { subagentsSettledSpend } from "./SubagentSpend.ts"
+import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 import {
 	DEFAULT_SUBAGENT_WAIT_SECONDS,
 	MAX_SUBAGENT_SESSIONS,
@@ -265,13 +265,18 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						spendLimit = left
 					}
 				}
-				yield* parent.recordSubagentSession(childId, turn)
 				const existing = yield* runner.getSession(childId, workspaceId)
+				const ext = decodeSessionExtendedContext(parentSnapshot.details.system_context_json)
+				const inherited = request.agent === undefined ? ext.workspace_model : undefined
+				const workspaceModel =
+					inherited !== undefined || existing !== null || tenants === undefined
+						? inherited
+						: yield* workspaceModelToOpen(tenants, workspaceId, agent.model)
+				yield* parent.recordSubagentSession(childId, turn)
 				let startedWith = COPIED_WORKSPACE
 				let headCommitId: string | undefined
 				if (existing === null) {
 					const { details } = parentSnapshot
-					const ext = decodeSessionExtendedContext(details.system_context_json)
 					const refName = `refs/heads/subagent/${childId}`
 					const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
 					// What the parent last saved, read as a fork of its whole log reads it.
@@ -289,48 +294,41 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 							.forkRef({ sourceCommitId: saved, newRefName: refName })
 						headCommitId = saved
 					}
-					const opened = yield* runner
-						.openSession({
-							session_id: childId,
-							workspace_id: workspaceId,
-							...agent,
-							// A subagent session is opened by its parent's turn and takes no default limit of its own.
-							agent_default_model_spend_limit_micro_usd: null,
-							...(spendLimit === undefined ? {} : { model_spend_limit_micro_usd: spendLimit }),
-							title: clip(request.task.split("\n")[0] ?? "", 120),
-							// GET /v1/sessions?metadata=parent_session_id=<id> lists a session's subagents.
-							metadata_json: JSON.stringify({ [SUBAGENT_PARENT_KEY]: sessionId }),
-							// The child's turns start at 1 again, so the turn its parent saved in says nothing about them.
-							resources: mountsForCopy(
-								decodeSessionResourcesJson(details.resources_json),
-								endedTurnAtSeq,
-							).map((mount) =>
-								mount.type === "artifact" ? Struct.omit(mount, ["saved_in_turn"]) : mount,
-							),
-							// The parent's settings and server choices are for its own agent. A listed agent keeps its
-							// own settings, and its servers bind from the same vaults.
-							...(request.agent === undefined
-								? {
-										overrides_json: details.overrides_json,
-										mcp_server_credentials: ext.mcp_server_credentials,
-										...(ext.workspace_model === undefined
-											? {}
-											: { workspace_model: ext.workspace_model }),
-									}
-								: { mcp_server_credentials: [] }),
-							...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),
-							...(ext.budget_run_id === undefined ? {} : { budget_run_id: ext.budget_run_id }),
-							machine_credentials: ext.machine_credentials,
-							vault_ids: ext.vault_ids,
-							lineage_id: meta.lineageId,
-							ref_name: refName,
-							parent_session_id: sessionId,
-							...(headCommitId === undefined ? {} : { head_commit_id: headCommitId }),
-						})
-						.pipe(Effect.result)
-					if (Result.isFailure(opened)) {
-						return failed(opened.failure.message)
-					}
+					yield* runner.openSession({
+						session_id: childId,
+						workspace_id: workspaceId,
+						...agent,
+						// A subagent session is opened by its parent's turn and takes no default limit of its own.
+						agent_default_model_spend_limit_micro_usd: null,
+						...(spendLimit === undefined ? {} : { model_spend_limit_micro_usd: spendLimit }),
+						title: clip(request.task.split("\n")[0] ?? "", 120),
+						// GET /v1/sessions?metadata=parent_session_id=<id> lists a session's subagents.
+						metadata_json: JSON.stringify({ [SUBAGENT_PARENT_KEY]: sessionId }),
+						// The child's turns start at 1 again, so the turn its parent saved in says nothing about them.
+						resources: mountsForCopy(
+							decodeSessionResourcesJson(details.resources_json),
+							endedTurnAtSeq,
+						).map((mount) =>
+							mount.type === "artifact" ? Struct.omit(mount, ["saved_in_turn"]) : mount,
+						),
+						// The parent's settings and server choices are for its own agent. A listed agent keeps its
+						// own settings, and its servers bind from the same vaults.
+						...(request.agent === undefined
+							? {
+									overrides_json: details.overrides_json,
+									mcp_server_credentials: ext.mcp_server_credentials,
+								}
+							: { mcp_server_credentials: [] }),
+						...(workspaceModel === undefined ? {} : { workspace_model: workspaceModel }),
+						...(ext.unattended === undefined ? {} : { unattended: ext.unattended }),
+						...(ext.budget_run_id === undefined ? {} : { budget_run_id: ext.budget_run_id }),
+						machine_credentials: ext.machine_credentials,
+						vault_ids: ext.vault_ids,
+						lineage_id: meta.lineageId,
+						ref_name: refName,
+						parent_session_id: sessionId,
+						...(headCommitId === undefined ? {} : { head_commit_id: headCommitId }),
+					})
 					const sent = yield* runner.sendUserMessage({
 						session_id: childId,
 						workspace_id: workspaceId,
@@ -457,4 +455,4 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 				return answered(results.join("\n\n"))
 			}
 		}
-	})
+	}).pipe(Effect.catchTag("WorkspaceModelUnset", ({ message }) => Effect.succeed(failed(message))))
