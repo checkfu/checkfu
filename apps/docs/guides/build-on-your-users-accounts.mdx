@@ -192,8 +192,13 @@ With the Agent from step 4 and OAuth client from step 2:
 Look up a sender's Vault and conversations from your server:
 
 ```ts
-const { data: identities } = await client.inboundChannels.identities.list(channel.id)
-const identity = identities.find((linked) => linked.sender === slackUserId)
+let identity
+for await (const linked of client.inboundChannels.identities.list(channel.id)) {
+	if (linked.sender === slackUserId) {
+		identity = linked
+		break
+	}
+}
 
 const { data: conversations } = await client.inboundChannels.listConversations(channel.id, {
 	sender: slackUserId,

@@ -2,6 +2,7 @@ import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import type { FakeMcpServer } from "./FakeMcpServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import type { startPiSessionStack } from "./PiSessionStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 export type StaticMcpStack = Awaited<ReturnType<typeof startPiSessionStack>>
 
@@ -28,7 +29,7 @@ export const withStaticMcpServer = async (
 		})
 		const agent = await api.createResource("/v1/agents", {
 			name: "Reading list helper",
-			model: "gpt-4o-mini",
+			model: TEST_MODEL,
 			mcp_servers: [{ type: "url", name: "reading", url: upstream.url }],
 			tools: [
 				{

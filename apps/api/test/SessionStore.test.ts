@@ -3,6 +3,7 @@ import { makeDatabaseSampler } from "../src/Sqlite/DatabasePressure.ts"
 import { describe, expect, it } from "vitest"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { sessionCreateKey } from "../src/Session/SessionRuntimeStore.ts"
+import { decodeSessionRuntimeJson } from "../src/Session/SessionSnapshotCodec.ts"
 import {
 	decodeSessionTimeUsageOutboxPayload,
 	MAX_INLINE_TOOL_RESULT_BYTES,
@@ -254,6 +255,45 @@ describe("SessionDO SQLite store", () => {
 			}, 1000)
 			expect(kinds).toContain("newer_release")
 			expect(kinds.filter((kind) => kind === "status_sync").length).toBe(kinds.length - 1)
+		} finally {
+			close()
+		}
+	})
+
+	it("delivers what is queued after an item of a newer release, and keeps that item for it", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeSessionStore(sql, { now: () => 1000 })
+			store.initSession({
+				sessionId: "sess_rollback",
+				tenantId: "t_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "anthropic/claude-sonnet-4-5",
+			})
+			sql.exec("DELETE FROM tenant_outbox")
+			for (const kind of ["from_the_next_release", "run_summary", "status_sync"]) {
+				sql.exec(
+					"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES (?, '{}', 0, 0, 0, NULL)",
+					kind,
+				)
+			}
+			const delivered: Array<string> = []
+			const flush = (nowMs: number) =>
+				store.flushTenantOutbox(async (item) => {
+					if (item.kind === "newer_release") {
+						throw new Error("It waits for the release that wrote it.")
+					}
+					delivered.push(item.kind)
+				}, nowMs)
+			expect(await flush(1000)).toMatchObject({ flushed: 2, failed: 1, remaining: 1 })
+			expect(await flush(1001)).toMatchObject({ attempted: 0, remaining: 1 })
+			expect(delivered.toSorted()).toEqual(["run_summary", "status_sync"])
+			expect(sqlAll(sql, "SELECT kind, payload_json FROM tenant_outbox")).toMatchObject([
+				{ kind: "from_the_next_release", payload_json: "{}" },
+			])
 		} finally {
 			close()
 		}
@@ -1629,6 +1669,47 @@ it("samples scheduled, due, claimed, empty and unreadable tenant queues separate
 		await flush
 		sql.exec("DROP TABLE tenant_outbox")
 		expect(store.sampleTenantOutbox(1150)[0]?.state).toBe("unknown")
+	} finally {
+		close()
+	}
+})
+
+it("takes another model in the step that checks no turn runs or waits on an answer", () => {
+	const { sql, close } = makeTestDoSql()
+	try {
+		const store = makeSessionStore(sql)
+		store.initSession({
+			sessionId: "sess_runtime",
+			tenantId: "t_1",
+			agentId: "agnt_1",
+			agentVersion: 1,
+			environmentId: "env_1",
+			harness: "pi",
+			model: "gpt-4o-mini",
+		})
+		const select = (id: string) => store.selectRuntime({ harness: "pi", model: { id } })
+		const runtime = () => decodeSessionRuntimeJson(store.getDetails().runtime_json)
+		const first = { harness: "pi", model: { id: "gpt-4o" }, generation: 1 }
+
+		expect(select("gpt-4o")).toBe("selected")
+		expect(runtime()).toEqual(first)
+		expect(select("gpt-4o")).toBe("selected")
+		expect(runtime()).toEqual(first)
+
+		store.applyAction({ type: "start_turn", runId: "run_1" })
+		expect(select("gpt-4o-mini")).toBe("running")
+		store.applyAction({ type: "pause_for_action", callIds: ["call_1"] })
+		expect(select("gpt-4o-mini")).toBe("requires_action")
+		expect(runtime()).toEqual(first)
+
+		store.applyAction({ type: "resume_action", callId: "call_1" })
+		store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+		expect(select("gpt-4o-mini")).toBe("selected")
+		expect(runtime()).toEqual({ harness: "pi", model: { id: "gpt-4o-mini" }, generation: 2 })
+
+		store.applyAction({ type: "archive" })
+		expect(select("gpt-4o")).toBe("terminated")
+		expect(runtime()?.generation).toBe(2)
 	} finally {
 		close()
 	}

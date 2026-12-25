@@ -608,7 +608,9 @@ export const describeWaitingCall = (
 	return [
 		`[waits] ${callLabel(call)} (${toolUseId})`,
 		`  arguments: ${cutArguments(call.input).text}`,
-		`  ${call.awaits === "confirmation" ? "allow" : "answer"}: ${answerHint(sessionId, toolUseId, call.awaits)}`,
+		call.awaits === "confirmation" && call.inputTruncated
+			? "  The log keeps only part of these arguments, so the call cannot be allowed here."
+			: `  ${call.awaits === "confirmation" ? "allow" : "answer"}: ${answerHint(sessionId, toolUseId, call.awaits)}`,
 	]
 }
 
@@ -656,9 +658,11 @@ const showWaitingCalls = (sessionId: string, calls: SessionFold, inputIsPiped: b
 					: [
 							call.awaits === "result"
 								? `  or type: /answer${id} TEXT`
-								: whole
-									? `  or type: /allow${id}, /deny${id} [REASON]`
-									: `  or type: /show${id} to read all of it, /deny${id} [REASON]`,
+								: call.inputTruncated
+									? `  or type: /show${id} to read the part the log keeps, /deny${id} [REASON]`
+									: whole
+										? `  or type: /allow${id}, /deny${id} [REASON]`
+										: `  or type: /show${id} to read all of it, /deny${id} [REASON]`,
 						]
 			for (const line of [...lines, ...typed]) {
 				yield* writeStderrLine(escapeTerminalControlCharacters(line))
@@ -752,7 +756,9 @@ const dispatchTypedAnswer = (
 			const { toolUseId, call } = typed
 			yield* writeStderrLine(
 				escapeTerminalControlCharacters(
-					`${callLabel(call)} (${toolUseId})\n  arguments: ${stringifyTerminalSafeJson(call.input)}`,
+					`${callLabel(call)} (${toolUseId})\n  arguments: ${stringifyTerminalSafeJson(call.input)}${
+						call.inputTruncated ? "\n  The log keeps only part of these arguments." : ""
+					}`,
 				),
 			)
 			yield* Ref.update(stateRef, (state) =>

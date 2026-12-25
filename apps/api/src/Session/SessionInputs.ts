@@ -165,7 +165,7 @@ const mountedId = (resource: CreateSessionResource | SessionResource): string | 
 			? resource.memory_store_id
 			: null
 
-/** Whether a session has the mount because its agent version lists it: the same skill version, or the same store with the same access. */
+/** Whether a session has the mount because its agent version lists it: the same skill version, or the same store with the same access and instructions. */
 const isAgentMount = (resource: SessionResource, { skills, memory }: AgentMounts): boolean =>
 	resource.type === "skill"
 		? skills.some(
@@ -175,7 +175,8 @@ const isAgentMount = (resource: SessionResource, { skills, memory }: AgentMounts
 			memory.some(
 				(store) =>
 					store.memory_store_id === resource.memory_store_id &&
-					(store.access ?? "read_write") === resource.access,
+					(store.access ?? "read_write") === resource.access &&
+					(store.instructions ?? null) === resource.instructions,
 			)
 
 /** What the caller reads about a mount that left; the other resources are the session's own and never leave. */
@@ -857,6 +858,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 						...(args.model_spend_limit_micro_usd === undefined
 							? {}
 							: { model_spend_limit_micro_usd: args.model_spend_limit_micro_usd }),
+						...(args.budget_run_id === undefined ? {} : { budget_run_id: args.budget_run_id }),
 						title: args.title,
 						metadata_json: "{}",
 						resources: given.resources,

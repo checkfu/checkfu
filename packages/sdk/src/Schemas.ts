@@ -691,7 +691,25 @@ export const AgentToolset = Schema.Struct({
 			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on.",
 	}),
 	configs: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields }))
+		Schema.Array(
+			Schema.Struct({
+				name: BuiltinToolName,
+				...PermissionConfig.fields,
+				take_replies: Schema.optionalKey(
+					Schema.Boolean.annotate({
+						description:
+							"Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false.",
+					}),
+				),
+			}).check(
+				Schema.makeFilter(
+					({ name, take_replies }) =>
+						take_replies === undefined ||
+						name === "send_channel_message" ||
+						`take_replies is a setting of send_channel_message, not ${name}.`,
+				),
+			),
+		)
 			.check(Schema.isMaxLength(BUILTIN_TOOL_NAMES.length))
 			.annotate({
 				description:
@@ -1490,6 +1508,28 @@ export const EnvironmentRunnerKey = Schema.Struct({
 })
 export type EnvironmentRunnerKey = typeof EnvironmentRunnerKey.Type
 
+/** A folder of a runner's machine that its sessions see. */
+export const RunnerMount = Schema.Struct({
+	name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/u)).annotate({
+		description: "The folder is at /mnt/host/<name> in the machine",
+	}),
+	access: MemoryAccess,
+})
+export type RunnerMount = typeof RunnerMount.Type
+/** The folders a runner gives its sessions. */
+export const RunnerMounts = Schema.Array(RunnerMount).check(Schema.isMaxLength(8))
+export type RunnerMounts = typeof RunnerMounts.Type
+
+/** The runner that serves a self_hosted environment now. */
+export const EnvironmentRunner = Schema.Struct({
+	mounts: RunnerMounts.annotate({
+		description:
+			"Folders of its machine the runner was started with. Every session of the environment sees them.",
+	}),
+	seen_at: Schema.DateTimeUtc.annotate({ description: "When the runner last called" }),
+})
+export type EnvironmentRunner = typeof EnvironmentRunner.Type
+
 export const RunnerWorkItem = Schema.Struct({
 	id: Schema.String.annotate({ description: "Work item ID" }),
 	session_id: Schema.String.annotate({
@@ -1574,6 +1614,12 @@ export const EnvironmentSnapshot = Schema.Struct({
 	build: Schema.optionalKey(EnvironmentBuild).pipe(
 		Schema.annotateKey({
 			description: "Latest setup build, included when retrieving a cloud environment with setup.",
+		}),
+	),
+	runner: Schema.optionalKey(Schema.NullOr(EnvironmentRunner)).pipe(
+		Schema.annotateKey({
+			description:
+				"The runner heard from in the last 45 seconds, or null, included when retrieving a self_hosted environment. With several runners it is the one heard from last.",
 		}),
 	),
 	id: EnvironmentId,
@@ -1914,7 +1960,7 @@ export type SessionRemovedResource = typeof SessionRemovedResource.Type
 
 export const SessionRemovedResources = Schema.Array(SessionRemovedResource).annotate({
 	description:
-		"The Skills and memory stores that left the session because the old Agent version lists them and the new one does not. One the session was given itself is among them when it is the same Skill version, or the same store with the same access. Moving back to the old version mounts them again. A memory store keeps its files.",
+		"The Skills and memory stores that left the session because the old Agent version lists them and the new one does not. One the session was given itself is among them when it is the same Skill version, or the same store with the same access and instructions. Moving back to the old version mounts them again. A memory store keeps its files.",
 })
 
 export const SessionEventFields = {
@@ -1929,7 +1975,7 @@ export const SessionEventFields = {
 			}),
 		),
 	},
-	"user.interrupt": {},
+	"user.interrupt": { actor: Schema.optionalKey(Actor) },
 	"user.message_cancelled": {
 		cancelled_event_id: ResourceId.annotate({
 			description: "The id of the queued user.message that was taken back.",
@@ -4193,10 +4239,16 @@ export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBase
 		description: "Named public HTTPS servers used by workflow tools.",
 	})
 
+export const AutomationRunBudget = MicroUsd.check(Schema.isGreaterThan(0)).annotate({
+	description:
+		"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
+})
+
 export const AutomationGraph = Schema.Struct({
 	start: AutomationNodeId,
 	nodes: AutomationNodes,
 	connections: Schema.optionalKey(AutomationConnections),
+	run_budget_micro_usd: Schema.optionalKey(AutomationRunBudget),
 })
 export type AutomationGraph = typeof AutomationGraph.Type
 
@@ -4316,8 +4368,14 @@ export const WorkspaceLimits = Schema.Struct({
 	}),
 	max_running_sessions: WorkspaceMaxRunningSessions.annotate({
 		description:
-			"Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited.",
+			"Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full.",
 	}),
+	when_full: Schema.Literals(["reject", "queue"])
+		.annotate({
+			description:
+				"What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed("reject"))),
 })
 export type WorkspaceLimits = typeof WorkspaceLimits.Type
 

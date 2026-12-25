@@ -332,6 +332,13 @@ interface SubagentReference {
 	readonly index: number
 }
 
+interface AgentMemoryStoreReference {
+	readonly field: "memory_stores"
+	readonly kind: "memory_store"
+	readonly target: string
+	readonly index: number
+}
+
 type Reference =
 	| RootReference
 	| NodeAgentReference
@@ -339,11 +346,15 @@ type Reference =
 	| WebhookFilterReference
 	| BudgetScopeReference
 	| SubagentReference
+	| AgentMemoryStoreReference
 
 const webhookFilters = [
 	{ key: "agent_ids", kind: "agent" },
 	{ key: "automation_ids", kind: "automation" },
 ] as const
+
+const resourceFile = (value: Schema.Json | undefined): value is string =>
+	typeof value === "string" && !value.includes("{{") && looksLikePath(value)
 
 const listedSubagents = (body: Schema.JsonObject): Schema.JsonArray => {
 	const { subagents } = body
@@ -354,6 +365,18 @@ const subagentReferences = (body: Schema.JsonObject): ReadonlyArray<SubagentRefe
 	listedSubagents(body).flatMap((entry, index) =>
 		isJsonObject(entry) && typeof entry.agent_id === "string" && looksLikePath(entry.agent_id)
 			? [{ field: "subagent", kind: "agent", target: entry.agent_id, index }]
+			: [],
+	)
+
+const mountedStores = (body: Schema.JsonObject): Schema.JsonArray =>
+	isJsonArray(body.memory_stores) ? body.memory_stores : []
+
+const agentMemoryStoreReferences = (
+	body: Schema.JsonObject,
+): ReadonlyArray<AgentMemoryStoreReference> =>
+	mountedStores(body).flatMap((mount, index) =>
+		isJsonObject(mount) && resourceFile(mount.memory_store_id)
+			? [{ field: "memory_stores", kind: "memory_store", target: mount.memory_store_id, index }]
 			: [],
 	)
 
@@ -373,22 +396,32 @@ const withFieldAt = (
 	)
 }
 
-/** The body with an ID in place of each subagent named by its file, so it decodes before those exist. */
-export const withPendingSubagents = (body: Schema.JsonObject): Schema.JsonObject => {
+/** The body with an ID in place of each subagent and memory store named by its file, so it decodes before those exist. */
+export const withPendingAgentReferences = (body: Schema.JsonObject): Schema.JsonObject => {
+	const stores = new Set(agentMemoryStoreReferences(body).map(({ index }) => index))
+	const mounted =
+		stores.size === 0
+			? body
+			: withField(
+					body,
+					"memory_stores",
+					mountedStores(body).map((mount, index) =>
+						isJsonObject(mount) && stores.has(index)
+							? withField(mount, "memory_store_id", `memstore_pending_${index}`)
+							: mount,
+					),
+				)
 	const pending = new Set(subagentReferences(body).map(({ index }) => index))
 	if (pending.size === 0 || !isJsonObject(body.subagents)) {
-		return body
+		return mounted
 	}
 	const agents = listedSubagents(body).map((entry, index) =>
 		isJsonObject(entry) && pending.has(index)
 			? withField(entry, "agent_id", `agent_pending_${index}`)
 			: entry,
 	)
-	return withField(body, "subagents", withField(body.subagents, "agents", agents))
+	return withField(mounted, "subagents", withField(body.subagents, "agents", agents))
 }
-
-const resourceFile = (value: Schema.Json | undefined): value is string =>
-	typeof value === "string" && !value.includes("{{") && looksLikePath(value)
 
 const stepResources = (
 	node: string,
@@ -414,7 +447,7 @@ const stepResources = (
 const referencesFor = (source: Source) =>
 	Effect.gen(function* () {
 		if (source.kind === "agent") {
-			return subagentReferences(source.body)
+			return [...subagentReferences(source.body), ...agentMemoryStoreReferences(source.body)]
 		}
 		const references: Array<Reference> = []
 		if (source.kind === "webhook" && isJsonObject(source.body.filters)) {
@@ -619,12 +652,9 @@ export const withReferenceIds = (
 			: { kind: "budget", body: { ...definition.body, scope_resource_id: id } }
 	}
 	if (definition.kind === "agent") {
-		const { subagents } = definition.body
+		const { subagents, memory_stores } = definition.body
 		const agents = subagents?.agents
-		if (subagents === undefined || subagents === null || agents === undefined) {
-			return definition
-		}
-		const matches = new Map(
+		const pinned = new Map(
 			references.flatMap((reference) => {
 				const matched = reference.field === "subagent" ? lookup(reference) : undefined
 				return reference.field === "subagent" && matched !== undefined
@@ -632,23 +662,45 @@ export const withReferenceIds = (
 					: []
 			}),
 		)
+		const stores = new Map(
+			references.flatMap((reference) => {
+				const matched = reference.field === "memory_stores" ? lookup(reference) : undefined
+				return reference.field === "memory_stores" && matched !== undefined
+					? [[reference.index, matched.id] as const]
+					: []
+			}),
+		)
 		return {
 			kind: "agent",
 			body: {
 				...definition.body,
-				subagents: {
-					...subagents,
-					agents: agents.map((listed, index) => {
-						const matched = matches.get(index)
-						return matched === undefined
-							? listed
-							: {
-									...(matched.version === undefined ? {} : { version: matched.version }),
-									...listed,
-									agent_id: matched.id,
-								}
-					}),
-				},
+				...(subagents === undefined || subagents === null || agents === undefined
+					? {}
+					: {
+							subagents: {
+								...subagents,
+								agents: agents.map((listed, index) => {
+									const matched = pinned.get(index)
+									return matched === undefined
+										? listed
+										: {
+												...(matched.version === undefined ? {} : { version: matched.version }),
+												...listed,
+												agent_id: matched.id,
+											}
+								}),
+							},
+						}),
+				...(memory_stores === undefined
+					? {}
+					: {
+							memory_stores: memory_stores.map((mount, index) => {
+								const id = stores.get(index)
+								return id === undefined || mount.type !== "memory_store"
+									? mount
+									: { ...mount, memory_store_id: id }
+							}),
+						}),
 			},
 		}
 	}
@@ -675,7 +727,7 @@ export const withReferenceIds = (
 			if (node !== undefined) {
 				body.nodes = { ...body.nodes, [reference.node]: withStepId(node, reference, matched.id) }
 			}
-		} else if (reference.field === "subagent") {
+		} else if (reference.field === "subagent" || reference.field === "memory_stores") {
 			continue
 		} else if (reference.field === "environment_id") {
 			body.environment_id = matched.id
@@ -913,7 +965,7 @@ export const loadProject = (
 				channels.set(key, { key, definition, document: source.body, references })
 				return
 			}
-			const body = Object.fromEntries(Object.entries(withPendingSubagents(source.body)))
+			const body = Object.fromEntries(Object.entries(withPendingAgentReferences(source.body)))
 			const references: Array<Reference> = []
 			loading.add(key)
 			for (const reference of yield* referencesFor(source)) {
@@ -929,14 +981,16 @@ export const loadProject = (
 									? `filters.${reference.key}`
 									: reference.field === "subagent"
 										? `subagents.agents[${reference.index}].agent_id`
-										: reference.field
+										: reference.field === "memory_stores"
+											? `memory_stores[${reference.index}].memory_store_id`
+											: reference.field
 					return yield* usageError(
 						`${key}: ${field} must reference an existing ${reference.kind} file inside the project (${reference.target}).`,
 					)
 				}
 				yield* load(target, "explicit", reference.kind)
 				references.push({ ...reference, target: targetKey })
-				if (reference.field === "subagent") {
+				if (reference.field === "subagent" || reference.field === "memory_stores") {
 					continue
 				}
 				if (reference.field === "node_agent" || reference.field === "node_resource") {

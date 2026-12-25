@@ -10,13 +10,23 @@ import os
 import random
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping
 from functools import partial
 from importlib.resources import files
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import quote
 
 import httpx
+
+if TYPE_CHECKING:
+    from ._resources import Resources
+else:
+
+    class Resources:
+        def __class_getitem__(cls, _):
+            return cls
+
 
 _ROUTES = json.loads(files(__package__).joinpath("routes.json").read_text("utf-8"))
 
@@ -45,7 +55,13 @@ class APIError(Exception):
     `body["error"]["message"]`: it may quote what you sent, so the exception's text leaves it out.
     """
 
-    def __init__(self, response: httpx.Response):
+    status: int
+    request_id: str | None
+    body: Any
+    type: str | None
+    code: str | None
+
+    def __init__(self, response: httpx.Response) -> None:
         self.status = response.status_code
         self.request_id = response.headers.get("request-id")
         try:
@@ -99,7 +115,7 @@ class WebhookVerificationError(ValueError):
     pass
 
 
-def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict:
+def verify_webhook(body: bytes, headers: Mapping[str, str], secret: str) -> dict[str, Any]:
     """Verify the original bytes before decoding. Accept rotated signatures."""
     fields = {key.lower(): value for key, value in headers.items()}
     stamp = fields.get("webhook-timestamp", "").strip()
@@ -192,14 +208,6 @@ def _buffer(data):
 
 def _upload_end(data):
     return {"sha256": hashlib.sha256(data).hexdigest()}
-
-
-# Calls that answer raw bytes. The generated table holds the ones that answer JSON or events.
-_DOWNLOADS = {
-    "files.download": "/v1/files/{file_id}/content",
-    "artifacts.versions.download": "/v1/artifacts/{artifact_id}/versions/{version}/content",
-    "sessions.workspace.download": "/v1/sessions/{session_id}/workspace/files/raw",
-}
 
 
 def _check_stream(response):
@@ -305,7 +313,15 @@ def _setting(name, value):
 
 
 class _Client:
-    def __init__(self, *, base_url=None, api_key=None, workspace=None, timeout=600, max_retries=2):
+    def __init__(
+        self,
+        *,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        workspace: str | None = None,
+        timeout: float | httpx.Timeout | None = 600,
+        max_retries: int = 2,
+    ) -> None:
         self._max_retries = max_retries
         url = httpx.URL(_setting("base_url", base_url))
         key = _setting("api_key", api_key).strip()
@@ -330,9 +346,8 @@ class _Client:
             headers["X-Checkfu-Workspace"] = workspace
         base = url.copy_with(raw_path=url.raw_path.rstrip(b"/").removesuffix(b"/v1"))
         self._http = self._transport(base_url=base, headers=headers, timeout=timeout)
-        downloads = {name: ("GET", path, "bytes", False, True) for name, path in _DOWNLOADS.items()}
         calls = {"stream": self._stream, "bytes": self._download}
-        for name, route in {**_ROUTES, **downloads}.items():
+        for name, route in _ROUTES.items():
             *groups, operation = name.split(".")
             resource = self
             for group in groups:
@@ -343,16 +358,16 @@ class _Client:
         self.files.upload = self._upload
 
 
-class Checkfu(_Client):
+class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], bytes]):
     _transport = httpx.Client
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> None:
         self.close()
 
-    def close(self):
+    def close(self) -> None:
         self._http.close()
 
     def _send(self, request, repeatable=True):
@@ -372,7 +387,9 @@ class Checkfu(_Client):
     def _call(self, *args, **kwargs):
         return _decode(self._send(_request(*args, **kwargs), _repeatable(*args, **kwargs)))
 
-    def pages(self, method, *ids, params=None):
+    def pages(
+        self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
+    ) -> Generator[dict[str, Any], None, None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = method(*ids, params=params)
         yield from page["data"]
@@ -415,16 +432,19 @@ class Checkfu(_Client):
             time.sleep(follower.wait(outcome))
 
 
-class AsyncCheckfu(_Client):
+class AsyncCheckfu(
+    _Client,
+    Resources[Coroutine[Any, Any, Any], AsyncGenerator[dict[str, Any], None], Coroutine[Any, Any, bytes]],
+):
     _transport = httpx.AsyncClient
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, *exc):
+    async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
 
-    async def aclose(self):
+    async def aclose(self) -> None:
         await self._http.aclose()
 
     async def _send(self, request, repeatable=True):
@@ -444,7 +464,9 @@ class AsyncCheckfu(_Client):
     async def _call(self, *args, **kwargs):
         return _decode(await self._send(_request(*args, **kwargs), _repeatable(*args, **kwargs)))
 
-    async def pages(self, method, *ids, params=None):
+    async def pages(
+        self, method: Callable[..., Any], *ids: str | int, params: Mapping[str, Any] | None = None
+    ) -> AsyncGenerator[dict[str, Any], None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = await method(*ids, params=params)
         for item in page["data"]:
