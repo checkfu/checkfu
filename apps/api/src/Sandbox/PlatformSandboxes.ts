@@ -1,4 +1,4 @@
-import { MACHINE_NAME_FILE_SCRIPT } from "@checkfu/pi/machine-entrypoint"
+import { MACHINE_ID_ENV } from "@checkfu/pi/machine-entrypoint"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import type { SandboxExec } from "alchemy/Sandbox"
 import * as Cause from "effect/Cause"
@@ -28,7 +28,14 @@ const READ_MARKER = String.raw`read_marker() {
 }`
 
 const MARK = String.raw`${READ_MARKER}
-${MACHINE_NAME_FILE_SCRIPT}
+root="$HOME"
+[ -n "$root" ] || root=/tmp
+case "$root" in
+	/*) ;;
+	*) root="$(pwd -P)/$root" ;;
+esac
+f="$root/.checkfu/incarnation"
+[ -z "$${MACHINE_ID_ENV}" ] || f="$f-$${MACHINE_ID_ENV}"
 if [ ! -s "$f" ]; then
 	mkdir -p "$(dirname "$f")" || exit 1
 	t="$f.$$"

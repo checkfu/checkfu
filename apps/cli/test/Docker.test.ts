@@ -8,18 +8,7 @@ import * as Redacted from "effect/Redacted"
 import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
-import { spawnSync } from "node:child_process"
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	utimesSync,
-	writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { readFileSync } from "node:fs"
 import {
 	describePlatform,
 	dockerMachines,
@@ -124,55 +113,9 @@ describe("machine lifecycle", () => {
 			for (const state of ["true", "false"]) {
 				const { machines, calls } = yield* lifecycle(0, state, "")
 				yield* machines.start("ses")
-				expect(calls).toEqual(state === "true" ? ["inspect"] : ["inspect", "rm", "run", "exec"])
+				expect(calls).toEqual(state === "true" ? ["inspect"] : ["inspect", "rm", "run"])
 			}
 		}),
-	)
-	it.effect("drops the name a machine's image came with, and keeps one the machine was given", () =>
-		Effect.acquireUseRelease(
-			Effect.sync(() => mkdtempSync(join(tmpdir(), "checkfu-machine-"))),
-			(home) =>
-				Effect.gen(function* () {
-					const name = join(home, ".checkfu", "incarnation")
-					const hostname = join(home, "hostname")
-					mkdirSync(join(home, ".checkfu"))
-					writeFileSync(name, "0123456789abcdef0123456789abcdef")
-					writeFileSync(hostname, "container")
-					utimesSync(hostname, 2000, 2000)
-					const spawner = ChildProcessSpawner.make((command) => {
-						if (command._tag !== "StandardCommand") {
-							return Effect.die(new Error("expected command"))
-						}
-						const args = command.args.map(String)
-						if (args[0] !== "exec") {
-							return Effect.succeed(newSessionHandle(args))
-						}
-						const [shell = "", ...script] = args.slice(2)
-						const ran = spawnSync(
-							shell,
-							script.map((arg) => arg.replaceAll("/etc/hostname", hostname)),
-							{ env: { PATH: process.env.PATH, HOME: home } },
-						)
-						return Effect.succeed(makeFakeHandle({ exitCode: ran.status ?? 1 }))
-					})
-					const machines = yield* dockerMachines({
-						image: "made-from-a-used-machine",
-						environmentId: "env_1",
-						runnerId: "r1",
-					}).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
-
-					utimesSync(name, 3000, 3000)
-					expect((yield* machines.start("ses")).exitCode).toBe(0)
-					expect(existsSync(name)).toBe(true)
-
-					utimesSync(name, 1000, 1000)
-					expect((yield* machines.start("ses")).exitCode).toBe(0)
-					expect(existsSync(name)).toBe(false)
-
-					expect((yield* machines.start("ses")).exitCode).toBe(0)
-				}),
-			(home) => Effect.sync(() => rmSync(home, { recursive: true, force: true })),
-		),
 	)
 	it.effect("reports failed bulk removal while revoking credentials", () =>
 		Effect.gen(function* () {
@@ -474,6 +417,11 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 					)
 				yield* start()
 				yield* start({ memory: "512m", pids: 128, readOnlyRoot: true })
+				const ids = runCalls.flatMap((args) =>
+					args.filter((arg) => arg.startsWith("CHECKFU_MACHINE_ID=")),
+				)
+				expect(ids).toHaveLength(2)
+				expect(new Set(ids).size).toBe(2)
 				const [defaults, bounded] = runCalls
 				expect(defaults).toEqual(
 					expect.arrayContaining([

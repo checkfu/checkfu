@@ -8,16 +8,11 @@ export const WORKSPACE_AGENT_DIRECTORY = "/run/checkfu-workspace-agent"
 /** The per-boot token the workspace agent presents to host-served internal origins. */
 export const MACHINE_TOKEN_PATH = `${WORKSPACE_AGENT_DIRECTORY}/storage-token`
 
-/** Sets `f` to the file that holds a machine's name, which tells it from the one it replaced. */
-export const MACHINE_NAME_FILE_SCRIPT = [
-	'root="$HOME"',
-	'[ -n "$root" ] || root=/tmp',
-	'case "$root" in',
-	"	/*) ;;",
-	'	*) root="$(pwd -P)/$root" ;;',
-	"esac",
-	'f="$root/.checkfu/incarnation"',
-].join("\n")
+/**
+ * Set by a self-hosted runner to an id of its own for each container. An image made from a used
+ * container holds that machine's name; the id keeps the new machine from reading it as its own.
+ */
+export const MACHINE_ID_ENV = "CHECKFU_MACHINE_ID"
 
 /**
  * Run as root: makes the agent's control directory, owned by its UID and closed to everyone else.
