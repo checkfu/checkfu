@@ -3822,7 +3822,7 @@ export class EffectArtifactsResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
 		params: RequestBody<"artifacts", "createLink">,
@@ -7755,7 +7755,7 @@ export class EffectFilesResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		fileId: PathParam<"files", "createLink", "file_id">,
 		params: RequestBody<"files", "createLink">,
@@ -13958,7 +13958,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Images sent as base64 in its messages are deleted too, unless something else uses their File. Files the session saved as outputs are kept; delete them through the files API. */
+	/** Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Images sent as base64 in its messages are deleted too, unless something else uses their File. Files the session saved as outputs are kept; delete them through the files API. Subagent sessions it started, and theirs, are archived, not deleted; delete each by its own ID. */
 	delete(
 		sessionId: PathParam<"sessions", "delete", "session_id">,
 		options: WithResponseRequestOptions<never>,

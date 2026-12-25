@@ -41,11 +41,14 @@ interface RunList {
 it.live(
 	"lists runs across sessions as their turns end, filtered by outcome and agent, grouped by error type, a page at a time",
 	() => {
+		// The test's engine has no usage recorder, which admits and settles each request of a real one.
+		let recordRequest: Effect.Effect<unknown> = Effect.void
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
 			const text = extractLastUserText(context)
 			if (text.includes("break")) {
 				throw new Error("The provider is down.")
 			}
+			await Effect.runPromise(recordRequest)
 			return makeAssistantReply(model, null, `Done: ${text}`, 100_000, 20_000)
 		})
 		return Effect.gen(function* () {
@@ -79,7 +82,26 @@ it.live(
 						agent,
 						environment_id: environment.body.id,
 					})
+					const stub = (yield* SessionClient).forSession(session.body.id)
 					for (const [index, text] of texts.entries()) {
+						const request_id = `req_${index}`
+						recordRequest = Effect.andThen(
+							stub.admitModelRequest({
+								request_id,
+								turn: index + 1,
+								provider: "openai",
+								model: "openai/gpt-4o-mini",
+							}),
+							stub.settleModelRequest({
+								request_id,
+								status: "settled",
+								input_tokens: 100_000,
+								output_tokens: 20_000,
+								total_tokens: 120_000,
+								cost_micro_usd: 27_000,
+								priced: true,
+							}),
+						)
 						const sent = yield* call("POST", `/v1/sessions/${session.body.id}/events`, {
 							events: [{ type: "user.message", content: [{ type: "text", text }] }],
 						})
@@ -92,7 +114,7 @@ it.live(
 						)
 					}
 					// The session object sends its settled runs to the workspace when its outbox drains.
-					yield* (yield* SessionClient).forSession(session.body.id).flushTenantOutbox()
+					yield* stub.flushTenantOutbox()
 					return session.body.id
 				})
 
@@ -116,6 +138,7 @@ it.live(
 				error_type: null,
 				input_tokens: 100_000,
 				output_tokens: 20_000,
+				cost_micro_usd: 27_000,
 				tool_calls: 0,
 			})
 			expect(all.body.data[3]?.started_at).not.toBeNull()

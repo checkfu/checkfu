@@ -4135,15 +4135,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
 					yield* existing(id)
-					const subagents = yield* sessions.forSession(id).listSubagentSessions()
+					// Deletion erases the list of subagent sessions, which a request sent again still needs.
+					if ((yield* sessions.forSession(id).listSubagentSessions()).length > 0) {
+						yield* archiveWithSubagents(id, workspaceId)
+					}
 					if (!(yield* runner.deleteSession(id, workspaceId))) {
 						return yield* reject(404, `Session ${id} not found.`, { resource_id: id })
 					}
-					yield* Effect.forEach(
-						subagents,
-						({ sessionId }) => archiveWithSubagents(SessionId.make(sessionId), workspaceId),
-						{ discard: true },
-					)
 					return { id, type: "session_deleted" as const }
 				}).pipe(handled),
 			)

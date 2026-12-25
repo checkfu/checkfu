@@ -14,7 +14,7 @@ Create a bot at the vendor, copy its token, and run:
 checkfu channels add telegram
 ```
 
-The command prompts for the bot token (and Agent/Environment if the workspace has more than one), stores the token in the **Channel credentials** Vault, creates the channel, prints any remaining vendor steps, and waits up to five minutes for your first test message. Run `checkfu channels add` with no type to choose from the supported channels; without a terminal it prints them.
+The command prompts for the bot token (and Agent/Environment if the workspace has more than one), stores the token in a [Vault](/concepts/vaults) (Checkfu's encrypted store for credentials) named **Channel credentials**, creates the channel, prints any remaining vendor steps, and waits up to five minutes for your first test message. Run `checkfu channels add` with no type to choose from the supported channels; without a terminal it prints them.
 
 In scripts or CI, pass all values via flags and supply secrets through environment variables or `stdin` (never as flag values):
 
@@ -38,7 +38,7 @@ Re-running `checkfu channels add` for the same Agent and channel type finds the 
 
 ### Slack
 
-Because a Slack app manifest embeds the channel's receiver URL, Checkfu creates the channel first:
+Slack sets up an app from a manifest, a file with its settings. Because it holds the channel's receiver URL, the address Slack sends messages to, Checkfu creates the channel first:
 
 ```sh
 checkfu channels add slack

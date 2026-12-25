@@ -17,7 +17,7 @@ import { toolTraceparent } from "./TurnTrace.ts"
 import { mountsForCopy } from "./SessionMountChange.ts"
 import { decodeSessionExtendedContext, decodeSessionResourcesJson } from "./SessionSnapshotCodec.ts"
 import { isStoppedBySpend, sameAgentAs } from "./SessionState.ts"
-import type { SessionEventRow } from "./SessionStore.ts"
+import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
 import { subagentsSettledSpend } from "./SubagentSpend.ts"
 import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 import {
@@ -92,6 +92,12 @@ const NOTHING_SAVED = "It starts with an empty workspace: this session has saved
 const NO_COPY =
 	"It starts with an empty workspace: a copy of this session's workspace could not be made."
 
+const isRunningTurn = ({ state, details }: SessionSnapshot, turn: number): boolean =>
+	state.status === "running" &&
+	state.turn === turn &&
+	!details.interrupted &&
+	!isStoppedBySpend(state)
+
 const failed = (text: string): SubagentReply => ({ text, is_error: true })
 const answered = (text: string): SubagentReply => ({ text, is_error: false })
 
@@ -142,11 +148,7 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 		if (parentSnapshot === null || parentSnapshot.details.deleted) {
 			return failed("The session has ended.")
 		}
-		if (
-			parentSnapshot.state.status !== "running" ||
-			parentSnapshot.state.turn !== turn ||
-			isStoppedBySpend(parentSnapshot.state)
-		) {
+		if (!isRunningTurn(parentSnapshot, turn)) {
 			return failed(TURN_ENDED)
 		}
 		const workspaceId = WorkspaceId.make(parentSnapshot.meta.tenantId)
@@ -337,6 +339,14 @@ export const sessionSubagent = (sessionId: string, turn: number, taskId: number,
 						parent_session_id: sessionId,
 						...(headCommitId === undefined ? {} : { head_commit_id: headCommitId }),
 					})
+				}
+				// A parent that ended before its subagent opened could not archive it.
+				const parentNow = yield* parent.getSnapshot()
+				if (parentNow === null || !isRunningTurn(parentNow, turn)) {
+					if (existing === null || existing.turn === 0) {
+						yield* runner.archiveSession(childId, workspaceId)
+					}
+					return failed(TURN_ENDED)
 				}
 				// Also when the session was there: an earlier try of this call may have ended before it sent the task.
 				const sent = yield* runner.sendUserMessage({
