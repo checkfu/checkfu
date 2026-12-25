@@ -212,7 +212,7 @@ const oauthClient = await client.oauthClients.create({
 
 </CodeGroup>
 
-When you supply `return_url`, a saved Credential sends the browser back with `status=connected`. **Back to the app** and a verified denial use `cancelled`. An expired link offers a return with `expired`, and other connection errors use `failed`. Only `connected` includes a Credential ID. Invalid links and callbacks without a matching sign-in attempt cannot redirect.
+When you supply `return_url`, a saved Credential sends the browser back with `status=connected`. **Back to the app** and a verified denial use `cancelled`. An expired link offers a return with `expired`, and other connection errors use `failed`. Only `connected` includes a Credential ID. An OAuth sign-in finishes only in the browser that started it, within 10 minutes; several can be open there at once. Invalid links and callbacks without a matching sign-in attempt cannot redirect.
 
 See [Build on your users' accounts](/guides/build-on-your-users-accounts) for the full multi-user walkthrough.
 
