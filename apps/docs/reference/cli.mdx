@@ -66,11 +66,15 @@ The timeout includes submitting the prompt and waiting for a reply. Exit code `7
 
 `checkfu sessions connect [SESSION_ID]` (or `--session-id ID`, `--after SEQ`) streams a Session and sends each line as a `user.message`. Messages print to `stdout`; tool calls, thinking, and status print to `stderr`. In a terminal it replays the Session from the start; with piped input it starts at the Session's end and echoes the user and system messages on `stderr`, so `stdout` holds only the agent's replies to the piped lines. `--after 0` replays everything.
 
-| Interactive input                         | Action                 |
-| :---------------------------------------- | :--------------------- |
-| Line of text                              | Send `user.message`.   |
-| `/interrupt`, or Ctrl-C while a turn runs | Send `user.interrupt`. |
-| `/exit`, `/quit`, or second Ctrl-C        | Disconnect.            |
+| Interactive input                         | Action                                                           |
+| :---------------------------------------- | :--------------------------------------------------------------- |
+| Line of text                              | Send `user.message`.                                             |
+| `/allow [ID]`, `/deny [ID] [REASON]`      | Answer an MCP tool call that waits for approval.                 |
+| `/answer [ID] TEXT`                       | Answer a question (an option's value, or text) or a custom tool. |
+| `/interrupt`, or Ctrl-C while a turn runs | Send `user.interrupt`.                                           |
+| `/exit`, `/quit`, or second Ctrl-C        | Disconnect.                                                      |
+
+`ID` is the event ID printed with the waiting call. Leave it out when only one call waits; the CLI asks for it when several wait, or when the waiting call changed since your last line. These commands work only in a terminal with the default output: piped lines are always sent as messages.
 
 With piped `stdin`, `sessions connect` waits for the turn to complete and exits (code `3` on `requires_action`):
 
