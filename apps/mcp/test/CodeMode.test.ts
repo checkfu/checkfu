@@ -491,6 +491,8 @@ describe("Code Mode MCP", () => {
 		expect(ok.result.structuredContent).toEqual({
 			results: [{ method: "GET", path: "/v1/sessions", status: 200, body: { ok: true } }],
 		})
+		const unnamed = await callServedTool("execute_read", { calls: [{ path: "/v1/sessions" }] })
+		expect(unnamed.calls).toEqual([{ method: "GET", path: "/v1/sessions" }])
 		for (const writeMethod of ["POST", "PUT", "PATCH", "DELETE", "HEAD"]) {
 			const refused = await callServedTool("execute_read", {
 				calls: [{ method: writeMethod, path: "/v1/sessions" }],

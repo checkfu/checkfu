@@ -567,7 +567,7 @@ const makeCodeMode = (
 						readonly query?: (typeof args.calls)[number]["query"]
 					}> = []
 					for (const call of args.calls) {
-						const method = call.method
+						const method = "GET"
 						const normalizedPath = yield* parseCanonicalApiPath(call.path)
 						const operation = yield* resolveOperation(method, normalizedPath)
 						yield* checkQueryNames(operation, Object.keys(call.query ?? {}))
