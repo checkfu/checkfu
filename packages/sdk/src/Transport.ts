@@ -50,6 +50,7 @@ export {
 	DEFAULT_MAX_RETRIES,
 	DEFAULT_TIMEOUT_MS,
 	computeRetryDelayMs,
+	connectionFailureMessage,
 	isRedirectStatus,
 	lookupHeader,
 	mergeHeaderMaps,

@@ -7,6 +7,7 @@ import {
 } from "@checkfu/sdk/Errors"
 import type { ApiErrorEnvelope } from "@checkfu/sdk/Errors"
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
+import { connectionFailureMessage } from "@checkfu/sdk/Transport"
 import * as Data from "effect/Data"
 import * as Sse from "effect/encoding/Sse"
 import * as HttpClientError from "effect/http/HttpClientError"
@@ -150,11 +151,7 @@ export const formatClientError = (
 			return httpFailure(reason.response.status, `HTTP ${reason.response.status}: ${error.message}`)
 		}
 		if (reason._tag === "TransportError") {
-			const { cause } = reason
-			const code = Predicate.hasProperty(cause, "code") ? ` with ${String(cause.code)}` : ""
-			return networkFailure(
-				`The connection failed${code} (${reason.methodAndUrl}). Check the address and your network.`,
-			)
+			return networkFailure(connectionFailureMessage(reason.cause, reason.methodAndUrl))
 		}
 		if (
 			(reason._tag === "DecodeError" || reason._tag === "EmptyBodyError") &&

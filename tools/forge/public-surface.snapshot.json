@@ -28255,6 +28255,7 @@
 					"applyHeaders",
 					"cancelResponseBody",
 					"computeRetryDelayMs",
+					"connectionFailureMessage",
 					"CurrentRequestTransportMeta",
 					"decodeHttpErrorBody",
 					"DEFAULT_API_URL",

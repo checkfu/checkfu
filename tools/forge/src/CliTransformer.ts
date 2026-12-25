@@ -17,8 +17,8 @@ import {
 	requiredFieldNames,
 } from "./SurfaceCatalog.ts"
 import type { GeneratedFile } from "./SurfaceCatalog.ts"
-import { shapesHelp } from "./JsonShapes.ts"
-import type { Minimums } from "./JsonShapes.ts"
+import { bodyFieldHelp, shapesHelp } from "./JsonShapes.ts"
+import type { Bounds } from "./JsonShapes.ts"
 
 export type { GeneratedFile }
 
@@ -256,14 +256,9 @@ const JSON_KINDS: ReadonlySet<FlagSpec["kind"]> = new Set([
 ])
 
 /** A repeatable flag takes one entry of its list at a time. */
-const withShapes = (
-	help: string,
-	kind: FlagSpec["kind"],
-	type: Type,
-	minimums: Minimums,
-): string => {
+const withShapes = (help: string, kind: FlagSpec["kind"], type: Type, bounds: Bounds): string => {
 	const shapes = JSON_KINDS.has(kind)
-		? shapesHelp(kind === "repeat-structured" ? entryOf(type) : type, minimums)
+		? shapesHelp(kind === "repeat-structured" ? entryOf(type) : type, bounds)
 		: undefined
 	return shapes === undefined ? help : `${help.replace(/\.$/u, "")}. ${shapes}`
 }
@@ -302,8 +297,8 @@ const formatCliCommandDescription = (
 const collectMethodFlags = (
 	method: Method,
 	cliExt: CliExtension,
-	minimums: Minimums,
-	stdinOnly: Array<string> = [],
+	bounds: Bounds,
+	stdinOnly: Array<Field> = [],
 	undescribed: Array<string> = [],
 ): ReadonlyArray<FlagSpec> => {
 	const flags: Array<FlagSpec> = []
@@ -470,7 +465,7 @@ const collectMethodFlags = (
 
 	for (const field of bodyFields) {
 		if (field.sensitive || carriesSecret(field.type)) {
-			stdinOnly.push(field.wireName)
+			stdinOnly.push(field)
 			continue
 		}
 		const repeat = cliExt.repeatArrayFields.find((spec) => spec.field === field.wireName)
@@ -487,7 +482,7 @@ const collectMethodFlags = (
 					repeat.description ?? field.description ?? `Repeatable ${repeat.flag}`,
 					"repeat-structured",
 					field.type,
-					minimums,
+					bounds,
 				),
 				min: 0,
 				...(repeatMax !== undefined ? { max: repeatMax } : {}),
@@ -531,7 +526,7 @@ const collectMethodFlags = (
 				formatCliFlagDescription(field.description ?? "", kind),
 				kind,
 				field.type,
-				minimums,
+				bounds,
 			),
 			...(kind === "literals" && literals !== undefined ? { literals } : {}),
 		})
@@ -563,7 +558,7 @@ const methodVarName = (group: Group, method: Method): string =>
 
 export const generateCliFiles = (
 	forge: Forge,
-	minimums: Minimums = new Map(),
+	bounds: Bounds = { minimums: new Map(), fixedLists: new Set() },
 ): ReadonlyArray<GeneratedFile> => {
 	const commandMod = module("effect/cli/Command")
 	const flagMod = module("effect/cli/Flag")
@@ -613,10 +608,10 @@ export const generateCliFiles = (
 			if (!groupDescription && cliExt.groupDescription) {
 				groupDescription = cliExt.groupDescription
 			}
-			const stdinOnly: Array<string> = []
-			const flags = collectMethodFlags(method, cliExt, minimums, stdinOnly, undescribed)
+			const stdinOnly: Array<Field> = []
+			const flags = collectMethodFlags(method, cliExt, bounds, stdinOnly, undescribed)
 			if (stdinOnly.length > 0) {
-				stdinOnlyFields[cliCommand] = stdinOnly
+				stdinOnlyFields[cliCommand] = stdinOnly.map(({ wireName }) => wireName)
 			}
 			const varName = methodVarName(group, method)
 			const streaming = sse !== undefined
@@ -736,9 +731,18 @@ export const generateCliFiles = (
 			const description = formatCliCommandDescription(
 				operation.description || operation.summary || cliCommand,
 				hasBody,
-				stdinOnly,
+				stdinOnly.map(({ wireName }) => wireName),
 			)
-			const examples = cliExt.examples ?? []
+			const pathFlags = flags.flatMap(({ location, flagName }) =>
+				location === "path" ? [` --${flagName} ID`] : [],
+			)
+			const examples = [
+				...(cliExt.examples ?? []),
+				...stdinOnly.map((field) => ({
+					command: `checkfu ${cliCommand}${pathFlags.join("")} < body.yaml`,
+					description: `body.yaml holds ${bodyFieldHelp(field.wireName, field.type, bounds)}`,
+				})),
+			]
 			out(").pipe(")
 			out.indent(() => {
 				out(CommandWithDescription, "(", JSON.stringify(description), "),")
