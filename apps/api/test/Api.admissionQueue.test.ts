@@ -3,6 +3,7 @@ import { SessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { expect, it, vi } from "@effect/vitest"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
@@ -454,7 +455,7 @@ it(
 	},
 )
 
-it.each(["just after it", "once its receipt is gone"] as const)(
+it.each(["just after it", "once its receipt is gone", "when it is now scheduled"] as const)(
 	"says that a repeated message was dropped from the queue, %s, and takes it under a new ID",
 	{ timeout: 60_000 },
 	async (when) => {
@@ -465,9 +466,9 @@ it.each(["just after it", "once its receipt is gone"] as const)(
 			(call, hosted) =>
 				Effect.gen(function* () {
 					const [first = "", second = ""] = yield* setUp(call, 1, 2)
-					const send = (session: string, id: string) =>
+					const send = (session: string, id: string, scheduled = {}) =>
 						call("POST", `/v1/sessions/${session}/events`, {
-							events: [{ id, ...message(id, "queue") }],
+							events: [{ id, ...message(id, "queue"), ...scheduled }],
 						})
 					expect((yield* send(first, "one")).status).toBe(200)
 					yield* waitFor(call, first, "running", 1)
@@ -481,7 +482,13 @@ it.each(["just after it", "once its receipt is gone"] as const)(
 					if (when === "once its receipt is gone") {
 						forget()
 					}
-					expect(yield* send(second, "late")).toMatchObject({
+					const scheduled =
+						when === "when it is now scheduled"
+							? {
+									scheduled_for: DateTime.formatIso(DateTime.add(yield* DateTime.now, { days: 1 })),
+								}
+							: {}
+					expect(yield* send(second, "late", scheduled)).toMatchObject({
 						status: 409,
 						body: {
 							error: {
@@ -1003,6 +1010,74 @@ it(
 				yield* wake(hosted, second)
 				expect(yield* timeouts(call, second)).toEqual(b)
 				expect(yield* waitingIds(call, second)).toEqual([])
+			}),
+		)
+	},
+)
+
+it(
+	"gives no later message the run ID of one that was dropped from the queue",
+	{ timeout: 60_000 },
+	async () => {
+		await inMovedWorld((call, hosted, model, advance) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				model.release("zero")
+				yield* ask(call, second, "zero", "alice")
+				yield* waitFor(call, second, "idle", 1)
+				yield* wake(hosted, second)
+				yield* ask(call, first, "one", "alice")
+				yield* waitFor(call, first, "running", 1)
+				// The workspace learns from this that the slot is taken for as long as the turn runs.
+				yield* wake(hosted, first)
+				const late = idOf((yield* ask(call, second, "late", "alice", { admission: "queue" })).body)
+				advance(61)
+				yield* wake(hosted, second)
+				expect(yield* timeouts(call, second)).toHaveLength(1)
+
+				model.releaseAll()
+				yield* waitFor(call, first, "idle", 1)
+				yield* wake(hosted, first)
+				const next = idOf((yield* ask(call, second, "next", "bob")).body)
+				yield* Effect.promise(() =>
+					vi.waitFor(() => expect(model.asked).toEqual(["zero", "one", "next"])),
+				)
+				expect(next).not.toBe(late)
+				expect((yield* call("GET", `/v1/sessions/${second}/runs/${late}`)).status).toBe(404)
+				expect((yield* call("GET", `/v1/sessions/${second}/runs/${next}`)).body).toMatchObject({
+					actor: "bob",
+				})
+			}),
+		)
+	},
+)
+
+it(
+	"keeps the run IDs of messages dropped before a new session ran a turn, all but the first turn's",
+	{ timeout: 60_000 },
+	async () => {
+		await inMovedWorld((call, hosted, model, advance) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				yield* ask(call, first, "one", "alice")
+				yield* waitFor(call, first, "running", 1)
+				// The workspace learns from this that the slot is taken for as long as the turn runs.
+				yield* wake(hosted, first)
+				yield* ask(call, second, "a", "alice", { admission: "queue" })
+				const bobs = idOf((yield* ask(call, second, "b", "bob", { admission: "queue" })).body)
+				advance(61)
+				yield* wake(hosted, second)
+				expect(yield* waitingIds(call, second)).toEqual([])
+
+				model.releaseAll()
+				yield* waitFor(call, first, "idle", 1)
+				yield* wake(hosted, first)
+				expect((yield* ask(call, second, "c", "carol")).body).toMatchObject({ turn: 1 })
+				yield* waitFor(call, second, "idle", 1)
+				expect((yield* ask(call, second, "d", "dave")).body).toMatchObject({ turn: 3 })
+				yield* waitFor(call, second, "idle", 3)
+				expect((yield* call("GET", `/v1/sessions/${second}/runs/${bobs}`)).status).toBe(404)
+				expect(model.asked).toEqual(["one", "c", "d"])
 			}),
 		)
 	},

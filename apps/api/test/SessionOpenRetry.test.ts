@@ -62,7 +62,7 @@ it("starts on storage that nothing was ever written to", async () => {
 	expect(alarm).toBeNull()
 })
 
-describe.each(["patchDetails", "beginPublish"] as const)("a session cut at %s", (step) => {
+describe.each(["init", "beginPublish"] as const)("a session cut at %s", (step) => {
 	it.each(["restarts", "fails"] as const)(
 		"is opened again by a retry when its object %s",
 		{ timeout: 30_000 },
@@ -78,18 +78,26 @@ describe.each(["patchDetails", "beginPublish"] as const)("a session cut at %s", 
 							const object = objects.forSession(id)
 							return {
 								...object,
-								[step]: (...args: Parameters<typeof object.patchDetails>) =>
+								[step]: (...args: Parameters<typeof object.init>) =>
 									Effect.suspend((): Effect.Effect<unknown> => {
 										if (!armed) {
-											return step === "patchDetails"
-												? object.patchDetails(...args)
-												: object.beginPublish()
+											return step === "init" ? object.init(...args) : object.beginPublish()
 										}
 										armed = false
-										cut.resolve(id)
-										return how === "restarts"
-											? Effect.never
-											: Effect.die(new Error("The object is overloaded."))
+										const withoutDetails = (): Effect.Effect<unknown> => {
+											const { details: _details, ...input } = args[0]
+											return object.init(input)
+										}
+										// v0.0.9 wrote a session before its details, so a cut could leave one without them.
+										return Effect.andThen(
+											step === "init" ? withoutDetails() : Effect.void,
+											Effect.suspend(() => {
+												cut.resolve(id)
+												return how === "restarts"
+													? Effect.never
+													: Effect.die(new Error("The object is overloaded."))
+											}),
+										)
 									}),
 							}
 						},
