@@ -18710,7 +18710,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Files the session saved as outputs are kept; delete them through the files API.",
+				"description": "Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Images sent as base64 in its messages are deleted too, unless something else uses their File. Files the session saved as outputs are kept; delete them through the files API.",
 				"summary": "Delete a session",
 				"x-forge-group-name": "sessions",
 				"x-forge-method-name": "delete",
@@ -52899,6 +52899,25 @@
 					"result": {
 						"type": "string",
 						"maxLength": 65536
+					},
+					"absent_references": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"node": {
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								"path": {
+									"type": "string"
+								}
+							},
+							"required": ["node", "path"],
+							"additionalProperties": false
+						},
+						"description": "References in the previewed steps that name no field of the sample, such as a misspelled one, with the step and the path as written. Each renders as empty text. A field that is present with null or an empty value is not listed, nor is one that an exists condition asks about. A field of trigger.item is listed when no item has it. Left out when there are none."
 					},
 					"error": {
 						"anyOf": [

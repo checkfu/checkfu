@@ -2576,12 +2576,12 @@ export const makeSessionObjectController = (
 			withInDoRunner((runner) =>
 				Effect.gen(function* () {
 					localSessionId = input.session_id
-					yield* runner.openSession(input)
+					const { existed } = yield* runner.openSession(input)
 					const snap = store().getSnapshot()
 					if (snap === null) {
 						return yield* Effect.die(new Error(`Failed to read opened session ${input.session_id}`))
 					}
-					return snap
+					return { ...snap, existed }
 				}).pipe(
 					Effect.catchTag("WorkspaceModelUnset", ({ message }) =>
 						Effect.succeed({ refused: message }),

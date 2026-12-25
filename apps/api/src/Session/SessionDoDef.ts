@@ -324,7 +324,7 @@ export type SessionObjectShape = {
 			/** Writes, with a new session, the jobs that archive it and delete it. */
 			readonly ends?: SessionEnds
 		},
-	) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
+	) => Effect.Effect<ReturnType<SessionStore["initSession"]>>
 	readonly getMeta: () => Effect.Effect<SessionMeta>
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
@@ -591,10 +591,12 @@ export type SessionObjectShape = {
 	 */
 	readonly driveArchiveTeardown: () => Effect.Effect<boolean>
 	readonly erase: () => Effect.Effect<void>
-	/** The opened session, or why none opens. */
+	/** The opened session, or why none opens. An object on the release before leaves `existed` out. */
 	readonly runnerOpenSession: (
 		input: OpenSessionInput,
-	) => Effect.Effect<SessionSnapshot | { readonly refused: string }>
+	) => Effect.Effect<
+		(SessionSnapshot & { readonly existed?: boolean }) | { readonly refused: string }
+	>
 	readonly runnerSendInitialMessages: (
 		input: RunnerSendInitialMessagesInput,
 	) => Effect.Effect<RunnerSendInitialMessagesResult>

@@ -175,16 +175,6 @@ const imageUnavailable = (file_id: string): TurnFailed => ({
 	terminal: false,
 })
 
-const concatChunks = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
-	const bytes = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0))
-	let offset = 0
-	for (const chunk of chunks) {
-		bytes.set(chunk, offset)
-		offset += chunk.byteLength
-	}
-	return bytes
-}
-
 const readTurnImages = (
 	store: FileStoreService,
 	tenants: TenantClientService,
@@ -203,7 +193,7 @@ const readTurnImages = (
 					if (body === null) {
 						return yield* Effect.fail(imageUnavailable(file_id))
 					}
-					const bytes = concatChunks(yield* Stream.runCollect(body))
+					const bytes = yield* Stream.mkUint8Array(body)
 					return { media_type, data: Base64.encode(bytes), size: bytes.byteLength }
 				}).pipe(
 					Effect.catchTag("FileStoreError", () => Effect.fail(imageUnavailable(file_id))),

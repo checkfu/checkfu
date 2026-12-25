@@ -1,3 +1,4 @@
+import { joinBytes } from "@checkfu/sdk/JoinBytes"
 import { InboundChannelId } from "@checkfu/sdk/Api"
 import type { ChannelConversation, InboundChannel } from "@checkfu/sdk/Api"
 import * as Argument from "effect/cli/Argument"
@@ -234,13 +235,7 @@ const readStdinSecret = Effect.gen(function* () {
 			}),
 		),
 	)
-	const bytes = new Uint8Array(size)
-	let offset = 0
-	for (const chunk of chunks) {
-		bytes.set(chunk, offset)
-		offset += chunk.byteLength
-	}
-	const text = new TextDecoder().decode(bytes).trim()
+	const text = new TextDecoder().decode(joinBytes(chunks)).trim()
 	return text.length === 0 ? Option.none() : Option.some(Redacted.make(text))
 })
 
