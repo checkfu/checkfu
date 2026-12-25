@@ -26,7 +26,7 @@ import { FileCleanup } from "../Files/FileBytesLive.ts"
 import { FileStore, FileStoreError, partBytes, partCount } from "../Files/FileStore.ts"
 import type { PartUpload } from "../Files/FileStore.ts"
 import { makeCommitFile, makeStoreFile } from "../Files/StoreFile.ts"
-import { fileDeletedEvent, makeResourceEvents } from "../ResourceEvents.ts"
+import { ResourceEvents, fileDeletedEvent } from "../ResourceEvents.ts"
 import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
 import { fileDeletedListingRow } from "../Tenant/TenantStore.ts"
@@ -178,7 +178,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 		const { commit, settled, releaseReservation } = yield* makeCommitFile
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const publishEvent = yield* makeResourceEvents
+		const publishEvent = yield* ResourceEvents
 
 		const deleteFile = (tenant: TenantStub, record: TenantFileRecord, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {

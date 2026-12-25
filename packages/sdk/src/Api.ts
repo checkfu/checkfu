@@ -1639,7 +1639,7 @@ const SessionAgentReference = Schema.Union([
 
 const AutomationAgentReference = AgentReference.annotate({
 	description:
-		'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run.',
+		'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type "agent", id, and either version for a fixed pin or profile to resolve once per run.',
 })
 
 const MessageInput = Schema.Array(InputBlock)
@@ -2272,6 +2272,12 @@ export const ListRunIndexResponse = Schema.Struct({
 		Schema.Array(RunIndexGroup).annotate({
 			description:
 				"Runs per group_by value, most runs first, at most 100. Present only when group_by is set.",
+		}),
+	),
+	groups_truncated: Schema.optionalKey(
+		Schema.Literal(true).annotate({
+			description:
+				"True when more than 100 groups match, so that groups leaves some out. Absent otherwise. Filter by agent_id or actor to read one that is left out, or page through data to add up all of them.",
 		}),
 	),
 })
@@ -3289,7 +3295,7 @@ export const CreateBatchRunBody = Schema.Struct({
 	),
 	agent: AutomationAgentReference.annotate({
 		description:
-			'The Agent that answers each item. Pass an ID for its latest version, or an object with type "agent", id, and a version or profile.',
+			'The Agent that answers each item. Pass an ID for its latest version (the baseline while an experiment runs), or an object with type "agent", id, and a version or profile.',
 	}),
 	environment_id: ResourceId.annotate({ description: "The Environment of each item's Session." }),
 	prompt: AutomationBatchNode.fields.prompt,
@@ -3409,7 +3415,7 @@ export const UpdateAutomationBody = Schema.Struct({
 	agent: Schema.optionalKey(
 		Schema.NullOr(AgentReference).annotate({
 			description:
-				'New default Agent for agent nodes that do not select one: an ID to pin the latest version, or an object with type "agent", id, and version. Send null to clear it.',
+				'New default Agent for agent nodes that do not select one: an ID to pin the latest version (the baseline while an experiment runs), or an object with type "agent", id, and version. Send null to clear it.',
 		}),
 	),
 	environment_id: Schema.optionalKey(
@@ -8590,7 +8596,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Update an agent")
 			.annotate(
 				OpenApi.Description,
-				"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions.",
+				"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -10568,7 +10574,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Delete a session")
 			.annotate(
 				OpenApi.Description,
-				"Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Images sent as base64 in its messages are deleted too, unless something else uses their File. Files the session saved as outputs are kept; delete them through the files API.",
+				"Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Images sent as base64 in its messages are deleted too, unless something else uses their File. Files the session saved as outputs are kept; delete them through the files API. Subagent sessions it started, and theirs, are archived, not deleted; delete each by its own ID.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -11276,7 +11282,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Pause an automation")
 			.annotate(
 				OpenApi.Description,
-				"Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
+				"Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -11397,7 +11403,10 @@ const Automations = HttpApiGroup.make("automations")
 			params: automationParams,
 			query: {
 				status: Schema.optionalKey(
-					AutomationRunStatus.annotate({ description: "Only runs with this status." }),
+					AutomationRunStatus.annotate({
+						description:
+							"Only runs with this status. A run that only opens a session stays started when its turn fails: find it with outcome=failed.",
+					}),
 				),
 				outcome: Schema.optionalKey(AutomationRunOutcomeQuery),
 				page: Schema.optionalKey(EventListPage),
@@ -11862,7 +11871,10 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.get("listAutomationRuns", "/v1/automation_runs", {
 			query: {
 				status: Schema.optionalKey(
-					AutomationRunStatus.annotate({ description: "Only runs with this status." }),
+					AutomationRunStatus.annotate({
+						description:
+							"Only runs with this status. A run that only opens a session stays started when its turn fails: find it with outcome=failed.",
+					}),
 				),
 				wait_kind: Schema.optionalKey(
 					Schema.Literals(["delay", "approval", "signal"]).annotate({
@@ -11979,7 +11991,7 @@ const Files = HttpApiGroup.make("files")
 			.annotate(OpenApi.Summary, "Create an expiring download link for a file")
 			.annotate(
 				OpenApi.Description,
-				"Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
+				"Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-checkfu-mcp": false,
@@ -12257,7 +12269,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			)
 			.annotate(
 				OpenApi.Description,
-				"Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
+				"Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-checkfu-mcp": false,
@@ -14419,7 +14431,7 @@ export const CreateBudgetBody = Schema.Struct({
 	metric: Schema.optionalKey(
 		BudgetMetric.annotate({
 			description:
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent working, a process left running included, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
+				'Tracked unit: "total_spend_micro_usd" (default), millionths of a US dollar, "total_tokens", "machine_ms", the milliseconds sessions\' machines spent working, a process left running included, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
 		}),
 	),
 	window_kind: Schema.optionalKey(
@@ -14430,11 +14442,12 @@ export const CreateBudgetBody = Schema.Struct({
 	soft_limit: Schema.optionalKey(
 		NonNegativeInt.annotate({
 			description:
-				"Warning threshold in metric units (defaults to 80% of hard_limit, and at least 1).",
+				"Warning threshold in the same units as hard_limit (defaults to 80% of it, and at least 1).",
 		}),
 	),
 	hard_limit: PositiveInt.annotate({
-		description: "Maximum threshold in metric units before the configured action fires.",
+		description:
+			"Maximum threshold in metric units before the configured action fires. For total_spend_micro_usd the unit is a millionth of a US dollar: 5000000 is 5 dollars.",
 	}),
 	action: Schema.optionalKey(
 		BudgetAction.annotate({
@@ -14459,7 +14472,10 @@ export const UpdateBudgetBody = Schema.Struct({
 		}),
 	),
 	hard_limit: Schema.optionalKey(
-		PositiveInt.annotate({ description: "Updated hard threshold in metric units." }),
+		PositiveInt.annotate({
+			description:
+				"Updated hard threshold in metric units. For total_spend_micro_usd, 5000000 is 5 dollars.",
+		}),
 	),
 	action: Schema.optionalKey(
 		BudgetAction.annotate({ description: 'Updated hard-limit action: "alert" or "block".' }),

@@ -402,6 +402,7 @@ const runDoFixture = async <E>(
 								: {
 										fileStore,
 										webhookEvents,
+										resourceEvents: () => Effect.void,
 										workspaces: makeFakeWorkspaces(opts.outputFile, opts.wsCounts),
 										turnExecutor: makeFakeExecutor((turn) => opts.onTurn!(turn, holder.current!), {
 											...(opts.onRecover === undefined ? {} : { onRecover: opts.onRecover }),
@@ -1223,6 +1224,7 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 									repos,
 									fileStore,
 									webhookEvents,
+									resourceEvents: () => Effect.void,
 									workspaces: makeFakeWorkspaces(),
 									turnExecutor: makeFakeExecutor((t) => Effect.succeed(`stream-reply-${t}`)),
 								})

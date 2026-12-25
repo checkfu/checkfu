@@ -450,7 +450,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. */
+	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
 	update(
 		agentId: PromiseOperationTypes["agents.update"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.update"]["body"],
@@ -667,7 +667,7 @@ export class ArtifactsResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		artifactId: PromiseOperationTypes["artifacts.createLink"]["path"]["artifact_id"],
 		params: PromiseOperationTypes["artifacts.createLink"]["body"],
@@ -1286,7 +1286,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue. */
+	/** Pause scheduled runs, HTTP polling, and platform-event triggers until you unpause the automation: a pause has no end date. Manual runs remain available, and earlier runs continue. */
 	pause(
 		automationId: PromiseOperationTypes["automations.pause"]["path"]["automation_id"],
 		options?: PromiseRequestOptions<never>,
@@ -2380,7 +2380,7 @@ export class FilesResource {
 		)
 	}
 
-	/** Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
+	/** Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret. */
 	createLink(
 		fileId: PromiseOperationTypes["files.createLink"]["path"]["file_id"],
 		params: PromiseOperationTypes["files.createLink"]["body"],
@@ -4988,7 +4988,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Images sent as base64 in its messages are deleted too, unless something else uses their File. Files the session saved as outputs are kept; delete them through the files API. */
+	/** Delete a session and its event history. A running turn is stopped first. The session's ID is never reused, and reading or deleting it afterwards returns 404. Images sent as base64 in its messages are deleted too, unless something else uses their File. Files the session saved as outputs are kept; delete them through the files API. Subagent sessions it started, and theirs, are archived, not deleted; delete each by its own ID. */
 	delete(
 		sessionId: PromiseOperationTypes["sessions.delete"]["path"]["session_id"],
 		options?: PromiseRequestOptions<never>,
@@ -15702,6 +15702,7 @@ export interface PromiseOperationTypes {
 			}>
 			readonly next_page: string | null
 			readonly groups?: ReadonlyArray<JsonRunIndexGroup>
+			readonly groups_truncated?: true
 		}
 	}
 	"sessions.archive": {
@@ -18052,6 +18053,7 @@ export interface PromiseOperationTypes {
 			readonly agent: JsonUsageAgent
 			readonly storage: JsonUsageStorage | null
 			readonly groups?: ReadonlyArray<JsonUsageGroup>
+			readonly groups_truncated?: true
 			readonly data: ReadonlyArray<{
 				readonly id: string
 				readonly type: "usage_entry"

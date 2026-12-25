@@ -21,6 +21,7 @@ import type {
 	ChannelImageSource,
 } from "../Connection/VaultChannelFile.ts"
 import type { WorkspaceCredential } from "../Connection/WorkspaceCredentials.ts"
+import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { makeStoreFile } from "../Files/StoreFile.ts"
 import { idempotentId } from "../ResourceIds.ts"
 import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
@@ -183,6 +184,7 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 	const vault = yield* InboundChannelVault
 	const canReadImages = yield* ModelImageSupport
 	const customProviders = yield* configuredApiCustomProviders
+	const savedProviders = yield* ProviderCredentialRegistry
 	const mountFile = yield* makeMountSessionFile
 	const supported = Effect.fnUntraced(function* (session: SessionViewSnapshot) {
 		const version = yield* tenants
@@ -207,7 +209,7 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 			customProviders,
 			session.workspace_id,
 			canReadImages,
-		)
+		).pipe(Effect.provideService(ProviderCredentialRegistry, savedProviders))
 		return outcome.supported
 	})
 	const prepare = Effect.fnUntraced(function* (
@@ -286,6 +288,8 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 		session: Pick<SessionViewSnapshot, "id" | "workspace_id" | "resources">,
 		delivery: string,
 		index: number,
+		/** How long the channel's file host may take to answer; its own time limit when left out. */
+		readMs?: number,
 	): Effect.fn.Return<{ readonly line: string; readonly mount?: FileMount } | "retry"> {
 		const id = FileId.make(
 			(yield* idempotentId(digest, "file", [
@@ -311,7 +315,13 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 				return { line: unreadAttachment(file) }
 			}
 		} else {
-			const downloaded = yield* vault.file(scope, source, file, `channel-file:${id}`)
+			const reading = vault.file(scope, source, file, `channel-file:${id}`)
+			const downloaded = yield* readMs === undefined
+				? reading
+				: Effect.timeoutOrElse(reading, {
+						duration: readMs,
+						orElse: () => Effect.succeed({ status: "retry" } as const),
+					})
 			if (downloaded.status !== "downloaded") {
 				return downloaded.status === "retry" ? "retry" : { line: unreadAttachment(file) }
 			}

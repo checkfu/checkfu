@@ -279,6 +279,8 @@ export const SessionRunSummaryOutboxPayload = Schema.Struct({
 	handoffCandidate: Schema.optionalKey(Schema.String),
 	/** The person the run is for; left out by an older build. */
 	actor: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	/** A model request settled after the run was sent: only the run index takes the new cost. */
+	corrected: Schema.optionalKey(Schema.Literal(true)),
 })
 /** Decoded outbox payload of a settled run. */
 export type SessionRunSummaryOutboxPayload = typeof SessionRunSummaryOutboxPayload.Type
@@ -292,6 +294,8 @@ const EvalSettlementOutboxPayload = Schema.Struct({
 	workspaceId: Schema.String,
 	sessionId: Schema.String,
 	evalRunId: Schema.String,
+	/** The messages that waited their hour for a running slot and were dropped, so no run settled. */
+	dropped: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 /** Decodes a stored settlement of an eval run's case. */
 export const decodeEvalSettlementOutboxPayload = Schema.decodeUnknownSync(
@@ -792,14 +796,6 @@ const decodeStoredRun = Schema.decodeUnknownSync(Schema.fromJsonString(SessionRu
 
 const decodeStopReason = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ stop_reason: Schema.Struct({ type: Schema.String }) })),
-)
-
-const decodeTurnUsage = Schema.decodeUnknownOption(
-	Schema.fromJsonString(
-		Schema.Struct({
-			usage: Schema.Struct({ input_tokens: Schema.Finite, output_tokens: Schema.Finite }),
-		}),
-	),
 )
 
 const decodeStopReasonType = (payloadJson: string): string | null => {
@@ -2075,8 +2071,25 @@ export const makeSessionStore = (
 					clearRunSettings(left)
 				}
 			}
+			const { sessionId, tenantId } = readSessionIds()
+			const evalRunId = sqlOne(
+				sql,
+				"SELECT json_extract(metadata_json, '$.eval_run_id') AS id FROM session_details WHERE id = 1 AND json_valid(metadata_json)",
+			)?.["id"]
+			if (typeof evalRunId === "string") {
+				enqueueOutbox(
+					"eval_settlement",
+					{
+						workspaceId: tenantId,
+						sessionId,
+						evalRunId,
+						dropped: late.map(({ inputId }) => inputId),
+					} satisfies typeof EvalSettlementOutboxPayload.Type,
+					nowMs,
+				)
+			}
 			return markInputInTx(
-				submittedSessionEventId(readSessionIds().sessionId, `admission-timeout:${first.inputId}`),
+				submittedSessionEventId(sessionId, `admission-timeout:${first.inputId}`),
 				turn,
 				{
 					type: "session.error",
@@ -2775,10 +2788,10 @@ FROM session_meta WHERE id=1`,
 		}
 	}
 
-	// Written once when the settle event lands, so a settled run is read as one row.
 	const enqueueRunSummary = (
 		run: SessionRunRecord,
 		timing: HarnessTurnTiming | undefined,
+		corrected = false,
 	): void => {
 		const meta = sqlOne(
 			sql,
@@ -2794,10 +2807,9 @@ FROM session_meta WHERE id=1`,
 			: decodeStopReasonType(settledBy.payloadJson)
 		const spent = sqlOne(
 			sql,
-			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(priced = 0), 0) AS unpriced FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
+			`SELECT COALESCE(SUM(cost_micro_usd), 0) AS cost, COALESCE(SUM(priced = 0), 0) AS unpriced, COALESCE(SUM(input_tokens - cache_read_tokens - cache_write_5m_tokens - cache_write_1h_tokens), 0) AS uncached_input, COALESCE(SUM(output_tokens), 0) AS output FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 			run.turn,
 		)
-		const usage = Option.getOrUndefined(decodeTurnUsage(settledBy.payloadJson))?.usage
 		const sessionId = rowString(meta, "session_id")
 		const candidate = runHandoffCandidate(run)
 		const evalRunId = meta["eval_run_id"]
@@ -2821,8 +2833,8 @@ FROM session_meta WHERE id=1`,
 						: (Option.getOrUndefined(decodeErrorType(run.error.payloadJson))?.error.type ?? null),
 				costMicroUsd: spent === undefined ? 0 : rowNumber(spent, "cost"),
 				unpricedRequests: spent === undefined ? 0 : rowNumber(spent, "unpriced"),
-				inputTokens: usage?.input_tokens ?? 0,
-				outputTokens: usage?.output_tokens ?? 0,
+				inputTokens: spent === undefined ? 0 : rowNumber(spent, "uncached_input"),
+				outputTokens: spent === undefined ? 0 : rowNumber(spent, "output"),
 				toolCalls: run.toolCallCount,
 				startedAt: run.startedAt,
 				finishedAt: settledBy.createdAt,
@@ -2830,6 +2842,7 @@ FROM session_meta WHERE id=1`,
 				firstToolMs: timing?.first_tool_ms ?? null,
 				...(candidate === undefined ? {} : { handoffCandidate: candidate }),
 				actor: run.actor ?? null,
+				...(corrected ? { corrected } : {}),
 			} satisfies SessionRunSummaryOutboxPayload,
 			settledBy.createdAt,
 		)
@@ -3826,6 +3839,15 @@ FROM session_meta WHERE id=1`,
 				{ type: "model_settled", costMicroUsd: input.priced ? input.cost_micro_usd : null },
 				settledAt,
 			)
+			const { state } = transition
+			const turnOpen =
+				settled.turn === state.turn && (state.status === "running" || state.status === "paused")
+			if (settled.turn <= state.turn && !turnOpen && !isContextChangeRequest(settled.request_id)) {
+				const run = getRun(settled.turn)
+				if (run?.status === "settled") {
+					enqueueRunSummary(run, undefined, true)
+				}
+			}
 			return { settledAt, transition }
 		})
 

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process"
 import { lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Containers } from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
 import * as Duration from "effect/Duration"
@@ -42,11 +43,46 @@ it("skips snapshots on image rollout and discards a failed restore before a fres
 					}),
 			),
 		)
-	expect(await attempt("base", false)).toBe("layer")
-	expect(await attempt("rollout", false)).toBeUndefined()
-	expect(await attempt("base", true)).toBeUndefined()
+	expect(await attempt("base", false)).toEqual({ restoredLayer: "layer" })
+	expect((await attempt("rollout", false)).failedSnapshot).toBeUndefined()
+	expect(await attempt("base", true)).toEqual({ failedSnapshot: "snapshot" })
 	await expect(attempt("base", true, true)).rejects.toThrow("still running")
 	expect(calls).toEqual(["restore", "fresh", "restore", "discard", "fresh", "restore", "discard"])
+})
+
+it("blames a snapshot only when the start without it succeeds and nothing else explains the failure", async () => {
+	const boot = { type: "restore", image: "base", id: "snapshot", layer: "layer" } as const
+	const after = (restore: Error, fresh?: Error) =>
+		Effect.runPromise(
+			startFromLayer(
+				boot,
+				Effect.succeed("base"),
+				(candidate) =>
+					Effect.suspend(() => {
+						const error = candidate?.type === "restore" ? restore : fresh
+						return error === undefined ? Effect.undefined : Effect.fail(error)
+					}),
+				() => Effect.void,
+			),
+		)
+	const blamed = { failedSnapshot: "snapshot" }
+	expect(
+		await after(new Containers.ContainerError({ message: "container is not running" })),
+	).toEqual(blamed)
+	for (const other of [
+		new Containers.NoContainerInstanceError({ message: "No container instance available" }),
+		new Containers.ContainerRateLimitedError({ message: "Rate limited starting container" }),
+		new Containers.ContainerError({ message: "Network connection lost." }),
+		new Containers.ContainerError({ message: "internal error; reference = abc" }),
+	]) {
+		expect(await after(other)).toEqual({})
+	}
+	await expect(
+		after(
+			new Containers.ContainerError({ message: "container is not running" }),
+			new Containers.ContainerError({ message: "no machine at all" }),
+		),
+	).rejects.toThrow("no machine at all")
 })
 
 const createSelfSignedCert = (dir: string) => {
