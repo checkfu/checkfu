@@ -2,6 +2,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { UNCOMMITTED } from "./WorkspaceShapes.ts"
 import type { WorkspaceRestore } from "./WorkspaceShapes.ts"
+import { answered, failed } from "./ToolText.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 
 export const HISTORY_TOOL_NAME = "workspace_history"
@@ -63,15 +64,6 @@ interface OutputLimits {
 const NO_COMMITS =
 	"This workspace has no saved commits yet. Its files are saved as a commit when the session's machine has started and a turn ends or the machine sleeps."
 
-const said = (text: string): WorkspaceToolResult => ({
-	content: [{ type: "text", text }],
-	isError: false,
-})
-const failed = (text: string): WorkspaceToolResult => ({
-	content: [{ type: "text", text }],
-	isError: true,
-})
-
 const encoder = new TextEncoder()
 const byteLength = (text: string): number => encoder.encode(text).byteLength
 
@@ -97,10 +89,10 @@ export const workspaceHistory = async (
 	const limit = decoded.limit ?? DEFAULT_HISTORY_LIMIT
 	const found = (await commits(limit + 1)) ?? []
 	if (found.length === 0) {
-		return said(NO_COMMITS)
+		return answered(NO_COMMITS)
 	}
 	const listed = found.slice(0, limit)
-	return said(
+	return answered(
 		[
 			...listed.map(commitLine),
 			...(found.length > limit
@@ -157,7 +149,7 @@ export const workspaceDiff = async (
 	const history = (await steps.commits(DIFF_HISTORY_WINDOW)) ?? []
 	const head = history[0]
 	if (head === undefined) {
-		return said(NO_COMMITS)
+		return answered(NO_COMMITS)
 	}
 	const known = (commitId: string): WorkspaceCommit | undefined =>
 		history.find((commit) => commit.commitId === commitId)
@@ -191,12 +183,12 @@ export const diffResult = async (
 ): Promise<WorkspaceToolResult> => {
 	const heading = `Changes from ${from ?? "an empty workspace"} to ${to}:`
 	if (from === to) {
-		return said(`${heading} none.`)
+		return answered(`${heading} none.`)
 	}
 	const { maxBytes, maxLines } = steps.limits
 	const diff = await steps.diff(from, to, Math.floor(maxBytes / 2))
 	if (diff.file_count === 0) {
-		return said(`${heading} none.`)
+		return answered(`${heading} none.`)
 	}
 	const files = diff.files
 		.slice(0, MAX_LISTED_FILES)
@@ -216,7 +208,7 @@ export const diffResult = async (
 		maxBytes: maxBytes - used - RESERVED_BYTES,
 		maxLines: maxLines - listed.kept.length - RESERVED_LINES,
 	})
-	return said(
+	return answered(
 		[
 			...listed.kept,
 			...(listed.cut ? ["The list of files is cut short."] : []),
@@ -239,7 +231,7 @@ export const workspaceRestore = async (
 	}
 	const outcome = await restore(decoded.commit_id)
 	if (outcome.status === "restored") {
-		return said(
+		return answered(
 			`The workspace's files are back to ${decoded.commit_id}. The files as they were just before are saved too, and the newest commit is now ${outcome.commit.id}: list the commits with ${HISTORY_TOOL_NAME} to undo this. The machine was put to sleep, so running processes stopped; the next command starts it from the restored files.`,
 		)
 	}
