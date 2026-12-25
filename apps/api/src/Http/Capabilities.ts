@@ -9,20 +9,28 @@ import { browserEnabled } from "../Pi/PiBrowserBindings.ts"
 const RELEASE_CAPABILITIES = [
 	"activity",
 	"agent_keys",
+	"artifact_write_mount",
 	"audit_filters",
+	"batch_runs",
 	"checkout_pull_request",
 	"context_report",
 	"decisions",
+	"deferred_tools",
 	"fork_overrides",
 	"history_stores",
+	"input_steering",
 	"mcp_elicitation",
 	"model_fallbacks",
+	"repeating_messages",
+	"run_budget",
 	"runner_mounts",
 	"self_hosted_runners",
+	"session_agent_version",
 	"session_connect",
 	"session_effort",
 	"session_processes",
 	"session_runtime",
+	"session_settled",
 	"sparse_checkout",
 	"stateless_runs",
 	"subagent_events",
@@ -31,7 +39,17 @@ const RELEASE_CAPABILITIES = [
 	"turn_cost",
 	"vault_tool_calls",
 	"workspace_edit",
+	"workspace_models",
 	"workspace_write",
+]
+
+/** What a deployment with channels switched on can do. */
+const CHANNEL_CAPABILITIES = [
+	"channel_agent_updates",
+	"channel_files",
+	"channel_pairing",
+	"channels",
+	"mcp_events",
 ]
 
 /** What a deployment turns on in its configuration. */
@@ -41,7 +59,7 @@ const deploymentCapabilities = Effect.gen(function* () {
 	)
 	return [
 		...((yield* browserEnabled) ? ["browser"] : []),
-		...(Option.isSome(inbound) ? ["channels", "mcp_events"] : []),
+		...(Option.isSome(inbound) ? CHANNEL_CAPABILITIES : []),
 	]
 })
 
