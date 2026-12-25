@@ -3606,7 +3606,7 @@ const automationRunsRerunCommand = CommandMake(
 		),
 		items: FlagLiterals("items", ["failed"]).pipe(
 			FlagWithDescription(
-				"Runs a batch step for only the items that failed or never started in this run, once it has ended. start names the step; left out, the workflow's one batch step. Items keep their index.",
+				"Runs a batch step for only the items that failed or never started in this run, once it has ended. start names the step; left out, the workflow's one batch step. Items keep their index, so it is refused when the step's items changed since. The new run starts with its full run_budget_micro_usd.",
 			),
 			FlagOptional,
 		),
@@ -12388,7 +12388,7 @@ const runsBatchCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(runsBatchCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Retrying with the same Idempotency-Key returns the same run. (accepts flags and/or JSON/YAML on stdin)",
+		"Run one prompt for each of up to 1,000 items, a few at a time, each in a Session of its own. The answer is an automation run of one batch step, named batch. List that step's items for counts and each item's reply, and rerun the run with items=failed to retry only the items that failed. The run belongs to an automation made for this prompt, Agent version and settings, which later requests with the same ones use again; it counts toward the workspace's limit of automations. Set run_budget_micro_usd to hold the whole run to one limit, or item_spend_limit_micro_usd to hold each item to one. Without them only the Agent's own limit for each Session and the workspace's budgets hold it. Retrying with the same Idempotency-Key returns the same run. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
