@@ -15,7 +15,13 @@ import { EnvironmentLayerObjects } from "../src/Workspace/EnvironmentLayerObject
 import { VaultCustodySettler } from "../src/Connection/VaultCustodySettler.ts"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
-import { AutomationId, MemoryStoreId, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
+import {
+	AutomationId,
+	DEFAULT_WORKSPACE_ID,
+	MemoryStoreId,
+	WORKSPACE_HEADER,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -1148,6 +1154,158 @@ it.each(["sessions", "runs", "vaults", "records", "file bytes", "usage"] as cons
 		)
 	},
 )
+
+const ERASED_RECORDS = {
+	agent: undefined,
+	environment: undefined,
+	store: undefined,
+	refs: 0,
+	automation: undefined,
+	run: undefined,
+}
+
+/** What v0.0.9 did to delete a workspace, and the row it left: the mark came with a later release. */
+const deleteAsV009 = (
+	of: Effect.Success<ReturnType<typeof populate>>,
+	world: ReturnType<typeof makePiDurableTestLayer>,
+) =>
+	Effect.gen(function* () {
+		const { directory, forTenant } = yield* TenantClient
+		const tenant = forTenant(of.workspace)
+		yield* directory.beginWorkspaceErasure(of.workspace, false)
+		yield* (yield* SessionRunner).deleteSession(SessionId.make(of.session), of.workspace)
+		yield* (yield* AutomationRunExecutor).requestCancel(of.run)
+		yield* tenant.deleteVault({ id: of.vault, workspace_id: of.workspace })
+		for (const { id } of yield* tenant.listPendingVaultSeals()) {
+			expect(yield* (yield* VaultCustodySettler).settleSeal(tenant, id)).toBe(true)
+		}
+		world.tenantClient
+			.dbFor(of.workspace)
+			.exec("DELETE FROM usage_ledger; DELETE FROM audit_records; DELETE FROM audit_chain_head")
+		yield* directory.completeWorkspaceErasure(of.workspace)
+		world.tenantClient
+			.dbFor(DEFAULT_WORKSPACE_ID)
+			.prepare("UPDATE workspaces SET records_erased = 0 WHERE id = ?")
+			.run(of.workspace)
+		expect(yield* records(of)).toMatchObject({ agent: "A", store: "Notes", automation: "W" })
+	})
+
+it("erases what v0.0.9 left of a deleted workspace once, when its delete is sent again", async () => {
+	await inWorld((call, world) =>
+		Effect.gen(function* () {
+			const gone = yield* populate(call, "Gone")
+			const kept = yield* populate(call, "Kept")
+			const { directory } = yield* TenantClient
+			yield* deleteAsV009(gone, world)
+			const before = yield* records(kept)
+
+			// The page v0.0.9 may still have pending does not start it: only a new delete does.
+			const pending = { workspace_id: gone.workspace, phase: "records", after: null } as const
+			expect(yield* runWorkspaceDeletionStep({ ...pending, step: 7 })).toBeNull()
+			expect(yield* records(gone)).toMatchObject({ agent: "A" })
+
+			const resend = call("DELETE", `/v1/workspaces/${gone.workspace}`)
+			expect(yield* resend).toEqual({
+				status: 200,
+				body: { id: gone.workspace, type: "workspace_deleted" },
+			})
+			expect(yield* remaining(gone.workspace)).toEqual(PURGED)
+			expect(yield* records(gone)).toEqual(ERASED_RECORDS)
+			expect(yield* directory.getWorkspace(gone.workspace)).toMatchObject({
+				status: "erased",
+				records_erased: true,
+			})
+			expect(yield* records(kept)).toEqual(before)
+
+			expect(yield* runWorkspaceDeletionStep(firstWorkspaceDeletionStep(gone.workspace))).toBeNull()
+			expect((yield* resend).status).toBe(200)
+			const deletions = yield* call("GET", "/v1/audit?action=workspace.deleted")
+			expect(deletions.body).toMatchObject({ data: [] })
+		}),
+	)
+})
+
+it("goes on with that second deletion where it was cut", async () => {
+	await inWorld((call, world) =>
+		Effect.gen(function* () {
+			const gone = yield* populate(call, "Gone")
+			const { directory } = yield* TenantClient
+			yield* deleteAsV009(gone, world)
+			let page: WorkspaceDeletionStep | null = firstWorkspaceDeletionStep(gone.workspace)
+			while (page !== null) {
+				expect(yield* directory.getWorkspace(gone.workspace)).toMatchObject({
+					status: "erased",
+					records_erased: false,
+				})
+				yield* runWorkspaceDeletionStep(page)
+				page = yield* runWorkspaceDeletionStep(page)
+			}
+			expect(yield* records(gone)).toEqual(ERASED_RECORDS)
+			expect((yield* directory.getWorkspace(gone.workspace))?.records_erased).toBe(true)
+		}),
+	)
+})
+
+it("starts no deletion in a workspace that nobody deleted", async () => {
+	await inWorld((call) =>
+		Effect.gen(function* () {
+			const { directory } = yield* TenantClient
+			const active = yield* populate(call, "Active")
+			const paused = yield* populate(call, "Paused")
+			const archived = yield* populate(call, "Archived")
+			const at = (of: typeof active) => `/v1/workspaces/${of.workspace}`
+			expect((yield* call("POST", at(paused), { admission: { new_work: "paused" } })).status).toBe(
+				200,
+			)
+			expect((yield* call("POST", `${at(archived)}/archive`)).status).toBe(200)
+			const seen = Effect.all([
+				...[active, paused, archived].map((of) =>
+					Effect.all([records(of), remaining(of.workspace)]),
+				),
+				directory.listWorkspaces({ include_archived: true }),
+			])
+			const before = yield* seen
+			for (const workspace of [
+				active.workspace,
+				paused.workspace,
+				archived.workspace,
+				WorkspaceId.make(DEFAULT_WORKSPACE_ID),
+			]) {
+				expect(yield* runWorkspaceDeletionStep(firstWorkspaceDeletionStep(workspace))).toBeNull()
+			}
+			expect(yield* seen).toEqual(before)
+			expect((yield* call("DELETE", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`)).status).toBe(409)
+			expect(yield* seen).toEqual(before)
+		}),
+	)
+})
+
+it("never gives a deleted workspace's id to a new one", async () => {
+	await inWorld((call, world) =>
+		Effect.gen(function* () {
+			const { directory } = yield* TenantClient
+			const keyed = { ...AUTH_HEADERS, "idempotency-key": "one-workspace" }
+			const create = (name: string) => call("POST", "/v1/workspaces", { name }, keyed)
+			const id = idOf((yield* create("First")).body)
+			expect((yield* call("DELETE", `/v1/workspaces/${id}`)).status).toBe(200)
+			expect((yield* create("First")).status).toBe(404)
+			// The key's record is pruned in time; the id that comes from the key stays taken.
+			world.tenantClient.dbFor(DEFAULT_WORKSPACE_ID).exec("DELETE FROM idempotency_keys")
+			for (const name of ["First", "Second"]) {
+				expect((yield* create(name)).status).toBe(409)
+			}
+			expect(
+				yield* directory.createWorkspace({
+					id,
+					name: "Direct",
+					description: "",
+					metadata_json: "{}",
+				}),
+			).toEqual({ ok: false, error: "already_exists" })
+			expect((yield* directory.getWorkspace(id))?.status).toBe("erased")
+		}),
+	)
+})
 
 it(
 	"keeps nothing written late to an erased automation, by a script still running or by any call",

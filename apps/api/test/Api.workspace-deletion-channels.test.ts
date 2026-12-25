@@ -1,3 +1,4 @@
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
@@ -173,6 +174,32 @@ it.each(["vaults", "records"] as const)(
 				const left = yield* host.held(channel.id)
 				expect(left).not.toContain(channel.user)
 				expect(left).not.toContain(channel.secret)
+			}),
+		),
+)
+
+it(
+	"erases the channels of a workspace v0.0.9 deleted, when its delete is sent again",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { call, host, tenantClient } = world
+				const gone = yield* openWorkspace(world, "Gone")
+				const channel = yield* usedChannel(world, gone, "UOLD")
+				const { directory } = yield* TenantClient
+				yield* directory.beginWorkspaceErasure(gone.workspace, false)
+				yield* directory.completeWorkspaceErasure(gone.workspace)
+				tenantClient
+					.dbFor(DEFAULT_WORKSPACE_ID)
+					.prepare("UPDATE workspaces SET records_erased = 0 WHERE id = ?")
+					.run(gone.workspace)
+
+				expect((yield* call("DELETE", `/v1/workspaces/${gone.workspace}`)).status).toBe(200)
+				const left = yield* host.held(channel.id)
+				expect(left).not.toContain(channel.user)
+				expect(left).not.toContain(channel.secret)
+				expect(yield* host.held(`directory:${gone.workspace}`)).not.toContain(channel.id)
 			}),
 		),
 )
