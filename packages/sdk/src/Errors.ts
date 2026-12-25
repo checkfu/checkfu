@@ -41,6 +41,7 @@ export const isTransientHttpError = (error: HttpClientError.HttpClientError): bo
 export const mapRawClientError = (
 	error: unknown,
 	headers?: Readonly<Record<string, string>>,
+	safeToRepeat = false,
 ): CheckfuSdkError => {
 	if (isCheckfuError(error)) {
 		return error
@@ -68,7 +69,7 @@ export const mapRawClientError = (
 		}
 		if (reason._tag === "TransportError") {
 			return new APIConnectionError({
-				message: connectionFailureMessage(reason.cause, reason.methodAndUrl),
+				message: connectionFailureMessage(reason.cause, reason.methodAndUrl, safeToRepeat),
 				cause: error,
 			})
 		}

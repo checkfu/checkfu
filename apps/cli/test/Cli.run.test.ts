@@ -626,6 +626,7 @@ describe("checkfu run", () => {
 				})
 				expect(result.exitCode).toBe(7)
 				expect(result.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
+				expect(result.stderr).not.toContain("may have been done")
 			}),
 		),
 	)
