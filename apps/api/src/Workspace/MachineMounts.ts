@@ -6,6 +6,7 @@ import {
 	syncMemoryMountsBack,
 } from "./MountMaterializer.ts"
 import type {
+	MemorySyncReport,
 	MemoryWriteBackPort,
 	SandboxMountPlanInput,
 	SandboxMountSnapshot,
@@ -13,6 +14,9 @@ import type {
 import type { InSandbox } from "./SandboxMount.ts"
 
 const MOUNT_STATE = "mount-state"
+const UNREAD = "What changed in /mnt/memory since the last command could not be read."
+const KEPT =
+	"The mounted folders were left as they are for this command. The next one saves the changes again, then refreshes the folders."
 
 export interface MountStateStore {
 	readonly get: <A>(key: string) => A | undefined
@@ -43,6 +47,8 @@ export const makeMachineMounts = (options: {
 	}
 	let users = 0
 	let told: ReadonlyArray<string> = []
+	/** Whether the last refresh was left out because the folders held changes that may still be saved. */
+	let keptOnce = false
 	let last: Promise<unknown> = Promise.resolve()
 	const inTurn = <A>(work: () => Promise<A>): Promise<A> => {
 		const next = last.then(work)
@@ -50,13 +56,15 @@ export const makeMachineMounts = (options: {
 		return next
 	}
 
-	const saveMemory = async (signal: AbortSignal | undefined): Promise<ReadonlyArray<string>> => {
+	const saveMemory = async (
+		signal: AbortSignal | undefined,
+	): Promise<Pick<MemorySyncReport, "notSaved" | "unanswered">> => {
 		const { snapshot } = state()
 		if (
 			snapshot?.memoryStores.some((store) => store.access === "read_write") !== true ||
 			!options.engaged()
 		) {
-			return []
+			return { notSaved: [], unanswered: false }
 		}
 		const report = await options.inMachine(
 			(sandbox) => syncMemoryMountsBack(sandbox, snapshot, options.memory),
@@ -64,18 +72,26 @@ export const makeMachineMounts = (options: {
 			{ internal: true, passive: true },
 		)
 		write(state().materialized, report.nextSnapshot)
-		return report.notSaved
+		if (!report.unanswered) {
+			keptOnce = false
+		}
+		return report
 	}
 
 	const place = async (signal: AbortSignal): Promise<ReadonlyArray<string>> => {
 		signal.throwIfAborted()
 		// A process left running may have written memory since the last command saved it.
-		const unsaved = (
-			await saveMemory(signal).catch(() => {
-				signal.throwIfAborted()
-				return ["What changed in /mnt/memory since the last command could not be read."]
-			})
-		).filter((reason) => !told.includes(reason))
+		const { notSaved, unanswered } = await saveMemory(signal).catch(() => {
+			signal.throwIfAborted()
+			return { notSaved: [UNREAD], unanswered: true }
+		})
+		const unsaved = notSaved.filter((reason) => !told.includes(reason))
+		// Once only: a folder that can never be read, as when the agent took its own access away, is
+		// put right by a refresh.
+		if (unanswered && !keptOnce) {
+			keptOnce = true
+			return [...unsaved, KEPT]
+		}
 		const plan = await options.load(signal)
 		const hasAny = hasMaterializedMounts(plan)
 		const { materialized } = state()
@@ -101,7 +117,7 @@ export const makeMachineMounts = (options: {
 
 	/** Saves what changed in the machine's memory folders, answering why each other file was not. */
 	const save = async (signal?: AbortSignal): Promise<ReadonlyArray<string>> => {
-		told = await inTurn(() => saveMemory(signal))
+		told = (await inTurn(() => saveMemory(signal))).notSaved
 		return told
 	}
 

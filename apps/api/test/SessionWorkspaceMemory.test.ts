@@ -23,10 +23,14 @@ const sessionWithMemory = async (sessionId: string) => {
 		["/b.md", "b"],
 	])
 	const folder = new Map<string, string>()
+	/** How many of the next changes the store is too busy to take. */
+	const busy = { changes: 0 }
 	const mounts = [{ name: "notes", access: "read_write" }]
 	const machine = {
 		/** Whether the machine fails the next write of mounted files. */
 		failsWrite: false,
+		/** How many of the next looks at the memory folder fail. */
+		failsScans: 0,
 		/** What each command does, by its text. */
 		commands: new Map<string, () => Promise<void>>(),
 	}
@@ -53,6 +57,10 @@ const sessionWithMemory = async (sessionId: string) => {
 			}
 		}
 		if (argv[0] === "/usr/bin/python3") {
+			if (machine.failsScans > 0) {
+				machine.failsScans -= 1
+				return { exitCode: 1, stdout: "", stderr: "Permission denied" }
+			}
 			const records = [...folder].map(([path, text]) => ({
 				status: "inline",
 				path: path.slice(FOLDER.length),
@@ -85,6 +93,10 @@ const sessionWithMemory = async (sessionId: string) => {
 		remove: () => Effect.void,
 	}
 	const write = (path: string, content: string, admitted: boolean): MemoryOutcome => {
+		if (busy.changes > 0) {
+			busy.changes -= 1
+			return { ok: false, code: "EIO", message: "The memory store is busy. Try again." }
+		}
 		if (!admitted) {
 			return refused
 		}
@@ -127,9 +139,10 @@ const sessionWithMemory = async (sessionId: string) => {
 		config: { type: "cloud", networking: { type: "unrestricted" } },
 		environment_id: "env_1",
 	})
-	const workspace = await harness.boot()
+	let workspace = await harness.boot()
 	return {
 		store,
+		busy,
 		folder,
 		mounts,
 		machine,
@@ -141,6 +154,9 @@ const sessionWithMemory = async (sessionId: string) => {
 					taskId,
 				),
 			),
+		restart: async () => {
+			workspace = await harness.boot()
+		},
 		endTurn: () => Effect.runPromise(workspace.checkpoint(TURN)),
 		[Symbol.dispose]: () => harness[Symbol.dispose](),
 	}
@@ -193,5 +209,41 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect(session.folder.size).toBe(0)
 		await session.endTurn()
 		expect([...session.store.keys()]).toEqual(["/a.md", "/b.md"])
+	})
+
+	it("lose just the memory whose file was removed, also after the session's object restarted", async () => {
+		using session = await sessionWithMemory("sess_memory_restart")
+		await session.bash("true")
+		await session.restart()
+		session.folder.delete(`${FOLDER}b.md`)
+		await session.endTurn()
+		expect(Object.fromEntries(session.store)).toEqual({ "/a.md": "a" })
+	})
+
+	it.each([
+		["the folder cannot be read", { failsScans: 1, changes: 0 }],
+		["the store is busy", { failsScans: 0, changes: 1 }],
+	])("keep a change for the next try when %s", async (_, { failsScans, changes }) => {
+		using session = await sessionWithMemory(`sess_memory_kept_${failsScans}`)
+		await session.bash("true")
+		session.folder.set(`${FOLDER}a.md`, "written later")
+		session.machine.failsScans = failsScans
+		session.busy.changes = changes
+		const next = await session.bash("true")
+		expect(next).toMatchObject({ isError: false })
+		expect(JSON.stringify(next.content)).toContain("left as they are for this command")
+		expect(session.store.get("/a.md")).toBe("written later")
+	})
+
+	it("are refreshed by the second command when they can never be read", async () => {
+		using session = await sessionWithMemory("sess_memory_unreadable")
+		await session.bash("true")
+		session.folder.set(`${FOLDER}a.md`, "unreadable")
+		session.machine.failsScans = 3
+		await session.bash("true")
+		expect(session.folder.get(`${FOLDER}a.md`)).toBe("unreadable")
+		await session.bash("true")
+		expect(session.folder.get(`${FOLDER}a.md`)).toBe("a")
+		expect(session.store.get("/a.md")).toBe("a")
 	})
 })
