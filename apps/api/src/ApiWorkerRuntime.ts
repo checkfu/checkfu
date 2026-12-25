@@ -27,7 +27,6 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Mac from "effect/crypto/Mac"
 import { submittedSessionEventId } from "@checkfu/domain/Session"
-import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import {
@@ -123,6 +122,7 @@ import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
 import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
 import {
+	fileDrivers,
 	withRuntimeDrivers,
 	workspaceDrivers,
 	automationDrivers,
@@ -466,7 +466,7 @@ const apiWorkerGraph = Layer.mergeAll(
 )
 
 export const ApiWorkerLive = withRuntimeDrivers(apiWorkerGraph, (ready) =>
-	Layer.merge(workspaceDrivers(ready), automationDrivers(ready)),
+	Layer.mergeAll(workspaceDrivers(ready), automationDrivers(ready), fileDrivers(ready)),
 )
 
 const schedulePriceRefresh = (runtime: RuntimeContext["Service"]) =>
@@ -614,19 +614,14 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			),
 		wakeSession: (sessionId, { process_id, turn, text }) =>
 			ofSession(sessionId, (session) =>
-				Effect.gen(function* () {
-					const actor = yield* session.getTurnActor(turn)
-					const { status } = yield* session.scheduleUserMessage({
-						input_id: submittedSessionEventId(sessionId, process_id),
-						text,
-						blocks: [{ type: "text", text }],
-						images: [],
-						scheduled_for_ms: yield* Clock.currentTimeMillis,
-						...(actor === null ? {} : { actor }),
-					})
-					return status !== "full"
+				session.wakeForProcess({
+					input_id: submittedSessionEventId(sessionId, process_id),
+					turn,
+					text,
 				}),
 			),
+		resultTakenBy: (sessionId, turn) =>
+			ofSession(sessionId, (session) => session.resultTakenBy(turn)),
 		reportMachineTime: (sessionId, { id, turn, reason, machine }) =>
 			ofSession(sessionId, (session) =>
 				Effect.asVoid(
@@ -657,6 +652,10 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionFileSave(...args))),
 		sessionArtifactSave: (...args) =>
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactSave(...args))),
+		sessionArtifactUpdateCheck: (...args) =>
+			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactUpdateCheck(...args))),
+		sessionArtifactUpdate: (...args) =>
+			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactUpdate(...args))),
 		sessionSubagent: (...args) =>
 			fromHarness(
 				Effect.flatMap(

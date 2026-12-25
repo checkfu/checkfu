@@ -570,7 +570,7 @@ def check_output_state(before, after):
         or after.st_nlink != 1):
         sys.exit(${OUTPUT_CHANGED})
 
-def read_output(root, path, limit, inspect):
+def read_output(root, path, limit):
     handle = under(root, path, os.O_PATH | os.O_CLOEXEC, beneath | no_symlinks | no_xdev)
     try:
         before = os.fstat(handle)
@@ -578,10 +578,6 @@ def read_output(root, path, limit, inspect):
             sys.exit(${WRONG_KIND})
         fd = os.open("/proc/self/fd/" + str(handle), os.O_RDONLY | os.O_CLOEXEC)
         try:
-            if inspect and before.st_size > limit:
-                check_output_state(before, os.fstat(fd))
-                print("too_large", end="")
-                return
             content = bytearray()
             while len(content) < limit:
                 chunk = os.read(fd, limit - len(content))
@@ -678,7 +674,7 @@ try:
         offset_s, length_s = limit.split(":", 1)
         read_output_range(root, arg, int(offset_s), int(length_s))
     else:
-        read_output(root, arg, int(limit), mode == "inspect")
+        read_output(root, arg, int(limit))
 except OSError as error:
     if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EXDEV, errno.EAGAIN):
         sys.exit(${OUTPUT_CHANGED})
@@ -689,7 +685,7 @@ finally:
 
 export const makeSandboxOutputFiles = (root: string, inSandbox: InSandbox): OutputFiles => {
 	const capture = async (
-		mode: "list" | "read" | "inspect" | "hash" | "range",
+		mode: "list" | "read" | "hash" | "range",
 		limit: string | number,
 		argument: string,
 	) => {
@@ -722,10 +718,6 @@ export const makeSandboxOutputFiles = (root: string, inSandbox: InSandbox): Outp
 		list: async (limit) =>
 			decodeOutputs(await capture("list", limit, String(MAX_ARTIFACT_PATH_LENGTH))),
 		read: async (path, limit) => fromBase64(await capture("read", limit, path)),
-		inspect: async (path, limit) => {
-			const result = await capture("inspect", limit, path)
-			return result === "too_large" ? result : fromBase64(result)
-		},
 		hash: async (path, limit) => {
 			const result = await capture("hash", limit, path)
 			return result === "too_large" ? result : decodeOutputHash(result)

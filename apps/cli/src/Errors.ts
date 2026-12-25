@@ -117,6 +117,12 @@ const GATEWAY_STATUS_TEXT = new Map([
 	[504, "Gateway Timeout"],
 ])
 
+/** Whether asking again can help: the request got no answer, or the answer was 408, 429 or a 5xx. */
+export const isTransientClientError = (error: unknown): boolean =>
+	isApiErrorEnvelope(error)
+		? isTransientHttpStatus(apiErrorStatus(error))
+		: HttpClientError.isHttpClientError(error) && isTransientHttpError(error)
+
 /** Whether a request met a gateway error (502, 503 or 504), which is worth asking again. */
 export const isGatewayError = (error: unknown): boolean =>
 	HttpClientError.isHttpClientError(error) &&

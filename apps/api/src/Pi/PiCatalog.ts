@@ -171,7 +171,6 @@ export const configuredApiCustomProviders = Effect.gen(function* () {
 
 /** Env var holding the JSON list of provider IDs with configured deployment credentials. */
 export const CONFIGURED_PROVIDERS_ENV = "CHECKFU_CONFIGURED_PROVIDERS"
-const DEEPSEEK_API_KEY_ENV = "DEEPSEEK_API_KEY"
 
 /** Catalog providers run with saved credentials, so a deployment binds no key for them. */
 export const deploymentKeyedProviders = (
@@ -211,12 +210,9 @@ export const configuredProviderIdsFromEnv = (
 }
 
 const providersWithCredentials = (customProviders: ReadonlyArray<ProviderSpec>, bound: boolean) =>
-	Effect.gen(function* () {
-		const env = yield* loadProviderEnv(allProviders(customProviders))
-		const deepSeek = yield* Effect.orDie(optionalSecret(DEEPSEEK_API_KEY_ENV))
-		const ids = configuredProviderIdsFromEnv(env, customProviders, bound)
-		return deepSeek === null ? ids : [...new Set([...ids, "deepseek"])].sort()
-	})
+	Effect.map(loadProviderEnv(allProviders(customProviders)), (env) =>
+		configuredProviderIdsFromEnv(env, customProviders, bound),
+	)
 
 /**
  * The stage env file a deploy was told to use (`--env-file`). Named, a deploy plans its providers
