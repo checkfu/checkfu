@@ -76,6 +76,15 @@ export const readFiles = (
 	)
 }
 
+/** The file, for a request that names it: from then on it no longer goes with the session it was sent in. */
+export const keepFile = (tenant: TenantStub, id: string): Effect.Effect<TenantFileRecord | null> =>
+	tenant.keepFile(id).pipe(
+		// A workspace object still on the previous release deletes no session's images.
+		Effect.catchDefect((defect) =>
+			isObjectUpdating(defect) ? tenant.getFile(id) : Effect.die(defect),
+		),
+	)
+
 /** Service interface for resolving per-tenant `TenantDO` stubs and cross-workspace directory lookups. */
 export interface TenantClientService {
 	readonly forTenant: (tenantId: string) => TenantStub

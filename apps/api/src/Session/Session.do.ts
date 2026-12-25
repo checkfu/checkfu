@@ -605,6 +605,12 @@ export const makeSessionObjectController = (
 						[],
 					),
 				)
+				await runTeardown(lifecycleBoundary("delete.tenant_images", sessionId))
+				for (let more = true; more;) {
+					more = await runTeardown(
+						options.tenants.forTenant(marker.workspace_id).deleteSessionImages(marker.session_id),
+					)
+				}
 				await runTeardown(lifecycleBoundary("delete.tenant_directory", sessionId))
 				await runTeardown(
 					options.tenants

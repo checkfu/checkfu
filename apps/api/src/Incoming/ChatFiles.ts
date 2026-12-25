@@ -5,7 +5,7 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import { makeDownloadLinks } from "../Http/DownloadLinks.ts"
 import { reject } from "../Http/HttpHelpers.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 
 /** Adds one line per file to a message: its name and a link that downloads it until the link expires. */
 export const makeWithFileLinks = Effect.gen(function* () {
@@ -27,7 +27,7 @@ export const makeWithFileLinks = Effect.gen(function* () {
 		const tenant = tenants.forTenant(workspace)
 		const lines = yield* Effect.forEach(files, (id) =>
 			Effect.gen(function* () {
-				const file = yield* tenant.getFile(id)
+				const file = yield* keepFile(tenant, id)
 				if (
 					file === null ||
 					file.status !== "ready" ||

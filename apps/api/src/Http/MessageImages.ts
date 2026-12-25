@@ -18,6 +18,7 @@ import * as Base64 from "effect/encoding/Base64"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import type { makeStoreFile } from "../Files/StoreFile.ts"
+import { keepFile } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import { idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
 import { IMAGE_FORMAT_NAMES, imageMediaTypeOf } from "./ImageSignature.ts"
@@ -98,7 +99,7 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 		if (!(yield* access.canRead(fileId))) {
 			return yield* reject(404, `File ${fileId} not found.`, { resource_id: fileId })
 		}
-		const state = yield* intake.tenants.forTenant(workspaceId).getFile(fileId)
+		const state = yield* keepFile(intake.tenants.forTenant(workspaceId), fileId)
 		if (
 			state === null ||
 			state.status !== "ready" ||
@@ -245,6 +246,7 @@ export const storeImages = Effect.fn("MessageImages.store")(function* (
 				filename: `image-${index + 1}.${EXTENSIONS[image.media_type]}`,
 				content_type: image.media_type,
 				origin: null,
+				image_of_session: scope[0],
 				body: Stream.succeed(bytes),
 				size: bytes.byteLength,
 			})

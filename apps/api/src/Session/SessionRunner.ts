@@ -90,6 +90,7 @@ import {
 import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type {
 	TenantAdmissionPlace,
 	TenantAgentVersionRecord,
@@ -3146,6 +3147,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			executeForkSession(
 				{
 					sessions,
+					tenants,
 					repos: Option.getOrUndefined(repoClientOpt),
 					turns: turnExecutor,
 					openSession,
@@ -3413,6 +3415,7 @@ const executeChangeContext = (
 const executeForkSession = (
 	deps: {
 		readonly sessions: SessionClientService
+		readonly tenants: Pick<TenantClientService, "forTenant">
 		readonly repos: RepoClientService | undefined
 		readonly turns: Pick<TurnExecutorService, "forkConversation"> | undefined
 		readonly openSession: SessionRunnerService["openSession"]
@@ -3468,6 +3471,8 @@ const executeForkSession = (
 		) {
 			return { status: "past_last_event" as const, latest_seq: firstPage.latestSeq }
 		}
+		// Before the check below that the source is not deleted: its deletion then finds no image to take.
+		yield* deps.tenants.forTenant(input.workspace_id).keepSessionImages(input.source_session_id)
 		// Details are written before the events they go with, so read after the events they must cover.
 		const sourceDetails = (yield* sourceStub.getSnapshot())?.details
 		if (sourceDetails === undefined || sourceDetails.deleted) {
@@ -3646,6 +3651,7 @@ const toRemoteViewSnapshot = (snapshot: SessionSnapshot | null) =>
  */
 export const makeSessionRunnerRemote = (
 	sessions: SessionClientService,
+	tenants: Pick<TenantClientService, "forTenant">,
 	repos?: RepoClientService,
 	turns?: Pick<TurnExecutorService, "forkConversation" | "changeContext">,
 ): SessionRunnerService => {
@@ -3679,7 +3685,8 @@ export const makeSessionRunnerRemote = (
 			),
 		deleteSession: (sessionId, workspaceId) =>
 			sessions.forSession(sessionId).runnerDeleteSession(sessionId, workspaceId),
-		forkSession: (input) => executeForkSession({ sessions, repos, turns, openSession }, input),
+		forkSession: (input) =>
+			executeForkSession({ sessions, tenants, repos, turns, openSession }, input),
 		changeContext: (input) => executeChangeContext({ sessions, turns }, input),
 		waitForTurnSettlement: (sessionId, turn, timeout = "120 seconds") => {
 			const timeoutMs = Math.max(0, Duration.toMillis(Duration.fromInputUnsafe(timeout)))
@@ -3723,6 +3730,6 @@ export const SessionRunnerRemoteLive = Layer.effect(
 		const sessions = yield* SessionClient
 		const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
 		const turns = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
-		return makeSessionRunnerRemote(sessions, repos, turns)
+		return makeSessionRunnerRemote(sessions, yield* TenantClient, repos, turns)
 	}),
 )

@@ -27,7 +27,7 @@ import { FileStore, FileStoreError, partBytes, partCount } from "../Files/FileSt
 import type { PartUpload } from "../Files/FileStore.ts"
 import { makeCommitFile, makeStoreFile } from "../Files/StoreFile.ts"
 import { fileDeletedEvent, makeResourceEvents } from "../ResourceEvents.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
 import { fileDeletedListingRow } from "../Tenant/TenantStore.ts"
 import type { TenantFileRecord } from "../Tenant/TenantStore.ts"
@@ -475,6 +475,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 				Effect.gen(function* () {
 					const workspace = yield* CurrentWorkspace
 					const id = params.file_id
+					yield* keepFile(tenants.forTenant(workspace), id)
 					const state = yield* requireReady(id, workspace)
 					return yield* links.create(
 						workspace,

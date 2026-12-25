@@ -22,6 +22,13 @@ const purgeJobId = (kind: ByteKind, id: string) => `byte_purge:${kind}:${id}`
 /** Alarm job that deletes a file at the end of its lifetime; its id is the kind, a colon and the file's. */
 export const FILE_EXPIRY_JOB_KIND = "file_expiry"
 
+/**
+ * In `origin_session_id`, says that a file holds an image sent inside a message of this session and
+ * that nothing else has named it. The file goes with its session. Reads leave the mark out.
+ */
+const IMAGE_OF_SESSION = "image_of:"
+const SESSION_IMAGE_BATCH = 200
+
 const normalizeSearch = (raw: string): string =>
 	raw.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toLowerCase()
 
@@ -505,7 +512,9 @@ const decodeFileRow = (row: SqlRow): TenantFileRecord => {
 		content_type: rowString(row, "content_type"),
 		size: rowNumber(row, "size"),
 		sha256: rowString(row, "sha256"),
-		origin_session_id: rowString(row, "origin_session_id"),
+		origin_session_id: rowString(row, "origin_session_id").startsWith(IMAGE_OF_SESSION)
+			? ""
+			: rowString(row, "origin_session_id"),
 		origin_turn: rowNumber(row, "origin_turn"),
 		origin_path: rowString(row, "origin_path"),
 		reservations: rowNumber(row, "reservations"),
@@ -878,6 +887,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly origin_path: string
 		readonly expires_in_seconds: number
 		readonly internal: boolean
+		readonly image_of_session?: string
 		readonly now_ms?: number
 	}): TenantFileCreateResult =>
 		sql.transaction(() => {
@@ -909,7 +919,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.content_type,
 				input.size,
 				input.sha256,
-				input.origin_session_id,
+				input.image_of_session === undefined
+					? input.origin_session_id
+					: `${IMAGE_OF_SESSION}${input.image_of_session}`,
 				input.origin_turn,
 				input.origin_path,
 				ts,
@@ -975,6 +987,51 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			)
 			queueBytePurge("file", existing, ts)
 			return getFile(id)
+		})
+
+	/** The file, for a use that outlasts the message it came with: it no longer goes with a session. */
+	const keepFile = (id: string): TenantFileRecord | null =>
+		sql.transaction(() => {
+			sql.exec(
+				"UPDATE files_v2 SET origin_session_id = '' WHERE id = ? AND status = 'ready' AND origin_session_id LIKE ?",
+				id,
+				`${IMAGE_OF_SESSION}%`,
+			)
+			return getFile(id)
+		})
+
+	/** Keeps every image sent inside the session's messages so far. */
+	const keepSessionImages = (sessionId: string): void => {
+		sql.exec(
+			"UPDATE files_v2 SET origin_session_id = '' WHERE origin_session_id = ? AND status = 'ready'",
+			`${IMAGE_OF_SESSION}${sessionId}`,
+		)
+	}
+
+	/**
+	 * Deletes a batch of the images that go with a session; true when more are left. The expiry job
+	 * of each one updates the listing and publishes the deletion.
+	 */
+	const deleteSessionImages = (sessionId: string, nowMs: number): boolean =>
+		sql.transaction(() => {
+			const images = sqlAll(
+				sql,
+				"SELECT id FROM files_v2 WHERE origin_session_id = ? AND status = 'ready' LIMIT ?",
+				`${IMAGE_OF_SESSION}${sessionId}`,
+				SESSION_IMAGE_BATCH,
+			)
+			for (const row of images) {
+				const id = rowString(row, "id")
+				sql.exec("UPDATE files_v2 SET expires_at = ? WHERE id = ?", nowMs, id)
+				deleteFile(id, nowMs)
+				saveAlarmJob(sql, {
+					jobId: `${FILE_EXPIRY_JOB_KIND}:${id}`,
+					kind: FILE_EXPIRY_JOB_KIND,
+					dueAt: nowMs,
+					policy: "retry",
+				})
+			}
+			return images.length === SESSION_IMAGE_BATCH
 		})
 
 	const listFiles = (options: {
@@ -2615,6 +2672,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		expireFileReservation,
 		createFile,
 		deleteFile,
+		keepFile,
+		keepSessionImages,
+		deleteSessionImages,
 		confirmBytePurge,
 		ownedBytePurge,
 		beginRecordErasure,

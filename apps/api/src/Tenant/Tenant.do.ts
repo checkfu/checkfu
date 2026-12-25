@@ -883,6 +883,8 @@ export type TenantObjectShape = {
 		readonly origin_path: string
 		readonly expires_in_seconds: number
 		readonly internal: boolean
+		/** The session whose message the image was sent inside; the file goes with it until something else names it. */
+		readonly image_of_session?: string
 	}) => Effect.Effect<TenantFileCreateResult>
 	readonly pendingSessionCleanup: (workspace: string) => Effect.Effect<ReadonlyArray<string>>
 	readonly confirmSessionCleanup: (workspace: string, id: string) => Effect.Effect<void>
@@ -892,6 +894,12 @@ export type TenantObjectShape = {
 	) => Effect.Effect<ReturnType<TenantStore["eraseWorkspaceBytePage"]>>
 	readonly confirmBytePurge: (kind: ByteKind, id: string) => Effect.Effect<void>
 	readonly deleteFile: (id: string) => Effect.Effect<TenantFileRecord | null>
+	/** The file, for a use that outlasts the message it came with: it no longer goes with a session. */
+	readonly keepFile: (id: string) => Effect.Effect<TenantFileRecord | null>
+	/** Keeps every image sent inside the session's messages so far. */
+	readonly keepSessionImages: (sessionId: string) => Effect.Effect<void>
+	/** Deletes a batch of the images that go with a session; true when more are left. */
+	readonly deleteSessionImages: (sessionId: string) => Effect.Effect<boolean>
 	readonly listFiles: (options: {
 		readonly workspace_id: string
 		readonly include_internal?: boolean
@@ -1456,6 +1464,8 @@ export const TenantDOLive = TenantDO.make(
 				eraseWorkspaceBytePage: (workspaceId) =>
 					withPurgeAlarm((now) => store().eraseWorkspaceBytePage(workspaceId, now)),
 				deleteFile: (id) => withPurgeAlarm((nowMs) => store().deleteFile(id, nowMs)),
+				deleteSessionImages: (sessionId) =>
+					withPurgeAlarm((nowMs) => store().deleteSessionImages(sessionId, nowMs)),
 				createEnvironmentV2: (input) =>
 					withRetentionAlarm(
 						(nowMs) => store().createEnvironmentV2({ ...input, now_ms: nowMs }),

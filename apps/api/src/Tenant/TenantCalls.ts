@@ -29,6 +29,7 @@ type TenantAlarmCall =
 	| "createFile"
 	| "eraseWorkspaceBytePage"
 	| "deleteFile"
+	| "deleteSessionImages"
 	| "createEnvironmentV2"
 	| "createAgentV2"
 	| "createArtifactV2"
@@ -334,6 +335,8 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 	deleteAutomationDirectory: (automationId) =>
 		Effect.sync(() => s().deleteAutomationDirectory(automationId)),
 	getFile: (id) => Effect.sync(() => s().getFile(id)),
+	keepFile: (id) => Effect.sync(() => s().keepFile(id)),
+	keepSessionImages: (sessionId) => Effect.sync(() => s().keepSessionImages(sessionId)),
 	getFiles: (ids) => Effect.sync(() => s().getFiles(ids)),
 	reserveFile: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) => s().reserveFile({ ...input, now_ms: nowMs })),
@@ -471,6 +474,8 @@ export const tenantCallsWithoutAlarms = (s: () => TenantStore): TenantObjectShap
 	eraseWorkspaceBytePage: (workspaceId) =>
 		Effect.map(Clock.currentTimeMillis, (now) => s().eraseWorkspaceBytePage(workspaceId, now)),
 	deleteFile: (id) => Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteFile(id, nowMs)),
+	deleteSessionImages: (sessionId) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) => s().deleteSessionImages(sessionId, nowMs)),
 	createEnvironmentV2: (input) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().createEnvironmentV2({ ...input, now_ms: nowMs }),

@@ -65,7 +65,7 @@ import { decodeCredentialAuth, decodeStoredCredentialAuth } from "@checkfu/domai
 import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
 import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
 import { SessionRunner } from "./SessionRunner.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import type { WorkspaceModelUnset } from "../Workspaces/WorkspaceModels.ts"
 import {
 	parseTenantEnvironmentConfig,
@@ -564,7 +564,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		}
 		if (resource.type === "file") {
-			const file = yield* tenants.forTenant(workspaceId).getFile(resource.file_id)
+			const file = yield* keepFile(tenants.forTenant(workspaceId), resource.file_id)
 			const nowMs = yield* Clock.currentTimeMillis
 			if (
 				file === null ||
