@@ -6460,7 +6460,7 @@ it("pages workflow history and iterates filtered runs through the SDK", { timeou
 	),
 )
 
-it("keeps the original turn outcome across all run reads after a later turn and archive", () =>
+it("keeps the original turn outcome across all run reads after many later turns and archive", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
 			const { agentId, environmentId } = yield* prerequisites(apiFetch)
@@ -6501,6 +6501,15 @@ it("keeps the original turn outcome across all run reads after a later turn and 
 			yield* sendAndSettle(apiFetch, session, ["Sort the titles alphabetically."], 2)
 			const later = (yield* ends()).body.data.find(({ turn }) => turn === 2)!
 			expect(later.seq).toBeGreaterThan(first.seq)
+			const log = (yield* SessionClient).forSession(session)
+			for (let turn = 3; turn <= 40; turn++) {
+				yield* log.appendEvent({
+					eventId: `evt_later_${turn}`,
+					turn,
+					type: "session.status_running",
+					payload: {},
+				})
+			}
 			const archived = yield* call(apiFetch, "POST", `/v1/sessions/${session}/archive`)
 			expect(archived.status).toBe(200)
 
