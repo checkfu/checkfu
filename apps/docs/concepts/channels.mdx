@@ -3,7 +3,7 @@ title: "Channels"
 description: "Connect an Agent to Slack, Discord, Telegram, WhatsApp, Messenger, LINE, GitHub, Linear, SMS, or a custom bridge."
 ---
 
-An Inbound Channel (`/v1/inbound_channels`) connects one Agent to one installation of a chat platform — a Slack app, Telegram or Discord bot, Messenger page, WhatsApp business number, SMS number, comment thread, or custom bridge. One binding and one callback URL serve every admitted user, giving each conversation its own Session and message queue.
+An Inbound Channel (`/v1/inbound_channels`) connects one Agent to one installation of a chat platform — a Slack app, Telegram or Discord bot, Messenger page, WhatsApp business number, SMS number, comment thread, or custom bridge. One channel and its one address (`receiver_url`), where the platform sends messages, serve every admitted user, giving each conversation its own Session and message queue.
 
 A channel is created with the `agent_id` and `environment_id` its conversations' Sessions run with. Unlike `POST /v1/sessions`, it does not fall back to the workspace's default Environment, so both are required.
 
@@ -185,3 +185,9 @@ export async function readReply(request: Request, space: string, secret: string)
 	return readChannelBridgeReply(request, { secret, space })
 }
 ```
+
+## Next steps
+
+- [Add a chat channel](/guides/add-a-channel): set one up from the CLI, Dashboard, project files, or API.
+- [Build on your users' accounts](/guides/build-on-your-users-accounts): let each sender connect their own accounts.
+- [Budgets](/concepts/budgets): limit what conversations may spend.

@@ -3,7 +3,7 @@ title: "Agents"
 description: "Versioned configuration bundling model, system prompt, tools, skills, and subagents."
 ---
 
-An Agent defines a model, system prompt, tools, skills, and subagents. Every Agent runs on **Pi** inside Cloudflare Durable Objects, and every published change saves a new immutable version.
+An Agent defines a model, system prompt, tools, skills (folders of instructions it reads when it needs them), and subagents (Agents it hands work to). Every Agent runs on **Pi** inside Cloudflare Durable Objects, and every published change saves a new immutable version.
 
 <CodeGroup>
 
@@ -243,3 +243,10 @@ Agents are archived, never deleted. Existing Sessions keep their history, and ar
 ```sh
 checkfu agents archive --agent-id "$AGENT_ID"
 ```
+
+## Next steps
+
+- [Sessions](/concepts/sessions): talk to the Agent and read what it did.
+- [Tools](/concepts/tools): choose what the Agent may do and what needs your approval.
+- [Run an Agent on a schedule](/concepts/automations#run-an-agent-on-a-schedule).
+- [Add a chat channel](/guides/add-a-channel): put the Agent in Slack, Telegram, or another chat app.
