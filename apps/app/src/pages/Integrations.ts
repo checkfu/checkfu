@@ -400,7 +400,7 @@ export const Integrations = Html.component({
 			return h.div.attrs(sx(styles.root)).children(
 				PageHeader(h, {
 					title: "Integrations",
-					description: "Receive events. Manage model keys and tool connections in Vaults.",
+					description: "Receive events. Manage tool connections in Vaults.",
 					actions: [
 						actionLink(
 							h,
