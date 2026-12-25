@@ -99,12 +99,22 @@ const run = async <A>(
 			marked: Set<string>
 			/** the keys an automation object stored values under */
 			cursors: Set<string>
+			/** automations that answer some calls differently from what is stored */
+			answering: Map<string, Partial<ReturnType<AutomationClient["Service"]["forAutomation"]>>>
 		},
 	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
 	outputs?: WorkflowOutputs["Service"],
 ): Promise<A> => {
-	const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
-		makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
+	const answering: Parameters<typeof body>[0]["answering"] = new Map()
+	const { layer, closeAll } = makePiDurableTestLayer(
+		async (model, context) =>
+			makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
+		{
+			wrapAutomationClient: (client) => ({
+				...client,
+				forAutomation: (id) => ({ ...client.forAutomation(id), ...answering.get(id) }),
+			}),
+		},
 	)
 	try {
 		return await Effect.runPromise(
@@ -162,7 +172,7 @@ const run = async <A>(
 						},
 					}),
 				)
-				return yield* body({ ...makeClient(apiFetch), reads, updating, marked, cursors })
+				return yield* body({ ...makeClient(apiFetch), reads, updating, marked, cursors, answering })
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {
@@ -808,6 +818,70 @@ describe("Automation branch access and top-level run node validation", () => {
 							definition: { name: "Draft with foreign child", ...runGraph(wsBChild.body.id) },
 						}),
 					).toMatchObject({ status: 400, body: expectedError })
+
+					const child = wsAActive.body.id
+					const late = yield* api.post<{ readonly id: string }>("/v1/automations", {
+						name: "Waits before its child",
+						start: "pause",
+						nodes: {
+							pause: { type: "wait", for: 1, then: { out: "delegate" } },
+							...runGraph(child).nodes,
+						},
+					})
+					const workspace = "/v1/workspaces/ws_default"
+					const admission = (new_work: "paused" | "allowed") =>
+						api.post(workspace, { admission: { new_work } })
+					for (const [parent, before, reason] of [
+						[
+							validParent.body.id,
+							Effect.sync(() =>
+								api.answering.set(child, { getConfig: () => Effect.succeed(null) }),
+							),
+							"no longer exists. Choose another one in this step, then rerun.",
+						],
+						[
+							validParent.body.id,
+							Effect.sync(() =>
+								api.answering.set(child, {
+									admitRun: () =>
+										Effect.succeed({
+											admitted: false,
+											reason: "at_capacity",
+											activeCount: 0,
+											unchecked: [],
+										}),
+								}),
+							),
+							"could not be started now. Rerun to try again.",
+						],
+						[
+							late.body.id,
+							Effect.void,
+							"could not be started because the workspace is paused. Rerun after it resumes.",
+						],
+						[
+							validParent.body.id,
+							api.post(`/v1/automations/${child}/archive`),
+							"is archived. Choose another one in this step, then rerun.",
+						],
+					] as const) {
+						yield* before
+						const fired = yield* api.post<RunBody>(`/v1/automations/${parent}/run`)
+						const read = api.get<RunBody>(`/v1/automation_runs/${fired.body.id}`)
+						if (parent === late.body.id) {
+							yield* pollUntil(read, ({ body }) => body.status === "waiting")
+							yield* admission("paused")
+						}
+						const failed = yield* pollUntil(read, ({ body }) => body.status === "failed")
+						expect(failed.body).toMatchObject({
+							error: {
+								type: "workflow_child_unavailable",
+								message: `Child automation ${child} ${reason}`,
+							},
+						})
+						yield* admission("allowed")
+						api.answering.clear()
+					}
 				}),
 			),
 	)
