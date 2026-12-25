@@ -3093,7 +3093,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 								sessionWebhookEvent(
 									workspaceId,
 									sessionId,
-									{ seq: termRow.seq, occurred_at: termRow.createdAt, turn: termRow.turn },
+									{ seq: termRow.seq, occurred_at: termRow.createdAt },
 									"session.status_terminated",
 								),
 							)
