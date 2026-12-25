@@ -3,11 +3,9 @@ title: "Automation workflow recipes"
 description: "Start from complete workflows for CI, incoming issues, drafts, lessons, and Session follow-ups."
 ---
 
-In the Dashboard, open **New automation** and choose **Start with a recipe**. Choose the requested workspace resources and Vault credentials, enter the destinations, and review the settings before creating the Automation. You can also enter resource IDs directly. For YAML apply, copy a complete document and replace each example ID and URL. The API, SDK, CLI, and MCP server use the same workflow fields.
+In the Dashboard, open **New automation** and choose **Start with a recipe**. Choose the requested workspace resources and Vault credentials, enter the destinations, and review the settings before creating the Automation. You can also enter resource IDs directly. For `checkfu apply`, copy a complete document, add `type: automation` as its first line (or save the file under `automations/`), and replace each example ID and URL. The API, SDK, CLI, and MCP server use the same workflow fields.
 
 The recipes mark which steps can spend model tokens. For recipes that use judgments or criteria, select a workspace decision credential during setup or use the deployment's [TypeSafe key](/self-hosting/configuration).
-
-All automation recipes run on the unified Pi Durable runtime and share Checkfu's step journal, approval pauses, and spend guards.
 
 ## Check CI and wake an Agent
 

@@ -11,8 +11,9 @@ inputs:
     default: ""
   machine-images:
     description: >-
-      "true" for a job whose tests build the session machine images. Their Docker layers then come
-      from and go to the GitHub Actions cache, so only a change to an image's inputs builds cold.
+      "true" for a job whose tests use the session machine images. They are then built before its
+      Workerd tests, with Docker layers from the GitHub Actions cache, so only a change to an
+      image's inputs builds cold.
     required: false
     default: "false"
 
@@ -111,6 +112,7 @@ runs:
           fi
         fi
         echo "Docker $(docker version -f '{{.Server.Version}}'), image store $status"
+        echo "CHECKFU_MACHINE_IMAGES=true" >> "$GITHUB_ENV"
 
     - if: ${{ inputs.machine-images == 'true' }}
       uses: ./.github/actions/actions-cache-env

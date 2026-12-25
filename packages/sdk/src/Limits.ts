@@ -47,6 +47,12 @@ export const MAX_QUERY_INTEGER = 999_999_999_999_999
 export const MAX_OUTPUT_HISTORY_PAGE_SIZE = 10
 export const MAX_SESSION_RUN_PAGE_SIZE = 100
 export const MAX_SESSION_RUN_TOOL_CALLS = 100
+
+/** The longest time one activity listing covers. */
+export const MAX_ACTIVITY_DAYS = 31
+
+/** How much of a tool call's input an activity listing shows. */
+export const MAX_ACTIVITY_INPUT_LENGTH = 2000
 export const MAX_WORKSPACE_FILE_CONTENT_BYTES = 1024 * 1024
 export const MAX_SESSION_RUN_DIFF_FILES = 1000
 export const MAX_SESSION_RUN_PATCH_BYTES = 1024 * 1024

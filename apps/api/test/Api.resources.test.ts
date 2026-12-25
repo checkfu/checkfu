@@ -417,6 +417,46 @@ describe("Session resources", () => {
 		}
 	})
 
+	it("tells the model which folders of the runner's machine it has", async () => {
+		const systems: Array<string> = []
+		const { layer, closeAll, preparations } = makePiDurableTestLayer(async (model, context) => {
+			systems.push(extractSystemText(context))
+			return makeAssistantReply(model, null, "ok", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* json<SessionBody>(
+						yield* request(
+							apiFetch,
+							"POST",
+							"/v1/sessions",
+							yield* createAgentAndEnvironment(apiFetch),
+						),
+					)
+					preparations.push({
+						ok: true,
+						environment_config: null,
+						machine_credentials: [],
+						host_folders: [
+							{ name: "docs", access: "read_only" },
+							{ name: "out", access: "read_write" },
+						],
+					})
+					yield* sendAndSettle(apiFetch, session.id, ["first"], 1)
+					expect(systems[0]).toContain(
+						"- /mnt/host/docs (read-only)\n- /mnt/host/out (read and write)",
+					)
+					yield* sendAndSettle(apiFetch, session.id, ["second"], 2)
+					expect(systems[1]).not.toContain("/mnt/host")
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("clones the session's repositories before a turn and tells the model where they are", async () => {
 		const systems: Array<string> = []
 		const { layer, closeAll, preparedWorkspaces, preparations } = makePiDurableTestLayer(

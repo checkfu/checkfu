@@ -45,6 +45,16 @@ export const makeExporters = (sql: DoSql) => ({
 				last_delivery: last === null ? null : result(last),
 			}
 		}),
+	/** Stores headers sealed again, unless the exporter was deleted or its headers changed since they were read. */
+	resealExporter: (workspace: string, id: string, from: string, to: string) => {
+		sql.exec(
+			"UPDATE otel_exporters SET sealed_headers=? WHERE workspace_id=? AND id=? AND sealed_headers=?",
+			to,
+			workspace,
+			id,
+			from,
+		)
+	},
 	deleteExporter: (workspace: string, id: string) =>
 		sqlOne(
 			sql,

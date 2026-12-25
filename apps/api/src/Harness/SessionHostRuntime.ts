@@ -12,7 +12,7 @@ import type { SessionHostOptions } from "./SessionHostWorker.ts"
 import { TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
 import { traceCustody } from "../Webhooks/TraceCustody.ts"
-import { CustodyCipher } from "../Connection/CustodyCipher.ts"
+import { CustodyCipher, checkedSweep } from "../Connection/CustodyCipher.ts"
 import { apiWorkerWebhookEgressProps } from "../Webhooks/WebhookEgressConfig.ts"
 import { CustodyCipherLive, vaultEncryptionEnv } from "../Connection/CustodyCipherLive.ts"
 import { allowLoopbackMcp, mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
@@ -295,12 +295,24 @@ export const sessionHostRoutes = (
 					"SessionHostWorker",
 					"SessionWorkspace",
 					"prepare",
-					Effect.orDie(
-						workspace(sessionId).prepare(token, repositories, config, environmentId, gitIdentity),
-					),
+					Effect.gen(function* () {
+						const runner =
+							config?.type === "self_hosted"
+								? yield* environmentWork(environmentId).runner(sessionId)
+								: null
+						return yield* workspace(sessionId).prepare(
+							token,
+							repositories,
+							config,
+							environmentId,
+							gitIdentity,
+							runner?.mounts,
+						)
+					}).pipe(Effect.orDie),
 				),
-			leaseWork: (environmentId, runner, capacity, waitMs) =>
-				Effect.orDie(environmentWork(environmentId).lease(runner, capacity, waitMs)),
+			leaseWork: (environmentId, runner, capacity, waitMs, mounts) =>
+				Effect.orDie(environmentWork(environmentId).lease(runner, capacity, waitMs, mounts)),
+			environmentRunner: (environmentId) => Effect.orDie(environmentWork(environmentId).runner()),
 			heartbeatWork: (environmentId, runner, leased) =>
 				Effect.orDie(environmentWork(environmentId).heartbeat(runner, leased)),
 			leasedWork: (environmentId, item) =>
@@ -408,9 +420,19 @@ export const sessionHostRoutes = (
 					),
 				),
 			rewrapVaultSecrets: (vaultId, direction) =>
-				Effect.orDie(connection(vaultId).rewrapSecrets(direction)),
+				connection(vaultId)
+					.rewrapSecrets(direction)
+					.pipe(
+						Effect.map((result) => checkedSweep(cipher, result)),
+						Effect.orDie,
+					),
 			rewrapWorkspaceTokens: (sessionId, direction) =>
-				Effect.orDie(workspace(sessionId).rewrapRepositoryTokens(direction)),
+				workspace(sessionId)
+					.rewrapRepositoryTokens(direction)
+					.pipe(
+						Effect.map((result) => checkedSweep(cipher, result)),
+						Effect.orDie,
+					),
 		})
 	})
 
