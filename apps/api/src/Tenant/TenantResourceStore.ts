@@ -1177,7 +1177,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			if (existing === null || existing.status === "deleted") {
 				return { status: "not_found" as const }
 			}
-			if (existing.status === "archived") {
+			// An empty digest revokes the key, which an archived environment's runners still use.
+			if (existing.status === "archived" && input.digest !== "") {
 				return { status: "archived" as const }
 			}
 			if (!input.is_self_hosted) {

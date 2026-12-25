@@ -1,3 +1,4 @@
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { catalogOrigin } from "../catalog-navigation.ts"
 import { environmentWrites } from "../resource-writes-api.ts"
 import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
@@ -631,9 +632,7 @@ export const EnvironmentPage = Html.component({
 				}).run(RefreshEnvironment.make({ id: $.props.id }))
 				return $.model.edit === null
 					? saved
-					: saved
-							.emit(Events.ChangedEdit({ pending: false }))
-							.run(HtmlCommand.focus(EditTrigger, () => Component.noop))
+					: saved.emit(Events.ChangedEdit({ pending: false })).run(focusWhenLost(EditTrigger))
 			},
 			Failed: ($, { error, conflicted, signedOut }) => {
 				const edit = $.model.edit
@@ -652,9 +651,7 @@ export const EnvironmentPage = Html.component({
 					return next
 				}
 				return next.run(
-					...(error.automationId === null
-						? [HtmlCommand.focus(ArchiveTrigger, () => Component.noop)]
-						: []),
+					...(error.automationId === null ? [focusWhenLost(ArchiveTrigger)] : []),
 					...(conflicted ? [RefreshEnvironment.make({ id: $.props.id })] : []),
 				)
 			},

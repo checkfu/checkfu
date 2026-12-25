@@ -59,6 +59,8 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/api_keys" \
 
 A named key without `scopes` can do everything its Workspace can. Pass `scopes` to let it do only some things. Each operation needs one scope: `<group>:read` for the group's `GET` operations and `<group>:write` for the others. For example, `sessions:read` lists and reads Sessions, and `sessions:write` creates them and sends their events. Each operation's `x-checkfu-access.key_scope` in the [OpenAPI document](/reference/http-api) names its scope. A request outside the key's scopes is refused with `403 permission_error`, such as "This call needs the sessions:write scope. The API key was made without it, or the role of its workspace member does not allow it.", and an unknown scope is refused with `400` when the key is created.
 
+Include `auth:read` in a key for the MCP server or `checkfu doctor`: both check the key first, and refuse one without it.
+
 <CodeGroup>
 
 ```sh CLI

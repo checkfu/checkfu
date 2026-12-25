@@ -99,6 +99,8 @@ export const ApiCalls = {
 	},
 	/** Whether the operator paused new work in the session's workspace, asked before a machine starts. */
 	newWorkPaused: { args: Schema.Tuple([Schema.String]), result: Schema.Boolean },
+	/** Whether a self-hosted runner can connect to the environment, now or with a new key. */
+	environmentTakesRunner: { args: Schema.Tuple([Schema.String]), result: Schema.Boolean },
 	/** Sends a session word that a process it waited for ended, once an id; false while it cannot be taken. */
 	wakeSession: {
 		args: Schema.Tuple([

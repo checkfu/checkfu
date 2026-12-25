@@ -25,7 +25,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { AuditActor, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { channelCreation, channelRegistration, tokenChannel } from "../Incoming/CatalogChannels.ts"
 import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
-import { customWebhook } from "../Incoming/CustomWebhook.ts"
+import { readCustomWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
 import { makeWithFileLinks } from "../Incoming/ChatFiles.ts"
@@ -140,16 +140,16 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 						const inbound = yield* service
 						if (payload.type === "webhook") {
 							if (payload.verification !== undefined) {
-								if (
-									payload.catalog_source !== undefined ||
-									payload.source_account !== undefined ||
-									customWebhook(
-										payload.verification.kind,
-										payload.verification.options,
-										payload.event,
-									) === null
-								) {
-									return yield* reject(400, "Enter valid private webhook verification options.")
+								if (payload.catalog_source !== undefined || payload.source_account !== undefined) {
+									return yield* reject(
+										400,
+										"verification is for a private webhook: leave out catalog_source and source_account.",
+									)
+								}
+								const { kind, options } = payload.verification
+								const read = readCustomWebhook(kind, options, payload.event)
+								if (typeof read === "string") {
+									return yield* reject(400, `verification.options: ${read}`)
 								}
 							} else if (payload.catalog_source === undefined) {
 								if (payload.event !== undefined || payload.source_account !== undefined) {

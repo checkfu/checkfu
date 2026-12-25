@@ -765,8 +765,10 @@ const integrationJourney = async (
 			expect(button(empty.container, "CLI").getAttribute("aria-pressed")).toBe("true")
 			expect(empty.container.querySelector("pre code")?.textContent).toContain(created[0]?.id)
 			expect(empty.container.querySelector("pre code")?.textContent).toContain('"version":1')
-			expect(empty.container.ownerDocument.activeElement).toBe(
-				empty.container.querySelector("#agent-example-environment"),
+			await observe(() =>
+				expect(empty.container.ownerDocument.activeElement).toBe(
+					empty.container.querySelector("#agent-example-environment"),
+				),
 			)
 		} finally {
 			await empty.unmount()

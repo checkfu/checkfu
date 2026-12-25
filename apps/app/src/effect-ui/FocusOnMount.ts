@@ -1,5 +1,5 @@
-import { Component, Mount } from "effect/ui"
-import { Effect, Schema } from "effect"
+import { Command, Component, Mount, Renderer } from "effect/ui"
+import { Effect, Option, Schema } from "effect"
 
 export const FocusOnMount = Mount.make(
 	"dashboard/FocusOnMount",
@@ -31,6 +31,34 @@ export const FocusOnMount = Mount.make(
 			return Component.noop
 		}),
 )
+
+const FocusWhenLost = Command.make(
+	"dashboard/FocusWhenLost",
+	{ args: { ref: Renderer.Ref } },
+	Effect.fnUntraced(function* ({ ref }) {
+		yield* Effect.callback<void>((resume) => {
+			const frame = requestAnimationFrame(() => resume(Effect.void))
+			return Effect.sync(() => cancelAnimationFrame(frame))
+		})
+		const refs = yield* Renderer.Refs
+		const element = Option.getOrUndefined<HTMLElement>(yield* refs.lookup(ref))
+		const active = document.activeElement
+		if (
+			element !== undefined &&
+			(active === null || active.contains(element) || active.matches("main h1"))
+		) {
+			element.focus()
+		}
+	}),
+)
+
+/**
+ * Focuses an element after a request, unless the person has moved to another control meanwhile.
+ *
+ * The control that sent the request has to stay, disabled, until the answer.
+ */
+export const focusWhenLost = <N extends HTMLElement>(ref: Renderer.Ref<N>) =>
+	FocusWhenLost.make({ ref }).pipe(Command.asNoop)
 
 export const FocusFragmentTarget = Mount.make(
 	"dashboard/FocusFragmentTarget",

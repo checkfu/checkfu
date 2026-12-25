@@ -52,7 +52,7 @@ flowchart LR
 - **`unrestricted`** (default): The sandbox can reach any public host over HTTP or HTTPS.
 - **`limited`**: Blocks every host except `allowed_hosts`, common package registries when `allow_package_managers` is `true`, and MCP servers when `allow_mcp_servers` is `true` (otherwise only MCP servers whose host appears in `allowed_hosts`).
 
-Blocked requests fail inside the sandbox with `403` naming the rejected host. Include `github.com` under `limited` networking when mounting GitHub repositories. Only HTTP and HTTPS leave the sandbox, so clone repositories over `https`. Each `allowed_hosts` entry is matched exactly, ignoring case: a host name or IP address such as `api.example.com` or `10.0.0.1:8080`, with its port when it is not the default. A scheme, path or wildcard (`https://x.com`, `x.com/path`, `*.example.com`) is refused with a message naming the entry.
+Blocked requests fail inside the sandbox with `403`. On cloud machines the answer names the rejected host; on self-hosted machines it does so over plain HTTP only. Include `github.com` under `limited` networking when mounting GitHub repositories. Only HTTP and HTTPS leave the sandbox, so clone repositories over `https`. Each `allowed_hosts` entry is matched exactly, ignoring case: a host name or IP address such as `api.example.com` or `10.0.0.1:8080`, with its port when it is not the default. A scheme, path or wildcard (`https://x.com`, `x.com/path`, `*.example.com`) is refused with a message naming the entry.
 
 With `allow_package_managers`, these registry hosts are allowed: `registry.npmjs.org`, `registry.yarnpkg.com`, `pypi.org`, `files.pythonhosted.org`, `crates.io`, `index.crates.io`, `static.crates.io`, `proxy.golang.org`, `sum.golang.org`, `rubygems.org`, `index.rubygems.org`, `repo.maven.apache.org`, `repo1.maven.org` and `deb.debian.org`.
 
@@ -212,14 +212,14 @@ The browser service controls where pages can connect. Block access to internal n
 
 ## Cloud vs. self-hosted
 
-| Capability                | `cloud`                          | `self_hosted`                                  |
-| :------------------------ | :------------------------------- | :--------------------------------------------- |
-| Container host            | Cloudflare Containers            | Your Docker host (outbound HTTPS only)         |
-| Workspace & mounts        | Commit-backed + dependency cache | Archive-backed + identical mounts              |
-| `limited` networking      | Enforced by Checkfu egress proxy | Enforced by the runner's proxy                 |
-| `machine` sizing          | `standard-1` .. `standard-4`     | Controlled by runner host (`400` if set)       |
-| Private repository tokens | Injected by egress proxy         | Injected by Checkfu's runner relay             |
-| Machine credentials       | Injected by egress proxy         | Not supported (`400`); secrets stay in Checkfu |
+| Capability                | `cloud`                          | `self_hosted`                                                       |
+| :------------------------ | :------------------------------- | :------------------------------------------------------------------ |
+| Container host            | Cloudflare Containers            | Your Docker host (outbound HTTPS only)                              |
+| Workspace & mounts        | Commit-backed + dependency cache | Same; an `--image` without Checkfu's workspace agent saves archives |
+| `limited` networking      | Enforced by Checkfu egress proxy | Enforced by the runner's proxy                                      |
+| `machine` sizing          | `standard-1` .. `standard-4`     | Controlled by runner host (`400` if set)                            |
+| Private repository tokens | Injected by egress proxy         | Injected by Checkfu's runner relay                                  |
+| Machine credentials       | Injected by egress proxy         | Not supported (`400`); secrets stay in Checkfu                      |
 
 On `self_hosted`, git in the machine reaches `https://github.com/` through the runner's egress proxy, which relays each request, together with the session it came from, to Checkfu. Checkfu adds the mounted repository's token only on that repository's git and REST paths, so the token never enters the machine or the runner.
 
@@ -231,7 +231,7 @@ On `self_hosted`, git in the machine reaches `https://github.com/` through the r
    ENVIRONMENT_ID=$(checkfu environments create --name on-prem --config '{"type":"self_hosted"}' --transform id -r)
    ```
 
-2. Mint its runner key (shown once; re-creating rotates it, `delete-runner-key` revokes it):
+2. Mint its runner key (shown once; re-creating rotates it, `delete-runner-key` revokes it, also once the environment is archived):
 
    ```sh
    checkfu environments create-runner-key --environment-id "$ENVIRONMENT_ID"
@@ -248,7 +248,7 @@ The runner long-polls for work, launches one container per Session from Checkfu'
 
 Session commands always run inside the container. A host working directory and proxy settings alone cannot enforce network isolation or protect the workspace agent's credentials. The runner reuses a running container and replaces a stopped one. If it cannot determine the container's state, it reports the inspection failure and leaves the container untouched. If shutdown cleanup fails, check the runner log and inspect containers with the runner's `checkfu.runner` label.
 
-An idle runner holds a lease request open for up to 25 seconds. The queue wakes that request when work arrives. The runner sends heartbeats only while it holds work. On Ctrl-C or `SIGTERM` it also tells Checkfu that it stops (`stopping: true` on the heartbeat), so the open request takes no more work and new work waits for the next runner. The commands it was running are stopped and fail with `The runner stopped before the work finished.`, and its containers are removed. A Session's next command starts a new container on the next runner, with the files of the last save. A runner that is killed cannot say so: work that reaches its open request fails after 30 seconds. After a connection failure it retries lease requests with increasing delays up to 15 seconds. It retries transient result delivery failures twice within a 10-second window, using the same work ID. If a lease expires, Checkfu reports an uncertain outcome because repeating a command could duplicate its effects.
+An idle runner holds a lease request open for up to 25 seconds. The queue wakes that request when work arrives. The runner sends heartbeats only while it holds work. On Ctrl-C or `SIGTERM` it also tells Checkfu that it stops (`stopping: true` on the heartbeat), so the open request takes no more work and new work waits for the next runner. The commands it was running are stopped, and its containers are removed. The next runner starts a new container with the files of the last save. The first command that finds its container gone returns an error that says the machine was replaced and whether the command may have run, so the Agent can check the files and run it again if needed. A runner that is killed cannot say so: work that reaches its open request fails after 30 seconds. After a connection failure it retries lease requests with increasing delays up to 15 seconds. It retries transient result delivery failures twice within a 10-second window, using the same work ID. If a lease expires, Checkfu reports an uncertain outcome because repeating a command could duplicate its effects.
 
 Each container starts with every capability dropped except the ones the machine's root needs to set file ownership, drop to the agent's user and stop its processes (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `SETGID`, `SETUID`), and with `no-new-privileges`. Its bounds are runner flags:
 
@@ -278,7 +278,7 @@ A mounted folder is not part of the workspace: Checkfu does not save it, show it
 
 Each session's container runs on a Docker network the runner makes for that session, `checkfu-runner-<runner id>-<environment id>-session-<session id>`, created `--internal` so it has no route out. The only other thing on it is a small forwarder container, started from the same image, that passes connections to the runner's egress proxy. A process that ignores the proxy settings, opens a raw socket, or names the runner's host, a LAN address or another session's container reaches nothing. A session's network is removed with its container, and the forwarder and any networks left when the runner stops. Each network takes an address range from Docker's pools, which hold about 30 by default; a runner that keeps more sessions running at once needs smaller ranges in the daemon's `default-address-pools`. If Docker cannot make them, the runner does not start. `--network` names a Docker network you isolate yourself instead; containers on it reach the proxy at `--container-proxy-host` (default `host.docker.internal`), and the proxy settings are then the only rule.
 
-Each work item carries its environment's `limited` allowlist (`allowed_hosts`, plus the package registries when `allow_package_managers` is set), and the runner's proxy holds that session's container to it from the next command on. Started as above, without `--allowed-hosts`, the runner lets an `unrestricted` environment's sessions reach any public host, never a loopback or private address. `--allowed-hosts github.com,pypi.org` narrows every session to those hosts, and so does an environment's allowlist: a host must be allowed by both. An empty `--allowed-hosts ""` blocks all egress. A refused host answers `403` naming the host and both settings. The runner's start line says which egress it allows.
+Each work item carries its environment's `limited` allowlist (`allowed_hosts`, plus the package registries when `allow_package_managers` is set), and the runner's proxy holds that session's container to it from the next command on. Started as above, without `--allowed-hosts`, the runner lets an `unrestricted` environment's sessions reach any public host, never a loopback or private address. `--allowed-hosts github.com,pypi.org` narrows every session to those hosts, and so does an environment's allowlist: a host must be allowed by both. An empty `--allowed-hosts ""` blocks all egress. A refused host answers `403`; over plain HTTP the answer also names the host and what to change. The runner's start line says which egress it allows.
 
 ## Updates
 

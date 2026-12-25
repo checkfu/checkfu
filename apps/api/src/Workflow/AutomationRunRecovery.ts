@@ -183,7 +183,18 @@ export const makeRunRecovery = ({
 						position: recoveryPosition,
 						...(recoveryBranch === undefined ? {} : { branch: recoveryBranch }),
 					},
-					priorSteps: progress.steps.slice(0, Math.max(0, recoveryPosition - 1)),
+					...(sourceTrigger.recovery === undefined
+						? {}
+						: {
+								earlier_run_ids: [
+									sourceTrigger.recovery.run_id,
+									...(sourceTrigger.earlier_run_ids ?? []),
+								],
+							}),
+					priorSteps: [
+						...(progress.inherited_steps ?? []),
+						...progress.steps.slice(0, Math.max(0, recoveryPosition - 1)),
+					],
 					overrideGraphJson: sourceMeta.graphJson,
 					overrideRevision: sourceDetails.automation_version,
 				},

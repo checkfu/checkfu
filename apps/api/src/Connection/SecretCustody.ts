@@ -1,16 +1,13 @@
 import { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import {
-	CREDENTIAL_LOCKED_MESSAGE,
-	defaultCustodyEncryption,
-	rewrapCustodyValue,
-} from "./CustodyCipher.ts"
+import { CREDENTIAL_LOCKED_MESSAGE, defaultCustodyEncryption } from "./CustodyCipher.ts"
 import type {
 	CustodyEncryption,
 	CustodyRewrapDirection,
 	CustodyRewrapResult,
 } from "./CustodyCipher.ts"
+import { rewrapRows } from "./RewrapRows.ts"
 
 const CUSTODY_TABLES = {
 	secrets:
@@ -39,11 +36,6 @@ const RawSecretRow = Schema.Struct({
 	secret: Schema.String,
 })
 const decodeRawSecretRow = Schema.decodeUnknownOption(RawSecretRow)
-const RawSecretIdRow = Schema.Struct({
-	credential_id: Schema.String,
-	secret: Schema.String,
-})
-const decodeRawSecretIdRow = Schema.decodeUnknownOption(RawSecretIdRow)
 
 export interface CustodySql {
 	readonly exec: (
@@ -80,8 +72,9 @@ export const makeSecretCustody = (
 		}
 		return undefined
 	}
+	const sealed = (): boolean => first("SELECT 1 FROM vault WHERE sealed = 1") !== undefined
 	const gone = (credentialId: string): boolean =>
-		first("SELECT 1 FROM vault WHERE sealed = 1") !== undefined ||
+		sealed() ||
 		first("SELECT 1 FROM tombstones WHERE credential_id = ?", credentialId) !== undefined
 	const held = (credentialId: string): HeldRow => {
 		const raw = first("SELECT secret FROM secrets WHERE credential_id = ?", credentialId)
@@ -153,37 +146,13 @@ export const makeSecretCustody = (
 			})
 		},
 		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
-			sql.transaction(() => {
-				let updated = 0
-				let skipped = 0
-				let lockedCount = 0
-				for (const row of sql.exec("SELECT credential_id, secret FROM secrets")) {
-					const parsed = Option.getOrNull(decodeRawSecretIdRow(row))
-					if (parsed === null) {
-						continue
-					}
-					const next = rewrapCustodyValue(
-						cipher,
-						parsed.secret,
-						aad(parsed.credential_id),
-						direction,
-					)
-					if (next.status === "updated") {
-						sql.exec(
-							"UPDATE secrets SET secret = ? WHERE credential_id = ?",
-							next.value,
-							parsed.credential_id,
-						)
-						updated += 1
-					} else if (next.status === "locked") {
-						lockedCount += 1
-					} else {
-						skipped += 1
-					}
-				}
-				return { updated, skipped, locked: lockedCount }
+			rewrapRows(sql, cipher, aad, direction, {
+				name: "secrets",
+				id: "credential_id",
+				sealed: "secret",
 			}),
 		ended: gone,
+		sealed,
 		locked,
 		read,
 	}

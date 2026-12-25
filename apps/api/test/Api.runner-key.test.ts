@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { RunnerKeyVerifier } from "../src/RunnerKey.ts"
+import { RunnerKeyVerifier, takesRunner } from "../src/RunnerKey.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
@@ -159,6 +159,80 @@ describe("Runner keys", () => {
 			)
 		} finally {
 			await base.closeAll()
+		}
+	})
+
+	it("revokes the runner key of an archived environment, and gives it no new one", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const verify = yield* RunnerKeyVerifier
+					const tenants = yield* TenantClient
+					const takes = (environment: EnvironmentId) =>
+						Effect.map(tenants.getEnvironmentById(environment), takesRunner)
+					const call = (method: string, path: string, body?: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(fetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							})
+							return {
+								status: response.status,
+								body: (yield* Effect.promise(() => response.json())) as Reply["body"],
+							}
+						})
+					const created = yield* call("POST", "/v1/environments", {
+						name: "Retired",
+						config: { type: "self_hosted" },
+					})
+					const id = EnvironmentId.make(created.body.id)
+					const path = `/v1/environments/${id}`
+					expect(yield* takes(id)).toBe(true)
+					const { key } = (yield* call("POST", `${path}/runner_key`)).body
+					expect((yield* call("POST", `${path}/archive`)).status).toBe(200)
+					expect(yield* verify(id, key)).toBe(true)
+					expect((yield* call("POST", `${path}/runner_key`)).status).toBe(409)
+					expect(yield* verify(id, key)).toBe(true)
+					expect(yield* takes(id)).toBe(true)
+
+					const revoked = yield* call("DELETE", `${path}/runner_key`)
+					expect(revoked).toMatchObject({
+						status: 200,
+						body: { archived_at: expect.any(String), runner_key: null },
+					})
+					expect(yield* verify(id, key)).toBe(false)
+					expect(yield* takes(id)).toBe(false)
+					expect((yield* call("DELETE", `${path}/runner_key`)).status).toBe(200)
+
+					const deleted = EnvironmentId.make(
+						(yield* call("POST", "/v1/environments", {
+							name: "Deleted",
+							config: { type: "self_hosted" },
+						})).body.id,
+					)
+					yield* call("POST", `/v1/environments/${deleted}/runner_key`)
+					expect((yield* call("DELETE", `/v1/environments/${deleted}`)).status).toBe(200)
+					expect(yield* takes(deleted)).toBe(false)
+
+					const audit = (yield* call("GET", "/v1/audit?limit=100")).body as unknown as {
+						readonly data: ReadonlyArray<{ readonly action: string; readonly resource_id: string }>
+					}
+					expect(
+						audit.data.filter(
+							({ action, resource_id }) =>
+								action === "environment.runner_key_deleted" && resource_id === id,
+						),
+					).toHaveLength(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
 		}
 	})
 })

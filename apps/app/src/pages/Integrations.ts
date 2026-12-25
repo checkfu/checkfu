@@ -666,7 +666,7 @@ export const Integrations = Html.component({
 							.children(
 								h.h2
 									.attrs({ id: "incoming-endpoint-receipt", tabindex: "-1", ...sx(ui.label) })
-									.onMount(FocusOnMount({ enabled: true }))
+									.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
 									.children(`${nameFor(reveal)} endpoint created`),
 								InboundReceiptSteps(h, {
 									props: {
