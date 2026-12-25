@@ -23,6 +23,7 @@ import {
 	replayGateExtension,
 	replayLog,
 	runPiDurableTurn,
+	steerPiDurableTurn,
 	withAskUser,
 } from "@checkfu/pi/testing/pi"
 import { makeSessionMcp } from "@checkfu/pi/mcp"
@@ -472,8 +473,11 @@ export const makePiDurableTestLayer = (
 		readonly wrapSessionClient?: (client: SessionClientService) => SessionClientService
 		readonly wrapAutomationClient?: (client: AutomationClientService) => AutomationClientService
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
-		/** Answers for the harness when a message asks to steer the running turn; it refuses when omitted. */
-		readonly steer?: (text: string) => "steered" | "idle"
+		/**
+		 * Answers for the harness when a message asks to steer the running turn; it refuses when omitted. "pi" asks
+		 * the engine, which leaves a message that comes after the turn's last model call to the next turn.
+		 */
+		readonly steer?: ((text: string) => "steered" | "idle") | "pi"
 		readonly abortGrace?: Duration.Input
 		readonly interruptTimeout?: Duration.Input
 		readonly mcpTools?: ReadonlyArray<TestMcpTool>
@@ -999,8 +1003,12 @@ export const makePiDurableTestLayer = (
 				objects.has(conversation)
 					? onObject(conversation, (backend) => changePiContext(backend, change))
 					: Effect.succeed("no_context" as const),
-			steerTurn: (_conversation, _operationId, _steerOperationId, text) =>
-				Effect.sync(() => steer?.(text) ?? "idle"),
+			steerTurn: (conversation, operationId, steerOperationId, text) =>
+				steer === "pi"
+					? onObject(conversation, (backend) =>
+							steerPiDurableTurn(backend, operationId, steerOperationId, text),
+						)
+					: Effect.sync(() => steer?.(text) ?? "idle"),
 			abortTurn: (conversation, operationId) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)

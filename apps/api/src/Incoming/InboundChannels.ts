@@ -475,6 +475,14 @@ interface SendWindow {
 	readonly count: number
 }
 
+/** A message whose send named a turn, with what a reply to it needs. */
+interface JoinedMessage {
+	readonly id: string
+	readonly receivedAt: number
+	readonly address?: ChannelAddress
+	readonly messageId?: string
+}
+
 interface ReplyJob {
 	readonly session: SessionId
 	readonly thread: string
@@ -492,6 +500,8 @@ interface ReplyJob {
 	readonly asked?: ReadonlyArray<string>
 	/** When a press last let the turn go on, so its end is looked for quickly again. */
 	readonly resumedAt?: number
+	/** The messages sent into this turn. One the turn ends without reading is answered in a later turn. */
+	readonly joined?: ReadonlyArray<JoinedMessage>
 }
 
 /** Approve and Deny buttons sent for one tool call that waits on approval. */
@@ -567,6 +577,7 @@ const MAX_REPLY_PARTS = 10
 const REFUSAL_REPLY = "I can't help with that request."
 const STOPPED_REPLY = "I stopped before I could finish that request. You can ask again."
 const MAX_ASKED = 64
+const MAX_JOINED = 32
 const MAX_PROMPTS = 5
 const PRESS_MS = 10 * 60 * 1000
 const APPROVE = "y"
@@ -1058,7 +1069,7 @@ const channelObject = Effect.gen(function* () {
 			const unsentTexts: Array<string> = []
 			const unsentImages: Array<{ readonly file_id: string }> = []
 			for (;;) {
-				const page = yield* stub.listEvents({ afterSeq, limit: 200 })
+				const page = yield* stub.listEvents({ afterSeq, types: ["user.message"], limit: 200 })
 				for (const event of page.data) {
 					if (event.eventId === commandId) {
 						sentTurn = event.turn
@@ -1081,12 +1092,27 @@ const channelObject = Effect.gen(function* () {
 			return { sentTurn, unsentTexts, unsentImages }
 		})
 
+	/** The turn each of these recent messages is in now. */
+	const readMessageTurns = (sessionId: SessionId, ids: ReadonlyArray<string>) =>
+		Effect.map(
+			sessionClient
+				.forSession(sessionId)
+				.listEvents({ types: ["user.message"], order: "desc", limit: 200 }),
+			(page) =>
+				new Map(
+					page.data
+						.filter(({ eventId }) => ids.includes(eventId))
+						.map(({ eventId, turn }) => [eventId, turn] as const),
+				),
+		)
+
 	return {
 		tenants,
 		sessionRunner,
 		readPublishedTurnReply,
 		pendingApprovals,
 		readSessionMessageState,
+		readMessageTurns,
 		inputs,
 		vault,
 		images,
@@ -1110,6 +1136,7 @@ const channelObject = Effect.gen(function* () {
 				readPublishedTurnReply,
 				pendingApprovals,
 				readSessionMessageState,
+				readMessageTurns,
 				inputs,
 				vault,
 				images,
@@ -1876,6 +1903,67 @@ const channelObject = Effect.gen(function* () {
 				)
 			})
 
+			// Stores the wait for a turn's reply, or adds the job's messages to the wait the turn has.
+			const awaitReply = Effect.fnUntraced(function* (job: ReplyJob) {
+				const key = replyKey(job.session, job.turn)
+				const waiting = yield* storage.get<ReplyJob>(key)
+				if (waiting === undefined) {
+					yield* storage.put(key, job)
+					yield* reply.schedule(key, { after: "1 second", payload: key })
+					yield* forget.schedule(key, { after: "2 days", payload: key })
+					return
+				}
+				const known = waiting.joined ?? []
+				const added = (job.joined ?? []).filter(({ id }) => known.every((other) => other.id !== id))
+				if (added.length > 0) {
+					yield* storage.put(key, {
+						...waiting,
+						joined: [...known, ...added].slice(-MAX_JOINED),
+					} satisfies ReplyJob)
+				}
+			})
+
+			// A message the turn ended without reading was moved to a later turn, which answers it there.
+			const followMoved = Effect.fnUntraced(function* (job: ReplyJob) {
+				const joined = job.joined ?? []
+				if (joined.length === 0) {
+					return
+				}
+				const turns = yield* readMessageTurns(
+					job.session,
+					joined.map(({ id }) => id),
+				)
+				for (const message of joined) {
+					const turn = turns.get(message.id)
+					if (turn !== undefined && turn > job.turn) {
+						const { id: _, ...from } = message
+						yield* storage.transaction(
+							awaitReply({
+								session: job.session,
+								thread: job.thread,
+								turn,
+								state: "pending",
+								...from,
+								joined: [message],
+							}),
+						)
+					}
+				}
+			})
+
+			// A wait that is over follows nothing, so a message sent into its turn waits where it is now.
+			const placed = Effect.fnUntraced(function* (job: ReplyJob) {
+				const waiting = yield* storage.get<ReplyJob>(replyKey(job.session, job.turn))
+				if (waiting === undefined || waiting.state === "pending") {
+					return job
+				}
+				const turns = yield* readMessageTurns(
+					job.session,
+					(job.joined ?? []).map(({ id }) => id),
+				)
+				return { ...job, turn: Math.max(job.turn, ...turns.values()) }
+			})
+
 			const runReply = Effect.fnUntraced(function* (key: string) {
 				const job = yield* storage.get<ReplyJob>(key)
 				if (job === undefined || (job.state !== "pending" && job.state !== "sending")) {
@@ -1957,6 +2045,9 @@ const channelObject = Effect.gen(function* () {
 					}
 					yield* reschedule(reply, key, key, later)
 					return
+				}
+				if (turn !== undefined) {
+					yield* followMoved(job)
 				}
 				if (turn?.type === "silent") {
 					yield* storage.delete(key)
@@ -2234,14 +2325,18 @@ const channelObject = Effect.gen(function* () {
 					owned.channel.id,
 					job.deliveryId,
 				])
+				const from = {
+					receivedAt: job.receivedAt,
+					...(job.address === undefined ? {} : { address: job.address }),
+					...(job.messageId === undefined ? {} : { messageId: job.messageId }),
+				}
 				const replyTo = (session: SessionId, turn: number): ReplyJob => ({
 					session,
 					thread: job.thread,
 					turn,
-					receivedAt: job.receivedAt,
 					state: "pending",
-					...(job.address === undefined ? {} : { address: job.address }),
-					...(job.messageId === undefined ? {} : { messageId: job.messageId }),
+					...from,
+					joined: [{ id: commandId, ...from }],
 				})
 				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= ADMIT_MS) {
 					// An earlier try may have sent it and lost the receipt.
@@ -2406,7 +2501,8 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				const owned = yield* binding
-				const replyJob = typeof admitted === "string" ? null : admitted
+				const replyJob =
+					typeof admitted === "string" || admitted === null ? null : yield* placed(admitted)
 				if (typeof admitted === "string" && owned !== undefined) {
 					yield* reportFailure(owned, job.thread, jobKey(id), admitted)
 				}
@@ -2434,12 +2530,7 @@ const channelObject = Effect.gen(function* () {
 							yield* storage.put(conversationKey(conversation.id), conversation)
 						}
 						if (replyJob !== null) {
-							const replyId = replyKey(replyJob.session, replyJob.turn)
-							if ((yield* storage.get<ReplyJob>(replyId)) === undefined) {
-								yield* storage.put(replyId, replyJob)
-								yield* reply.schedule(replyId, { after: "1 second", payload: replyId })
-								yield* forget.schedule(replyId, { after: "2 days", payload: replyId })
-							}
+							yield* awaitReply(replyJob)
 						}
 						const head = yield* storage.get<ThreadQueue>(key)
 						if (head === undefined || head.head !== job.position) {
