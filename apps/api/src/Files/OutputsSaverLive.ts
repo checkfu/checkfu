@@ -257,56 +257,14 @@ export const makeOutputsSaver = Effect.gen(function* () {
 					? meta.tenantId
 					: yield* tenants.resolveSessionWorkspace(sessionId)
 			const workspaceId = WorkspaceId.make(resolvedWorkspace || DEFAULT_WORKSPACE_ID)
-			for (const file of smallWanted) {
+			for (const file of [...smallWanted.filter(({ path }) => read.has(path)), ...largeWanted]) {
 				const bytes = read.get(file.path)
-				if (bytes === undefined) {
-					continue
-				}
-				const content_type = Option.getOrElse(
-					Mime.getType(`./${file.path}`),
-					() => DEFAULT_CONTENT_TYPE,
-				)
-				const outcome = yield* storeFile(
-					{
-						id: file.id,
-						workspace_id: workspaceId,
-						filename: file.path.slice(file.path.lastIndexOf("/") + 1),
-						content_type,
-						origin: { session_id: sessionId, turn, path: file.path },
-						body: Stream.make(bytes),
-						size: file.size,
-					},
-					{
-						verify: (stored) =>
-							stored.sha256 === file.sha256 ? Effect.void : Effect.fail(new OutputChanged()),
-					},
-				).pipe(
-					Effect.catchTag("OutputChanged", () => Effect.succeed({ _tag: "Changed" as const })),
-					retryingStore(file.path),
-				)
-				const reason = skippedReason(outcome)
-				if (reason !== undefined) {
-					skipped.push({ path: file.path, reason })
-					if (skipped.length > MAX_OUTPUT_FILES) {
-						return skippedTurn(`${skipped.length} outputs could not be saved.`)
-					}
-					continue
-				}
-				saved.push({
-					path: file.path,
-					file_id: file.id,
-					size: file.size,
-					sha256: file.sha256,
-					content_type,
-				})
-			}
-			for (const file of largeWanted) {
 				const content_type = Option.getOrElse(
 					Mime.getType(`./${file.path}`),
 					() => DEFAULT_CONTENT_TYPE,
 				)
 				let streamFailure: "superseded" | "changed" | undefined
-				const body = Stream.unfold(0, (offset) => {
+				const inParts = Stream.unfold(0, (offset) => {
 					if (offset >= file.size) {
 						return Effect.succeed<readonly [Uint8Array, number] | undefined>(undefined)
 					}
@@ -345,7 +303,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 						filename: file.path.slice(file.path.lastIndexOf("/") + 1),
 						content_type,
 						origin: { session_id: sessionId, turn, path: file.path },
-						body,
+						body: bytes === undefined ? inParts : Stream.make(bytes),
 						size: file.size,
 					},
 					{

@@ -281,6 +281,7 @@ export type SessionObjectShape = {
 	readonly getMeta: () => Effect.Effect<SessionMeta>
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
+	readonly getSettledSpend: () => Effect.Effect<number>
 	readonly slot: () => Effect.Effect<SessionSlot>
 	readonly failInterruptedTurn: (fence: TurnFailureFence) => Effect.Effect<boolean>
 	/** Writes how a segment of the running turn is over, in one transaction, and publishes its events. Repeating the call answers the same. */
@@ -352,6 +353,7 @@ export type SessionObjectShape = {
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
 	/** The actor the turn's first message named, or null. */
 	readonly getTurnActor: (turn: number) => Effect.Effect<string | null>
+	readonly getFirstTurn: () => Effect.Effect<number>
 	readonly readTurnEvents: (
 		turn: number,
 		payloadTypes?: ReadonlyArray<string>,

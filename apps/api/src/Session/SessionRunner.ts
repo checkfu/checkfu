@@ -108,6 +108,7 @@ import {
 	isAutoDrainableStopReason,
 } from "./SessionState.ts"
 import type { OpenSessionInput } from "./SessionState.ts"
+import { subagentsSettledSpend } from "./SubagentSpend.ts"
 import {
 	DEFAULT_EXTENDED_CONTEXT,
 	EMPTY_MODEL_USAGE,
@@ -1173,6 +1174,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const inputImages = batch.flatMap((m) => m.images)
 			const actor =
 				openedBy === undefined ? yield* sessions.forSession(sessionId).getTurnActor(turn) : openedBy
+			const firstAfterSkippedTurns =
+				turn > 1 &&
+				(ext.last_reply_turn ?? 0) === 0 &&
+				(yield* sessions.forSession(sessionId).getFirstTurn()) === turn
 			const systemContext =
 				ext.system_messages !== undefined && ext.system_messages.length > 0
 					? ext.system_messages.join("\n\n")
@@ -1184,6 +1189,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				environment_id: meta.environmentId,
 				resources,
 				turn,
+				...(firstAfterSkippedTurns ? { first_turn: true as const } : {}),
 				input: batch.map((m) => m.text),
 				...(actor === null ? {} : { actor }),
 				...(inputImages.length > 0 ? { images: inputImages } : {}),
@@ -3128,21 +3134,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 		})
 	}
 
-	// What a session's subagent sessions have settled, when the session has a model spend limit they count against.
-	const subagentsSpentUnderLimit = (stub: ReturnType<typeof sessions.forSession>) =>
-		Effect.gen(function* () {
-			const spent = yield* Effect.forEach(
-				yield* stub.listSubagentSessions(),
-				(child) =>
-					Effect.map(
-						sessions.forSession(child.sessionId).getSnapshot(),
-						(childSnapshot) => childSnapshot?.state.spend.settledMicroUsd ?? 0,
-					),
-				{ concurrency: 8 },
-			)
-			return spent.reduce((sum, micro) => sum + micro, 0)
-		})
-
 	const beginModelUsage: SessionRunnerService["beginModelUsage"] = (input) =>
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
@@ -3171,7 +3162,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				return { allowed: false as const, reason }
 			}
 			const subagentsSpent =
-				snapshot.state.spend.limitMicroUsd === undefined ? 0 : yield* subagentsSpentUnderLimit(stub)
+				snapshot.state.spend.limitMicroUsd === undefined
+					? 0
+					: yield* subagentsSettledSpend(sessions, yield* stub.listSubagentSessions())
 			// Admission is checked again with the request recorded in one step, after the await above.
 			return yield* stub.admitModelRequest({
 				...(subagentsSpent === 0 ? {} : { subagents_spent_micro_usd: subagentsSpent }),

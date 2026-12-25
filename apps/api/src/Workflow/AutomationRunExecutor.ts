@@ -1177,6 +1177,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		readonly graphJson: string
 		readonly createdAt: number
 		readonly isInlineBranch: boolean
+		/** Every step of the run is recorded, and only its outcome is left to settle. */
+		readonly ended?: boolean
 		readonly branchStart?: string
 		readonly inheritedInputs?: ReadonlyArray<AutomationRunStep>
 		readonly priorSteps?: ReadonlyArray<AutomationRunStep>
@@ -1191,6 +1193,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			readonly guard?: AutomationGuardSnapshot
 		}
 		readonly resumedChild?: {
+			readonly waitId: string
 			readonly node: string
 			readonly visit: number
 			readonly startedAt: number
@@ -1200,6 +1203,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			>
 		}
 		readonly resumedEachChild?: {
+			readonly waitId: string
 			readonly node: string
 			readonly visit: number
 			readonly startedAt: number
@@ -1216,6 +1220,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			>
 		}
 		readonly resumedParallel?: {
+			readonly waitId: string
 			readonly node: string
 			readonly visit: number
 			readonly startedAt: number
@@ -1707,6 +1712,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								settledParallelBranches: (nodeId) => settledBranchesByNode.get(nodeId),
 							}),
 					...(effectivePriorSteps === undefined ? {} : { priorSteps: effectivePriorSteps }),
+					...(params.ended === true ? { ended: true } : {}),
 					...(stepPositionOffset === 0 ? {} : { stepPositionOffset }),
 					resumeStepStartedAt: (id, visit) => {
 						currentStep = { node: id, visit }
@@ -1817,7 +1823,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									),
 							}),
 					startStep: () => checkStopStatus(),
-					finishStep: (position, startedAt, step, afterWait) =>
+					finishStep: (position, startedAt, step, next) =>
 						Effect.gen(function* () {
 							const nowMs = yield* Clock.currentTimeMillis
 							const completed: AutomationRunStep = {
@@ -1840,7 +1846,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								outputJson: JSON.stringify(completed),
 								error: completed.error?.message ?? null,
 							} as const
-							const wait = params.resumedWait
+							// what the run parked on stays in its position until the step it became is recorded
+							const wait =
+								params.resumedWait ??
+								params.resumedChild ??
+								params.resumedEachChild ??
+								params.resumedParallel
 							const consuming =
 								wait !== undefined &&
 								wait.node === completed.node &&
@@ -1849,7 +1860,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							if (consuming) {
 								const current = yield* runStub.getDetails()
 								const pos = parseRunPosition(current.position_json)
-								if (pos.active_wait?.wait_id !== wait.waitId || current.cancel_requested) {
+								if (
+									(pos.active_wait ?? pos.pending_join)?.wait_id !== wait.waitId ||
+									current.cancel_requested
+								) {
 									return yield* Effect.interrupt
 								}
 								checkpoint = {
@@ -1857,7 +1871,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									position_json: JSON.stringify({
 										...pos,
 										active_wait: null,
-										in_flight: afterWait,
+										pending_join: null,
 									}),
 								}
 							} else {
@@ -1873,6 +1887,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									...(persistedInheritedSteps === undefined
 										? {}
 										: { inherited_steps: persistedInheritedSteps }),
+									...(next === undefined ? {} : { next }),
 								} satisfies StoredRunProgress),
 							})
 							if (checkpoint !== undefined && saved.position_json !== checkpoint.position_json) {
@@ -2735,6 +2750,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								...cur,
 								public_status: "waiting",
 								active_wait: activeWait,
+								in_flight: { node: id, visit, since: nowMs },
 							}))
 							yield* runStub.openWait({
 								waitId,
@@ -2778,6 +2794,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								consumedResumedChild = true
 								return { join: Effect.fromResult(params.resumedChild.result) }
 							}
+							yield* markInFlight
 							const ancestors = [...(params.trigger.ancestors ?? []), params.automationId]
 							if (
 								ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
@@ -2879,6 +2896,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								consumedResumedParallel = true
 								return params.resumedParallel.branches
 							}
+							yield* markInFlight
 							const nowMs = yield* Clock.currentTimeMillis
 							const forkWaitId = nodeVisitKey(forkInput.node, forkInput.visit)
 							const storedBranches: Array<StoredPendingParallelBranch> = []
@@ -4254,13 +4272,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? ({ status: "cancelled" } satisfies ChildRunOutcome)
 					: yield* readChildRunOutcome(pendingJoin.child_run_id)
 				const result = childOutcomeToResult(pendingJoin.child_run_id, childOutcome, input.timedOut)
-				yield* runStub.patchDetails({
-					position_json: JSON.stringify({
-						...position,
-						pending_join: null,
-						public_status: "running",
-					} satisfies StoredRunPosition),
-				})
 				const resumeWork = executeGraphRun({
 					runId: input.runId,
 					rootRunId,
@@ -4276,6 +4287,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						? {}
 						: { inheritedInputs: progress.inherited_steps }),
 					resumedChild: {
+						waitId: pendingJoin.wait_id,
 						node: pendingJoin.node,
 						visit: pendingJoin.visit,
 						startedAt: pendingJoin.started_at,
@@ -4317,13 +4329,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								unrecoverable: item.unrecoverable,
 							}),
 				)
-				yield* runStub.patchDetails({
-					position_json: JSON.stringify({
-						...position,
-						pending_join: null,
-						public_status: "running",
-					} satisfies StoredRunPosition),
-				})
 				const resumeWork = executeGraphRun({
 					runId: input.runId,
 					rootRunId,
@@ -4339,6 +4344,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						? {}
 						: { inheritedInputs: progress.inherited_steps }),
 					resumedEachChild: {
+						waitId: pendingJoin.wait_id,
 						node: pendingJoin.node,
 						visit: pendingJoin.visit,
 						startedAt: pendingJoin.started_at,
@@ -4364,6 +4370,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			let forkRows = yield* runStub.listForkBranches(pendingJoin.fork_node_id)
 			let rowByBranchId = new Map(forkRows.map((r) => [r.branchId, r] as const))
 
+			let waitId = pendingJoin.wait_id
 			if (input.timedOut) {
 				for (const branch of pendingJoin.branches) {
 					if (branch.kind === "reused" || branch.run_id === undefined) {
@@ -4439,19 +4446,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					if (!won) {
 						return
 					}
+					waitId = nextWaitId
 					forkRows = rechecked
 					rowByBranchId = new Map(forkRows.map((r) => [r.branchId, r] as const))
 				}
 			}
-
-			const refreshedPosition = parseRunPosition((yield* runStub.getDetails()).position_json)
-			yield* runStub.patchDetails({
-				position_json: JSON.stringify({
-					...refreshedPosition,
-					pending_join: null,
-					public_status: "running",
-				} satisfies StoredRunPosition),
-			})
 
 			const branchStepsMap: Record<string, ReadonlyArray<AutomationRunStep>> = {}
 			const reusedBranchesMap: Record<string, Schema.Json> = {}
@@ -4526,6 +4525,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					? {}
 					: { inheritedInputs: progress.inherited_steps }),
 				resumedParallel: {
+					waitId,
 					node: pendingJoin.node,
 					visit: pendingJoin.visit,
 					startedAt: pendingJoin.started_at,
@@ -4615,11 +4615,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				: executeGraphRun({ ...resume.params, runDetails: resume.details }),
 		)
 
-	// What drives a running run on from the node it had in flight, or from its start when `fresh`
-	// allows one not yet begun. A node in flight is taken up when it waits on an agent's turn, which
-	// any drive can ask after; an action a cut drive left in flight is taken up only when
-	// `recovering`, by the recovery tick, as a run silent for its interval. Undefined when the run
-	// is parked, ended or between nodes.
+	// What drives a running run on from the node it had in flight or the one after its last step, or
+	// from its start when `fresh` allows one not yet begun. A node in flight is taken up when it waits
+	// on an agent's turn, which any drive can ask after; whatever else a cut drive left is taken up
+	// only when `recovering`, by the recovery tick, as a run silent for its interval. Undefined when
+	// the run is parked or ended.
 	const continueRun = (
 		runId: string,
 		how: {
@@ -4649,25 +4649,30 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			// read last: a piece starts from these details without reading them again
 			const details = yield* runStub.getDetails()
 			const position = parseRunPosition(details.position_json)
-			const inFlight = position.in_flight
 			const sent = position.active_session
 			const progress = parseRunProgress(details.progress_json)
-			const begun = inFlight !== undefined || progress.steps.length > 0
+			const marked = position.in_flight
+			const recorded = progress.steps.some(
+				(step) => step.node === marked?.node && (step.visit ?? 1) === marked.visit,
+			)
+			const inFlight = recorded ? undefined : marked
+			const node = inFlight === undefined ? progress.next : inFlight.node
+			// a drive cut before it opened the wait it is parked on takes its node up again
+			const parkedOn = (position.active_wait ?? position.pending_join)?.wait_id
+			const parked =
+				parkedOn !== undefined && !(how.recovering && (yield* runStub.getWait(parkedOn)) === null)
 			if (
 				details.cancel_requested ||
-				(inFlight === undefined
-					? begun || !how.fresh
+				(node === undefined
+					? progress.steps.length > 0 || !how.fresh
 					: !how.recovering &&
-						!(sent?.node === inFlight.node && sent.visit === inFlight.visit) &&
-						!(
-							position.active_batch?.node === inFlight.node &&
-							position.active_batch.visit === inFlight.visit
-						)) ||
-				(position.active_wait !== undefined && position.active_wait !== null) ||
-				(position.pending_join !== undefined && position.pending_join !== null) ||
-				progress.steps.some(
-					(step) => step.node === inFlight?.node && (step.visit ?? 1) === inFlight.visit,
-				)
+						(inFlight === undefined ||
+							(!(sent?.node === inFlight.node && sent.visit === inFlight.visit) &&
+								!(
+									position.active_batch?.node === inFlight.node &&
+									position.active_batch.visit === inFlight.visit
+								)))) ||
+				parked
 			) {
 				return undefined
 			}
@@ -4678,7 +4683,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				workspaceId: WorkspaceId.make(meta.tenantId),
 				config,
 				details: autoDetails,
-				trigger: inFlight === undefined ? trigger : { ...trigger, start_node: inFlight.node },
+				trigger: typeof node === "string" ? { ...trigger, start_node: node } : trigger,
+				...(node === null ? { ended: true } : {}),
 				graphJson: meta.graphJson,
 				createdAt: meta.createdAt,
 				isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),

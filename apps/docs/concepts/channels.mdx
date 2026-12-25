@@ -116,18 +116,23 @@ Two binding options let users connect their own accounts straight from chat with
 
 Use `type: "custom"` when integrating your own chat backend:
 
-- **Direct webhook mapping**: Configure `options` with `verifier` (`"standard_webhooks"` or `"hmac_header"`), incoming field paths (`event_path`, `message_event`, `message_id`, `account`, `space`, `sender`, `text`), and reply mapping (`reply_url`, `reply_space`, `reply_text`) paired with a Vault credential scoped to `reply_url`. Point your sender at `receiver_url`.
+- **Direct webhook mapping**: Configure `options` with `kind: "direct"`, `verifier` (`"standard_webhooks"` or `"hmac_header"`), incoming field paths (`event_path`, `message_event`, `message_id`, `account`, `space`, `sender`, `text`), and reply mapping (`reply_url`, `reply_space`, `reply_text`) paired with a Vault credential scoped to `reply_url`. Point your sender at `receiver_url`.
 - **Signed channel bridge**: For adapters relaying from platforms without signed webhooks, pass `options` from `channelBridgeOptions(replyUrl)` with separate `signing_secret` and `reply_signing_secret` Standard Webhooks keys:
 
 ```ts
-import { readChannelBridgeReply, signChannelBridgeMessage } from "@checkfu/sdk/ChannelBridge"
+import {
+	readChannelBridgeReply,
+	signChannelBridgeMessage,
+	type ChannelBridgeMessage,
+} from "@checkfu/sdk/ChannelBridge"
 
-const delivery = await signChannelBridgeMessage(
-	{ id, account, space, sender, text },
-	{ secret: incomingKey },
-)
-await fetch(binding.receiver_url, { method: "POST", ...delivery })
+export async function relay(receiverUrl: string, message: ChannelBridgeMessage, secret: string) {
+	const delivery = await signChannelBridgeMessage(message, { secret })
+	return fetch(receiverUrl, { method: "POST", ...delivery })
+}
 
-// In your adapter's HTTPS reply handler (after verifying the Vault bearer credential):
-const reply = await readChannelBridgeReply(request, { secret: replyKey, space })
+// Call this in your adapter's HTTPS reply handler, after verifying the Vault bearer credential.
+export async function readReply(request: Request, space: string, secret: string) {
+	return readChannelBridgeReply(request, { secret, space })
+}
 ```

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Effect from "effect/Effect"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import {
 	baseFingerprint,
@@ -20,6 +20,7 @@ import {
 
 const directories: Array<string> = []
 afterEach(() => {
+	vi.useRealTimers()
 	for (const directory of directories.splice(0)) {
 		rmSync(directory, { recursive: true, force: true })
 	}
@@ -136,6 +137,31 @@ describe("environment build reporting", () => {
 		).rejects.toThrow("private")
 		expect(await read()).toMatchObject({ state: "failed", error_code: "start" })
 		expect(JSON.stringify(await read())).not.toContain("private")
+	})
+	it("calls a build whose builder was lost failed, so that it can be built again", async () => {
+		const plan = { script: "true" }
+		const builds = memoryStore()
+		let finish = () => {}
+		const lost = trackLayerBuild(
+			builds,
+			"env",
+			plan,
+			{},
+			() =>
+				new Promise((resolve) => {
+					finish = () => resolve(undefined)
+				}),
+		)
+		await vi.waitFor(async () =>
+			expect((await layerStatus(builds, "env", plan)).state).toBe("pending"),
+		)
+		vi.useFakeTimers({ now: Date.now() + 31 * 60_000, toFake: ["Date"] })
+		expect(await layerStatus(builds, "env", plan)).toMatchObject({
+			state: "failed",
+			error_code: "start",
+		})
+		finish()
+		await lost
 	})
 	it("continues reading the original parts during a replacement build", async () => {
 		const store = memoryStore()
