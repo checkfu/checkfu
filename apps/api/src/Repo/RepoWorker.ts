@@ -24,7 +24,7 @@ export const REPO_WORKER_PROPS = {
 } satisfies Cloudflare.WorkerProps
 
 /** Runtime implementation for `RepoWorker`, binding `RepoLineageDO` and R2 storage. */
-const repoWorkerImplementation = Effect.gen(function* () {
+export const repoWorkerImplementation = Effect.gen(function* () {
 	yield* RepoLineageDO
 	return {
 		fetch: Effect.succeed(HttpServerResponse.text("ok")),
