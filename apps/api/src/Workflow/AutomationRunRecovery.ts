@@ -26,6 +26,12 @@ import {
 } from "./AutomationRunRecords.ts"
 import type { StoredRunRecoveryMeta } from "./AutomationRunRecords.ts"
 
+/** Whether a failed parallel step keeps the result of a branch: a stored output has every one that came out. */
+const keepsResult = (step: AutomationRunStep, branch: string) =>
+	step.branch_exits?.[branch] === "out" &&
+	(step.stored_output !== undefined ||
+		(typeof step.output === "object" && step.output !== null && Object.hasOwn(step.output, branch)))
+
 /** Finds the step a failed run can go on from, and starts the run that does. */
 export const makeRunRecovery = ({
 	automations,
@@ -63,8 +69,7 @@ export const makeRunRecovery = ({
 			const declared = Object.entries(node.branches)
 			for (const [index, [branchName, spec]] of declared.entries()) {
 				if (spec === undefined || !("type" in spec) || spec.type !== "inline") {
-					const branchExit = last.branch_exits?.[branchName]
-					if (branchExit !== undefined && branchExit !== "out") {
+					if (!keepsResult(last, branchName)) {
 						return undefined
 					}
 					continue
@@ -76,7 +81,11 @@ export const makeRunRecovery = ({
 					)
 				const branchStub = automations.forRun(branchRunId)
 				const branchMeta = yield* branchStub.getRun()
-				if (branchMeta === null || branchMeta.status !== "failed") {
+				if (branchMeta?.status !== "failed") {
+					// one that did not finish, as at the run's deadline, would start over
+					if (branchMeta?.status !== "completed" && !keepsResult(last, branchName)) {
+						return undefined
+					}
 					continue
 				}
 				const branchDetails = yield* branchStub.getDetails()
@@ -183,14 +192,6 @@ export const makeRunRecovery = ({
 						position: recoveryPosition,
 						...(recoveryBranch === undefined ? {} : { branch: recoveryBranch }),
 					},
-					...(sourceTrigger.recovery === undefined
-						? {}
-						: {
-								earlier_run_ids: [
-									sourceTrigger.recovery.run_id,
-									...(sourceTrigger.earlier_run_ids ?? []),
-								],
-							}),
 					priorSteps: [
 						...(progress.inherited_steps ?? []),
 						...progress.steps.slice(0, Math.max(0, recoveryPosition - 1)),

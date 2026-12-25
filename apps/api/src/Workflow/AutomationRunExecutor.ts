@@ -41,6 +41,7 @@ import {
 	incomingEventText,
 	isWorkflowParked,
 	overrideAutomationSessionInputs,
+	erasedOutputRead,
 	renderStartingMessage,
 	startingMessage,
 	retryWorkflowAction,
@@ -243,6 +244,22 @@ export const nodeVisitKey = (node: string, visit: number): string =>
 const decodeIncomingEvent = Schema.decodeUnknownOption(IncomingAutomationEvent)
 
 const isBranchOutputs = Schema.is(Schema.Record(Schema.String, Schema.Json))
+
+const OUTPUT_ERASED = "workflow_output_erased"
+const outputUnread = (node: string) => ({
+	type: "workflow_output_unavailable",
+	message: `The stored output of step "${node}" could not be read.`,
+})
+const outputErased = (node: string) => ({
+	type: OUTPUT_ERASED,
+	message: `The stored output of step "${node}" was erased or is no longer kept.`,
+})
+
+/** A finished step's output that a drive needs and did not get. */
+const StepOutputMissing = Schema.TaggedStruct("StepOutputMissing", {
+	node: Schema.String,
+	erased: Schema.Boolean,
+})
 
 /** A finished branch of a resumed run, with the branch run it was done in. */
 interface ReusedBranch {
@@ -840,8 +857,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						stored === null
 							? Effect.fail(
 									WorkflowOutputRefused.make({
-										error_type: "workflow_output_unavailable",
-										message: "The stored workflow output is unavailable.",
+										error_type: OUTPUT_ERASED,
+										message: "The stored workflow output is no longer kept.",
 										unrecoverable: false,
 									}),
 								)
@@ -945,6 +962,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				message: "The agent node has no prompt.",
 				unrecoverable: false,
 			}
+		}
+		const erased =
+			params.itemPrompt === undefined ? erasedOutputRead([promptText], params.steps) : undefined
+		if (erased !== undefined) {
+			return { opened: false as const, ...erased }
 		}
 		const context = () =>
 			triggerContext({
@@ -1532,9 +1554,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return
 			}
 
+			const { unread_output: _retried, ...position } = existingPos
 			yield* runStub.patchDetails({
 				position_json: JSON.stringify({
-					...existingPos,
+					...position,
 					public_status: "running",
 					execution_deadline: executionDeadline,
 				} satisfies StoredRunPosition),
@@ -1573,35 +1596,61 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				params.isInlineBranch ? params.runId : undefined,
 			)
 			// A resumed run carries the steps finished before it, whose outputs earlier runs stored.
-			const earlierRunIds =
-				params.trigger.recovery === undefined
-					? []
-					: [params.trigger.recovery.run_id, ...(params.trigger.earlier_run_ids ?? [])]
+			const earlierStorages = yield* Effect.cached(
+				Effect.gen(function* () {
+					const storages: Array<NonNullable<typeof outputStorage>> = []
+					let source = params.trigger.recovery?.run_id
+					while (source !== undefined) {
+						const storage = makeOutputStorage(params.workspaceId, params.automationId, source)
+						if (storage !== undefined) {
+							storages.push(storage)
+						}
+						const meta = yield* automations.forRun(source).getRun()
+						source = meta === null ? undefined : parseRunTrigger(meta.triggerJson)?.recovery?.run_id
+					}
+					return storages
+				}),
+			)
 			const hydrateSteps = (
 				stepsToHydrate: ReadonlyArray<AutomationRunStep>,
-			): Effect.Effect<ReadonlyArray<AutomationRunStep>> => {
+			): Effect.Effect<ReadonlyArray<AutomationRunStep>, typeof StepOutputMissing.Type> => {
 				if (outputStorage === undefined || stepsToHydrate.length === 0) {
 					return Effect.succeed(stepsToHydrate)
 				}
-				return Effect.forEach(stepsToHydrate, (step) => {
-					const stored = step.stored_output
-					if (stored === undefined || step.output !== undefined) {
-						return Effect.succeed(step)
-					}
-					return earlierRunIds
-						.map((runId) => makeOutputStorage(params.workspaceId, params.automationId, runId))
-						.reduce(
-							(read, earlier) =>
-								earlier === undefined
-									? read
-									: read.pipe(Effect.catch(() => earlier.restore({ stored_output: stored }))),
-							outputStorage.restore({ stored_output: stored }),
-						)
-						.pipe(
-							Effect.map((restored): AutomationRunStep => ({ ...step, output: restored.output })),
-							Effect.orElseSucceed(() => step),
-						)
-				})
+				return Effect.forEach(stepsToHydrate, (step) =>
+					Effect.gen(function* () {
+						const { stored_output } = step
+						if (stored_output === undefined || step.output !== undefined) {
+							return step
+						}
+						let erased = true
+						for (const storages of [Effect.succeed([outputStorage]), earlierStorages]) {
+							for (const storage of yield* storages) {
+								const read = yield* Effect.exit(storage.restore({ stored_output }))
+								if (Exit.isSuccess(read)) {
+									return { ...step, output: read.value.output }
+								}
+								if (Cause.hasInterrupts(read.cause)) {
+									return yield* Effect.interrupt
+								}
+								const refused = Option.getOrUndefined(Cause.findErrorOption(read.cause))
+								if (refused?.error_type !== OUTPUT_ERASED) {
+									erased = false
+									yield* Effect.logWarning(
+										"Step output not read",
+										params.runId,
+										step.node,
+										read.cause,
+									)
+								}
+							}
+						}
+						// kept without its output: the run fails only at a step that reads it
+						return erased
+							? step
+							: yield* Effect.fail(StepOutputMissing.make({ node: step.node, erased: false }))
+					}),
+				)
 			}
 			const hydratedRecordedSteps = yield* hydrateSteps(recordedSteps)
 			const hydratedInheritedSteps =
@@ -1999,7 +2048,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						const failed: NonNullable<typeof sourceFork>["failed"] = new Map()
 						sourceFork = { key: forkKey, failed }
 						const settledMap: Record<string, ReusedBranch> = {}
-						const [{ output: kept } = failedParallel] = yield* hydrateSteps([failedParallel])
+						const isFork = (step: { readonly node: string; readonly visit?: number }) =>
+							nodeVisitKey(step.node, step.visit ?? 1) === forkKey
+						// false once the run waits at the fork or is past it: nothing of it is started again
+						const startsFork =
+							!recordedSteps.some(isFork) &&
+							(params.resumedParallel === undefined || !isFork(params.resumedParallel))
+						const [{ output: kept } = failedParallel] = startsFork
+							? yield* hydrateSteps([failedParallel])
+							: [failedParallel]
 						const keptOutputs = isBranchOutputs(kept) ? kept : {}
 						for (const [idx, [branchName, spec]] of Object.entries(
 							parallelNode.branches,
@@ -2043,8 +2100,29 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								}
 							}
 						}
-						if (Object.keys(settledMap).length > 0) {
-							settledBranchesByNode.set(forkKey, settledMap)
+						// a branch whose result is gone since the run was resumed is not started again
+						const missing = Object.entries(parallelNode.branches).flatMap(([name, spec], index) =>
+							Object.hasOwn(settledMap, name) || failed.has(name) ? [] : [{ spec, index }],
+						)
+						if (startsFork && missing.length > 0) {
+							const forkId = workflowForkId(params.runId, recordedSteps.length + 1)
+							const startedBefore = new Set(
+								(yield* runStub.listForkBranches(forkKey)).map(({ branchId }) => branchId),
+							)
+							for (const { spec, index } of missing) {
+								const hash = yield* Effect.promise(() =>
+									sha256Hex(workflowForkBranchId(forkId, index + 1)),
+								)
+								if (!("start" in spec) || !startedBefore.has(inlineWorkflowRunId(hash))) {
+									return yield* Effect.fail(
+										StepOutputMissing.make({ node: failedParallel.node, erased: true }),
+									)
+								}
+							}
+						}
+						const reused = { ...settledMap, ...settledBranchesByNode.get(forkKey) }
+						if (Object.keys(reused).length > 0) {
+							settledBranchesByNode.set(forkKey, reused)
 						}
 					}
 				}
@@ -3778,6 +3856,30 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 			)
 		}).pipe(
+			Effect.catchTag("StepOutputMissing", ({ node, erased }) =>
+				Effect.gen(function* () {
+					if (erased) {
+						const error = outputErased(node)
+						yield* settleRunOutcome(
+							params,
+							"failed",
+							"failed",
+							{ public_status: "failed", error },
+							error.message,
+						)
+						return
+					}
+					// left as a cut drive leaves it: the recovery alarm drives it again, a bounded number of times
+					const runStub = automations.forRun(params.runId)
+					const position = parseRunPosition((yield* runStub.getDetails()).position_json)
+					yield* runStub.patchDetails({
+						position_json: JSON.stringify({
+							...position,
+							unread_output: node,
+						} satisfies StoredRunPosition),
+					})
+				}),
+			),
 			Effect.catchDefect((defect) =>
 				Effect.gen(function* () {
 					// The run object's recovery alarm resumes from the last recorded step with bounded retries.
@@ -4398,7 +4500,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(input.start_node === undefined ? {} : { start_node: input.start_node }),
 				...(input.done_items === undefined ? {} : { done_items: input.done_items }),
 				...(extra?.recovery === undefined ? {} : { recovery: extra.recovery }),
-				...(extra?.earlier_run_ids === undefined ? {} : { earlier_run_ids: extra.earlier_run_ids }),
 				...(input.platform_origin === undefined ? {} : { platform_origin: input.platform_origin }),
 			}
 
@@ -4968,6 +5069,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (trigger === null) {
 				return
 			}
+			const { position_json } = yield* automations.forRun(runId).getDetails()
+			const { unread_output } = parseRunPosition(position_json)
+			const error =
+				unread_output === undefined
+					? { type: "recovery_exhausted", message: RECOVERY_STRIKE_EXHAUSTED_MESSAGE }
+					: outputUnread(unread_output)
 			yield* settleRunOutcome(
 				{
 					runId,
@@ -4979,11 +5086,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 				"failed",
 				"failed",
-				{
-					public_status: "failed",
-					error: { type: "recovery_exhausted", message: RECOVERY_STRIKE_EXHAUSTED_MESSAGE },
-				},
-				RECOVERY_STRIKE_EXHAUSTED_MESSAGE,
+				{ public_status: "failed", error },
+				error.message,
 			)
 		})
 

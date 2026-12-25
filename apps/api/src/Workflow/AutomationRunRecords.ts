@@ -99,7 +99,6 @@ const StoredRunTriggerSchema = Schema.Struct({
 	start_node: Schema.optionalKey(Schema.String),
 	done_items: Schema.optionalKey(BatchDoneItems),
 	recovery: Schema.optionalKey(StoredRunRecoverySourceSchema),
-	earlier_run_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	fork_source_run_id: Schema.optionalKey(Schema.String),
 	platform_origin: Schema.optionalKey(PlatformAutomationOrigin),
 })
@@ -283,6 +282,7 @@ export const StoredRunPositionSchema = Schema.Struct({
 			}),
 		),
 	),
+	unread_output: Schema.optionalKey(Schema.String),
 	in_flight: Schema.optionalKey(
 		Schema.Struct({
 			node: Schema.String,
@@ -447,8 +447,6 @@ export interface StoredRunTrigger {
 	readonly start_node?: string
 	readonly done_items?: BatchDoneItems
 	readonly recovery?: StoredRunRecoverySource
-	/** The runs the source of `recovery` was itself resumed from, latest first: they stored its earlier outputs. */
-	readonly earlier_run_ids?: ReadonlyArray<string>
 	/** On a branch of a resumed run: the source run's branch whose own fork failed, which it repeats. */
 	readonly fork_source_run_id?: string
 	readonly platform_origin?: PlatformAutomationOrigin
@@ -513,6 +511,8 @@ export interface StoredRunPosition {
 	 * `since` is when the node was first marked, which is when its step began.
 	 */
 	readonly in_flight?: { readonly node: string; readonly visit: number; readonly since?: number }
+	/** The step whose stored output the last drive could not read; the next drive tries again. */
+	readonly unread_output?: string
 }
 
 export interface StoredRunProgress {
@@ -627,7 +627,6 @@ export const parseRunTrigger = (raw: string): StoredRunTrigger | null => {
 		...(parsed.start_node === undefined ? {} : { start_node: parsed.start_node }),
 		...(parsed.done_items === undefined ? {} : { done_items: parsed.done_items }),
 		...(parsed.recovery === undefined ? {} : { recovery: parsed.recovery }),
-		...(parsed.earlier_run_ids === undefined ? {} : { earlier_run_ids: parsed.earlier_run_ids }),
 		...(parsed.fork_source_run_id === undefined
 			? {}
 			: { fork_source_run_id: parsed.fork_source_run_id }),
