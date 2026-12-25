@@ -7917,6 +7917,7 @@ export type JsonAutomationPlatformTrigger = {
 	readonly event:
 		| "session.status_idled"
 		| "session.status_terminated"
+		| "session.outputs_recorded"
 		| "automation_run.succeeded"
 		| "automation_run.failed"
 		| "automation_run.skipped"
@@ -8592,6 +8593,7 @@ export type JsonAutomationPlatformTriggerInput = {
 	readonly event:
 		| "session.status_idled"
 		| "session.status_terminated"
+		| "session.outputs_recorded"
 		| "automation_run.succeeded"
 		| "automation_run.failed"
 		| "automation_run.skipped"
@@ -15714,6 +15716,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -15850,6 +15853,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -15998,6 +16002,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16163,6 +16168,7 @@ export interface PromiseOperationTypes {
 				readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 				readonly machine?:
 					| { readonly state: "asleep" }
+					| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 					| {
 							readonly state: "awake"
 							readonly reason: "command" | "background_process" | "idle_timer"
@@ -16299,6 +16305,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16435,6 +16442,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16571,6 +16579,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16701,6 +16710,7 @@ export interface PromiseOperationTypes {
 			readonly services?: ReadonlyArray<JsonEnvironmentServiceStatus>
 			readonly machine?:
 				| { readonly state: "asleep" }
+				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"

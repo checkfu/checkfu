@@ -12,6 +12,7 @@ import { ApiError, apiRequest, errorMessage, newIdempotencyKey } from "../api.ts
 import { AgentNames } from "../effect-ui/AgentNames.ts"
 import { ListVersions } from "../effect-ui/AgentVersionData.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { EvalsChanged } from "../effect-ui/EvalReads.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SessionAgentFilter } from "./SessionAgentFilter.ts"
@@ -165,77 +166,85 @@ export const EvalRunStart = Html.component({
 			const versionsError = errorOf(h.queries.versions)
 			const chosen = version ?? versions?.items[0]?.version
 			const name = valueOf(h.queries.names)?.[agent] ?? shortId(agent)
-			return h.section.attrs({ "aria-label": "Run this eval set", ...sx(styles.root) }).children(
-				attempt === null
-					? [
-							SessionAgentFilter(h, {
-								props: { selected: agent, includeArchived: false, empty: "Choose an agent", name },
-								onEmit: (event) =>
-									event._tag === "Selected"
-										? Message.ChoseAgent({ id: event.id })
-										: Message.SignedOut(),
-							}),
-							agent === ""
-								? null
-								: Field(
-										h,
-										{ id: "eval-run-version", label: "Agent version", style: styles.field },
-										(attrs) => [
-											Select(h)
-												.attrs(attrs)
-												.disabled(versions === undefined)
-												.value(chosen === undefined ? "" : String(chosen))
-												.on("change", ({ value }) => Message.ChoseVersion({ value }))
-												.children(
-													versions === undefined
-														? h.option.attr("value", "").children("Loading versions…")
-														: versions.items.map((row, index) =>
-																h.option
-																	.key(String(row.version))
-																	.attr("value", String(row.version))
-																	.children(
-																		index === 0 ? `v${row.version} (current)` : `v${row.version}`,
-																	),
-															),
-												),
-										],
-									),
-							versionsError === undefined ? null : Callout(h, "error", [versionsError.message]),
-							versions === undefined || versions.more._tag === "End"
-								? null
-								: Button(h, { variant: "outline", size: "sm" })
-										.disabled(versions.more._tag === "Loading")
-										.on("click", Message.MoreVersions())
-										.children("Load older versions"),
-							error === null ? null : Callout(h, "error", [error]),
-							h.div.attrs(sx(styles.actions)).children(
-								Button(h)
-									.disabled(chosen === undefined)
-									.on("click", () =>
-										chosen === undefined ? undefined : Message.Reviewed({ version: chosen }),
-									)
-									.children("Continue"),
-								Button(h, { variant: "ghost" }).on("click", Message.Closed()).children("Cancel"),
-							),
-						]
-					: [
-							error === null
-								? null
-								: Callout(h, "error", [
-										unknown
-											? `${error} The run may have started. Try again: you get that run, not a second one.`
-											: error,
-									]),
-							ConfirmAction(h, {
-								id: "eval-run",
-								label: starting ? "Starting…" : unknown ? "Try again" : "Start run",
-								description: runCostNotice(`${name} v${attempt.version}`, cases, rubrics),
-								pending: starting,
-								confirm: Message.Confirmed(),
-								cancel: Message.Dismissed(),
-							}),
-						],
-			)
+			return h.section
+				.attrs({ "aria-label": "Run this eval set", tabindex: "-1", ...sx(styles.root) })
+				.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
+				.children(
+					attempt === null
+						? [
+								SessionAgentFilter(h, {
+									props: {
+										selected: agent,
+										includeArchived: false,
+										empty: "Choose an agent",
+										name,
+									},
+									onEmit: (event) =>
+										event._tag === "Selected"
+											? Message.ChoseAgent({ id: event.id })
+											: Message.SignedOut(),
+								}),
+								agent === ""
+									? null
+									: Field(
+											h,
+											{ id: "eval-run-version", label: "Agent version", style: styles.field },
+											(attrs) => [
+												Select(h)
+													.attrs(attrs)
+													.disabled(versions === undefined)
+													.value(chosen === undefined ? "" : String(chosen))
+													.on("change", ({ value }) => Message.ChoseVersion({ value }))
+													.children(
+														versions === undefined
+															? h.option.attr("value", "").children("Loading versions…")
+															: versions.items.map((row, index) =>
+																	h.option
+																		.key(String(row.version))
+																		.attr("value", String(row.version))
+																		.children(
+																			index === 0 ? `v${row.version} (current)` : `v${row.version}`,
+																		),
+																),
+													),
+											],
+										),
+								versionsError === undefined ? null : Callout(h, "error", [versionsError.message]),
+								versions === undefined || versions.more._tag === "End"
+									? null
+									: Button(h, { variant: "outline", size: "sm" })
+											.disabled(versions.more._tag === "Loading")
+											.on("click", Message.MoreVersions())
+											.children("Load older versions"),
+								error === null ? null : Callout(h, "error", [error]),
+								h.div.attrs(sx(styles.actions)).children(
+									Button(h)
+										.disabled(chosen === undefined)
+										.on("click", () =>
+											chosen === undefined ? undefined : Message.Reviewed({ version: chosen }),
+										)
+										.children("Continue"),
+									Button(h, { variant: "ghost" }).on("click", Message.Closed()).children("Cancel"),
+								),
+							]
+						: [
+								error === null
+									? null
+									: Callout(h, "error", [
+											unknown
+												? `${error} The run may have started. Try again: you get that run, not a second one.`
+												: error,
+										]),
+								ConfirmAction(h, {
+									id: "eval-run",
+									label: starting ? "Starting…" : unknown ? "Try again" : "Start run",
+									description: runCostNotice(`${name} v${attempt.version}`, cases, rubrics),
+									pending: starting,
+									confirm: Message.Confirmed(),
+									cancel: Message.Dismissed(),
+								}),
+							],
+				)
 		},
 	})
 	.pipe(Component.provide([AgentNames.layer, ListVersions.layer, StartEvalRun.layer]))

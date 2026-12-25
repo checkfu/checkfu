@@ -65,6 +65,7 @@ import {
 	readAutomationUserState,
 } from "../src/Workflow/AutomationRunRecords.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
+import { previousReleaseRunCalls } from "../src/Workflow/PreviousRelease.ts"
 import type {
 	StartAutomationRunInput,
 	StartAutomationRunResult,
@@ -795,6 +796,110 @@ describe("Automation waits and alarm re-drive correctness", () => {
 		} finally {
 			cluster.close()
 		}
+	})
+
+	it.each([
+		["tells its parent", false],
+		["is cut before it tells its parent", true],
+	])("ends a parallel path once when a run of v0.0.9 ends it and %s", async (_, cut) => {
+		let clockMs = 1_700_004_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_path_of_v009")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Old paths", {
+			start: "fork",
+			nodes: {
+				fork: {
+					type: "parallel",
+					branches: {
+						first: { type: "inline", start: "first_end" },
+						second: { type: "inline", start: "second_end" },
+					},
+					then: { out: "joined", error: "err" },
+				},
+				first_end: { type: "end", result: "one" },
+				second_end: { type: "end", result: "two" },
+				joined: {
+					type: "end",
+					result: "{{nodes.fork.output.first.result}} / {{nodes.fork.output.second.result}}",
+				},
+				err: { type: "end", result: "fork-error" },
+			},
+		})
+		const ended: Array<string> = []
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (id) => {
+				const object = cluster.client.forRun(id)
+				const { finishRun } = previousReleaseRunCalls(object)
+				return !id.startsWith("wfbranch_")
+					? object
+					: {
+							...object,
+							// v0.0.9 writes the end and the position in two calls, and clears no settlement.
+							endRun: ({ status, outputsJson, error, positionJson }) =>
+								Effect.gen(function* () {
+									yield* finishRun(status, outputsJson, error)
+									ended.push(id)
+									if (cut) {
+										return false
+									}
+									yield* object.patchDetails({ position_json: positionJson })
+									return true
+								}),
+							settled: () => Effect.void,
+						}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const started = yield* startByHand(executor, automationId)
+					const { controller } = cluster.getRunEntry(started.run_id)
+					yield* waitUntil(() => ended.length === 2, "both paths to end")
+					const paths = ended.map((id) => cluster.getRunEntry(id).controller)
+					const first = paths.map(({ store }) => store.getRun())
+					expect(first).toEqual([
+						expect.objectContaining({ status: "completed", error: null }),
+						expect.objectContaining({ status: "completed", error: null }),
+					])
+					for (const path of paths) {
+						yield* previousReleaseRunCalls(path).finishRun(
+							"failed",
+							JSON.stringify({ public_status: "failed" }),
+							"again",
+						)
+					}
+					expect(paths.map(({ store }) => store.getRun())).toEqual(first)
+					const done = () => controller.store.getRun()?.status === "completed"
+					if (cut) {
+						expect(done()).toBe(false)
+					} else {
+						yield* waitUntil(done, "the run to end")
+					}
+					const atEnd = controller.store.getRun()
+					clockMs += RECOVERY_TICK_INTERVAL_MS
+					for (const path of paths) {
+						yield* Effect.promise(() => path.fireAlarm(clockMs))
+					}
+					yield* waitUntil(done, "the run to end")
+					if (!cut) {
+						expect(controller.store.getRun()).toEqual(atEnd)
+					}
+					expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject({
+						public_status: "succeeded",
+						result: "one / two",
+					})
+					expect(
+						parseRunProgress(controller.store.getDetails().progress_json).steps.map(
+							({ node }) => node,
+						),
+					).toEqual(["fork", "joined"])
+				}),
+			{ client },
+		)
+		cluster.close()
 	})
 
 	it("cancels every child of a cancelled run, one out of reach at the parent's next ring", async () => {

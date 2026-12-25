@@ -404,8 +404,10 @@ const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>
 	const titleWords = wordsOf(`${tool.title} ${tool.path}`)
 	const descriptionWords = wordsOf(tool.description)
 	const text = `${tool.name} ${tool.path} ${tool.description}`.toLowerCase()
+	const isHalfOfName = (term: string) =>
+		term === group.toLowerCase() || term === operation.toLowerCase()
 	const weight = (term: string) =>
-		nameWords.some((word) => namesWord(term, word))
+		isHalfOfName(term) || nameWords.some((word) => namesWord(term, word))
 			? 3
 			: titleWords.some((word) => namesWord(term, word))
 				? 2

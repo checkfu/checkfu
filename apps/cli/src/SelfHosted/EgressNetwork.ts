@@ -1,10 +1,14 @@
+import { request } from "node:http"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
 import { DOCKER_WAITING, waitForDocker } from "./DockerWait.ts"
 import type { DockerWaiting } from "./DockerWait.ts"
+import { PROXY_CHALLENGE } from "./EgressProxy.ts"
 
 /** The name session containers reach the runner's egress proxy by, on each session's own network. */
 export const EGRESS_ALIAS = "checkfu-egress"
@@ -34,7 +38,26 @@ class EgressNetworkFailed extends Data.TaggedError("EgressNetworkFailed")<{
 	readonly message: string
 }> {}
 
+class RunnerNameTaken extends Data.TaggedError("RunnerNameTaken")<{
+	readonly message: string
+}> {}
+
 const safeName = (value: string) => value.replaceAll(/[^a-zA-Z0-9_.-]/gu, "-")
+
+const decodeCmd = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
+
+/** Whether a runner's egress proxy answers on this machine's port. */
+const isRunnerProxy = (port: string) =>
+	Effect.callback<boolean>((resume) => {
+		const asked = request({ host: "127.0.0.1", port, timeout: 2000 }, (response) => {
+			response.resume()
+			resume(Effect.succeed(response.headers["proxy-authenticate"] === PROXY_CHALLENGE))
+		})
+		asked.on("timeout", () => asked.destroy())
+		asked.on("error", () => resume(Effect.succeed(false)))
+		asked.end()
+		return Effect.sync(() => asked.destroy())
+	})
 
 export interface EgressNetworkOptions {
 	readonly runnerId: string
@@ -124,6 +147,21 @@ export const scopedEgressNetwork = (options: EgressNetworkOptions) =>
 				yield* docker(["network", "rm", ...ids])
 			}
 		})
+		const named = yield* docker([
+			"inspect",
+			"--type",
+			"container",
+			"-f",
+			"{{if .State.Running}}{{json .Config.Cmd}}{{end}}",
+			forwarder,
+		])
+		const port = Option.getOrUndefined(decodeCmd(named.stdout))?.at(-2)
+		// A killed runner leaves its forwarder too, and this one may have been given the same port.
+		if (port !== undefined && port !== String(options.proxyPort) && (yield* isRunnerProxy(port))) {
+			return yield* new RunnerNameTaken({
+				message: `A runner named ${options.runnerId} already serves this environment on this machine. Stop it first, or give this one another name with --runner-id.`,
+			})
+		}
 		yield* Effect.acquireRelease(
 			Effect.gen(function* () {
 				yield* removeAll
@@ -164,8 +202,14 @@ export const scopedEgressNetwork = (options: EgressNetworkOptions) =>
 				network,
 				forwarder,
 			])
+		// Docker leaves it stopped after Docker itself restarted; starting one that runs changes nothing.
+		const startForwarder = required(
+			"The runner's egress forwarder stopped and could not start again, so restart the runner",
+			["start", forwarder],
+		)
 		const join = (session: string) =>
 			Effect.gen(function* () {
+				yield* startForwarder
 				const network = networkOf(session)
 				yield* removeNetwork(network)
 				yield* required("Could not make the session's internal Docker network", [
@@ -182,7 +226,7 @@ export const scopedEgressNetwork = (options: EgressNetworkOptions) =>
 		return {
 			forwarder,
 			join,
-			rejoin: (session) => connect(networkOf(session)),
+			rejoin: (session) => Effect.andThen(startForwarder, connect(networkOf(session))),
 			leave: (session) => Effect.asVoid(removeNetwork(networkOf(session))),
 		} satisfies EgressNetwork
 	})

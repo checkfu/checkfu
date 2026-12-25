@@ -26983,7 +26983,7 @@
 										"items": {
 											"$ref": "#/components/schemas/AutomationPlatformTrigger"
 										},
-										"maxItems": 16,
+										"maxItems": 17,
 										"description": "Platform events that start this automation. Send an empty list to clear them."
 									},
 									"polling": {
@@ -29447,7 +29447,7 @@
 										"items": {
 											"$ref": "#/components/schemas/AutomationPlatformTrigger"
 										},
-										"maxItems": 16,
+										"maxItems": 17,
 										"description": "Platform events that start this automation. Send an empty list to clear them."
 									},
 									"polling": {
@@ -50247,7 +50247,7 @@
 						"items": {
 							"$ref": "#/components/schemas/AutomationPlatformTrigger"
 						},
-						"maxItems": 16,
+						"maxItems": 17,
 						"description": "Platform events that start this automation. Send an empty list to clear them."
 					},
 					"polling": {
@@ -53226,6 +53226,29 @@
 							}
 						},
 						"required": ["state"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"state": {
+								"type": "string",
+								"enum": ["unknown"],
+								"description": "The machine was up, and its self-hosted runner has not called for more than 45 seconds. Whether something still runs in it is not known, and settled does not count it. Start the runner again to reach the machine."
+							},
+							"runner_seen_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "When a runner of the environment last called; null when no call is on record."
+							}
+						},
+						"required": ["state", "runner_seen_at"],
 						"additionalProperties": false
 					},
 					{
@@ -58039,6 +58062,7 @@
 						"enum": [
 							"session.status_idled",
 							"session.status_terminated",
+							"session.outputs_recorded",
 							"automation_run.succeeded",
 							"automation_run.failed",
 							"automation_run.skipped",
@@ -58070,7 +58094,7 @@
 				"items": {
 					"$ref": "#/components/schemas/AutomationPlatformTrigger"
 				},
-				"maxItems": 16
+				"maxItems": 17
 			},
 			"AutomationRepositoryParams": {
 				"type": "object",
@@ -67253,7 +67277,7 @@
 					},
 					"settled": {
 						"type": "boolean",
-						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose state is unknown is not counted. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 					},
 					"id": {
 						"type": "string",
@@ -70151,7 +70175,7 @@
 					},
 					"settled": {
 						"type": "boolean",
-						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose state is unknown is not counted. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 					},
 					"id": {
 						"type": "string",
