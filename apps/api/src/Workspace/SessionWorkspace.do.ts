@@ -136,6 +136,7 @@ import { MEMORY_UNREAD, makeMachineMounts } from "./MachineMounts.ts"
 import {
 	loadSessionMountPlan,
 	makeSessionMemoryWriteBack,
+	withLeftOutMemory,
 	withNotSavedMemory,
 } from "./MountMaterializer.ts"
 import { makeWorkspaceAgentClient, sandboxAgentTransport } from "./WorkspaceAgentBridge.ts"
@@ -1384,15 +1385,18 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						)
 					}
 					return machineMounts
-						.use(signal, async (unsaved) =>
-							withNotSavedMemory(
-								await commandThenMemory(
-									run,
-									async (result) =>
-										withNotSavedMemory(result, await machineMounts.saveAndTell(signal)),
-									signal,
+						.use(signal, async (unsaved, leftOut) =>
+							withLeftOutMemory(
+								withNotSavedMemory(
+									await commandThenMemory(
+										run,
+										async (result) =>
+											withNotSavedMemory(result, await machineMounts.saveAndTell(signal)),
+										signal,
+									),
+									unsaved,
 								),
-								unsaved,
+								leftOut,
 							),
 						)
 						.catch((error: unknown) => failed(messageOf(error)))

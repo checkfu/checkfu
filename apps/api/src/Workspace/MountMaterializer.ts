@@ -42,6 +42,7 @@ interface MaterializedSkill {
 }
 
 const MAX_POSIX_SEGMENT_BYTES = 255
+const MAX_LEFT_OUT_NAMED = 10
 const textEncoder = new TextEncoder()
 const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
@@ -607,6 +608,16 @@ const setWritableDirectoryModes = (
 		])
 	})
 
+/** The folders and files of memory that `materializeSandboxMounts` leaves out for their names. */
+export const memoryLeftOut = ({ memoryStores = [] }: SandboxMountPlanInput): Array<string> =>
+	memoryStores.flatMap(({ name, files }) =>
+		fitsPosixPathSegments(name)
+			? files
+					.filter(({ relativePath }) => !fitsPosixPathSegments(relativePath))
+					.map(({ relativePath }) => `${MEMORY_MOUNT_ROOT}/${name}/${relativePath}`)
+			: [`${MEMORY_MOUNT_ROOT}/${name}`],
+	)
+
 /**
  * Materializes skills, session uploads, artifacts, and memory stores as real files inside a
  * SandboxMachine container before a turn starts. Read-only mounts are owned by `root:root` with
@@ -1062,7 +1073,7 @@ const runMemorySyncScript = (
 	args: ReadonlyArray<string>,
 	stdin: string,
 ): Effect.Effect<ExecResult, SandboxError> =>
-	sandbox.exec(["/usr/bin/python3", "-I", "-c", MEMORY_SYNC_SCRIPT, ...args], {
+	sandbox.exec(["/usr/bin/python3", "-I", "-X", "utf8", "-c", MEMORY_SYNC_SCRIPT, ...args], {
 		user: AGENT_UNIX_USER,
 		stdin,
 	})
@@ -1133,23 +1144,37 @@ function tooLargeReason(storeName: string, relativePath: string): string {
 	return `Memory file '${storeName}/${relativePath}' exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes.`
 }
 
+const withNote = (
+	result: WorkspaceToolResult,
+	heading: string,
+	lines: ReadonlyArray<string>,
+): WorkspaceToolResult =>
+	lines.length === 0
+		? result
+		: {
+				...result,
+				content: [...result.content, { type: "text", text: `${heading}\n${lines.join("\n")}` }],
+			}
+
 /** A command's result with a note after its output naming the memory files that were not saved. */
 export const withNotSavedMemory = (
 	result: WorkspaceToolResult,
 	notSaved: ReadonlyArray<string>,
 ): WorkspaceToolResult =>
-	notSaved.length === 0
-		? result
-		: {
-				...result,
-				content: [
-					...result.content,
-					{
-						type: "text",
-						text: `Not saved to memory; the store keeps what it had:\n${notSaved.join("\n")}`,
-					},
-				],
-			}
+	withNote(result, "Not saved to memory; the store keeps what it had:", notSaved)
+
+/** A command's result with a note after its output naming the memory that commands cannot see. */
+export const withLeftOutMemory = (
+	result: WorkspaceToolResult,
+	leftOut: ReadonlyArray<string>,
+): WorkspaceToolResult =>
+	withNote(
+		result,
+		`Commands do not see this memory, because a file or folder name in it is longer than ${MAX_POSIX_SEGMENT_BYTES} bytes. It is still in the store, and the read and edit tools reach it:`,
+		leftOut.length > MAX_LEFT_OUT_NAMED
+			? [...leftOut.slice(0, MAX_LEFT_OUT_NAMED), `and ${leftOut.length - MAX_LEFT_OUT_NAMED} more`]
+			: leftOut,
+	)
 
 /**
  * Compares `/mnt/memory/<store>` regular files against the turn-start SHA-256 baseline and writes
