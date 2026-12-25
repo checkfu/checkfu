@@ -26,7 +26,11 @@ export const readMachineStatus = <E, R>(
 			isObjectUpdating(defect)
 				? (workspace.serviceStatus?.(sessionId) ?? Effect.succeed([])).pipe(
 						Effect.catchDefect(() => Effect.succeed([])),
-						Effect.map((services) => ({ services, machine: null, working: false })),
+						Effect.map((services) => ({
+							services,
+							machine: { state: "unknown" as const },
+							working: false,
+						})),
 					)
 				: Effect.die(defect),
 		),

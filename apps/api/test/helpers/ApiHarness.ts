@@ -1205,7 +1205,9 @@ export const makePiDurableTestLayer = (
 							output_excerpt: "This test has no machine.",
 						},
 				),
-			...(machineStatus === undefined ? {} : { machineStatus: () => Effect.sync(machineStatus) }),
+			...(machineStatus === undefined
+				? {}
+				: { machineStatus: () => harnessCall(Effect.sync(machineStatus)) }),
 			workspaceProcess: (_sessionId, token, call) =>
 				processes === undefined
 					? Effect.succeed({ type: "missing" as const })

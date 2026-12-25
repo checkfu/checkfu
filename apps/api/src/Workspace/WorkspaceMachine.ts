@@ -562,6 +562,7 @@ export const makeWorkspaceMachine = (options: {
 	let attached: Sandbox | undefined
 	const calls = new Set<Promise<unknown>>()
 	let active = 0
+	let prewarming = false
 	const liveCommands = (incarnation: string) => {
 		const now = clock()
 		return (options.store.get<ReadonlyArray<ActiveCommand>>(COMMANDS) ?? []).filter(
@@ -1301,7 +1302,12 @@ export const makeWorkspaceMachine = (options: {
 				) {
 					return false
 				}
-				attached = (await settle(signal, true)).sandbox
+				prewarming = true
+				try {
+					attached = (await settle(signal, true)).sandbox
+				} finally {
+					prewarming = false
+				}
 				return active === 0
 			}),
 		inMachine: ((call, signal?: AbortSignal, access?: SandboxCallOptions) =>
@@ -1366,6 +1372,8 @@ export const makeWorkspaceMachine = (options: {
 		engaged: (): boolean => record().phase !== "local",
 		asleep: (): boolean => record().phase === "asleep",
 		busy,
+		/** Whether it starts ahead of the first command. */
+		prewarming: (): boolean => prewarming,
 		gone,
 		awake: (): boolean => record().phase === "awake" && record().incarnation !== "",
 		command: async (

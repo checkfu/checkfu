@@ -34,6 +34,8 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 	const machine = {
 		up: true,
 		answers: true,
+		/** Holds the next open until it resolves. */
+		opens: Promise.resolve(),
 		/** Whether anything can be asked of the machine's host. */
 		reachable: true,
 		incarnation: 1,
@@ -108,7 +110,12 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		open: () =>
 			Effect.suspend((): Effect.Effect<Sandbox, SandboxError> => {
 				machine.opened += 1
-				return machine.reachable ? Effect.succeed(sandbox()) : Effect.fail(NO_HOST)
+				return machine.reachable
+					? Effect.as(
+							Effect.promise(() => machine.opens),
+							sandbox(),
+						)
+					: Effect.fail(NO_HOST)
 			}),
 		remove: () =>
 			Effect.suspend(() => {
@@ -273,6 +280,26 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		expect(await read()).toEqual({
 			services: [],
 			machine: { state: "asleep" },
+			working: false,
+		})
+	})
+
+	it("says that a machine starts while it starts ahead of the first command", async () => {
+		using session = await awakeSession("sess_prewarm", "asleep")
+		const read = () => Effect.runPromise(session.workspace.machineStatus("sess_prewarm"))
+		const opens = Promise.withResolvers<void>()
+		session.machine.opens = opens.promise
+		const started = Effect.runPromise(session.workspace.prewarm(TURN, "on_tool_call"))
+		await vi.waitFor(() => expect(session.machine.opened).toBe(1))
+		expect(await read()).toEqual({
+			services: [],
+			machine: { state: "awake", reason: "command", sleepsAt: null },
+			working: true,
+		})
+		opens.resolve()
+		await started
+		expect(await read()).toMatchObject({
+			machine: { state: "awake", reason: "idle_timer" },
 			working: false,
 		})
 	})
