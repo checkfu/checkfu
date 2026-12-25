@@ -246,6 +246,34 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("says what to type for a first guess at login, delete and a schedule", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const schedule = ["automations", "create", "--name", "Morning", "--schedule", "0 9 * * *"]
+				for (const [args, hint] of [
+					[
+						["login", "https://api.example.com"],
+						"checkfu --base-url https://api.example.com login?",
+					],
+					[["agents", "delete", "--agent-id", "agent_1"], "Did you mean checkfu agents archive?"],
+					[["automations", "delete"], "Did you mean checkfu automations archive?"],
+					[schedule, "--schedule takes JSON, YAML or @file, not plain text."],
+					[schedule, "checkfu automations create --help shows its shape."],
+				] as const) {
+					const result = yield* cli.run([...args])
+					expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(result.stderr).toContain(hint)
+				}
+				for (const args of [
+					["login", "extra"],
+					["models", "delete"],
+				]) {
+					expect((yield* cli.run(args)).stderr).not.toContain("Did you mean")
+				}
+			}),
+		),
+	)
 	it.live("reports one mistake once", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

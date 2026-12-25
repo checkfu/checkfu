@@ -21,6 +21,7 @@ import type {
 	ChannelImageSource,
 } from "../Connection/VaultChannelFile.ts"
 import type { WorkspaceCredential } from "../Connection/WorkspaceCredentials.ts"
+import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { makeStoreFile } from "../Files/StoreFile.ts"
 import { idempotentId } from "../ResourceIds.ts"
 import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
@@ -183,6 +184,7 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 	const vault = yield* InboundChannelVault
 	const canReadImages = yield* ModelImageSupport
 	const customProviders = yield* configuredApiCustomProviders
+	const savedProviders = yield* ProviderCredentialRegistry
 	const mountFile = yield* makeMountSessionFile
 	const supported = Effect.fnUntraced(function* (session: SessionViewSnapshot) {
 		const version = yield* tenants
@@ -207,7 +209,7 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 			customProviders,
 			session.workspace_id,
 			canReadImages,
-		)
+		).pipe(Effect.provideService(ProviderCredentialRegistry, savedProviders))
 		return outcome.supported
 	})
 	const prepare = Effect.fnUntraced(function* (

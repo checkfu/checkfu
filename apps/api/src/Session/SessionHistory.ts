@@ -47,9 +47,9 @@ const bodyOf = (e: string): string =>
 	`CASE WHEN ${e}.type IN (${MESSAGE_TYPES}, ${TOOL_RESULT_TYPES}) AND ${e}.spillover_r2_key IS NULL THEN (SELECT group_concat(json_extract(part.value, '$.text'), char(10)) FROM json_each(${e}.payload_json, '$.content') AS part WHERE json_extract(part.value, '$.type') = 'text') END`
 
 const READ_SQL = [
-	"WITH scanned AS (SELECT seq, type, payload_json, spillover_r2_key FROM events WHERE turn = ? AND seq >= ? ORDER BY seq ASC LIMIT ?),",
-	`texts AS MATERIALIZED (SELECT seq, type, spillover_r2_key IS NOT NULL AS spilled, ${bodyOf("scanned")} AS body FROM scanned)`,
-	"SELECT seq, type, spilled, length(body) AS chars, substr(body, CASE WHEN seq = ? THEN ? ELSE 0 END + 1, ?) AS part FROM texts ORDER BY seq ASC",
+	"WITH scanned AS (SELECT seq, type, payload_json, spillover_r2_key, archive_r2_key FROM events WHERE turn = ? AND seq >= ? ORDER BY seq ASC LIMIT ?),",
+	`texts AS MATERIALIZED (SELECT seq, type, spillover_r2_key IS NOT NULL OR archive_r2_key IS NOT NULL AS stored_apart, ${bodyOf("scanned")} AS body FROM scanned)`,
+	"SELECT seq, type, stored_apart, length(body) AS chars, substr(body, CASE WHEN seq = ? THEN ? ELSE 0 END + 1, ?) AS part FROM texts ORDER BY seq ASC",
 ].join(" ")
 
 /** Events one indexing step reads; a search indexes what is new in steps of this size. */
@@ -177,14 +177,14 @@ export const searchHistory = (
 	indexHistory(sql)
 	const types =
 		input.author === undefined ? `${MESSAGE_TYPES}, ${TOOL_RESULT_TYPES}` : TYPES_OF[input.author]
-	const filters = [
+	const inRange = [
 		`e.type IN (${types})`,
 		"e.seq < ?",
 		"e.turn > ?",
 		"e.turn < ?",
 		"(e.type <> 'user.message' OR e.turn <> ?)",
-		`(${HISTORY_RESULT}) IS NOT TRUE`,
 	].join(" AND ")
+	const filters = `${inRange} AND (${HISTORY_RESULT}) IS NOT TRUE`
 	const bounds = [
 		input.beforeSeq ?? Number.MAX_SAFE_INTEGER,
 		input.turnAfter ?? -1,
@@ -197,7 +197,7 @@ export const searchHistory = (
 	)
 	const rows = sqlAll(
 		sql,
-		`WITH hits AS (SELECT rowid AS seq, bm25(history_index) AS rank FROM history_index WHERE history_index MATCH ?) SELECT e.seq, e.turn, e.type, ${bodyOf("e")} AS body FROM hits JOIN events AS e ON e.seq = hits.seq WHERE ${filters} ORDER BY hits.rank, e.seq DESC LIMIT ?`,
+		`WITH hits AS (SELECT rowid AS seq, bm25(history_index) AS rank FROM history_index WHERE history_index MATCH ?) SELECT e.seq, e.turn, e.type, ${bodyOf("e")} AS body FROM hits JOIN events AS e ON e.seq = hits.seq WHERE e.archive_r2_key IS NULL AND ${filters} ORDER BY hits.rank, e.seq DESC LIMIT ?`,
 		query,
 		...bounds,
 		limit,
@@ -224,9 +224,17 @@ export const searchHistory = (
 		`SELECT count(*) AS n FROM events AS e INDEXED BY events_spilled_idx WHERE e.spillover_r2_key IS NOT NULL AND ${filters}`,
 		...bounds,
 	)
+	// An archived result no longer says which tool gave it, so one of a history tool counts too.
+	const [archived] = sqlAll(
+		sql,
+		`SELECT count(*) AS n FROM events AS e INDEXED BY events_turn_idx WHERE e.turn <= (SELECT archived_through_turn FROM session_meta WHERE id = 1) AND e.archive_r2_key IS NOT NULL AND ${inRange}`,
+		...bounds,
+	)
 	return {
 		matches,
-		unavailable: spilled === undefined ? 0 : rowNumber(spilled, "n"),
+		unavailable:
+			(spilled === undefined ? 0 : rowNumber(spilled, "n")) +
+			(archived === undefined ? 0 : rowNumber(archived, "n")),
 		nextBeforeSeq: null,
 	}
 }
@@ -255,7 +263,7 @@ export const readHistory = (sql: DoSql, input: HistoryReadInput): HistoryTurnPag
 		if (budget === 0) {
 			return { turn: input.turn, messages, next: { seq, offset: 0 } }
 		}
-		if (rowNumber(row, "spilled") !== 0) {
+		if (rowNumber(row, "stored_apart") !== 0) {
 			messages.push({ seq, author, text: null, offset: 0 })
 			continue
 		}

@@ -4582,7 +4582,9 @@ const channelObject = Effect.gen(function* () {
 							thread: interaction.channelId,
 							...senderOf(interaction.sender),
 						})
-						return discordRefusal("This interaction is not supported.")
+						return discordRefusal(
+							"That message is too long for me to read. You can send a shorter one.",
+						)
 					}
 					const admitted = yield* enqueue({
 						deliveryId: interaction.id,

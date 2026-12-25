@@ -44,12 +44,14 @@ const formatSearchPage = (page: HistorySearchPage): string => {
 	}
 	if (page.unavailable > 0) {
 		lines.push(
-			`${page.unavailable} message(s) here are too large to search; read their turns with ${READ_HISTORY_TOOL}.`,
+			`${page.unavailable} message(s) or tool result(s) here could not be searched: they are too large, or were archived with an older turn.`,
 		)
 	}
 	lines.push(
 		page.nextBeforeSeq === null
-			? "The whole history has been searched."
+			? page.unavailable > 0
+				? "Everything else in the history has been searched."
+				: "The whole history has been searched."
 			: `Earlier history is not searched yet: call ${SEARCH_HISTORY_TOOL} with the same query and cursor "${page.nextBeforeSeq}".`,
 	)
 	return lines.join("\n")
@@ -60,7 +62,7 @@ const formatTurnPage = (page: HistoryTurnPage): string => {
 	const parts = page.messages.map((message) => {
 		const heading = `[turn ${page.turn}, event ${message.seq}, ${message.author}${message.offset > 0 ? `, from character ${message.offset}` : ""}]`
 		return message.text === null
-			? `${heading}\n(This message is too large to read here.)`
+			? `${heading}\n(This entry cannot be read here: it is too large, or was archived with its turn.)`
 			: `${heading}\n${message.text}`
 	})
 	if (parts.length === 0) {
@@ -127,7 +129,7 @@ export const historyExtension = (history: PiHistory): Extension =>
 		tools: [
 			defineTool({
 				name: SEARCH_HISTORY_TOOL,
-				description: `Search this whole session's earlier user and agent messages and tool results, including ones no longer in your context. An entry matches when it holds every word of the query or a word of the same stem, ignoring case. Returns up to ${HISTORY_SEARCH_MATCHES} matches (limit, up to ${HISTORY_MAX_SEARCH_MATCHES}), best first, each with its turn, event number, author and a short excerpt; read around a match with ${READ_HISTORY_TOOL}.`,
+				description: `Search this whole session's earlier user and agent messages and tool results, including ones no longer in your context. An entry matches when it holds every word of the query or a word of the same stem, ignoring case. Returns up to ${HISTORY_SEARCH_MATCHES} matches (limit, up to ${HISTORY_MAX_SEARCH_MATCHES}), best first, each with its turn, event number, author and a short excerpt; read around a match with ${READ_HISTORY_TOOL}. Entries that are too large and tool results archived with an older turn cannot be searched; the answer says how many there are.`,
 				parameters: obj({
 					query: str({
 						description: "Words to find.",
@@ -178,7 +180,7 @@ export const historyExtension = (history: PiHistory): Extension =>
 			}),
 			defineTool({
 				name: READ_HISTORY_TOOL,
-				description: `Read the user and agent messages and tool results of one turn of this session, in order, including turns no longer in your context. Returns up to ${HISTORY_READ_CHARS} characters and a cursor for the rest of a long turn; to read around a search match, pass its turn and the cursor "<event>:0".`,
+				description: `Read the user and agent messages and tool results of one turn of this session, in order, including turns no longer in your context. Returns up to ${HISTORY_READ_CHARS} characters and a cursor for the rest of a long turn, and names an entry that is too large or archived without its text; to read around a search match, pass its turn and the cursor "<event>:0".`,
 				parameters: obj({
 					turn: int({ description: "The turn's number.", minimum: 1 }),
 					cursor: opt(str({ description: "The cursor an earlier call for this turn returned." })),
