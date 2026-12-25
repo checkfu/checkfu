@@ -377,6 +377,7 @@ const normalizeSearchKey = (text: string): string =>
 
 const formatPositionCursor = (createdAt: number, id: string): string => `${createdAt}:${id}`
 
+/** The position a list cursor names, and null when there is no cursor or it cannot be read. */
 export const parsePositionCursor = (
 	cursor: string | undefined,
 ): { readonly created_at: number; readonly id: string } | null => {

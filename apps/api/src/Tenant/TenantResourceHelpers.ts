@@ -18,6 +18,7 @@ import type {
 	TenantEnvironmentRecord,
 } from "./TenantResourceStore.ts"
 
+/** The agent's git identity as a field, left out when it has none. */
 export const gitIdentityField = (text: string) => {
 	const identity = decodeAgentGitIdentity(text)
 	return identity === undefined ? {} : { git_identity: identity }
