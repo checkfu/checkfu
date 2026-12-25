@@ -3901,6 +3901,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (current.status === "running") {
 						return yield* reject(409, `Session ${sessionId} cannot change runtime while running.`)
 					}
+					if (current.requires_action) {
+						return yield* reject(
+							409,
+							`Session ${sessionId} cannot change runtime while a tool action is unanswered.`,
+						)
+					}
 					const agent = yield* resolvePinnedAgent(
 						current.agent_id,
 						current.agent_version,
