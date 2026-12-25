@@ -28,6 +28,12 @@ import type {
 const isMemoryPath = Schema.is(MemoryPath)
 const utf8 = new TextEncoder()
 
+const accepted = ({ content_sha256 }: { readonly content_sha256: string }): MemoryOutcome => ({
+	ok: true,
+	content_sha256,
+	receipt: null,
+})
+
 const refused = (code: MemoryErrorCode, message: string): MemoryOutcome => ({
 	ok: false,
 	code,
@@ -204,7 +210,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 					sessionId,
 				})
 				.pipe(
-					Effect.map(({ content_sha256 }): MemoryOutcome => ({ ok: true, content_sha256 })),
+					Effect.map(accepted),
 					Effect.catch((error) =>
 						Effect.succeed(
 							error._tag === "MemoryPathConflict" &&
@@ -319,10 +325,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 						author: sessionAuthor(sessionId),
 					})
 					.pipe(
-						Effect.map(({ content_sha256 }): MemoryOutcome => ({
-							ok: true,
-							content_sha256,
-						})),
+						Effect.map(accepted),
 						Effect.catch((error) => Effect.succeed(rejection(error._tag, name, path))),
 					)
 			}),

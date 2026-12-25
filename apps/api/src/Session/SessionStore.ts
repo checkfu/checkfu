@@ -70,6 +70,7 @@ import { changeMounts } from "./SessionMountChange.ts"
 import type { SessionMountChange } from "./SessionMountChange.ts"
 import {
 	acceptsModelRequest,
+	budgetReportTurn,
 	CURRENT_STEP_SCHEMA_VERSION,
 	buildContainerRebuildSeed,
 	checkRunSpendAdmission,
@@ -323,6 +324,7 @@ export const decodeIdleWebhook = Schema.decodeUnknownSync(
 			sessionId: Schema.String,
 			seq: Schema.Int,
 			occurred_at: Schema.Int,
+			turn: Schema.optionalKey(Schema.Int),
 		}),
 	),
 )
@@ -556,6 +558,10 @@ export interface ScheduledInputRow {
 export type ScheduleUserMessageResult =
 	| { readonly status: "scheduled"; readonly turn: number }
 	| { readonly status: "duplicate"; readonly turn: number }
+	/** An event of another type has the ID. */
+	| { readonly status: "conflict" }
+	/** The message with the ID waited too long for a running slot. */
+	| { readonly status: "dropped" }
 	| { readonly status: "full"; readonly count: number }
 	| { readonly status: "not_found" }
 	| { readonly status: "archived" }
@@ -1143,9 +1149,9 @@ const decodeMeta = (row: SqlRow): SessionMeta => ({
 const SNAPSHOT_SELECT_SQL =
 	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
-/** The highest turn number after a turn that a message left, handed to that turn or taken back; one row, null when none did. */
+/** The highest turn number after a turn that a message left: handed to that turn, taken back, or dropped from the queue. One row, null when none did. */
 const LEFT_TURN_COLUMN =
-	"MAX(turn) AS left_turn FROM events WHERE turn > ? AND type IN ('user.message_steered', 'user.message_cancelled')"
+	"MAX(turn) AS left_turn FROM events WHERE turn > ? AND type IN ('user.message_steered', 'user.message_cancelled', 'session.status_queued')"
 
 /**
  * The turn number after the last one. One that a message left is not given again: its caller holds it as a run id.
@@ -1237,27 +1243,37 @@ export const makeSessionStore = (
 			identity.fingerprint,
 		) !== undefined
 
+	/**
+	 * Writes a session with its details in one step. A session that is there keeps its own, except a
+	 * fork, which has none until its events are in. `opened` is true for the call that wrote them.
+	 */
 	const initSession = (
-		input: Parameters<typeof initialize>[0] & { readonly forkIdentity?: ForkIdentity },
-	): InitSessionResult => {
-		const identity = input.forkIdentity
-		if (identity === undefined) {
-			return initialize(input)
-		}
-		return sql.transaction(() => {
-			if (readMetaAndState() !== null) {
-				return initialize(input)
+		input: Parameters<typeof initialize>[0] & {
+			readonly forkIdentity?: ForkIdentity
+			readonly idempotency?: ForkIdentity
+			readonly details?: Partial<SessionDetailsRecord>
+		},
+	): InitSessionResult & { readonly opened: boolean } =>
+		sql.transaction(() => {
+			const { fresh, ...result } = initialize(input)
+			const identity = input.forkIdentity ?? input.idempotency
+			if (fresh && identity !== undefined) {
+				sql.exec(
+					"INSERT INTO session_idempotency (key_hash,fingerprint,result_json,created_at) VALUES (?,?,'{}',?)",
+					identity.key_hash,
+					identity.fingerprint,
+					result.meta.createdAt,
+				)
 			}
-			const result = initialize(input)
-			sql.exec(
-				"INSERT INTO session_idempotency (key_hash,fingerprint,result_json,created_at) VALUES (?,?,'{}',?)",
-				identity.key_hash,
-				identity.fingerprint,
-				result.meta.createdAt,
-			)
-			return result
+			const opened =
+				input.details !== undefined &&
+				runtimeStore.getDetails().system_context_json ===
+					DEFAULT_SESSION_DETAILS.system_context_json
+			if (opened) {
+				runtimeStore.patchDetails(input.details)
+			}
+			return { ...result, opened }
 		})
-	}
 
 	const initialize = (input: {
 		readonly sessionId: string
@@ -1274,7 +1290,7 @@ export const makeSessionStore = (
 		readonly limitMicroUsd?: number
 		/** The workspace commit the session's machine starts from, when it begins from another's save. */
 		readonly headCommitId?: string
-	}): InitSessionResult => {
+	}): InitSessionResult & { readonly fresh: boolean } => {
 		const ended = sqlOne(
 			sql,
 			"SELECT EXISTS (SELECT 1 FROM session_deletion WHERE id = 1) AS deleting, EXISTS (SELECT 1 FROM session_tombstone WHERE id = 1) AS retired",
@@ -1318,9 +1334,10 @@ export const makeSessionStore = (
 			if (existing === null) {
 				throw new Error("SessionDO has not been initialized")
 			}
-			return existing
+			return { ...existing, fresh: false }
 		}
 		return {
+			fresh: true,
 			meta: {
 				sessionId: input.sessionId,
 				tenantId: input.tenantId,
@@ -1363,12 +1380,16 @@ export const makeSessionStore = (
 	/**
 	 * What to report to the Automation run whose budget holds this session, once a request settled: the
 	 * spend of every turn up to the request's own, because a run that has ended still counts the first.
+	 * A context change is counted only by a run still going, so the first turn's report leaves it out.
 	 * Null when no budget holds the session.
 	 */
 	const getRunBudgetReport = (requestId: string): SessionRunBudgetReport | null => {
+		const counted = isContextChangeRequest(requestId)
+			? "turn <= r.turn"
+			: `turn <= r.turn AND (r.turn > 1 OR ${MADE_BY_ITS_TURN})`
 		const row = sqlOne(
 			sql,
-			"SELECT json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') AS run_id, m.session_id, r.turn, (SELECT SUM(cost_micro_usd) FROM session_model_requests WHERE turn <= r.turn) AS spent, (SELECT SUM(priced = 0) FROM session_model_requests WHERE turn <= r.turn) AS unpriced FROM session_model_requests r JOIN session_meta m ON m.id = 1 JOIN session_details d ON d.id = 1 WHERE r.request_id = ? AND json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') IS NOT NULL",
+			`SELECT json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') AS run_id, m.session_id, r.turn, (SELECT SUM(cost_micro_usd) FROM session_model_requests WHERE ${counted}) AS spent, (SELECT SUM(priced = 0) FROM session_model_requests WHERE ${counted}) AS unpriced FROM session_model_requests r JOIN session_meta m ON m.id = 1 JOIN session_details d ON d.id = 1 WHERE r.request_id = ? AND json_extract(NULLIF(d.system_context_json, ''), '$.budget_run_id') IS NOT NULL`,
 			requestId,
 		)
 		return row === undefined
@@ -1377,7 +1398,7 @@ export const makeSessionStore = (
 					runId: rowString(row, "run_id"),
 					report: {
 						payer_id: rowString(row, "session_id"),
-						turn: rowNumber(row, "turn"),
+						turn: budgetReportTurn(requestId, rowNumber(row, "turn")),
 						spent_micro_usd: rowNumber(row, "spent"),
 						unpriced_requests: rowNumber(row, "unpriced"),
 					},
@@ -1598,6 +1619,10 @@ export const makeSessionStore = (
 					)
 				: []
 		if (action.type === "archive" || transition.state.status === "terminated") {
+			forgetReceiptsInTx([
+				...listPendingInputs().map(({ inputId }) => inputId),
+				...listScheduledInputs().map(({ inputId }) => inputId),
+			])
 			sql.exec("DELETE FROM pending_inputs")
 			sql.exec("DELETE FROM scheduled_inputs")
 		}
@@ -1665,6 +1690,31 @@ export const makeSessionStore = (
 		}
 	}
 
+	/**
+	 * Removes what the events route and the runner answer a repeat with, for messages that will never run. Without
+	 * it a repeat reads the log, which says so. A message taken back keeps its receipts: a late retry must not
+	 * bring it back.
+	 */
+	const forgetReceiptsInTx = (inputIds: ReadonlyArray<string>): void => {
+		if (inputIds.length === 0) {
+			return
+		}
+		const sent = submittedSessionEventId(readSessionIds().sessionId, "evt:")
+		for (const inputId of inputIds) {
+			if (!inputId.startsWith(sent)) {
+				continue
+			}
+			const receipt = sqlOne(
+				sql,
+				"DELETE FROM session_idempotency WHERE key_hash = ? RETURNING key_hash",
+				`evt:${inputId.slice(sent.length)}`,
+			)
+			if (receipt !== undefined) {
+				sql.exec("DELETE FROM session_idempotency WHERE key_hash = ?", `runner:evt:${inputId}`)
+			}
+		}
+	}
+
 	const listPendingInputs = (): ReadonlyArray<PendingInputRow> =>
 		sqlAll(
 			sql,
@@ -1709,10 +1759,18 @@ export const makeSessionStore = (
 			}
 			const turn = state.turn + 1
 			const known =
-				sqlOne(sql, "SELECT input_id FROM scheduled_inputs WHERE input_id = ?", input.inputId) ??
-				sqlOne(sql, "SELECT event_id FROM events WHERE event_id = ?", input.inputId)
+				sqlOne(
+					sql,
+					"SELECT 'user.message' AS type, NULL AS turn FROM scheduled_inputs WHERE input_id = ?",
+					input.inputId,
+				) ?? sqlOne(sql, "SELECT type, turn FROM events WHERE event_id = ?", input.inputId)
 			if (known !== undefined) {
-				return { status: "duplicate" as const, turn }
+				if (rowString(known, "type") !== "user.message") {
+					return { status: "conflict" as const }
+				}
+				return rowNullableNumber(known, "turn") === 0
+					? { status: "dropped" as const }
+					: { status: "duplicate" as const, turn }
 			}
 			const counted = sqlOne(sql, "SELECT count(*) AS n FROM scheduled_inputs")
 			const count = counted === undefined ? 0 : rowNumber(counted, "n")
@@ -2065,10 +2123,21 @@ export const makeSessionStore = (
 				sql.exec("UPDATE events SET turn = 0 WHERE event_id = ?", inputId)
 				sql.exec("DELETE FROM pending_inputs WHERE input_id = ?", inputId)
 			}
+			forgetReceiptsInTx(late.map(({ inputId }) => inputId))
 			const kept = new Set(listPendingInputs().map(({ payload }) => payload.turn))
-			for (const left of new Set(late.map(({ payload }) => payload.turn))) {
-				if (!kept.has(left)) {
-					clearRunSettings(left)
+			for (const { inputId, payload } of late) {
+				const left = payload.turn
+				if (kept.has(left)) {
+					continue
+				}
+				clearRunSettings(left)
+				// Keeps the number from the next message, whose run would answer to the dropped one's ID.
+				if (left > 1) {
+					sql.exec(
+						"UPDATE events SET turn = ? WHERE event_id = ?",
+						left,
+						queuedInputEventId(readSessionIds().sessionId, inputId),
+					)
 				}
 			}
 			const { sessionId, tenantId } = readSessionIds()
@@ -4109,6 +4178,7 @@ FROM session_meta WHERE id=1`,
 			workspaceId: meta.tenantId,
 			seq: settled.seq,
 			occurred_at: settled.createdAt,
+			turn,
 		}
 		return {
 			events,

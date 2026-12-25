@@ -2,6 +2,7 @@ import { TenantUsageStore } from "../src/Tenant/TenantDataStores.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import { SessionId } from "@checkfu/domain/Session"
+import { CONTEXT_CHANGE_REQUEST_PREFIX } from "@checkfu/pi/session-protocol"
 import { emptyTokenCounts } from "@checkfu/pi/usage"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
@@ -11,9 +12,10 @@ import * as Schedule from "effect/Schedule"
 import { expect, it } from "vitest"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import { SessionRunner, makeSessionRunnerRemote } from "../src/Session/SessionRunner.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionObjectController } from "../src/Session/Session.do.ts"
+import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
 import { makeAutomationRunObjectController } from "../src/Workflow/AutomationRun.do.ts"
 import {
@@ -957,3 +959,130 @@ it.each([
 		}
 	},
 )
+
+it("holds a compact to the run's budget only while the run goes on, and names the limit that refused it", async () => {
+	const db = makeTestDoSql()
+	const now = () => Date.UTC(2026, 11, 24, 9, 0, 0)
+	const tenants = makeTenantClientMemory(now)
+	const repos = makeRepoClientMemory(now)
+	const runs = makeAutomationClientMemory(now, { autoFireAlarms: false })
+	const session = makeSessionObjectController({
+		sql: db.sql,
+		alarmPlatform: { setAlarm: () => {}, deleteAlarm: () => {} },
+		now,
+		tenants: tenants.service,
+		repos: repos.service,
+		automations: runs.service,
+		harness: {
+			runTurn: () => Effect.never,
+			interrupt: () => Effect.void,
+			storeRepositoryToken: () => Effect.void,
+			discardWorkspace: () => Effect.void,
+			eraseSession: () => Effect.void,
+		},
+	})
+	const session_id = SessionId.make("sesn_compact_budget")
+	const begin = (request_id: string) =>
+		session.beginModelUsage({
+			session_id,
+			request_id,
+			turn: 1,
+			provider: "openai",
+			model: "gpt-4o-mini",
+			pricing_json: '{"type":"unknown","reason":"price_unavailable"}',
+		})
+	const settle = (request_id: string, micro_usd: number) =>
+		session.settleModelUsage({
+			session_id,
+			request_id,
+			...emptyTokenCounts,
+			usage_known: true,
+			cost: { type: "catalog_estimate", micro_usd },
+		})
+	const summary = (n: number) => `${CONTEXT_CHANGE_REQUEST_PREFIX}${n}`
+	const refusedBy = (
+		stop: "budget_reached" | "budget_unavailable",
+		tenantClient: Pick<typeof tenants.service, "forTenant"> = tenants.service,
+	) =>
+		makeSessionRunnerRemote({ forSession: () => session }, tenantClient, undefined, {
+			forkConversation: () => Effect.succeed(false),
+			changeContext: () => Effect.succeed(stop),
+		})
+			.changeContext({
+				session_id,
+				workspace_id: DEFAULT_WORKSPACE_ID,
+				change: { _tag: "Compact" },
+			})
+			.pipe(Effect.provideService(AutomationClient, runs.service))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const run = runs.service.forRun("arun_1")
+				yield* run.initRun({
+					runId: "arun_1",
+					automationId: "auto_1",
+					tenantId: DEFAULT_WORKSPACE_ID,
+					triggerJson: "{}",
+					graphJson: '{"run_budget_micro_usd":100}',
+				})
+				yield* session.init({
+					sessionId: session_id,
+					tenantId: DEFAULT_WORKSPACE_ID,
+					agentId: "agnt_1",
+					agentVersion: 1,
+					environmentId: "env_1",
+					harness: "pi",
+					model: "gpt-4o-mini",
+				})
+				session.store.patchDetails({ system_context_json: '{"budget_run_id":"arun_1"}' })
+				yield* session.applyAction({ type: "set_spend_limit", limitMicroUsd: 1000 })
+				yield* session.applyAction({ type: "start_turn", runId: "run_1" })
+				expect(yield* begin("req_1")).toMatchObject({ ok: true })
+				yield* settle("req_1", 60)
+				yield* session.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+
+				// While the run goes on, a compact spends from its budget.
+				expect(yield* begin(summary(1))).toEqual({ ok: true, capped: true })
+				yield* settle(summary(1), 40)
+				expect(yield* begin(summary(2))).toMatchObject({ ok: false, stop_reason: "budget_reached" })
+				// The session has a limit of its own with room left, which is not what refused it.
+				expect(yield* refusedBy("budget_reached")).toEqual({
+					status: "spend_refused",
+					by: { limit: "automation_run", reason: "limit_reached" },
+				})
+
+				runs.runStoreFor("arun_1").finishRun({
+					status: "completed",
+					outputsJson: '{"result":"done"}',
+					error: null,
+					positionJson: "{}",
+				})
+				expect(yield* begin(summary(3))).toEqual({ ok: true, capped: true })
+				yield* settle(summary(3), 900)
+				expect(session.store.getRunBudgetReport("req_1")?.report).toMatchObject({
+					turn: 1,
+					spent_micro_usd: 60,
+				})
+				expect(yield* begin(summary(4))).toMatchObject({ ok: false, stop_reason: "budget_reached" })
+				expect(yield* refusedBy("budget_reached")).toEqual({
+					status: "spend_refused",
+					by: { limit: "session", reason: "limit_reached" },
+				})
+				// Budgets that cannot be read are not blamed on the session's limit.
+				expect(
+					yield* refusedBy("budget_unavailable", {
+						forTenant: (id) => ({
+							...tenants.service.forTenant(id),
+							blockingWorkspaceBudget: () => Effect.die(new Error("out of reach")),
+						}),
+					}),
+				).toEqual({ status: "spend_refused", by: { limit: "unknown" } })
+			}),
+		)
+	} finally {
+		db.close()
+		tenants.close()
+		repos.close()
+		runs.close()
+	}
+})
