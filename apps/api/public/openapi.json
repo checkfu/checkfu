@@ -19621,7 +19621,9 @@
 						"name": "status",
 						"in": "query",
 						"schema": {
-							"$ref": "#/components/schemas/SessionRunStatus"
+							"type": "string",
+							"enum": ["queued", "running", "requires_action", "completed", "stopped", "failed"],
+							"description": "Only runs with this status: completed, stopped or failed. A run that is queued, running or waiting for an answer (requires_action) is not in this list; list the runs of its session to see it."
 						},
 						"required": false
 					},

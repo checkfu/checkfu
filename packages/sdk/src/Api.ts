@@ -9876,7 +9876,12 @@ const Sessions = HttpApiGroup.make("sessions")
 				agent_version: Schema.optionalKey(
 					positiveIntegerFromString("Agent version as a positive integer"),
 				),
-				status: Schema.optionalKey(SessionRunStatus),
+				status: Schema.optionalKey(
+					SessionRunStatus.annotate({
+						description:
+							"Only runs with this status: completed, stopped or failed. A run that is queued, running or waiting for an answer (requires_action) is not in this list; list the runs of its session to see it.",
+					}),
+				),
 				stop_reason: Schema.optionalKey(
 					Schema.String.annotate({
 						description:

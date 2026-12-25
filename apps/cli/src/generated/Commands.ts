@@ -12904,7 +12904,7 @@ const runsListCommand = CommandMake(
 			"failed",
 		]).pipe(
 			FlagWithDescription(
-				"queued: its messages wait for the running turn to end. running: the agent is working. requires_action: paused until the calls in stop_reason.event_ids are answered. completed: the agent ended its turn or refused. stopped: an interrupt, a spend limit or archiving the session ended it, or the session was archived before it started. A fork stops its copy of a run that had not ended. failed: an error ended it.",
+				"Only runs with this status: completed, stopped or failed. A run that is queued, running or waiting for an answer (requires_action) is not in this list; list the runs of its session to see it.",
 			),
 			FlagOptional,
 		),
