@@ -9,6 +9,7 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { firingLabel } from "../automation-firing-label.ts"
+import { automationZone } from "../automation-form-draft.ts"
 import { automationLinks } from "../automation-catalog-navigation.ts"
 import { readRunHistoryFilter } from "../automation-run-filter.ts"
 import { runResult, runSourceLabel } from "../automation-run-label.ts"
@@ -476,7 +477,7 @@ export const AutomationRun = Html.component({
 						})
 					: undefined
 			const schedule = automation?.schedule
-			const zone = schedule?.type === "cron" ? schedule.timezone : "UTC"
+			const zone = automationZone(schedule)
 			const result = run === undefined ? undefined : runResult(run)
 			const retainedOutputs =
 				run?.stored_outputs_available === true ||
@@ -757,7 +758,7 @@ export const AutomationRun = Html.component({
 									...Description(h, "Recorded", [time(run.created_at)]),
 									...(run.recovered_from === undefined
 										? []
-										: Description(h, "Recovered from", [
+										: Description(h, "Resumed from", [
 												link(runHref(run.recovered_from.run), `Run ${run.recovered_from.run}`),
 												run.recovered_from.branch === undefined
 													? `, step ${run.recovered_from.position} (${run.recovered_from.node})`

@@ -175,7 +175,7 @@ export const AutomationRunDelivery = Html.component({
 														? h.div.children(
 																h.p.children(
 																	outputOnly
-																		? "Delete this run’s stored step outputs? This also prevents failed-step recovery from using them."
+																		? "Delete this run’s stored step outputs? A failed run can then no longer resume from them."
 																		: "Delete this run’s stored input? This also deletes its stored step outputs and prevents delivery replay.",
 																),
 																h.div.attrs(sx(styles.actions)).children(
