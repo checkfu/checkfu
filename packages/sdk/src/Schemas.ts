@@ -1974,6 +1974,12 @@ export const SessionEventFields = {
 			description: "The id of the queued user.message that was taken back.",
 		}),
 	},
+	"user.message_steered": {
+		steered_event_id: ResourceId.annotate({
+			description: "The id of the queued user.message that was handed to the running turn.",
+		}),
+		turn: PositiveInt.annotate({ description: "The running turn the message joined." }),
+	},
 	"user.tool_confirmation": {
 		actor: Schema.optionalKey(Actor),
 		tool_use_id: ResourceId,
@@ -2436,6 +2442,7 @@ const StoredArtifactMount = ArtifactMount.mapFields((fields) => ({
 	older_copies: Schema.optionalKey(
 		Schema.Array(Schema.Struct({ path: Schema.String, sha256: Schema.String })),
 	),
+	saved_in_turn: Schema.optionalKey(Schema.Int),
 }))
 export const SessionMount = Schema.Union([
 	GitHubRepositoryMount,

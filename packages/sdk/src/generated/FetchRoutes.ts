@@ -422,6 +422,8 @@ export const sessionsInputsCancel =
 	"sessions.inputs.cancel DELETE /v1/sessions/{session_id}/inputs/{input_id} 0" as SdkFetchRoute<"sessions.inputs.cancel">
 export const sessionsInputsList =
 	"sessions.inputs.list GET /v1/sessions/{session_id}/inputs 0" as SdkFetchRoute<"sessions.inputs.list">
+export const sessionsInputsSteer =
+	"sessions.inputs.steer POST /v1/sessions/{session_id}/inputs/{input_id}/steer 0" as SdkFetchRoute<"sessions.inputs.steer">
 export const sessionsOutputsHistory =
 	"sessions.outputs.history GET /v1/sessions/{session_id}/outputs/history 0 page limit order" as SdkFetchRoute<"sessions.outputs.history">
 export const sessionsOutputsRetrieve =

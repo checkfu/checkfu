@@ -297,7 +297,6 @@ import { sessionCreateKey } from "../Session/SessionRuntimeStore.ts"
 import {
 	buildSessionViewSnapshot,
 	decodeSessionExtendedContext,
-	decodeSessionResourcesJson,
 	decodeSessionRuntimeJson,
 } from "../Session/SessionSnapshotCodec.ts"
 import { runHandedOff } from "../Session/SessionStore.ts"
@@ -540,7 +539,7 @@ const serializeResources = (
 			case "github_repository":
 				return { ...Struct.omit(resource, ["requires_token"]), ...times }
 			case "artifact":
-				return { ...Struct.omit(resource, ["older_copies"]), ...times }
+				return { ...Struct.omit(resource, ["older_copies", "saved_in_turn"]), ...times }
 			case "file":
 				return {
 					...resource,
@@ -775,6 +774,9 @@ const serializeSession = (
 	resources: serializeResources(snapshot.resources, { ...snapshot, resources_added_at }, goneFiles),
 })
 
+const noWaitingMessage = (sessionId: string, inputId: string) =>
+	`No message ${inputId} waits in session ${sessionId}; it may have joined a turn.`
+
 const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
 
 const queueFields = <const Reason extends string>(
@@ -841,6 +843,7 @@ export type DomainSessionEvent = {
 	readonly error_type?: unknown
 	readonly mcp_server_name?: unknown
 	readonly cancelled_event_id?: unknown
+	readonly steered_event_id?: unknown
 	readonly name?: unknown
 	readonly tool_kind?: unknown
 	readonly input?: unknown
@@ -987,6 +990,13 @@ export const serializeSessionEvent = (
 				type,
 				cancelled_event_id:
 					typeof event.cancelled_event_id === "string" ? event.cancelled_event_id : "",
+			}
+		case "user.message_steered":
+			return {
+				...base,
+				type,
+				steered_event_id: typeof event.steered_event_id === "string" ? event.steered_event_id : "",
+				turn: typeof event.turn === "number" ? event.turn : 1,
 			}
 		case "agent.message":
 			return {
@@ -1212,6 +1222,14 @@ const storedEventOf = (
 				type,
 				cancelled_event_id:
 					typeof parsed.cancelled_event_id === "string" ? parsed.cancelled_event_id : "",
+			}
+		case "user.message_steered":
+			return {
+				...base,
+				type,
+				steered_event_id:
+					typeof parsed.steered_event_id === "string" ? parsed.steered_event_id : "",
+				turn: typeof parsed.turn === "number" ? parsed.turn : Math.max(1, row.turn),
 			}
 		case "user.tool_confirmation": {
 			const rawToolUseId = typeof parsed.tool_use_id === "string" ? parsed.tool_use_id : ""
@@ -2001,6 +2019,27 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					yield* runner.ensureTurnActive(id, workspaceId)
 				}
 				return snapshot
+			})
+
+		// The turn a waiting message left when it was handed to the running one never runs: its id reads as the run
+		// that holds the message.
+		const runOfId = (sessionId: SessionId, runId: string) =>
+			Effect.gen(function* () {
+				const turn = turnOfSessionRunId(sessionId, runId)
+				if (turn === null) {
+					return null
+				}
+				const session = sessions.forSession(sessionId)
+				const run = yield* session.getRun(turn)
+				if (run !== null) {
+					return run
+				}
+				const left = (yield* session.readTurnEvents(turn, ["user.message_steered"])).findLast(
+					({ type }) => type === "user.message_steered",
+				)
+				const moved =
+					left === undefined ? undefined : parseJsonObj(left.payloadJson).steered_event_id
+				return typeof moved === "string" ? yield* session.getRunForEvent(moved) : null
 			})
 
 		const savedWorkspace = (id: SessionId) =>
@@ -4288,12 +4327,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (session.status === "terminated") {
 						return yield* rejectEnded(session.id, session)
 					}
-					const stub = sessions.forSession(session.id)
-					const details = yield* stub.getDetails()
-					const kept = decodeSessionResourcesJson(details.resources_json).filter(
-						(r) => r.id !== resource.id,
-					)
-					yield* stub.patchDetails({ resources_json: JSON.stringify(kept) })
+					yield* sessions.forSession(session.id).changeMount({ type: "remove", id: resource.id })
 					return { id: resource.id, type: "session_resource_deleted" as const }
 				}).pipe(handled),
 			)
@@ -5738,10 +5772,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						.forSession(params.session_id)
 						.cancelPendingInput(params.input_id)
 					if (cancelled.type === "gone") {
-						return yield* reject(
-							404,
-							`No message ${params.input_id} waits in session ${params.session_id}; it may have joined a turn.`,
-						)
+						return yield* reject(404, noWaitingMessage(params.session_id, params.input_id))
 					}
 					if (cancelled.type === "taken_back") {
 						yield* eventBus.publish(params.session_id, cancelled.mark)
@@ -5749,12 +5780,43 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return { type: "session_input_cancelled" as const, id: params.input_id }
 				}).pipe(handled),
 			)
+			.handle("steerInput", ({ params }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					yield* existing(params.session_id)
+					const steered = yield* runner.steerQueuedMessage({
+						session_id: params.session_id,
+						workspace_id: workspaceId,
+						input_id: params.input_id,
+					})
+					const stays = `Message ${params.input_id} stays queued:`
+					switch (steered.status) {
+						case "ok":
+							return {
+								type: "session_input_steered" as const,
+								id: params.input_id,
+								turn: steered.turn,
+							}
+						case "not_waiting":
+							return yield* reject(404, noWaitingMessage(params.session_id, params.input_id))
+						case "workspace_paused":
+							return yield* rejectWorkspacePaused(workspaceId)
+						case "needs_own_turn":
+							return yield* reject(
+								409,
+								`${stays} it has images, or its run set output_schema, verify or a spend limit, so it needs a turn of its own.`,
+							)
+						case "other_sender":
+							return yield* reject(409, `${stays} the running turn is another actor's.`)
+						case "no_turn":
+							return yield* reject(409, `${stays} no running turn can still read it.`)
+					}
+				}).pipe(handled),
+			)
 			.handle("getRun", ({ params }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
-					const turn = turnOfSessionRunId(params.session_id, params.run_id)
-					const run =
-						turn === null ? null : yield* sessions.forSession(params.session_id).getRun(turn)
+					const run = yield* runOfId(params.session_id, params.run_id)
 					if (run === null) {
 						return yield* reject(404, `Session run ${params.run_id} not found.`, {
 							resource_id: params.run_id,
@@ -5770,17 +5832,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("getRunDiff", ({ params }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
-					const turn = turnOfSessionRunId(params.session_id, params.run_id)
 					const session = sessions.forSession(params.session_id)
-					if (turn === null || (yield* session.getRun(turn)) === null) {
+					const run = yield* runOfId(params.session_id, params.run_id)
+					if (run === null) {
 						return yield* reject(404, `Session run ${params.run_id} not found.`, {
 							resource_id: params.run_id,
 						})
 					}
-					const commits = yield* session.getRunCommits(turn)
+					const commits = yield* session.getRunCommits(run.turn)
 					return {
 						type: "session_run_diff" as const,
-						run_id: params.run_id,
+						run_id: sessionRunId(params.session_id, run.turn),
 						session_id: params.session_id,
 						base_commit_id: commits.fromCommitId,
 						commit_id: commits.toCommitId,

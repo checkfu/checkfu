@@ -263,6 +263,24 @@ describe("runWithLocalTools", () => {
 		await expect(runWithLocalTools(session.client, options)).rejects.toThrow(/cancelled/)
 	})
 
+	it("follows a queued message into the running turn it was handed to", async () => {
+		const session = fakeSession(
+			(_event, push) =>
+				push(
+					{ type: "user.message_steered", steered_event_id: "msg_2", turn: 1 },
+					reply("both answered"),
+					{ ...idle("end_turn"), turn: 1 },
+				),
+			[{ ...running(1), seq: 5 }],
+			undefined,
+			queued,
+		)
+		expect(await runWithLocalTools(session.client, options)).toMatchObject({
+			text: "both answered",
+			stopReason: "end_turn",
+		})
+	})
+
 	it.each([
 		{ data: [] },
 		{ data: [{ type: "user.message", turn: null }] },

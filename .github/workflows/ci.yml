@@ -68,8 +68,6 @@ jobs:
       - if: ${{ !cancelled() }}
         run: bun run surface:check
       - if: ${{ !cancelled() }}
-        run: bun run bench:metrics:check
-      - if: ${{ !cancelled() }}
         run: bun run format:check
       # Type-aware lint's Go checker peaked at 13.6 GB of the runner's 16 GB, and the runner shut
       # down mid-lint. The soft limit makes it collect sooner: 9 GB peak for about 20 s more.
@@ -169,6 +167,9 @@ jobs:
         run: bun x turbo run test:docs --affected --filter=@checkfu/release
       - if: ${{ !cancelled() && matrix.leg.name == 'api' }}
         run: bun run test:bun
+      # Not in static: a red one there would keep every test from running.
+      - if: ${{ !cancelled() && matrix.leg.name == 'rest' }}
+        run: bun run bench:metrics:check
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code

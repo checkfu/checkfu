@@ -4223,6 +4223,22 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					position: 3,
 				},
 			},
+			{
+				event: {
+					_tag: "user.message_steered",
+					steered_event_id: `sevt_${sessionId}_input_y`,
+					turn: 3,
+				},
+				expectedJson: {
+					id: `sevt_${sessionId}_28`,
+					seq: 28,
+					type: "user.message_steered",
+					created_at: "2026-01-01T00:00:00.000Z",
+					processed_at: "2026-01-01T00:00:00.000Z",
+					steered_event_id: `sevt_${sessionId}_input_y`,
+					turn: 3,
+				},
+			},
 		]
 
 		const expectedTags = [...SessionEventTypes.value.literals].toSorted()

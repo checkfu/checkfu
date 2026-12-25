@@ -8344,7 +8344,7 @@
 						"in": "query",
 						"name": "types",
 						"required": false,
-						"schemaHash": "2c92e8c82a0d5c40e4bb15dab5e042c13913082271b581bb4c24636676be3f16"
+						"schemaHash": "53211d33a131bdfb9c2889b1a1d542cd4bfc9792d483d3994938ad12261d0a04"
 					}
 				],
 				"responses": {
@@ -18806,6 +18806,63 @@
 					}
 				}
 			},
+			"POST /v1/sessions/{session_id}/inputs/{input_id}/steer": {
+				"operationId": "sessions.steerInput",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "input_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["id", "turn", "type"],
+						"requiredFields": ["id", "turn", "type"],
+						"schemaHash": "2d55e3c32c30fe9ee57ac12e4db972afd655ad86e0d2de4b9a7d34ad25664b9c"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/sessions/{session_id}/processes": {
 				"operationId": "sessions.startProcess",
 				"parameters": [
@@ -23250,6 +23307,7 @@
 					"result",
 					"seq",
 					"start_event_id",
+					"steered_event_id",
 					"stop_details",
 					"stop_reason",
 					"subagent_id",
@@ -23290,6 +23348,7 @@
 					"reason",
 					"result",
 					"seq",
+					"steered_event_id",
 					"stop_reason",
 					"subagent_session_id",
 					"subagent_stop_reason",
@@ -23300,7 +23359,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "4af81a10294774a6890ae85b2bf830fdd90235c805a8af57df70aafe78edb80e"
+				"schemaHash": "10ae2719783bdd30d5400074b5415dd2e0bcc6bf60eba359a21d6c233dffcf5d"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23805,6 +23864,11 @@
 				"fields": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
 				"required": ["cancelled_event_id", "created_at", "id", "processed_at", "seq", "type"],
 				"schemaHash": "f38d2ce549a6dd1ecdd0bfa279a7870b9e566c6d05337a27bb4c244bbc766852"
+			},
+			"user.message_steered": {
+				"fields": ["created_at", "id", "processed_at", "seq", "steered_event_id", "turn", "type"],
+				"required": ["created_at", "id", "processed_at", "seq", "steered_event_id", "turn", "type"],
+				"schemaHash": "41ccad3d19d7cd7f82410c1b2b9046df0957238fb9bec044eec02abc2e20b72e"
 			},
 			"user.tool_confirmation": {
 				"fields": [
@@ -24581,6 +24645,7 @@
 					"SessionProcessStopped",
 					"SessionQueuedInput",
 					"SessionQueuedInputCancelled",
+					"SessionQueuedInputSteered",
 					"SessionResource",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
@@ -24644,6 +24709,7 @@
 					"UserMessageCancelledSessionEvent",
 					"UserMessageEventReceipt",
 					"UserMessageSessionEvent",
+					"UserMessageSteeredSessionEvent",
 					"UserToolConfirmationEventReceipt",
 					"UserToolConfirmationSessionEvent",
 					"VaultConnectSession",
@@ -24835,6 +24901,7 @@
 					"SessionProcessStopped",
 					"SessionQueuedInput",
 					"SessionQueuedInputCancelled",
+					"SessionQueuedInputSteered",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
 					"SessionRunDiffResource",
@@ -25141,6 +25208,7 @@
 					"SessionProcessStopped",
 					"SessionQueuedInput",
 					"SessionQueuedInputCancelled",
+					"SessionQueuedInputSteered",
 					"SessionResource",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
@@ -25204,6 +25272,7 @@
 					"UserMessageCancelledSessionEvent",
 					"UserMessageEventReceipt",
 					"UserMessageSessionEvent",
+					"UserMessageSteeredSessionEvent",
 					"UserToolConfirmationEventReceipt",
 					"UserToolConfirmationSessionEvent",
 					"VaultConnectSession",
@@ -25395,6 +25464,7 @@
 					"SessionProcessStopped",
 					"SessionQueuedInput",
 					"SessionQueuedInputCancelled",
+					"SessionQueuedInputSteered",
 					"SessionResourceDeleted",
 					"SessionResourceItem",
 					"SessionRunDiffResource",
@@ -26927,6 +26997,7 @@
 					"sessionsImportHistory",
 					"sessionsInputsCancel",
 					"sessionsInputsList",
+					"sessionsInputsSteer",
 					"sessionsList",
 					"sessionsOutputsHistory",
 					"sessionsOutputsRetrieve",
@@ -29129,6 +29200,11 @@
 			"sessions.inputs.list": {
 				"httpMethod": "GET",
 				"path": "/v1/sessions/{session_id}/inputs",
+				"kind": "unary"
+			},
+			"sessions.inputs.steer": {
+				"httpMethod": "POST",
+				"path": "/v1/sessions/{session_id}/inputs/{input_id}/steer",
 				"kind": "unary"
 			},
 			"sessions.list": {
@@ -36235,6 +36311,24 @@
 				}
 			]
 		},
+		"checkfu sessions:inputs steer": {
+			"command": "checkfu sessions:inputs steer",
+			"args": [],
+			"flags": [
+				{
+					"name": "input-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu sessions:outputs": {
 			"command": "checkfu sessions:outputs",
 			"args": [],
@@ -39571,6 +39665,13 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": true
+			},
+			"sessions_steerInput": {
+				"method": "POST",
+				"path": "/v1/sessions/{session_id}/inputs/{input_id}/steer",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": false
 			},
 			"sessions_stopProcess": {
 				"method": "POST",

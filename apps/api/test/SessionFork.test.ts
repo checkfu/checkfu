@@ -1,4 +1,4 @@
-import { SessionId } from "@checkfu/domain/Session"
+import { artifactsOf, SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { TranscriptContext } from "@earendil-works/pi-ai"
 import * as Effect from "effect/Effect"
@@ -14,6 +14,7 @@ import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionSnapshot } from "../src/Session/SessionStore.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
+import { decodeSessionResourcesJson } from "../src/Session/SessionSnapshotCodec.ts"
 import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import {
@@ -687,8 +688,8 @@ describe("Session fork conversation", () => {
 		}
 	})
 
-	it("mounts a writable artifact read-only in a fork whose files can be older than it", async () => {
-		const { layer, closeAll } = world()
+	it("mounts a writable artifact read-only in a fork from before the turn that last saved it", async () => {
+		const { layer, closeAll, sessionClient } = world()
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -717,9 +718,20 @@ describe("Session fork conversation", () => {
 
 					const writable = [expect.objectContaining({ access: "read_write" })]
 					const readOnly = [expect.not.objectContaining({ access: "read_write" })]
-					expect((yield* fork(source.id)).resources).toEqual(writable)
+					expect((yield* fork(source.id, { at_seq: afterFirst })).resources).toEqual(writable)
+					const store = sessionClient.storeFor(source.id)
+					for (const { id, version, manifest } of artifactsOf(
+						decodeSessionResourcesJson(store.getDetails().resources_json),
+					)) {
+						const to = { version, manifest, older_copies: [], saved_in_turn: 2 }
+						expect(store.changeMount({ type: "move", id, to })).toBeNull()
+					}
+					const whole = yield* fork(source.id)
+					expect(whole.resources).toEqual(writable)
+					expect(whole.resources?.[0]).not.toHaveProperty("saved_in_turn")
 					expect((yield* fork(source.id, { at_seq: latest })).resources).toEqual(writable)
 					expect((yield* fork(source.id, { at_seq: afterFirst })).resources).toEqual(readOnly)
+					expect((yield* fork(whole.id, { at_seq: afterFirst })).resources).toEqual(readOnly)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

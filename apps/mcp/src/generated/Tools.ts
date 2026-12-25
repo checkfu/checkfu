@@ -1760,7 +1760,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_forkSession",
 		title: "Fork a session",
 		description:
-			"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
+			"Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session.",
 		method: "POST",
 		path: "/v1/sessions/{session_id}/fork",
 		readOnly: false,
@@ -1773,7 +1773,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_getOutputs",
 		title: "Retrieve a session's outputs",
 		description:
-			"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
+			"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/outputs",
 		readOnly: true,
@@ -1794,7 +1794,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_getRun",
 		title: "Retrieve a session run",
 		description:
-			"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made.",
+			"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/runs/{run_id}",
 		readOnly: true,
@@ -1877,7 +1877,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/events",
 		readOnly: true,
 		query:
-			'{ page?: string, limit?: string, types?: ("system.message" | "user.message" | "user.interrupt" | "user.message_cancelled" | "user.tool_confirmation" | "user.custom_tool_result" | "session.status_running" | "span.model_request_start" | "agent.tool_use" | "agent.tool_result" | "agent.mcp_tool_use" | "agent.mcp_tool_result" | "agent.custom_tool_use" | "agent.thinking" | "agent.message" | "span.model_request_end" | "session.status_idle" | "session.error" | "session.model_fallback" | "session.status_queued" | "session.status_terminated" | "session.archived" | "session.subagent_idle" | "session.machine_used")[], include?: "thinking", created_at[gt]?: string, created_at[gte]?: string, created_at[lt]?: string, created_at[lte]?: string, order?: "asc" | "desc" }',
+			'{ page?: string, limit?: string, types?: ("system.message" | "user.message" | "user.interrupt" | "user.message_cancelled" | "user.message_steered" | "user.tool_confirmation" | "user.custom_tool_result" | "session.status_running" | "span.model_request_start" | "agent.tool_use" | "agent.tool_result" | "agent.mcp_tool_use" | "agent.mcp_tool_result" | "agent.custom_tool_use" | "agent.thinking" | "agent.message" | "span.model_request_end" | "session.status_idle" | "session.error" | "session.model_fallback" | "session.status_queued" | "session.status_terminated" | "session.archived" | "session.subagent_idle" | "session.machine_used")[], include?: "thinking", created_at[gt]?: string, created_at[gte]?: string, created_at[lt]?: string, created_at[lte]?: string, order?: "asc" | "desc" }',
 		idempotent: true,
 		destructive: false,
 	},
@@ -2108,6 +2108,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		body: "{ command: string, cwd?: string, max_seconds?: integer }",
 		idempotent: false,
 		destructive: true,
+	},
+	{
+		name: "sessions_steerInput",
+		title: "Steer the running turn with a queued message",
+		description:
+			"Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. No other message is given a turn number it leaves empty, and that turn's run ID reads as the run that holds the message. If the session restarts during the hand-over, the message may be read twice, never lost. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/inputs/{input_id}/steer",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
 	},
 	{
 		name: "sessions_stopProcess",

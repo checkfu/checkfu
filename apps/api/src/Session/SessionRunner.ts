@@ -51,7 +51,12 @@ import type {
 	Unattended,
 } from "@checkfu/pi/session-protocol"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
-import type { CustomToolResultSource, RunnerReturnCustomToolResultResult } from "./SessionDoDef.ts"
+import type {
+	CustomToolResultSource,
+	RunnerReturnCustomToolResultResult,
+	RunnerSteerQueuedMessageInput,
+	RunnerSteerQueuedMessageResult,
+} from "./SessionDoDef.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
 import {
 	BudgetId,
@@ -74,7 +79,6 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
-import * as Struct from "effect/Struct"
 import {
 	forkBackground,
 	isInsideWorkerRequest,
@@ -111,6 +115,7 @@ import {
 } from "./SessionState.ts"
 import type { OpenSessionInput, SessionCoreState } from "./SessionState.ts"
 import { subagentsSettledSpend } from "./SubagentSpend.ts"
+import { mountsForCopy } from "./SessionMountChange.ts"
 import {
 	DEFAULT_EXTENDED_CONTEXT,
 	EMPTY_MODEL_USAGE,
@@ -338,6 +343,10 @@ export interface SessionRunnerService {
 				readonly queue_length?: number
 		  }
 	>
+	/** Hands a message waiting for a later turn to the running turn, when that turn is its sender's. */
+	readonly steerQueuedMessage: (
+		input: RunnerSteerQueuedMessageInput,
+	) => Effect.Effect<RunnerSteerQueuedMessageResult>
 	readonly sendSystemMessage: (input: {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
@@ -1579,6 +1588,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 		}),
 	)
 	const decodeStoredUserMessagePayload = Schema.decodeUnknownOption(StoredUserMessagePayload)
+	const decodeStoredActor = Schema.decodeUnknownOption(
+		Schema.fromJsonString(Schema.Struct({ actor: Schema.optionalKey(Schema.String) })),
+	)
 
 	const readTurnMessages = (
 		stub: ReturnType<typeof sessions.forSession>,
@@ -2133,6 +2145,97 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return { started: true, turn: started.turn }
 		})
 
+	/** The running turn, once its harness has the message; undefined when no turn can still read it. */
+	const steerRunningTurn = (
+		sessionId: SessionId,
+		{ state, details }: Pick<SessionSnapshot, "state" | "details">,
+		eventId: string,
+		text: string,
+	): Effect.Effect<number | undefined> => {
+		if (
+			turnExecutor === undefined ||
+			state.status !== "running" ||
+			isStoppedBySpend(state) ||
+			state.turn === 0 ||
+			details.archived ||
+			details.interrupted
+		) {
+			return Effect.undefined
+		}
+		const { turn } = state
+		const runtime = decodeSessionRuntimeJson(details.runtime_json)
+		return turnExecutor
+			.steerTurn(
+				conversationName(sessionId, runtime?.generation),
+				turnOperationId(turn),
+				`${turnOperationId(turn)}:steer:${eventId}`,
+				text,
+			)
+			.pipe(
+				Effect.retry({ times: 1 }),
+				Effect.catch((error) =>
+					Effect.as(Effect.logWarning("Message not steered; queued", error), "idle" as const),
+				),
+				Effect.map((steered) => (steered === "steered" ? turn : undefined)),
+			)
+	}
+
+	const steerQueuedMessage: SessionRunnerService["steerQueuedMessage"] = (input) =>
+		withSessionLock(
+			input.session_id,
+			Effect.gen(function* () {
+				const stub = sessions.forSession(input.session_id)
+				const snapshot = yield* stub.getSnapshot()
+				if (
+					snapshot === null ||
+					snapshot.meta.tenantId !== input.workspace_id ||
+					snapshot.details.deleted
+				) {
+					return { status: "not_waiting" as const }
+				}
+				const waiting = (yield* stub.listPendingInputs()).find(
+					({ inputId }) => inputId === input.input_id,
+				)
+				if (waiting === undefined) {
+					return { status: "not_waiting" as const }
+				}
+				if (yield* tenants.workspacePaused(input.workspace_id)) {
+					return { status: "workspace_paused" as const }
+				}
+				const { turn: ownTurn, images, text } = waiting.payload
+				const asked = decodeSessionExtendedContext(snapshot.details.system_context_json)
+				if (
+					images.length > 0 ||
+					[
+						asked.output_contracts,
+						asked.verify_steps,
+						asked.run_spend_limits,
+						asked.replay_calls,
+					].some((byTurn) => byTurn?.[String(ownTurn)] !== undefined)
+				) {
+					return { status: "needs_own_turn" as const }
+				}
+				if (snapshot.state.status !== "running") {
+					return { status: "no_turn" as const }
+				}
+				// Its own sender: v0.0.9 gave one waiting turn the messages of several.
+				const sent = (yield* stub.readTurnEvents(ownTurn, ["user.message"])).find(
+					({ eventId }) => eventId === input.input_id,
+				)
+				const actor = Option.getOrUndefined(decodeStoredActor(sent?.payloadJson))?.actor ?? null
+				if ((yield* stub.getTurnActor(snapshot.state.turn)) !== actor) {
+					return { status: "other_sender" as const }
+				}
+				const turn = yield* steerRunningTurn(input.session_id, snapshot, input.input_id, text)
+				const mark = turn === undefined ? null : yield* stub.steerPendingInput(input.input_id, turn)
+				if (turn === undefined || mark === null) {
+					return { status: "no_turn" as const }
+				}
+				yield* bus.publish(input.session_id, mark)
+				return { status: "ok" as const, turn }
+			}),
+		)
+
 	const submitUserMessage: SessionRunnerService["sendUserMessage"] = (input) =>
 		Effect.gen(function* () {
 			const outcome = yield* withSessionLock(
@@ -2229,38 +2332,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 						input.verify === undefined &&
 						input.run_spend_limit_micro_usd === undefined &&
 						input.replay === undefined &&
-						turnExecutor !== undefined &&
-						!willStartTurn &&
-						snapshot.state.status === "running" &&
-						!isStoppedBySpend(snapshot.state) &&
-						snapshot.state.turn > 0 &&
-						!snapshot.details.archived &&
-						!snapshot.details.interrupted &&
 						(input.images ?? []).length === 0 &&
 						(input.steers_own_turn_only !== true ||
 							(yield* stub.getTurnActor(snapshot.state.turn)) === (input.actor ?? null))
 					) {
-						const turn = snapshot.state.turn
-						const runtime = decodeSessionRuntimeJson(snapshot.details.runtime_json)
-						const steered = yield* turnExecutor
-							.steerTurn(
-								conversationName(input.session_id, runtime?.generation),
-								turnOperationId(turn),
-								`${turnOperationId(turn)}:steer:${eventId}`,
-								input.text,
-							)
-							.pipe(
-								Effect.retry({ times: 1 }),
-								Effect.catch((error) =>
-									Effect.as(
-										Effect.logWarning("Message not steered; queued", error),
-										"idle" as const,
-									),
-								),
-							)
-						if (steered === "steered") {
-							steeredTurn = turn
-						}
+						steeredTurn = yield* steerRunningTurn(input.session_id, snapshot, eventId, input.text)
 					}
 					const submitted = yield* stub.submitUserInput({
 						runId: yield* nextUuid(),
@@ -3339,6 +3415,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		appendAndPublish,
 		sendInitialMessages,
 		sendUserMessage,
+		steerQueuedMessage,
 		sendSystemMessage,
 		sendUserInterrupt,
 		changeContext,
@@ -3475,11 +3552,6 @@ const executeForkSession = (
 				? sourceExt.model_spend_limit_micro_usd
 				: (input.model_spend_limit_micro_usd ?? undefined)
 		const keptTurn = firstPage.endedTurnAtSeq
-		// A fork takes its files from the cut and its mounts from now. With older files, a save would put
-		// back what its source has replaced since.
-		const filesAreCurrent =
-			(input.at_seq === undefined || input.at_seq === firstPage.latestSeq) &&
-			keptTurn === firstPage.turnAtSeq
 		const published = (sourceExt.published ?? []).filter((exchange) => exchange.turn <= keptTurn)
 		let initializedByThisCall = false
 		// A fork that fails before it is published is undone by its own object, which retries what fails.
@@ -3592,10 +3664,9 @@ const executeForkSession = (
 					input.configuration === undefined
 						? sourceDetails.overrides_json
 						: input.configuration.overrides_json,
-				resources: decodeSessionResourcesJson(sourceDetails.resources_json).map((resource) =>
-					resource.type === "artifact" && !filesAreCurrent
-						? Struct.omit(resource, ["access", "older_copies"])
-						: resource,
+				resources: mountsForCopy(
+					decodeSessionResourcesJson(sourceDetails.resources_json),
+					keptTurn,
 				),
 				mcp_server_credentials:
 					input.configuration?.mcp_server_credentials ?? sourceExt.mcp_server_credentials,
@@ -3644,6 +3715,8 @@ export const makeSessionRunnerRemote = (
 		sendInitialMessages: (input) =>
 			sessions.forSession(input.session_id).runnerSendInitialMessages(input),
 		sendUserMessage: (input) => sessions.forSession(input.session_id).runnerSendUserMessage(input),
+		steerQueuedMessage: (input) =>
+			sessions.forSession(input.session_id).runnerSteerQueuedMessage(input),
 		sendSystemMessage: (input) =>
 			sessions.forSession(input.session_id).runnerSendSystemMessage(input),
 		sendUserInterrupt: (input) =>

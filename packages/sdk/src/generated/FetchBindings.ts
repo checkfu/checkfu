@@ -4263,6 +4263,25 @@ export class SessionsInputsResource {
 			options,
 		)
 	}
+
+	/** Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. No other message is given a turn number it leaves empty, and that turn's run ID reads as the run that holds the message. If the session restarts during the hand-over, the message may be read twice, never lost. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later. */
+	steer(
+		sessionId: PromiseOperationTypes["sessions.inputs.steer"]["path"]["session_id"],
+		inputId: PromiseOperationTypes["sessions.inputs.steer"]["path"]["input_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.inputs.steer"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.inputs.steer",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/inputs/{input_id}/steer",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId, input_id: inputId } },
+			options,
+		)
+	}
 }
 
 export class SessionsOutputsResource {
@@ -4295,7 +4314,7 @@ export class SessionsOutputsResource {
 		)
 	}
 
-	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached, budget_unavailable, or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id. */
+	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, refusal, tool_limit, budget_reached, or budget_unavailable, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory. To page through every file the session saved across all turns, list files with session_id. */
 	retrieve(
 		sessionId: PromiseOperationTypes["sessions.outputs.retrieve"]["path"]["session_id"],
 		options?: PromiseRequestOptions<never>,
@@ -4588,7 +4607,7 @@ export class SessionsRunsResource {
 		)
 	}
 
-	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. */
+	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message. */
 	retrieve(
 		sessionId: PromiseOperationTypes["sessions.runs.retrieve"]["path"]["session_id"],
 		runId: PromiseOperationTypes["sessions.runs.retrieve"]["path"]["run_id"],
@@ -4985,7 +5004,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. A fork from an earlier point, or from a session whose turn has not ended, mounts read_only what its source mounts read_write from artifacts: its files can be older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. */
+	/** Create a zero-copy branched session from an existing session at the current head or an optional event sequence. An artifact mounted read_write is read_only in the fork when the source saved it after the fork's point, or in a turn that has not ended: the fork's files are older than the artifact, so a save could undo newer changes. To save, mount the artifact in a new session. */
 	fork(
 		sessionId: PromiseOperationTypes["sessions.fork"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.fork"]["body"],
@@ -9952,6 +9971,11 @@ export type JsonSessionQueuedInputCancelled = {
 	readonly type: "session_input_cancelled"
 	readonly id: string
 }
+export type JsonSessionQueuedInputSteered = {
+	readonly type: "session_input_steered"
+	readonly id: string
+	readonly turn: number
+}
 export type JsonSessionProcess = {
 	readonly type: "session_process"
 	readonly id: string
@@ -10339,6 +10363,15 @@ export type JsonUserMessageCancelledSessionEvent = {
 	readonly processed_at: string | null
 	readonly cancelled_event_id: string
 }
+export type JsonUserMessageSteeredSessionEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "user.message_steered"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly steered_event_id: string
+	readonly turn: number
+}
 export type JsonUserToolConfirmationSessionEvent = {
 	readonly id: string
 	readonly seq: number
@@ -10600,6 +10633,7 @@ export type JsonSessionEvent =
 	| JsonUserMessageSessionEvent
 	| JsonUserInterruptSessionEvent
 	| JsonUserMessageCancelledSessionEvent
+	| JsonUserMessageSteeredSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -10639,6 +10673,7 @@ export type JsonSessionStreamEvent =
 	| JsonUserMessageSessionEvent
 	| JsonUserInterruptSessionEvent
 	| JsonUserMessageCancelledSessionEvent
+	| JsonUserMessageSteeredSessionEvent
 	| JsonUserToolConfirmationSessionEvent
 	| JsonUserCustomToolResultSessionEvent
 	| JsonSessionStatusRunningEvent
@@ -16547,6 +16582,7 @@ export interface PromiseOperationTypes {
 						| "user.message"
 						| "user.interrupt"
 						| "user.message_cancelled"
+						| "user.message_steered"
 						| "user.tool_confirmation"
 						| "user.custom_tool_result"
 						| "session.status_running"
@@ -16613,6 +16649,15 @@ export interface PromiseOperationTypes {
 						readonly created_at: string
 						readonly processed_at: string | null
 						readonly cancelled_event_id: string
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "user.message_steered"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly steered_event_id: string
+						readonly turn: number
 				  }
 				| {
 						readonly id: string
@@ -16968,6 +17013,12 @@ export interface PromiseOperationTypes {
 			}>
 			readonly next_page: string | null
 		}
+	}
+	"sessions.inputs.steer": {
+		readonly path: { readonly session_id: string; readonly input_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionQueuedInputSteered
 	}
 	"sessions.outputs.history": {
 		readonly path: { readonly session_id: string }
