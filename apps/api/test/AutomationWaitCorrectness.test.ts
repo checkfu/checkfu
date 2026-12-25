@@ -789,6 +789,66 @@ describe("Automation waits and alarm re-drive correctness", () => {
 		}
 	})
 
+	it("cancels every child of a cancelled run, one out of reach at the parent's next ring", async () => {
+		let clockMs = 1_700_004_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const parentId = AutomationId.make("auto_cancelled_parent")
+		const childId = AutomationId.make("auto_cancelled_child")
+		registerAutomation(cluster.getAutomationStore(childId), childId, "Child", {
+			start: "hold",
+			nodes: { hold: { type: "wait", for: 600, then: { out: null } } },
+		})
+		const child = { automation_id: childId }
+		registerAutomation(cluster.getAutomationStore(parentId), parentId, "Parent", {
+			start: "fork",
+			nodes: {
+				fork: {
+					type: "parallel",
+					branches: { first: child, second: child },
+					then: { out: null, error: null },
+				},
+			},
+		})
+		let unreachable: string | undefined
+		const status = (id: string) => cluster.getRunEntry(id).controller.store.getRun()?.status
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (id) =>
+				id === unreachable
+					? { ...cluster.client.forRun(id), getRun: () => Effect.die(new Error("Reset")) }
+					: cluster.client.forRun(id),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const started = yield* startByHand(executor, parentId)
+					const { controller } = cluster.getRunEntry(started.run_id)
+					const children = () => {
+						const join = parseRunPosition(controller.store.getDetails().position_json).pending_join
+						return join?.kind === "parallel"
+							? join.branches.flatMap(({ run_id }) => run_id ?? [])
+							: []
+					}
+					yield* waitUntil(
+						() => children().filter((id) => status(id) === "waiting").length === 2,
+						"both children to wait",
+					)
+					const [first = "", second = ""] = children()
+					unreachable = first
+					expect(yield* executor.requestCancel(started.run_id)).toEqual({ cancelled: true })
+					expect([status(first), status(second)]).toEqual(["waiting", "cancelled"])
+
+					unreachable = undefined
+					clockMs += RECOVERY_TICK_INTERVAL_MS
+					yield* Effect.promise(() => controller.fireAlarm(clockMs))
+					expect(status(first)).toBe("cancelled")
+				}),
+			{ client },
+		)
+	})
+
 	it("re-drives an unresumed wait via RUN_RECOVERY_JOB_KIND if the initial timeout driver fails", async () => {
 		let clockMs = 1_700_004_000_000
 		const cluster = makeSharedAutomationCluster(() => clockMs)

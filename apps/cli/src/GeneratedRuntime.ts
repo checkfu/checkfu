@@ -35,7 +35,7 @@ import {
 import type { StdinNeed, InputLimit, StructuredRecord, StructuredValue } from "./Input.ts"
 import { getClient, renderOutput } from "./RootCommand.ts"
 
-export interface GeneratedFlagDescriptor {
+interface GeneratedFlagDescriptor {
 	readonly propName: string
 	readonly flagName: string
 	readonly wireName: string

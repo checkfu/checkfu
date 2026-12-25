@@ -69,10 +69,13 @@ export const makeSessionTokenVerifier = Effect.gen(function* () {
 				return yield* reject(401, "Invalid or expired session token.")
 			}
 			// a token issued before its session's tokens were revoked opens nothing
-			const notBefore = Option.isNone(tenants)
-				? null
-				: yield* tenants.value.forTenant(claims.tenantId).sessionTokensNotBefore(claims.sessionId)
-			if (notBefore !== null && claims.iat < notBefore) {
+			const unrevoked = Option.isNone(tenants)
+				? Effect.succeed(true)
+				: tenants.value
+						.forTenant(claims.tenantId)
+						.sessionTokensNotBefore(claims.sessionId)
+						.pipe(Effect.map((notBefore) => notBefore === null || claims.iat >= notBefore))
+			if (!(yield* unrevoked)) {
 				return yield* reject(401, "This session token was revoked. Mint a new one.")
 			}
 			const accepted = Context.getOption(endpoint.annotations, SessionTokenAccess)
@@ -83,7 +86,7 @@ export const makeSessionTokenVerifier = Effect.gen(function* () {
 				return yield* reject(403, "A session token can only reach its own session.")
 			}
 			yield* requireSessionTokenScope(claims, accepted.value)
-			return claims
+			return { claims, unrevoked }
 		})
 })
 

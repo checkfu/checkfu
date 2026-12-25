@@ -12,7 +12,11 @@
 			"ignoreDependencies": ["@checkfu/mcp"]
 		},
 		"apps/cli": {
-			"entry": ["scripts/*.ts"]
+			"entry": ["scripts/*.ts"],
+			"includeEntryExports": true
+		},
+		"apps/mcp": {
+			"includeEntryExports": true
 		},
 		"tools/release": {
 			"ignoreDependencies": ["@checkfu/cli", "@checkfu/mcp"]
