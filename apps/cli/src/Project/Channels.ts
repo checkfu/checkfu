@@ -595,14 +595,12 @@ export const executeChannels = <R>(
 							),
 						),
 					)
-				const createKey = yield* client.generateIdempotencyKey
 				const { channel: created, credential } = yield* attachChannelToken(
 					client,
 					vaultId,
 					acquire.pipe(Effect.map((stored) => stored.id)),
 					(credentialId) =>
 						api.inbound_channels.create({
-							headers: { "idempotency-key": createKey },
 							payload: {
 								type: definition.channel,
 								agent_id: AgentId.make(agentId),
