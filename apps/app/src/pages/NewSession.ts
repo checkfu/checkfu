@@ -1,3 +1,4 @@
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { credentialErrorFor } from "../session-errors.ts"
 import { lengthError } from "../text-limits.ts"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
@@ -956,9 +957,7 @@ const SessionForm = Html.component({
 								environment: choice.id,
 								inlineSetup,
 							})
-				return inline
-					? selected.run(HtmlCommand.focus(SetupTrigger.at(kind), () => Component.noop))
-					: selected
+				return inline ? selected.run(focusWhenLost(SetupTrigger.at(kind))) : selected
 			},
 			RetryList: ($, { kind }) => $.emit(ListEvent.Retry({ kind })),
 			MoreList: ($, { kind }) => $.emit(ListEvent.More({ kind })),
@@ -983,7 +982,7 @@ const SessionForm = Html.component({
 							task: messageText(message),
 							sourceMessage: message,
 							sourceMessageStatus: "idle",
-						}).run(HtmlCommand.focus(TaskField, () => Component.noop))
+						}).run(focusWhenLost(TaskField))
 			},
 			SourceMessageFailed: ($, { signedOut }) =>
 				$.model.sourceMessageStatus !== "loading"

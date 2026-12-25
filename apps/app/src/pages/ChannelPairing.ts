@@ -8,6 +8,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { apiRequest, errorMessage } from "../api.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems, ReloadWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
@@ -107,12 +108,9 @@ export const ChannelPairing = Html.component({
 					: $.evolve({ step: "making", error: null }).run(
 							MakePairingCode.make({ id: $.props.id, vaults: $.model.ticked }),
 						),
-			Made: ($, { made }) =>
-				$.evolve({ step: "closed", made }).run(HtmlCommand.focus(Title, ignoreFocusResult)),
+			Made: ($, { made }) => $.evolve({ step: "closed", made }).run(focusWhenLost(Title)),
 			Failed: ($, { message }) =>
-				$.evolve({ step: "choosing", error: message }).run(
-					HtmlCommand.focus(MakeButton, ignoreFocusResult),
-				),
+				$.evolve({ step: "choosing", error: message }).run(focusWhenLost(MakeButton)),
 		},
 		view: (h, { step, ticked, made, error }) => {
 			const { vendor } = h.props

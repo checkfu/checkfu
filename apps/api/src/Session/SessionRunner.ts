@@ -1699,7 +1699,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							segment,
 							batch,
 							existingRequestId: details.open_model_request_id,
-							stopped,
+							stopped: details.interrupted ? runningTurnOf(snapshot) : stopped,
 						}
 					}
 					if (state.status === "idle" && isAutoDrainableStopReason(state.lastStopReason)) {
@@ -2691,15 +2691,19 @@ export const makeSessionRunner = Effect.gen(function* () {
 							...(input.actor === undefined ? {} : { actor: input.actor }),
 						},
 					})
-					if (runnerKey !== undefined && input.event_id !== undefined) {
-						yield* stub.claimIdempotency({
-							key_hash: runnerKey,
-							fingerprint: input.event_id,
-							result_json: JSON.stringify({ event }),
-						})
-					}
-					// No turn to stop: the stored event alone keeps the ends of processes from starting one.
-					if (state.status !== "running" && !wasPaused) {
+					// Stored once the stop is: until then a retry has to stop the turn itself.
+					const storeReceipt =
+						runnerKey === undefined || input.event_id === undefined
+							? Effect.void
+							: stub.claimIdempotency({
+									key_hash: runnerKey,
+									fingerprint: input.event_id,
+									result_json: JSON.stringify({ event }),
+								})
+					// No turn to stop: the stored event alone keeps the ends of processes from starting one. A retry
+					// gets the event as first stored, whose turn may be over while a later one runs.
+					if (event.turn !== state.turn || (state.status !== "running" && !wasPaused)) {
+						yield* storeReceipt
 						return { result: { status: "ok" as const, event }, after: null }
 					}
 					if (wasPaused) {
@@ -2719,6 +2723,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							false,
 							LISTED,
 						)
+						yield* storeReceipt
 						return {
 							result: { status: "ok" as const, event },
 							after: {
@@ -2740,6 +2745,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 								`${segmentKey(input.session_id, state.turn, Math.max(1, segment))}:req:${Math.max(1, segment)}`,
 						},
 					}))
+					yield* storeReceipt
 					return {
 						result: { status: "ok" as const, event },
 						after: {

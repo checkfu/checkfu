@@ -11,6 +11,7 @@ import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { sessionPanels } from "../session-panel-api.ts"
 import { apiRequest, errorMessage } from "../api.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
@@ -158,11 +159,9 @@ const RepositoryToken = Html.component({
 			Saved: ($, { error }) =>
 				error === null
 					? $.evolve({ pending: false, error, token: null, saved: true }).run(
-							HtmlCommand.focus(ReplaceToken, () => Component.noop),
+							focusWhenLost(ReplaceToken),
 						)
-					: $.evolve({ pending: false, error }).run(
-							HtmlCommand.focus(TokenInput, () => Component.noop),
-						),
+					: $.evolve({ pending: false, error }).run(focusWhenLost(TokenInput)),
 		},
 		view: (h, { token, pending, saved, error }) =>
 			h.div.children(
@@ -437,14 +436,14 @@ export const SessionResources = Html.component({
 							pending: false,
 							status: `Attached ${change.name}.`,
 						})
-							.run(HtmlCommand.focus(AttachTrigger, () => Component.noop))
+							.run(focusWhenLost(AttachTrigger))
 							.emit(Events.Changed())
 					}
 					return $.evolve({
 						pending: false,
 						status: `Detached ${change.name}. The file is still in Files.`,
 					})
-						.run(HtmlCommand.focus(ResourceSummary, () => Component.noop))
+						.run(focusWhenLost(ResourceSummary))
 						.emit(Events.Changed())
 				}
 			}
