@@ -310,6 +310,12 @@ describe("first view", () => {
 		expect(sources.filter((file) => forcesLayout.test(readFileSync(file, "utf8")))).toEqual([])
 	})
 
+	// In a cycle one chunk runs before the chunk it needs, and a module that calls it while loading stops the page.
+	it("builds no chunk that imports itself through another chunk", () => {
+		const importsItself = (key: string) => closure(manifest[key]?.imports ?? []).has(key)
+		expect(Object.keys(manifest).filter(importsItself)).toEqual([])
+	})
+
 	it("measures every screen in the production manifest", () => {
 		expect(ROUTES).toEqual([...NATIVE_PAGES.keys()].sort())
 		expect(Object.keys(manifest).filter((key) => key.startsWith("src/routes/"))).toEqual([])
