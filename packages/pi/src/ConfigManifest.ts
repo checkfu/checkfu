@@ -123,7 +123,7 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 		category: "runtime",
 		workers: ["ApiWorker"],
 		description:
-			"Optional comma-separated keys for Session tokens, download links and connect links. The first signs, all verify, and the word generated stands for TokenSigningSecret.",
+			"Optional comma-separated keys for Session tokens, download links and connect links. The first signs, all verify, and the word generated stands for the deployment's own secrets.",
 	},
 	{
 		name: "TokenSigningSecret",
@@ -132,7 +132,7 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 		category: "platform",
 		workers: ["ApiWorker"],
 		description:
-			"Alchemy-managed random secret signing Session tokens, download links and connect links.",
+			"Alchemy-managed random secret accepted for Session tokens, download links and connect links.",
 	},
 	{
 		name: "WebhookSigningSecret",

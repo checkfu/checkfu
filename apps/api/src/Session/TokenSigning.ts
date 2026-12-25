@@ -37,7 +37,7 @@ export const parseTokenSigningKeys = (raw: string | null): ReadonlyArray<string>
 
 export const tokenKey = (purpose: TokenPurpose, root: string) => `checkfu/${purpose}/v1:${root}`
 
-/** The key release 0.0.9 signed these tokens with, derived from the webhook secret. */
+/** The key release 0.0.9 signs these tokens with, derived from the webhook secret. */
 const webhookDerivedKey = (mac: Mac.Mac["Service"], master: Mac.Key, purpose: TokenPurpose) =>
 	purpose === "connect"
 		? deriveWebhookSigningSecret(mac, master, {
@@ -64,9 +64,11 @@ export const makeTokenSigning = Effect.fnUntraced(function* (
 		const keys: Array<string> = []
 		for (const root of configured) {
 			if (root === GENERATED) {
+				// This release still signs with the key release 0.0.9 knows, so a copy of the Worker from before the
+				// upgrade, or after a rollback, accepts the token. The next release signs with the generated secret.
 				keys.push(
-					tokenKey(purpose, yield* generated),
 					yield* webhookDerivedKey(mac, yield* master, purpose),
+					tokenKey(purpose, yield* generated),
 				)
 			} else {
 				keys.push(tokenKey(purpose, root))

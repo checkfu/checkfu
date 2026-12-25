@@ -13,7 +13,12 @@ import { AuthenticationLive } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
 import { SessionsLive, SseKeepaliveInterval } from "../src/Http/SessionsHandlers.ts"
 import { WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
-import { mintSessionToken, verifySessionToken } from "../src/Session/SessionToken.ts"
+import {
+	mintSessionToken,
+	signToken,
+	verifySessionToken,
+	verifyToken,
+} from "../src/Session/SessionToken.ts"
 import {
 	makeTokenSigning,
 	parseTokenSigningKeys,
@@ -280,20 +285,38 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 					const tok = (yield* Effect.promise(() => tokRes.json())) as { readonly token: string }
 					expect(tok.token.startsWith("ses_tok_")).toBe(true)
 
-					const verified = yield* Effect.promise(() =>
-						verifySessionToken(tok.token, [tokenKey("session", generated)]),
-					)
+					const mac = yield* Mac.Mac
+					const master = yield* (yield* WebhookSigningMasterKey).key
+					const formerKey = (kind: string) =>
+						deriveWebhookSigningSecret(mac, master, {
+							webhookId: kind,
+							secretRevision: 1,
+							secretSalt: kind === "connect-session" ? "connect-session-token" : kind,
+						})
+					const former = yield* formerKey("session-token")
+					// Release 0.0.9 accepts what this one signs.
+					const verified = yield* Effect.promise(() => verifySessionToken(tok.token, [former]))
 					expect(verified).toMatchObject({ sessionId: sess.id, scopes: ["events:read"] })
 					if (verified === null) {
 						return
 					}
-					const { key } = yield* WebhookSigningMasterKey
-					const former = yield* deriveWebhookSigningSecret(yield* Mac.Mac, yield* key, {
-						webhookId: "session-token",
-						secretRevision: 1,
-						secretSalt: "session-token",
+					const signing = yield* makeTokenSigning(
+						parseTokenSigningKeys(null),
+						Effect.succeed(generated),
+					)
+					const downloadKeys = yield* signing("download")
+					const connectKeys = yield* signing("connect")
+					const formerConnect = yield* formerKey("connect-session")
+					yield* Effect.promise(async () => {
+						const download = await signToken("dl1_", "{}", ["checkfu/download/v1:" + former])
+						expect(await verifyToken("dl1_", download, downloadKeys)).toBe("{}")
+						expect(await verifyToken("dl1_", download, connectKeys)).toBeNull()
+						const connect = await signToken("cns_tok_", "{}", [formerConnect])
+						expect(await verifyToken("cns_tok_", connect, connectKeys)).toBe("{}")
 					})
-					const beforeUpgrade = yield* Effect.promise(() => mintSessionToken(verified, [former]))
+					const fromNextRelease = yield* Effect.promise(() =>
+						mintSessionToken(verified, [tokenKey("session", generated)]),
+					)
 					const afterRotation = yield* Effect.promise(() =>
 						mintSessionToken(verified, [tokenKey("session", next)]),
 					)
@@ -304,12 +327,14 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 						[next, [401, 401, 200]],
 					] as const) {
 						const rotated = yield* handlerWith(configured)
-						const seen = yield* Effect.forEach([tok.token, beforeUpgrade, afterRotation], (token) =>
-							sendRequest(rotated.fetch, {
-								method: "GET",
-								path: `/v1/sessions/${sess.id}/events`,
-								headers: { authorization: `Bearer ${token}` },
-							}),
+						const seen = yield* Effect.forEach(
+							[tok.token, fromNextRelease, afterRotation],
+							(token) =>
+								sendRequest(rotated.fetch, {
+									method: "GET",
+									path: `/v1/sessions/${sess.id}/events`,
+									headers: { authorization: `Bearer ${token}` },
+								}),
 						)
 						expect(seen.map((response) => response.status)).toEqual(statuses)
 					}
