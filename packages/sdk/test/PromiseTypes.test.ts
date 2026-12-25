@@ -21,6 +21,11 @@ type Endpoint<O> = Extract<Binding, { readonly operationId: O }>["apiEndpoint"]
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
+// The Effect client reads an event of a later type as `unknown_event`; the Promise client's page holds it as sent.
+type KnownEvents<Page extends { readonly data: ReadonlyArray<unknown> }> = Omit<Page, "data"> & {
+	readonly data: ReadonlyArray<Exclude<Page["data"][number], { readonly type: "unknown_event" }>>
+}
+
 // Operations whose generated plain type differs from the schema-derived one.
 type Drift<Side extends "result" | "body" | "query"> = {
 	// An event stream has no JSON result; its events are compared below.
@@ -36,10 +41,12 @@ type Compare<O extends Operation, Side extends "result" | "body" | "query"> =
 		? Same<
 				PromiseOperationTypes[O][Side],
 				Side extends "result"
-					? EndpointJsonSuccess<
-							G,
-							Endpoint<O> & keyof (typeof Api.CheckfuApi.groups)[G]["endpoints"]
-						>
+					? O extends "sessions.events.list"
+						? KnownEvents<EndpointJsonSuccess<"sessions", "listEvents">>
+						: EndpointJsonSuccess<
+								G,
+								Endpoint<O> & keyof (typeof Api.CheckfuApi.groups)[G]["endpoints"]
+							>
 					: Side extends "body"
 						? PromiseBody<G, Endpoint<O> & keyof (typeof Api.CheckfuApi.groups)[G]["endpoints"]>
 						: PromiseQuery<G, Endpoint<O> & keyof (typeof Api.CheckfuApi.groups)[G]["endpoints"]>
@@ -63,7 +70,10 @@ describe("plain Promise types", () => {
 			Same<Client.JsonSessionStreamEvent, IsoDateTimes<Api.SessionStreamEvent>>
 		>().toEqualTypeOf<true>()
 		expectTypeOf<
-			Same<Client.JsonListSessionEventsResponse, IsoDateTimes<Api.ListSessionEventsResponse>>
+			Same<
+				Client.JsonListSessionEventsResponse,
+				KnownEvents<IsoDateTimes<Api.ListSessionEventsResponse>>
+			>
 		>().toEqualTypeOf<true>()
 		expectTypeOf<Same<Client.JsonAgent, IsoDateTimes<Api.Agent>>>().toEqualTypeOf<true>()
 		expectTypeOf<Same<Client.JsonSession, IsoDateTimes<Api.Session>>>().toEqualTypeOf<true>()
