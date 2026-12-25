@@ -56,7 +56,14 @@ const styles = stylex.create({
 		width: "fit-content",
 		minHeight: "2.25rem",
 	},
-	compactName: { fontWeight: { default: "inherit", [screen.compact]: 600 } },
+	// a long name wraps in its own column instead of pushing the other columns out of view
+	name: {
+		display: "inline-block",
+		maxWidth: { default: "24rem", [screen.compact]: "none" },
+		whiteSpace: "normal",
+		overflowWrap: "anywhere",
+		fontWeight: { default: "inherit", [screen.compact]: 600 },
+	},
 	compactFullName: { gridColumn: { default: "auto", [screen.compact]: "1 / -1" } },
 	compactStatus: {
 		gridColumn: { default: "auto", [screen.compact]: "2" },
@@ -403,7 +410,7 @@ export const Catalog = Html.component({
 								const href = connector === undefined ? target : target + "#vault-credentials"
 								const anchor = canReturnToCatalog ? id : undefined
 								const rowLink = routeLink(h, href, link(href))
-									.attrs({ id: anchor, ...sx(ui.link, styles.compactName) })
+									.attrs({ id: anchor, ...sx(ui.link, styles.name) })
 									.children(name)
 								return anchor === undefined
 									? rowLink
