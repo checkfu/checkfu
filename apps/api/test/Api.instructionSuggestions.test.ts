@@ -129,11 +129,20 @@ it.live(
 				})),
 				graders: [{ type: "contains" }],
 			})
-			const tested = yield* call<Suggestions>("POST", `${path}/test`, {
+			// Two people ask for the tests at once.
+			const press = call<Suggestions>("POST", `${path}/test`, {
 				eval_set_id: set.body.id,
 				environment_id: environment.body.id,
 			})
-			expect(tested.status).toBe(202)
+			const [tested, other] = yield* Effect.all([press, press], { concurrency: 2 })
+			expect([tested.status, other.status]).toEqual([202, 202])
+			expect(other.body.baseline?.eval_run_id).toBe(tested.body.baseline?.eval_run_id)
+			expect(other.body.data[0]?.test?.eval_run_id).toBe(tested.body.data[0]?.test?.eval_run_id)
+			const runs = call<{ readonly data: ReadonlyArray<unknown> }>(
+				"GET",
+				`/v1/eval_sets/${set.body.id}/runs`,
+			)
+			expect((yield* runs).body.data).toHaveLength(2)
 			expect(tested.body.baseline).not.toBeNull()
 			expect(tested.body.data[0]?.test).not.toBeNull()
 			const again = yield* call<Suggestions>("POST", `${path}/test`, {
@@ -157,6 +166,17 @@ it.live(
 				status: "completed",
 				summary: { passed: 0, cases: 2 },
 			})
+			// Running the same test again on purpose is an eval run of its own.
+			const repeated = yield* call<{ readonly id: string }>("POST", "/v1/eval_runs", {
+				eval_set_id: set.body.id,
+				eval_set_version: 1,
+				agent_id: agent.body.id,
+				agent_version: 1,
+				environment_id: environment.body.id,
+			})
+			expect(repeated.status).toBe(201)
+			expect(repeated.body.id).not.toBe(tested.body.baseline?.eval_run_id)
+			expect((yield* runs).body.data).toHaveLength(3)
 			expect(settled.data[0]?.test).toMatchObject({
 				status: "completed",
 				summary: { passed: 2, cases: 2 },
@@ -210,9 +230,9 @@ it.live(
 						const client = tenants.forTenant(workspace)
 						return {
 							...client,
-							createEvalRun: (input) =>
+							createEvalRun: (input, key) =>
 								Effect.gen(function* () {
-									const result = yield* client.createEvalRun(input)
+									const result = yield* client.createEvalRun(input, key)
 									if (changeDuringLaunch) {
 										changeDuringLaunch = false
 										const body = {
