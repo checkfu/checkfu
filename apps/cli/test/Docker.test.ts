@@ -1,24 +1,29 @@
 import { MACHINE_ENTRYPOINT_SCRIPT } from "@checkfu/pi/machine-entrypoint"
 import type { RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
+import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Redacted from "effect/Redacted"
 import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
+import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import { readFileSync } from "node:fs"
+import { get } from "node:http"
 import {
 	describePlatform,
 	dockerMachines,
 	machinePlatform,
 	SANDBOX_IMAGE_PLATFORM,
 } from "../src/SelfHosted/Docker.ts"
+import { MachineFailed } from "../src/SelfHosted/Machines.ts"
 import type { Machines } from "../src/SelfHosted/Machines.ts"
 import type { ContainerLimits } from "../src/SelfHosted/Docker.ts"
-import { scopedEgressNetwork } from "../src/SelfHosted/EgressNetwork.ts"
-import { startRunnerEgressProxy } from "../src/SelfHosted/EgressProxy.ts"
+import { EGRESS_ALIAS, EGRESS_PORT, scopedEgressNetwork } from "../src/SelfHosted/EgressNetwork.ts"
+import { scopedRunnerEgressProxy, startRunnerEgressProxy } from "../src/SelfHosted/EgressProxy.ts"
+import type { RunnerEgressProxyOptions } from "../src/SelfHosted/EgressProxy.ts"
 import { machineFailure, serve } from "../src/SelfHosted/Serve.ts"
 import { sessionAllowlists } from "../src/SelfHosted/SessionAllowlists.ts"
 import type { WorkClient } from "../src/SelfHosted/Work.ts"
@@ -206,6 +211,411 @@ describe("two runners with one id on one Docker host", () => {
 				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 			)
 			expect(containers.size + networks.size).toBe(0)
+		}),
+	)
+})
+
+describe("a runner started again after it was killed", () => {
+	interface Container {
+		readonly args: ReadonlyArray<string>
+		readonly networks: Map<string, string | undefined>
+	}
+	const valuesOf = (args: ReadonlyArray<string>, flag: string) =>
+		args.flatMap((arg, at) => (args[at - 1] === flag ? [arg] : []))
+	const plain = (arg: string | Redacted.Redacted<string>) =>
+		typeof arg === "string" ? arg : Redacted.value(arg)
+
+	/** A Docker daemon whose containers outlive the runner that started them. */
+	const daemon = () => {
+		const containers = new Map<string, Container>()
+		const networks = new Set<string>()
+		const answer = (args: ReadonlyArray<string>) => {
+			const ok = (stdout = "") => ({ exitCode: 0, stdoutChunks: [utf8.encode(stdout)] })
+			const refuse = (reason: string) => ({
+				exitCode: 1,
+				stderrChunks: [utf8.encode(`Error response from daemon: ${reason}`)],
+			})
+			const last = args.at(-1) ?? ""
+			if (args[0] === "network") {
+				const inUse = Array.from(containers.values()).some((one) => one.networks.has(last))
+				switch (args[1]) {
+					case "create":
+						return networks.has(last)
+							? refuse(`network with name ${last} already exists`)
+							: (networks.add(last), ok())
+					case "connect": {
+						const joining = containers.get(last)
+						const network = args.at(-2) ?? ""
+						if (joining === undefined || !networks.has(network) || joining.networks.has(network)) {
+							return refuse("cannot connect")
+						}
+						joining.networks.set(network, valuesOf(args, "--alias")[0])
+						return ok()
+					}
+					case "disconnect":
+						containers.get(last)?.networks.delete(args.at(-2) ?? "")
+						return ok()
+					case "rm":
+						return inUse ? refuse("network has active endpoints") : (networks.delete(last), ok())
+					default:
+						return ok(Array.from(networks).join("\n"))
+				}
+			}
+			const known = containers.get(last)
+			switch (args[0]) {
+				case "inspect":
+					return known === undefined
+						? refuse(`No such container: ${last}`)
+						: ok(
+								args.includes("{{.State.Running}}")
+									? "true"
+									: JSON.stringify({
+											Env: valuesOf(known.args, "-e"),
+											Labels: Object.fromEntries(
+												valuesOf(known.args, "--label").map((label) => label.split("=")),
+											),
+										}),
+							)
+				case "run":
+					containers.set(valuesOf(args, "--name")[0] ?? "", {
+						args,
+						networks: new Map(valuesOf(args, "--network").map((network) => [network, undefined])),
+					})
+					return ok()
+				case "rm":
+					args.forEach((name) => containers.delete(name))
+					return ok()
+				default:
+					return ok()
+			}
+		}
+		const spawner = ChildProcessSpawner.make((command) =>
+			command._tag === "StandardCommand"
+				? Effect.succeed(makeFakeHandle(answer(command.args.map(plain))))
+				: Effect.die(new Error("expected command")),
+		)
+		return { containers, spawner }
+	}
+
+	/** A runner whose scope closes with the test: until then it is one that was killed. */
+	const runner = (
+		runnerId = "host",
+		egressOptions: Partial<Pick<RunnerEgressProxyOptions, "allowedHosts" | "fetch">> = {},
+	) =>
+		Effect.gen(function* () {
+			const proxy = yield* scopedRunnerEgressProxy({
+				baseUrl: "https://api.checkfu.example",
+				environmentId: "env_1",
+				runnerKey: Redacted.make("ckr_secret"),
+				allowedHosts: () => [],
+				containerHost: EGRESS_ALIAS,
+				containerPort: EGRESS_PORT,
+				requireSessionTokens: true,
+				...egressOptions,
+			})
+			const egress = yield* scopedEgressNetwork({
+				runnerId,
+				environmentId: "env_1",
+				image: "sandbox:test",
+				proxyHost: "host.docker.internal",
+				proxyPort: proxy.port,
+			})
+			const machines = yield* dockerMachines({
+				image: "sandbox:test",
+				environmentId: "env_1",
+				runnerId,
+				proxy: {
+					url: proxy.containerUrl,
+					urlForSession: proxy.sessionContainerUrl,
+					onSessionFound: proxy.restoreSessionToken,
+					onSessionRemoved: proxy.revokeSession,
+					onRemoveAll: proxy.clearSessionTokens,
+					network: {
+						type: "per_session",
+						join: (session) =>
+							Effect.mapError(
+								egress.join(session),
+								({ message }) => new MachineFailed({ message }),
+							),
+						rejoin: (session) =>
+							Effect.mapError(
+								egress.rejoin(session),
+								({ message }) => new MachineFailed({ message }),
+							),
+						leave: egress.leave,
+					},
+				},
+			})
+			return { proxy, machines, forwarder: egress.forwarder }
+		})
+
+	const proxyOf = (container: Container | undefined) =>
+		new URL(
+			valuesOf(container?.args ?? [], "-e")
+				.find((entry) => entry.startsWith("HTTP_PROXY="))
+				?.slice("HTTP_PROXY=".length) ?? "http://none",
+		)
+
+	/** What the proxy answers a request with the container's own credentials: 403 is past the login. */
+	const ask = (port: number, { username, password }: URL, host = "example.com") =>
+		Effect.promise(
+			() =>
+				new Promise<number | undefined>((resolve, reject) => {
+					get(
+						{
+							host: "127.0.0.1",
+							port,
+							path: `http://${host}/`,
+							headers: {
+								"proxy-authorization": `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`,
+							},
+						},
+						(response) => {
+							response.resume()
+							resolve(response.statusCode)
+						},
+					).on("error", reject)
+				}),
+		)
+
+	/** Serves the items one after another, and answers what the runner logged and reported. */
+	const serveItems = (
+		machines: Machines,
+		items: ReadonlyArray<Pick<RunnerWorkItem, "session_id" | "op" | "allowed_hosts">>,
+		allowlists = sessionAllowlists(null),
+	) =>
+		Effect.gen(function* () {
+			const said: Array<string> = []
+			const waiting = items.map((item, at): RunnerWorkItem => ({
+				id: `work_${at}`,
+				argv: item.op === "exec" ? ["true"] : [],
+				cwd: null,
+				env: {},
+				stdin_base64: null,
+				stdin_file: null,
+				...item,
+			}))
+			const done = yield* Deferred.make<void>()
+			let reported = 0
+			yield* serve({
+				work: {
+					lease: () => {
+						const next = waiting.shift()
+						return next === undefined ? Effect.never : Effect.succeed([next])
+					},
+					heartbeat: () => Effect.succeed({ cancel: [], expired: [] }),
+					report: (_id, result) =>
+						Effect.suspend(() => {
+							said.push(JSON.stringify(result))
+							reported += 1
+							return reported === items.length ? Deferred.succeed(done, undefined) : Effect.void
+						}),
+					input: () => Effect.succeed(new Uint8Array()),
+					output: () => Effect.succeed("file_unused"),
+				},
+				machines,
+				capacity: 1,
+				heartbeatEvery: "1 hour",
+				retryAfter: "5 millis",
+				stop: Deferred.await(done),
+				log: (line) => Effect.sync(() => void said.push(line)),
+				allowlists,
+			})
+			return said
+		})
+
+	it.live.each(["start", "exec"] as const)(
+		"holds a container it reconnects for a %s to the allowlist that work brings, from its first request on",
+		(op) =>
+			Effect.gen(function* () {
+				const { containers, spawner } = daemon()
+				yield* Effect.gen(function* () {
+					const upstream = () => Promise.resolve(new Response("reached"))
+					const before = sessionAllowlists(null)
+					before.set("ses_a", ["old.example"])
+					const killed = yield* runner("host", {
+						allowedHosts: before.of,
+						fetch: Object.assign(upstream, { preconnect: () => undefined }),
+					})
+					yield* killed.machines.start("ses_a")
+					const url = proxyOf(containers.get("checkfu-env_1-ses_a"))
+					expect(yield* ask(killed.proxy.port, url, "old.example")).toBe(200)
+
+					const allowlists = sessionAllowlists(null)
+					const answers: Array<number | undefined> = []
+					let port = 0
+					const asking = ChildProcessSpawner.make((command) =>
+						Effect.tap(spawner.spawn(command), () =>
+							port > 0 && command._tag === "StandardCommand" && command.args.includes("connect")
+								? Effect.gen(function* () {
+										answers.push(
+											yield* ask(port, url, "old.example"),
+											yield* ask(port, url, "new.example"),
+										)
+									})
+								: Effect.void,
+						),
+					)
+					const again = yield* runner("host", {
+						allowedHosts: allowlists.of,
+						fetch: Object.assign(upstream, { preconnect: () => undefined }),
+					}).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, asking))
+					port = again.proxy.port
+					expect(yield* ask(port, url, "old.example")).toBe(407)
+					yield* serveItems(
+						again.machines,
+						[{ session_id: "ses_a", op, allowed_hosts: ["new.example"] }],
+						allowlists,
+					)
+					expect(answers).toEqual([403, 200])
+				}).pipe(
+					Effect.scoped,
+					Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+				)
+			}),
+	)
+
+	it.live("names no session's proxy token in what it logs and reports when Docker fails", () =>
+		Effect.gen(function* () {
+			const { containers, spawner } = daemon()
+			const real = yield* ChildProcessSpawner.ChildProcessSpawner
+			yield* Effect.gen(function* () {
+				const killed = yield* runner()
+				yield* killed.machines.start("ses_a")
+				const tokens = [proxyOf(containers.get("checkfu-env_1-ses_a")).password]
+				let failing = false
+				const broken = ChildProcessSpawner.make((command) => {
+					if (command._tag !== "StandardCommand" || !failing) {
+						return spawner.spawn(command)
+					}
+					const args = command.args.map(plain)
+					if (args[0] === "run") {
+						tokens.push(proxyOf({ args, networks: new Map() }).password)
+					}
+					return args[0] === "run" ||
+						args.at(-2)?.endsWith("-session-ses_a") === true ||
+						args[0] === "exec"
+						? real.spawn(ChildProcess.make("checkfu-test-no-such-docker", command.args))
+						: spawner.spawn(command)
+				})
+				const again = yield* Effect.provideService(
+					runner(),
+					ChildProcessSpawner.ChildProcessSpawner,
+					broken,
+				)
+				failing = true
+				const said = yield* serveItems(again.machines, [
+					{ session_id: "ses_a", op: "start", allowed_hosts: [] },
+					{ session_id: "ses_a", op: "exec", allowed_hosts: [] },
+					{ session_id: "ses_b", op: "start", allowed_hosts: [] },
+				])
+				expect(said.filter((line) => line.includes("Docker could not run"))).not.toEqual([])
+				expect(tokens.filter((token) => token.length === 64)).toHaveLength(2)
+				expect(tokens.filter((token) => said.some((line) => line.includes(token)))).toEqual([])
+			}).pipe(
+				Effect.scoped,
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+			)
+		}).pipe(Effect.provide(NodeServices.layer)),
+	)
+
+	it.effect.each(["start", "exec"] as const)(
+		"gives a container that still runs its way out again before its next %s",
+		(op) =>
+			Effect.gen(function* () {
+				const { containers, spawner } = daemon()
+				yield* Effect.gen(function* () {
+					const killed = yield* runner()
+					yield* killed.machines.start("ses_a")
+					const container = containers.get("checkfu-env_1-ses_a")
+					const url = proxyOf(container)
+					expect(yield* ask(killed.proxy.port, url)).toBe(403)
+
+					const again = yield* runner()
+					yield* op === "start"
+						? again.machines.start("ses_a")
+						: again.machines.exec("ses_a", {
+								argv: ["true"],
+								cwd: null,
+								env: {},
+								stdin: undefined,
+							})
+					expect(containers.get("checkfu-env_1-ses_a")).toBe(container)
+					expect(yield* ask(again.proxy.port, url)).toBe(403)
+					const forwarder = containers.get(again.forwarder)
+					expect(forwarder?.args.slice(-2)).toEqual([String(again.proxy.port), url.port])
+					const [network = ""] = container?.networks.keys() ?? []
+					expect(forwarder?.networks.get(network)).toBe(url.hostname)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+				)
+			}),
+	)
+
+	it.effect("refuses a removed container's login, and one another session or runner holds", () =>
+		Effect.gen(function* () {
+			const { containers, spawner } = daemon()
+			yield* Effect.gen(function* () {
+				const killed = yield* runner()
+				yield* killed.machines.start("ses_a")
+				yield* killed.machines.start("ses_b")
+				const a = proxyOf(containers.get("checkfu-env_1-ses_a"))
+				const b = proxyOf(containers.get("checkfu-env_1-ses_b"))
+
+				const other = yield* runner("other-host")
+				yield* other.machines.start("ses_a")
+				expect(yield* ask(other.proxy.port, a)).toBe(407)
+
+				const again = yield* runner()
+				yield* again.machines.start("ses_a")
+				expect(yield* ask(again.proxy.port, a)).toBe(403)
+				expect(yield* ask(again.proxy.port, b)).toBe(407)
+
+				yield* again.machines.remove("ses_a")
+				yield* again.machines.start("ses_a")
+				expect(yield* ask(again.proxy.port, a)).toBe(407)
+				expect(yield* ask(again.proxy.port, proxyOf(containers.get("checkfu-env_1-ses_a")))).toBe(
+					403,
+				)
+			}).pipe(
+				Effect.scoped,
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+			)
+		}),
+	)
+
+	it.effect("does not take a login back while its container is being removed", () =>
+		Effect.gen(function* () {
+			const { containers, spawner } = daemon()
+			yield* Effect.gen(function* () {
+				const killed = yield* runner()
+				yield* killed.machines.start("ses_a")
+				const url = proxyOf(containers.get("checkfu-env_1-ses_a"))
+				const asked = yield* Deferred.make<void>()
+				const answer = yield* Deferred.make<void>()
+				const slow = ChildProcessSpawner.make((command) =>
+					Effect.tap(spawner.spawn(command), () =>
+						command._tag === "StandardCommand" && command.args.includes("{{json .Config}}")
+							? Effect.andThen(Deferred.succeed(asked, undefined), Deferred.await(answer))
+							: Effect.void,
+					),
+				)
+				const again = yield* Effect.provideService(
+					runner(),
+					ChildProcessSpawner.ChildProcessSpawner,
+					slow,
+				)
+				const starting = yield* Effect.forkChild(again.machines.start("ses_a"))
+				yield* Deferred.await(asked)
+				yield* again.machines.remove("ses_a")
+				yield* Deferred.succeed(answer, undefined)
+				yield* Fiber.join(starting)
+				expect(yield* ask(again.proxy.port, url)).toBe(407)
+			}).pipe(
+				Effect.scoped,
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+			)
 		}),
 	)
 })
