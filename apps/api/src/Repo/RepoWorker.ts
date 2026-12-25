@@ -23,7 +23,7 @@ export const REPO_WORKER_PROPS = {
 	dev: { port: 1343 },
 } satisfies Cloudflare.WorkerProps
 
-/** Runtime implementation for `RepoWorker`, binding `RepoLineageDO` and R2 storage. */
+/** Runtime implementation for `RepoWorker`, binding `RepoLineageDO` and R2 storage. @public */
 export const repoWorkerImplementation = Effect.gen(function* () {
 	yield* RepoLineageDO
 	return {

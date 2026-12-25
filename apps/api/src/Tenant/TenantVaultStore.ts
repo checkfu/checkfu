@@ -39,9 +39,9 @@ const decodeRowCursor = (
 /** Lifecycle status of a tenant credential vault. */
 export type TenantVaultStatus = "active" | "archived" | "deleted"
 /** Lifecycle status of a credential stored inside a tenant vault. */
-export type TenantCredentialStatus = "active" | "archived" | "deleted"
+type TenantCredentialStatus = "active" | "archived" | "deleted"
 /** Secret-custody state machine tracking storage and erasure of a credential's material. */
-export type TenantCredentialCustody = "storing" | "held" | "erasing" | "erased"
+type TenantCredentialCustody = "storing" | "held" | "erasing" | "erased"
 
 /** Count of vault credentials currently in each active secret-custody state. */
 export interface TenantVaultCustodyCounts {
@@ -146,16 +146,10 @@ export type TenantCredentialMutationResult =
 // --- MCP Event Subscription Types ---
 
 /** Lifecycle state of a durable MCP event subscription registration. */
-export type TenantMcpEventStatus =
-	| "ready"
-	| "requesting"
-	| "active"
-	| "uncertain"
-	| "revoked"
-	| "erased"
+type TenantMcpEventStatus = "ready" | "requesting" | "active" | "uncertain" | "revoked" | "erased"
 
 /** Remote-unsubscribe cleanup state for a revoked MCP event subscription. */
-export type TenantMcpEventCleanup = "unclaimed" | "claimed" | "removed" | "uncertain"
+type TenantMcpEventCleanup = "unclaimed" | "claimed" | "removed" | "uncertain"
 
 /** Stored configuration binding an MCP event subscription to an automation and credential. */
 export interface TenantMcpEventConfiguration {

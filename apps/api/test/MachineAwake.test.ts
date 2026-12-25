@@ -26,7 +26,7 @@ interface FakeProcess {
 }
 
 /** A session whose machine is awake, on a clock that only the test moves. */
-const awakeSession = async (sessionId: string) => {
+const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awake") => {
 	vi.useFakeTimers({ toFake: ["Date"], now: BEGAN })
 	const machine = {
 		up: true,
@@ -107,7 +107,7 @@ const awakeSession = async (sessionId: string) => {
 			},
 		},
 	})
-	harness.kv.set("machine", { phase: "awake", incarnation: "1", notice: false })
+	harness.kv.set("machine", { phase, incarnation: phase === "awake" ? "1" : "", notice: false })
 	harness.kv.set("environment-config", {
 		turn: 1,
 		config: { type: "cloud", networking: { type: "unrestricted" } },
@@ -366,5 +366,22 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		await Effect.runPromise(session.workspace.discard("sess_archived"))
 		expect(session.reported("background_process")).toBe(5 * MINUTE)
 		expect(session.machine.up).toBe(false)
+	})
+
+	it("stops a machine started ahead of a command that never comes after 30 seconds", async () => {
+		using session = await awakeSession("sess_prewarmed", "asleep")
+		await Effect.runPromise(session.workspace.prewarm(TURN, "on_tool_call"))
+		await session.until(BEGAN + 29_000)
+		expect(session.machine.up).toBe(true)
+		await session.until(BEGAN + MINUTE)
+		expect(session.machine.up).toBe(false)
+	})
+
+	it("keeps a machine started ahead for the whole idle time once a command used it", async () => {
+		using session = await awakeSession("sess_prewarm_used", "asleep")
+		await Effect.runPromise(session.workspace.prewarm(TURN, "on_tool_call"))
+		await session.command(1000)
+		await session.until(BEGAN + 5 * MINUTE)
+		expect(session.machine.up).toBe(true)
 	})
 })

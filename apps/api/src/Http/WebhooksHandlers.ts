@@ -50,7 +50,7 @@ import {
 } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
-export const keyedWebhookId = (
+const keyedWebhookId = (
 	digest: Digest.Digest["Service"],
 	idempotencyKey: string,
 	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,

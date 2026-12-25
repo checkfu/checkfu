@@ -13,7 +13,7 @@ import type { makeOAuthGrantStore, OAuthTokenPair } from "./OAuthGrantStore.ts"
 import type { CustodySql } from "./SecretCustody.ts"
 
 const Text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536))
-export const OAuthAuthorizationAttempt = Schema.Struct({
+const OAuthAuthorizationAttempt = Schema.Struct({
 	version: Schema.Literal(1),
 	credential: Text,
 	epoch: OAuthEpoch,
@@ -38,7 +38,7 @@ const decodeRawIdRow = Schema.decodeUnknownOption(
 )
 const decodeAttempt = Schema.decodeUnknownOption(json)
 const encode = Schema.encodeOption(json)
-export const OAUTH_AUTHORIZATIONS_TABLE =
+const OAUTH_AUTHORIZATIONS_TABLE =
 	"CREATE TABLE IF NOT EXISTS oauth_authorizations_v1 (id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, expires INTEGER NOT NULL, record TEXT NOT NULL)"
 
 export const makeOAuthAuthorizations = (

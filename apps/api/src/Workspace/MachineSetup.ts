@@ -23,7 +23,7 @@ export const AGENT_PACKAGE_ENV = {
 	/** Bytecode caches stay out of the workspace, where every command would commit them. */
 	PYTHONPYCACHEPREFIX: "/home/agent/.cache/pycache",
 }
-export const SETUP_TIMEOUT_SECONDS = 300
+const SETUP_TIMEOUT_SECONDS = 300
 export const SETUP_STATE = "/var/lib/checkfu-setup"
 export const SETUP_LOCK = `${SETUP_STATE}.lock`
 const LOCKED = 'mkdir -p -- "${1%/*}" && exec flock -o "$@"'

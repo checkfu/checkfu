@@ -126,6 +126,7 @@ export const AgentSettings = {
 	stream_idle_timeout_seconds: Schema.optionalKey(Schema.Finite),
 	requires_action_timeout_seconds: Schema.optionalKey(Schema.Finite),
 	max_identical_tool_calls: Schema.optionalKey(Schema.Finite),
+	max_tool_calls_per_turn: Schema.optionalKey(Schema.Finite),
 	memory_stores: Schema.optionalKey(
 		Schema.Array(
 			Schema.Union([

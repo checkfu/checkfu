@@ -5,9 +5,9 @@ export type WorkspaceSave =
 	| { readonly _tag: "Failed"; readonly turn: number; readonly message: string }
 
 /** How long the save at the end of a turn may take before it is left to finish later. */
-export const TURN_SAVE_BUDGET_MS = 5000
+const TURN_SAVE_BUDGET_MS = 5000
 /** How long a save finished later may take. */
-export const PENDING_SAVE_BUDGET_MS = 60_000
+const PENDING_SAVE_BUDGET_MS = 60_000
 /** How long after a save is left pending the next attempt runs. */
 export const PENDING_SAVE_RETRY_MS = 5000
 /** How many later attempts a pending save gets before it is recorded as failed. */
