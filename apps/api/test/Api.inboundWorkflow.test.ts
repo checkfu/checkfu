@@ -2607,7 +2607,7 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 						}),
 					)
 					const { pathname } = new URL(plan.notificationUrl)
-					const channelId = pathname.split("/")[3]
+					const channelId = pathname.split("/")[3] ?? ""
 					const channelPath = `/v1/inbound_channels/${channelId}`
 					const pending = yield* api("GET", channelPath)
 					expect(yield* Effect.promise(() => pending.json())).toMatchObject({
