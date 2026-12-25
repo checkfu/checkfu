@@ -436,7 +436,7 @@ it.skipIf(!required && !chrome)(
 )
 
 it.skipIf(!required && !chrome)(
-	"reloads once when a dropped route script fails, and offers a reload when another fails soon after",
+	"reloads once when a dropped route script fails, offers a reload when another fails soon after, and waits while the browser is offline",
 	{ timeout: 75_000, tags: ["acceptance"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to run the page recovery journey.")
@@ -586,6 +586,37 @@ it.skipIf(!required && !chrome)(
 									`document.querySelector('nav [aria-current="page"]')?.textContent.trim()`,
 								),
 							).toBe("Agents")
+
+							const online = await documentOf()
+							await evaluate(`sessionStorage.removeItem("checkfu:chunk-reload")`)
+							const connection = (offline: boolean) =>
+								send("Network.emulateNetworkConditions", {
+									offline,
+									latency: 0,
+									downloadThroughput: -1,
+									uploadThroughput: -1,
+								})
+							await connection(true)
+							await evaluate(
+								`document.querySelector('nav[aria-label="Main"] a[href="/files"]').click()`,
+							)
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.querySelector("main")?.textContent.includes("The connection was lost before Checkfu answered.")`,
+									),
+								"the lost connection in the Dashboard's own page",
+							)
+							expect(await documentOf()).toBe(online)
+							await connection(false)
+							await until(
+								() =>
+									evaluate<boolean>(
+										`performance.timeOrigin !== ${online} &&
+											document.querySelector("main h1")?.textContent === "Files"`,
+									),
+								"the Files page in a fresh document once the browser is online",
+							)
 						}),
 					),
 				)

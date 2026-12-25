@@ -1,9 +1,10 @@
 import { clearAgentCreateDraftOnSignOut } from "./agent-create-draft-state.ts"
+import { dashboardFetch } from "./dashboard-fetch.ts"
 
 export const signIn = async (
 	key: string,
 ): Promise<"ok" | "empty" | "rejected" | "oversized" | "limited" | "failed"> => {
-	const response = await fetch("/auth/sign-in", {
+	const response = await dashboardFetch("/auth/sign-in", {
 		method: "POST",
 		body: new URLSearchParams({ key }),
 	})
@@ -25,7 +26,7 @@ export const signIn = async (
 }
 
 export const signOut = async (): Promise<void> => {
-	const response = await fetch("/auth/sign-out", { method: "POST" })
+	const response = await dashboardFetch("/auth/sign-out", { method: "POST" })
 	if (!response.ok) {
 		throw new Error(`Could not sign out (${response.status}). Try again.`)
 	}

@@ -5,12 +5,13 @@ import {
 	DASHBOARD_SCOPE_REQUEST,
 } from "../session-scope.ts"
 import { ApiError } from "./api.ts"
+import { dashboardFetch } from "./dashboard-fetch.ts"
 
 export const scopedDashboardClient = (scope: string) =>
-	createFetchClient({ headers: { [DASHBOARD_SCOPE_HEADER]: scope } })
+	createFetchClient({ fetch: dashboardFetch, headers: { [DASHBOARD_SCOPE_HEADER]: scope } })
 
 export const readDashboardScope = async (signal: AbortSignal): Promise<string> => {
-	const response = await fetch("/auth/session", {
+	const response = await dashboardFetch("/auth/session", {
 		headers: { [DASHBOARD_SCOPE_HEADER]: DASHBOARD_SCOPE_REQUEST },
 		signal,
 	})
