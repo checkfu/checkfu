@@ -26,7 +26,7 @@ const readJson = async <A = unknown>(
 
 const later = Array.from({ length: 21 }, (_, n) => `b${n}`)
 
-/** Sessions killed after their first turn is claimed and before it runs, and the runs that must follow. */
+/** Sessions killed after a turn is claimed and before it runs, and the runs that must follow. */
 const waitingTurns = {
 	"many messages of another sender wait": {
 		steps: [
@@ -67,6 +67,18 @@ const waitingTurns = {
 			{ turn: 2, actor: "carol", input: ["c"] },
 			{ turn: 3, actor: "bob", input: ["b"] },
 			{ turn: 4, actor: "dave", input: ["d"] },
+		],
+	},
+	"the turn was claimed from the queue": {
+		steps: [
+			{ send: "one", actor: "alice" },
+			{ send: "a", actor: "bob" },
+			{ send: "b", actor: "carol" },
+			{ claimNext: true },
+		],
+		runs: [
+			{ turn: 2, actor: "bob", input: ["a"] },
+			{ turn: 3, actor: "carol", input: ["b"] },
 		],
 	},
 } satisfies Record<
@@ -206,7 +218,7 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 	)
 
 	it(
-		"runs every waiting message once, in its own sender's turn, after SIGKILL before the first turn ran",
+		"runs every waiting message once, in its own sender's turn, after SIGKILL before a claimed turn ran",
 		{ timeout: CRASH_TEST_TIMEOUT },
 		async () => {
 			let worker = await startOutboxWorker()
@@ -227,11 +239,15 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 				const { stage } = worker
 				await worker.crash()
 				worker = await startOutboxWorker(stage)
-				for (const [name, { runs }] of Object.entries(waitingTurns)) {
-					await expect
-						.poll(() => call(name), { timeout: 60_000, interval: 500, message: name })
-						.toEqual(runs)
-				}
+				await expect
+					.poll(
+						() =>
+							Promise.all(
+								Object.keys(waitingTurns).map(async (name) => ({ name, runs: await call(name) })),
+							),
+						{ timeout: 60_000, interval: 500 },
+					)
+					.toEqual(Object.entries(waitingTurns).map(([name, { runs }]) => ({ name, runs })))
 			} finally {
 				await worker.stop()
 			}
@@ -257,7 +273,10 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 				// Reading wakes the objects but arms nothing: only an alarm stored with the ending can deliver.
 				const delivered = () => readJson(worker, "/ending/delivered")
 				const once = {
-					webhooks: [expect.stringMatching(/^evt_session_sess_ending_reply_\d+$/u)],
+					webhooks: [
+						expect.stringMatching(/^evt_session_sess_ending_reply_\d+$/u),
+						expect.stringMatching(/^evt_session_sess_ending_failure_\d+$/u),
+					],
 					terminated: ["sess_ending_failure"],
 				}
 				await expect.poll(delivered, { timeout: 20_000 }).toEqual(once)
