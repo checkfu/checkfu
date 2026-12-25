@@ -1,6 +1,6 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare"
 import { callOnce } from "alchemy/Workers/ObjectHost"
-import type { Namespace } from "alchemy/Workers/ObjectHost"
+import type { InstanceServices, Namespace } from "alchemy/Workers/ObjectHost"
 import * as Effect from "effect/Effect"
 import * as Config from "effect/Config"
 import * as Option from "effect/Option"
@@ -128,3 +128,22 @@ export const callPlacedObject = <A>(
 			}),
 		),
 	)
+
+/** Calls the methods of a declared object by name, with the arguments and the answers its code has. */
+export const placedObjectCalls =
+	<
+		Methods extends Readonly<
+			Record<
+				string,
+				(...args: ReadonlyArray<never>) => Effect.Effect<unknown, never, InstanceServices>
+			>
+		>,
+	>(
+		objects: Namespace,
+	) =>
+	<Method extends keyof Methods & string>(
+		name: string,
+		method: Method,
+		...args: Parameters<Methods[Method]>
+	): Effect.Effect<Effect.Success<ReturnType<Methods[Method]>>> =>
+		callPlacedObject(objects, name, method, ...args)

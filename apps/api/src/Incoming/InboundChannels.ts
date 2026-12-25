@@ -88,13 +88,13 @@ import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { AuditStore, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
 import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
-import { callPlacedObject } from "../Placement.ts"
+import { placedObjectCalls } from "../Placement.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import type { SessionToolConfirmationRecord } from "../Session/SessionRuntimeStore.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { interruptedByUser } from "../Session/SessionRunStatus.ts"
-import type { SessionEventRow } from "../Session/SessionStore.ts"
+import type { SessionEventPage, SessionEventRow } from "../Session/SessionStore.ts"
 import { SessionVersionMover } from "../Session/SessionVersionMover.ts"
 import { TenantClient, readFiles } from "../Tenant/TenantClient.ts"
 import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
@@ -1120,15 +1120,35 @@ const channelObject = Effect.gen(function* () {
 		return agent.version
 	})
 
+	/** Gives `read` a session's events in order, page after page, until it returns true or none are left. */
+	const readEvents = Effect.fnUntraced(function* (
+		sessionId: SessionId,
+		query: {
+			readonly afterSeq?: number
+			readonly turn?: number
+			readonly types: ReadonlyArray<string>
+		},
+		read: (event: SessionEventRow) => boolean,
+	) {
+		const stub = sessionClient.forSession(sessionId)
+		let afterSeq: number | null = query.afterSeq ?? 0
+		while (afterSeq !== null) {
+			const page: SessionEventPage = yield* stub.listEvents({ ...query, afterSeq, limit: 200 })
+			if (page.data.some(read)) {
+				return
+			}
+			afterSeq = page.hasMore ? page.nextAfterSeq : null
+		}
+	})
+
 	const readPublishedTurnReply = (sessionId: SessionId, targetTurn: number) =>
 		Effect.gen(function* () {
-			const stub = sessionClient.forSession(sessionId)
-			let afterSeq = 0
+			let reply: string | undefined
 			let pendingReply: string | undefined
 			let settled: "requires_action" | "stopped" | "silent" | undefined
-			for (;;) {
-				const page = yield* stub.listEvents({
-					afterSeq,
+			yield* readEvents(
+				sessionId,
+				{
 					turn: targetTurn,
 					types: [
 						"agent.message",
@@ -1136,12 +1156,11 @@ const channelObject = Effect.gen(function* () {
 						"session.status_idle",
 						"session.status_terminated",
 					],
-					limit: 200,
-				})
-				for (const event of page.data) {
+				},
+				(event) => {
 					// A session object on an earlier release ignores the turn filter.
 					if (event.turn !== targetTurn) {
-						continue
+						return false
 					}
 					if (event.type === "agent.message") {
 						const decoded = decodeAgentMessagePayload(event.payloadJson)
@@ -1159,10 +1178,12 @@ const channelObject = Effect.gen(function* () {
 						const decoded = decodeSessionStatusIdlePayload(event.payloadJson)
 						const stopType = Option.isSome(decoded) ? decoded.value.stop_reason?.type : undefined
 						if (stopType === "refusal") {
-							return { type: "reply", text: REFUSAL_REPLY } as const
+							reply = REFUSAL_REPLY
+							return true
 						}
 						if (stopType !== "requires_action" && pendingReply !== undefined) {
-							return { type: "reply", text: pendingReply } as const
+							reply = pendingReply
+							return true
 						}
 						settled =
 							stopType === "requires_action"
@@ -1174,16 +1195,17 @@ const channelObject = Effect.gen(function* () {
 									: "stopped"
 						pendingReply = undefined
 					}
-				}
-				if (!page.hasMore || page.nextAfterSeq === null) {
-					return settled === undefined
-						? undefined
-						: settled === "stopped"
-							? ({ type: "reply", text: STOPPED_REPLY } as const)
-							: ({ type: settled } as const)
-				}
-				afterSeq = page.nextAfterSeq
+					return false
+				},
+			)
+			if (reply !== undefined) {
+				return { type: "reply", text: reply } as const
 			}
+			return settled === undefined
+				? undefined
+				: settled === "stopped"
+					? ({ type: "reply", text: STOPPED_REPLY } as const)
+					: ({ type: settled } as const)
 		})
 
 	const pendingApprovals = (sessionId: SessionId, turn: number) =>
@@ -1193,53 +1215,41 @@ const channelObject = Effect.gen(function* () {
 
 	const readSessionMessageState = (sessionId: SessionId, currentTurn: number, commandId: string) =>
 		Effect.gen(function* () {
-			const stub = sessionClient.forSession(sessionId)
-			let afterSeq = 0
 			let sent: Pick<SessionEventRow, "seq" | "turn"> | undefined
 			const unsentTexts: Array<string> = []
 			const unsentImages: Array<{ readonly file_id: string }> = []
-			for (;;) {
-				const page = yield* stub.listEvents({ afterSeq, types: ["user.message"], limit: 200 })
-				for (const event of page.data) {
-					if (event.eventId === commandId) {
-						sent = { seq: event.seq, turn: event.turn }
-					}
-					if (event.type === "user.message" && event.turn > currentTurn) {
-						const decoded = decodeUserMessagePayload(event.payloadJson)
-						if (Option.isSome(decoded)) {
-							unsentTexts.push(decoded.value.content.map(({ text }) => text).join("\n"))
-							if (decoded.value.images !== undefined) {
-								unsentImages.push(...decoded.value.images)
-							}
+			yield* readEvents(sessionId, { types: ["user.message"] }, (event) => {
+				if (event.eventId === commandId) {
+					sent = { seq: event.seq, turn: event.turn }
+				}
+				if (event.type === "user.message" && event.turn > currentTurn) {
+					const decoded = decodeUserMessagePayload(event.payloadJson)
+					if (Option.isSome(decoded)) {
+						unsentTexts.push(decoded.value.content.map(({ text }) => text).join("\n"))
+						if (decoded.value.images !== undefined) {
+							unsentImages.push(...decoded.value.images)
 						}
 					}
 				}
-				if (!page.hasMore || page.nextAfterSeq === null) {
-					break
-				}
-				afterSeq = page.nextAfterSeq
-			}
+				return false
+			})
 			return { sent, unsentTexts, unsentImages }
 		})
 
 	/** The turn each of these user messages is in now. Reads from the oldest of them to the newest message. */
 	const readMessageTurns = (sessionId: SessionId, seqs: ReadonlyArray<number>) =>
 		Effect.gen(function* () {
-			const stub = sessionClient.forSession(sessionId)
 			const turns = new Map<number, number>()
-			let afterSeq = Math.min(...seqs) - 1
-			while (turns.size < seqs.length) {
-				const page = yield* stub.listEvents({ afterSeq, types: ["user.message"], limit: 200 })
-				for (const event of page.data) {
+			yield* readEvents(
+				sessionId,
+				{ afterSeq: Math.min(...seqs) - 1, types: ["user.message"] },
+				(event) => {
 					if (seqs.includes(event.seq)) {
 						turns.set(event.seq, event.turn)
 					}
-				}
-				if (!page.hasMore || page.nextAfterSeq === null) {
-					break
-				}
-				afterSeq = page.nextAfterSeq
-			}
+					return turns.size === seqs.length
+				},
+			)
 			return turns
 		})
 
@@ -5498,14 +5508,16 @@ export const InboundChannelsLive = Layer.effect(
 		)
 		const formOrigin =
 			configured === undefined ? undefined : (parsePublicHttpsWebhookUrl(configured) ?? undefined)
-		const objects = yield* host.declare("InboundChannels", yield* channelObject)
+		const call = placedObjectCalls<Effect.Success<Effect.Success<typeof channelObject>>>(
+			yield* host.declare("InboundChannels", yield* channelObject),
+		)
 		const get = (id: string, workspace: WorkspaceId) =>
-			callPlacedObject<ChannelRecord | null>(objects, id, "get", workspace)
+			Effect.map(call(id, "get", workspace), (channel) => (channel === "revoked" ? null : channel))
 		// An object still on the release before this one answers nothing, and has enrolled the channel.
 		const enroll = (id: string, workspace: WorkspaceId) =>
-			callPlacedObject<boolean | undefined>(objects, directoryOf(workspace), "enroll", id)
+			call(directoryOf(workspace), "enroll", id)
 		const withdraw = (id: string, workspace: WorkspaceId, revoked: boolean) =>
-			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id, revoked)
+			call(directoryOf(workspace), "withdraw", id, revoked)
 		return {
 			// A missing binding can still be in flight. Only a matching tombstone permits list cleanup.
 			create: Effect.fnUntraced(
@@ -5522,8 +5534,7 @@ export const InboundChannelsLive = Layer.effect(
 					if ((yield* enroll(id, workspace)) === false) {
 						return null
 					}
-					const created = yield* callPlacedObject<CreateChannelResult>(
-						objects,
+					const created = yield* call(
 						id,
 						"create",
 						id,
@@ -5545,8 +5556,7 @@ export const InboundChannelsLive = Layer.effect(
 				if ((yield* enroll(id, workspace)) === false) {
 					return null
 				}
-				const created = yield* callPlacedObject<ChannelRecord | null>(
-					objects,
+				const created = yield* call(
 					id,
 					"createPending",
 					id,
@@ -5559,24 +5569,12 @@ export const InboundChannelsLive = Layer.effect(
 				return created
 			}),
 			list: Effect.fnUntraced(function* (workspace, after, limit) {
-				const ids = yield* callPlacedObject<ReadonlyArray<string>>(
-					objects,
-					directoryOf(workspace),
-					"enrolled",
-					after,
-					limit + 1,
-				)
+				const ids = yield* call(directoryOf(workspace), "enrolled", after, limit + 1)
 				const page = ids.slice(0, limit)
 				const data = yield* Effect.forEach(
 					page,
 					Effect.fnUntraced(function* (id) {
-						const channel = yield* callPlacedObject<ChannelRecord | "revoked" | null>(
-							objects,
-							id,
-							"get",
-							workspace,
-							true,
-						)
+						const channel = yield* call(id, "get", workspace, true)
 						if (channel === "revoked") {
 							yield* withdraw(id, workspace, true)
 							return null
@@ -5593,22 +5591,10 @@ export const InboundChannelsLive = Layer.effect(
 			replyingWith: Effect.fnUntraced(function* (workspace, reference) {
 				let after: string | undefined
 				while (true) {
-					const ids = yield* callPlacedObject<ReadonlyArray<string>>(
-						objects,
-						directoryOf(workspace),
-						"enrolled",
-						after,
-						LIST_PAGE,
-					)
+					const ids = yield* call(directoryOf(workspace), "enrolled", after, LIST_PAGE)
 					const credentials = yield* Effect.forEach(
 						ids,
-						(id) =>
-							callPlacedObject<ChannelInput["credential"] | null>(
-								objects,
-								id,
-								"replyCredential",
-								workspace,
-							),
+						(id) => call(id, "replyCredential", workspace),
 						{ concurrency: LIST_READS },
 					)
 					const index = credentials.findIndex(
@@ -5627,22 +5613,13 @@ export const InboundChannelsLive = Layer.effect(
 					after = ids.at(-1)
 				}
 			}),
-			receiveResource: (id, url, bytes) =>
-				callPlacedObject<ChannelReply>(objects, id, "receiveResource", url, Base64.encode(bytes)),
+			receiveResource: (id, url, bytes) => call(id, "receiveResource", url, Base64.encode(bytes)),
 			get,
-			openTest: (id, workspace) =>
-				callPlacedObject<SessionId | "unavailable" | "pending" | null>(
-					objects,
-					id,
-					"openTest",
-					workspace,
-				),
-			update: (id, workspace, patch) =>
-				callPlacedObject<ChannelUpdate>(objects, id, "update", workspace, patch),
-			events: (id, workspace, before, limit) =>
-				callPlacedObject<ChannelEventPage | null>(objects, id, "events", workspace, before, limit),
+			openTest: (id, workspace) => call(id, "openTest", workspace),
+			update: (id, workspace, patch) => call(id, "update", workspace, patch),
+			events: (id, workspace, before, limit) => call(id, "events", workspace, before, limit),
 			revoke: Effect.fnUntraced(function* (id, workspace) {
-				const revoked = yield* callPlacedObject<boolean>(objects, id, "revoke", workspace)
+				const revoked = yield* call(id, "revoke", workspace)
 				if (revoked) {
 					yield* withdraw(id, workspace, true)
 				}
@@ -5650,78 +5627,32 @@ export const InboundChannelsLive = Layer.effect(
 			}),
 			erasePage: Effect.fnUntraced(function* (workspace, limit) {
 				const directory = directoryOf(workspace)
-				const ids = yield* callPlacedObject<ReadonlyArray<string>>(
-					objects,
-					directory,
-					"close",
-					limit,
-				)
+				const ids = yield* call(directory, "close", limit)
 				yield* Effect.forEach(
 					ids,
-					(id) =>
-						Effect.andThen(
-							callPlacedObject<void>(objects, id, "erase", workspace),
-							callPlacedObject<void>(objects, directory, "drop", id),
-						),
+					(id) => Effect.andThen(call(id, "erase", workspace), call(directory, "drop", id)),
 					{ concurrency: 4, discard: true },
 				)
 				return ids.length
 			}),
-			challenge: (id, query) => callPlacedObject<ChannelReply>(objects, id, "challenge", query),
-			customVerificationHeaders: (id) =>
-				callPlacedObject<ReadonlyArray<string>>(objects, id, "customVerificationHeaders"),
-			receive: (id, headers, bytes) =>
-				callPlacedObject<ChannelReply>(objects, id, "receive", headers, Base64.encode(bytes)),
+			challenge: (id, query) => call(id, "challenge", query),
+			customVerificationHeaders: (id) => call(id, "customVerificationHeaders"),
+			receive: (id, headers, bytes) => call(id, "receive", headers, Base64.encode(bytes)),
 			conversations: (id, workspace, after, limit, sender) =>
-				callPlacedObject<ConversationPage | null>(
-					objects,
-					id,
-					"conversations",
-					workspace,
-					after,
-					limit,
-					sender,
-				),
+				call(id, "conversations", workspace, after, limit, sender),
 			createIdentity: (id, workspace, sender, vaultIds) =>
-				callPlacedObject<ChannelIdentity | "conflict" | { readonly inactive_vault: string } | null>(
-					objects,
-					id,
-					"createIdentity",
-					workspace,
-					sender,
-					vaultIds,
-				),
-			identities: (id, workspace, after, limit) =>
-				callPlacedObject<IdentityPage | null>(objects, id, "identities", workspace, after, limit),
-			identity: (id, workspace, identityId) =>
-				callPlacedObject<ChannelIdentity | null>(objects, id, "identity", workspace, identityId),
+				call(id, "createIdentity", workspace, sender, vaultIds),
+			identities: (id, workspace, after, limit) => call(id, "identities", workspace, after, limit),
+			identity: (id, workspace, identityId) => call(id, "identity", workspace, identityId),
 			createPairingCode: (id, workspace, vaultIds, createdBy, expiresInSeconds) =>
-				callPlacedObject<CreatedPairingCode>(
-					objects,
-					id,
-					"createPairingCode",
-					workspace,
-					vaultIds,
-					createdBy,
-					expiresInSeconds,
-				),
+				call(id, "createPairingCode", workspace, vaultIds, createdBy, expiresInSeconds),
 			deleteIdentity: (id, workspace, identityId) =>
-				callPlacedObject<boolean>(objects, id, "deleteIdentity", workspace, identityId),
+				call(id, "deleteIdentity", workspace, identityId),
 			send: (id, workspace, conversationId, text, agentId, takeFor) =>
-				callPlacedObject<ChannelSend>(
-					objects,
-					id,
-					"send",
-					workspace,
-					conversationId,
-					text,
-					agentId,
-					takeFor,
-				),
-			apiOrigin: (id, workspace) =>
-				callPlacedObject<string | null>(objects, id, "apiOrigin", workspace),
+				call(id, "send", workspace, conversationId, text, agentId, takeFor),
+			apiOrigin: (id, workspace) => call(id, "apiOrigin", workspace),
 			connectOrigin: (id, workspace, conversationId) =>
-				callPlacedObject<string | null>(objects, id, "connectOrigin", workspace, conversationId),
+				call(id, "connectOrigin", workspace, conversationId),
 		}
 	}),
 )
