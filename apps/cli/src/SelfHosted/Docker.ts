@@ -515,13 +515,16 @@ export const dockerMachines = (options: {
 						"exec",
 						...(command.stdin === undefined ? [] : ["-i"]),
 						...(command.cwd === null ? [] : ["-w", command.cwd]),
-						...Object.entries(command.env).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
+						...Object.entries(command.env).flatMap(([key, value]) => [
+							"-e",
+							Redacted.make(`${key}=${value}`),
+						]),
 						name(session),
 						"sh",
 						"-c",
 						TRACKED_COMMAND,
 						group,
-						...command.argv,
+						...command.argv.map((arg) => Redacted.make(arg)),
 					],
 					command.stdin,
 				).pipe(
