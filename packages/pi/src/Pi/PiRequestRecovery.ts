@@ -6,7 +6,11 @@ import { logInfo } from "../Log.ts"
 // Agents resumes Pi after its factory returns. A request saved at shutdown
 // and a retry queued by an older release can otherwise send immediately.
 /** Aborts checkpointed in-flight generation and compaction requests when opening a restored harness. */
-export const interruptPiRequestsOnOpen = async (pi: Harness, context: Context) => {
+export const interruptPiRequestsOnOpen = async (
+	pi: Harness,
+	context: Context,
+	sessionId: string,
+) => {
 	const { tasks } = await pi.inspect(context)
 	const interrupted = new Set<Parameters<Harness["abortTask"]>[0]>()
 	for (const { record } of tasks) {
@@ -43,6 +47,9 @@ export const interruptPiRequestsOnOpen = async (pi: Harness, context: Context) =
 		await pi.abortTask(taskId, context)
 	}
 	if (interrupted.size > 0) {
-		logInfo("Pi stopped unfinished model requests on open", { tasks: interrupted.size })
+		logInfo("Pi stopped unfinished model requests on open", {
+			session_id: sessionId,
+			tasks: interrupted.size,
+		})
 	}
 }

@@ -15,6 +15,9 @@ import {
 } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import { WorkflowStateWrites } from "./WorkflowStateWrites.ts"
+
+export { WorkflowStateWrites }
 
 export const WorkflowCodeRequest = Schema.Struct({
 	script: Schema.String.check(
@@ -37,12 +40,6 @@ export const WorkflowCodeRefused = Schema.TaggedStruct("WorkflowCodeRefused", {
 	script_calls: Schema.optionalKey(Schema.Array(AutomationScriptCall)),
 })
 export type WorkflowCodeRefused = typeof WorkflowCodeRefused.Type
-
-export const WorkflowStateWrites = Schema.Struct({
-	set: Schema.JsonObject,
-	delete: Schema.Array(Schema.String),
-})
-export type WorkflowStateWrites = typeof WorkflowStateWrites.Type
 
 export const WorkflowCodeOutput = Schema.Struct({
 	output: Schema.Json,

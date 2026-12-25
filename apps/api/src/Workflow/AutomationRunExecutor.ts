@@ -501,16 +501,20 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (Option.isNone(decodedGraph)) {
 				const message =
 					"This version of Checkfu cannot read the steps of this workflow, so the run stopped. A newer version may have saved the workflow."
-				yield* settleRunOutcome(
+				yield* settleGraphOutcome({
 					params,
-					"failed",
-					"failed",
-					{
-						public_status: "failed",
-						error: { type: "graph_unusable", message },
+					runStub,
+					graph: { start: "", nodes: {} },
+					outcome: {
+						kind: "failed",
+						error_type: "graph_unusable",
+						message,
+						unrecoverable: false,
+						steps: [],
 					},
-					message,
-				)
+					budgeted,
+					drive,
+				})
 				return
 			}
 

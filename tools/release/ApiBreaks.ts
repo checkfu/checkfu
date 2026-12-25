@@ -49,10 +49,35 @@ const branchName = (branch: JsonObject, resolve: (value: Json | undefined) => Js
 		})
 		.join(",") || String(branch["type"] ?? "")
 
+const branchesOf = (schema: JsonObject): ReadonlyArray<Json> => {
+	const union = list(schema["anyOf"] ?? schema["oneOf"])
+	return union.length > 0 ? union : [schema]
+}
+
+/** The JSON types of a schema's values, or undefined when it takes any. */
+const typesOf = (
+	schema: JsonObject,
+	resolve: (value: Json | undefined) => JsonObject,
+): ReadonlyArray<string> | undefined => {
+	const types = branchesOf(schema).map((branch) => resolve(branch)["type"])
+	return types.every((type) => typeof type === "string") ? types : undefined
+}
+
+/** The types of `values` that `allowed` does not have. Each integer is a number. */
+const typesOutside = (
+	values: ReadonlyArray<string> | undefined,
+	allowed: ReadonlyArray<string> | undefined,
+): ReadonlyArray<string> =>
+	values === undefined || allowed === undefined
+		? []
+		: values.filter(
+				(type) => !allowed.includes(type) && !(type === "integer" && allowed.includes("number")),
+			)
+
 /**
  * What a client written for `before` can no longer rely on in `after`: an operation, an answer's
- * field or a request's value that is gone, and an input that became required. Something added is
- * not a break.
+ * field, event or type, or a request's value that is gone, and an input that became required.
+ * Something added is not a break, unless it is a type an answer's field did not have.
  */
 export const apiBreaks = (before: JsonObject, after: JsonObject): ReadonlyArray<string> => {
 	const breaks = new Set<string>()
@@ -69,25 +94,32 @@ export const apiBreaks = (before: JsonObject, after: JsonObject): ReadonlyArray<
 			return
 		}
 		const [was, is] = [old(beforeSchema), next(afterSchema)]
-		const unionOf = (schema: JsonObject) => list(schema["anyOf"] ?? schema["oneOf"])
-		if (unionOf(was).length > 0 || unionOf(is).length > 0) {
+		const [wasTypes, isTypes] = [typesOf(was, old), typesOf(is, next)]
+		if (side === "request") {
+			for (const type of typesOutside(wasTypes, isTypes)) {
+				breaks.add(`${where} no longer takes ${type}`)
+			}
+		} else {
+			for (const type of typesOutside(isTypes, wasTypes)) {
+				breaks.add(`${where} may now be ${type}`)
+			}
+		}
+		if (branchesOf(was)[0] !== was || branchesOf(is)[0] !== is) {
 			const branches = (
 				schema: JsonObject,
 				resolve: typeof old,
-			): ReadonlyArray<readonly [string, JsonObject]> => {
-				const union = unionOf(schema)
-				return (union.length > 0 ? union : [schema]).map((branch) => {
+			): ReadonlyArray<readonly [string, JsonObject]> =>
+				branchesOf(schema).map((branch) => {
 					const resolved = resolve(branch)
 					return [branchName(resolved, resolve), resolved]
 				})
-			}
 			const now = branches(is, next)
 			for (const [name, branch] of branches(was, old)) {
 				const same = now.filter(([other]) => other === name)
 				if (same.length === 1 && same[0] !== undefined) {
 					compare(where, branch, same[0][1], side, depth + 1)
-				} else if (same.length === 0 && name !== "" && side === "request") {
-					breaks.add(`${where} no longer takes ${name}`)
+				} else if (same.length === 0 && name.includes("=")) {
+					breaks.add(`${where} no longer ${side === "request" ? "takes" : "sends"} ${name}`)
 				}
 			}
 			return

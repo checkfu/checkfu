@@ -4428,6 +4428,88 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		},
 	)
 
+	it.each([
+		["archived", 409, "is archived"],
+		["paused", 409, "is awaiting an action"],
+		["queue_full", 429, "messages waiting"],
+	] as const)(
+		"refuses a create when the session answers its first messages with %s",
+		async (status, code, text) => {
+			let asked = 0
+			let refusing = true
+			const { layer, closeAll } = makePiDurableTestLayer(
+				async (model) => {
+					asked += 1
+					return makeAssistantReply(model, null, "ok", 1, 1)
+				},
+				{
+					wrapSessionClient: (client) => ({
+						forSession: (id) => {
+							const session = client.forSession(id)
+							return {
+								...session,
+								// A session that v0.0.9 archived is idle and has run no turn.
+								getSnapshot: () =>
+									Effect.map(session.getSnapshot(), (snapshot) =>
+										snapshot === null || status !== "archived"
+											? snapshot
+											: {
+													...snapshot,
+													details: { ...snapshot.details, archived: true, archived_at: 1 },
+												},
+									),
+								submitUserInput: (input) =>
+									refusing
+										? Effect.succeed(
+												status === "queue_full" ? { status, queue_length: 32 } : { status },
+											)
+										: session.submitUserInput(input),
+							}
+						},
+					}),
+				},
+			)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const { fetch: apiFetch } = yield* makeApiHandler
+						const base = yield* createIdleSession(apiFetch)
+						const read = yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${base.id}`,
+							headers: AUTH_HEADERS,
+						})
+						const { agent } = (yield* Effect.promise(() => read.json())) as {
+							readonly agent: { readonly id: string }
+						}
+						const create = sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/sessions",
+							headers: { ...AUTH_HEADERS, "idempotency-key": "refused-by-the-session" },
+							body: {
+								agent: agent.id,
+								environment_id: base.environment_id,
+								initial_events: [{ type: "user.message", content: messageContent("First") }],
+							},
+						})
+						for (let attempt = 0; attempt < 2; attempt += 1) {
+							const refused = yield* create
+							expect(refused.status).toBe(code)
+							expect(yield* Effect.promise(() => refused.text())).toContain(text)
+						}
+						expect(asked).toBe(0)
+						if (status !== "archived") {
+							refusing = false
+							expect((yield* create).status).toBe(201)
+						}
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				await closeAll()
+			}
+		},
+	)
+
 	it("creates a session and its initial events together and replays the same create", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
 			makeAssistantReply(model, null, extractLastUserText(context), 1, 1),

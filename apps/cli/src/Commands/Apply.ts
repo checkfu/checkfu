@@ -22,7 +22,10 @@ import {
 } from "../Project/Lockfile.ts"
 import { detailedPlan, planProject } from "../Project/Plan.ts"
 import type { ProjectPlan } from "../Project/Plan.ts"
-import { loadProject } from "../Project/Source.ts"
+import { listResources } from "../Project/Resources.ts"
+import type { Resource } from "../Project/Resources.ts"
+import { directories, loadProject } from "../Project/Source.ts"
+import type { Definition } from "../Project/Source.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import {
@@ -104,6 +107,60 @@ const retirementLines = (api: CheckfuClient["api"], { resources }: ProjectPlan) 
 		return lines.flat()
 	})
 
+/** A webhook goes by its URL: its description is optional, and a second one for the same URL delivers every event twice. */
+const labelOf = (resource: Resource | Definition["body"]): string =>
+	"url" in resource ? resource.url : "name" in resource ? resource.name : resource.display_name
+
+/** One line for each resource that a first apply would create next to one of the same name, then what to do about it. */
+const sameNameLines = (
+	api: CheckfuClient["api"],
+	{ resources }: ProjectPlan,
+	lockFileName: string,
+) =>
+	Effect.gen(function* () {
+		const creates = Map.groupBy(
+			resources.filter(({ row }) => row.action === "create"),
+			({ desired }) => desired.kind,
+		)
+		const checks = yield* Effect.forEach(
+			creates,
+			([kind, planned]) =>
+				listResources(api, kind).pipe(
+					Effect.map((listed) => {
+						const live = listed.filter(({ archived_at }) => archived_at === null)
+						return {
+							found: planned.flatMap(({ row, desired }) => {
+								const label = labelOf(desired.body)
+								const ids = live.filter((other) => labelOf(other) === label).map(({ id }) => id)
+								return ids.length === 0
+									? []
+									: [`${row.file}: "${label}" already exists as ${ids.join(", ")}.`]
+							}),
+							unread: [],
+						}
+					}),
+					// The check only informs, so a list that cannot be read must not stop the apply.
+					Effect.catch((error) =>
+						Effect.succeed({
+							found: [],
+							unread: [`Could not check ${directories[kind]} for the same names: ${error.message}`],
+						}),
+					),
+				),
+			{ concurrency: 4 },
+		)
+		const found = checks.flatMap((check) => check.found)
+		return [
+			...found,
+			...checks.flatMap((check) => check.unread),
+			...(found.length === 0
+				? []
+				: [
+						`There is no ${lockFileName}, so apply creates new ones and leaves those as they are. To change those instead, restore that file or run \`${COMMAND} export <new folder>\`.`,
+					]),
+		]
+	})
+
 const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof flags>) =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
@@ -143,6 +200,11 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 		const plan = yield* planProject(client, project, state, options)
 		for (const line of yield* retirementLines(client.api, plan)) {
 			yield* writeStderrLine(line)
+		}
+		if (locked === undefined) {
+			for (const line of yield* sameNameLines(client.api, plan, path.basename(lockFile))) {
+				yield* writeStderrLine(line)
+			}
 		}
 		if (options.dryRun) {
 			return yield* renderOutput(detailedPlan(plan))

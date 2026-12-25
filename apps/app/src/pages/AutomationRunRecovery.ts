@@ -60,7 +60,7 @@ export const AutomationRunRecovery = Html.component({
 				Button(h, { variant: "outline", size: "sm" })
 					.on("click", Message.Recover())
 					.disabled(submitting || !h.props.available)
-					.children(submitting ? "Queuing recovery…" : `Resume from ${h.props.node}`),
+					.children(submitting ? "Resuming…" : `Resume from ${h.props.node}`),
 				error === null ? null : Callout(h, "error", [error.message]),
 			),
 	})

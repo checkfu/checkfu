@@ -65,14 +65,13 @@ import { decodeCredentialAuth, decodeStoredCredentialAuth } from "@checkfu/domai
 import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
 import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
 import { SessionRunner } from "./SessionRunner.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, keepUsableFile } from "../Tenant/TenantClient.ts"
 import type { WorkspaceModelUnset } from "../Workspaces/WorkspaceModels.ts"
 import {
 	parseTenantEnvironmentConfig,
 	tenantAgentHeadToVersionSnapshot,
 	tenantAgentVersionToSnapshot,
 } from "../Tenant/TenantResourceHelpers.ts"
-import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -564,15 +563,12 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		}
 		if (resource.type === "file") {
-			const file = yield* tenants.forTenant(workspaceId).getFile(resource.file_id)
-			const nowMs = yield* Clock.currentTimeMillis
-			if (
-				file === null ||
-				file.status !== "ready" ||
-				file.internal ||
-				file.workspace_id !== workspaceId ||
-				(file.expires_at !== null && file.expires_at <= nowMs)
-			) {
+			const file = yield* keepUsableFile(
+				tenants.forTenant(workspaceId),
+				workspaceId,
+				resource.file_id,
+			)
+			if (file === null) {
 				return yield* refuseInput("missing", `File ${resource.file_id} not found.`, {
 					resource_id: resource.file_id,
 				})
