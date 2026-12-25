@@ -222,7 +222,8 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 					yield* log(`Could not send a heartbeat: ${beat.failure.message}`)
 					return
 				}
-				yield* stopItems([...beat.success.cancel, ...beat.success.expired])
+				// Not waited for: a command that is slow to stop must not hold up the other sessions' heartbeats.
+				yield* Effect.forkIn(stopItems([...beat.success.cancel, ...beat.success.expired]), jobs)
 			}),
 		)
 
