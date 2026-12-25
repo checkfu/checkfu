@@ -11397,7 +11397,10 @@ const Automations = HttpApiGroup.make("automations")
 			params: automationParams,
 			query: {
 				status: Schema.optionalKey(
-					AutomationRunStatus.annotate({ description: "Only runs with this status." }),
+					AutomationRunStatus.annotate({
+						description:
+							"Only runs with this status. A run that only opens a session stays started when its turn fails: find it with outcome=failed.",
+					}),
 				),
 				outcome: Schema.optionalKey(AutomationRunOutcomeQuery),
 				page: Schema.optionalKey(EventListPage),
@@ -11862,7 +11865,10 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.get("listAutomationRuns", "/v1/automation_runs", {
 			query: {
 				status: Schema.optionalKey(
-					AutomationRunStatus.annotate({ description: "Only runs with this status." }),
+					AutomationRunStatus.annotate({
+						description:
+							"Only runs with this status. A run that only opens a session stays started when its turn fails: find it with outcome=failed.",
+					}),
 				),
 				wait_kind: Schema.optionalKey(
 					Schema.Literals(["delay", "approval", "signal"]).annotate({
@@ -11979,7 +11985,7 @@ const Files = HttpApiGroup.make("files")
 			.annotate(OpenApi.Summary, "Create an expiring download link for a file")
 			.annotate(
 				OpenApi.Description,
-				"Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
+				"Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-checkfu-mcp": false,
@@ -12257,7 +12263,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			)
 			.annotate(
 				OpenApi.Description,
-				"Anyone with the URL can download this file without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
+				"Create a link that downloads this file. Anyone with the URL can use it without a key until expiry. The link cannot be revoked individually. Treat it as a secret.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-checkfu-mcp": false,
@@ -14419,7 +14425,7 @@ export const CreateBudgetBody = Schema.Struct({
 	metric: Schema.optionalKey(
 		BudgetMetric.annotate({
 			description:
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent working, a process left running included, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
+				'Tracked unit: "total_spend_micro_usd" (default), millionths of a US dollar, "total_tokens", "machine_ms", the milliseconds sessions\' machines spent working, a process left running included, "agent_ms", the milliseconds their turns spent running, or "storage_bytes", the bytes the workspace stores in files, artifacts and memories as of the last daily count (workspace scope, action alert).',
 		}),
 	),
 	window_kind: Schema.optionalKey(
@@ -14430,11 +14436,12 @@ export const CreateBudgetBody = Schema.Struct({
 	soft_limit: Schema.optionalKey(
 		NonNegativeInt.annotate({
 			description:
-				"Warning threshold in metric units (defaults to 80% of hard_limit, and at least 1).",
+				"Warning threshold in the same units as hard_limit (defaults to 80% of it, and at least 1).",
 		}),
 	),
 	hard_limit: PositiveInt.annotate({
-		description: "Maximum threshold in metric units before the configured action fires.",
+		description:
+			"Maximum threshold in metric units before the configured action fires. For total_spend_micro_usd the unit is a millionth of a US dollar: 5000000 is 5 dollars.",
 	}),
 	action: Schema.optionalKey(
 		BudgetAction.annotate({
@@ -14459,7 +14466,10 @@ export const UpdateBudgetBody = Schema.Struct({
 		}),
 	),
 	hard_limit: Schema.optionalKey(
-		PositiveInt.annotate({ description: "Updated hard threshold in metric units." }),
+		PositiveInt.annotate({
+			description:
+				"Updated hard threshold in metric units. For total_spend_micro_usd, 5000000 is 5 dollars.",
+		}),
 	),
 	action: Schema.optionalKey(
 		BudgetAction.annotate({ description: 'Updated hard-limit action: "alert" or "block".' }),
