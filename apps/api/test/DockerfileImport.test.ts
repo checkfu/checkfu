@@ -1,5 +1,6 @@
 import { expect, it } from "vitest"
 import { importDockerfile } from "../src/Workspace/DockerfileImport.ts"
+import { AGENT_PACKAGE_ENV } from "../src/Workspace/MachineSetup.ts"
 
 const configOf = (run: string) => importDockerfile(`FROM python:3.12\nRUN ${run}\n`).config
 
@@ -10,8 +11,6 @@ it("keeps an install whose option takes a value as a setup step, never reading t
 		"pip3 install --requirement requirements.txt",
 		"python -m pip install -t /opt/lib flask",
 		"pip install --extra-index-url https://example.test/simple flask",
-		"apt-get install -y -t bookworm-backports git",
-		"apt-get install -o Dpkg::Options::=--force-confnew git",
 		"npm install -g --prefix /opt/npm typescript@5.4.0",
 	]) {
 		const config = configOf(run)
@@ -28,4 +27,63 @@ it("still maps installs whose options take no value", () => {
 	expect(configOf("npm i -g --no-fund typescript@5.4.0").packages).toEqual({
 		npm: ["typescript@5.4.0"],
 	})
+})
+
+it("gives a variable the value of the ones it uses, and a PATH that keeps the machine's own", () => {
+	const { config, unmapped } = importDockerfile(
+		[
+			"FROM python:3.12",
+			"ENV APP_HOME=/home/agent/app PORT=80",
+			"ENV PATH=\"${APP_HOME}/bin:$PATH\" NOTE='$PORT' PRICE=\\$5",
+			"ENV DATA=$UNSET/data",
+			"WORKDIR $APP_HOME",
+			"RUN echo $PORT",
+		].join("\n"),
+	)
+	expect(config.env).toEqual({
+		APP_HOME: "/home/agent/app",
+		PORT: "80",
+		PATH: `/home/agent/app/bin:${AGENT_PACKAGE_ENV.PATH}`,
+		NOTE: "$PORT",
+		PRICE: "$5",
+	})
+	expect(config.setup?.steps).toEqual([
+		{ command: "mkdir -p /home/agent/app" },
+		{ command: "echo $PORT", cwd: "/home/agent/app" },
+	])
+	expect(unmapped.map(({ line }) => line)).toEqual([4])
+})
+
+it("reports the lines that only root could run", () => {
+	const { config, unmapped } = importDockerfile(
+		[
+			"FROM debian:12",
+			"WORKDIR /app",
+			"COPY start.sh /usr/local/bin/",
+			"RUN node --version",
+			"RUN apt-get update && apt-get install -y git",
+			"RUN apt-get install -y -t bookworm-backports jq",
+			"RUN curl -fsSL https://example.test/setup | bash && DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs",
+		].join("\n"),
+		{ "start.sh": "true" },
+	)
+	expect(config).toEqual({
+		type: "cloud",
+		packages: { apt: ["git"] },
+		setup: { steps: [{ command: "node --version" }] },
+	})
+	expect(unmapped.map(({ line }) => line)).toEqual([2, 3, 6, 7])
+	expect(unmapped[0]?.reason).toContain("cannot make /app")
+})
+
+it("copies a file into the directory when the destination names one", () => {
+	for (const destination of [".", "./", "/workspace/app", "/workspace/app/"]) {
+		const { config } = importDockerfile(
+			`FROM node:22\nWORKDIR /workspace/app\nCOPY package.json ${destination}\n`,
+			{ "package.json": "{}" },
+		)
+		expect(config.files, destination).toEqual([
+			{ path: "/workspace/app/package.json", content: "{}" },
+		])
+	}
 })
