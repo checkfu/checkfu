@@ -47,7 +47,6 @@ import type {
 	TenantAgentVersionRecord,
 	TenantArtifactMutationResult,
 	TenantArtifactPage,
-	TenantArtifactPublicAccess,
 	TenantArtifactRecord,
 	TenantArtifactReserveResult,
 	TenantArtifactVersionPage,
@@ -628,10 +627,6 @@ export type TenantObjectShape = {
 		readonly idempotency_key_hash?: string
 		readonly fingerprint?: string
 	}) => Effect.Effect<TenantWebhookRotateResult>
-	readonly expirePreviousWebhookSecret: (
-		id: string,
-		forRevision: number,
-	) => Effect.Effect<TenantWebhookEndpointRecord | null>
 	readonly recordWebhookOutcome: (input: {
 		readonly id: string
 		readonly outcome_id: string
@@ -668,7 +663,6 @@ export type TenantObjectShape = {
 	readonly lookupMcpEventSubscriptionWorkspace: (
 		subscriptionId: string,
 	) => Effect.Effect<string | null>
-	readonly deleteMcpEventSubscriptionDirectory: (subscriptionId: string) => Effect.Effect<void>
 	readonly getVault: (id: string) => Effect.Effect<TenantVaultRecord | null>
 	readonly createVault: (input: {
 		readonly id: string
@@ -756,7 +750,6 @@ export type TenantObjectShape = {
 		readonly limit?: number
 		readonly page?: string
 	}) => Effect.Effect<TenantCredentialPage>
-	readonly listPendingCredentialErasures: () => Effect.Effect<ReadonlyArray<TenantCredentialRecord>>
 	readonly getMcpEventSubscription: (
 		id: string,
 	) => Effect.Effect<TenantMcpEventSubscriptionRecord | null>
@@ -823,26 +816,21 @@ export type TenantObjectShape = {
 		readonly event_id: string
 		readonly delivery_digest: string
 	}) => Effect.Effect<TenantMcpEventAuthorizeResult>
-	readonly eraseMcpEventSubscription: (id: string) => Effect.Effect<boolean>
 	// ─── Resource directories ────────────────────────────────────────────────
 	readonly registerFileDirectory: (fileId: string, workspaceId: string) => Effect.Effect<void>
 	readonly lookupFileWorkspace: (fileId: string) => Effect.Effect<string | null>
-	readonly deleteFileDirectory: (fileId: string) => Effect.Effect<void>
 	readonly registerEnvironmentDirectory: (
 		environmentId: string,
 		workspaceId: string,
 	) => Effect.Effect<void>
 	readonly lookupEnvironmentWorkspace: (environmentId: string) => Effect.Effect<string | null>
-	readonly deleteEnvironmentDirectory: (environmentId: string) => Effect.Effect<void>
 	readonly registerAgentDirectory: (agentId: string, workspaceId: string) => Effect.Effect<void>
 	readonly lookupAgentWorkspace: (agentId: string) => Effect.Effect<string | null>
-	readonly deleteAgentDirectory: (agentId: string) => Effect.Effect<void>
 	readonly registerArtifactDirectory: (
 		artifactId: string,
 		workspaceId: string,
 	) => Effect.Effect<void>
 	readonly lookupArtifactWorkspace: (artifactId: string) => Effect.Effect<string | null>
-	readonly deleteArtifactDirectory: (artifactId: string) => Effect.Effect<void>
 	readonly registerMemoryStoreDirectory: (
 		storeId: string,
 		workspaceId: string,
@@ -1089,19 +1077,6 @@ export type TenantObjectShape = {
 		readonly file_count: number
 		readonly total_bytes: number
 	}) => Effect.Effect<TenantArtifactMutationResult>
-	readonly publishArtifactV2: (input: {
-		readonly id: string
-		readonly token: string
-		readonly pinned_version: number
-		readonly access: TenantArtifactPublicAccess | "keep"
-		readonly grant: string | "keep"
-		readonly visibility: "public" | "workspace" | "keep"
-		readonly condition:
-			| { readonly type: "any" }
-			| { readonly type: "unpublished" }
-			| { readonly type: "published"; readonly token: string }
-	}) => Effect.Effect<TenantArtifactMutationResult>
-	readonly unpublishArtifactV2: (id: string) => Effect.Effect<TenantArtifactMutationResult>
 	readonly deleteArtifactV2: (id: string) => Effect.Effect<TenantArtifactRecord | null>
 	readonly listArtifactsV2: (options: {
 		readonly workspace_id: string
