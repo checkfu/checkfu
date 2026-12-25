@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { waitFor, within } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
-import { click, mountRoute, stubApi, type } from "./native-dom.ts"
+import { click, mountRoute, press, settle, stubApi, type } from "./native-dom.ts"
 
 const issue = (status: string, fields: Partial<Record<"agent_version", number>> = {}) => ({
 	type: "issue",
@@ -42,7 +42,7 @@ it("lists failure issues, filters them to one agent version, and resolves one", 
 		}
 		if (url.pathname === "/v1/issues/iss_0123456789abcdef01234567" && method === "POST") {
 			updates.push(body)
-			status = "resolved"
+			status = status === "open" ? "resolved" : "open"
 			return { body: issue(status) }
 		}
 		if (url.pathname === "/v1/agents") {
@@ -76,7 +76,7 @@ it("lists failure issues, filters them to one agent version, and resolves one", 
 	await waitFor(() => expect(document.activeElement?.textContent).toBe("All issues"))
 
 	const filtered = await page.findByRole("table", { name: "Issues" })
-	await click(
+	await press(
 		await within(filtered).findByRole("button", {
 			name: "Resolve model_overloaded_error in version 2",
 		}),
@@ -92,7 +92,7 @@ it("lists failure issues, filters them to one agent version, and resolves one", 
 
 	await click(page.getByRole("link", { name: "Resolved" }))
 	await waitFor(() => expect(page.location().url).toContain("status=resolved"))
-	await click(
+	await press(
 		await page.findByRole("button", { name: "Reopen model_overloaded_error in version 2" }),
 	)
 	await waitFor(() => expect(document.activeElement?.textContent).toBe("Resolved"))
@@ -196,4 +196,34 @@ it("cancels without saving and clears the note only with an explicit status acti
 	await page.findByRole("button", { name: /^Reopen / })
 	expect(updates).toEqual([{ status: "ignored", resolution_note: null }])
 	expect(page.queryByText("Earlier")).toBeNull()
+})
+
+it("leaves the focus where the person moved while a status was being saved", async () => {
+	let answer = () => {}
+	const saved = new Promise<void>((resolve) => {
+		answer = resolve
+	})
+	let status = "open"
+	stubApi(async ({ path, method }) => {
+		if (path === "/auth/session") {
+			return { body: {} }
+		}
+		if (method === "POST") {
+			await saved
+			status = "resolved"
+			return { body: issue(status) }
+		}
+		return { body: { data: [issue(status)], next_page: null } }
+	})
+	const page = await mountRoute("/issues")
+	await press(await page.findByRole("button", { name: /^Resolve / }))
+	const refresh = page.getByRole("button", { name: "Refresh" })
+	refresh.focus()
+	answer()
+	await page.findByRole("button", { name: /^Reopen / })
+	await new Promise((resolve) => {
+		requestAnimationFrame(resolve)
+	})
+	await settle()
+	expect(document.activeElement).toBe(refresh)
 })

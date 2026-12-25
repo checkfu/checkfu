@@ -9,6 +9,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { newIdempotencyKey } from "../api.ts"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
@@ -919,9 +920,7 @@ export const SessionDetail = Html.component({
 										signInRequired,
 										rename: { ...model.rename, pending: false, error },
 									})
-								: $.evolve({ rename: null }).run(
-										HtmlCommand.focus(RenameTrigger, () => Component.noop),
-									)
+								: $.evolve({ rename: null }).run(focusWhenLost(RenameTrigger))
 						case "Archive":
 							return $.evolve({
 								signInRequired,

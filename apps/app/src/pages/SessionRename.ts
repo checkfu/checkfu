@@ -6,6 +6,7 @@ import { Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
+import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { lengthError } from "../text-limits.ts"
 
 const styles = stylex.create({
@@ -43,7 +44,8 @@ export const SessionRename = Html.component({
 	init: ($) => $.set(null).run(focusTitle),
 	onPropsChange: ({ pending }, previous) =>
 		previous.pending && !pending ? Message.Refused() : undefined,
-	update: ($, message) => (message._tag === "Refused" ? $.run(focusTitle) : $.emit(message)),
+	update: ($, message) =>
+		message._tag === "Refused" ? $.run(focusWhenLost(TitleInput)) : $.emit(message),
 	view: (h) => {
 		const { id, saved, title, pending, error } = h.props
 		const titleError = lengthError(title.trim(), MAX_TITLE_LENGTH)
