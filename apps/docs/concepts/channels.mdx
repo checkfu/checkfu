@@ -51,6 +51,8 @@ sequenceDiagram
 - `{ "type": "listed", "ids": ["..."] }`: Admits 1–256 vendor user IDs (or E.164 phone numbers for SMS); all others are ignored.
 - `{ "type": "linked" }`: Admits only senders with a [channel identity](#sender-identities).
 
+A burst costs money: each waiting message can start a paid turn of its own, so 128 messages waiting across a channel's conversations can become 128 paid turns. To cap what they spend, set a [blocking budget](/concepts/budgets#how-blocking-budgets-work) on the Agent or the workspace. The Agent's `default_model_spend_limit_micro_usd` limits each conversation's Session.
+
 ## Sender identities
 
 Map a specific sender to their own Vaults so direct conversations use their personal credentials instead of the channel's shared `vault_ids`:
@@ -137,6 +139,8 @@ Turn either on or off for a live channel with `POST /v1/inbound_channels/{id}`; 
 - **Discord**: The command's first text option is the message; without one, the Agent gets the command's name, such as `/ask`. Files attached to a command are not delivered. Uses HTTP Interactions (no Gateway required), verifies Ed25519 signatures (5-minute window), answers `PING`, defers within 3 seconds, edits via the 15-minute interaction token (falling back to bot token), and caps replies at 2,000 characters.
 - **WhatsApp / Messenger**: Require `signing_secret` (Meta app secret) and a separate `verification_token` (16–512 printable ASCII chars) for webhook challenge verification.
 - **GitHub / Linear comment threads**: Subscribe to issue comment webhooks; comments authored by the bot's own credential are ignored to prevent loops. In GitHub, set the webhook's content type to `application/json`: a form-encoded delivery is refused with `401`, even when the secret is right. GitHub does not send a refused delivery again by itself, so [redeliver it](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/redelivering-webhooks) in GitHub after you fix the cause.
+
+Known limit: a channel reads the files of one message at a time, and its other conversations wait meanwhile. A chat platform that does not answer for a file holds the channel for up to a minute in each try, and for about 100 seconds when a message has several such files.
 
 ## Update, test, and inspect events
 

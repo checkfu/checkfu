@@ -341,6 +341,21 @@ describe("Code Mode MCP", () => {
 		})
 	})
 
+	it("refuses a body on an endpoint that takes none, before anything is sent", async () => {
+		const pause = { method: "POST", path: "/v1/automations/auto_1/pause" }
+		const send = (body: Record<string, string>) =>
+			callServedTool("execute_write", { endpoints: [pause], calls: [{ ...pause, body }] })
+		const refused = await send({ until: "2027-01-01T00:00:00Z" })
+		expect(refused.result.isError).toBe(true)
+		expect(JSON.stringify(refused.result)).toContain(
+			"takes no body, so until would have no effect. Nothing was sent.",
+		)
+		expect(refused.calls).toEqual([])
+		const empty = await send({})
+		expect(empty.result.isError).not.toBe(true)
+		expect(empty.calls).toHaveLength(1)
+	})
+
 	it.each(SEARCH_REQUESTS)(
 		"lists the endpoint among the first five for $found requests of the $set set",
 		async ({ found, requests }) => {
@@ -373,6 +388,16 @@ describe("Code Mode MCP", () => {
 			})
 		},
 	)
+
+	it.each([
+		["createAgent", "agents_createAgent"],
+		["automationRuns", "automationRuns_list"],
+	])("finds an endpoint by the half %s of its name", async (query, name) => {
+		const { result } = await callServedTool("search", { query })
+		expect(result.structuredContent).toMatchObject({
+			endpoints: expect.arrayContaining([expect.objectContaining({ name })]),
+		})
+	})
 
 	it("adds no note when a search names no endpoint or finds the one it names", async () => {
 		for (const query of ["agents_createAgent", "agents_create", "inbound_bindings", "zzznoentry"]) {

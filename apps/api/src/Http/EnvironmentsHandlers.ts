@@ -151,6 +151,14 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 				}
 				return yield* render(record)
 			})
+		const savedEnvironment = (workspaceId: WorkspaceId, id: EnvironmentId) =>
+			Effect.gen(function* () {
+				const head = yield* tenants.forTenant(workspaceId).getEnvironmentV2(id)
+				if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
+					return yield* reject(404, "Environment does not exist.", { resource_id: id })
+				}
+				return head
+			})
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
 		const publishEvent = (input: {
@@ -375,10 +383,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const id = params.environment_id
 					const tenant = tenants.forTenant(workspaceId)
 					const { version, config: sent, metadata: patch, ...changes } = payload
-					const head = yield* tenant.getEnvironmentV2(id)
-					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Environment does not exist.", { resource_id: id })
-					}
+					const head = yield* savedEnvironment(workspaceId, id)
 					if (head.status !== "active") {
 						return yield* rejectArchived("Environment is archived and cannot be modified.", id)
 					}
@@ -489,10 +494,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
 					const tenant = tenants.forTenant(workspaceId)
-					const head = yield* tenant.getEnvironmentV2(id)
-					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Environment does not exist.", { resource_id: id })
-					}
+					yield* savedEnvironment(workspaceId, id)
 					yield* checkAutomationArchiveConflict(
 						tenants,
 						{ field: "environment_id", id },
@@ -522,10 +524,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const id = params.environment_id
 					const version = query.version
 					const tenant = tenants.forTenant(workspaceId)
-					const head = yield* tenant.getEnvironmentV2(id)
-					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Environment does not exist.", { resource_id: id })
-					}
+					const head = yield* savedEnvironment(workspaceId, id)
 					if (head.status === "archived") {
 						return yield* render(head)
 					}
@@ -568,10 +567,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
 					const tenant = tenants.forTenant(workspaceId)
-					const head = yield* tenant.getEnvironmentV2(id)
-					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Environment does not exist.", { resource_id: id })
-					}
+					const head = yield* savedEnvironment(workspaceId, id)
 					const config = Option.getOrNull(decodeEnvironmentConfig(head.config_json))
 					if (config === null || config.type !== "self_hosted") {
 						return yield* reject(400, "Only a self_hosted environment has a runner key.")
@@ -617,14 +613,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
 					const tenant = tenants.forTenant(workspaceId)
-					const current = yield* tenant.getEnvironmentV2(id)
-					if (
-						current === null ||
-						current.status === "deleted" ||
-						current.workspace_id !== workspaceId
-					) {
-						return yield* reject(404, "Environment does not exist.", { resource_id: id })
-					}
+					const current = yield* savedEnvironment(workspaceId, id)
 					const config = Option.getOrNull(decodeEnvironmentConfig(current.config_json))
 					if (config === null || config.type !== "self_hosted") {
 						return yield* reject(400, "Only a self_hosted environment has a runner key.")

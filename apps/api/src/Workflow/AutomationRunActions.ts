@@ -59,7 +59,15 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 		autoStub,
 		graph,
 		existingPos,
-		drive: { outputStorage, cursorVisits, progress, patchPosition, markInFlight, dispatchOnce },
+		drive: {
+			outputStorage,
+			keepOutput,
+			cursorVisits,
+			progress,
+			patchPosition,
+			markInFlight,
+			dispatchOnce,
+		},
 		usage: { admitModelCall, recordModelCall, countLostRequest },
 	}: {
 		readonly params: ExecuteGraphRunParams
@@ -190,13 +198,8 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 				if (outputStorage === undefined) {
 					return completed
 				}
-				const compacted = yield* outputStorage.compact(step, completed.output)
-				const restored = yield* outputStorage.restore(compacted)
-				if ("stored_output" in compacted) {
-					progress.anyStoredOutputs = true
-				}
 				return {
-					...restored,
+					...(yield* keepOutput(step, completed.output)),
 					...(completed.input_tokens === undefined ? {} : { input_tokens: completed.input_tokens }),
 					...(completed.output_tokens === undefined
 						? {}
@@ -248,15 +251,7 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 											}),
 										),
 							}
-				if (outputStorage === undefined) {
-					return result
-				}
-				const compacted = yield* outputStorage.compact(id, result.output)
-				const restored = yield* outputStorage.restore(compacted)
-				if ("stored_output" in compacted) {
-					progress.anyStoredOutputs = true
-				}
-				return { ...result, ...restored }
+				return { ...result, ...(yield* keepOutput(id, result.output)) }
 			}),
 		tool: (id, request) =>
 			Effect.gen(function* () {
@@ -293,15 +288,7 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 									? callOnce(id)
 									: dispatchOnce(id, callOnce(id), workflowToolOutcomeUnconfirmed),
 							}
-				if (outputStorage === undefined) {
-					return result
-				}
-				const compacted = yield* outputStorage.compact(id, result.output)
-				const restored = yield* outputStorage.restore(compacted)
-				if ("stored_output" in compacted) {
-					progress.anyStoredOutputs = true
-				}
-				return { ...result, ...restored }
+				return { ...result, ...(yield* keepOutput(id, result.output)) }
 			}),
 		code: (id, request) =>
 			Effect.gen(function* () {
@@ -505,15 +492,7 @@ export const makeActionSteps = Effect.fnUntraced(function* ({
 						},
 					}))
 				}
-				if (outputStorage === undefined) {
-					return { exit: res.exit, output: res.output }
-				}
-				const compacted = yield* outputStorage.compact(step, res.output)
-				const restored = yield* outputStorage.restore(compacted)
-				if ("stored_output" in compacted) {
-					progress.anyStoredOutputs = true
-				}
-				return { exit: res.exit, ...restored }
+				return { exit: res.exit, ...(yield* keepOutput(step, res.output)) }
 			}),
 	})
 })

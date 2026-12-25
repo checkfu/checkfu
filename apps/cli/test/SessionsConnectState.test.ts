@@ -378,6 +378,49 @@ describe("SessionsConnectState pure turn-tracking transitions", () => {
 		expect(evaluatePipedSettlement(shared.state)).toBe("wait")
 	})
 
+	it("stops waiting for a message dropped from the queue, says so, and still waits for the others", () => {
+		const queued = (label: string, turn: number): ReadonlyArray<Step> => [
+			{ _tag: "begin_send", label },
+			{ _tag: "receipt", label, receipt: { id: `sevt_${label}`, turn, queued: true } },
+		]
+		const dropped = (seq: number, ...labels: ReadonlyArray<string>): Step => ({
+			_tag: "event",
+			event: {
+				seq,
+				type: "session.error",
+				error: {
+					type: "admission_timeout",
+					message: `${labels.length} message(s) waited 60 minutes for a running slot and were dropped: ${labels.map((label) => `sevt_${label}`).join(", ")}.`,
+					retry_status: { type: "exhausted" },
+				},
+			},
+		})
+
+		const alone = runSequence(pipedIdleInitial(), [...queued("a", 1), dropped(3, "a")])
+		expect(alone.wokeAtEvents).toEqual([3])
+		expect(alone.state.targetTurn).toBe(0)
+		expect(resolveFinalPipedError(alone.state)).toBe(
+			"Turn 1 failed: its message waited too long for a running slot and was dropped.",
+		)
+
+		const both = runSequence(pipedIdleInitial(), [
+			...queued("a", 1),
+			...queued("b", 1),
+			dropped(3, "a", "b"),
+		])
+		expect(both.wokeAtEvents).toEqual([3])
+
+		const shared = runSequence(pipedIdleInitial(), [
+			...queued("a", 1),
+			...queued("b", 1),
+			dropped(3, "a"),
+			dropped(4, "somebody_else"),
+		])
+		expect(shared.wokeAtEvents).toEqual([])
+		expect(shared.state.targetTurn).toBe(1)
+		expect(evaluatePipedSettlement(shared.state)).toBe("wait")
+	})
+
 	it("never lets replayed seq <= lastProcessedSeq prematurely settle turn 2", () => {
 		const { state, duplicates, wokeAtEvents } = runSequence(pipedIdleInitial(), [
 			{ _tag: "begin_send", label: "m1" },

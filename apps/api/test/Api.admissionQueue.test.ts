@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { RECOVERY_JOB_KIND } from "../src/Session/Session.do.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import { forgottenReceipts } from "./helpers/ForgottenReceipts.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -121,8 +122,9 @@ const gatedModel = () => {
 const inWorld = async (
 	handler: Parameters<typeof makePiDurableTestLayer>[0],
 	body: (call: Call, hosted: Hosted) => Effect.Effect<void, never, SessionRunner>,
+	options?: Parameters<typeof makePiDurableTestLayer>[1],
 ): Promise<void> => {
-	const base = makePiDurableTestLayer(handler)
+	const base = makePiDurableTestLayer(handler, options)
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -448,6 +450,56 @@ it(
 					]),
 				})
 			}),
+		)
+	},
+)
+
+it.each(["just after it", "once its receipt is gone"] as const)(
+	"says that a repeated message was dropped from the queue, %s, and takes it under a new ID",
+	{ timeout: 60_000 },
+	async (when) => {
+		const model = gatedModel()
+		const { forget, wrapSessionClient } = forgottenReceipts()
+		await inWorld(
+			model.handler,
+			(call, hosted) =>
+				Effect.gen(function* () {
+					const [first = "", second = ""] = yield* setUp(call, 1, 2)
+					const send = (session: string, id: string) =>
+						call("POST", `/v1/sessions/${session}/events`, {
+							events: [{ id, ...message(id, "queue") }],
+						})
+					expect((yield* send(first, "one")).status).toBe(200)
+					yield* waitFor(call, first, "running", 1)
+					const queuedAt = yield* Clock.currentTimeMillis
+					expect((yield* send(second, "late")).status).toBe(200)
+					yield* Effect.promise(() =>
+						hosted.sessionClient
+							.controllerFor(second)
+							.fireAlarm(queuedAt + ADMISSION_WAIT_MS + 60_000),
+					)
+					if (when === "once its receipt is gone") {
+						forget()
+					}
+					expect(yield* send(second, "late")).toMatchObject({
+						status: 409,
+						body: {
+							error: {
+								code: "admission_timeout",
+								message:
+									"The message waited too long for a running slot and was dropped. Send it again as a new message.",
+							},
+						},
+					})
+					model.release("one")
+					yield* waitFor(call, first, "idle", 1)
+					yield* tick(hosted, [first])
+					model.release("again")
+					expect((yield* send(second, "again")).status).toBe(200)
+					yield* waitFor(call, second, "idle", 1)
+					expect(model.asked).toEqual(["one", "again"])
+				}).pipe(Effect.ensuring(Effect.sync(() => model.release("one")))),
+			{ wrapSessionClient },
 		)
 	},
 )
@@ -957,6 +1009,74 @@ it(
 )
 
 it(
+	"gives no later message the run ID of one that was dropped from the queue",
+	{ timeout: 60_000 },
+	async () => {
+		await inMovedWorld((call, hosted, model, advance) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				model.release("zero")
+				yield* ask(call, second, "zero", "alice")
+				yield* waitFor(call, second, "idle", 1)
+				yield* wake(hosted, second)
+				yield* ask(call, first, "one", "alice")
+				yield* waitFor(call, first, "running", 1)
+				// The workspace learns from this that the slot is taken for as long as the turn runs.
+				yield* wake(hosted, first)
+				const late = idOf((yield* ask(call, second, "late", "alice", { admission: "queue" })).body)
+				advance(61)
+				yield* wake(hosted, second)
+				expect(yield* timeouts(call, second)).toHaveLength(1)
+
+				model.releaseAll()
+				yield* waitFor(call, first, "idle", 1)
+				yield* wake(hosted, first)
+				const next = idOf((yield* ask(call, second, "next", "bob")).body)
+				yield* Effect.promise(() =>
+					vi.waitFor(() => expect(model.asked).toEqual(["zero", "one", "next"])),
+				)
+				expect(next).not.toBe(late)
+				expect((yield* call("GET", `/v1/sessions/${second}/runs/${late}`)).status).toBe(404)
+				expect((yield* call("GET", `/v1/sessions/${second}/runs/${next}`)).body).toMatchObject({
+					actor: "bob",
+				})
+			}),
+		)
+	},
+)
+
+it(
+	"keeps the run IDs of messages dropped before a new session ran a turn, all but the first turn's",
+	{ timeout: 60_000 },
+	async () => {
+		await inMovedWorld((call, hosted, model, advance) =>
+			Effect.gen(function* () {
+				const [first = "", second = ""] = yield* setUp(call, 1, 2)
+				yield* ask(call, first, "one", "alice")
+				yield* waitFor(call, first, "running", 1)
+				// The workspace learns from this that the slot is taken for as long as the turn runs.
+				yield* wake(hosted, first)
+				yield* ask(call, second, "a", "alice", { admission: "queue" })
+				const bobs = idOf((yield* ask(call, second, "b", "bob", { admission: "queue" })).body)
+				advance(61)
+				yield* wake(hosted, second)
+				expect(yield* waitingIds(call, second)).toEqual([])
+
+				model.releaseAll()
+				yield* waitFor(call, first, "idle", 1)
+				yield* wake(hosted, first)
+				expect((yield* ask(call, second, "c", "carol")).body).toMatchObject({ turn: 1 })
+				yield* waitFor(call, second, "idle", 1)
+				expect((yield* ask(call, second, "d", "dave")).body).toMatchObject({ turn: 3 })
+				yield* waitFor(call, second, "idle", 3)
+				expect((yield* call("GET", `/v1/sessions/${second}/runs/${bobs}`)).status).toBe(404)
+				expect(model.asked).toEqual(["one", "c", "d"])
+			}),
+		)
+	},
+)
+
+it(
 	"starts a message with no record that it queued once a slot frees, also after a refusal",
 	{ timeout: 60_000 },
 	async () => {
@@ -998,6 +1118,174 @@ it(
 				)
 				yield* waitFor(call, first, "idle", 2)
 				expect(model.asked).toEqual(["refused", "two", "queued"])
+			}),
+		)
+	},
+)
+
+const EvalRunView = Schema.Struct({
+	id: Schema.String,
+	status: Schema.String,
+	created_at: Schema.String,
+	completed_at: Schema.NullOr(Schema.String),
+	results: Schema.Array(
+		Schema.Struct({
+			session_id: Schema.String,
+			run_status: Schema.NullOr(Schema.String),
+			passed: Schema.NullOr(Schema.Boolean),
+			grades: Schema.Array(
+				Schema.Struct({ type: Schema.String, reason: Schema.NullOr(Schema.String) }),
+			),
+		}),
+	),
+})
+
+const evalRunOf = (body: unknown) => Schema.decodeUnknownSync(EvalRunView)(body)
+
+it.each(["first", "last", "alone"] as const)(
+	"completes an eval run with nobody reading it when a case dropped from the queue ends %s",
+	{ timeout: 60_000 },
+	async (ends) => {
+		await inMovedWorld((call, hosted, model, advance) =>
+			Effect.gen(function* () {
+				const [other = ""] = yield* setUp(call, 1, 1)
+				if (ends === "alone") {
+					yield* ask(call, other, "other")
+					yield* waitFor(call, other, "running", 1)
+					yield* wake(hosted, other)
+				}
+				const agent = idOf(
+					(yield* call("POST", "/v1/agents", { name: "Answer", model: "gpt-4o-mini" })).body,
+				)
+				const set = idOf(
+					(yield* call("POST", "/v1/eval_sets", {
+						name: "Waiting",
+						cases: ["a", "b"].map((id) => ({ id, input: id, expected: "ok" })),
+						graders: [{ type: "exact_match" }],
+					})).body,
+				)
+				const hook = idOf(
+					(yield* call("POST", "/v1/webhooks", {
+						url: "https://hooks.example.com/evals",
+						event_types: ["eval_run.completed"],
+					})).body,
+				)
+				const announced = Effect.map(call("GET", `/v1/webhooks/${hook}/deliveries`), ({ body }) =>
+					Schema.decodeUnknownSync(
+						Schema.Struct({ data: Schema.Array(Schema.Struct({ event_id: Schema.String })) }),
+					)(body).data.map(({ event_id }) => event_id),
+				)
+				const run = evalRunOf(
+					(yield* call("POST", "/v1/eval_runs", { eval_set_id: set, agent_id: agent })).body,
+				)
+				const sessions = run.results.map(({ session_id }) => session_id)
+				const queued: Array<string> = []
+				for (const id of sessions) {
+					if ((yield* waitingIds(call, id)).length > 0) {
+						queued.push(id)
+					}
+				}
+				expect(queued).toHaveLength(ends === "alone" ? 2 : 1)
+				const started = sessions.filter((id) => !queued.includes(id))
+				for (const id of started) {
+					yield* waitFor(call, id, "running", 1)
+					yield* wake(hosted, id)
+				}
+				const answer = Effect.gen(function* () {
+					model.releaseAll()
+					for (const id of started) {
+						yield* waitFor(call, id, "idle", 1)
+						yield* wake(hosted, id)
+					}
+				})
+				const drop = Effect.gen(function* () {
+					advance(61)
+					for (const id of queued) {
+						yield* wake(hosted, id)
+						expect(yield* timeouts(call, id)).toHaveLength(1)
+						yield* wake(hosted, id)
+					}
+				})
+				if (ends === "last") {
+					yield* answer
+					expect(yield* announced).toEqual([])
+					yield* drop
+				} else {
+					yield* drop
+					if (ends === "first") {
+						expect(yield* announced).toEqual([])
+						yield* answer
+					}
+				}
+				yield* announced.pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("20 millis"),
+						times: 100,
+						until: (events) => events.length > 0,
+					}),
+				)
+				expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+
+				const read = evalRunOf((yield* call("GET", `/v1/eval_runs/${run.id}`)).body)
+				expect(read.status).toBe("completed")
+				expect(
+					Date.parse(read.completed_at ?? "") - Date.parse(read.created_at),
+				).toBeGreaterThanOrEqual(ADMISSION_WAIT_MS)
+				for (const result of read.results) {
+					expect(result).toMatchObject(
+						queued.includes(result.session_id)
+							? {
+									run_status: null,
+									passed: false,
+									grades: [{ type: "run", reason: expect.stringContaining("waited too long") }],
+								}
+							: { run_status: "completed", passed: true },
+					)
+				}
+				expect(model.asked.filter((text) => text !== "other")).toHaveLength(started.length)
+			}),
+		)
+	},
+)
+
+it(
+	"has nothing left to deliver for a dropped case whose eval set was deleted while it waited",
+	{ timeout: 60_000 },
+	async () => {
+		await inMovedWorld((call, hosted, _model, advance) =>
+			Effect.gen(function* () {
+				const [other = ""] = yield* setUp(call, 1, 1)
+				yield* ask(call, other, "other")
+				yield* waitFor(call, other, "running", 1)
+				yield* wake(hosted, other)
+				const agent = idOf(
+					(yield* call("POST", "/v1/agents", { name: "Answer", model: "gpt-4o-mini" })).body,
+				)
+				const set = idOf(
+					(yield* call("POST", "/v1/eval_sets", {
+						name: "Deleted",
+						cases: [{ id: "a", input: "a", expected: "ok" }],
+						graders: [{ type: "exact_match" }],
+					})).body,
+				)
+				const run = evalRunOf(
+					(yield* call("POST", "/v1/eval_runs", { eval_set_id: set, agent_id: agent })).body,
+				)
+				const session = run.results[0]?.session_id ?? ""
+				expect(yield* waitingIds(call, session)).toHaveLength(1)
+				expect((yield* call("DELETE", `/v1/eval_sets/${set}`)).status).toBe(200)
+				advance(61)
+				yield* wake(hosted, session)
+				expect(yield* timeouts(call, session)).toHaveLength(1)
+				yield* wake(hosted, session)
+				expect(
+					hosted.sessionClient
+						.dbFor(session)
+						.prepare(
+							"SELECT attempts, last_error FROM tenant_outbox WHERE kind = 'eval_settlement'",
+						)
+						.all(),
+				).toEqual([])
 			}),
 		)
 	},

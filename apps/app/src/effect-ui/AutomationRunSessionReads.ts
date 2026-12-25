@@ -1,4 +1,4 @@
-import { sessionsEventsList } from "@checkfu/sdk/fetch"
+import { sessionsEventsList, sessionsRunsList } from "@checkfu/sdk/fetch"
 import type { IdleStopReason } from "@checkfu/sdk/Schemas"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import { Command, Query } from "effect/ui"
@@ -94,6 +94,33 @@ export class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 					signal,
 				})
 				return runSessionActivityOf(event) ?? { seq: 0, status: "starting", captureTurn: 0 }
+			},
+			catch: collectionError,
+		}),
+	)
+}
+
+/** Why the first turn of a run's session failed, in the words of the session's own page. */
+export class ReadFirstTurnError extends Query.Service<ReadFirstTurnError>()(
+	"dashboard/ReadFirstTurnError",
+	{
+		args: SessionKey,
+		success: Schema.NullOr(Schema.String),
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ sessionId }) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const {
+					data: [first],
+				} = await apiRequest(sessionsRunsList, {
+					path: { session_id: sessionId },
+					query: { limit: 1, order: "asc" },
+					signal,
+				})
+				return first?.error?.message ?? null
 			},
 			catch: collectionError,
 		}),

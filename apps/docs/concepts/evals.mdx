@@ -57,7 +57,7 @@ checkfu eval-sets create --name "Refund questions" \
 
 ## Run an eval set
 
-`POST /v1/eval_runs` (`checkfu eval-runs create`) runs a set against `agent_id`. `eval_set_version` and `agent_version` default to the latest, and `environment_id` defaults as it does for a session. Each case runs in its own session pinned to that agent version, and waits in the workspace's admission queue for a running slot. The session is kept so its events can be read. When no case can start, for example because the environment is archived or the workspace is paused, the request answers that error and makes no run. Send an `Idempotency-Key` (`--idempotency-key`) to repeat the request safely when its answer is lost: within 24 hours the same key and body return the run the first one started.
+`POST /v1/eval_runs` (`checkfu eval-runs create`) runs a set against `agent_id`. `eval_set_version` and `agent_version` default to the latest, and `environment_id` defaults as it does for a session. While an [experiment](/concepts/agents#experiments) runs, the latest agent version is its candidate, so name `agent_version` in both runs when you compare the two. Each case runs in its own session pinned to that agent version, and waits in the workspace's admission queue for a running slot. The session is kept so its events can be read. When no case can start, for example because the environment is archived or the workspace is paused, the request answers that error and makes no run. Send an `Idempotency-Key` (`--idempotency-key`) to repeat the request safely when its answer is lost: within 24 hours the same key and body return the run the first one started.
 
 ```ts
 const run = await client.evalRuns.create({ eval_set_id: set.id, agent_id: "agent_123" })
