@@ -211,6 +211,13 @@ export const SessionPreviewState = Schema.Struct({
 })
 export type SessionPreviewState = typeof SessionPreviewState.Type
 
+/** The newest agent version the session's channel could not move it to, and when it last tried, in epoch milliseconds. */
+export const RefusedAgentUpdate = Schema.Struct({
+	agent_version: Schema.Int,
+	refused_at: Schema.Finite,
+})
+export type RefusedAgentUpdate = typeof RefusedAgentUpdate.Type
+
 export const SessionViewSnapshot = Schema.Struct({
 	...SessionSnapshot.fields,
 	workspace_id: StoredWorkspaceId,
@@ -221,7 +228,7 @@ export const SessionViewSnapshot = Schema.Struct({
 	turn_usage: ModelUsage,
 	resources_added_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.DateTimeUtc)),
 	workspace_model: Schema.optionalKey(WorkspaceModel),
-	refused_agent_version: Schema.optionalKey(Schema.Finite),
+	refused_agent_update: Schema.optionalKey(RefusedAgentUpdate),
 })
 export type SessionViewSnapshot = typeof SessionViewSnapshot.Type
 
