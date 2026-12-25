@@ -55488,6 +55488,10 @@
 							"replaced_by": {
 								"type": "string"
 							},
+							"identity_id": {
+								"type": "string",
+								"description": "The new channel identity, on inbound_channel.identity_created events"
+							},
 							"vault_id": {
 								"type": "string",
 								"description": "Parent Vault, on vault_credential events"
@@ -71546,6 +71550,7 @@
 					"file.created",
 					"file.deleted",
 					"inbound_channel.delivery_failed",
+					"inbound_channel.identity_created",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test",
@@ -71608,6 +71613,7 @@
 					"file.created",
 					"file.deleted",
 					"inbound_channel.delivery_failed",
+					"inbound_channel.identity_created",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test"

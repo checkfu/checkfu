@@ -1380,6 +1380,31 @@ const channelObject = Effect.gen(function* () {
 						Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
 					)
 			})
+			/** Tells the workspace's webhooks that a sender got an identity; `occasion` tells one link of a sender from the next. */
+			const reportIdentity = Effect.fnUntraced(function* (
+				workspaceId: WorkspaceId,
+				channelId: string,
+				identityId: string,
+				occasion: string | number,
+			) {
+				if (webhookEvents === undefined) {
+					return
+				}
+				const id = yield* sha256Json(digest, [channelId, identityId, occasion])
+				yield* webhookEvents
+					.publish({
+						event_id: `evt_inbound_channel_${id.slice(0, 32)}`,
+						event_type: "inbound_channel.identity_created",
+						resource_type: "inbound_channel",
+						resource_id: channelId,
+						workspace_id: workspaceId,
+						occurred_at: yield* Clock.currentTimeMillis,
+						data: { identity_id: identityId },
+					})
+					.pipe(
+						Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
+					)
+			})
 			let bearer: (Bearer & { readonly authorization: string }) | undefined
 
 			const keysFor = Effect.fnUntraced(function* (
@@ -1635,6 +1660,7 @@ const channelObject = Effect.gen(function* () {
 							}),
 						)
 					}
+					yield* reportIdentity(workspaceId, channel.id, stored.id, stored.createdAt)
 					yield* storage.transaction(
 						Effect.gen(function* () {
 							const current = yield* storage.get<ChannelIdentity>(key)
@@ -2363,6 +2389,12 @@ const channelObject = Effect.gen(function* () {
 												paired: true,
 											},
 										}),
+									)
+									yield* reportIdentity(
+										linked.workspaceId,
+										linked.channelId,
+										linked.identityId,
+										key,
 									)
 									yield* storage.put(key, answer)
 								}
@@ -4769,7 +4801,7 @@ const channelObject = Effect.gen(function* () {
 					vaultIds: [...new Set(vaultIds)],
 					createdAt: yield* Clock.currentTimeMillis,
 				}
-				return yield* storage.transaction(
+				const outcome = yield* storage.transaction(
 					Effect.gen(function* () {
 						const key = identityKey(identity.id)
 						if ((yield* binding) === undefined) {
@@ -4782,6 +4814,10 @@ const channelObject = Effect.gen(function* () {
 						return identity
 					}),
 				)
+				if (outcome === identity) {
+					yield* reportIdentity(workspace, owned.channel.id, identity.id, identity.createdAt)
+				}
+				return outcome
 			})
 
 			const createPairingCode = Effect.fnUntraced(function* (
