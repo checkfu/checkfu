@@ -1,4 +1,5 @@
 import { readdirSync } from "node:fs"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 
@@ -24,12 +25,25 @@ const comparable = (value: unknown): string | undefined => {
 			API_ONLY.has(key) || (WORDING.has(key) && typeof part !== "object") ? undefined : part,
 		)
 	}
+	if (Predicate.isRegExp(value)) {
+		return String(value)
+	}
 	return typeof value === "function" ? undefined : JSON.stringify(value)
 }
 
 // Loading takes seconds on a busy machine, so it happens before the test's time starts.
 const theirs = await exportsOf("../../../packages/sdk/src/")
-const ours = await exportsOf("../../../packages/pi/src/Protocol/")
+// The two names the engine shares with the SDK outside its Protocol folder. The rest of those folders
+// is left out, because some of it loads only in a Worker.
+const [turn, openApi] = await Promise.all([
+	import("../../../packages/pi/src/Harness/TurnContract.ts"),
+	import("../../../packages/pi/src/OpenApi/OpenApiTypes.ts"),
+])
+const ours = new Map<string, unknown>([
+	...(await exportsOf("../../../packages/pi/src/Protocol/")),
+	["MAX_IMAGE_INPUT_BYTES", turn.MAX_IMAGE_INPUT_BYTES],
+	["HEADER_NAME", openApi.HEADER_NAME],
+])
 
 it("agrees with the SDK on every limit and schema both packages export", () => {
 	const shared = [...ours].flatMap(([name, value]) => {
@@ -38,6 +52,9 @@ it("agrees with the SDK on every limit and schema both packages export", () => {
 			? [{ name, pi: mine, sdk: comparable(theirs.get(name)) }]
 			: []
 	})
+	expect(shared.map(({ name }) => name)).toEqual(
+		expect.arrayContaining(["HEADER_NAME", "MAX_IMAGE_INPUT_BYTES"]),
+	)
 	expect(shared.length).toBeGreaterThan(30)
 	expect(shared.filter((entry) => entry.pi !== entry.sdk)).toEqual([])
 })
