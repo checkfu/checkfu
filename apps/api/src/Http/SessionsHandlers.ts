@@ -4591,6 +4591,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 
 					const stub = sessions.forSession(id)
+					if (prepared.some((item) => item.type === "user.message" && item.repeat !== undefined)) {
+						// A session object of v0.0.9 would drop `repeat` and send the message once. It lacks this
+						// method, so asking it first ends the request with a retry before anything is stored.
+						yield* stub.resultTakenBy(0)
+					}
 					if (idempotencyKey !== undefined) {
 						const fingerprint = yield* eventBatchFingerprint(digest, prepared)
 						const batchKeyHash = yield* idempotentCommandId(digest, "batch", [id, idempotencyKey])
