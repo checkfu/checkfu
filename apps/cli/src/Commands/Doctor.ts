@@ -257,9 +257,9 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 		const root = yield* RootCommand
 		const baseUrl = yield* resolveBaseUrl(root.baseUrl, activeConnection)
 		const apiKey = yield* resolveApiKey(baseUrl, activeConnection)
+		const client = yield* getClient
 		yield* verifyApiKey(baseUrl, Redacted.value(apiKey))
 		const health = yield* readServerHealth(baseUrl)
-		const client = yield* getClient
 
 		const credentialsResult = yield* client.api.provider_credentials
 			.list({ query: { limit: 100 } })
