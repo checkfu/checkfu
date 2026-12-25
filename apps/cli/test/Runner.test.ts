@@ -1,6 +1,6 @@
 import type { RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import * as Clock from "effect/Clock"
@@ -538,7 +538,10 @@ describe("checkfu runner", () => {
 										}
 									: {
 											exitCode: 0,
-											stdout: args[0] === "context" ? "unix:///var/run/docker.sock\n" : "",
+											stdout:
+												{ context: "unix:///var/run/docker.sock\n", version: "28.0.1 28.0.1\n" }[
+													args[0] ?? ""
+												] ?? "",
 										}
 							},
 							interceptFetch: async (_next, request) => {
@@ -583,11 +586,18 @@ describe("checkfu runner", () => {
 				Effect.gen(function* () {
 					const config = join(folder, "config")
 					mkdirSync(config)
-					mkdirSync(join(folder, "docs"))
+					mkdirSync(join(folder, "docs", "inner"), { recursive: true })
 					writeFileSync(join(folder, "file"), "")
+					symlinkSync(homedir(), join(folder, "home-link"))
+					symlinkSync(config, join(folder, "config-link"))
+					symlinkSync(join(folder, "docs", "inner"), join(folder, "inner-link"))
 					const docs = join(folder, "docs")
 					const cli = yield* makeTestServer()
-					const refused = (mounts: ReadonlyArray<string>, socket = "unix:///var/run/docker.sock") =>
+					const refused = (
+						mounts: ReadonlyArray<string>,
+						socket = "unix:///var/run/docker.sock",
+						versions = "28.0.1 28.0.1",
+					) =>
 						Effect.gen(function* () {
 							const docker: Array<string> = []
 							const outcome = yield* cli.run(
@@ -607,12 +617,12 @@ describe("checkfu runner", () => {
 									},
 									spawn: (args) => {
 										docker.push(args[0] ?? "")
-										return { exitCode: 0, stdout: socket }
+										return { exitCode: 0, stdout: args[0] === "version" ? versions : socket }
 									},
 								},
 							)
 							expect(outcome.exitCode).toBe(2)
-							expect(docker).toEqual(["context"])
+							expect(docker.filter((command) => command !== "version")).toEqual(["context"])
 							return outcome.stderr
 						})
 					for (const [mounts, reason] of [
@@ -628,6 +638,12 @@ describe("checkfu runner", () => {
 						[[`${dirname(homedir())}:homes:rw`], "holds your home folder"],
 						[[`${folder}:parent`], "saved connection"],
 						[[`${config}:config`], "saved connection"],
+						[[`${join(folder, "home-link")}:home`], "holds your home folder"],
+						[[`${join(folder, "config-link")}:config`], "saved connection"],
+						[[`${docs}:docs:rw`, `${join(docs, "inner")}:inner`], "inside the other"],
+						[[`${join(docs, "inner")}:inner`, `${docs}:docs:rw`], "inside the other"],
+						[[`${docs}:docs:rw`, `${join(folder, "inner-link")}:inner`], "inside the other"],
+						[[`${docs}:a`, `${docs}:b:rw`], "the same folder"],
 					] as const) {
 						expect(yield* refused(mounts)).toContain(reason)
 					}
@@ -637,6 +653,11 @@ describe("checkfu runner", () => {
 					expect(yield* refused([`${docs}:docs`], "tcp://10.0.0.1:2375")).toContain(
 						"needs a Docker that runs on this machine",
 					)
+					for (const versions of ["24.0.7 28.0.1", "28.0.1 24.0.7"]) {
+						expect(yield* refused([`${docs}:docs`], undefined, versions)).toContain(
+							"needs Docker 25 or newer; this one is 24.0.7",
+						)
+					}
 				}),
 			),
 		),

@@ -140,7 +140,7 @@ export const runnerCommand = Command.make(
 		mount: Flag.String("mount").pipe(
 			Flag.withMetavar("PATH:NAME[:rw]"),
 			Flag.withDescription(
-				`Folder of this machine every session sees at /mnt/host/NAME, read-only unless :rw follows (up to ${MAX_HOST_MOUNTS} times)`,
+				`Folder of this machine every session sees at /mnt/host/NAME, read-only unless :rw follows (up to ${MAX_HOST_MOUNTS} times). An environment's setup packages install as root and can write to a :rw folder too`,
 			),
 			Flag.atMost(MAX_HOST_MOUNTS),
 			Flag.withDefault([]),

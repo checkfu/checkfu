@@ -60,10 +60,37 @@ const dockerSocket = Effect.gen(function* () {
 	)
 })
 
+/** The first Docker that mounts everything inside a read-only folder read-only too. */
+const MIN_DOCKER = 25
+
+const requireRecentDocker = Effect.gen(function* () {
+	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+	const versions = yield* spawner
+		.string(
+			ChildProcess.make("docker", [
+				"version",
+				"--format",
+				"{{.Client.Version}} {{.Server.Version}}",
+			]),
+		)
+		.pipe(Effect.mapError((error) => configError(`Docker could not run: ${error.message}`)))
+	const old = versions
+		.trim()
+		.split(" ")
+		.find((version) => Number.parseInt(version, 10) < MIN_DOCKER)
+	if (old !== undefined) {
+		return yield* configError(
+			`--mount needs Docker ${MIN_DOCKER} or newer; this one is ${old}. Upgrade Docker, or start the runner without --mount.`,
+		)
+	}
+})
+
 /**
  * The folders the operator named, by real path. The operator's command line is the only list there
  * is. A folder that holds this user's home, Docker's socket or the CLI's saved connection is
- * refused: with those a session could act as the operator instead of in one folder.
+ * refused: with those a session could act as the operator instead of in one folder. So are folders
+ * inside one another: Docker looks a path up again for each container, and a session that can write
+ * the outer folder could put a link where the inner one was.
  */
 export const resolveHostMounts = (values: ReadonlyArray<string>) =>
 	Effect.gen(function* () {
@@ -109,8 +136,17 @@ export const resolveHostMounts = (values: ReadonlyArray<string>) =>
 					`--mount ${path} holds your home folder, Docker's socket or Checkfu's saved connection. Name the folder sessions need instead.`,
 				)
 			}
+			const nested = mounts.find(
+				(mount) => holds(mount.source, source) || holds(source, mount.source),
+			)
+			if (nested !== undefined) {
+				return yield* configError(
+					`--mount ${path} and ${nested.source} are the same folder or one is inside the other. Name folders that are apart.`,
+				)
+			}
 			mounts.push({ name, source, access })
 		}
+		yield* requireRecentDocker
 		return mounts
 	})
 
@@ -127,12 +163,17 @@ export const hostMountArgs = (mounts: ReadonlyArray<HostMount>): ReadonlyArray<s
 		].join(","),
 	])
 
-/** Names what a container was started with, so one that holds other folders is not used again. */
-export const hostMountsDigest = (mounts: ReadonlyArray<HostMount>): string =>
+/** Names what a container was started with, so one with other folders or another writer is not used again. */
+export const hostMountsDigest = (mounts: ReadonlyArray<HostMount>, writeAs?: number): string =>
 	mounts.length === 0
 		? ""
 		: createHash("sha256")
-				.update(JSON.stringify(mounts.map(({ name, source, access }) => [name, source, access])))
+				.update(
+					JSON.stringify([
+						writeAs ?? null,
+						...mounts.map(({ name, source, access }) => [name, source, access]),
+					]),
+				)
 				.digest("hex")
 
 /**

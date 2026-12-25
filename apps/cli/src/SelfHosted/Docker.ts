@@ -303,7 +303,7 @@ export const dockerMachines = (options: {
 			`checkfu.environment=${options.environmentId}`,
 		]
 		const hostMounts = options.hostMounts ?? []
-		const mountsDigest = hostMountsDigest(hostMounts)
+		const mountsDigest = hostMountsDigest(hostMounts, options.writeAs)
 		const name = (session: string) =>
 			`checkfu-${safeName(options.environmentId)}-${safeName(session)}`
 
