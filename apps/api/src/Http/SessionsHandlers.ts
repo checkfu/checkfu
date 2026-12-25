@@ -5590,15 +5590,20 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					yield* Effect.forEach(
 						untried,
 						(system) =>
-							startEvalRun(workspaceId, {
-								eval_set_id: payload.eval_set_id,
-								eval_set_version: set.version,
-								agent_id: params.agent_id,
-								agent_version: before.agent_version,
-								...(payload.environment_id === undefined
-									? {}
-									: { environment_id: payload.environment_id }),
-								...(system === undefined ? {} : { system }),
+							Effect.gen(function* () {
+								const test = {
+									eval_set_id: payload.eval_set_id,
+									eval_set_version: set.version,
+									agent_id: params.agent_id,
+									agent_version: before.agent_version,
+									...(payload.environment_id === undefined
+										? {}
+										: { environment_id: payload.environment_id }),
+									...(system === undefined ? {} : { system }),
+								}
+								// Two requests at once both find the test missing; the key gives them one run.
+								const key = yield* sha256Json(digest, ["instruction-suggestion-test", test])
+								return yield* startEvalRun(workspaceId, test, key)
 							}),
 						{ concurrency: 1 },
 					)
