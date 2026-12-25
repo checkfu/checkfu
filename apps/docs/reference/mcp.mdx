@@ -110,7 +110,9 @@ console.log(result.structuredContent)
 | Protocol revision | `2025-03-26`, `2025-06-18`, `2025-11-25` and `2026-07-28`                                               |
 | Body & timeouts   | Max request body `16,248,832` bytes; `5s` auth verification timeout; `60s` per API call                 |
 
-The 2025 revisions use `initialize`. Send the agreed revision in `MCP-Protocol-Version` on subsequent posts. A 2025 request without that header uses the March format. The March revision also accepts batches of up to 20 messages. The 2026 revision uses `server/discover`. No session cookie or sticky routing is needed.
+The 2025 revisions use `initialize`. Send the agreed revision in `MCP-Protocol-Version` on subsequent posts. A 2025 request without that header uses the March format. The March revision also accepts batches of up to 20 messages, and returns a tool's result only as JSON text in `content`, without `structuredContent`. The 2026 revision uses `server/discover`. No session cookie or sticky routing is needed.
+
+On the 2025 revisions, a request must send `Content-Type: application/json` (otherwise `415`), accept both `application/json` and `text/event-stream` (otherwise `406`), and carry no `Origin` header (a browser page gets `403`).
 
 Missing or invalid credentials return `401`; if `ApiWorker` cannot verify the key within five seconds, `McpWorker` returns `503`.
 
