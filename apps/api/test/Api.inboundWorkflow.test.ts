@@ -4072,7 +4072,8 @@ const installationFixture =
 										read: unexpected,
 										reply: unexpected,
 									},
-									checkShared: unexpected,
+									checkShared: () =>
+										Effect.succeed({ identity: "U_bot", authorization: "revision" }),
 									check: unexpected,
 									checkCustom: unexpected,
 									tokenSigner: unexpected,
@@ -4470,28 +4471,77 @@ it(
 	),
 )
 
+/** A new comment on one issue, as the repository's webhook sends it. */
+const issueComment = (index: number) =>
+	Effect.promise(() =>
+		signedRequest(
+			"github",
+			JSON.stringify({
+				action: "created",
+				repository: { node_id: "R_fixture" },
+				issue: { node_id: "I_fixture" },
+				comment: { node_id: `IC_${index}`, body: `Comment ${index}` },
+				sender: { node_id: "U_person", type: "User" },
+			}),
+			signedNumberSecret,
+		),
+	)
+
 it(
-	"answers 429 to a conversation's ninth waiting message, says why, and takes it when it is sent again",
+	"takes every comment of a burst on one issue, in order, since the platform sends none again",
+	{ timeout: 90_000 },
+	installationFixture(({ api, create, post, until, inputs }) =>
+		Effect.gen(function* () {
+			const binding = yield* create({
+				type: "github",
+				identity_id: "R_fixture",
+				space: "I_fixture",
+				signing_secret: signedNumberSecret,
+			})
+			const comments = Array.from({ length: 12 }, (_, index) => index + 1)
+			const answers = yield* Effect.forEach(comments, (index) =>
+				Effect.flatMap(issueComment(index), (delivery) => post(binding.path, delivery)),
+			)
+			expect(answers.map(({ status }) => status)).toEqual(comments.map(() => 200))
+			for (const index of comments) {
+				yield* until(() => inputs.length >= index)
+			}
+			expect(inputs).toEqual(comments.map((index) => `Comment ${index}`))
+			expect(yield* channelEvents(api, binding.id)).not.toContain("failed queue_full")
+		}),
+	),
+)
+
+it(
+	"answers 429 to a message past 32 waiting in a conversation or 128 in the channel, says why, and takes it when it is sent again",
 	{ timeout: 90_000 },
 	installationFixture(({ api, create, post, until, inputs }) =>
 		Effect.gen(function* () {
 			const binding = yield* create(signedNumberInput)
-			const send = (index: number) =>
+			const send = (sender: string, index: number) =>
 				Effect.flatMap(
-					signedNumberText(`wamid.${btoa(`message-${index}`)}`, `Message ${index}`),
+					signedNumberText(
+						`wamid.${btoa(`${sender}-${index}`)}`,
+						`Message ${index}`,
+						`US.${sender}`,
+					),
 					(delivery) => Effect.map(post(binding.path, delivery), ({ status }) => status),
 				)
-			for (let index = 1; index <= 8; index++) {
-				expect(yield* send(index)).toBe(200)
+			const refusals = Effect.map(channelEvents(api, binding.id), (events) =>
+				events.filter((event) => event !== "received"),
+			)
+			for (const sender of ["1", "2", "3", "4"]) {
+				for (let index = 1; index <= 32; index++) {
+					expect(yield* send(sender, index)).toBe(200)
+				}
+				if (sender === "1") {
+					expect(yield* send(sender, 33)).toBe(429)
+					expect(yield* refusals).toEqual(["failed queue_full"])
+				}
 			}
-			expect(yield* send(9)).toBe(429)
-			expect(
-				(yield* channelEvents(api, binding.id)).filter((event) => event !== "received"),
-			).toEqual(["failed queue_full"])
-			yield* until(() => inputs.length === 8)
-			expect(yield* send(9)).toBe(200)
-			yield* until(() => inputs.length === 9)
-			expect(inputs).toEqual(Array.from({ length: 9 }, (_, index) => `Message ${index + 1}`))
+			expect(yield* send("5", 1)).toBe(429)
+			yield* until(() => inputs.length > 0)
+			expect(yield* send("5", 1)).toBe(200)
 		}),
 	),
 )
