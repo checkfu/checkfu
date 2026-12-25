@@ -460,6 +460,123 @@ it("counts a session whose create was cut short and repeated with its key", asyn
 	}
 })
 
+it("counts a session for the version it opened with when two people create it with one key at once", async () => {
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const real = yield* TenantClient
+				let meanwhile: Effect.Effect<unknown> = Effect.void
+				const { fetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(TenantClient, {
+						...real,
+						forTenant: (workspace) => {
+							const tenant = real.forTenant(workspace)
+							return {
+								...tenant,
+								recordExperimentSession: (...input) =>
+									Effect.suspend(() => {
+										const other = meanwhile
+										meanwhile = Effect.void
+										return Effect.andThen(other, tenant.recordExperimentSession(...input))
+									}),
+							}
+						},
+					}),
+				)
+				const call = <A>(
+					method: string,
+					path: string,
+					body?: unknown,
+					headers: Readonly<Record<string, string>> = {},
+				) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: { ...AUTH_HEADERS, ...headers },
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async (): Promise<Reply<A>> => ({
+								status: response.status,
+								body: (await response.json()) as A,
+							})),
+					)
+				interface Experiment {
+					readonly id: string
+					readonly state: string
+					readonly confirmation: string
+					readonly baseline: { readonly runs: number }
+					readonly candidate: { readonly runs: number }
+				}
+				const agent = yield* call<{ readonly id: string }>("POST", "/v1/agents", {
+					name: "Writer",
+					model: "gpt-4o-mini",
+				})
+				const path = `/v1/agents/${agent.body.id}`
+				const url = `${path}/experiment`
+				const read = Effect.map(call<Experiment>("GET", url), ({ body }) => body)
+				yield* call("POST", path, { target: "draft", name: "Candidate" })
+				yield* call("POST", url, { type: "plan", share: 10 })
+				const { id: experiment, confirmation } = yield* read
+				yield* call("POST", url, { type: "apply", confirmation })
+				const environment = yield* call<{ readonly id: string }>("POST", "/v1/environments", {
+					name: "Env",
+				})
+
+				const digest = yield* Digest.Digest
+				const actorWhere = (candidate: boolean) =>
+					Effect.gen(function* () {
+						for (let i = 0; i < 1000; i++) {
+							const actor = `customer-${i}`
+							const split = { id: experiment, share: 10 }
+							if ((yield* takesCandidate(digest, split, { actor, id: "unused" })) === candidate) {
+								return actor
+							}
+						}
+						return yield* Effect.die(new Error("No such actor."))
+					})
+				const create = (actor: string) =>
+					call<{ readonly id: string }>("POST", "/v1/sessions", {
+						agent: agent.body.id,
+						environment_id: environment.body.id,
+						key: "shared-desk",
+						initial_events: [
+							{ type: "user.message", actor, content: [{ type: "text", text: "hello" }] },
+						],
+					})
+				// The first person's create has decided on the current version when the second one's opens the session.
+				let opened: Reply<{ readonly id: string }> | undefined
+				meanwhile = Effect.map(create(yield* actorWhere(true)), (reply) => {
+					opened = reply
+				})
+				const late = yield* create(yield* actorWhere(false))
+				expect([opened?.status, late.status]).toEqual([201, 201])
+				expect(late.body.id).toBe(opened?.body.id)
+				const session = yield* call<{ readonly agent: { readonly version: number } }>(
+					"GET",
+					`/v1/sessions/${late.body.id}`,
+				)
+				expect(session.body.agent.version).toBe(2)
+				yield* waitForSession(
+					fetch,
+					late.body.id,
+					(session) => session.status === "idle" && session.turn >= 1,
+				)
+				yield* (yield* SessionClient).forSession(late.body.id).flushTenantOutbox()
+				const { baseline, candidate } = yield* read
+				expect(baseline.runs).toBe(0)
+				expect(candidate.runs).toBeGreaterThan(0)
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
 it("routes a tenth of actors and anonymous sessions independently", async () => {
 	const split = { id: "exp_example", share: 10 }
 	const counts = await Effect.runPromise(

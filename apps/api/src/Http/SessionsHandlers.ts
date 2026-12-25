@@ -3211,6 +3211,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						),
 					)
 
+				if (given.experimentId !== undefined && opened.agent_version !== given.agent_version) {
+					// Another create with this key opened the session, with the version it had decided on.
+					yield* tenants
+						.forTenant(workspaceId)
+						.recordExperimentSession(given.experimentId, id, opened.agent_version)
+				}
 				yield* storeTokens(resources)
 
 				if (firstMessage !== undefined) {
