@@ -63,7 +63,8 @@ export const sessionChannelMessage = (
 	turn: number,
 	conversationId: string,
 	text: string,
-	files: ReadonlyArray<FileId>,
+	// Session objects of v0.0.9 send no files argument.
+	files: ReadonlyArray<FileId> = [],
 	takeReplies = false,
 ) =>
 	Effect.gen(function* () {

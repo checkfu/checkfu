@@ -27,8 +27,8 @@ interface Stored {
 	readonly directory?: string
 }
 
-/** Both tools a turn calls, on a session stored so, with the workspaces they went on to use. */
-const callBoth = ({ state, details, tenantId = "ws_own", directory = "" }: Stored) =>
+/** The tools a turn calls, on a session stored so, with the workspaces they went on to use. */
+const callTools = ({ state, details, tenantId = "ws_own", directory = "" }: Stored) =>
 	Effect.gen(function* () {
 		const workspaces: Array<string> = []
 		const actIn = (_: string, workspace: string) =>
@@ -53,6 +53,8 @@ const callBoth = ({ state, details, tenantId = "ws_own", directory = "" }: Store
 		}
 		const calls = Effect.all([
 			sessionChannelMessage(session, TURN, "", "Hello", []),
+			// The arguments of v0.0.9, whose session objects outlive a deploy by a day.
+			sessionChannelMessage(session, TURN, "", "Hello"),
 			sessionConnectionRequest(session, TURN, "stripe"),
 		])
 		const answers = yield* calls.pipe(
@@ -91,8 +93,8 @@ it.each<[string, Stored, string]>([
 ])(
 	"lets a turn neither post nor offer a sign-in when its session is %s",
 	async (_, stored, why) => {
-		expect(await Effect.runPromise(callBoth(stored))).toEqual({
-			answers: [why, why],
+		expect(await Effect.runPromise(callTools(stored))).toEqual({
+			answers: [why, why, why],
 			workspaces: [],
 		})
 	},
@@ -103,11 +105,12 @@ it.each<[string, Stored, string]>([
 	["the directory's when it has none", { tenantId: "", directory: "ws_listed" }, "ws_listed"],
 	["the default when neither names one", { tenantId: "" }, DEFAULT_WORKSPACE_ID],
 ])("acts for a running turn in the session's workspace: %s", async (_, stored, workspace) => {
-	expect(await Effect.runPromise(callBoth(stored))).toEqual({
+	expect(await Effect.runPromise(callTools(stored))).toEqual({
 		answers: [
+			"No stored conversation has that ID.",
 			"No stored conversation has that ID.",
 			expect.stringContaining("No sign-in link can be made in this conversation"),
 		],
-		workspaces: [workspace, workspace],
+		workspaces: [workspace, workspace, workspace],
 	})
 })

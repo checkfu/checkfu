@@ -48,6 +48,8 @@ export const MemoryOutcome = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
 		content_sha256: Schema.String,
+		/** Read by session objects of v0.0.9, which fail without it; drop it once none can still run. */
+		receipt: Schema.Null,
 	}),
 	Schema.Struct({ ok: Schema.Literal(false), code: MemoryErrorCode, message: Schema.String }),
 ])
