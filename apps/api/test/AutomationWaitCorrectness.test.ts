@@ -1350,15 +1350,18 @@ describe("Automation run recovery after its driver goes silent", () => {
 		["after it sent its message", undefined, 1],
 		["after it sent the first message of a session to reuse", "triage", 1],
 		["after it sent its message to a session it reuses", "triage", 2],
+		["after it sent its message to a session to reuse, with a step to follow", "triage", 1],
+		["after it sent its message to a session it reuses, with a step to follow", "triage", 2],
 		["after v0.0.9 sent the first message of a session to reuse", "triage", 1],
 		["after v0.0.9 sent an incoming event and the first message", "triage", 1],
 		["between an incoming event and the first message", "triage", 1],
 		["and the session it opened is archived before it goes on", "triage", 1],
 		["and the session it reused is archived before it goes on", "triage", 2],
 	] as const)(
-		"starts the last agent step once, with an earlier step's whole output, when it is cut %s",
+		"starts an agent step once, with an earlier step's whole output, when it is cut %s",
 		async (when, reuseKey, runs) => {
 			let clockMs = 1_700_008_500_000
+			const followed = when.endsWith("with a step to follow")
 			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 			const automationId = AutomationId.make("auto_last_agent")
 			registerAutomation(
@@ -1379,7 +1382,9 @@ describe("Automation run recovery after its driver goes silent", () => {
 							agent: { type: "agent", id: "agnt_last", version: 1 },
 							environment_id: "env_last",
 							prompt: "{{nodes.fetch.output.body}}",
+							...(followed ? { then: { done: "done", needs_action: null, error: null } } : {}),
 						},
+						done: { type: "end", result: "{{nodes.ask.output.text}}" },
 					},
 				},
 				reuseKey,
@@ -1488,11 +1493,17 @@ describe("Automation run recovery after its driver goes silent", () => {
 						cut.speak()
 						clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
 						yield* Effect.promise(() => last.fireAlarm(clockMs))
+						if (followed) {
+							yield* waitUntil(() => session.getState().status === "idle", "the turn to end")
+							clockMs += 2000
+							yield* Effect.promise(() => last.fireAlarm(clockMs))
+						}
 						yield* waitUntil(() => last.store.getRun()?.status !== "running", "the run to end")
-						expect(parseRunOutcome(last.store.getRun()?.outputsJson ?? "")).toMatchObject({
-							public_status: "started",
-							session_id,
-						})
+						expect(parseRunOutcome(last.store.getRun()?.outputsJson ?? "")).toMatchObject(
+							followed
+								? { public_status: "succeeded", result: "Done." }
+								: { public_status: "started", session_id },
+						)
 						yield* waitUntil(
 							() => turns >= expectedTurns && session.getState().status === "idle",
 							"the turn to end",
@@ -3451,10 +3462,15 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 		{ cut: "after it kept an item of the third wave", keptBefore: 6 },
 		{ cut: "by a retryable connection loss after a write", keptBefore: 6, disconnect: true },
 		{ cut: "after it sent an item's turn and before it kept it", keptBefore: 5 },
+		{ cut: "after its last item and before its step was recorded", keptBefore: 9 },
+		{ cut: "in a full workspace, with a session open and no turn", keptBefore: 0, limit: 1 },
 	])(
 		"spreads a batch over sessions in waves, and a piece cut $cut goes on at that wave with one turn per item",
-		async ({ keptBefore, disconnect }) => {
+		async ({ keptBefore, disconnect, limit }) => {
 			let clockMs = 1_700_010_000_000
+			// a full workspace frees a slot at its next tick
+			const pieceMs = limit === undefined ? 2000 : 15_000
+			let openWithoutTurn = () => false
 			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 			const automationId = AutomationId.make("auto_batch_waves")
 			registerAutomation(cluster.getAutomationStore(automationId), automationId, "Batch", {
@@ -3499,8 +3515,13 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 			const cut = silencingClient(
 				cluster.client,
 				(method, args) =>
-					method === "putBatchItem" &&
-					JSON.stringify(args[2] ?? null).includes(`"index":${keptBefore},`),
+					limit !== undefined
+						? method === "armDrive" && openWithoutTurn()
+						: keptBefore === 9
+							? method === "recordStep" &&
+								JSON.stringify(args[0] ?? null).includes('"nodeId":"file"')
+							: method === "putBatchItem" &&
+								JSON.stringify(args[2] ?? null).includes(`"index":${keptBefore},`),
 				disconnect ? "disconnect" : "silent",
 			)
 			cluster.setRunWrapper(cut.hold)
@@ -3511,6 +3532,28 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 				(iso) =>
 					Effect.gen(function* () {
 						seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+						openWithoutTurn = () =>
+							Array.from({ length: 9 }, (_, index) =>
+								iso.sessionMem
+									.storeFor(`${sessionIdOfNextRun(automationId, 0)}_file_${index}`)
+									.getSnapshot(),
+							).some((session) => session?.state.turn === 0)
+						if (limit !== undefined) {
+							const { directory } = iso.tenantMem.service
+							yield* directory.createWorkspace({
+								id: WORKSPACE_ID,
+								name: "Full",
+								description: "",
+								metadata_json: "{}",
+							})
+							yield* directory.updateWorkspace({
+								id: WORKSPACE_ID,
+								name: null,
+								description: null,
+								metadata_json: null,
+								limits: { max_running_sessions: limit },
+							})
+						}
 						const started = yield* iso.executor.startRun({
 							automation_id: automationId,
 							workspace_id: WORKSPACE_ID,
@@ -3529,13 +3572,13 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 						const status = () => runEntry.controller.store.getRun()?.status
 						const ring = () =>
 							Effect.promise(() => {
-								clockMs += 2000
+								clockMs += pieceMs
 								return runEntry.controller.fireAlarm(clockMs)
 							})
 						// pieces return one after another until one is cut and never returns
 						for (let piece = 0; piece < 60 && !cut.silenced(); piece += 1) {
 							let returned = false
-							void runEntry.controller.fireAlarm((clockMs += 2000)).then(() => {
+							void runEntry.controller.fireAlarm((clockMs += pieceMs)).then(() => {
 								returned = true
 							})
 							yield* waitUntil(() => returned || cut.silenced(), "the piece to return or be cut")

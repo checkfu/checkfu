@@ -28,6 +28,7 @@ import { workspaceDownloadCommand } from "./Commands/SessionsWorkspace.ts"
 import { failure, usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
 import { buildGeneratedResourceCommands, stdinOnlyFields } from "./generated/Commands.ts"
+import { COMMAND } from "./Invocation.ts"
 import { RootCommand } from "./RootCommand.ts"
 import { escapeTerminalControlCharacters, writeStderrLine } from "./TerminalOutput.ts"
 
@@ -56,12 +57,16 @@ export const CheckfuCli = RootCommand.pipe(
 	]),
 )
 
-/** The groups under a resource, which are commands of their own: `webhooks` has `webhooks:deliveries`. */
+/** The groups that belong to a resource: those under it, as `webhooks:deliveries`, and the list of eval runs, which is under the eval set. */
 const nestedGroups = (path: ReadonlyArray<string> = []) =>
 	path.length === 2
 		? CheckfuCli.subcommands
 				.flatMap(({ commands }) => commands)
-				.filter(({ name }) => name.startsWith(`${path[1]}:`))
+				.filter(
+					({ name }) =>
+						name.startsWith(`${path[1]}:`) ||
+						(path[1] === "eval-runs" && name === "eval-sets:runs"),
+				)
 		: []
 
 const withNestedGroups = (doc: HelpDoc.HelpDoc): HelpDoc.HelpDoc => {
@@ -156,6 +161,12 @@ const nestedGroupHint = (errors: ReadonlyArray<CliError.CliError>): string | und
 	return match === undefined ? undefined : `Did you mean ${root} ${match}?`
 }
 
+/** How a project starts, for `checkfu init`. */
+const initHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined =>
+	only?._tag === "UnknownSubcommand" && only.subcommand === "init" && only.parent?.length === 1
+		? `A project needs no init. Write a file such as agents/reviewer.yaml and run ${COMMAND} apply, or write the workspace into files with ${COMMAND} export project. See https://docs.checkfu.com/guides/agents-as-code`
+		: undefined
+
 /** Where a secret goes when it was given as a flag, which would leave it in the shell's history. */
 const secretFlagHint = (errors: ReadonlyArray<CliError.CliError>): string | undefined => {
 	for (const error of errors) {
@@ -209,6 +220,7 @@ export const runCli = (
 							return
 						}
 						const hint =
+							initHint(error.errors) ??
 							nestedGroupHint(error.errors) ??
 							secretFlagHint(error.errors) ??
 							idFlagHint(error.errors, args ?? (yield* (yield* Stdio.Stdio).args))
