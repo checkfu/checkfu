@@ -2055,6 +2055,36 @@ describe("tool calls that wait on an answer", () => {
 })
 
 describe("custom tools", () => {
+	it("refuses another agent version until the waiting turn has its answers and ends", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const path = `/v1/sessions/${id}`
+				const opened = yield* call("GET", path)
+				const agentId = (opened.body as { readonly agent: { readonly id: string } }).agent.id
+				yield* call("POST", `/v1/agents/${agentId}`, { system: "Be brief." })
+				const move = call("POST", path, { agent_version: 2 })
+				yield* send(call, id, [message("mixed")])
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				expect((yield* move).status).toBe(409)
+				yield* send(call, id, [
+					{
+						type: "user.custom_tool_result",
+						custom_tool_use_id: find(paused, "agent.custom_tool_use").id,
+						content: [{ type: "text", text: "shipped" }],
+					},
+				])
+				yield* until(call, id, waiting(2), "no refreshed pending calls")
+				expect((yield* move).status).toBe(409)
+				yield* send(call, id, [confirm(find(paused, "agent.mcp_tool_use").tool_use_id, "allow")])
+				const ran = yield* until(call, id, ended, "turn did not end")
+				expect(ran.map(({ type }) => type)).not.toContain("session.agent_updated")
+				expect(yield* move).toMatchObject({ status: 200, body: { agent: { version: 2 } } })
+				expect((yield* events(call, id)).at(-1)?.type).toBe("session.agent_updated")
+			}),
+		)
+	}, 30_000)
+
 	it("refreshes the remaining confirmation after a custom tool result", async () => {
 		await world((call) =>
 			Effect.gen(function* () {

@@ -12,7 +12,7 @@ import {
 	memoryMountPath,
 	skillMountPath,
 } from "@checkfu/domain/Session"
-import type { SessionId } from "@checkfu/domain/Session"
+import type { SessionId, SessionResource } from "@checkfu/domain/Session"
 import { resolveMachineCredentials } from "../Workspace/MachineCredentials.ts"
 import type {
 	MachineCredentialPlace,
@@ -125,9 +125,9 @@ export type AgentMounts = {
 
 const NO_AGENT_MOUNTS: AgentMounts = { skills: [], memory: [] }
 
-/** Explicit session mounts take precedence over matching agent defaults. */
-export const withAgentMounts = (
-	resources: ReadonlyArray<CreateSessionResource>,
+/** The agent's mounts the session does not mount itself. */
+const unmountedAgentMounts = (
+	resources: ReadonlyArray<CreateSessionResource | SessionResource>,
 	{ skills, memory }: AgentMounts,
 ): ReadonlyArray<CreateSessionResource> => {
 	const chosenSkills = new Set(
@@ -139,11 +139,40 @@ export const withAgentMounts = (
 		),
 	)
 	return [
-		...resources,
 		...skills.filter((skill) => !chosenSkills.has(skill.artifact_id)),
 		...memory.filter((store) => !chosenStores.has(store.memory_store_id)),
 	]
 }
+
+/** Explicit session mounts take precedence over matching agent defaults. */
+export const withAgentMounts = (
+	resources: ReadonlyArray<CreateSessionResource>,
+	mounts: AgentMounts,
+): ReadonlyArray<CreateSessionResource> => [
+	...resources,
+	...unmountedAgentMounts(resources, mounts),
+]
+
+/** What a mount of a skill or a memory store mounts; null for the other resources, which no agent brings. */
+const mountedId = (resource: CreateSessionResource | SessionResource): string | null =>
+	resource.type === "skill"
+		? resource.artifact_id
+		: resource.type === "memory_store"
+			? resource.memory_store_id
+			: null
+
+/** Whether a session has the mount because its agent version lists it: the same skill version, or the same store with the same access. */
+const isAgentMount = (resource: SessionResource, { skills, memory }: AgentMounts): boolean =>
+	resource.type === "skill"
+		? skills.some(
+				(skill) => skill.artifact_id === resource.artifact_id && skill.version === resource.version,
+			)
+		: resource.type === "memory_store" &&
+			memory.some(
+				(store) =>
+					store.memory_store_id === resource.memory_store_id &&
+					(store.access ?? "read_write") === resource.access,
+			)
 
 /** Resolves resources and credentials in the session workspace. */
 export const makeSessionInputs = Effect.gen(function* () {
@@ -671,10 +700,48 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		})
 
+	/** The session's resources with the mounts of one version of its agent swapped for another's. */
+	const resourcesAfterMove = (
+		session: {
+			readonly id: SessionId
+			readonly agent_id: AgentId
+			readonly agent_version: number
+			readonly resources: ReadonlyArray<SessionResource>
+		},
+		version: number,
+		workspaceId: WorkspaceId,
+	) =>
+		Effect.gen(function* () {
+			const [before, after] = yield* Effect.all([
+				pinnedMounts(session.agent_id, session.agent_version, workspaceId),
+				pinnedMounts(session.agent_id, version, workspaceId),
+			])
+			const own = session.resources.filter((resource) => !isAgentMount(resource, before))
+			const ids = new Map(session.resources.map((resource) => [mountedId(resource), resource.id]))
+			const mounted = yield* Effect.forEach(unmountedAgentMounts(own, after), (request) =>
+				Effect.gen(function* () {
+					const mountId = mountedId(request)
+					const resource = yield* resolveResource(request, undefined, workspaceId)
+					return {
+						id:
+							ids.get(mountId) ??
+							(yield* idempotentId(digest, "sesrsc", ["agent-mount", session.id, mountId])),
+						...resource,
+					}
+				}),
+			)
+			return yield* decodeResources([...own, ...mounted]).pipe(
+				Effect.catchTag("SchemaError", (error) =>
+					refuseInput("invalid", requestSchemaMessage(error)),
+				),
+			)
+		})
+
 	return {
 		credentialsFor,
 		mcpCredentialsFor,
 		agentMountResources,
+		resourcesAfterMove,
 		requestedResource: (
 			resource: CreateSessionResource,
 			workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,

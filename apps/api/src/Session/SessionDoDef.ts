@@ -48,6 +48,8 @@ import type {
 	SubagentSessionRow,
 	SessionPendingInputPayload,
 	ScheduleUserMessageResult,
+	AgentVersionMove,
+	AgentVersionMoveResult,
 	PendingInputCancellation,
 	ScheduledInputRow,
 	SessionDetailsRecord,
@@ -292,6 +294,10 @@ export type SessionObjectShape = {
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
 	/** Removes a message still waiting behind the running turn or scheduled for later. */
 	readonly cancelPendingInput: (inputId: string) => Effect.Effect<PendingInputCancellation>
+	/** Moves the session to another version of its agent, once no turn runs or waits for an answer, and publishes the event. */
+	readonly moveAgentVersion: (move: AgentVersionMove) => Effect.Effect<AgentVersionMoveResult>
+	/** The agent version in force at an event of the session's log. */
+	readonly agentVersionAt: (seq: number) => Effect.Effect<number>
 	/** Messages held for later, soonest first. */
 	readonly listScheduledInputs: () => Effect.Effect<ReadonlyArray<ScheduledInputRow>>
 	/** Holds a message until `scheduled_for`, then queues it as if it was sent then. */

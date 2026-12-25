@@ -410,6 +410,22 @@ export type PendingInputCancellation =
 	| { readonly type: "unscheduled" }
 	| { readonly type: "gone" }
 
+/** A move of the session to another version of its agent, with the session details that change with it. */
+export interface AgentVersionMove {
+	readonly from: number
+	readonly to: number
+	readonly harness: string
+	readonly model: string
+	readonly patch: Partial<SessionDetailsRecord>
+}
+
+/** `busy` while a turn runs or waits for an answer, `superseded` when another move came first. */
+export type AgentVersionMoveResult =
+	| { readonly type: "moved"; readonly event: SessionEventRow }
+	| { readonly type: "busy" }
+	| { readonly type: "ended" }
+	| { readonly type: "superseded" }
+
 /** A session a subagent tool started from this session, with the turn that started it. */
 export interface SubagentSessionRow {
 	readonly sessionId: string
@@ -1804,6 +1820,62 @@ export const makeSessionStore = (
 			await bestEffortDeleteSpillover(options?.spillover, [cancelled.spilloverKey])
 		}
 		return { type: "taken_back", mark: cancelled.row }
+	}
+
+	const moveAgentVersion = (move: AgentVersionMove): AgentVersionMoveResult =>
+		sql.transaction(() => {
+			const snapshot = getSnapshot()
+			if (snapshot === null) {
+				return { type: "ended" }
+			}
+			const { meta, state, details } = snapshot
+			if (details.archived || details.deleted || state.status === "terminated") {
+				return { type: "ended" }
+			}
+			if (state.status !== "idle") {
+				return { type: "busy" }
+			}
+			if (meta.agentVersion !== move.from) {
+				return { type: "superseded" }
+			}
+			sql.exec(
+				"UPDATE session_meta SET agent_version = ?, harness = ?, model = ?, updated_at = ? WHERE id = 1",
+				move.to,
+				move.harness,
+				move.model,
+				now(),
+			)
+			runtimeStore.patchDetails(move.patch)
+			const payload = {
+				type: "session.agent_updated",
+				from_version: move.from,
+				to_version: move.to,
+			}
+			const payloadJson = JSON.stringify(payload)
+			return {
+				type: "moved",
+				event: insertEvent(
+					{
+						eventId: submittedSessionEventId(meta.sessionId, `agent-updated:${getLatestSeq() + 1}`),
+						turn: state.turn,
+						type: payload.type,
+						payload,
+					},
+					payloadJson,
+					textEncoder.encode(payloadJson).byteLength,
+					null,
+				),
+			}
+		})
+
+	/** The agent version in force at an event: the one the next move left, or the session's own when none followed. */
+	const agentVersionAt = (seq: number): number => {
+		const next = sqlOne(
+			sql,
+			"SELECT json_extract(payload_json, '$.from_version') AS version FROM events WHERE seq > ? AND type = 'session.agent_updated' ORDER BY seq ASC LIMIT 1",
+			seq,
+		)
+		return next === undefined ? getMeta().agentVersion : rowNumber(next, "version")
 	}
 
 	const recordSubagentSession = (sessionId: string, turn: number): void => {
@@ -4142,6 +4214,8 @@ FROM session_meta WHERE id=1`,
 		submitUserInput,
 		listPendingInputs,
 		cancelPendingInput,
+		moveAgentVersion,
+		agentVersionAt,
 		recordSubagentSession,
 		listSubagentSessions,
 		listScheduledInputs,

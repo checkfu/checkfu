@@ -1,0 +1,215 @@
+import { extractSystemText } from "@checkfu/pi/testing/pi"
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	AUTH_HEADERS,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendAndSettle,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+interface Named {
+	readonly id: string
+}
+interface Session extends Named {
+	readonly agent: { readonly id: string; readonly version: number }
+	readonly resources: ReadonlyArray<{
+		readonly id: string
+		readonly memory_store_id?: string
+		readonly access?: string
+	}>
+}
+interface SessionEvent extends Named {
+	readonly seq: number
+	readonly type: string
+	readonly from_version?: number
+	readonly to_version?: number
+}
+interface Page<A> {
+	readonly data: ReadonlyArray<A>
+}
+
+const withApi = async (
+	run: (api: {
+		readonly fetch: Parameters<typeof sendRequest>[0]
+		readonly call: <A>(
+			method: "GET" | "POST",
+			path: string,
+			body?: unknown,
+		) => Effect.Effect<
+			{ readonly status: number; readonly body: A },
+			never,
+			Effect.Services<ReturnType<typeof sendRequest>>
+		>
+		/** The newest instructions each model call read. */
+		readonly systems: ReadonlyArray<string>
+	}) => Effect.Effect<void, never, Effect.Services<ReturnType<typeof sendRequest>>>,
+) => {
+	const systems: Array<string> = []
+	const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+		systems.push(
+			extractSystemText({
+				...context,
+				messages: context.messages.filter(({ role }) => role === "system").slice(-1),
+			}),
+		)
+		return makeAssistantReply(model, null, "ok", 1, 1)
+	})
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				yield* run({
+					fetch,
+					systems,
+					call: <A>(method: "GET" | "POST", path: string, body?: unknown) =>
+						Effect.flatMap(
+							sendRequest(fetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							}),
+							(response) =>
+								Effect.promise(async () => ({
+									status: response.status,
+									body: (await response.json()) as A,
+								})),
+						),
+				})
+			}).pipe(Effect.scoped, Effect.provide(layer)),
+		)
+	} finally {
+		await closeAll()
+	}
+}
+
+describe("Moving a session to another agent version", () => {
+	it("runs the next turn on the new version, tells the log once, and forks and replays an earlier turn on the old one", async () => {
+		await withApi(({ fetch, call, systems }) =>
+			Effect.gen(function* () {
+				const agent = yield* call<Named>("POST", "/v1/agents", {
+					name: "Helper",
+					model: "gpt-4o-mini",
+					system: "Answer in French.",
+				})
+				const environment = yield* call<Named>("POST", "/v1/environments", { name: "Env" })
+				const opened = yield* call<Session>("POST", "/v1/sessions", {
+					agent: agent.body.id,
+					environment_id: environment.body.id,
+				})
+				const path = `/v1/sessions/${opened.body.id}`
+				yield* sendAndSettle(fetch, opened.body.id, ["First"], 1)
+				expect(systems.at(-1)).toContain("Answer in French.")
+
+				const missing = yield* call(`POST`, path, { agent_version: 2 })
+				expect(missing.status).toBe(404)
+				yield* call("POST", `/v1/agents/${agent.body.id}`, { system: "Answer in German." })
+				expect((yield* call<Session>("GET", path)).body.agent.version).toBe(1)
+
+				const moved = yield* call<Session>("POST", path, { agent_version: 2, title: "Moved" })
+				expect(moved).toMatchObject({
+					status: 200,
+					body: { title: "Moved", agent: { id: agent.body.id, version: 2 } },
+				})
+				const again = yield* call<Session>("POST", path, { agent_version: 2 })
+				expect(again).toMatchObject({ status: 200, body: { agent: { version: 2 } } })
+				yield* sendAndSettle(fetch, opened.body.id, ["Second"], 2)
+				expect(systems.at(-1)).toContain("Answer in German.")
+				expect(systems.at(-1)).not.toContain("Answer in French.")
+
+				const events = (yield* call<Page<SessionEvent>>("GET", `${path}/events?limit=100`)).body
+					.data
+				const moves = events.filter((event) => event.type === "session.agent_updated")
+				expect(moves).toEqual([expect.objectContaining({ from_version: 1, to_version: 2 })])
+				const listed = (version: number) =>
+					Effect.map(
+						call<Page<Named>>(
+							"GET",
+							`/v1/sessions?agent_id=${agent.body.id}&agent_version=${version}`,
+						),
+						({ body }) => body.data.map(({ id }) => id),
+					)
+				expect(yield* listed(2)).toEqual([opened.body.id])
+				expect(yield* listed(1)).toEqual([])
+
+				const early = yield* call<Session>("POST", `${path}/fork`, {
+					at_seq: (moves[0]?.seq ?? 0) - 1,
+				})
+				expect(early).toMatchObject({ status: 201, body: { agent: { version: 1 } } })
+				const late = yield* call<Session>("POST", `${path}/fork`, {})
+				expect(late).toMatchObject({ status: 201, body: { agent: { version: 2 } } })
+				const replay = yield* call<Session>("POST", `${path}/replay`, { turn: 1 })
+				expect(replay.body.agent.version).toBe(1)
+
+				const back = yield* call<Session>("POST", path, { agent_version: 1 })
+				expect(back).toMatchObject({ status: 200, body: { agent: { version: 1 } } })
+				const audit = yield* call<Page<{ readonly action: string; readonly resource_id: string }>>(
+					"GET",
+					"/v1/audit",
+				)
+				expect(
+					audit.body.data.filter(
+						(record) =>
+							record.action === "session.agent_updated" && record.resource_id === opened.body.id,
+					),
+				).toHaveLength(2)
+			}),
+		)
+	}, 30_000)
+
+	it("swaps the memory stores its agent brings, keeps the session's own, and leaves every memory as it was", async () => {
+		await withApi(({ call }) =>
+			Effect.gen(function* () {
+				const store = (name: string) =>
+					Effect.map(call<Named>("POST", "/v1/memory_stores", { name }), ({ body }) => body.id)
+				const [before, shared, after, own] = [
+					yield* store("Before"),
+					yield* store("Shared"),
+					yield* store("After"),
+					yield* store("Own"),
+				]
+				const memories = `/v1/memory_stores/${before}/memories`
+				yield* call("POST", memories, { path: "/plan.md", content: "Ship on Friday." })
+				const stores = (...ids: ReadonlyArray<string>) =>
+					ids.map((memory_store_id) => ({ type: "memory_store", memory_store_id }))
+				const agent = yield* call<Named>("POST", "/v1/agents", {
+					name: "Helper",
+					model: "gpt-4o-mini",
+					memory_stores: stores(before, shared),
+				})
+				const environment = yield* call<Named>("POST", "/v1/environments", { name: "Env" })
+				const opened = yield* call<Session>("POST", "/v1/sessions", {
+					agent: agent.body.id,
+					environment_id: environment.body.id,
+					resources: stores(own),
+				})
+				const path = `/v1/sessions/${opened.body.id}`
+				const mounted = ({ resources }: Session) =>
+					new Map(resources.map((resource) => [resource.memory_store_id, resource.id]))
+				const first = mounted(opened.body)
+				expect(new Set(first.keys())).toEqual(new Set([before, shared, own]))
+
+				yield* call("POST", `/v1/agents/${agent.body.id}`, {
+					memory_stores: stores(shared, after),
+				})
+				const moved = yield* call<Session>("POST", path, { agent_version: 2 })
+				expect(moved.status).toBe(200)
+				const second = mounted(moved.body)
+				expect(new Set(second.keys())).toEqual(new Set([shared, after, own]))
+				expect(second.get(own)).toBe(first.get(own))
+				expect(second.get(shared)).toBe(first.get(shared))
+				expect((yield* call<Page<{ readonly path: string }>>("GET", memories)).body.data).toEqual([
+					expect.objectContaining({ path: "/plan.md" }),
+				])
+
+				yield* call("POST", `/v1/memory_stores/${before}/archive`, {})
+				const refused = yield* call("POST", path, { agent_version: 1 })
+				expect(refused.status).toBe(409)
+				expect(mounted((yield* call<Session>("GET", path)).body)).toEqual(second)
+			}),
+		)
+	}, 30_000)
+})

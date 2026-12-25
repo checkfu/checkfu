@@ -5066,7 +5066,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed. */
+	/** Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. */
 	update(
 		sessionId: PromiseOperationTypes["sessions.update"]["path"]["session_id"],
 		params: PromiseOperationTypes["sessions.update"]["body"],
@@ -9718,6 +9718,7 @@ export type JsonSessionTokenRevocationResource = {
 	readonly not_before: string
 }
 export type JsonUpdateSessionBodyInput = {
+	readonly agent_version?: number | undefined
 	readonly title?: string | null | undefined
 	readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 	readonly mcp_servers?:
@@ -10408,6 +10409,15 @@ export type JsonSessionModelFallbackEvent = {
 	readonly to: string
 	readonly error_type: string
 }
+export type JsonSessionAgentUpdatedEvent = {
+	readonly id: string
+	readonly seq: number
+	readonly type: "session.agent_updated"
+	readonly created_at: string
+	readonly processed_at: string | null
+	readonly from_version: number
+	readonly to_version: number
+}
 export type JsonSessionStatusTerminatedEvent = {
 	readonly id: string
 	readonly seq: number
@@ -10468,6 +10478,7 @@ export type JsonSessionEvent =
 	| JsonSessionStatusIdleEvent
 	| JsonSessionErrorSessionEvent
 	| JsonSessionModelFallbackEvent
+	| JsonSessionAgentUpdatedEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
@@ -10506,6 +10517,7 @@ export type JsonSessionStreamEvent =
 	| JsonSessionStatusIdleEvent
 	| JsonSessionErrorSessionEvent
 	| JsonSessionModelFallbackEvent
+	| JsonSessionAgentUpdatedEvent
 	| JsonSessionStatusTerminatedEvent
 	| JsonSessionArchivedEvent
 	| JsonSessionSubagentIdleEvent
@@ -16298,6 +16310,7 @@ export interface PromiseOperationTypes {
 						| "session.status_idle"
 						| "session.error"
 						| "session.model_fallback"
+						| "session.agent_updated"
 						| "session.status_terminated"
 						| "session.archived"
 						| "session.subagent_idle"
@@ -16563,6 +16576,15 @@ export interface PromiseOperationTypes {
 						readonly from: string
 						readonly to: string
 						readonly error_type: string
+				  }
+				| {
+						readonly id: string
+						readonly seq: number
+						readonly type: "session.agent_updated"
+						readonly created_at: string
+						readonly processed_at: string | null
+						readonly from_version: number
+						readonly to_version: number
 				  }
 				| {
 						readonly id: string

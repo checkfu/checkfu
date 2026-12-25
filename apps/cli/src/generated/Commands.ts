@@ -13357,6 +13357,14 @@ const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
+			propName: "agentVersion",
+			flagName: "agent-version",
+			wireName: "agent_version",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "title",
 			flagName: "title",
 			wireName: "title",
@@ -13422,6 +13430,13 @@ const sessionsUpdateCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Session ID"),
 		),
+		agentVersion: FlagInt("agent-version").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"Version of the session's Agent to run from the next turn on, newer or older. The Agent version's own Skills and memory stores change with it; what the session was given itself stays.",
+			),
+			FlagOptional,
+		),
 		title: FlagString("title").pipe(
 			FlagWithDescription("New session title, or null to clear it"),
 			FlagOptional,
@@ -13471,7 +13486,7 @@ const sessionsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
+		"Change a session's title, metadata, model spend limit, Agent version, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. The Agent version changes only while no turn runs or waits for an answer, and otherwise answers 409. An archived session can't be updated, and an ended session's spend limit, Agent version, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

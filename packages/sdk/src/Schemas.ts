@@ -2056,6 +2056,14 @@ export const SessionEventFields = {
 			description: "What the provider answered, such as model_overloaded_error.",
 		}),
 	},
+	"session.agent_updated": {
+		from_version: PositiveInt.annotate({
+			description: "The Agent version the session's turns ran on until now.",
+		}),
+		to_version: PositiveInt.annotate({
+			description: "The Agent version the session's later turns run on.",
+		}),
+	},
 	"session.status_terminated": {},
 	"session.archived": {},
 	"session.subagent_idle": {

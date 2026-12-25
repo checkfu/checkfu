@@ -230,6 +230,13 @@ interface ForkSessionInput {
 	readonly at_seq?: number
 	readonly title?: string | null
 	readonly metadata_json?: string
+	/** The agent version in force at `at_seq` with its mounts, when the source has moved to another since. */
+	readonly agent?: {
+		readonly version: number
+		readonly harness: string
+		readonly model: string
+		readonly resources: OpenSessionInput["resources"]
+	}
 	/** What the fork runs, whole. Without it the fork runs what its source does. */
 	readonly configuration?: {
 		readonly overrides_json: string
@@ -3402,6 +3409,12 @@ const executeForkSession = (
 		}
 		const forkRefName = `refs/heads/fork/${input.new_session_id}`
 		const sourceExt = decodeSessionExtendedContext(sourceDetails.system_context_json)
+		const agent = input.agent ?? {
+			version: sourceMeta.agentVersion,
+			harness: sourceMeta.harness,
+			model: sourceMeta.model,
+			resources: decodeSessionResourcesJson(sourceDetails.resources_json),
+		}
 		const sourceRuntime = decodeSessionRuntimeJson(sourceDetails.runtime_json)
 		const runtime =
 			sourceRuntime === undefined || input.configuration?.model === undefined
@@ -3430,10 +3443,10 @@ const executeForkSession = (
 					sessionId: input.new_session_id,
 					tenantId: input.workspace_id,
 					agentId: sourceMeta.agentId,
-					agentVersion: sourceMeta.agentVersion,
+					agentVersion: agent.version,
 					environmentId: sourceMeta.environmentId,
-					harness: sourceMeta.harness,
-					model: sourceMeta.model,
+					harness: agent.harness,
+					model: agent.model,
 					lineageId: firstPage.lineageId,
 					refName: forkRefName,
 					parentSessionId: input.source_session_id,
@@ -3512,10 +3525,10 @@ const executeForkSession = (
 				session_id: input.new_session_id,
 				workspace_id: input.workspace_id,
 				agent_id: sourceMeta.agentId,
-				agent_version: sourceMeta.agentVersion,
+				agent_version: agent.version,
 				environment_id: sourceMeta.environmentId,
-				harness: sourceMeta.harness,
-				model: sourceMeta.model,
+				harness: agent.harness,
+				model: agent.model,
 				// A fork has its source's limit or the one it was given, below, and takes no default.
 				agent_default_model_spend_limit_micro_usd: null,
 				title: input.title === undefined ? sourceDetails.title : input.title,
@@ -3524,7 +3537,7 @@ const executeForkSession = (
 					input.configuration === undefined
 						? sourceDetails.overrides_json
 						: input.configuration.overrides_json,
-				resources: decodeSessionResourcesJson(sourceDetails.resources_json),
+				resources: agent.resources,
 				mcp_server_credentials:
 					input.configuration?.mcp_server_credentials ?? sourceExt.mcp_server_credentials,
 				machine_credentials: sourceExt.machine_credentials,

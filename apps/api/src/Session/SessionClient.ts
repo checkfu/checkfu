@@ -64,6 +64,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
 			cancelPendingInput: (inputId) =>
 				call("cancelPendingInput", (s) => s.cancelPendingInput(inputId)),
+			moveAgentVersion: (move) => call("moveAgentVersion", (s) => s.moveAgentVersion(move)),
+			agentVersionAt: (seq) => call("agentVersionAt", (s) => s.agentVersionAt(seq)),
 			listScheduledInputs: () => call("listScheduledInputs", (s) => s.listScheduledInputs()),
 			scheduleUserMessage: (input) =>
 				call("scheduleUserMessage", (s) => s.scheduleUserMessage(input)),
@@ -209,6 +211,8 @@ export const makeSessionClientFromStores = (
 			submitUserInput: (input) => Effect.promise(() => s().submitUserInput(input)),
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),
 			cancelPendingInput: (inputId) => Effect.promise(() => s().cancelPendingInput(inputId)),
+			moveAgentVersion: (move) => Effect.sync(() => s().moveAgentVersion(move)),
+			agentVersionAt: (seq) => Effect.sync(() => s().agentVersionAt(seq)),
 			listScheduledInputs: () => Effect.sync(() => s().listScheduledInputs()),
 			// Without the object's alarm a scheduled message here is held and listed, never sent.
 			scheduleUserMessage: (input) =>

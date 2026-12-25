@@ -1978,6 +1978,15 @@ export const makeSessionObjectController = (
 				}
 				return cancelled
 			}),
+		moveAgentVersion: (move) =>
+			Effect.promise(async () => {
+				const moved = store().moveAgentVersion(move)
+				if (moved.type === "moved") {
+					await publishEventIfBus(store().getMeta().sessionId, moved.event)
+				}
+				return moved
+			}),
+		agentVersionAt: (seq) => Effect.sync(() => store().agentVersionAt(seq)),
 		listScheduledInputs: () => Effect.sync(() => store().listScheduledInputs()),
 		scheduleUserMessage: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2617,6 +2626,8 @@ export const SessionDOLive = SessionDO.make(
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
 					cancelPendingInput: controller.cancelPendingInput,
+					moveAgentVersion: controller.moveAgentVersion,
+					agentVersionAt: controller.agentVersionAt,
 					listScheduledInputs: controller.listScheduledInputs,
 					scheduleUserMessage: controller.scheduleUserMessage,
 					countPendingInputs: controller.countPendingInputs,

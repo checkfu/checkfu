@@ -8247,7 +8247,7 @@
 						"in": "query",
 						"name": "types",
 						"required": false,
-						"schemaHash": "2acba2f11beb3cb3193b1651a0952d049edcf0173c6a8f66df4e6fe408f1cfb9"
+						"schemaHash": "cb8342abc678cb8bb3382e06929c2df2d0aa27c804a0073c7d1d01394896686f"
 					}
 				],
 				"responses": {
@@ -17930,6 +17930,7 @@
 					"required": true,
 					"contentTypes": ["application/json"],
 					"fields": [
+						"agent_version",
 						"effort",
 						"mcp_server_credentials",
 						"mcp_servers",
@@ -17939,7 +17940,7 @@
 						"tools"
 					],
 					"requiredFields": [],
-					"schemaHash": "b61166b592c9f1fd85956a90cb4a3c3050719c9f3b594a74229f5ccb14cd9a52"
+					"schemaHash": "7c3b0a6f0c109d133e5f19708f339a05c3e30b29eeeb52cc888eab8d392b1b5c"
 				},
 				"responses": {
 					"200": {
@@ -22857,6 +22858,7 @@
 					"error_type",
 					"evaluated_permission",
 					"from",
+					"from_version",
 					"id",
 					"imported",
 					"input",
@@ -22883,6 +22885,7 @@
 					"subagent_turn",
 					"subagent_usage",
 					"to",
+					"to_version",
 					"tool_annotations",
 					"tool_kind",
 					"tool_title",
@@ -22902,6 +22905,7 @@
 					"error",
 					"error_type",
 					"from",
+					"from_version",
 					"id",
 					"input",
 					"is_error",
@@ -22920,11 +22924,12 @@
 					"subagent_turn",
 					"subagent_usage",
 					"to",
+					"to_version",
 					"tool_use_id",
 					"turn",
 					"type"
 				],
-				"schemaHash": "baa5e029aeb268b568f0a5e870d94746d67819aa8887a7e86480d7cb839b70dc"
+				"schemaHash": "310f5fe7302b166e1a2cda8d2cf9a74db598ff0355fa7ab5a55fd3da4113f437"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23260,6 +23265,19 @@
 					"type"
 				],
 				"schemaHash": "6d5c6af21ed9167788d191e6c3834e515db66d8bcd729ae93fa7b5783768d4a9"
+			},
+			"session.agent_updated": {
+				"fields": ["created_at", "from_version", "id", "processed_at", "seq", "to_version", "type"],
+				"required": [
+					"created_at",
+					"from_version",
+					"id",
+					"processed_at",
+					"seq",
+					"to_version",
+					"type"
+				],
+				"schemaHash": "dea14121c70672a445f726147121413308b3ffb7291c6279c1ec11ddd2f0540f"
 			},
 			"session.archived": {
 				"fields": ["created_at", "id", "processed_at", "seq", "type"],
@@ -24159,6 +24177,7 @@
 					"SendSessionEventReceipt",
 					"SendSessionEventsBody",
 					"SendSessionEventsResponse",
+					"SessionAgentUpdatedEvent",
 					"SessionArchivedEvent",
 					"SessionBodyLimit",
 					"SessionBrowserLiveViewResource",
@@ -24708,6 +24727,7 @@
 					"SendSessionEventReceipt",
 					"SendSessionEventsBody",
 					"SendSessionEventsResponse",
+					"SessionAgentUpdatedEvent",
 					"SessionArchivedEvent",
 					"SessionBodyLimit",
 					"SessionBrowserLiveViewResource",
@@ -35305,6 +35325,12 @@
 			"command": "checkfu sessions update",
 			"args": [],
 			"flags": [
+				{
+					"name": "agent-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
 				{
 					"name": "effort",
 					"aliases": [],
