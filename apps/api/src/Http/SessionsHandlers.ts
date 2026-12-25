@@ -3156,6 +3156,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					sourceTask === undefined
 						? undefined
 						: yield* taskBaseline(sourceTask, id, agentId, environmentId, resources)
+				// Before the session exists: a repeat of a create that was cut short only finds the session.
+				if (given.experimentId !== undefined) {
+					yield* tenants
+						.forTenant(workspaceId)
+						.recordExperimentSession(given.experimentId, id, given.agent_version)
+				}
 				const opened = yield* runner
 					.openSession({
 						...baseline,
@@ -3205,11 +3211,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						),
 					)
 
-				if (given.experimentId !== undefined) {
-					yield* tenants
-						.forTenant(workspaceId)
-						.recordExperimentSession(given.experimentId, id, given.agent_version)
-				}
 				yield* storeTokens(resources)
 
 				if (firstMessage !== undefined) {
