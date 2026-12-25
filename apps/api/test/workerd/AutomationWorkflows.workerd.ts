@@ -1141,7 +1141,7 @@ describe("automation workflows through native Workers", () => {
 			})
 			expect(created.status).toBe(201)
 			const artifact = `/v1/artifacts/${created.body.id}`
-			const report = (expected_version: string) =>
+			const report = (expected_version: number | string) =>
 				({
 					start: "read",
 					nodes: {
@@ -1217,23 +1217,32 @@ describe("automation workflows through native Workers", () => {
 					signal,
 				}),
 			).toMatchObject({ status: 200, body: { verdict: "failed", error } })
-			const wrong = await createWorkflow(workflow("Save with a wrong version", unread), signal)
-			const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${wrong}/run`, {
-				method: "POST",
-				signal,
-			})
-			expect(queued.status).toBe(201)
-			await expect
-				.poll(() => apiJson(`/v1/automation_runs/${queued.body.id}`, { signal }), {
-					timeout: 20_000,
+			const runOnce = async (
+				name: string,
+				graph: WorkflowGraph,
+				status: string,
+				save: { readonly exit: string; readonly error?: typeof error },
+			) => {
+				const other = await createWorkflow(workflow(name, graph), signal)
+				const queued = await apiJson<{ readonly id: string }>(`/v1/automations/${other}/run`, {
+					method: "POST",
+					signal,
 				})
-				.toMatchObject({
-					status: 200,
-					body: {
-						status: "failed",
-						steps: [{ node: "read" }, { node: "change" }, { node: "save", exit: "error", error }],
-					},
-				})
+				expect(queued.status).toBe(201)
+				await expect
+					.poll(() => apiJson(`/v1/automation_runs/${queued.body.id}`, { signal }), {
+						timeout: 20_000,
+					})
+					.toMatchObject({
+						status: 200,
+						body: {
+							status,
+							steps: [{ node: "read" }, { node: "change" }, { node: "save", ...save }],
+						},
+					})
+			}
+			await runOnce("Save with a wrong version", unread, "failed", { exit: "error", error })
+			await runOnce("Save with the first version again", report(1), "skipped", { exit: "conflict" })
 			expect(await apiJson(artifact, { signal })).toMatchObject({
 				status: 200,
 				body: { version: 3 },
