@@ -84,7 +84,40 @@ const FileExpiredRecorded = Layer.effect(
 				.pipe(Effect.orDie, Effect.asVoid, Effect.provideService(RuntimeContext, runtime))
 	}),
 )
-const FileObjectsLayer = FileObjectsLive.pipe(Layer.provide(FileExpiredRecorded))
+const SLOW_JOIN_ID = "file_slow_join"
+
+/** The bucket, except that joining one file's parts takes a second and ending its upload does not stop that. */
+const SlowJoinBucket = Layer.effect(
+	Cloudflare.R2.ReadWriteBucket,
+	Effect.gen(function* () {
+		const bind = yield* Effect.service(Cloudflare.R2.ReadWriteBucket)
+		const joining = new Set<string>()
+		return (resource: Cloudflare.R2.Bucket) =>
+			Effect.map(bind(resource), (bucket): Cloudflare.R2.ReadWriteBucketClient => ({
+				...bucket,
+				resumeMultipartUpload: (key, uploadId) =>
+					Effect.map(
+						bucket.resumeMultipartUpload(key, uploadId),
+						(multipart): Cloudflare.R2.MultipartUpload =>
+							key.includes(SLOW_JOIN_ID)
+								? {
+										...multipart,
+										abort: () => (joining.has(uploadId) ? Effect.void : multipart.abort()),
+										complete: (parts) =>
+											Effect.sync(() => joining.add(uploadId)).pipe(
+												Effect.andThen(Effect.sleep("1 second")),
+												Effect.andThen(multipart.complete(parts)),
+											),
+									}
+								: multipart,
+					),
+			}))
+	}),
+)
+const FileObjectsLayer = FileObjectsLive.pipe(
+	Layer.provide(FileExpiredRecorded),
+	Layer.provide(SlowJoinBucket),
+)
 const ByteOwnersLive = Layer.merge(
 	Layer.effect(
 		TenantBytePurge,
@@ -559,6 +592,20 @@ export default OutboxCrashWorker.make(
 		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 		const runner = makeSessionRunnerRemote(sessions, repos)
 		const files = yield* FileStore
+		const uploadOnePart = (id: string) =>
+			Effect.gen(function* () {
+				const bytes = new TextEncoder().encode("joined")
+				yield* files.beginParts(id, 1, {
+					workspace_id: WORKSPACE_ID,
+					filename: "parts.txt",
+					content_type: "text/plain",
+					size: bytes.byteLength,
+					part_size: 8 * 1024 * 1024,
+					expires_in_seconds: 0,
+					started_at: yield* Clock.currentTimeMillis,
+				})
+				yield* files.putPart(id, 1, Stream.succeed(bytes))
+			}).pipe(Effect.orDie)
 
 		return {
 			fetch: Effect.gen(function* () {
@@ -579,20 +626,22 @@ export default OutboxCrashWorker.make(
 					return HttpServerResponse.jsonUnsafe(yield* probe.runs())
 				}
 
-				if (url.pathname === "/parts/join") {
-					const bytes = new TextEncoder().encode("joined")
-					yield* Effect.orDie(
-						files.beginParts("file_parts", 1, {
-							workspace_id: WORKSPACE_ID,
-							filename: "parts.txt",
-							content_type: "text/plain",
-							size: bytes.byteLength,
-							part_size: 8 * 1024 * 1024,
-							expires_in_seconds: 0,
-							started_at: yield* Clock.currentTimeMillis,
-						}),
+				if (url.pathname === "/parts/purge") {
+					yield* uploadOnePart(SLOW_JOIN_ID)
+					yield* Effect.all(
+						[
+							Effect.exit(files.joinParts(SLOW_JOIN_ID)),
+							Effect.orDie(files.purge(SLOW_JOIN_ID)).pipe(Effect.delay("300 millis")),
+						],
+						{ concurrency: "unbounded" },
 					)
-					yield* Effect.orDie(files.putPart("file_parts", 1, Stream.succeed(bytes)))
+					const scope = yield* Effect.orDie(storageScope)
+					const left = yield* bucket.head(fileContentKey(scope, SLOW_JOIN_ID))
+					return HttpServerResponse.jsonUnsafe({ kept: left !== null })
+				}
+
+				if (url.pathname === "/parts/join") {
+					yield* uploadOnePart("file_parts")
 					const join = files.joinParts("file_parts").pipe(
 						Effect.map((joined) => (joined._tag === "Joined" ? joined.bytes : joined._tag)),
 						Effect.catch((error) => Effect.succeed(String(error.cause))),

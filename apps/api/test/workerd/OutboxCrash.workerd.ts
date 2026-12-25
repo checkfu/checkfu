@@ -110,6 +110,8 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 				// R2 completes an upload in parts once; the calls after that find what the first one made
 				const joined = { sha256: createHash("sha256").update("joined").digest("hex"), size: 6 }
 				expect(await readJson(worker, "/parts/join")).toEqual([joined, joined, joined])
+				// a file deleted while its parts are being joined leaves no bytes
+				expect(await readJson(worker, "/parts/purge")).toEqual({ kept: false })
 			} finally {
 				await worker.stop()
 			}
