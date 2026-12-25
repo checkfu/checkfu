@@ -3,7 +3,7 @@ title: "Budgets and usage"
 description: "Cap or alert on model spend, tokens, machine time and agent time per Workspace, Agent, or Session, and query usage rollups."
 ---
 
-Every model request made by a Session or Automation run is metered in its Workspace's usage. So is the time a Session's machine spends running tool calls, and the time its turns spend running. A Budget sums one of these over a window and either alerts or blocks new requests when it reaches `hard_limit`.
+Every model request made by a Session or Automation run is metered in its Workspace's usage. So is every question to the decision model, including an eval's `rubric` grader, a workflow preview, decision calibration and `POST /v1/decisions`. The time a Session's machine spends running tool calls and the time its turns spend running are metered too. A Budget sums one of these over a window and either alerts or blocks new requests when it reaches `hard_limit`.
 
 ## Create a budget
 
