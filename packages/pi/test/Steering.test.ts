@@ -1,7 +1,10 @@
 import type { TranscriptContext } from "@earendil-works/pi-ai"
+import { defineExtension, defineTool } from "@earendil-works/pi-durable"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import { expect, it } from "vitest"
-import { runPiDurableTurn, steerPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { exportPiContext, runPiDurableTurn, steerPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import {
 	extractLastUserText,
@@ -145,3 +148,126 @@ it.each(["while Pi is answering it", "after Pi has answered it"] as const)(
 		}
 	},
 )
+
+/** A turn that Pi aborted while a message handed to it still waits, as a restart in the middle of an interrupt leaves it. */
+const abortedWithWaitingSteer = async () => {
+	const firstCall = deferred()
+	const contexts: Array<ReadonlyArray<string>> = []
+	const models = makeScriptedPiModels(async (model, context, signal) => {
+		contexts.push(texts(context))
+		if (contexts.length === 1) {
+			await new Promise<void>((resolve) => {
+				signal?.addEventListener("abort", () => resolve(), { once: true })
+				firstCall.resolve()
+			})
+			return { ...makeAssistantReply(model, null, "", 0, 0), stopReason: "aborted" }
+		}
+		return makeAssistantReply(model, null, "Here is the March report.", 30, 9)
+	})
+	const backend = await createInMemoryPiDurableBackend(models)
+	const watching = Effect.runFork(runPiDurableTurn(backend, turn("turn:1", "Find the report")))
+	await firstCall.promise
+	await Effect.runPromise(
+		steerPiDurableTurn(backend, "turn:1", "turn:1:steer:a", "Only the March one"),
+	)
+	await Effect.runPromise(Fiber.interrupt(watching))
+	await Effect.runPromise(backend.abort("turn:1"))
+	await backend.wait("turn:1")
+	return { backend, contexts }
+}
+
+it.each([false, true])(
+	"reads a message once after the turn it was handed to was aborted (forked in between: %s)",
+	async (forked) => {
+		const { backend, contexts } = await abortedWithWaitingSteer()
+		try {
+			if (forked) {
+				expect(
+					await Effect.runPromise(
+						exportPiContext(backend, { turn: 1, unpublishedOperationIds: ["turn:1"] }),
+					),
+				).toBeNull()
+				expect(await backend.wait("turn:1:steer:a")).toMatchObject({ status: "unanswered" })
+			}
+			const next = await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					...turn("turn:2", "Only the March one"),
+					turn: 2,
+					unpublishedOperationIds: ["turn:1"],
+				}),
+			)
+			expect(next).toMatchObject({ ok: true, reply: { text: "Here is the March report." } })
+			expect(contexts.slice(1)).toEqual([["user: Only the March one"]])
+		} finally {
+			await backend.close()
+		}
+	},
+)
+
+it("starts the next turn while Pi still answers a message of a turn whose answer nobody took", async () => {
+	const firstCall = deferred()
+	const release = deferred()
+	const ownRun = deferred()
+	const registry = createCheckfuRegistry()
+	registry.install(
+		defineExtension({
+			name: "test.lookup",
+			tools: [
+				defineTool({
+					name: "lookup",
+					description: "Takes a while to stop",
+					parameters: { type: "object", properties: {} },
+					callers: ["model"],
+					replay: "safe",
+					execute: async (_input, _api, { abortSignal }) => {
+						await new Promise<void>((resolve) => {
+							abortSignal?.addEventListener("abort", () => setTimeout(resolve, 100), { once: true })
+							ownRun.resolve()
+						})
+						return { output: [{ type: "text", text: "stopped" }] }
+					},
+				}),
+			],
+		}),
+	)
+	const contexts: Array<ReadonlyArray<string>> = []
+	const models = makeScriptedPiModels(async (model, context) => {
+		contexts.push(texts(context))
+		if (contexts.length === 1) {
+			firstCall.resolve()
+			await release.promise
+			return makeAssistantReply(model, null, "Here is the report.", 10, 5)
+		}
+		if (contexts.length === 2) {
+			return {
+				...makeAssistantReply(model, null, "", 10, 5),
+				content: [{ type: "toolCall", id: "call_1", name: "lookup", arguments: {} }],
+				stopReason: "toolUse",
+			}
+		}
+		return makeAssistantReply(model, null, "Here is the March report.", 30, 9)
+	})
+	const backend = await createInMemoryPiDurableBackend(models, 1, registry)
+	try {
+		const watching = Effect.runFork(runPiDurableTurn(backend, turn("turn:1", "Find the report")))
+		await firstCall.promise
+		await Effect.runPromise(
+			steerPiDurableTurn(backend, "turn:1", "turn:1:steer:a", "Only the March one"),
+		)
+		await Effect.runPromise(Fiber.interrupt(watching))
+		release.resolve()
+		await ownRun.promise
+
+		const next = await Effect.runPromise(
+			runPiDurableTurn(backend, {
+				...turn("turn:2", "Only the March one"),
+				turn: 2,
+				unpublishedOperationIds: ["turn:1"],
+			}),
+		)
+		expect(next).toMatchObject({ ok: true, reply: { text: "Here is the March report." } })
+		expect(contexts.slice(2)).toEqual([["system: ", "user: Only the March one"]])
+	} finally {
+		await backend.close()
+	}
+})
