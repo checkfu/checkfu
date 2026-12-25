@@ -120,6 +120,7 @@ import type {
 	TenantWebhookPage,
 	TenantWebhookRotateResult,
 	TenantWebhookSubscriptionEntry,
+	TenantAdmissionPlace,
 	TenantBudgetStop,
 	TenantWorkspaceBudgetAction,
 	TenantWorkspaceBudgetMetric,
@@ -524,6 +525,8 @@ export type TenantObjectShape = {
 		readonly session_id: string
 		readonly seq: number
 	}) => Effect.Effect<void>
+	/** Where a session waits for a running slot; null when it does not. */
+	readonly admissionPlace: (sessionId: string) => Effect.Effect<TenantAdmissionPlace | null>
 	/** Takes a session out of the admission queue; true when it was waiting there. */
 	readonly leaveAdmissionQueue: (sessionId: string) => Effect.Effect<boolean>
 	/** Eval sets and runs: see TenantEvalStore. */
@@ -1521,6 +1524,7 @@ export const TenantDOLive = TenantDO.make(
 					),
 
 				releaseRunningClaim: (input) => Effect.sync(() => store().releaseRunningClaim(input)),
+				admissionPlace: (sessionId) => Effect.sync(() => store().admissionPlace(sessionId)),
 				leaveAdmissionQueue: (sessionId) =>
 					Effect.sync(() => store().leaveAdmissionQueue(sessionId)),
 				createEvalSet: (...args) => Effect.sync(() => store().createEvalSet(...args)),

@@ -1286,6 +1286,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"session.status_terminated": ["cancelled_event_ids"],
 			"session.archived": [],
 			"session.model_fallback": ["error_type", "from", "to"],
+			"session.status_queued": ["position", "reason", "turn"],
 		})) {
 			expect(Object.keys(byType.get(type)?.properties ?? {}).toSorted()).toEqual(
 				[...envelope, ...fields].toSorted(),

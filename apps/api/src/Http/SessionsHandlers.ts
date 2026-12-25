@@ -718,6 +718,10 @@ const serializeSession = (
 
 const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
 
+const queueFields = <const Reason extends string>(
+	queue: { readonly reason: Reason; readonly position?: number } | null,
+) => ({ queue_reason: queue?.reason ?? null, queue_position: queue?.position ?? null })
+
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
 
 const MOUNT_LIMITS = [
@@ -1265,6 +1269,14 @@ const storedEventOf = (
 		}
 		case "session.archived":
 			return { ...base, type }
+		case "session.status_queued":
+			return {
+				...base,
+				type,
+				turn: typeof parsed.turn === "number" ? parsed.turn : Math.max(1, row.turn),
+				reason: "running_session_limit",
+				position: typeof parsed.position === "number" ? parsed.position : 1,
+			}
 		case "session.model_fallback":
 			return {
 				...base,
@@ -2363,6 +2375,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					{ concurrency: 8 },
 				)
 				return !views.some((child) => child?.status === "running")
+			})
+
+		const queueOf = (sessionId: SessionId) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(yield* CurrentWorkspace)
+				const place = yield* tenant.admissionPlace(sessionId)
+				if (place !== null) {
+					return { reason: "running_session_limit" as const, position: place.position }
+				}
+				const { status } = yield* sessions.forSession(sessionId).getState()
+				return { reason: status === "idle" ? ("held" as const) : ("running_turn" as const) }
 			})
 
 		const storeToken = (
@@ -4551,6 +4574,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									queued: true,
 									content: messageBlocks(item.content, item.images),
 									scheduled_for: DateTime.makeUnsafe(item.scheduled_for),
+									...queueFields(null),
 								})
 							}
 							const res = yield* runner.sendUserMessage({
@@ -4594,6 +4618,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								queued: !res.started,
 								content: messageBlocks(item.content, item.images),
 								scheduled_for: null,
+								...(res.started || res.queue === null
+									? queueFields(null)
+									: res.queue === undefined
+										? {}
+										: queueFields(res.queue)),
 							})
 						})
 
@@ -5439,6 +5468,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const stub = sessions.forSession(params.session_id)
 					const waiting = yield* stub.listPendingInputs()
 					const scheduled = yield* stub.listScheduledInputs()
+					const queue = waiting.length === 0 ? null : yield* queueOf(params.session_id)
 					const item = (
 						payload: (typeof waiting)[number]["payload"],
 						createdAt: number,
@@ -5453,6 +5483,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							payload.images.length === 0 ? undefined : payload.images,
 						),
 						scheduled_for: scheduledFor === null ? null : DateTime.makeUnsafe(scheduledFor),
+						...queueFields(scheduledFor === null ? queue : null),
 					})
 					return listPage(
 						[

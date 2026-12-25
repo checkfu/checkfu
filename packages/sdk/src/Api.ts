@@ -4830,6 +4830,13 @@ export const ArtifactVersionFromString = Schema.String.check(
 		}),
 	)
 
+const queuePosition = Schema.optionalKey(
+	Schema.NullOr(PositiveInt).annotate({
+		description:
+			"The session's place in the workspace's line for a running slot; 1 is next. Null unless queue_reason is running_session_limit.",
+	}),
+)
+
 /** Receipt schema returned when a `user.message` event is accepted by a session. */
 export const UserMessageEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.message"),
@@ -4844,6 +4851,13 @@ export const UserMessageEventReceipt = Schema.Struct({
 	scheduled_for: Schema.NullOr(Schema.DateTimeUtc)
 		.annotate({ description: "When a scheduled message is sent; null for one sent now." })
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	queue_reason: Schema.optionalKey(
+		Schema.NullOr(Schema.Literals(["running_turn", "running_session_limit"])).annotate({
+			description:
+				"What the message waits for. running_turn: the session's own turn to end. running_session_limit: a session of the workspace to go idle. Null when it started a turn, reached the running one, or is scheduled. Absent when the same message was sent before.",
+		}),
+	),
+	queue_position: queuePosition,
 })
 /** Decoded receipt type for an accepted `user.message` session event. */
 export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
@@ -4864,6 +4878,13 @@ export const SessionQueuedInput = Schema.Struct({
 				"When a scheduled message is sent; null for one waiting behind the running turn.",
 		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+	queue_reason: Schema.optionalKey(
+		Schema.NullOr(Schema.Literals(["running_turn", "running_session_limit", "held"])).annotate({
+			description:
+				"What the message waits for. running_turn: the session's own turn to end. running_session_limit: a session of the workspace to go idle. held: another message, because the turn before it was stopped. Null for a scheduled message.",
+		}),
+	),
+	queue_position: queuePosition,
 })
 /** Decoded type for a message waiting behind a session's running turn. */
 export type SessionQueuedInput = typeof SessionQueuedInput.Type
@@ -5099,6 +5120,15 @@ export const SessionModelFallbackEvent = wireSessionEvent(
 		"The provider of the turn's model stayed unavailable, so the rest of the turn runs on the next of its fallbacks.",
 })
 
+/** Wire schema for a `session.status_queued` session event. */
+export const SessionStatusQueuedEvent = wireSessionEvent(
+	"session.status_queued",
+	SessionEventFields["session.status_queued"],
+).annotate({
+	description:
+		"A message sent with admission queue waits for one of the workspace's running sessions to go idle. session.status_running follows when its turn starts, or a session.error of type admission_timeout after an hour.",
+})
+
 /** Wire schema for a `session.status_terminated` session event. */
 export const SessionStatusTerminatedEvent = wireSessionEvent("session.status_terminated", {
 	...SessionEventFields["session.status_terminated"],
@@ -5149,6 +5179,7 @@ export const SessionEvent = Schema.Union([
 	SessionStatusIdleEvent,
 	SessionErrorSessionEvent,
 	SessionModelFallbackEvent,
+	SessionStatusQueuedEvent,
 	SessionStatusTerminatedEvent,
 	SessionArchivedEvent,
 	SessionSubagentIdleEvent,

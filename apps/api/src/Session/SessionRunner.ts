@@ -254,6 +254,10 @@ export type ForkSessionResult =
 	| { readonly status: "conflict" }
 	| { readonly status: "past_last_event"; readonly latest_seq: number }
 
+export type MessageQueue =
+	| { readonly reason: "running_turn" }
+	| { readonly reason: "running_session_limit"; readonly position: number }
+
 /** Service interface coordinating session turns, messaging, tool actions, and spend accounting. */
 export interface SessionRunnerService {
 	readonly openSession: (input: OpenSessionInput) => Effect.Effect<SessionViewSnapshot>
@@ -317,6 +321,8 @@ export interface SessionRunnerService {
 				readonly event: SessionEventRow
 				readonly turn: number
 				readonly started: boolean
+				/** What a message that started no turn waits for; absent for a repeat of an earlier one. */
+				readonly queue?: MessageQueue | null
 		  }
 		| { readonly status: "not_found" }
 		| { readonly status: "terminated" }
@@ -2748,8 +2754,23 @@ export const makeSessionRunner = Effect.gen(function* () {
 								result_json: JSON.stringify({ event, turn: submitted.turn, started: false }),
 							})
 						}
+						const queue: MessageQueue | null =
+							submitted.status === "steered"
+								? null
+								: admission === null
+									? { reason: "running_turn" }
+									: { reason: "running_session_limit", position: admission.position }
+						if (queue?.reason === "running_session_limit") {
+							yield* appendAndPublish(input.session_id, {
+								eventId: submittedSessionEventId(input.session_id, `status-queued:${eventId}`),
+								// The turn it waits for has no events yet; a dropped message must not leave it one.
+								turn: snapshot.state.turn,
+								type: "session.status_queued",
+								payload: { type: "session.status_queued", turn: submitted.turn, ...queue },
+							})
+						}
 						return {
-							result: { status: "ok" as const, event, turn: submitted.turn, started: false },
+							result: { status: "ok" as const, event, turn: submitted.turn, started: false, queue },
 							fork: null,
 						}
 					}

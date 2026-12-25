@@ -179,6 +179,13 @@ it(
 						events: [message(`task-${n}`, "queue")],
 					})
 					expect(sent.status).toBe(200)
+					expect(sent.body).toMatchObject({
+						data: [
+							n < 5
+								? { queued: false, queue_reason: null, queue_position: null }
+								: { queued: true, queue_reason: "running_session_limit", queue_position: n - 4 },
+						],
+					})
 				}
 				for (const id of ids.slice(0, 5)) {
 					yield* waitFor(call, id, "running", 1)
@@ -187,8 +194,34 @@ it(
 					const session = yield* call("GET", `/v1/sessions/${id}`)
 					expect(isState("idle", 0)(session.body)).toBe(true)
 					const inputs = yield* call("GET", `/v1/sessions/${id}/inputs`)
-					expect(inputs.body).toMatchObject({ data: [{ turn: 1 }] })
+					expect(inputs.body).toMatchObject({
+						data: [
+							{
+								turn: 1,
+								queue_reason: "running_session_limit",
+								queue_position: ids.indexOf(id) - 4,
+							},
+						],
+					})
+					expect((yield* call("GET", `/v1/sessions/${id}/events`)).body).toMatchObject({
+						data: [
+							{ type: "user.message" },
+							{ type: "session.status_queued", turn: 1, position: ids.indexOf(id) - 4 },
+						],
+					})
 				}
+				const behind = yield* call("POST", `/v1/sessions/${ids[0]}/events`, {
+					events: [message("again")],
+				})
+				expect(behind.body).toMatchObject({
+					data: [{ queued: true, queue_reason: "running_turn", queue_position: null }],
+				})
+				const inputs = yield* call("GET", `/v1/sessions/${ids[0]}/inputs`)
+				expect(inputs.body).toMatchObject({ data: [{ queue_reason: "running_turn" }] })
+				const again = (yield* Schema.decodeUnknownEffect(
+					Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+				)(behind.body).pipe(Effect.orDie)).data[0]?.id
+				yield* call("DELETE", `/v1/sessions/${ids[0]}/inputs/${again}`)
 				// Each turn that ends lets exactly the next waiting session in, whichever asks first.
 				for (let n = 0; n < 5; n++) {
 					model.release(`task-${n}`)
