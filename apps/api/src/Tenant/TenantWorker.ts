@@ -36,7 +36,7 @@ const BytePurgeLive = Layer.effect(
 	}),
 )
 
-/** Worker runtime implementation binding `TenantDO` and exposing a health check response. */
+/** Worker runtime implementation binding `TenantDO` and exposing a health check response. @public */
 export const tenantWorkerImplementation = Effect.gen(function* () {
 	yield* TenantDO
 	return {

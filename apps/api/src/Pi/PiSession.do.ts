@@ -58,9 +58,8 @@ import type { PiProviderRuntimeService } from "./PiProviderRuntime.ts"
 import { readRefreshedPrices } from "./RefreshedPrices.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
 
-export { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime.ts"
-export type { PiProviderRuntimeService, PiSessionProviders } from "./PiProviderRuntime.ts"
-export { runPiSessionTurn } from "@checkfu/pi/pi"
+export { PiProviderRuntime } from "./PiProviderRuntime.ts"
+export type { PiProviderRuntimeService } from "./PiProviderRuntime.ts"
 
 type ErasableHarnessSession = HarnessSession & {
 	readonly browserLiveView: () => Effect.Effect<SessionBrowserLiveView>

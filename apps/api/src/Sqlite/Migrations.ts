@@ -41,7 +41,7 @@ const SCHEMA_COMPAT_TABLE =
 	"CREATE TABLE IF NOT EXISTS schema_compat (id INTEGER PRIMARY KEY CHECK (id = 1), floor INTEGER NOT NULL)"
 
 /** The oldest schema version that can open this database; 0 when no step ever raised it. */
-export const compatibilityFloor = (sql: DoSql): number => {
+const compatibilityFloor = (sql: DoSql): number => {
 	sql.exec(SCHEMA_COMPAT_TABLE)
 	const row = sqlOne(sql, "SELECT floor FROM schema_compat WHERE id = 1")
 	return row === undefined ? 0 : rowNumber(row, "floor")

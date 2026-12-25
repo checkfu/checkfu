@@ -261,7 +261,7 @@ const MAX_RETAINED_TURNS = 16
 const MAX_RETAINED_CHARACTERS = 32_768
 
 /** Appends a completed turn exchange to retained history within turn and character budgets. */
-export const retainPublishedTurn = (
+const retainPublishedTurn = (
 	history: ReadonlyArray<PublishedTurn>,
 	turn: number,
 	input: ReadonlyArray<string>,
@@ -326,12 +326,11 @@ export const contextAfterReply = (
 }
 
 /** The user side of an exchange whose imported conversation opened with the assistant. */
-export const IMPORTED_OPENING = "(The conversation continues from before this point.)"
+const IMPORTED_OPENING = "(The conversation continues from before this point.)"
 /** The assistant side of an imported exchange the conversation never answered. */
-export const IMPORTED_NO_REPLY = "(No reply.)"
+const IMPORTED_NO_REPLY = "(No reply.)"
 /** The user side of the exchange that carries an import's summary. */
-export const IMPORTED_SUMMARY_REQUEST =
-	"Summarize the conversation before the messages that follow."
+const IMPORTED_SUMMARY_REQUEST = "Summarize the conversation before the messages that follow."
 
 /**
  * The exchanges a session's first turn seeds its conversation with after an import: the summary, then
@@ -422,7 +421,7 @@ const decodeModelSpendLimitOpt = Schema.decodeUnknownOption(
 )
 
 /** Decodes a serialized model spend limit in micro-USD, falling back to `fallback` when absent. */
-export const decodeModelSpendLimitMicroUsd = (
+const decodeModelSpendLimitMicroUsd = (
 	raw: string | null,
 	fallback?: number,
 ): number | undefined => {

@@ -65,15 +65,14 @@ const keepUnlessRefused = (check: Effect.Effect<boolean>) =>
 	check.pipe(Effect.catchDefect(() => Effect.succeed(true)))
 
 /** The scopes the authenticated caller's key is limited to; `null` when it may use every one. */
-export const CallerScopes = Context.Reference<ReadonlyArray<string> | null>(
-	"@checkfu/api/CallerScopes",
-	{ defaultValue: () => null },
-)
+const CallerScopes = Context.Reference<ReadonlyArray<string> | null>("@checkfu/api/CallerScopes", {
+	defaultValue: () => null,
+})
 
 export const ActingMember = Context.Reference<string | null>("@checkfu/api/ActingMember", {
 	defaultValue: () => null,
 })
-export const memberScopes = (role: MemberRole, scopes: ReadonlyArray<string> | null) => {
+const memberScopes = (role: MemberRole, scopes: ReadonlyArray<string> | null) => {
 	switch (role) {
 		case "owner":
 		case "admin":
@@ -103,7 +102,7 @@ type NamedAuthResult =
 const NO_CALLER: NamedAuthResult = { caller: "none" }
 
 /** A named key's last use is written once in this long, so a request seldom writes. */
-export const NAMED_KEY_USE_INTERVAL_MS = 60 * 60 * 1000
+const NAMED_KEY_USE_INTERVAL_MS = 60 * 60 * 1000
 
 const isWorkspaceId = (value: string): value is WorkspaceId => value.length > 0
 

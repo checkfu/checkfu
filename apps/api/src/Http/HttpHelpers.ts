@@ -68,7 +68,7 @@ export const MAX_AGENT_BODY_BYTES =
 		(2 * MAX_METADATA_KEY_LENGTH + MAX_METADATA_VALUE_LENGTH) *
 		ESCAPED_CODE_POINT_BYTES +
 	16 * 1024
-export const MAX_MEMORY_BODY_BYTES = MAX_MEMORY_CONTENT_BYTES * 6 + 16 * 1024
+const MAX_MEMORY_BODY_BYTES = MAX_MEMORY_CONTENT_BYTES * 6 + 16 * 1024
 
 const errorStatusOfRejection = (status: number): HandlerErrorStatus | undefined => {
 	switch (status) {
