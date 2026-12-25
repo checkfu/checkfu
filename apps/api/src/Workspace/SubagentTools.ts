@@ -2,6 +2,7 @@ import { SUBAGENT_SESSION_TOOLS } from "@checkfu/pi/session-protocol"
 import type { SubagentSessionToolName } from "@checkfu/pi/session-protocol"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import type { SubagentWorkspace } from "./SubagentFiles.ts"
 import type { WorkspaceTool, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { toolParameters } from "./WorkspaceTools.ts"
 
@@ -20,6 +21,9 @@ const subagentId = () =>
 	})
 const text = () =>
 	Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_SUBAGENT_TEXT_LENGTH))
+
+/** The arguments of a tool that takes one subagent and nothing else. */
+export const OneSubagent = Schema.Struct({ subagent_id: subagentId() })
 
 /** The arguments of each subagent tool. */
 export const SubagentToolArguments = {
@@ -61,7 +65,7 @@ export const SubagentToolArguments = {
 			}),
 		),
 	}),
-	subagent_stop: Schema.Struct({ subagent_id: subagentId() }),
+	subagent_stop: OneSubagent,
 	subagent_list: Schema.Struct({}),
 } satisfies Record<SubagentSessionToolName, Schema.Top>
 
@@ -103,15 +107,20 @@ export const subagentRequestOf = (name: string, args: unknown): string | undefin
 		: JSON.stringify({ op: name.slice("subagent_".length), ...decoded.value })
 }
 
+interface SubagentAnswer {
+	readonly text: string
+	readonly is_error: boolean
+	readonly subagent_session_id?: string
+	/** The subagent whose saved files the caller's workspace reads itself. */
+	readonly workspace?: { readonly subagent_id: string; readonly ref_name: string }
+}
+
 /** Runs one subagent tool call through `ask`, which reaches the API. */
 export const runSubagentTool = async (
 	name: string,
 	args: unknown,
-	ask: (body: string) => Promise<{
-		readonly text: string
-		readonly is_error: boolean
-		readonly subagent_session_id?: string
-	}>,
+	ask: (body: string) => Promise<SubagentAnswer>,
+	files: (subagent: SubagentWorkspace) => Promise<WorkspaceToolResult>,
 ): Promise<WorkspaceToolResult> => {
 	const body = subagentRequestOf(name, args)
 	if (body === undefined) {
@@ -121,6 +130,10 @@ export const runSubagentTool = async (
 		}
 	}
 	const reply = await ask(body)
+	if (reply.workspace !== undefined) {
+		const { subagent_id, ref_name } = reply.workspace
+		return files({ id: subagent_id, refName: ref_name, note: reply.text })
+	}
 	return {
 		content: [{ type: "text", text: reply.text }],
 		isError: reply.is_error,

@@ -32,10 +32,12 @@ describe("Code Mode MCP interoperability with @modelcontextprotocol/client", () 
 					try {
 						const { tools } = await client.listTools()
 						expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+							"delegate_task",
 							"execute_read",
 							"execute_write",
 							"message",
 							"search",
+							"task_status",
 						])
 
 						const path = "notes/reading queue #1.bin"

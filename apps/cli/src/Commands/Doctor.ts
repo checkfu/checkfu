@@ -326,6 +326,11 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 		if (Result.isFailure(listed)) {
 			return yield* failure(`Models could not be listed: ${models.error_message}`)
 		}
+		if (input.probe && probe === undefined) {
+			return yield* failure(
+				`The probe did not run: this deployment lists no model. Save a provider credential with \`${COMMAND} provider-credentials create\`, or name a model with --model.`,
+			)
+		}
 		if (probe !== undefined && probe.status !== "ok") {
 			return yield* failure(
 				`The probe turn failed: ${probe.error_message ?? probe.error_type ?? probe.status}`,

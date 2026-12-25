@@ -5,8 +5,6 @@ import { ArtifactId, decodeMadeFrom, encodeMadeFrom } from "@checkfu/domain/Arti
 import type { MadeFrom } from "@checkfu/domain/Artifact"
 import type { FileId } from "@checkfu/domain/File"
 import { DELETED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
-import { WebhookEvents } from "@checkfu/domain/Webhook"
-import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
@@ -16,7 +14,6 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
 import { MAX_INLINE_FILE_BYTES, buildArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
 import type {
@@ -27,9 +24,9 @@ import type {
 } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts"
 import { FileStore } from "../Files/FileStore.ts"
+import { makeResourceEvents } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantObjectShape } from "../Tenant/Tenant.do.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import type {
 	TenantArtifactRecord,
 	TenantArtifactVersionRecord,
@@ -477,46 +474,9 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const store = yield* ArtifactStore
-		const automationExecutor = Option.getOrUndefined(
-			yield* Effect.serviceOption(AutomationRunExecutor),
-		)
-		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const publishArtifactEvent = (input: {
-			readonly event_id?: string
-			readonly event_type: WebhookPublicationEventType
-			readonly resource_id: string
-			readonly workspace_id: WorkspaceId
-			readonly occurred_at: number
-		}) =>
-			Effect.gen(function* () {
-				const eventId =
-					input.event_id ??
-					`evt_artifact_${input.resource_id}_${(yield* random.uuidV4()).slice(0, 8)}`
-				if (webhookEvents !== undefined) {
-					yield* webhookEvents
-						.publish({
-							event_id: eventId,
-							event_type: input.event_type,
-							resource_type: "artifact",
-							resource_id: input.resource_id,
-							workspace_id: input.workspace_id,
-							occurred_at: input.occurred_at,
-						})
-						.pipe(Effect.ignore)
-				}
-				if (automationExecutor !== undefined) {
-					yield* automationExecutor.dispatchPlatformEvent({
-						workspaceId: input.workspace_id,
-						eventId,
-						eventType: input.event_type,
-						resourceId: input.resource_id,
-						resourceType: "artifact",
-						occurredAt: input.occurred_at,
-					})
-				}
-			})
+		const publishEvent = yield* makeResourceEvents
 		const { requireActive, missingBytes, loadManifest, retrieve } = yield* artifactReads
 
 		const { build, fromFiles, copyIn, stage, keptIn } = yield* artifactWrites
@@ -768,9 +728,10 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						return yield* interrupted
 					}
 					yield* tenant.recordListingRows([artifactListingRow(created.artifact, LISTED)], [])
-					yield* publishArtifactEvent({
+					yield* publishEvent({
 						event_id: `evt_artifact_${id}_${created.artifact.version}`,
 						event_type: "artifact.created",
+						resource_type: "artifact",
 						resource_id: id,
 						workspace_id: workspaceId,
 						occurred_at: created.artifact.created_at,
@@ -832,9 +793,10 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						const deleted = yield* tenant.deleteArtifactV2(id)
 						if (deleted !== null) {
 							yield* tenant.recordListingRows([artifactListingRow(deleted, DELETED)], [])
-							yield* publishArtifactEvent({
+							yield* publishEvent({
 								event_id: `evt_artifact_deleted_${id}_${deleted.updated_at}`,
 								event_type: "artifact.deleted",
+								resource_type: "artifact",
 								resource_id: id,
 								workspace_id: workspaceId,
 								occurred_at: deleted.updated_at,
@@ -909,9 +871,10 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						return yield* reject(500, "Failed to save artifact version.")
 					}
 					yield* tenant.recordListingRows([artifactListingRow(added.artifact, LISTED)], [])
-					yield* publishArtifactEvent({
+					yield* publishEvent({
 						event_id: `evt_artifact_${id}_${added.artifact.version}`,
 						event_type: "artifact.version_added",
+						resource_type: "artifact",
 						resource_id: id,
 						workspace_id: workspaceId,
 						occurred_at: added.artifact.updated_at,

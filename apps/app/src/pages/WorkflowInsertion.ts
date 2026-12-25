@@ -322,6 +322,14 @@ export function stepPlacements(
 	return kind === "end" ? options.filter(({ target }) => target === null) : options
 }
 
+/** The placement in use: the chosen one, or before choosing, the agent's or the only one. */
+export const stepPosition = (options: ReturnType<typeof stepPlacements>, chosen: string | null) =>
+	chosen === null
+		? options.length === 1 || options[0]?.kind === "agent"
+			? options[0]
+			: undefined
+		: options.find(({ value }) => value === chosen)
+
 function newDecision(
 	kind: DecisionKind,
 	target: AutomationTarget,

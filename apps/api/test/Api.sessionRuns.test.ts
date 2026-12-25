@@ -798,14 +798,18 @@ describe("Session runs", () => {
 				Effect.gen(function* () {
 					const { fetch: api } = yield* makeApiHandler
 					const path = "/v1/otel_exporters"
-					const create = (endpoint: string, headers: Record<string, string>) =>
+					const create = (
+						endpoint: string,
+						headers: Record<string, string>,
+						protocol = "otlp_http_json",
+					) =>
 						sendRequest(api, {
 							method: "POST",
 							path,
 							headers: AUTH_HEADERS,
 							body: {
 								name: "collector",
-								protocol: "otlp_http_json",
+								protocol,
 								sample_rate: 1,
 								enabled: true,
 								endpoint,
@@ -837,6 +841,10 @@ describe("Session runs", () => {
 							.status,
 					).toBe(200)
 					expect((yield* getJson(api, target)).status).toBe(404)
+					const statuses = yield* Effect.forEach(Array.from({ length: 21 }), () =>
+						Effect.map(create(url, {}, "otlp_http_protobuf"), ({ status }) => status),
+					)
+					expect(statuses).toEqual([...Array.from({ length: 20 }, () => 201), 409])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

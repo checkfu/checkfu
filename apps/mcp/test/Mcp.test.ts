@@ -201,6 +201,75 @@ describe("Checkfu Code Mode MCP server", () => {
 		}).pipe(Effect.scoped),
 	)
 
+	it.live("gives a held run the wait its body asks for, and no other call more than a minute", () =>
+		Effect.gen(function* () {
+			const clock = yield* TestClock.make()
+			const mcp = makeMcpWebHandler()
+			yield* Effect.addFinalizer(() => Effect.promise(() => mcp.dispose()))
+			const run = { id: "run_1", session_id: "sess_1", status: "completed" }
+			const stateless = { method: "POST", path: "/v1/runs" }
+			const inSession = { method: "POST", path: "/v1/sessions/sess_1/runs" }
+
+			for (const [endpoint, body, heldMs] of [
+				[stateless, { agent: "agent_1", prompt: "Hello", timeout_ms: 120_000 }, 120_000],
+				[stateless, { agent: "agent_1", prompt: "Hello" }, 30_000],
+				[inSession, { prompt: "Hello", wait: true, timeout_ms: 120_000 }, 120_000],
+				[inSession, { prompt: "Hello", timeout_ms: 120_000 }, 0],
+			] as const) {
+				let signal: AbortSignal | undefined
+				const dispatch = Promise.withResolvers<void>()
+				const reply = Promise.withResolvers<Response>()
+				const api: ApiBinding["Service"] = {
+					fetch: async (input, init) => {
+						const request = new Request(input, init)
+						if (new URL(request.url).pathname === CREDENTIAL_CHECK_PATH) {
+							return Response.json({ type: "authentication_verified" })
+						}
+						signal = request.signal
+						dispatch.resolve()
+						return reply.promise
+					},
+				}
+				const context = Context.make(ApiBinding, api).pipe(Context.add(Clock.Clock, clock))
+				const client = new Client(
+					{ name: "checkfu-test", version: "1" },
+					{ versionNegotiation: { mode: "auto" } },
+				)
+				yield* Effect.promise(() =>
+					client.connect(
+						new StreamableHTTPClientTransport(new URL(MCP_URL), {
+							requestInit: { headers: { authorization: `Bearer ${TEST_API_KEY}` } },
+							fetch: (input, init) => mcp.handler(new Request(input, init), context),
+						}),
+					),
+				)
+				try {
+					const result = client.callTool({
+						name: "execute_write",
+						arguments: { endpoints: [endpoint], calls: [{ ...endpoint, body }] },
+					})
+					yield* Effect.promise(() => dispatch.promise)
+					yield* clock.adjust(heldMs + 59_000)
+					expect(signal?.aborted, JSON.stringify(body)).toBe(false)
+					if (heldMs === 0) {
+						yield* clock.adjust(2000)
+						const failed = yield* Effect.promise(() => result)
+						expect(failed.isError).toBe(true)
+						expect(JSON.stringify(failed.content)).toContain("service_unavailable")
+						expect(signal?.aborted).toBe(true)
+						continue
+					}
+					reply.resolve(Response.json(run))
+					const answer = yield* Effect.promise(() => result)
+					expect(answer.isError, JSON.stringify(answer.content)).not.toBe(true)
+					expect(answer.structuredContent).toMatchObject({ results: [{ body: run }] })
+				} finally {
+					yield* Effect.promise(() => client.close())
+				}
+			}
+		}).pipe(Effect.scoped),
+	)
+
 	it.live("connects a legacy client and calls a tool without sticky sessions", () =>
 		Effect.gen(function* () {
 			const { fetchWeb } = yield* makeTestServer
@@ -345,7 +414,7 @@ describe("Checkfu Code Mode MCP server", () => {
 	}
 
 	it.live(
-		"exposes its 4 tools (search, execute_read, execute_write, message) under 6 KB total",
+		"exposes its 6 tools (search, execute_read, execute_write, message, delegate_task, task_status) under 6 KB total",
 		() =>
 			Effect.gen(function* () {
 				const { fetchWeb } = yield* makeTestServer
@@ -354,10 +423,12 @@ describe("Checkfu Code Mode MCP server", () => {
 					try {
 						const { tools } = await client.listTools()
 						expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+							"delegate_task",
 							"execute_read",
 							"execute_write",
 							"message",
 							"search",
+							"task_status",
 						])
 						const payloadBytes = new TextEncoder().encode(JSON.stringify(tools)).byteLength
 						expect(payloadBytes).toBeLessThan(6 * 1024)
@@ -390,6 +461,8 @@ describe("Checkfu Code Mode MCP server", () => {
 						expect(hints("execute_read")).toMatchObject({ readOnly: true })
 						expect(hints("execute_write")).toEqual({ readOnly: false, destructive: true })
 						expect(hints("message")).toEqual({ readOnly: false, destructive: false })
+						expect(hints("delegate_task")).toEqual({ readOnly: false, destructive: false })
+						expect(hints("task_status")).toMatchObject({ readOnly: true })
 					} finally {
 						await client.close()
 					}
@@ -427,7 +500,7 @@ describe("Checkfu Code Mode MCP server", () => {
 							}),
 						)
 						const { tools } = await client.listTools()
-						expect(tools).toHaveLength(4)
+						expect(tools).toHaveLength(6)
 						const inputs = new Map(
 							tools.map((tool) => {
 								const schema = SchemaRepresentation.fromJsonSchemaDocument(
@@ -555,6 +628,9 @@ describe("Checkfu Code Mode MCP server", () => {
 				expect(missingAuth.status).toBe(401)
 				expect(missingAuth.headers.get("www-authenticate")).toBe("Bearer")
 				expect(missingAuth.headers.get("cache-control")).toBe("no-store")
+				expect(yield* Effect.promise(() => missingAuth.json())).toMatchObject({
+					error: { message: expect.stringContaining("No API key was sent.") },
+				})
 
 				const invalidAuth = yield* fetch(
 					listToolsRequest("/mcp", { authorization: "Bearer ck_invalid" }),
@@ -577,6 +653,9 @@ describe("Checkfu Code Mode MCP server", () => {
 					),
 				)
 				expect(oversized.status).toBe(413)
+				expect(yield* Effect.promise(() => oversized.text())).toContain(
+					`Request body exceeds ${MAX_MCP_BODY_BYTES} bytes.`,
+				)
 
 				const authorized = yield* fetch(
 					listToolsRequest("/mcp", { authorization: `Bearer ${TEST_API_KEY}` }),
@@ -618,6 +697,7 @@ describe("Checkfu Code Mode MCP server", () => {
 						const content = result.content as ReadonlyArray<{ readonly text: string }>
 						const answer = JSON.parse(content[0]?.text ?? "{}") as {
 							readonly error: { readonly type: string }
+							readonly request_id: string
 							readonly results: ReadonlyArray<{
 								readonly status: number
 								readonly body: { readonly name: string }
@@ -626,6 +706,7 @@ describe("Checkfu Code Mode MCP server", () => {
 							readonly not_run: ReadonlyArray<{ readonly method: string; readonly path: string }>
 						}
 						expect(answer.error.type).toBe("not_found_error")
+						expect(answer.request_id).toMatch(/\S/u)
 						expect(answer.results).toHaveLength(1)
 						expect(answer.results[0]).toMatchObject({ status: 201, body: { name: "Batch first" } })
 						expect(answer.failed_call.index).toBe(1)
@@ -1212,6 +1293,16 @@ describe("Checkfu Code Mode MCP server", () => {
 						if (req.method === "DELETE" && url.pathname === "/v1/webhooks/wh_1") {
 							return new Response(null, { status: 204 })
 						}
+						if (req.method === "DELETE" && url.pathname === "/v1/webhooks/wh_reset") {
+							return new Response(
+								new ReadableStream<Uint8Array>({
+									pull(controller) {
+										controller.error(new Error("mid-stream reset"))
+									},
+								}),
+								{ status: 200, headers: { "content-type": "application/json" } },
+							)
+						}
 						return new Response(JSON.stringify({ ok: true }), { status: 200 })
 					},
 				}
@@ -1265,6 +1356,14 @@ describe("Checkfu Code Mode MCP server", () => {
 						expect(JSON.stringify(writeErrWithKey.content)).toContain(
 							"Retry this tool with the same arguments and idempotency_key.",
 						)
+
+						const repeatable = { method: "DELETE", path: "/v1/webhooks/wh_reset" }
+						const idempotentWriteErr = await client.callTool({
+							name: "execute_write",
+							arguments: { endpoints: [repeatable], calls: [repeatable] },
+						})
+						expect(idempotentWriteErr.isError).toBe(true)
+						expect(JSON.stringify(idempotentWriteErr.content)).toContain("Retrying is safe.")
 
 						const empty204 = await client.callTool({
 							name: "execute_write",

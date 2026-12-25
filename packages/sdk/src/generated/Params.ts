@@ -3,6 +3,8 @@
 import type { StreamSessionEventsParams } from "../PromiseRuntime.ts"
 import type { PromiseOperationTypes } from "./FetchBindings.ts"
 
+/** Parameters for `activity.list`. */
+export type ActivityListParams = PromiseOperationTypes["activity.list"]["query"]
 /** Parameters for `agents.archive`. */
 export type AgentArchiveParams = PromiseOperationTypes["agents.archive"]["query"]
 /** Parameters for `agents.changeExperiment`. */
@@ -430,6 +432,7 @@ export type WorkspaceMembersUpdateParams =
 
 /** The params type of each method that takes params, by operation id. */
 export interface ParamsByOperation {
+	readonly "activity.list": ActivityListParams
 	readonly "agents.archive": AgentArchiveParams
 	readonly "agents.changeExperiment": AgentChangeExperimentParams
 	readonly "agents.create": AgentCreateParams

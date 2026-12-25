@@ -23,6 +23,16 @@ const CheckedSessionArtifactSource = Schema.Union([
 ])
 export type CheckedSessionArtifactSource = typeof CheckedSessionArtifactSource.Type
 
+const CheckedSessionArtifactUpdate = Schema.Union([
+	Schema.Struct({
+		ok: Schema.Literal(true),
+		changed: Schema.Array(Schema.String),
+		outdated: Schema.Array(Schema.String),
+	}),
+	Refused,
+])
+export type CheckedSessionArtifactUpdate = typeof CheckedSessionArtifactUpdate.Type
+
 const isArtifactPath = Schema.is(ArtifactPath)
 
 export const isArtifactCaptureDirectory = (directory: string): boolean =>
@@ -35,6 +45,15 @@ const ArtifactCapturePath = Schema.Struct({ directory: Schema.String, path: Sche
 export type ArtifactCapturePath = typeof ArtifactCapturePath.Type
 
 const SessionArtifactEntry = Schema.Struct({ path: Schema.String, file_id: Schema.String })
+
+const SessionArtifactContent = Schema.Struct({
+	path: Schema.String,
+	sha256: Schema.String,
+	size: Schema.Int,
+})
+export type SessionArtifactContent = typeof SessionArtifactContent.Type
+
+const RemovedPaths = Schema.Array(Schema.String).check(Schema.isMaxLength(MAX_TOOL_ARTIFACT_FILES))
 
 export const SavedSessionArtifact = Schema.Union([
 	Schema.Struct({
@@ -69,6 +88,26 @@ export const SessionArtifactToolCalls = {
 			Schema.String,
 			Schema.Array(SessionArtifactEntry),
 			Schema.String,
+		]),
+		result: SavedSessionArtifact,
+	},
+	sessionArtifactUpdateCheck: {
+		args: Schema.Tuple([
+			Session,
+			Turn,
+			Schema.String,
+			Schema.Array(SessionArtifactContent).check(Schema.isMaxLength(MAX_TOOL_ARTIFACT_FILES)),
+			RemovedPaths,
+		]),
+		result: CheckedSessionArtifactUpdate,
+	},
+	sessionArtifactUpdate: {
+		args: Schema.Tuple([
+			Session,
+			Turn,
+			Schema.String,
+			Schema.Array(SessionArtifactEntry).check(Schema.isMaxLength(MAX_TOOL_ARTIFACT_FILES)),
+			RemovedPaths,
 		]),
 		result: SavedSessionArtifact,
 	},

@@ -4,6 +4,7 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema"
 import * as OpenApi from "effect/http-api/OpenApi"
 import * as Schema from "effect/Schema"
 import { HandlerErrors, BodyErrors } from "./ApiErrorSchemas.ts"
+import { MAX_TRACE_EXPORTERS } from "./Limits.ts"
 import { ExporterConfig, ExportResult, ExportHeaders } from "./Traces.ts"
 
 const ExporterId = Schema.String.check(
@@ -36,7 +37,7 @@ export const ExporterApi = HttpApiGroup.make("otel_exporters")
 			.annotate(OpenApi.Summary, "Create a trace exporter")
 			.annotate(
 				OpenApi.Description,
-				"Create a trace exporter for this workspace. Delivery credentials are never returned.",
+				`Create a trace exporter for this workspace, which can have ${MAX_TRACE_EXPORTERS}. Delivery credentials are never returned.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "otelExporters",
