@@ -116,6 +116,7 @@ import {
 	splitImages,
 	storeImages,
 } from "./MessageImages.ts"
+import { LIST_MODELS } from "./ModelCheck.ts"
 import { queuedImagesTooLarge } from "../Session/ImageInputs.ts"
 import type { ImageInputSource } from "../Session/ImageInputs.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
@@ -2341,7 +2342,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (modelId.length > MAX_MODEL_ID_LENGTH || resolved === null) {
 					return yield* reject(
 						400,
-						`Harness "${selectedHarness}" does not support model "${modelId}".`,
+						`Harness "${selectedHarness}" does not support model "${modelId}". ${LIST_MODELS}`,
 					)
 				}
 				const credentialId = agent.model.provider_credential_id

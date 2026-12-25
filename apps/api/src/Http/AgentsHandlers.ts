@@ -95,6 +95,7 @@ import {
 	requireEmptyBody,
 	reusedKey,
 	rejectArchived,
+	rejectStaleVersion,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, pageBytesWith } from "./Listing.ts"
@@ -730,7 +731,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return yield* rejectArchived("Agent is archived and cannot be modified.", id)
 			}
 			if (version !== undefined && head.version !== version) {
-				return yield* reject(409, "Agent version does not match.")
+				return yield* rejectStaleVersion("Agent", head.version)
 			}
 			const declared = servers === undefined ? undefined : yield* declaredMcpServers(servers)
 			const serverNames = (declared?.servers ?? decodeMcpServers(head.mcp_servers)).map(
@@ -1475,7 +1476,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
 					}
 					if (saved.status === "version_conflict") {
-						return yield* reject(409, "Agent version does not match.")
+						return yield* rejectStaleVersion("Agent")
 					}
 					if (saved.status !== "ok") {
 						return yield* reject(500, "Failed to save the agent's draft.")
@@ -1496,7 +1497,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return yield* rejectArchived("Agent is archived and cannot be modified.", id)
 					}
 					if (head.version !== payload.version) {
-						return yield* reject(409, "Agent version does not match.")
+						return yield* rejectStaleVersion("Agent", head.version)
 					}
 					if (payload.to_version === head.version) {
 						return yield* reject(400, "Choose an earlier agent version.")
@@ -1547,7 +1548,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return render(head)
 					}
 					if (version !== undefined && head.version !== version) {
-						return yield* reject(409, "Agent version does not match.")
+						return yield* rejectStaleVersion("Agent", head.version)
 					}
 					yield* checkAutomationArchiveConflict(tenants, { field: "agent_id", id }, workspaceId)
 					const archived = yield* tenant.archiveAgentV2({
@@ -1558,7 +1559,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return yield* reject(404, `Agent ${id} does not exist.`, { resource_id: id })
 					}
 					if (archived.status === "version_conflict") {
-						return yield* reject(409, "Agent version does not match.")
+						return yield* rejectStaleVersion("Agent")
 					}
 					if (archived.status === "in_use") {
 						return yield* rejectInUse(archived.automation_id)
