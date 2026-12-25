@@ -420,6 +420,8 @@ class SessionsInputs[Result, Stream, Content]:
         "List queued messages"
     def cancel(self, session_id: str | int, input_id: str | int, /) -> Result:
         "Cancel a queued message"
+    def steer(self, session_id: str | int, input_id: str | int, /) -> Result:
+        "Steer the running turn with a queued message"
 
 class SessionsWorkspace[Result, Stream, Content]:
     def list_files(self, session_id: str | int, /, *, params: Mapping[str, Any] | None = ...) -> Result:

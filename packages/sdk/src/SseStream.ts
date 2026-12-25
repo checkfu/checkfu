@@ -58,6 +58,7 @@ export const SESSION_EVENT_REQUIRED_FIELDS = {
 	"user.message": ["content"],
 	"user.interrupt": [],
 	"user.message_cancelled": ["cancelled_event_id"],
+	"user.message_steered": ["steered_event_id", "turn"],
 	"user.tool_confirmation": ["tool_use_id", "result"],
 	"user.custom_tool_result": ["custom_tool_use_id", "content"],
 	"session.status_running": ["turn"],

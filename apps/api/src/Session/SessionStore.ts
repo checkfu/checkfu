@@ -1075,6 +1075,17 @@ const SNAPSHOT_SELECT_SQL =
 	"SELECT m.unpriced_acks, m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
 /** Creates the authoritative SQLite store for a single `SessionDO` instance. */
+/** The highest turn number after a turn that a message left when it was handed to that turn; one row, null when none did. */
+const HANDED_OVER_TURN =
+	"(SELECT MAX(turn) AS turn FROM events WHERE turn > ? AND type = 'user.message_steered')"
+
+/** The turn number after the last one. One that a handed-over message left is not given again: its caller holds it as a run id. */
+const nextTurn = (lastTurn: number, handedOver: SqlRow | undefined): number =>
+	Math.max(
+		lastTurn,
+		(handedOver === undefined ? null : rowNullableNumber(handedOver, "handed_over")) ?? 0,
+	) + 1
+
 export const makeSessionStore = (
 	sql: DoSql,
 	options?: {
@@ -1384,13 +1395,13 @@ export const makeSessionStore = (
 	const turnForInput = (actor: string | null, currentTurn: number): number => {
 		const last = sqlOne(
 			sql,
-			"SELECT json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM pending_inputs p LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1",
+			`SELECT h.turn AS handed_over, json_extract(p.payload_json, '$.turn') AS turn, json_extract(e.payload_json, '$.actor') AS actor FROM ${HANDED_OVER_TURN} h LEFT JOIN pending_inputs p ON TRUE LEFT JOIN events e ON e.event_id = p.input_id ORDER BY json_extract(p.payload_json, '$.turn') DESC, p.seq DESC LIMIT 1`,
+			currentTurn,
 		)
-		if (last === undefined) {
-			return currentTurn + 1
-		}
-		const lastTurn = rowNumber(last, "turn")
-		return rowNullableString(last, "actor") === actor ? lastTurn : lastTurn + 1
+		const lastTurn = last === undefined ? null : rowNullableNumber(last, "turn")
+		return last !== undefined && lastTurn !== null && rowNullableString(last, "actor") === actor
+			? lastTurn
+			: nextTurn(lastTurn ?? currentTurn, last)
 	}
 
 	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
@@ -1819,6 +1830,60 @@ export const makeSessionStore = (
 		})
 	}
 
+	const markInputInTx = (
+		eventId: string,
+		turn: number,
+		payload: { readonly type: string; readonly [field: string]: string | number },
+	): SessionEventRow => {
+		const payloadJson = JSON.stringify(payload)
+		const row = sqlOne(
+			sql,
+			"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, ?, ?, NULL, ?, NULL, ?) RETURNING seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at",
+			eventId,
+			turn,
+			payload.type,
+			payloadJson,
+			textEncoder.encode(payloadJson).byteLength,
+			Math.floor(now()),
+		)
+		if (row === undefined) {
+			throw new Error(`The event ${eventId} was not recorded.`)
+		}
+		return decodeEventRow(row)
+	}
+
+	const steerPendingInput = (inputId: string, turn: number): SessionEventRow | null =>
+		sql.transaction(() => {
+			const state = getState()
+			if (state.status !== "running" || state.turn !== turn) {
+				return null
+			}
+			const queued = sqlOne(
+				sql,
+				"DELETE FROM pending_inputs WHERE input_id = ? RETURNING payload_json, created_at",
+				inputId,
+			)
+			if (queued === undefined) {
+				return null
+			}
+			sql.exec(
+				"INSERT INTO steered_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+				inputId,
+				rowString(queued, "payload_json"),
+				rowNumber(queued, "created_at"),
+			)
+			sql.exec("UPDATE events SET turn = ? WHERE event_id = ?", turn, inputId)
+			applyActionInTx({ type: "input_steered" }, now())
+			// The mark holds the number the message leaves. A message the turn did not answer waits again, and may
+			// steer a later one, so its mark names the turn.
+			const { turn: left } = decodeSessionPendingInputPayload(rowString(queued, "payload_json"))
+			return markInputInTx(`${inputId}_steered_${turn}`, left, {
+				type: "user.message_steered",
+				steered_event_id: inputId,
+				turn,
+			})
+		})
+
 	const cancelPendingInput = async (inputId: string): Promise<PendingInputCancellation> => {
 		const scheduled = sqlOne(
 			sql,
@@ -1847,24 +1912,11 @@ export const makeSessionStore = (
 				"DELETE FROM events WHERE event_id = ? AND type = 'user.message' RETURNING spillover_r2_key",
 				inputId,
 			)
-			const payloadJson = JSON.stringify({
-				type: "user.message_cancelled",
-				cancelled_event_id: inputId,
-			})
-			const row = sqlOne(
-				sql,
-				"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message_cancelled', ?, NULL, ?, NULL, ?) RETURNING seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at",
-				`${inputId}_cancelled`,
-				turn,
-				payloadJson,
-				textEncoder.encode(payloadJson).byteLength,
-				Math.floor(now()),
-			)
-			if (row === undefined) {
-				throw new Error(`The take-back of ${inputId} was not recorded.`)
-			}
 			return {
-				row: decodeEventRow(row),
+				row: markInputInTx(`${inputId}_cancelled`, turn, {
+					type: "user.message_cancelled",
+					cancelled_event_id: inputId,
+				}),
 				spilloverKey: event === undefined ? null : rowNullableString(event, "spillover_r2_key"),
 			}
 		})
@@ -3905,14 +3957,20 @@ FROM session_meta WHERE id=1`,
 				}
 
 				if (before.status === "idle" && input.awaitingAdmission !== true) {
-					const priorRows = sqlAll(
+					// One statement reads both, because every turn starts here.
+					const rows = sqlAll(
 						sql,
-						"SELECT seq, input_id, payload_json, created_at FROM pending_inputs ORDER BY seq ASC",
+						`SELECT p.seq, p.payload_json, h.turn AS handed_over FROM ${HANDED_OVER_TURN} h LEFT JOIN pending_inputs p ON TRUE ORDER BY p.seq ASC`,
+						before.turn,
 					)
+					const priorRows = rows.filter((row) => rowNullableNumber(row, "seq") !== null)
 					const priorInputs = priorRows.map((row) =>
 						decodeSessionPendingInputPayload(rowString(row, "payload_json")),
 					)
-					const turn = priorRows.length === 0 ? before.turn + 1 : turnForInput(actor, before.turn)
+					const turn =
+						priorRows.length === 0
+							? nextTurn(before.turn, rows[0])
+							: turnForInput(actor, before.turn)
 					const joins = priorInputs.every((prior) => prior.turn === turn)
 					const transition = joins
 						? reduceSession(before, { type: "start_turn", runId: input.runId, turn })
@@ -4329,6 +4387,7 @@ FROM session_meta WHERE id=1`,
 		submitUserInput,
 		listPendingInputs,
 		cancelPendingInput,
+		steerPendingInput,
 		recordSubagentSession,
 		listSubagentSessions,
 		listScheduledInputs,

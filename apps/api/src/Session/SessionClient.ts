@@ -65,6 +65,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 			listPendingInputs: () => call("listPendingInputs", (s) => s.listPendingInputs()),
 			cancelPendingInput: (inputId) =>
 				call("cancelPendingInput", (s) => s.cancelPendingInput(inputId)),
+			steerPendingInput: (inputId, turn) =>
+				call("steerPendingInput", (s) => s.steerPendingInput(inputId, turn)),
 			listScheduledInputs: () => call("listScheduledInputs", (s) => s.listScheduledInputs()),
 			scheduleUserMessage: (input) =>
 				call("scheduleUserMessage", (s) => s.scheduleUserMessage(input)),
@@ -159,6 +161,8 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("runnerSendInitialMessages", (s) => s.runnerSendInitialMessages(input)),
 			runnerSendUserMessage: (input) =>
 				call("runnerSendUserMessage", (s) => s.runnerSendUserMessage(input)),
+			runnerSteerQueuedMessage: (input) =>
+				call("runnerSteerQueuedMessage", (s) => s.runnerSteerQueuedMessage(input)),
 			runnerSendSystemMessage: (input) =>
 				call("runnerSendSystemMessage", (s) => s.runnerSendSystemMessage(input)),
 			runnerSendUserInterrupt: (input) =>
@@ -214,6 +218,7 @@ export const makeSessionClientFromStores = (
 			submitUserInput: (input) => Effect.promise(() => s().submitUserInput(input)),
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),
 			cancelPendingInput: (inputId) => Effect.promise(() => s().cancelPendingInput(inputId)),
+			steerPendingInput: (inputId, turn) => Effect.sync(() => s().steerPendingInput(inputId, turn)),
 			listScheduledInputs: () => Effect.sync(() => s().listScheduledInputs()),
 			// Without the object's alarm a scheduled message here is held and listed, never sent.
 			scheduleUserMessage: (input) =>
@@ -352,6 +357,12 @@ export const makeSessionClientFromStores = (
 					),
 				),
 			runnerSendUserMessage: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerSteerQueuedMessage: () =>
 				Effect.die(
 					new Error(
 						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",

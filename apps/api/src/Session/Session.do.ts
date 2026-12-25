@@ -2095,6 +2095,14 @@ export const makeSessionObjectController = (
 				}
 				return cancelled
 			}),
+		steerPendingInput: (inputId, turn) =>
+			Effect.promise(async () => {
+				const mark = store().steerPendingInput(inputId, turn)
+				if (mark !== null) {
+					await publishEventIfBus(store().getMeta().sessionId, mark)
+				}
+				return mark
+			}),
 		listScheduledInputs: () => Effect.sync(() => store().listScheduledInputs()),
 		scheduleUserMessage: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2431,6 +2439,11 @@ export const makeSessionObjectController = (
 				localSessionId = input.session_id
 				return runner.sendUserMessage(input)
 			}),
+		runnerSteerQueuedMessage: (input) =>
+			withInDoRunner((runner) => {
+				localSessionId = input.session_id
+				return runner.steerQueuedMessage(input)
+			}),
 		runnerSendSystemMessage: (input) =>
 			withInDoRunner((runner) => {
 				localSessionId = input.session_id
@@ -2751,6 +2764,7 @@ export const SessionDOLive = SessionDO.make(
 					submitUserInput: controller.submitUserInput,
 					listPendingInputs: controller.listPendingInputs,
 					cancelPendingInput: controller.cancelPendingInput,
+					steerPendingInput: controller.steerPendingInput,
 					listScheduledInputs: controller.listScheduledInputs,
 					scheduleUserMessage: controller.scheduleUserMessage,
 					wakeForProcess: controller.wakeForProcess,
@@ -2818,6 +2832,7 @@ export const SessionDOLive = SessionDO.make(
 					runnerOpenSession: controller.runnerOpenSession,
 					runnerSendInitialMessages: controller.runnerSendInitialMessages,
 					runnerSendUserMessage: controller.runnerSendUserMessage,
+					runnerSteerQueuedMessage: controller.runnerSteerQueuedMessage,
 					runnerSendSystemMessage: controller.runnerSendSystemMessage,
 					runnerSendUserInterrupt: controller.runnerSendUserInterrupt,
 					runnerAnswerToolConfirmation: controller.runnerAnswerToolConfirmation,

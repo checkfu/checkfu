@@ -14398,6 +14398,50 @@ const sessionsInputsListCommand = CommandMake(
 	),
 )
 
+const sessionsInputsSteerCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:inputs steer",
+	apiGroup: "sessions",
+	apiEndpoint: "steerInput",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "inputId",
+			flagName: "input-id",
+			wireName: "input_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsInputsSteerCommand = CommandMake(
+	"steer",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. Session ID"),
+		),
+		inputId: FlagString("input-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Required. The ID of the queued message's user.message event"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsInputsSteerCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Hand a message waiting behind the session's running turn to that turn, which reads it before its next model call, as if it was sent with while_running steer. It leaves the turn it waited for, keeps its sender, and the other waiting messages keep their turns. No other message is given a turn number it leaves empty, and that turn's run ID reads as the run that holds the message. If the session restarts during the hand-over, the message may be read twice, never lost. Answers 409, and the message stays queued, when no running turn can still read it, when the running turn is another actor's, or when the message has images or its run set output_schema, verify or a spend limit. Answers 404 once the message joined a turn, and for a message scheduled for later.",
+	),
+)
+
 const sessionsOutputsHistoryCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:outputs history",
 	apiGroup: "sessions",
@@ -15335,7 +15379,7 @@ const sessionsRunsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsRunsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made.",
+		"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 	),
 )
 
@@ -19219,6 +19263,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				sessionsInputsCancelCommand,
 				sessionsInputsListCommand,
+				sessionsInputsSteerCommand,
 				...(extras?.["sessions:inputs"] ?? ([] as const)),
 			]),
 		),

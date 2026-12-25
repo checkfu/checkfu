@@ -180,6 +180,7 @@ describe("MCP tool projection", () => {
 			"sessions_forkSession",
 			"sessions_importHistory",
 			"sessions_replayTurn",
+			"sessions_steerInput",
 			"vaults_createConnectSession",
 			"vaults_createVault",
 			"webhooks_createWebhook",
