@@ -9,7 +9,6 @@ import * as Layer from "effect/Layer"
 import { orDieObjectUpdating, placedStub, placement } from "../Placement.ts"
 import type { TenantRpcRole } from "../Sqlite/TurnTelemetry.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
-import { TenantDO } from "./Tenant.do.ts"
 import type { TenantObjectShape } from "./Tenant.do.ts"
 import type { TenantWorkspaceRecord } from "./TenantControlPlaneStore.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
@@ -27,7 +26,7 @@ import type {
 	TenantWebhookEndpointRecord,
 	TenantWebhookOutcomeKind,
 } from "./TenantStore.ts"
-import { TenantWorker } from "./TenantWorkerDef.ts"
+import { TenantDO, TenantWorker } from "./TenantWorkerDef.ts"
 
 /** Typed RPC stub for interacting with a single `TenantDO` instance. */
 export type TenantStub = TenantObjectShape
@@ -95,6 +94,7 @@ export interface TenantClientService {
 export interface TenantWorkspaceAdmission {
 	readonly paused: boolean
 	readonly max_running_sessions: number
+	readonly queue_when_full: boolean
 	/** Settled turns a session keeps inline before older ones move to the archive; null keeps all. */
 	readonly event_archive_after_turns: number | null
 }
@@ -153,6 +153,7 @@ const makeClientService = (
 				paused: startsNoWork(workspace),
 				max_running_sessions:
 					workspace?.max_running_sessions ?? DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
+				queue_when_full: workspace?.queue_when_full === true,
 				event_archive_after_turns: workspace?.event_archive_after_turns ?? null,
 			})),
 		getWebhookById: (webhookId) =>
@@ -281,6 +282,7 @@ const makeTenantClientLayer = <E, R>(
 						call("updateFailureIssue", (s) => s.updateFailureIssue(workspaceId, id, change)),
 					createExporter: (...args) => call("createExporter", (s) => s.createExporter(...args)),
 					listExporters: (...args) => call("listExporters", (s) => s.listExporters(...args)),
+					resealExporter: (...args) => call("resealExporter", (s) => s.resealExporter(...args)),
 					deleteExporter: (...args) => call("deleteExporter", (s) => s.deleteExporter(...args)),
 					recordExport: (...args) => call("recordExport", (s) => s.recordExport(...args)),
 					membership: (...args) => call("membership", (s) => s.membership(...args)),
@@ -711,6 +713,7 @@ export const makeTenantClientFromStores = (
 				),
 			createExporter: (...args) => Effect.sync(() => s().createExporter(...args)),
 			listExporters: (...args) => Effect.sync(() => s().listExporters(...args)),
+			resealExporter: (...args) => Effect.sync(() => s().resealExporter(...args)),
 			deleteExporter: (...args) => Effect.sync(() => s().deleteExporter(...args)),
 			recordExport: (...args) => Effect.sync(() => s().recordExport(...args)),
 			membership: (...args) => Effect.sync(() => s().membership(...args)),

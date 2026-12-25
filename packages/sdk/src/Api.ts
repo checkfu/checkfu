@@ -1853,7 +1853,7 @@ export type WhileRunning = typeof WhileRunning.Type
 /** Schema for what a message does when the workspace already runs as many sessions as it may. */
 export const Admission = Schema.Literals(["reject", "queue"]).annotate({
 	description:
-		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
+		"What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.",
 })
 /** Decoded choice for a message that meets the workspace's running-session limit. */
 export type Admission = typeof Admission.Type
@@ -9078,7 +9078,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run a prompt without keeping a session")
 			.annotate(
 				OpenApi.Description,
-				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. An agent with replies_only set runs without a machine or file tools.",
+				"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. A run still going after timeout_ms is stopped, and its error has type timeout. With an Idempotency-Key, the answer is kept for about 24 hours, its reply and parsed output included: a repeat gets it instead of a second paid run, and waits for a run still going. An answer above 128 KiB is not kept, and its repeat gets a 409. Without a key nothing is kept. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "runs",
@@ -11780,7 +11780,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 						field: "files",
 						flag: "file",
 						description:
-							"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional (repeatable)",
+							"File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional. Required unless --made-from is given (repeatable)",
 					},
 					examples: [
 						{
@@ -11895,7 +11895,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 						field: "files",
 						flag: "file",
 						description:
-							"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional (repeatable)",
+							"File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional. Required unless --made-from is given (repeatable)",
 					},
 				},
 			})
@@ -13248,6 +13248,7 @@ export const UpdateWorkspaceBody = Schema.Struct({
 		Schema.Struct({
 			requests_per_minute: Schema.optionalKey(WorkspaceRequestsPerMinute),
 			max_running_sessions: Schema.optionalKey(WorkspaceMaxRunningSessions),
+			when_full: Schema.optionalKey(Schema.Literals(["reject", "queue"])),
 		}).annotate({
 			description:
 				"Change the workspace's request rate or concurrent running-session ceiling. Root API key only. An omitted field keeps its value. The default workspace's request rate cannot change.",

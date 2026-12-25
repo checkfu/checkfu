@@ -107,7 +107,7 @@ interface RunnerSendUserMessageInput {
 	readonly traceparent?: string
 	readonly event_id?: string
 	readonly while_running?: "queue" | "steer"
-	readonly admission?: "reject" | "queue"
+	readonly admission?: "reject" | "queue" | "workspace_default"
 	readonly output?: TurnOutputContract
 	readonly verify?: RunVerifyStep
 	readonly replay?: ReadonlyArray<TurnReplayCall>

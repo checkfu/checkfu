@@ -134,6 +134,7 @@ import type {
 	WorkspaceBudgetAdmission,
 } from "./TenantStore.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
+import { TenantDO } from "./TenantWorkerDef.ts"
 
 /** Strict cross-object input payload schema for `TenantDO.readTurnContext`. */
 export const TenantTurnContextInputSchema = Schema.Struct({
@@ -267,6 +268,9 @@ export type TenantObjectShape = {
 	readonly listExporters: (
 		...args: Parameters<TenantStore["listExporters"]>
 	) => Effect.Effect<ReturnType<TenantStore["listExporters"]>>
+	readonly resealExporter: (
+		...args: Parameters<TenantStore["resealExporter"]>
+	) => Effect.Effect<ReturnType<TenantStore["resealExporter"]>>
 	readonly deleteExporter: (
 		...args: Parameters<TenantStore["deleteExporter"]>
 	) => Effect.Effect<ReturnType<TenantStore["deleteExporter"]>>
@@ -411,6 +415,7 @@ export type TenantObjectShape = {
 		readonly limits?: {
 			readonly requests_per_minute?: WorkspaceRequestsPerMinute
 			readonly max_running_sessions?: number
+			readonly when_full?: "reject" | "queue"
 		}
 		readonly event_archive_after_turns?: number | null
 	}) => Effect.Effect<TenantWorkspaceMutationResult>
@@ -1201,9 +1206,6 @@ export type TenantObjectShape = {
 	readonly clearAutomationResourceRefs: (automationId: string) => Effect.Effect<void>
 }
 
-/** Durable Object binding for tenant metadata, resources, vaults, budgets, API keys, and audit trails. */
-export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
-
 /** Lets Tenant alarms ask the byte owner to purge a tombstoned resource and confirm completion. */
 export const TenantBytePurge = Context.Reference<(kind: ByteKind, id: string) => Promise<void>>(
 	"@checkfu/api/TenantBytePurge",
@@ -1384,6 +1386,7 @@ export const TenantDOLive = TenantDO.make(
 					),
 				createExporter: (...args) => Effect.sync(() => store().createExporter(...args)),
 				listExporters: (...args) => Effect.sync(() => store().listExporters(...args)),
+				resealExporter: (...args) => Effect.sync(() => store().resealExporter(...args)),
 				deleteExporter: (...args) => Effect.sync(() => store().deleteExporter(...args)),
 				recordExport: (...args) => Effect.sync(() => store().recordExport(...args)),
 				membership: (...args) => Effect.sync(() => store().membership(...args)),

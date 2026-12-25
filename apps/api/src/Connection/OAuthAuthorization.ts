@@ -8,6 +8,7 @@ import {
 	oauthEndpoint,
 	oauthFetch,
 	oauthScopes,
+	readableTokens,
 	refreshAt,
 } from "./OAuthHttp.ts"
 import type { OAuthProfile, OAuthTokenPair } from "./OAuthGrantStore.ts"
@@ -330,7 +331,8 @@ export const exchangeOAuthCode = async (
 			options.signal.throwIfAborted()
 			dispatched = true
 			sentAt = options.now()
-			return send(input, acceptJson(init))
+			const response = await send(input, acceptJson(init))
+			return response.ok ? readableTokens(response) : response
 		},
 	})
 	const granted = grantedScopes(tokens.scope ?? prepared.scope, prepared.profile)
