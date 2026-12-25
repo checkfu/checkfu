@@ -35,7 +35,14 @@
 				"$TURBO_ROOT$/apps/app/worker.ts",
 				"$TURBO_ROOT$/packages/domain/src/Artifact/types/**",
 				"$TURBO_ROOT$/packages/ui/package.json",
-				"$TURBO_ROOT$/packages/ui/src/theme-script.ts"
+				"$TURBO_ROOT$/packages/ui/src/theme-script.ts",
+				"$TURBO_ROOT$/README.md",
+				"$TURBO_ROOT$/apps/app/Website.ts",
+				"$TURBO_ROOT$/apps/app/src/model-provider-names.ts",
+				"$TURBO_ROOT$/apps/cli/src/Commands/Deploy.ts",
+				"$TURBO_ROOT$/apps/cli/src/Commands/Doctor.ts",
+				"$TURBO_ROOT$/apps/mcp/src/**",
+				"$TURBO_ROOT$/openapi.json"
 			]
 		},
 		"@checkfu/domain#test": {
@@ -48,7 +55,36 @@
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/package.json",
 				"$TURBO_ROOT$/bunfig.toml",
-				"$TURBO_ROOT$/apps/docs/snippets/generated/cli-resource-commands.mdx"
+				"$TURBO_ROOT$/apps/docs/snippets/generated/cli-resource-commands.mdx",
+				"$TURBO_ROOT$/.github/workflows/sandbox-image.yml",
+				"$TURBO_ROOT$/README.md",
+				"$TURBO_ROOT$/apps/app/package.json",
+				"$TURBO_ROOT$/apps/docs/concepts/automations.mdx",
+				"$TURBO_ROOT$/apps/docs/guides/automation-workflow-recipes.mdx",
+				"$TURBO_ROOT$/apps/docs/guides/gate-incoming-automation.mdx",
+				"$TURBO_ROOT$/apps/docs/guides/wake-agent-on-ci-change.mdx",
+				"$TURBO_ROOT$/examples/**"
+			]
+		},
+		"@checkfu/app#test": {
+			"dependsOn": ["transit"],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/docs/guides/automation-workflow-recipes.mdx"]
+		},
+		"@checkfu/bench#test": {
+			"dependsOn": ["transit"],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/benchmarks/baseline.json"]
+		},
+		"@checkfu/forge#test": {
+			"dependsOn": ["transit"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/README.md",
+				"$TURBO_ROOT$/alchemy.run.ts",
+				"$TURBO_ROOT$/apps/docs/guides/**",
+				"$TURBO_ROOT$/apps/docs/openapi.json",
+				"$TURBO_ROOT$/apps/docs/reference/cli.mdx",
+				"$TURBO_ROOT$/apps/docs/snippets/generated/**",
+				"$TURBO_ROOT$/openapi.json"
 			]
 		},
 		"@checkfu/release#test:docs": {
@@ -73,9 +109,13 @@
 			"dependsOn": ["transit"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
-				"$TURBO_ROOT$/.github/workflows/ci.yml",
-				"$TURBO_ROOT$/.github/workflows/verify-candidate.yml",
-				"$TURBO_ROOT$/apps/docs/**"
+				"$TURBO_ROOT$/.github/workflows/**",
+				"$TURBO_ROOT$/apps/docs/**",
+				"$TURBO_ROOT$/apps/app/**",
+				"$TURBO_ROOT$/checkfu.deployment.json",
+				"$TURBO_ROOT$/packages/downstream-surface/tsconfig.json",
+				"$TURBO_ROOT$/packages/ui/**",
+				"$TURBO_ROOT$/tools/forge/public-surface.snapshot.json"
 			],
 			"cache": false
 		}

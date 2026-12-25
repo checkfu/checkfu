@@ -6654,6 +6654,29 @@ it(
 			expect(inPrivate.conversation_id).not.toBe(direct?.id)
 			expect(yield* holderOf(direct?.id ?? "")).toBe(direct?.session_id)
 
+			// A reply there from a sender no identity could name does not reach the session.
+			const privately = (ts: string, text: string, user: string) =>
+				mention(ts, text, {
+					event: {
+						type: "message",
+						channel_type: "im",
+						channel: "DLOCAL",
+						user,
+						text,
+						ts,
+						thread_ts: inPrivate.ts,
+					},
+				})
+			const nameless = yield* signed(privately("1750000000.000004", "Who am I?", "U HUMAN"))
+			expect(yield* json(nameless)).toEqual({ status: "accepted" })
+			expect(yield* ask(privately("1750000000.000005", "It is me", "UHUMAN"))).toMatchObject({
+				text: "Reply to It is me",
+			})
+			expect(yield* heard(inPrivate.session)).toEqual([
+				[undefined, "Send Private report"],
+				["UHUMAN", "It is me"],
+			])
+
 			const senders = { type: "listed", ids: ["UHUMAN", "UCOLLEAGUE"] }
 			expect((yield* api("POST", `/v1/inbound_channels/${created.id}`, { senders })).status).toBe(
 				200,
