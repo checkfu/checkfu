@@ -454,7 +454,9 @@ export const validatePathSegment = (
 	label: string,
 	name: string = label,
 ): string | undefined =>
-	isPathParameterValue(name, value) ? undefined : `Invalid ${label}: ${pathParameterMessage(name)}.`
+	isPathParameterValue(name, value)
+		? undefined
+		: `Invalid ${label}: ${pathParameterMessage(name, value)}.`
 
 const READS_BETWEEN_YIELDS = 512
 

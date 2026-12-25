@@ -226,7 +226,7 @@ const urlOf = (binding: ReturnType<typeof parseRoute>, input: RawInput): string 
 			throw new Error(`Invalid ${name}: must be a string or a number.`)
 		}
 		if (!isPathParameterValue(name, String(value))) {
-			throw new Error(`Invalid ${name}: ${pathParameterMessage(name)}.`)
+			throw new Error(`Invalid ${name}: ${pathParameterMessage(name, String(value))}.`)
 		}
 		return url.replace(`{${name}}`, encodeURIComponent(String(value)))
 	}, binding.path)
