@@ -52,6 +52,7 @@ import {
 	retryAfterSeconds,
 	reusedKey,
 } from "./HttpHelpers.ts"
+import { tooMuchMetadata } from "./ResourceMetadata.ts"
 import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
@@ -129,7 +130,7 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 						const inbound = yield* service
 						const updated = yield* inbound.update(params.binding_id, payload.metadata, workspaceId)
 						if (updated === "invalid") {
-							return yield* reject(400, "Metadata may contain up to 16 key/value pairs.")
+							return yield* tooMuchMetadata
 						}
 						return yield* found(updated)
 					}),

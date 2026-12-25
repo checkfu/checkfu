@@ -22,6 +22,7 @@ import {
 	reusedKey,
 	sha256Json,
 } from "./HttpHelpers.ts"
+import { tooMuchMetadata } from "./ResourceMetadata.ts"
 import { publicOrigin } from "./PublicOrigin.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
@@ -267,7 +268,7 @@ export const OAuthClientsLive = HttpApiBuilder.group(CheckfuApi, "oauth_clients"
 					}
 					return yield* result.status === "missing"
 						? notFound(params.oauth_client_id)
-						: reject(400, "Metadata may contain up to 16 key/value pairs.")
+						: tooMuchMetadata
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
