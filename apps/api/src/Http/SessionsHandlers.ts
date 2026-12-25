@@ -2505,6 +2505,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const changeContext = (sessionId: SessionId, change: ContextChange) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
+				if (change._tag === "Compact" && (yield* tenants.workspacePaused(workspaceId))) {
+					return yield* rejectWorkspacePaused(workspaceId)
+				}
 				const result = yield* runner.changeContext({
 					session_id: sessionId,
 					workspace_id: workspaceId,
@@ -6024,6 +6027,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					// A message can wait for a running slot while its session moves, so the version is the one at the start.
 					const started = turnEvents.find(({ type }) => type === "session.status_running")
 					const forkAt = yield* onVersionAt(source, started?.seq ?? cut)
+					if (yield* tenants.workspacePaused(workspaceId)) {
+						return yield* rejectWorkspacePaused(workspaceId)
+					}
 					const identity = yield* createIdentity(digest, random, {
 						resource: "session",
 						key: undefined,

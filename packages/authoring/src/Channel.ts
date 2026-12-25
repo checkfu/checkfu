@@ -27,6 +27,7 @@ export const ChannelDefinition = Schema.Struct({
 				"A path to the environment's file relative to this definition, or its ID. Omit it when the project has exactly one environment.",
 		}),
 	),
+	agent_updates: fields.agent_updates,
 	senders: fields.senders,
 	sender_vaults: fields.sender_vaults,
 	connection_requests: fields.connection_requests,

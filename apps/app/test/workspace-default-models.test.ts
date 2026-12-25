@@ -1,0 +1,105 @@
+// @vitest-environment happy-dom
+import { waitFor, within } from "@testing-library/dom"
+import { Effect } from "effect"
+import { BrowserHost } from "effect/ui/html"
+import { afterEach, expect, it, vi } from "vitest"
+import { WorkspaceDefaultModels } from "../src/pages/WorkspaceDefaultModels.ts"
+import { choose, mountView, stubApi, submit, type } from "./native-dom.ts"
+
+afterEach(() => vi.unstubAllGlobals())
+
+const key = `pcrd_${"a".repeat(32)}`
+
+interface Model {
+	readonly id: string
+	readonly provider_credential_id: string | null
+}
+
+const open = async (refusal?: string) => {
+	let workspace: Record<"default_model" | "default_fast_model", Model | null> = {
+		default_model: { id: "openai/gpt-6", provider_credential_id: null },
+		default_fast_model: null,
+	}
+	const sent = stubApi(({ method, path, body }) => {
+		const { pathname } = new URL(path, "https://dashboard.test")
+		if (pathname === "/v1/models") {
+			return { body: { data: [], next_page: null } }
+		}
+		if (pathname === "/v1/provider_credentials") {
+			return {
+				body: {
+					data: [{ id: key, provider: "groq", display_name: "Team", source: "curated" }],
+					next_page: null,
+				},
+			}
+		}
+		if (pathname !== "/v1/workspaces/ws_default") {
+			throw new Error(`Unexpected request ${method} ${path}`)
+		}
+		if (method === "POST") {
+			if (refusal !== undefined) {
+				return { status: 403, body: { error: { type: "permission_error", message: refusal } } }
+			}
+			const change = body as Record<string, { id: string; provider_credential_id?: string } | null>
+			workspace = {
+				...workspace,
+				...Object.fromEntries(
+					Object.entries(change).map(([name, model]) => [
+						name,
+						model === null ? null : { provider_credential_id: null, ...model },
+					]),
+				),
+			}
+		}
+		return { body: workspace }
+	})
+	const view = await mountView("/vaults", (container) =>
+		BrowserHost.mountEffect(WorkspaceDefaultModels, Effect.succeed({}), container),
+	)
+	const form = async (name: string) => {
+		const element = await view.findByRole<HTMLFormElement>("form", { name })
+		return { element, ...within(element) }
+	}
+	return {
+		view,
+		form,
+		changes: () => sent.filter(({ method }) => method === "POST").map(({ body }) => body),
+	}
+}
+
+it("changes one default model with its key, and clears the other", async () => {
+	const { form, changes } = await open()
+	const fast = await form("Fast model")
+	expect(fast.getByLabelText("Fast model")).toHaveProperty("value", "")
+	expect(fast.queryByLabelText("Model credential")).toBeNull()
+	await type(fast.getByLabelText<HTMLInputElement>("Fast model"), " groq/quick ")
+	await choose(await fast.findByLabelText<HTMLSelectElement>("Model credential"), key)
+	await submit(fast.element)
+	await fast.findByText("Saved.")
+
+	const main = await form("Default model")
+	const input = main.getByLabelText<HTMLInputElement>("Default model")
+	expect(input.value).toBe("openai/gpt-6")
+	expect(main.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true)
+	await type(input, "")
+	await submit(main.element)
+	await main.findByText("Saved.")
+	expect(changes()).toEqual([
+		{ default_fast_model: { id: "groq/quick", provider_credential_id: key } },
+		{ default_model: null },
+	])
+})
+
+it("shows why a change was refused and keeps what was typed", async () => {
+	const refusal = "Only the deployment's root API key can change a workspace's default models."
+	const { form } = await open(refusal)
+	const main = await form("Default model")
+	const input = main.getByLabelText<HTMLInputElement>("Default model")
+	await type(input, "openai/gpt-7")
+	await submit(main.element)
+	await main.findByText(refusal)
+	expect(input.value).toBe("openai/gpt-7")
+	await waitFor(() =>
+		expect(main.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false),
+	)
+})

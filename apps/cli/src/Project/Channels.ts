@@ -68,6 +68,8 @@ const channelState = (channel: InboundChannel) => ({
 	agent_id: channel.agent_id,
 	environment_id: channel.environment_id,
 	senders: channel.senders ?? anySender,
+	// "keep" stays out, so the hash of a channel locked before the setting existed still matches.
+	...(channel.agent_updates === "keep" ? {} : { agent_updates: channel.agent_updates }),
 	...Object.fromEntries(
 		channelInputs.flatMap((field) =>
 			channel[field] === undefined ? [] : [[field, channel[field]] as const],
@@ -268,6 +270,10 @@ export const planChannels = (
 					? ["environment"]
 					: []),
 				...(same(definition.senders ?? anySender, remote.senders ?? anySender) ? [] : ["senders"]),
+				...(definition.agent_updates === undefined ||
+				definition.agent_updates === remote.agent_updates
+					? []
+					: ["agent_updates"]),
 				...channelSenderSettings.filter(
 					(field) => !same(definition[field] ?? null, remote[field] ?? null),
 				),
@@ -422,6 +428,7 @@ export const detailedChannelPlan = (plan: ChannelPlan) => [
 			agent: { from: remote.agent_id, to: targetValue(agent) },
 			environment: { from: remote.environment_id, to: targetValue(environment) },
 			senders: { from: remote.senders ?? anySender, to: definition.senders ?? anySender },
+			agent_updates: { from: remote.agent_updates, to: definition.agent_updates },
 			sender_vaults: {
 				from: remote.sender_vaults ?? null,
 				to: definition.sender_vaults ?? null,
@@ -542,6 +549,10 @@ export const executeChannels = <R>(
 										...(row.fields?.includes("senders") === true
 											? { senders: definition.senders ?? anySender }
 											: {}),
+										...(row.fields?.includes("agent_updates") === true &&
+										definition.agent_updates !== undefined
+											? { agent_updates: definition.agent_updates }
+											: {}),
 										...(row.fields?.includes("sender_vaults") === true
 											? { sender_vaults: definition.sender_vaults ?? null }
 											: {}),
@@ -595,6 +606,9 @@ export const executeChannels = <R>(
 								agent_id: AgentId.make(agentId),
 								environment_id: EnvironmentId.make(environmentId),
 								credential: { vault_id: vaultId, credential_id: credentialId },
+								...(definition.agent_updates === undefined
+									? {}
+									: { agent_updates: definition.agent_updates }),
 								...(definition.senders === undefined ? {} : { senders: definition.senders }),
 								...Object.fromEntries(
 									channelInputs

@@ -501,6 +501,8 @@ const runEventType = (status: AutomationRunSettlement["public_status"]) =>
 const isBranchSetUp = (position: StoredRunPosition): boolean =>
 	position.execution_deadline !== undefined
 
+const DELETING: ReadonlySet<string> = new Set(["erasing", "erased"])
+
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const remoteAutomations = yield* AutomationClient
 	// A drive inside a run's own object calls the object directly, never through its stub.
@@ -3323,7 +3325,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										start_node: branchStart,
 									}
 									const branchInputs = [...(persistedInheritedSteps ?? []), ...recordedSteps]
-									yield* branchStub.initRun({
+									const branchMeta = yield* branchStub.initRun({
 										runId: branchRunId,
 										automationId: params.automationId,
 										tenantId: params.workspaceId,
@@ -3337,8 +3339,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										deadline_at: executionDeadline,
 									})
 									if (
-										forkedBefore.has(branchRunId) &&
-										isBranchSetUp(parseRunPosition((yield* branchStub.getDetails()).position_json))
+										branchMeta.status !== "running" ||
+										(forkedBefore.has(branchRunId) &&
+											isBranchSetUp(
+												parseRunPosition((yield* branchStub.getDetails()).position_json),
+											))
 									) {
 										continue
 									}
@@ -3355,6 +3360,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										} satisfies StoredRunPosition),
 										progress_json: JSON.stringify({
 											steps: branchPriorSteps ?? [],
+											...(branchPriorSteps === undefined ? {} : { next: branchStart }),
 											...(branchInputs.length === 0 ? {} : { inherited_steps: branchInputs }),
 										} satisfies StoredRunProgress),
 									})
@@ -4150,7 +4156,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					: config.status === "paused" && !allowPaused
 						? { status: "paused" as const }
 						: (yield* tenants.workspacePaused(input.workspace_id))
-							? { status: "workspace_paused" as const }
+							? {
+									status: "workspace_paused" as const,
+									deleting: DELETING.has(
+										(yield* tenants.directory.getWorkspace(input.workspace_id))?.status ?? "erased",
+									),
+								}
 							: undefined
 			if (refusal !== undefined) {
 				// A copy of an event that has its run is answered with it, whatever was stopped since.
