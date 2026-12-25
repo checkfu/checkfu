@@ -11,7 +11,7 @@ interface SentMessage {
 }
 
 it(
-	"answers a chat message that came during a turn once, in the turn it moved to, after the Worker was killed in that turn",
+	"tells the sender that a turn stopped when the Worker was killed in it, and answers a message that came during that turn once, in the turn it moved to",
 	{ timeout: 2 * PI_WORKER_STARTUP_TIMEOUT_MS + 300_000 },
 	async ({ signal }) => {
 		// https://core.telegram.org/bots/api
@@ -158,13 +158,16 @@ it(
 			holding = false
 			worker = await start(stage)
 
-			// The killed turn ends without an answer, so its second message moves to a turn of its own.
-			await expect.poll(() => replies, { timeout: 180_000 }).toEqual(["Reply to Second question"])
+			// The killed turn ends without an answer: its sender is told, and its second message moves to a turn of its own.
+			const stopped = "I stopped before I could finish that request. You can ask again."
+			await expect
+				.poll(() => replies, { timeout: 180_000 })
+				.toEqual([stopped, "Reply to Second question"])
 			expect(await messageTurns()).toEqual([1, 2])
 			await post("Third question")
 			await expect
 				.poll(() => replies, { timeout: 90_000 })
-				.toEqual(["Reply to Second question", "Reply to Third question"])
+				.toEqual([stopped, "Reply to Second question", "Reply to Third question"])
 			// The model was not asked the killed turn's question again.
 			expect(
 				model.requests.filter((request) => request.lastUserText === "First question"),
