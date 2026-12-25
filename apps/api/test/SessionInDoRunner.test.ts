@@ -2274,6 +2274,80 @@ describe("Model usage a harness reports to the session's own object", () => {
 			db.close()
 		}
 	})
+
+	it("counts a request's cost once against the session's own limit wherever the object dies", async () => {
+		const settleKilledAt = async (at: number) => {
+			const db = new DatabaseSync(":memory:")
+			const now = () => 1_700_000_000_000
+			const tenants = makeTenantClientMemory(now).service
+			const repos = makeRepoClientMemory(now).service
+			const open = (sql: DoSql) =>
+				makeSessionObjectController({
+					sql,
+					alarmPlatform: NOOP_ALARM,
+					now,
+					tenants,
+					repos,
+					harness: makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+				})
+			const request = { session_id: "sesn_cut_settlement", request_id: "req_cut" }
+			const settle = (controller: SessionObjectShape) =>
+				controller.settleModelUsage({
+					...request,
+					usage_known: true,
+					...emptyTokenCounts,
+					cost: { type: "catalog_estimate", micro_usd: 500 },
+				})
+			const killed = killedAtWrite(db, at)
+			try {
+				const controller = open(killed.sql)
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						yield* controller.init({
+							sessionId: request.session_id,
+							tenantId: WORKSPACE_ID,
+							agentId: "agnt_in_do",
+							agentVersion: 1,
+							environmentId: "env_in_do",
+							harness: "pi",
+							model: "gpt-4o-mini",
+						})
+						yield* controller.applyAction({ type: "set_spend_limit", limitMicroUsd: 100 })
+						yield* controller.applyAction({ type: "start_turn", runId: "run_cut" })
+						yield* controller.beginModelUsage({
+							...request,
+							turn: 1,
+							provider: "openai",
+							model: "gpt-4o-mini",
+							pricing_json: '{"type":"unknown","reason":"price_unavailable"}',
+						})
+					}),
+				)
+				killed.arm()
+				await Effect.runPromiseExit(settle(controller))
+				const died = killed.disarm()
+				const restarted = open(makeNodeDoSql(db))
+				const answer = await Effect.runPromise(settle(restarted))
+				const { spend } = restarted.store.getState()
+				return { died, answer, settled: spend.requestsSettled, cost: spend.settledMicroUsd }
+			} finally {
+				db.close()
+			}
+		}
+		let at = 0
+		let died = true
+		while (died) {
+			at += 1
+			const outcome = await settleKilledAt(at)
+			expect(outcome, `killed at write ${at}`).toMatchObject({
+				answer: { ok: true, abortRunaway: true },
+				settled: 1,
+				cost: 500,
+			})
+			died = outcome.died
+		}
+		expect(at).toBeGreaterThan(2)
+	})
 })
 
 describe("Messages of other senders", () => {

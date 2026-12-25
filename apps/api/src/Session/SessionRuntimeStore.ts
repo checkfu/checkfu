@@ -498,7 +498,7 @@ export const makeSessionRuntimeStore = (
 		return decodeModelRequest(row)
 	}
 
-	const settleModelRequest = (input: {
+	const settleModelRequestInTx = (input: {
 		readonly request_id: string
 		readonly status: "settled" | "failed"
 		readonly input_tokens: number
@@ -512,33 +512,30 @@ export const makeSessionRuntimeStore = (
 		const ts = now()
 		const cached = input.cached ?? NO_CACHED_TOKENS
 		// Only a started request settles, so a late or repeated settlement changes nothing.
-		const settle = (): SessionModelRequestRecord | null => {
-			const row = sqlOne(
-				sql,
-				"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, cost_reported = ?, cache_read_tokens = ?, cache_write_5m_tokens = ?, cache_write_1h_tokens = ?, settled_at = ? WHERE request_id = ? AND status = 'started' RETURNING *",
-				input.status,
-				input.input_tokens,
-				input.output_tokens,
-				input.total_tokens,
-				input.cost_micro_usd,
-				input.priced ? 1 : 0,
-				input.priced && input.cost_reported === true ? 1 : 0,
-				cached.cache_read_tokens,
-				cached.cache_write_5m_tokens,
-				cached.cache_write_1h_tokens,
-				ts,
-				input.request_id,
-			)
-			if (row === undefined) {
-				return null
-			}
-			const record = decodeModelRequest(row)
-			if (record.status === "settled") {
-				options?.onModelRequestSettled?.(record, ts)
-			}
-			return record
+		const row = sqlOne(
+			sql,
+			"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, cost_reported = ?, cache_read_tokens = ?, cache_write_5m_tokens = ?, cache_write_1h_tokens = ?, settled_at = ? WHERE request_id = ? AND status = 'started' RETURNING *",
+			input.status,
+			input.input_tokens,
+			input.output_tokens,
+			input.total_tokens,
+			input.cost_micro_usd,
+			input.priced ? 1 : 0,
+			input.priced && input.cost_reported === true ? 1 : 0,
+			cached.cache_read_tokens,
+			cached.cache_write_5m_tokens,
+			cached.cache_write_1h_tokens,
+			ts,
+			input.request_id,
+		)
+		if (row === undefined) {
+			return null
 		}
-		return options?.onModelRequestSettled === undefined ? settle() : sql.transaction(settle)
+		const record = decodeModelRequest(row)
+		if (record.status === "settled") {
+			options?.onModelRequestSettled?.(record, ts)
+		}
+		return record
 	}
 
 	/** What a turn's model requests have cost so far, counting each one still in flight at the most it may cost. */
@@ -728,7 +725,7 @@ export const makeSessionRuntimeStore = (
 		listSessionOutputs,
 		beginModelRequest,
 		turnModelSpend,
-		settleModelRequest,
+		settleModelRequestInTx,
 		getModelRequest,
 		listModelRequests,
 		getUsageSummary,

@@ -38,7 +38,7 @@ import {
 	EMPTY_PREVIEW_STATE,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
-import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
+import type { SessionDetailsRecord, SessionModelRequestRecord } from "./SessionRuntimeStore.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
 	buildContainerRebuildSeed,
@@ -61,6 +61,12 @@ import type {
 } from "./SessionState.ts"
 
 export * from "./SessionRuntimeStore.ts"
+
+/** A request that has just settled, and what its cost did to the session. */
+export interface SessionModelSettlement {
+	readonly request: SessionModelRequestRecord
+	readonly transition: SessionTransitionResult
+}
 
 /** Current append-only SQLite schema version applied inside each `SessionDO`. */
 export const SESSION_SCHEMA_VERSION = SESSION_MIGRATIONS.length
@@ -3107,7 +3113,7 @@ FROM session_meta WHERE id=1`,
 			...(options?.onStuck === undefined ? {} : { onStuck: options.onStuck }),
 		})
 
-	const { claimIdempotencyInTx, ...runtimeStore } = makeSessionRuntimeStore(sql, now, {
+	const runtime = makeSessionRuntimeStore(sql, now, {
 		initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null,
 		onModelRequestSettled: (settled, ts) => {
 			sql.exec(
@@ -3125,6 +3131,7 @@ FROM session_meta WHERE id=1`,
 			)
 		},
 	})
+	const { claimIdempotencyInTx, settleModelRequestInTx, ...runtimeStore } = runtime
 
 	const getSnapshot = (): SessionSnapshot | null => {
 		const row = sqlOne(sql, SNAPSHOT_SELECT_SQL)
@@ -4103,6 +4110,23 @@ FROM session_meta WHERE id=1`,
 			return { allowed: true }
 		})
 
+	const settleModelRequest = (
+		input: Parameters<typeof settleModelRequestInTx>[0],
+		atMs?: number,
+	): SessionModelSettlement | null =>
+		sql.transaction(() => {
+			const request = settleModelRequestInTx(input)
+			return request === null
+				? null
+				: {
+						request,
+						transition: applyActionInTx(
+							{ type: "model_settled", costMicroUsd: input.priced ? input.cost_micro_usd : null },
+							atMs,
+						),
+					}
+		})
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			eraseSessionDataInTx()
@@ -4139,6 +4163,7 @@ FROM session_meta WHERE id=1`,
 		getSnapshot,
 		applyAction,
 		admitModelRequest,
+		settleModelRequest,
 		submitUserInput,
 		listPendingInputs,
 		cancelPendingInput,

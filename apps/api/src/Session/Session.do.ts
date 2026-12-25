@@ -2179,7 +2179,10 @@ export const makeSessionObjectController = (
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					const currentStore = store()
-					const result = currentStore.settleModelRequest(input)
+					const result = currentStore.settleModelRequest(input, nowMs)
+					if (result !== null && recoveryAlarmArmed) {
+						await syncRecoveryAlarm(nowMs, result.transition.state)
+					}
 					await scheduleOutboxFlush(nowMs)
 					return result
 				}),

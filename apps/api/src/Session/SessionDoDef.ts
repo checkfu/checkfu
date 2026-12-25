@@ -62,6 +62,7 @@ import type {
 	SessionSlot,
 	SessionModelRequestPageItem,
 	SessionModelRequestRecord,
+	SessionModelSettlement,
 	SessionOutputRecord,
 	SessionSnapshot,
 	TurnFailureFence,
@@ -452,6 +453,7 @@ export type SessionObjectShape = {
 		/** What the session's subagent sessions have settled, counted against its own model spend limit. */
 		readonly subagents_spent_micro_usd?: number
 	}) => Effect.Effect<ModelAdmission>
+	/** Settles one request and counts its cost against the session in the same write, or null when nothing settled. */
 	readonly settleModelRequest: (input: {
 		readonly request_id: string
 		readonly status: "settled" | "failed"
@@ -462,7 +464,7 @@ export type SessionObjectShape = {
 		readonly priced: boolean
 		readonly cost_reported?: boolean
 		readonly cached?: CachedTokens
-	}) => Effect.Effect<SessionModelRequestRecord | null>
+	}) => Effect.Effect<SessionModelSettlement | null>
 	readonly getModelRequest: (requestId: string) => Effect.Effect<SessionModelRequestRecord | null>
 	readonly listModelRequests: (options?: {
 		readonly order?: "asc" | "desc"

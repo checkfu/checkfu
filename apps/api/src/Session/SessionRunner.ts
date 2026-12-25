@@ -3197,7 +3197,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
 			const nowMs = input.now_ms ?? (yield* Clock.currentTimeMillis)
-			const settledRequest = yield* stub.settleModelRequest({
+			const settlement = yield* stub.settleModelRequest({
 				request_id: input.request_id,
 				status: input.status,
 				input_tokens: input.input_tokens,
@@ -3208,7 +3208,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.cost_reported === true ? { cost_reported: true } : {}),
 				...(input.cached === undefined ? {} : { cached: input.cached }),
 			})
-			if (settledRequest === null) {
+			if (settlement === null) {
 				// An unknown request may only be closed as failed; one settled already changes nothing.
 				const existing = yield* stub.getModelRequest(input.request_id)
 				return {
@@ -3216,10 +3216,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					abortRunaway: isStoppedBySpend(yield* stub.getState()),
 				}
 			}
-			const transition = yield* stub.applyAction({
-				type: "model_settled",
-				costMicroUsd: input.priced ? input.cost_micro_usd : null,
-			})
+			const { request, transition } = settlement
 			const stateAfter = transition.state
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)
@@ -3238,7 +3235,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 								check_runaway: checkRunaway,
 								priced: input.priced,
 								max_count: MAX_SETTLEMENT_BUDGETS,
-								now_ms: settledRequest.settled_at ?? nowMs,
+								now_ms: request.settled_at ?? nowMs,
 							})
 							.pipe(
 								// The outbox delivers this debit again with the usage row, so a lost call is not lost spend.
