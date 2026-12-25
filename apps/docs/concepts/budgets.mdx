@@ -77,7 +77,7 @@ A run's cap is checked before each model request: what the run has spent, its re
 
 Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and leave `soft_limit` out, a `soft_limit` at 80% of the old limit moves to 80% of the new one, even if you set it yourself. Any other `soft_limit` stays, or drops to the new `hard_limit` if it was higher. You can also pause or resume a budget with `/pause` and `/resume` (spend while paused is not counted); retire permanently with `/archive`. Pass `reason` to keep why the budget changed in the audit log.
 
-To see what a change would do, send it with `dry_run: true`. Nothing is saved. The answer is the budget as it would be, with `effect`:
+To see what a change would do, send it with `dry_run: true` (`--dry-run` in the CLI). Nothing is saved. The answer is the budget as it would be, with `effect`:
 
 | Field                                                   | Meaning                                                                              | Scope the key needs |
 | :------------------------------------------------------ | :----------------------------------------------------------------------------------- | :------------------ |
@@ -88,8 +88,6 @@ To see what a change would do, send it with `dry_run: true`. Nothing is saved. T
 | `daily_average_units`, `reaches_limit_at`               | Use per day over the last seven days, and when `hard_limit` is reached at that rate. | `usage:read`        |
 
 A field the key may not read is left out.
-
-To see what a change would do before you save it, send the update with `dry_run: true` (`--dry-run` in the CLI). The answer is the budget as it would be, with `effect`: what its scope used per day over the last seven days (`daily_average_units`), when spend reaches `hard_limit` at that rate (`reaches_limit_at`), whether the budget would refuse model requests at once (`blocks_now`), and the running Sessions and Automation runs it would stop. Nothing is saved. An update can carry a `reason`, which is kept in the audit log.
 
 ## Read usage
 
