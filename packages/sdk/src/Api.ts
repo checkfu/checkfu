@@ -116,6 +116,7 @@ import {
 	AgentSystem,
 	AutomationPolling,
 	AutomationIncomingTrigger,
+	MAX_MEMORIES_PER_STORE,
 	MAX_AUTOMATION_RESULT_LENGTH,
 	MAX_AUTOMATION_CODE_LENGTH,
 	MAX_AUTOMATION_CODE_TIMEOUT_SECONDS,
@@ -13162,7 +13163,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 			.annotate(OpenApi.Summary, "Create a memory")
 			.annotate(
 				OpenApi.Description,
-				"Create a memory at a path. A store holds at most 1000 memories: to make room in a full one, delete a memory first. Repeating the same content returns the existing memory. If the path holds different content, the request returns 409.",
+				`Create a memory at a path. A store holds at most ${MAX_MEMORIES_PER_STORE} memories: to make room in a full one, delete a memory first. Repeating the same content returns the existing memory. If the path holds different content, the request returns 409.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores.memories",
