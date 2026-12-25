@@ -2928,7 +2928,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		})
 		const createSession = (
 			payload: CreateSessionBody,
-			idempotencyKey: string | undefined,
+			idempotencyHeader: string | undefined,
 			codingMode?: "patch" | "pr",
 			sourceTask?: SessionId,
 			ends?: SessionEnds,
@@ -3057,6 +3057,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					...(payload.metadata === undefined ? {} : { metadata: payload.metadata }),
 				}
 				const key = payload.key
+				// The key decides: a client adds an Idempotency-Key to every write, so with a key the header is not read.
+				const idempotencyKey = key === undefined ? idempotencyHeader : undefined
 				if (key === undefined && payload.if_exists !== undefined) {
 					return yield* reject(400, "if_exists applies to a create with a key.")
 				}
@@ -3075,16 +3077,45 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									reject(409, `The key ${key} has had too many sessions; use another key.`),
 								),
 							)).id
-				// With a key, the key decides: an Idempotency-Key a client adds to every write is not read.
-				if (
-					key === undefined &&
-					idempotencyKey !== undefined &&
-					(yield* slotOf(id)) === "deleted"
-				) {
+				if (idempotencyKey !== undefined && (yield* slotOf(id)) === "deleted") {
 					return yield* reusedKey
 				}
 				const bodyFingerprint = yield* sha256Json(digest, bodyForFingerprint)
 				const retryKey = key === undefined ? idempotencyKey : `key\n${key}`
+				/** Stores the tokens the request gives for the session's repositories that have none yet. */
+				const storeTokens = Effect.fnUntraced(function* (stored: SessionResources) {
+					const unstored: Array<string> = []
+					for (const [index, resource] of (payload.resources ?? []).entries()) {
+						const repository = stored[index]
+						if (
+							resource.type !== "github_repository" ||
+							resource.authorization_token === undefined ||
+							repository?.type !== "github_repository" ||
+							repository.url !== resource.url ||
+							repository.requires_token !== true
+						) {
+							continue
+						}
+						yield* harness
+							.storeRepositoryToken({
+								session_id: id,
+								resource_id: repository.id,
+								authorization_token: Redacted.make(resource.authorization_token),
+								replace: false,
+							})
+							.pipe(
+								Effect.catchTag("HarnessUnavailable", () =>
+									Effect.sync(() => unstored.push(repository.id)),
+								),
+							)
+					}
+					if (unstored.length > 0) {
+						return yield* reject(
+							503,
+							`The tokens for resources ${unstored.join(", ")} of session ${id} could not be stored. Send each again with POST /v1/sessions/${id}/resources/{resource_id}.`,
+						)
+					}
+				})
 
 				if (retryKey !== undefined) {
 					const existingSnap = yield* runner.getSession(id, workspaceId)
@@ -3120,6 +3151,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					})
 					if (existingSnap !== null && idempotencyKey === undefined) {
 						if (existingSnap.turn === 0 && existingSnap.status === "idle") {
+							yield* storeTokens(existingSnap.resources)
 							yield* resendInitial()
 						}
 						return yield* retrieve(id)
@@ -3133,39 +3165,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						if (claim.status === "conflict") {
 							return yield* reusedKey
 						}
-						const retryUnstored = yield* Effect.forEach(
-							payload.resources ?? [],
-							(resource, index) =>
-								Effect.gen(function* () {
-									if (
-										resource.type !== "github_repository" ||
-										resource.authorization_token === undefined
-									) {
-										return []
-									}
-									const stored = existingSnap.resources[index]
-									if (stored?.type !== "github_repository" || stored.requires_token !== true) {
-										return []
-									}
-									return yield* harness
-										.storeRepositoryToken({
-											session_id: id,
-											resource_id: stored.id,
-											authorization_token: Redacted.make(resource.authorization_token),
-											replace: false,
-										})
-										.pipe(
-											Effect.as([]),
-											Effect.catchTag("HarnessUnavailable", () => Effect.succeed([stored.id])),
-										)
-								}),
-						)
-						if (retryUnstored.flat().length > 0) {
-							return yield* reject(
-								503,
-								`The tokens for resources ${retryUnstored.flat().join(", ")} of session ${id} could not be stored. Send each again with POST /v1/sessions/${id}/resources/{resource_id}.`,
-							)
-						}
+						yield* storeTokens(existingSnap.resources)
 						if (claim.status === "reused" && claim.result_json !== "{}") {
 							const cached = decodeSessionCreateReceipt(claim.result_json)
 							if (cached !== null) {
@@ -3358,37 +3358,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						.forTenant(workspaceId)
 						.recordExperimentSession(given.experimentId, id, given.agent_version)
 				}
-				const unstored = yield* Effect.forEach(payload.resources ?? [], (resource, index) =>
-					Effect.gen(function* () {
-						if (
-							resource.type !== "github_repository" ||
-							resource.authorization_token === undefined
-						) {
-							return []
-						}
-						const stored = resources[index]
-						if (stored?.type !== "github_repository" || stored.requires_token !== true) {
-							return []
-						}
-						return yield* harness
-							.storeRepositoryToken({
-								session_id: id,
-								resource_id: stored.id,
-								authorization_token: Redacted.make(resource.authorization_token),
-								replace: false,
-							})
-							.pipe(
-								Effect.as([]),
-								Effect.catchTag("HarnessUnavailable", () => Effect.succeed([stored.id])),
-							)
-					}),
-				)
-				if (unstored.flat().length > 0) {
-					return yield* reject(
-						503,
-						`The tokens for resources ${unstored.flat().join(", ")} of session ${id} could not be stored. Send each again with POST /v1/sessions/${id}/resources/{resource_id}.`,
-					)
-				}
+				yield* storeTokens(resources)
 
 				if (firstMessage !== undefined) {
 					const sent = yield* runner.sendInitialMessages({
