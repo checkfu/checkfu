@@ -173,7 +173,7 @@ const outboxJob = (dueAt: number) => ({
 
 const PENDING_DRAIN_RECOVERY_DELAY_MS = 5000
 /** The longest a waiting message goes unlooked at in a paused workspace, so also its delay after the resume. */
-const PAUSED_LOOK_MAX_MS = 5 * 60_000
+const PAUSED_LOOK_MAX_MS = 2 * 60_000
 const AUTOMATION_PAGE_LIMIT = 32
 const R2_DELETE_BATCH_LIMIT = 1000
 const deleteR2Page = async (r2: SessionSpilloverR2Port, prefix: string) => {
@@ -1727,10 +1727,10 @@ export const makeSessionObjectController = (
 					options.tenants !== undefined &&
 					(await runEffect(options.tenants.workspacePaused(meta.tenantId)))
 				) {
-					// Waiting again as long as the message has waited doubles the wait each time.
+					// A tenth of the time the message has waited, so a short pause delays it no longer than before.
 					nextLookMs = Math.max(
 						recoveryTickMs,
-						Math.min(nowMs - oldest.createdAt, PAUSED_LOOK_MAX_MS),
+						Math.min(Math.round((nowMs - oldest.createdAt) / 10), PAUSED_LOOK_MAX_MS),
 					)
 				}
 			} catch (error) {

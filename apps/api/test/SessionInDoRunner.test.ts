@@ -3409,17 +3409,17 @@ describe("Messages scheduled for later", () => {
 						}
 					}
 				}),
-				/** Fires the alarm until the waiting message starts its turn, for the five minutes that may take. */
+				/** Fires the alarm until the waiting message starts its turn, for the two minutes that may take. */
 				tickUntilStarted: (id: string) =>
 					Effect.gen(function* () {
-						for (let n = 0; n < (5 * 60_000) / RECOVERY_TICK_INTERVAL_MS; n++) {
+						for (let n = 0; n < (2 * 60_000) / RECOVERY_TICK_INTERVAL_MS; n++) {
 							clockMs += RECOVERY_TICK_INTERVAL_MS
 							yield* Effect.promise(() => object(id).fireAlarm(clockMs))
 							if ((yield* object(id).countPendingInputs()) === 0) {
 								return
 							}
 						}
-						throw new Error("The message still waits five minutes after the resume.")
+						throw new Error("The message still waits two minutes after the resume.")
 					}),
 				close: () => {
 					tenantMem.close()
@@ -3557,7 +3557,7 @@ describe("Messages scheduled for later", () => {
 			}
 		})
 
-		it("asks less often the longer the pause lasts, also after a restart, and starts the message within five minutes of its end", async () => {
+		it("asks less often the longer the pause lasts, also after a restart, and starts the message within two minutes of its end", async () => {
 			const world = makeWorld([sessionId])
 			try {
 				await Effect.runPromise(
@@ -3581,10 +3581,12 @@ describe("Messages scheduled for later", () => {
 							yield* world.tick
 						}
 						const waits = world.looks.slice(1).map((at, n) => at - (world.looks[n] ?? at))
-						expect(waits[0]).toBe(RECOVERY_TICK_INTERVAL_MS)
+						expect(waits.slice(0, 5)).toEqual(
+							Array.from({ length: 5 }, () => RECOVERY_TICK_INTERVAL_MS),
+						)
 						expect(waits).toEqual(waits.toSorted((a, b) => a - b))
-						expect(waits.at(-1)).toBe(5 * 60_000)
-						expect(world.looks.length).toBeLessThan(20)
+						expect(waits.at(-1)).toBe(2 * 60_000)
+						expect(world.looks.length).toBeLessThan(50)
 						expect(world.asked).toEqual([])
 
 						yield* world.pause(false)
