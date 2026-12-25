@@ -76,6 +76,7 @@ export {
 	isWorkflowResource,
 	questionExits,
 	erasedOutputRead,
+	expectedArtifactVersion,
 	renderStartingMessage,
 	startingMessage,
 	renderTemplate,

@@ -1804,9 +1804,18 @@
 									"enum": ["save"]
 								},
 								"expected_version": {
-									"type": "integer",
-									"minimum": 1,
-									"maximum": 9007199254740991
+									"anyOf": [
+										{
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 9007199254740991
+										},
+										{
+											"type": "string",
+											"maxLength": 4096
+										}
+									],
+									"description": "The version this save replaces: a whole number, or a template that resolves to one, such as {{nodes.read.output.version}}."
 								},
 								"files": {
 									"type": "array",
@@ -3441,9 +3450,18 @@
 							"enum": ["save"]
 						},
 						"expected_version": {
-							"type": "integer",
-							"minimum": 1,
-							"maximum": 9007199254740991
+							"anyOf": [
+								{
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 9007199254740991
+								},
+								{
+									"type": "string",
+									"maxLength": 4096
+								}
+							],
+							"description": "The version this save replaces: a whole number, or a template that resolves to one, such as {{nodes.read.output.version}}."
 						},
 						"files": {
 							"type": "array",

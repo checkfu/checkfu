@@ -1,4 +1,5 @@
 import { ArtifactId } from "@checkfu/domain/Artifact"
+import { expectedArtifactVersion } from "@checkfu/domain/Automation"
 import type { WorkflowResourceResult } from "@checkfu/domain/Automation"
 import type { AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ArtifactPath, MAX_AUTOMATION_STORED_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
@@ -15,6 +16,10 @@ const invalid = refuseWorkflowResource(
 	"workflow_artifact_files_invalid",
 	"Choose valid Artifact paths and file contents.",
 )
+const versionInvalid = refuseWorkflowResource(
+	"workflow_artifact_version_invalid",
+	"The expected version must be a whole number, or a template that resolves to one, such as the version from an Artifact read.",
+)
 const unavailable = refuseWorkflowResource(
 	"workflow_artifact_unavailable",
 	"The Artifact could not be read or saved.",
@@ -28,19 +33,25 @@ const conflict: WorkflowResourceResult = { exit: "conflict", output: null }
 const utf8 = new TextEncoder()
 
 type ArtifactStep = Extract<AutomationResourceNode, { readonly type: "artifact" }>
+type ArtifactSave = Extract<ArtifactStep, { readonly action: "save" }>
 
 const checkPath = (path: string) =>
 	Schema.is(ArtifactPath)(path) ? Effect.void : Effect.fail(invalid)
 
-const buildWorkflowArtifact = (
-	digest: Digest.Digest["Service"],
-	files: Extract<ArtifactStep, { readonly action: "save" }>["files"],
-) => buildArtifactVersion(digest, files).pipe(Effect.mapError(() => invalid))
+const buildWorkflowArtifact = (digest: Digest.Digest["Service"], files: ArtifactSave["files"]) =>
+	buildArtifactVersion(digest, files).pipe(Effect.mapError(() => invalid))
+
+const checkVersion = (node: ArtifactSave) => {
+	const version = expectedArtifactVersion(node.expected_version)
+	return version === undefined ? Effect.fail(versionInvalid) : Effect.succeed(version)
+}
 
 export const checkWorkflowArtifact = (digest: Digest.Digest["Service"], node: ArtifactStep) =>
 	node.action === "read"
 		? checkPath(node.path)
-		: buildWorkflowArtifact(digest, node.files).pipe(Effect.asVoid)
+		: Effect.andThen(checkVersion(node), buildWorkflowArtifact(digest, node.files)).pipe(
+				Effect.asVoid,
+			)
 
 export const makeWorkflowArtifacts = Effect.gen(function* () {
 	const tenants = yield* TenantClient
@@ -96,12 +107,13 @@ export const makeWorkflowArtifacts = Effect.gen(function* () {
 			)
 			return { exit: "out", output: { version, content } }
 		}
+		const expected = yield* checkVersion(node)
 		const request = yield* digest.digestHex(
 			Digest.sha256,
 			utf8.encode(JSON.stringify([workspace, run, step])),
 		)
-		if (artifact.version !== node.expected_version) {
-			return artifact.version === node.expected_version + 1 && artifact.version_request === request
+		if (artifact.version !== expected) {
+			return artifact.version === expected + 1 && artifact.version_request === request
 				? { exit: "out", output: { version: artifact.version } }
 				: conflict
 		}
@@ -109,7 +121,7 @@ export const makeWorkflowArtifacts = Effect.gen(function* () {
 		yield* store.stage(id, built, null).pipe(Effect.mapError(() => unavailable))
 		const added = yield* tenant.addArtifactVersionV2({
 			id,
-			expected_version: node.expected_version,
+			expected_version: expected,
 			manifest: built.manifest_hash,
 			capabilities: "",
 			made_from: "",
