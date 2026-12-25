@@ -1,7 +1,10 @@
+import { setTimeout } from "node:timers/promises"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { vi } from "vitest"
+import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import type { SessionWorkspaceShape } from "../src/Workspace/SessionWorkspace.do.ts"
+import { AGENT_COMMIT } from "../src/Workspace/WorkspaceMachine.ts"
 import { SqliteMockWorkspace, makeWorkspaceHarness } from "./SessionWorkspaceHarness.ts"
 
 vi.mock("@cloudflare/computer", async () => ({
@@ -130,5 +133,102 @@ describe("SessionWorkspace cold listOutputs fast-path", () => {
 			expect(SqliteMockWorkspace.opens).toBe(opensBefore)
 			expect(h.hasVfsTable()).toBe(false)
 		}
+	})
+})
+
+const answering =
+	<Args extends ReadonlyArray<unknown>, A>(method: (...args: Args) => Effect.Effect<A>) =>
+	(...args: Args) =>
+		Effect.runPromise(method(...args))
+
+describe("a file written while a restore is made", () => {
+	it("waits for the restore and then goes to the machine, in a session that never started one", async () => {
+		const events: Array<string> = []
+		const asked = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		const machineOpened = Promise.withResolvers<void>()
+		const lineage = makeRepoClientMemory().service.forLineage("lin_1")
+		const refName = "refs/heads/main"
+		using h = makeWorkspaceHarness("sess_write_in_restore", {
+			sandboxes: {
+				open: () =>
+					Effect.suspend(() => {
+						events.push("machine opened")
+						machineOpened.resolve()
+						return Effect.never
+					}),
+				remove: () => Effect.void,
+			},
+			api: {
+				artifactMounts: async () => [],
+				memoryMounts: async () => [],
+				newWorkPaused: async () => false,
+				recordWorkspaceCommit: async () => undefined,
+				workspaceStorage: async () => ({
+					tenantId: "ten_1",
+					lineageId: "lin_1",
+					refName,
+					headCommitId: null,
+				}),
+			},
+			repo: {
+				init: answering(lineage.init),
+				unsentBlobs: answering(lineage.unsentBlobs),
+				uploadBlob: answering(lineage.uploadBlob),
+				commitChanges: answering(lineage.commitChanges),
+				restoreCommit: async (input: Parameters<typeof lineage.restoreCommit>[0]) => {
+					if (input.targetCommitId !== "missing") {
+						asked.resolve()
+						await release.promise
+						events.push("restored")
+					}
+					return Effect.runPromise(lineage.restoreCommit(input))
+				},
+			},
+		})
+		h.kv.set("environment-config", {
+			turn: 1,
+			config: { type: "cloud", networking: { type: "unrestricted" } },
+			environment_id: "env_1",
+		})
+		const ws = await h.boot()
+		const write = (path: string, taskId: number, signal?: AbortSignal) =>
+			Effect.runPromise(
+				ws.runTool(
+					{ id: `call_${taskId}`, name: "write", arguments: { path, content: path } },
+					{ turn: 1 },
+					taskId,
+				),
+				{ signal },
+			)
+		const restore = (commitId: string) => Effect.runPromise(ws.restore(commitId, 1))
+
+		// Every restore saves the files first, so one to an unknown commit leaves the first commit.
+		expect(await write("/workspace/first.txt", 1)).toMatchObject({ isError: false })
+		expect(await restore("missing")).toEqual({ status: "unknown_commit" })
+		const [first] = await Effect.runPromise(lineage.listCommitHistory(refName, 1))
+		expect(await write("/workspace/second.txt", 2)).toMatchObject({ isError: false })
+
+		const restoring = restore(first?.commitId ?? "")
+		await asked.promise
+		const interrupted = new AbortController()
+		const late = write("/workspace/late.txt", 3, interrupted.signal).catch(() => undefined)
+		await Promise.race([late, setTimeout(50)])
+		expect(events).toEqual([])
+		release.resolve()
+		expect(await restoring).toMatchObject({ status: "restored" })
+		await machineOpened.promise
+		expect(events).toEqual(["restored", "machine opened"])
+		interrupted.abort()
+
+		const history = await Effect.runPromise(lineage.listCommitHistory(refName, 10))
+		expect(history).toHaveLength(3)
+		expect(h.kv.get(AGENT_COMMIT)).toBe(history[0]?.commitId)
+		expect(
+			h.storage.sql
+				.exec("SELECT path FROM vfs_nodes WHERE path LIKE '/workspace/%.txt' ORDER BY path")
+				.toArray()
+				.map(({ path }) => path),
+		).toEqual(["/workspace/first.txt", "/workspace/second.txt"])
 	})
 })
