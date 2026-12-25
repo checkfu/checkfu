@@ -29,6 +29,7 @@ export interface RunnerWorkService {
 		environmentId: string,
 		runner: string,
 		leased: ReadonlyArray<string>,
+		stopping?: boolean,
 	) => Effect.Effect<Heartbeat, HarnessCallFailed>
 	readonly leased: (
 		environmentId: string,
@@ -79,8 +80,10 @@ export const makeLocalRunnerWork: Effect.Effect<LocalRunnerWork> = Effect.sync((
 					queue.lease(runner, capacity, waitMs, mounts),
 				),
 			runner: (environmentId) => Effect.flatMap(queueOf(environmentId), (queue) => queue.runner()),
-			heartbeat: (environmentId, runner, leased) =>
-				Effect.flatMap(queueOf(environmentId), (queue) => queue.heartbeat(runner, leased)),
+			heartbeat: (environmentId, runner, leased, stopping) =>
+				Effect.flatMap(queueOf(environmentId), (queue) =>
+					queue.heartbeat(runner, leased, stopping),
+				),
 			leased: (environmentId, item) =>
 				Effect.flatMap(queueOf(environmentId), (queue) => queue.leased(item)),
 			report: (environmentId, runner, item, result) =>
