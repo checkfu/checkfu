@@ -1131,6 +1131,63 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		}
 	})
 
+	it("documents a refused media type and body size wherever a route reads JSON", () => {
+		const spec = openApiDocument<{
+			readonly paths: Record<
+				string,
+				Record<
+					string,
+					{
+						readonly requestBody?: {
+							readonly content: Record<string, { readonly schema?: { readonly type?: string } }>
+						}
+						readonly responses: Record<string, { readonly description: string }>
+					}
+				>
+			>
+		}>()
+		const undocumented = Object.entries(spec.paths).flatMap(([path, methods]) =>
+			Object.entries(methods).flatMap(([method, { requestBody, responses }]) =>
+				requestBody?.content["application/json"] === undefined
+					? []
+					: ["413", "415"].flatMap((status) =>
+							responses[status] === undefined ? [`${method} ${path} ${status}`] : [],
+						),
+			),
+		)
+		// A provider's delivery is read as raw bytes, whatever its media type.
+		expect(undocumented).toEqual(["post /v1/incoming/{binding_id} 415"])
+	})
+
+	it("documents a file download under any media type", () => {
+		const spec = openApiDocument<{
+			readonly paths: Record<
+				string,
+				{
+					readonly get?: {
+						readonly responses: Record<
+							string,
+							{
+								readonly content?: Record<string, { readonly schema: { readonly type: string } }>
+							}
+						>
+					}
+				}
+			>
+		}>()
+		for (const path of [
+			"/v1/files/{file_id}/content",
+			"/v1/files/{file_id}/download",
+			"/v1/artifacts/{artifact_id}/download",
+			"/v1/artifacts/{artifact_id}/versions/{version}/content",
+			"/v1/sessions/{session_id}/workspace/files/raw",
+		]) {
+			const responses = spec.paths[path]?.get?.responses
+			expect(Object.keys(responses?.["200"]?.content ?? {}), path).toEqual(["*/*"])
+			expect(Object.keys(responses?.["206"]?.content ?? {}), path).toEqual(["*/*"])
+		}
+	})
+
 	it("describes the SessionEvent union in /openapi.json for list and SSE endpoints", () => {
 		type JsonSchemaNode = {
 			readonly $ref?: string
