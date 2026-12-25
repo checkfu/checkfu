@@ -6174,7 +6174,7 @@ it(
 			const [prompt] = prompts
 			expect(prompt).toMatchObject({
 				space: "654321",
-				text: 'I need approval to use publish before I can continue.\n{"title":"Q3 report"}',
+				text: 'I need approval to use publish before I can continue. A message to me here, even "yes", cancels this request.\n{"title":"Q3 report"}',
 			})
 			expect(prompt?.actions.map(({ label }) => label)).toEqual(["Approve", "Deny"])
 			const [approve, deny] = (prompt?.actions ?? []).map(({ id }) => id)
@@ -6214,6 +6214,30 @@ it(
 				text: "This request was already answered.",
 			})
 			expect(confirmations(yield* events(id))).toEqual(["allow"])
+		}),
+	),
+)
+
+it(
+	"says that a typed yes cancels the request, and runs no call when one is sent",
+	{ timeout: 90_000 },
+	approvalFixture(({ prompts, updates, replies, send, press, until, session, events }) =>
+		Effect.gen(function* () {
+			yield* send(654_321, "Report this")
+			yield* until(() => prompts.length === 1)
+			expect(prompts[0]?.text).toContain('A message to me here, even "yes", cancels this request.')
+
+			yield* send(654_321, "yes")
+			yield* until(() => replies.length === 1)
+			expect(replies).toEqual([{ space: "654321", text: "Reply to yes" }])
+			expect(confirmations(yield* events(yield* session(654_321)))).toEqual([])
+
+			yield* press(654_321, 654_321, "cbq-late", prompts[0]?.actions[0]?.id ?? "")
+			yield* until(() => updates.length === 1)
+			expect(updates).toMatchObject([
+				{ text: "This request ended before anyone answered it. The call did not run." },
+			])
+			expect(confirmations(yield* events(yield* session(654_321)))).toEqual([])
 		}),
 	),
 )
@@ -6408,7 +6432,7 @@ it(
 )
 
 it(
-	"answers a press that comes after the approval expired as already answered",
+	"says the call did not run on a press that comes after the approval expired",
 	{ timeout: 90_000 },
 	approvalFixture(({ prompts, updates, replies, send, press, until, session, events, expire }) =>
 		Effect.gen(function* () {
@@ -6421,7 +6445,11 @@ it(
 			expect((yield* press(654_321, 654_321, "cbq-expired", approve ?? "")).status).toBe(200)
 			yield* until(() => updates.length === 1)
 			expect(updates).toEqual([
-				{ space: "654321", message: "77", text: "This request was already answered." },
+				{
+					space: "654321",
+					message: "77",
+					text: "This request ended before anyone answered it. The call did not run.",
+				},
 			])
 			expect(confirmations(yield* events(id))).toEqual([])
 		}),

@@ -2,7 +2,7 @@ import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
 import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
-import { MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
+import { MAX_MESSAGE_TEXT_LENGTH, SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { MessageImage } from "@checkfu/domain/Session"
 import {
@@ -671,18 +671,21 @@ type ApprovalAsk = Pick<
 >
 const decodeInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const inputOf = (json: string): Schema.Json => Option.getOrNull(decodeInput(json))
+/** A message ends a waiting turn, so a typed answer cancels the calls it means to approve. */
+const TYPED_ANSWER_CANCELS = 'A message to me here, even "yes", cancels this request.'
 const actionPrompt = (pending: ApprovalAsk) => {
 	const summary = approvalSummary({
 		name: pending.tool_name,
 		server: pending.server_name,
 		input: inputOf(pending.input_json),
 	})
-	const asked = `I need approval to use ${pending.tool_name} before I can continue.`
+	const asked = `I need approval to use ${pending.tool_name} before I can continue. ${TYPED_ANSWER_CANCELS}`
 	return summary === null ? asked : `${asked}\n${summary}`
 }
 const APPROVED_TEXT = "Approved."
 const DENIED_TEXT = "Denied."
 const ANSWERED_TEXT = "This request was already answered."
+const UNANSWERED_TEXT = "This request ended before anyone answered it. The call did not run."
 const CLOSED_TEXT = "This request can no longer be answered."
 const promptKey = (token: string) => `approval:${token}`
 const pressKey = (id: string) => `press:${id}`
@@ -705,7 +708,7 @@ const pressAddress = ({ space, thread, route, base }: ChannelAction): ChannelAdd
 })
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength
 const approvalNotice = (tools: ReadonlyArray<string>, only?: ApprovalAsk) => {
-	const notice = `I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it.`
+	const notice = `I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it. ${TYPED_ANSWER_CANCELS}`
 	const summary =
 		only === undefined
 			? null
@@ -2669,6 +2672,18 @@ const channelObject = Effect.gen(function* () {
 									resumedAt: yield* Clock.currentTimeMillis,
 								} satisfies ReplyJob)
 								yield* reschedule(reply, waiting, waiting)
+							}
+						} else {
+							const call = yield* sessionClient
+								.forSession(prompt.session)
+								.getToolConfirmation(toolConfirmationId(prompt.session, prompt.toolUseId))
+								.pipe(Effect.catchDefect(() => Effect.succeed("unread" as const)))
+							if (call === "unread") {
+								yield* reschedule(press, id, id)
+								return
+							}
+							if (call !== null && call.status !== "approved" && call.status !== "denied") {
+								decision = UNANSWERED_TEXT
 							}
 						}
 					}
