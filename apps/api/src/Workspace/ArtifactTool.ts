@@ -32,7 +32,7 @@ const isArtifactPath = Schema.is(ArtifactPath)
 const isFileName = Schema.is(FileName)
 
 export interface ArtifactToolPorts {
-	readonly capture: (directory: string) => OutputFiles
+	readonly capture: (directory: string) => Pick<OutputFiles, "list" | "read">
 	readonly checkSource: (
 		madeFrom: string,
 		paths: ReadonlyArray<string>,
