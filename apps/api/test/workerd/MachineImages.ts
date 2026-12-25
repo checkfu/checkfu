@@ -127,7 +127,7 @@ const imageBuild = (
 ) =>
 	props.context === undefined ? [] : [build(name, props.context, props.dockerfile ?? "Dockerfile")]
 
-export const buildMachineImages = async () => {
+const buildMachineImages = async () => {
 	const sandbox = await Effect.runPromise(sandboxMachineProps)
 	await Promise.all(imageBuild("sandbox", sandbox))
 }
@@ -135,7 +135,7 @@ export const buildMachineImages = async () => {
 // The workflow's setup asks for the images in a job whose tests use them: a CI runner starts with an
 // empty Docker cache. A local daemon usually holds the images already.
 export default async () => {
-	if (process.env["CHECKFU_MACHINE_IMAGES"] === "true") {
+	if (process.env["CHECKFU_MACHINE_IMAGES"] !== undefined) {
 		await buildMachineImages()
 	}
 }
