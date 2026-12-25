@@ -1,3 +1,4 @@
+import { readBoundedBodyResult } from "@checkfu/sdk/BoundedBody"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
@@ -59,36 +60,13 @@ const headerSafe = Schema.is(Schema.String.check(Schema.isPattern(/^[!-~]{1,8192
 // A minted token whose answer states no lifetime is earned again after this long.
 const UNSTATED_LIFETIME_SECONDS = 300
 
-const boundedText = async (response: Response, limit: number): Promise<string | null> => {
-	const reader = response.body?.getReader()
-	if (reader === undefined) {
-		return null
-	}
-	const chunks: Array<Uint8Array> = []
-	let size = 0
-	for (;;) {
-		const { done, value } = await reader.read()
-		if (done) {
-			break
-		}
-		size += value.byteLength
-		if (size > limit) {
-			await reader.cancel().catch(() => undefined)
-			return null
-		}
-		chunks.push(value)
-	}
-	const bytes = new Uint8Array(size)
-	let offset = 0
-	for (const chunk of chunks) {
-		bytes.set(chunk, offset)
-		offset += chunk.byteLength
-	}
-	return new TextDecoder().decode(bytes)
-}
-
 export const readBearer = async (response: Response, nowMs: number): Promise<Bearer | null> => {
-	const body = tokenAnswer(Option.getOrNull(readJson(await boundedText(response, 64 * 1024))))
+	const read = await readBoundedBodyResult({
+		body: response.body,
+		contentLength: response.headers.get("content-length"),
+		maximumBytes: 64 * 1024,
+	})
+	const body = read.ok ? tokenAnswer(Option.getOrNull(readJson(read.body))) : null
 	if (
 		body === null ||
 		body.token_type.toLowerCase() !== "bearer" ||
