@@ -1,7 +1,7 @@
 import type { ApiCalls } from "../src/ApiCalls.ts"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
-import { describe, expect, it } from "@effect/vitest"
+import { describe, expect, it, vi } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
@@ -167,7 +167,7 @@ describe("Named API keys", () => {
 	})
 
 	it("revokes dashboard credentials and follows role changes without exposing keys", async () => {
-		await run((call, _tenants, dashboard) =>
+		await run((call, { directory }, dashboard) =>
 			Effect.gen(function* () {
 				const open = (key: string) => dashboard({ type: "open", key })
 				expect(yield* open("wrong")).toBeNull()
@@ -235,7 +235,13 @@ describe("Named API keys", () => {
 				expect((yield* call("GET", "/v1/api_keys", undefined, bearer(access))).status).toBe(403)
 				const headers = bearer(token)
 				expect(yield* open(token)).toBeNull()
+				const reads = (["getDashboard", "getNamedApiKey", "activeMember"] as const).map((method) =>
+					vi.spyOn(directory, method),
+				)
+				expect(yield* dashboard({ type: "inspect", token })).toMatchObject({ type: "active" })
 				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(200)
+				// The dashboard's own check and the request's: one read of the directory each.
+				expect(reads.map(({ mock }) => mock.calls.length)).toEqual([2, 0, 0])
 				expect(
 					(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" }, headers)).status,
 				).toBe(403)
