@@ -51,6 +51,7 @@ const workerdGroups = {
 	"harness-recipes": workerd(undefined, [
 		"HarnessAutomationRecipes",
 		"ScheduleArming",
+		"StorageLimits",
 		"WorkerRetirement",
 	]),
 	"harness-connections": workerd(undefined, [
