@@ -268,6 +268,7 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
+import type { SummaryRefusal } from "../Session/SessionRunner.ts"
 import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
 import { keyedSession } from "../Session/SessionKey.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
@@ -798,6 +799,32 @@ const serializeSession = (
 	agent: pinnedAgent(agentInSession(agent, workspace_model)),
 	resources: serializeResources(snapshot.resources, { ...snapshot, resources_added_at }, goneFiles),
 })
+
+const rejectSummarySpend = (sessionId: SessionId, by: SummaryRefusal) => {
+	if (by.limit === "unknown") {
+		return reject(503, "The session's budgets could not be read. Try again.")
+	}
+	const spent = by.reason === "limit_reached"
+	const [name, advice] =
+		by.limit === "workspace"
+			? [
+					`Budget "${by.budget.name}" (${by.budget.id})`,
+					`${spent ? "Raise its hard_limit, pause it" : "Pause it"}, or wait for its window to end.`,
+				]
+			: by.limit === "session"
+				? [
+						`The model_spend_limit_micro_usd of session ${sessionId}`,
+						`${spent ? "Raise" : "Remove"} the limit first.`,
+					]
+				: [
+						`The budget of the automation run that session ${sessionId} belongs to`,
+						"It holds until that run ends.",
+					]
+	return reject(
+		429,
+		`${name} ${spent ? "is spent" : "covers a model request of unknown price"}, so the summary was not written. ${advice}`,
+	)
+}
 
 const noWaitingMessage = (sessionId: string, inputId: string) =>
 	`No message ${inputId} waits in session ${sessionId}; it may have joined a turn.`
@@ -2604,45 +2631,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return startPage.data.find((candidate) => startIdOf(candidate) === startId)?.eventId
 			})
 
-		const rejectSummarySpend = (
-			sessionId: SessionId,
-			workspaceId: WorkspaceId,
-			stop: "budget_reached" | "budget_unavailable",
-		) =>
-			Effect.gen(function* () {
-				const session = yield* existing(sessionId)
-				const blocking = yield* tenants
-					.forTenant(workspaceId)
-					.blockingWorkspaceBudget({
-						workspace_id: workspaceId,
-						agent_id: session.agent_id,
-						session_id: sessionId,
-					})
-					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-				if (blocking !== null) {
-					return yield* reject(
-						429,
-						blocking.reason === "limit_reached"
-							? `Budget "${blocking.budget.name}" (${blocking.budget.id}) has reached its hard limit, so the summary was not written. Raise its hard_limit or pause it, or wait for its window to end.`
-							: `Budget "${blocking.budget.name}" (${blocking.budget.id}) covers a request of unknown price, so the summary was not written. Pause it, or wait for its window to end.`,
-					)
-				}
-				if (session.model_spend_limit_micro_usd !== null) {
-					return yield* reject(
-						429,
-						stop === "budget_reached"
-							? `Session ${sessionId} has reached its model_spend_limit_micro_usd, so the summary was not written. Raise the limit first.`
-							: `Session ${sessionId} has a model_spend_limit_micro_usd and made a request of unknown price, so the summary was not written. Remove the limit first.`,
-					)
-				}
-				return yield* stop === "budget_reached"
-					? reject(
-							429,
-							`The budget of the automation run that session ${sessionId} belongs to is spent, so the summary was not written.`,
-						)
-					: reject(503, "The session's budgets could not be read. Try again.")
-			})
-
 		const changeContext = (sessionId: SessionId, change: ContextChange) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
@@ -2675,13 +2663,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					case "no_context":
 						return yield* reject(
 							409,
-							`Session ${sessionId} has no context yet: it has not run a turn.`,
+							`Session ${sessionId} has not run a turn of its own yet. Send it a message first.`,
 						)
 					case "unavailable":
 						return yield* reject(503, "The session's context could not be reached. Try again.")
-					case "budget_reached":
-					case "budget_unavailable":
-						return yield* rejectSummarySpend(sessionId, workspaceId, result.status)
+					case "spend_refused":
+						return yield* rejectSummarySpend(sessionId, result.by)
 				}
 			})
 

@@ -790,6 +790,85 @@ describe("PiSession turn setup", () => {
 	)
 
 	it.each([
+		["sends it once under a spend cap", true, 1],
+		["asks once more without one", false, 2],
+	])(
+		"when the summary of a compact gets no answer, %s",
+		async (_, capped, asked) => {
+			const fakeDo = makeTestObjectState(`sess_silent_summary_${String(capped)}`)
+			let summaries = 0
+			const models = makeScriptedPiModels((model, context) => {
+				if (JSON.stringify(context.messages).includes("Keep the color.")) {
+					summaries += 1
+					return Effect.runPromise(Effect.never)
+				}
+				return Promise.resolve(makeAssistantReply(model, null, "Noted.", 4, 2))
+			})
+			const begun: Array<string> = []
+			const settled: Array<string> = []
+			const session = await Effect.runPromise(
+				makePiSession({
+					state: fakeDo.state,
+					providers: {
+						forSession: () =>
+							Effect.succeed({
+								createModels: () => models,
+								pricingFor: () => ({ type: "unknown", reason: "price_unavailable" }) as const,
+								checkCredentials: () => ({ ok: true }) as const,
+							}),
+					},
+					workspace: () => ({
+						declarations: async () => [],
+						enter: async () => true,
+						call: async () => ({ content: [], isError: false }),
+						saveToolResultFiles: async () => true,
+						writeScriptOutput: async () => undefined,
+					}),
+					codeMode: () => ({ execute: async () => undefined }),
+					usage: {
+						begin: async (input) => {
+							begun.push(input.request_id)
+							return capped ? "capped" : undefined
+						},
+						settle: async (input) => {
+							settled.push(input.request_id)
+							return undefined
+						},
+					},
+				}),
+			)
+			try {
+				for (let turn = 1; turn <= 7; turn += 1) {
+					await Effect.runPromise(
+						session.runTurn({
+							operationId: `turn:${turn}`,
+							unpublishedOperationIds: [],
+							turn,
+							provider: "openai",
+							modelId: "gpt-4o-mini",
+							streamIdleTimeoutSeconds: 1,
+							system: null,
+							text: "filler words ".repeat(1200),
+						}),
+					)
+				}
+				const turns = begun.length
+				const change = await Effect.runPromiseExit(
+					session.changeContext({ _tag: "Compact", instructions: "Keep the color." }),
+				)
+				expect(change._tag).toBe("Failure")
+				expect(summaries).toBe(asked)
+				expect(begun.slice(turns)).toHaveLength(asked)
+				expect(begun.slice(turns).every((id) => id.startsWith("compact_idle_"))).toBe(true)
+				expect(settled).toEqual(begun)
+			} finally {
+				fakeDo.close()
+			}
+		},
+		30_000,
+	)
+
+	it.each([
 		["a tool that runs", "bash", { n: 1 }],
 		["a tool that does not exist", "missing", { n: 1 }],
 		["arguments the tool does not take", "bash", { n: "one" }],
