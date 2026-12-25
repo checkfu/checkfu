@@ -49,7 +49,7 @@ The root key lives in `deploy/stages/<stage>/.env` inside your Checkfu config di
 
 ## Vault encryption keys
 
-Vault secrets, OAuth grants, model provider credentials, caller signing keys, and Session repository tokens are encrypted at rest with AES-256-GCM using the stage's generated `VaultEncryptionSecret`. Checkfu refuses to store credentials if no encryption key is configured, and automatically seals legacy plaintext rows in place on first access.
+Vault secrets, OAuth grants, model provider credentials, caller signing keys, trace exporter headers, and Session repository tokens are encrypted at rest with AES-256-GCM using the stage's generated `VaultEncryptionSecret`. Checkfu refuses to store credentials if no encryption key is configured, and automatically seals legacy plaintext rows in place on first access.
 
 If you set `CHECKFU_VAULT_ENCRYPTION_KEYS` yourself, each key needs at least 128 bits of entropy (for example `openssl rand -base64 32`). The AES key is derived from the key's own bytes, so a short or human-chosen value falls to an offline guess by anyone who takes the database.
 
@@ -70,16 +70,20 @@ To rotate keys explicitly:
    checkfu custody rewrap --direction rotate
    ```
 
-   The command prints the totals. It fails when `locked` is above `0`: no configured key opens those secrets, so add the key that sealed them, deploy and run it again. If it stops halfway, it prints the `--cursor` to continue from. Over HTTP, call `POST /v1/custody/rewrap` with each `next_cursor` until it is `null`, and add up `locked` yourself.
+   The command prints the totals and fails when `locked` is above `0`. There are two reasons for a locked secret:
+
+   - **The deploy has not reached it yet.** Parts of the stage can keep running the previous deploy for up to 24 hours. What they hold counts as locked until they run the new one, so run the command again later.
+   - **No configured key opens it.** It stays locked after 24 hours. Add the key that sealed it, deploy and run the command again.
+
+   If the command stops halfway, it prints the `--cursor` to continue from. Over HTTP, call `POST /v1/custody/rewrap` with each `next_cursor` until it is `null`, and add up `updated` and `locked` yourself.
 
    Use `--direction seal` to encrypt any legacy plaintext rows without rotating already-sealed keys.
 
-3. Leave the old key in `CHECKFU_VAULT_ENCRYPTION_KEYS`, after the new one.
+3. Repeat step 2 until a whole sweep reports `0` updated and `0` locked. Then remove the old key from `CHECKFU_VAULT_ENCRYPTION_KEYS` and deploy again.
 
 <Warning>
-	Do not remove the old key yet, even when a sweep reports `0` locked: this version does not
-	re-encrypt every stored secret. A secret still sealed with a key you removed cannot be opened
-	until you put that key back.
+	Keep the old key until then. A secret still sealed with a key you removed cannot be opened until
+	you put that key back.
 </Warning>
 
 <Warning>
