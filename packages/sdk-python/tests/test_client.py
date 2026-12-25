@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -168,6 +169,44 @@ class Configuration(unittest.TestCase):
                             client(base_url="http://localhost", api_key=value)
                         self.assertNotIn("fixture-secret", str(exc.exception))
                     transport.assert_not_called()
+
+    @patch("checkfu._retry_wait", side_effect=[0, None, 0, None])
+    def test_asks_for_the_api_key_before_every_request(self, _):
+        sent = []
+
+        def respond(request):
+            sent.append(request.headers["authorization"])
+            return httpx.Response([503, 200, 204][(len(sent) - 1) % 3], json={"data": []})
+
+        def config(keys):
+            return dict(base_url="https://example.test", api_key=lambda: keys.pop(0))
+
+        async def later(key):
+            return key
+
+        transport = httpx.MockTransport(respond)
+        with patch.object(Checkfu, "_transport", staticmethod(partial(httpx.Client, transport=transport))):
+            with Checkfu(**config(["first", "second", " third ", "fixture-secret\n1"])) as client:
+                client.agents.list()
+                self.assertEqual(list(client.sessions.events.stream("sess_1")), [])
+                with self.assertRaisesRegex(ValueError, "api_key") as exc:
+                    client.agents.list()
+                self.assertNotIn("fixture-secret", str(exc.exception))
+            with patch.dict("os.environ", {"CHECKFU_API_KEY": "ambient"}), Checkfu(**config([None])) as client:
+                with self.assertRaisesRegex(ValueError, "api_key"):
+                    client.agents.list()
+            with Checkfu(base_url="https://example.test", api_key=partial(later, "key")) as client:
+                with self.assertRaisesRegex(TypeError, "AsyncCheckfu"):
+                    client.agents.list()
+
+        async def run():
+            async with AsyncCheckfu(**config(["first", later("second"), later(" third ")])) as client:
+                await client.agents.list()
+                self.assertEqual([event async for event in client.sessions.events.stream("sess_1")], [])
+
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
+            asyncio.run(run())
+        self.assertEqual(sent, ["Bearer first", "Bearer second", "Bearer third"] * 2)
 
     def test_base_url_preserves_proxy_before_one_version_suffix(self):
         for client in (Checkfu, AsyncCheckfu):

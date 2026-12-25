@@ -1,12 +1,22 @@
 # Automations now start for files that a session or a channel saves
 
-Look at your Automations before you upgrade. An active Automation with the trigger `file.created` or `memory_store.created` now starts in these cases, where it did not start before, and its runs can spend:
+Look at your Automations before you upgrade. Automations on `file.created` start more often after it, and that can cost money. An active Automation now starts in these cases, where it did not start before:
 
 - `file.created`: a session saves an output, or a channel saves an attachment.
 - `memory_store.created`: an Agent gets its own memory store at its first session. The webhook for this event is now sent too.
 
-Pause an Automation, or change its trigger, if it must not follow these events. Files uploaded through the API and memory stores created through the API start Automations as before, and nothing starts for events from before the upgrade.
+Each saved file starts one run. A turn can save up to 500 files, so one turn can start up to 500 runs of the same Automation, at most 50 at a time.
 
-An Automation does not start from its own work. This now also covers a file that is saved in answer to a workflow's message in another session, and the files and the `session.status_idled` event of a subagent. A chain of Automations still ends after three runs. An output that is saved again starts nothing, and nothing starts while the workspace is paused.
+To limit this:
+
+- Pause the Automation, or remove its `file.created` trigger, if it must not follow every saved file. No setting starts one run for all the files of a turn.
+- Set `run_budget_micro_usd` on the Automation to limit what one run may spend on models.
+- Create a workspace or Agent budget with `action: "block"` to limit the total. Without one, nothing limits the total.
+
+Files uploaded through the API and memory stores created through the API start Automations as before, and nothing starts for events from before the upgrade. During the upgrade, some of these events can start no Automation.
+
+An Automation does not start from its own work. This now also covers a file that is saved in answer to a workflow's message in another session, and the files of a subagent. A chain of Automations still ends after three runs. An output that is saved again starts nothing, and nothing starts while the workspace is paused.
+
+Breaking: An Automation on `session.status_idled` or `session.status_terminated` no longer starts when a subagent of its own session becomes idle or ends. Before, such an Automation could start itself this way. Other Automations still start, and `trigger.body.automation_id` then names the Automation the subagent worked for.
 
 Config changes: none.

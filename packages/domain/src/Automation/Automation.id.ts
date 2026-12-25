@@ -40,11 +40,15 @@ export const automationRunPosition = (raw: string): AutomationRunPosition | unde
 		: undefined
 }
 
+/** Every message a workflow's step sends has an id that starts so. */
+export const WORKFLOW_MESSAGE_PREFIX = "workflow-"
+
 /** The run whose step sent this message: a step's message names its run, or the Session of its run. */
 export const runOfWorkflowMessage = (eventId: string): string | undefined => {
-	const found = /^workflow-message\/(?:sess_|arun_)?(?:(auto_[^/_]+_\d+)|(wfbranch_[^/_]+))/u.exec(
-		eventId,
-	)
+	const found =
+		/^workflow-(?:message|revision)\/(?:sess_|arun_)?(?:(auto_[^/_]+_\d+)|(wfbranch_[^/_]+))/u.exec(
+			eventId,
+		)
 	return found?.[2] ?? (found?.[1] === undefined ? undefined : `arun_${found[1]}`)
 }
 
