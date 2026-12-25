@@ -8,6 +8,7 @@ import type {
 } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -398,6 +399,10 @@ const ended = (all: ReadonlyArray<Ev>) =>
 	idles(all).some((e) => e.stop_reason.type !== "requires_action")
 const lastMessage = (all: ReadonlyArray<Ev>): string | undefined =>
 	all.findLast((e) => e.type === "agent.message")?.content[0]?.text
+
+const tomorrow = Effect.map(DateTime.now, (now) =>
+	DateTime.formatIso(DateTime.add(now, { days: 1 })),
+)
 
 const confirm = (tool_use_id: string, result: "allow" | "deny", deny_message?: string | null) => ({
 	type: "user.tool_confirmation",
@@ -2592,6 +2597,98 @@ describe("custom tools", () => {
 				const zero = `00-${"0".repeat(32)}-b7ad6b7169203331-01`
 				expect((yield* send(call, id, [{ ...message("x"), traceparent: zero }])).status).toBe(400)
 			}),
+		)
+	}, 30_000)
+
+	it.each(["tool result", "scheduled message"] as const)(
+		"answers a refused event with the receipt of the %s saved before it",
+		async (first) => {
+			await world((call) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					const toolResult = Effect.gen(function* () {
+						yield* send(call, id, [message("custom")])
+						const paused = yield* until(call, id, waiting(1), "no pause")
+						return {
+							id: "saved-first",
+							type: "user.custom_tool_result",
+							custom_tool_use_id: find(paused, "agent.custom_tool_use").id,
+							content: [{ type: "text", text: "shipped" }],
+						}
+					})
+					const scheduled = Effect.map(tomorrow, (scheduled_for) => ({
+						id: "saved-first",
+						...message("later"),
+						scheduled_for,
+					}))
+					const saved = first === "tool result" ? yield* toolResult : yield* scheduled
+					const events = [saved, { id: "refused-second", ...confirm("toolu_unknown", "allow") }]
+					const refused = yield* send(call, id, events)
+					expect(refused).toMatchObject({
+						status: 409,
+						body: { error: { type: "conflict_error" }, failed_index: 1 },
+					})
+					expect(refused.body).not.toHaveProperty("unconfirmed_index")
+					const alone = yield* send(call, id, [saved])
+					expect(alone.status).toBe(200)
+					expect(refused.body.accepted).toEqual(alone.body.data)
+					const again = yield* send(call, id, events)
+					expect(again).toEqual({
+						status: 409,
+						body: { ...refused.body, request_id: expect.any(String) },
+					})
+				}),
+			)
+		},
+		30_000,
+	)
+
+	it("answers an event whose saving is not confirmed with the receipts before it, and saves it once when the batch is sent again", async () => {
+		let failing = true
+		await world(
+			(call) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					const at = yield* tomorrow
+					const batch = call(
+						"POST",
+						`/v1/sessions/${id}/events`,
+						{ events: [{ ...message("later"), scheduled_for: at }, message("now")] },
+						{ "idempotency-key": "unconfirmed-batch" },
+					)
+					const unsure = yield* batch
+					expect(unsure).toMatchObject({ status: 500, body: { unconfirmed_index: 1 } })
+					expect(unsure.body.accepted).toMatchObject([
+						{ type: "user.message", queued: true, scheduled_for: at },
+					])
+					expect(unsure.body).not.toHaveProperty("failed_index")
+					expect(yield* batch).toEqual({
+						status: 500,
+						body: { ...unsure.body, request_id: expect.any(String) },
+					})
+					failing = false
+					const saved = yield* batch
+					expect(saved.status).toBe(200)
+					expect(saved.body.data[0]).toEqual(unsure.body.accepted[0])
+					expect(yield* batch).toEqual(saved)
+					const all = yield* until(call, id, ended, "turn did not end")
+					expect(all.filter((e) => e.type === "user.message")).toHaveLength(1)
+				}),
+			(make) =>
+				Effect.gen(function* () {
+					const runner = yield* SessionRunner
+					return yield* make.pipe(
+						Effect.provideService(SessionRunner, {
+							...runner,
+							sendUserMessage: (input) =>
+								Effect.suspend(() =>
+									failing
+										? Effect.die(new Error("storage unavailable"))
+										: runner.sendUserMessage(input),
+								),
+						}),
+					)
+				}),
 		)
 	}, 30_000)
 
