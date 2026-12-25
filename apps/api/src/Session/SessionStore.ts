@@ -292,7 +292,7 @@ export const decodeIdleWebhook = Schema.decodeUnknownSync(
 )
 
 /** A stored idle webhook, which the object sends as soon as the ending is committed. */
-export type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
+type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
 	readonly outboxSeq: number
 }
 
