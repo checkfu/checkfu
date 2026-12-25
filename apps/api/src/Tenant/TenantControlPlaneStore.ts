@@ -5,6 +5,12 @@ import {
 } from "@checkfu/sdk/Limits"
 import { makeDashboardStore } from "./TenantDashboard.ts"
 import { makeMembership } from "./TenantMembers.ts"
+import {
+	addAfterPosition,
+	clampPageLimit,
+	parsePositionCursor,
+	positionPage,
+} from "./TenantPages.ts"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
 import { WorkspaceModel } from "@checkfu/sdk/WorkspaceModel"
 import * as Option from "effect/Option"
@@ -382,30 +388,6 @@ export type TenantWebhookRotateResult =
 
 const normalizeSearchKey = (text: string): string =>
 	text.trim().toWellFormed().replaceAll("\0", "\uFFFD").normalize().toUpperCase()
-
-const formatPositionCursor = (createdAt: number, id: string): string => `${createdAt}:${id}`
-
-/** The position a list cursor names, and null when there is no cursor or it cannot be read. */
-export const parsePositionCursor = (
-	cursor: string | undefined,
-): { readonly created_at: number; readonly id: string } | null => {
-	if (cursor === undefined || cursor.length === 0) {
-		return null
-	}
-	const sep = cursor.indexOf(":")
-	if (sep <= 0) {
-		return null
-	}
-	const created_at = Number(cursor.slice(0, sep))
-	const id = cursor.slice(sep + 1)
-	if (!Number.isSafeInteger(created_at) || id.length === 0) {
-		return null
-	}
-	return { created_at, id }
-}
-
-const clampPageLimit = (limit: number | undefined, fallback = 50, max = 200): number =>
-	Math.max(1, Math.min(max, Math.floor(limit ?? fallback)))
 
 /** Computes the UTC period key (`YYYY-MM-DD`, `YYYY-MM`, or `lifetime`) for a budget window. */
 export const computeBudgetPeriodKey = (
@@ -1067,7 +1049,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		ensureDefaultWorkspace(options?.now_ms)
 		const order = options?.order ?? "desc"
 		const limit = clampPageLimit(options?.limit)
-		const cur = parsePositionCursor(options?.cursor)
 		const clauses: Array<string> = [
 			options?.include_archived === true
 				? "status IN ('active', 'archived', 'erasing')"
@@ -1078,11 +1059,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			clauses.push(containsText("name_search"))
 			bindings.push(normalizeSearchKey(options.name_contains))
 		}
-		if (cur !== null) {
-			const op = order === "asc" ? ">" : "<"
-			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
-			bindings.push(cur.created_at, cur.created_at, cur.id)
-		}
+		addAfterPosition(clauses, bindings, order, parsePositionCursor(options?.cursor))
 		const sqlOrder = order === "asc" ? "ASC" : "DESC"
 		bindings.push(limit + 1)
 		const rows = sqlAll(
@@ -1091,14 +1068,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
 		)
-		const hasMore = rows.length > limit
-		const data = rows.slice(0, limit).map(decodeWorkspace)
-		const last = data.at(-1)
-		return {
-			data,
-			next_cursor:
-				hasMore && last !== undefined ? formatPositionCursor(last.created_at, last.id) : null,
-		}
+		return positionPage(rows, limit, decodeWorkspace)
 	}
 
 	// =========================================================================
@@ -1184,7 +1154,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	}): TenantNamedApiKeyPage => {
 		const order = options?.order ?? "desc"
 		const limit = clampPageLimit(options?.limit)
-		const cur = parsePositionCursor(options?.cursor)
 		const clauses: Array<string> = []
 		const bindings: Array<SqlBinding> = []
 		if (options?.include_archived !== true) {
@@ -1194,11 +1163,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			clauses.push("workspace_id = ?")
 			bindings.push(options.workspace_id)
 		}
-		if (cur !== null) {
-			const op = order === "asc" ? ">" : "<"
-			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
-			bindings.push(cur.created_at, cur.created_at, cur.id)
-		}
+		addAfterPosition(clauses, bindings, order, parsePositionCursor(options?.cursor))
 		const where = clauses.length === 0 ? "" : `WHERE ${clauses.join(" AND ")}`
 		const sqlOrder = order === "asc" ? "ASC" : "DESC"
 		bindings.push(limit + 1)
@@ -1208,14 +1173,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
 		)
-		const hasMore = rows.length > limit
-		const data = rows.slice(0, limit).map(decodeNamedApiKey)
-		const last = data.at(-1)
-		return {
-			data,
-			next_cursor:
-				hasMore && last !== undefined ? formatPositionCursor(last.created_at, last.id) : null,
-		}
+		return positionPage(rows, limit, decodeNamedApiKey)
 	}
 
 	// =========================================================================
@@ -1614,17 +1572,12 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	}): TenantWorkspaceBudgetPage => {
 		const order = options.order ?? "desc"
 		const limit = clampPageLimit(options.limit)
-		const cur = parsePositionCursor(options.cursor)
 		const clauses: Array<string> = ["workspace_id = ?"]
 		const bindings: Array<SqlBinding> = [options.workspace_id]
 		if (options.include_archived !== true) {
 			clauses.push("status IN ('active', 'paused')")
 		}
-		if (cur !== null) {
-			const op = order === "asc" ? ">" : "<"
-			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
-			bindings.push(cur.created_at, cur.created_at, cur.id)
-		}
+		addAfterPosition(clauses, bindings, order, parsePositionCursor(options.cursor))
 		const sqlOrder = order === "asc" ? "ASC" : "DESC"
 		bindings.push(limit + 1)
 		const rows = sqlAll(
@@ -1633,14 +1586,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
 		)
-		const hasMore = rows.length > limit
-		const data = rows.slice(0, limit).map(decodeWorkspaceBudget)
-		const last = data.at(-1)
-		return {
-			data,
-			next_cursor:
-				hasMore && last !== undefined ? formatPositionCursor(last.created_at, last.id) : null,
-		}
+		return positionPage(rows, limit, decodeWorkspaceBudget)
 	}
 
 	const checkWorkspaceBudgetsThreshold = (
@@ -2600,14 +2546,9 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		}
 		const order = options.order ?? "desc"
 		const limit = clampPageLimit(options.limit)
-		const cur = parsePositionCursor(options.cursor)
 		const clauses: Array<string> = ["workspace_id = ?", "status <> 'deleted'"]
 		const bindings: Array<SqlBinding> = [options.workspace_id]
-		if (cur !== null) {
-			const op = order === "asc" ? ">" : "<"
-			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
-			bindings.push(cur.created_at, cur.created_at, cur.id)
-		}
+		addAfterPosition(clauses, bindings, order, parsePositionCursor(options.cursor))
 		const sqlOrder = order === "asc" ? "ASC" : "DESC"
 		bindings.push(limit + 1)
 		const rows = sqlAll(
@@ -2616,16 +2557,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
 		)
-		const hasMore = rows.length > limit
-		const data = rows
-			.slice(0, limit)
-			.map((row) => applyLazySecretExpiry(decodeWebhookEndpoint(row), ts))
-		const last = data.at(-1)
-		return {
-			data,
-			next_cursor:
-				hasMore && last !== undefined ? formatPositionCursor(last.created_at, last.id) : null,
-		}
+		return positionPage(rows, limit, (row) => applyLazySecretExpiry(decodeWebhookEndpoint(row), ts))
 	}
 
 	const getWebhookSubscriptionAt = (
