@@ -90,13 +90,13 @@ Update a budget with `POST /v1/budgets/{id}`. When you change `hard_limit` and l
 
 To see what a change would do, send it with `dry_run: true` (`--dry-run` in the CLI). Nothing is saved. The answer is the budget as it would be, with `effect`:
 
-| Field                                                   | Meaning                                                                              | Scope the key needs |
-| :------------------------------------------------------ | :----------------------------------------------------------------------------------- | :------------------ |
-| `blocks_now`                                            | Whether the budget would refuse model requests as soon as the change is saved.       | none                |
-| `running_session_count`, `running_automation_run_count` | How many running Sessions and Automation runs it would stop, counted up to 100.      | none                |
-| `running_sessions`                                      | The IDs of those Sessions.                                                           | `sessions:read`     |
-| `running_automation_runs`                               | The IDs of those Automation runs.                                                    | `automations:read`  |
-| `daily_average_units`, `reaches_limit_at`               | Use per day over the last seven days, and when `hard_limit` is reached at that rate. | `usage:read`        |
+| Field                                                   | Meaning                                                                                                                             | Scope the key needs |
+| :------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------- | :------------------ |
+| `blocks_now`                                            | Whether the budget would refuse model requests as soon as the change is saved.                                                      | none                |
+| `running_session_count`, `running_automation_run_count` | How many running Sessions and Automation runs it would stop, counted up to 100.                                                     | none                |
+| `running_sessions`                                      | The IDs of those Sessions.                                                                                                          | `sessions:read`     |
+| `running_automation_runs`                               | The IDs of those Automation runs.                                                                                                   | `automations:read`  |
+| `daily_average_units`, `reaches_limit_at`               | Use per day over the last seven days, or since the first use if that is more recent, and when `hard_limit` is reached at that rate. | `usage:read`        |
 
 A field the key may not read is left out.
 
@@ -120,6 +120,31 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/usage?group_by=model&from=2026-12
 
 </CodeGroup>
 
+`groups` holds at most 100 values, those with the highest cost first, and has no next page. `totals` always counts every request.
+
 `GET /v1/usage` also answers `machine.duration_ms` and `agent.duration_ms`, the machine time and agent time under the same filters. `GET /v1/usage/series` returns `hour` (last 35 days) or `day` (default, 400 days) buckets, each with its `machine` and `agent` time.
 
 A Workspace's stored bytes are counted once a day: its files, the current version of each artifact, and the memories in its memory stores. Session workspace snapshots are not counted yet. `GET /v1/usage` answers the latest count at or before `to` as `storage` (`counted_on`, `bytes`, and the bytes of each kind), and each `/v1/usage/series` bucket answers the count taken on its day. `storage` is null before the first count and for a read filtered by `agent_id`, `session_id` or `automation_id`, since storage belongs to the Workspace. Counts are kept for 400 days. Raw request rows, and the rows of machine and agent time that hourly series read, are retained for 35 days; daily totals of tokens, cost, machine time and agent time are retained for 400 days (ranges touching days older than 35 days include whole-day rollup totals). For one Session's receipts, call `GET /v1/sessions/{session_id}/usage/requests`.
+
+### Cost per person
+
+With more than 100 people, or for a report that must name each of them, add up the runs instead: `GET /v1/runs` pages through every run of the last 90 days, with its `actor` and known cost.
+
+<CodeGroup>
+
+```ts TypeScript
+const cost = new Map<string | null, number>()
+for await (const run of client.runs.list({ from: "2026-12-01T00:00:00Z", limit: 100 })) {
+	cost.set(run.actor, (cost.get(run.actor) ?? 0) + run.cost_micro_usd)
+}
+console.log(cost)
+```
+
+```python Python
+cost = {}
+for run in client.pages(client.runs.list, params={"from": "2026-12-01T00:00:00Z", "limit": 100}):
+    cost[run["actor"]] = cost.get(run["actor"], 0) + run["cost_micro_usd"]
+print(cost)
+```
+
+</CodeGroup>
