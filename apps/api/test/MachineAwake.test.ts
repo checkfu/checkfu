@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import { afterEach, vi } from "vitest"
 import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../src/Sandbox/Sandboxes.ts"
+import type { RunnerSilence } from "../src/SelfHosted/RunnerContact.ts"
 import type { MachineUse } from "../src/Workspace/MachineUse.ts"
 import { PROCESS_DIRECTORY, PROCESS_TIMES_SCRIPT } from "../src/Workspace/ProcessTools.ts"
 import type { SessionWorkspaceShape } from "../src/Workspace/SessionWorkspace.do.ts"
@@ -38,6 +39,8 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		incarnation: 1,
 		opened: 0,
 		commandMs: 0,
+		/** What its self-hosted runner's environment says of the runner's silence. */
+		silence: null as RunnerSilence | null,
 		/** What happens while the next command runs. */
 		during: () => {},
 		processes: [] as Array<FakeProcess>,
@@ -119,6 +122,7 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 			machine.reachable
 				? Effect.succeed(incarnation !== String(machine.incarnation))
 				: Effect.fail(NO_HOST),
+		silence: Effect.sync(() => machine.silence),
 	}
 	const harness = makeWorkspaceHarness(sessionId, {
 		sandboxes,
@@ -220,6 +224,23 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		expect(session.machine.up).toBe(false)
 		expect(session.reported("background_process")).toBe(6 * HOUR)
 		expect(new Set(session.uses.map(({ id }) => id)).size).toBe(session.uses.length)
+	})
+
+	it("does not call a machine working whose runner no longer calls", async () => {
+		using session = await awakeSession("sess_runner_gone")
+		const read = () => Effect.runPromise(session.workspace.machineStatus("sess_runner_gone"))
+		await session.tool("process_start", { command: "serve" })
+		session.machine.reachable = false
+		session.machine.answers = false
+		expect(await read()).toMatchObject({ machine: { state: "awake" }, working: true })
+		session.machine.silence = { seenAt: BEGAN }
+		expect(await read()).toEqual({
+			services: [],
+			machine: { state: "unknown", seenAt: BEGAN },
+			working: false,
+		})
+		session.machine.silence = null
+		expect(await read()).toMatchObject({ machine: { state: "awake" }, working: true })
 	})
 
 	it("says what keeps the machine up and when it stops, without keeping it up", async () => {

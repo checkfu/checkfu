@@ -10,6 +10,8 @@ import { EnvironmentWork } from "./EnvironmentWork.do.ts"
 import { selfHostedPlatform } from "./SelfHostedPlatform.ts"
 import type { AllowedHosts, WorkBodyPort } from "./SelfHostedPlatform.ts"
 
+const ASK_MS = 2000
+
 export class SelfHostedSandboxes extends Context.Service<
 	SelfHostedSandboxes,
 	(
@@ -33,6 +35,21 @@ export const SelfHostedSandboxesLive = Layer.effect(
 						allowedHosts,
 					),
 				),
-			).pipe(Effect.provideService(RuntimeContext, runtime))
+			).pipe(
+				Effect.map((sandboxes) => ({
+					...sandboxes,
+					// An object still on the release before cannot tell.
+					silence: Effect.suspend(() =>
+						work(environmentId)
+							.silence()
+							.pipe(
+								Effect.timeout(ASK_MS),
+								Effect.catchCause(() => Effect.succeed(null)),
+								Effect.provideService(RuntimeContext, runtime),
+							),
+					),
+				})),
+				Effect.provideService(RuntimeContext, runtime),
+			)
 	}),
 )

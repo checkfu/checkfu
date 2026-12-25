@@ -102,6 +102,7 @@ export const makeGraphOutcome = ({
 				steps: [...(hydratedInheritedSteps ?? []), ...(yield* hydrateSteps(recordedSteps))],
 				candidateSessionId: SessionId.make(params.trigger.session_id),
 				budgeted,
+				endsRun: !params.isInlineBranch,
 			})
 			if (!opened.opened) {
 				yield* settleRunOutcome(

@@ -1,4 +1,5 @@
 import { saveAlarmJob } from "../Sqlite/AlarmJobs.ts"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import {
@@ -43,11 +44,14 @@ import {
 	makeAutomationRuntimeStore,
 } from "./AutomationRuntimeStore.ts"
 
+import type { AutomationLastRunOutcome } from "@checkfu/sdk/Schemas"
 import {
 	ERASED_MESSAGE,
 	INTERNAL_STATS_CURSOR_KEY,
+	LAST_RUN_KEY,
 	RUN_IDEM_KEY,
 	RUN_WITH_INPUT_SCOPE,
+	decodeStoredLastRun,
 	isRunInputFingerprint,
 	parseAutomationStats,
 	runInputFingerprint,
@@ -748,6 +752,19 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		return config?.status === "paused" && runtimeStore.getDetails().pause_reason === reason
 	}
 
+	/** Keeps how the newest ended run ended: an older run that ends later, or the same one again, changes nothing. */
+	const recordRunEnd = (runId: string, outcome: AutomationLastRunOutcome): void => {
+		const run = automationRunPosition(runId)?.run
+		const status = getConfig()?.status
+		if (run === undefined || status === undefined || status === "archived") {
+			return
+		}
+		const last = Option.getOrUndefined(decodeStoredLastRun(getPollingCursor(LAST_RUN_KEY)))
+		if (last === undefined || run > last.run) {
+			setPollingCursor(LAST_RUN_KEY, JSON.stringify({ run, outcome, ended_at: now() }))
+		}
+	}
+
 	const activeRunCount = (): number => {
 		const row = sqlOne(sql, "SELECT COUNT(*) AS count FROM admission_runs WHERE status = 'running'")
 		return row === undefined ? 0 : rowNumber(row, "count")
@@ -800,6 +817,7 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		releaseRun,
 		countRun,
 		pauseAfterRun,
+		recordRunEnd,
 		activeRunCount,
 		eraseAll,
 	}

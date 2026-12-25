@@ -23650,7 +23650,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, but to no run; refused with 429, naming the budget, when one is spent. Every event stays readable.",
+				"description": "Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable.",
 				"summary": "Compact a session's context",
 				"requestBody": {
 					"content": {
@@ -26629,6 +26629,31 @@
 											"required": ["at", "problem"],
 											"additionalProperties": false
 										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
+										},
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
@@ -26986,7 +27011,7 @@
 										"items": {
 											"$ref": "#/components/schemas/AutomationPlatformTrigger"
 										},
-										"maxItems": 16,
+										"maxItems": 17,
 										"description": "Platform events that start this automation. Send an empty list to clear them."
 									},
 									"polling": {
@@ -27741,6 +27766,31 @@
 														"required": ["at", "problem"],
 														"additionalProperties": false
 													},
+													"last_run": {
+														"type": "object",
+														"properties": {
+															"id": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
+															},
+															"run": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															},
+															"outcome": {
+																"type": "string",
+																"enum": ["succeeded", "failed", "cancelled"]
+															},
+															"ended_at": {
+																"type": "string"
+															}
+														},
+														"required": ["id", "run", "outcome", "ended_at"],
+														"additionalProperties": false,
+														"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
+													},
 													"run_count": {
 														"type": "integer",
 														"minimum": -9007199254740991,
@@ -28413,6 +28463,31 @@
 											"required": ["at", "problem"],
 											"additionalProperties": false
 										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
+										},
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
@@ -29058,6 +29133,31 @@
 											"required": ["at", "problem"],
 											"additionalProperties": false
 										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
+										},
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
@@ -29459,7 +29559,7 @@
 										"items": {
 											"$ref": "#/components/schemas/AutomationPlatformTrigger"
 										},
-										"maxItems": 16,
+										"maxItems": 17,
 										"description": "Platform events that start this automation. Send an empty list to clear them."
 									},
 									"polling": {
@@ -31100,6 +31200,31 @@
 											"required": ["at", "problem"],
 											"additionalProperties": false
 										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
+										},
 										"run_count": {
 											"type": "integer",
 											"minimum": -9007199254740991,
@@ -31746,6 +31871,31 @@
 											},
 											"required": ["at", "problem"],
 											"additionalProperties": false
+										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
 										},
 										"run_count": {
 											"type": "integer",
@@ -32419,6 +32569,31 @@
 											},
 											"required": ["at", "problem"],
 											"additionalProperties": false
+										},
+										"last_run": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												},
+												"run": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												"outcome": {
+													"type": "string",
+													"enum": ["succeeded", "failed", "cancelled"]
+												},
+												"ended_at": {
+													"type": "string"
+												}
+											},
+											"required": ["id", "run", "outcome", "ended_at"],
+											"additionalProperties": false,
+											"description": "How the newest run that has ended did. A run whose last step is an agent ends as its session's first turn does: failed when the turn fails, cancelled when it is interrupted. Skipped firings do not count. Left out until a run has ended."
 										},
 										"run_count": {
 											"type": "integer",
@@ -50268,7 +50443,7 @@
 						"items": {
 							"$ref": "#/components/schemas/AutomationPlatformTrigger"
 						},
-						"maxItems": 16,
+						"maxItems": 17,
 						"description": "Platform events that start this automation. Send an empty list to clear them."
 					},
 					"polling": {
@@ -53247,6 +53422,29 @@
 							}
 						},
 						"required": ["state"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"state": {
+								"type": "string",
+								"enum": ["unknown"],
+								"description": "The machine was up, and its self-hosted runner has not called for more than 45 seconds. Whether something still runs in it is not known, and settled does not count it. Start the runner again to reach the machine."
+							},
+							"runner_seen_at": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "When a runner of the environment last called; null when no call is on record."
+							}
+						},
+						"required": ["state", "runner_seen_at"],
 						"additionalProperties": false
 					},
 					{
@@ -58060,6 +58258,7 @@
 						"enum": [
 							"session.status_idled",
 							"session.status_terminated",
+							"session.outputs_recorded",
 							"automation_run.succeeded",
 							"automation_run.failed",
 							"automation_run.skipped",
@@ -58091,7 +58290,7 @@
 				"items": {
 					"$ref": "#/components/schemas/AutomationPlatformTrigger"
 				},
-				"maxItems": 16
+				"maxItems": 17
 			},
 			"AutomationRepositoryParams": {
 				"type": "object",
@@ -67274,7 +67473,7 @@
 					},
 					"settled": {
 						"type": "boolean",
-						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose state is unknown is not counted. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 					},
 					"id": {
 						"type": "string",
@@ -70172,7 +70371,7 @@
 					},
 					"settled": {
 						"type": "boolean",
-						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose state is unknown is not counted. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 					},
 					"id": {
 						"type": "string",
@@ -71710,7 +71909,7 @@
 				},
 				"minItems": 1,
 				"maxItems": 64,
-				"description": "Subscribed event types (or [\"*\"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. session.status_idled is sent when a turn ends or pauses for input, including tool approval."
+				"description": "Subscribed event types (or [\"*\"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval."
 			},
 			"WebhookEventType": {
 				"type": "string",

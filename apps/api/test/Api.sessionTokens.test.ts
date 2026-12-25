@@ -3,9 +3,13 @@ import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import { dashboardSession } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { SseKeepaliveInterval } from "../src/Http/SessionsHandlers.ts"
 import { mintSessionToken } from "../src/Session/SessionToken.ts"
 import { tokenKey, tokenSigningFor } from "../src/Session/TokenSigning.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -419,5 +423,245 @@ describe("Session tokens", () => {
 				}),
 			{ mcpTools: [] },
 		)
+	})
+
+	describe("made with a workspace member's key", () => {
+		const MEMBERS = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}/members`
+		const withMember = (
+			use: (given: {
+				readonly apiFetch: ApiFetch
+				readonly sessionId: string
+				readonly tokenOf: (scopes?: ReadonlyArray<string>) => Effect.Effect<string>
+				readonly tokenFrom: (credential: "sign-in" | "delegated") => Effect.Effect<string>
+				readonly serviceToken: string
+				readonly demote: Effect.Effect<void>
+				readonly remove: Effect.Effect<void>
+				readonly read: (token: string) => Effect.Effect<number>
+				readonly send: (token: string) => Effect.Effect<number>
+				readonly directory: { away: boolean; reads: number }
+				readonly revocations: { away: boolean }
+			}) => Effect.Effect<void>,
+		) => {
+			const directory = { away: false, reads: 0 }
+			const revocations = { away: false }
+			const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+				makeAssistantReply(model, null, "Done", 1, 1),
+			)
+			const watched = Layer.effect(
+				TenantClient,
+				Effect.map(TenantClient, (tenants) => ({
+					...tenants,
+					forTenant: (tenant: string) => {
+						const own = tenants.forTenant(tenant)
+						return {
+							...own,
+							sessionTokensNotBefore: (id: string) =>
+								Effect.suspend(() =>
+									revocations.away
+										? Effect.die(new Error("The revocations are out of reach"))
+										: own.sessionTokensNotBefore(id),
+								),
+						}
+					},
+					directory: {
+						...tenants.directory,
+						activeMember: (workspace: string, id: string) =>
+							Effect.suspend(() => {
+								directory.reads += 1
+								return directory.away
+									? Effect.die(new Error("The directory is out of reach"))
+									: tenants.directory.activeMember(workspace, id)
+							}),
+					},
+				})),
+			)
+			return Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const admin = <A>(method: string, path: string, body?: unknown, status = 200) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							})
+							const text = yield* Effect.promise(() => res.text())
+							expect(res.status, text).toBe(status)
+							return JSON.parse(text) as A
+						})
+					const member = yield* admin<{ readonly id: string }>(
+						"POST",
+						MEMBERS,
+						{ identifier: "ada", display_name: "Ada", role: "member" },
+						201,
+					)
+					const key = (body: Readonly<Record<string, string>>) =>
+						Effect.map(
+							admin<{ readonly secret: string }>("POST", "/v1/api_keys", body, 201),
+							(created) => created.secret,
+						)
+					const memberKey = yield* key({
+						name: "Ada",
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						member_id: member.id,
+					})
+					const serviceKey = yield* key({ name: "Service", workspace_id: DEFAULT_WORKSPACE_ID })
+					const { id: sessionId } = yield* createIdleSession(apiFetch)
+					const tokenWith = (apiKey: string, scopes?: ReadonlyArray<string>) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(apiFetch, {
+								method: "POST",
+								path: `/v1/sessions/${sessionId}/token`,
+								headers: bearer(apiKey),
+								body: scopes === undefined ? {} : { scopes },
+							})
+							expect(res.status).toBe(201)
+							return ((yield* Effect.promise(() => res.json())) as { readonly token: string }).token
+						})
+					const status = (token: string, method: string, body?: unknown) =>
+						Effect.map(
+							call(apiFetch, token, method, `/v1/sessions/${sessionId}/events`, body),
+							(answer) => answer.status,
+						)
+					const services =
+						yield* Effect.context<Effect.Services<ReturnType<typeof dashboardSession>>>()
+					const dashboard = (command: Parameters<typeof dashboardSession>[0]) =>
+						dashboardSession(command).pipe(Effect.provide(services))
+					const credentialOf = (credential: "sign-in" | "delegated") =>
+						Effect.gen(function* () {
+							const opened = yield* dashboard({ type: "open", key: memberKey })
+							if (opened?.type !== "opened") {
+								throw new Error("The member could not sign in")
+							}
+							if (credential === "sign-in") {
+								return opened.token
+							}
+							const grant = { binding: "client", proof: "challenge" }
+							const access = `cfoa_w_${"x".repeat(43)}`
+							expect(
+								yield* dashboard({
+									type: "authorize",
+									token: opened.token,
+									code: "code",
+									...grant,
+								}),
+							).toEqual({ type: "granted" })
+							expect(
+								yield* dashboard({
+									type: "exchange",
+									token: "code",
+									...grant,
+									access,
+									refresh: "refresh",
+								}),
+							).toEqual({ type: "granted" })
+							return access
+						})
+					yield* use({
+						apiFetch,
+						sessionId,
+						tokenOf: (scopes) => tokenWith(memberKey, scopes),
+						tokenFrom: (credential) =>
+							Effect.flatMap(credentialOf(credential), (from) => tokenWith(from)),
+						serviceToken: yield* tokenWith(serviceKey),
+						demote: Effect.asVoid(admin("PATCH", `${MEMBERS}/${member.id}`, { role: "viewer" })),
+						remove: Effect.asVoid(admin("DELETE", `${MEMBERS}/${member.id}`)),
+						read: (token) => status(token, "GET"),
+						send: (token) => status(token, "POST", message("Hi")),
+						directory,
+						revocations,
+					})
+				}).pipe(
+					Effect.provide(tokenSigningFor(SECRET)),
+					Effect.scoped,
+					Effect.provide(
+						Layer.mergeAll(watched, Layer.succeed(SseKeepaliveInterval, "50 millis")).pipe(
+							Layer.provideMerge(layer),
+						),
+					),
+					Effect.ensuring(Effect.promise(closeAll)),
+				),
+			)
+		}
+
+		it("stop when the member is removed, and leave the session and a service key's tokens alone", () =>
+			withMember(({ apiFetch, sessionId, tokenOf, serviceToken, remove, read, send }) =>
+				Effect.gen(function* () {
+					const token = yield* tokenOf()
+					expect([yield* read(token), yield* send(token)]).toEqual([200, 200])
+					yield* remove
+					expect([yield* read(token), yield* send(token)]).toEqual([401, 401])
+					expect([yield* read(serviceToken), yield* send(serviceToken)]).toEqual([200, 200])
+					const session = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${sessionId}`,
+						headers: AUTH_HEADERS,
+					})
+					expect(yield* Effect.promise(() => session.json())).toMatchObject({ archived_at: null })
+				}),
+			))
+
+		it.each(["sign-in", "delegated"] as const)(
+			"stop when the member is removed, made with their %s credential",
+			(credential) =>
+				withMember(({ tokenFrom, remove, read, send }) =>
+					Effect.gen(function* () {
+						const token = yield* tokenFrom(credential)
+						expect([yield* read(token), yield* send(token)]).toEqual([200, 200])
+						yield* remove
+						expect([yield* read(token), yield* send(token)]).toEqual([401, 401])
+					}),
+				),
+		)
+
+		it("stop when the member's role no longer allows their scopes, and go on when it does", () =>
+			withMember(({ tokenOf, demote, read, send }) =>
+				Effect.gen(function* () {
+					const writes = yield* tokenOf()
+					const reads = yield* tokenOf(["events:read"])
+					yield* demote
+					expect([yield* read(writes), yield* send(writes)]).toEqual([401, 401])
+					expect(yield* read(reads)).toBe(200)
+				}),
+			))
+
+		it.each([false, true])(
+			"end the event streams they opened when the member is removed (revocations out of reach: %s)",
+			(away) =>
+				withMember(({ apiFetch, sessionId, tokenOf, remove, revocations }) =>
+					Effect.gen(function* () {
+						const stream = yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${sessionId}/events/stream`,
+							headers: bearer(yield* tokenOf(["events:read"])),
+						})
+						expect(stream.status).toBe(200)
+						revocations.away = away
+						yield* remove
+						const ended = yield* Effect.promise(() => stream.text()).pipe(
+							Effect.timeoutOption("3 seconds"),
+						)
+						expect(ended._tag).toBe("Some")
+					}),
+				),
+		)
+
+		it("answer 503 while the member cannot be looked up, which only their requests do", () =>
+			withMember(({ tokenOf, serviceToken, read, directory }) =>
+				Effect.gen(function* () {
+					const token = yield* tokenOf()
+					directory.reads = 0
+					expect(yield* read(token)).toBe(200)
+					expect(directory.reads).toBe(1)
+					expect(yield* read(serviceToken)).toBe(200)
+					expect(directory.reads).toBe(1)
+					directory.away = true
+					expect(yield* read(token)).toBe(503)
+					expect(yield* read(serviceToken)).toBe(200)
+					directory.away = false
+					expect(yield* read(token)).toBe(200)
+				}),
+			))
 	})
 })

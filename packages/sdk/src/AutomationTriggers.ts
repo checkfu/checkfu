@@ -6,6 +6,7 @@ import { SessionStatusIdle } from "./SessionEventNames.ts"
 const ACCEPTED_PLATFORM_EVENTS = [
 	"session.status_idled",
 	"session.status_terminated",
+	"session.outputs_recorded",
 	"automation_run.succeeded",
 	"automation_run.failed",
 	"automation_run.skipped",

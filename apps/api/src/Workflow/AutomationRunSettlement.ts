@@ -199,7 +199,12 @@ export const makeRunSettlement = ({
 			const { public_status: publicStatus, pause_reason: pauseReason } = settlement
 			const { outcome } = run
 			if (!run.isInlineBranch) {
-				yield* automations.forAutomation(run.automationId).releaseRun(run.runId, run.status)
+				const autoStub = automations.forAutomation(run.automationId)
+				yield* autoStub.releaseRun(run.runId, run.status)
+				// A run that ended by opening its last session ends as that session's first turn does.
+				if (publicStatus !== "started" && publicStatus !== "skipped") {
+					yield* autoStub.recordRunEnd(run.runId, publicStatus)
+				}
 				yield* recordRunListing(
 					run.workspaceId,
 					run.runId,

@@ -220,6 +220,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 					size: held.size,
 					sha256: held.sha256,
 					content_type: held.content_type,
+					turn: held.origin_turn,
 				})
 			} else if (held !== null && held.status === "deleted") {
 				skipped.push({ path: file.path, reason: "Its saved file was deleted." })
@@ -342,6 +343,7 @@ export const makeOutputsSaver = Effect.gen(function* () {
 					size: file.size,
 					sha256: file.sha256,
 					content_type,
+					turn,
 				})
 			}
 		}

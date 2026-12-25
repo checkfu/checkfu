@@ -3893,7 +3893,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "d0c8a248632be4c387156ee7749fd33d38577af6eb3c17150fb5f9976817925b"
+						"schemaHash": "2cfd657a4dcdccd0f4a2ee9390df503e48f673d04899d773dcca09ea8c8a3bf4"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3955,6 +3955,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -4006,7 +4007,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12542,7 +12543,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["name"],
-					"schemaHash": "8f59e15e8041ff0347000eb5dd4265dd3470cd9e5e6d2393f255e490457ff580"
+					"schemaHash": "db1141a7a4b5ccfcac52f5ee9060ac8b935a512c00d797c37e14449581918efd"
 				},
 				"responses": {
 					"201": {
@@ -12560,6 +12561,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -12611,7 +12613,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12691,7 +12693,7 @@
 						"vault_ids"
 					],
 					"requiredFields": [],
-					"schemaHash": "544df7e930cd0a98cf756cef7c01a7818b87488a743c6607ffed61d121d38342"
+					"schemaHash": "3d8f6e6956d3556bb7b4db198c946d4860d70edc106c01f59c2c5256b2a4c182"
 				},
 				"responses": {
 					"200": {
@@ -12709,6 +12711,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -12760,7 +12763,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12836,6 +12839,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -12887,7 +12891,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13147,6 +13151,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -13198,7 +13203,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13412,6 +13417,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -13463,7 +13469,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "42664743ee3fd933dfd29389940798d285398ee244534335858be9a9ef9beed2"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -22582,7 +22588,7 @@
 					"vault_ids"
 				],
 				"required": ["name"],
-				"schemaHash": "0dcd3db0032b05a958069bb8b5f06be4507d9241d7fd9b027727a700c170b290"
+				"schemaHash": "377a85dbb8cfd978d9a7b500bbf8ff33d6db7a9cc4b5dbffe45f361bc3b188ac"
 			},
 			"AutomationDraftResource": {
 				"fields": ["automation_id", "draft", "revision", "type"],
@@ -23008,7 +23014,7 @@
 					"type",
 					"vault_ids"
 				],
-				"schemaHash": "07746728899be42696c74dba7523e85be4854bf043de4e97b45e1fae530d2e7e"
+				"schemaHash": "6aa20319e89388deeddeb1ffda264de0cf702036cbde431926d878739e7828f0"
 			},
 			"AutomationWorkflowUsage": {
 				"fields": ["metered_runs", "steps", "tool_calls"],
@@ -23432,9 +23438,9 @@
 				"schemaHash": "0c497ccf8b2b23ed1f1afa36adb55c5033e08f4e7ae8a49a5296946b70ede8b3"
 			},
 			"SessionMachine": {
-				"fields": ["reason", "sleeps_at", "state"],
-				"required": ["reason", "sleeps_at", "state"],
-				"schemaHash": "9b97377908b78ab118d74e75f073c20a09f13bf42c3cbcf214cc3486739932e3"
+				"fields": ["reason", "runner_seen_at", "sleeps_at", "state"],
+				"required": ["reason", "runner_seen_at", "sleeps_at", "state"],
+				"schemaHash": "14f8b7200eeca5982c933eaa53e879e67a905493309032d70c8f639b265a203f"
 			},
 			"SessionRunDiffResource": {
 				"fields": [
@@ -25785,6 +25791,7 @@
 					"AutomationHttpPreview",
 					"AutomationId",
 					"AutomationIncomingTrigger",
+					"AutomationLastRunOutcome",
 					"AutomationModelNode",
 					"AutomationName",
 					"AutomationNode",
@@ -26469,6 +26476,7 @@
 					"AutomationHttpNode",
 					"AutomationHttpPreview",
 					"AutomationId",
+					"AutomationLastRunOutcome",
 					"AutomationListParams",
 					"AutomationNode",
 					"AutomationNodes",
@@ -27486,6 +27494,7 @@
 					"AutomationHttpPreview",
 					"AutomationId",
 					"AutomationIncomingTrigger",
+					"AutomationLastRunOutcome",
 					"AutomationModelNode",
 					"AutomationName",
 					"AutomationNode",
@@ -28049,6 +28058,7 @@
 					"AutomationHttpNode",
 					"AutomationHttpPreview",
 					"AutomationId",
+					"AutomationLastRunOutcome",
 					"AutomationNode",
 					"AutomationNodes",
 					"AutomationQuestion",
@@ -38473,7 +38483,7 @@
 				"AutomationToolTarget",
 				"AutomationTransformNode"
 			],
-			"schemaHash": "0a6049308b22024c0c7091b187de7364aafee84bd795a1aad812f1aff6d6fadc"
+			"schemaHash": "66ac86f9493600fa3c338b9d6a2aa5d42663548bfbe886a68ef86869480fce7b"
 		},
 		"budget": {
 			"fields": [

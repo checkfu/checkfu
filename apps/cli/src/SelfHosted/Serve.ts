@@ -67,11 +67,18 @@ export const machineFailure = (result: RunnerWorkResult): string | undefined => 
 	return lines.length === 0 ? `docker exited with ${result.exit_code}` : lines.join(" / ")
 }
 
+const WORK = {
+	start: "start the machine",
+	exec: "run a command",
+	remove: "remove the machine",
+} as const
+
 export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 	Effect.gen(function* () {
 		const { work, machines, log } = options
 		const jobs = yield* Effect.scope
 		const running = new Map<string, Fiber.Fiber<void> | null>()
+		const givenUp = new Set<string>()
 		let stopping = false
 		let freed = Deferred.makeUnsafe<void>()
 		const free = () => {
@@ -142,10 +149,11 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 			)
 
 		const tell = (item: RunnerWorkItem, result: RunnerWorkResult) => {
-			const failure = item.op === "start" ? machineFailure(result) : undefined
+			const failure =
+				item.op === "start" ? machineFailure(result) : "error" in result ? result.error : undefined
 			return failure === undefined
 				? Effect.void
-				: log(`Could not start the machine of session ${item.session_id}: ${failure}`)
+				: log(`Could not ${WORK[item.op]} of session ${item.session_id}: ${failure}`)
 		}
 
 		const handle = (item: RunnerWorkItem) =>
@@ -156,6 +164,7 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 				Effect.ensuring(
 					Effect.sync(() => {
 						running.delete(item.id)
+						givenUp.delete(item.id)
 						free()
 					}),
 				),
@@ -234,6 +243,15 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 					}
 					yield* log(`Could not send a heartbeat: ${beat.failure.message}`)
 					return
+				}
+				const lost = beat.success.expired.filter((id) => running.has(id) && !givenUp.has(id))
+				if (lost.length > 0) {
+					for (const id of lost) {
+						givenUp.add(id)
+					}
+					yield* log(
+						`Checkfu no longer waits for ${lost.length} ${lost.length === 1 ? "command" : "commands"} of this runner: it had not heard from the runner in time, or was restarted itself. The runner stops ${lost.length === 1 ? "it" : "them"}.`,
+					)
 				}
 				// Not waited for: a command that is slow to stop must not hold up the other sessions' heartbeats.
 				yield* Effect.forkIn(stopItems([...beat.success.cancel, ...beat.success.expired]), jobs)
