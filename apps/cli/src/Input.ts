@@ -1,3 +1,4 @@
+import { joinBytes } from "@checkfu/sdk/JoinBytes"
 import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -80,13 +81,7 @@ const readBoundedBytes = <E extends { readonly message: string }>(
 			),
 		)
 		budget.used += totalBytes
-		const merged = new Uint8Array(totalBytes)
-		let offset = 0
-		for (const chunk of chunks) {
-			merged.set(chunk, offset)
-			offset += chunk.byteLength
-		}
-		return merged
+		return joinBytes(chunks)
 	})
 
 export const decodeUtf8Strict = (
