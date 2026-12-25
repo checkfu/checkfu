@@ -6902,7 +6902,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -7710,7 +7715,12 @@
 																"type": "integer",
 																"minimum": 1,
 																"maximum": 10000,
-																"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+																"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+															},
+															"when_full": {
+																"type": "string",
+																"enum": ["reject", "queue"],
+																"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 															}
 														},
 														"required": ["requests_per_minute", "max_running_sessions"],
@@ -8355,7 +8365,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -8974,7 +8989,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -9628,6 +9648,10 @@
 												"type": "integer",
 												"minimum": 1,
 												"maximum": 10000
+											},
+											"when_full": {
+												"type": "string",
+												"enum": ["reject", "queue"]
 											}
 										},
 										"additionalProperties": false,
@@ -10268,7 +10292,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -10889,7 +10918,12 @@
 													"type": "integer",
 													"minimum": 1,
 													"maximum": 10000,
-													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+													"description": "Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full."
+												},
+												"when_full": {
+													"type": "string",
+													"enum": ["reject", "queue"],
+													"description": "What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does."
 												}
 											},
 											"required": ["requests_per_minute", "max_running_sessions"],
@@ -22821,6 +22855,526 @@
 				}
 			}
 		},
+		"/v1/activity": {
+			"get": {
+				"tags": ["activity"],
+				"operationId": "activity.list",
+				"parameters": [
+					{
+						"name": "from",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Calls of runs that finished at or after this RFC 3339 UTC time; 31 days before to when left out."
+						},
+						"required": false
+					},
+					{
+						"name": "to",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Calls of runs that finished before this RFC 3339 UTC time, at most 31 days after from; now when left out."
+						},
+						"required": false
+					},
+					{
+						"name": "agent_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"description": "Only the calls of this agent."
+						},
+						"required": false
+					},
+					{
+						"name": "session_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Only the calls of this session."
+						},
+						"required": false
+					},
+					{
+						"name": "actor",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only the calls of runs for this person."
+						},
+						"required": false
+					},
+					{
+						"name": "include",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["inputs"],
+							"description": "inputs adds each call's input, as the session's events show it, and records the request in the audit log. Outputs are never included."
+						},
+						"required": false
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^(?:[1-9]\\d?|100)$",
+							"description": "Maximum number of results to return (1-100, default 50)"
+						},
+						"required": false
+					},
+					{
+						"name": "page",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "The next_page value of the previous page, to read the page after it."
+						},
+						"required": false
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "ListActivityResponse",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ListActivityResponse"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												},
+												"resource_id": {
+													"type": "string",
+													"description": "ID of the resource the error is about, when the request named one."
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log.",
+				"summary": "List tool calls across sessions",
+				"x-forge-group-name": "activity",
+				"x-forge-method-name": "list",
+				"x-checkfu-cli": {
+					"groupDescription": "List what agents did across sessions",
+					"intQueryParams": {
+						"limit": {
+							"min": 1,
+							"max": 100,
+							"metavar": "N"
+						}
+					}
+				},
+				"x-checkfu-endpoint": {
+					"group": "activity",
+					"endpoint": "list"
+				},
+				"x-checkfu-mcp": false,
+				"x-checkfu-access": {
+					"principals": ["root_key", "named_key"],
+					"key_scope": "activity:read"
+				}
+			}
+		},
 		"/v1/agents/{agent_id}/profiles": {
 			"get": {
 				"tags": ["agents"],
@@ -27293,6 +27847,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -29345,6 +29903,10 @@
 																		},
 																		"required": ["type"],
 																		"additionalProperties": false
+																	},
+																	"take_replies": {
+																		"type": "boolean",
+																		"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																	}
 																},
 																"required": ["name"],
@@ -30658,6 +31220,10 @@
 																						},
 																						"required": ["type"],
 																						"additionalProperties": false
+																					},
+																					"take_replies": {
+																						"type": "boolean",
+																						"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																					}
 																				},
 																				"required": ["name"],
@@ -32385,6 +32951,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -34083,6 +34653,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -36160,6 +36734,10 @@
 																		},
 																		"required": ["type"],
 																		"additionalProperties": false
+																	},
+																	"take_replies": {
+																		"type": "boolean",
+																		"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																	}
 																},
 																"required": ["name"],
@@ -37497,6 +38075,10 @@
 																						},
 																						"required": ["type"],
 																						"additionalProperties": false
+																					},
+																					"take_replies": {
+																						"type": "boolean",
+																						"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																					}
 																				},
 																				"required": ["name"],
@@ -39219,6 +39801,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -41271,6 +41857,10 @@
 																		},
 																		"required": ["type"],
 																		"additionalProperties": false
+																	},
+																	"take_replies": {
+																		"type": "boolean",
+																		"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																	}
 																},
 																"required": ["name"],
@@ -42503,6 +43093,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -44195,6 +44789,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -46002,6 +46600,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -47827,6 +48429,10 @@
 																			},
 																			"required": ["type"],
 																			"additionalProperties": false
+																		},
+																		"take_replies": {
+																			"type": "boolean",
+																			"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																		}
 																	},
 																	"required": ["name"],
@@ -87126,6 +87732,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -88344,6 +88954,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -90604,6 +91218,10 @@
 																								},
 																								"required": ["type"],
 																								"additionalProperties": false
+																							},
+																							"take_replies": {
+																								"type": "boolean",
+																								"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																							}
 																						},
 																						"required": ["name"],
@@ -92423,6 +93041,10 @@
 																								},
 																								"required": ["type"],
 																								"additionalProperties": false
+																							},
+																							"take_replies": {
+																								"type": "boolean",
+																								"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																							}
 																						},
 																						"required": ["name"],
@@ -93648,6 +94270,10 @@
 																								},
 																								"required": ["type"],
 																								"additionalProperties": false
+																							},
+																							"take_replies": {
+																								"type": "boolean",
+																								"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																							}
 																						},
 																						"required": ["name"],
@@ -95631,6 +96257,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -96849,6 +97479,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -98780,6 +99414,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -99998,6 +100636,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -102201,6 +102843,10 @@
 																				},
 																				"required": ["type"],
 																				"additionalProperties": false
+																			},
+																			"take_replies": {
+																				"type": "boolean",
+																				"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																			}
 																		},
 																		"required": ["name"],
@@ -103814,6 +104460,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -105032,6 +105682,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -108248,7 +108902,7 @@
 									"admission": {
 										"type": "string",
 										"enum": ["reject", "queue"],
-										"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
+										"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
 									},
 									"output_schema": {
 										"type": "object",
@@ -109359,7 +110013,7 @@
 						}
 					}
 				},
-				"description": "Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools.",
+				"description": "Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools.",
 				"summary": "Run a prompt without keeping a session",
 				"requestBody": {
 					"content": {
@@ -110610,6 +111264,10 @@
 																								},
 																								"required": ["type"],
 																								"additionalProperties": false
+																							},
+																							"take_replies": {
+																								"type": "boolean",
+																								"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																							}
 																						},
 																						"required": ["name"],
@@ -118203,7 +118861,20 @@
 			"post": {
 				"tags": ["sessions"],
 				"operationId": "sessions.createEvalRun",
-				"parameters": [],
+				"parameters": [
+					{
+						"name": "idempotency-key",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Optional Idempotency-Key header for safe retries"
+						},
+						"required": false
+					}
+				],
 				"security": [
 					{
 						"bearer": []
@@ -119078,7 +119749,7 @@
 						}
 					}
 				},
-				"description": "Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle.",
+				"description": "Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 				"summary": "Run an eval set",
 				"requestBody": {
 					"content": {
@@ -133133,6 +133804,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -134351,6 +135026,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -136580,6 +137259,10 @@
 																				},
 																				"required": ["type"],
 																				"additionalProperties": false
+																			},
+																			"take_replies": {
+																				"type": "boolean",
+																				"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																			}
 																		},
 																		"required": ["name"],
@@ -137704,6 +138387,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -138922,6 +139609,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -142134,6 +142825,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -143352,6 +144047,10 @@
 																					},
 																					"required": ["type"],
 																					"additionalProperties": false
+																				},
+																				"take_replies": {
+																					"type": "boolean",
+																					"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 																				}
 																			},
 																			"required": ["name"],
@@ -144953,7 +145652,7 @@
 														"admission": {
 															"type": "string",
 															"enum": ["reject", "queue"],
-															"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. reject (default) answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
+															"description": "What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout."
 														},
 														"scheduled_for": {
 															"type": "string",
@@ -154507,6 +155206,18 @@
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
 									},
+									"run_budget_micro_usd": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 999999999999999,
+										"description": "Millionths of one US dollar",
+										"allOf": [
+											{
+												"exclusiveMinimum": 0,
+												"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+											}
+										]
+									},
 									"start": {
 										"type": "string",
 										"pattern": "^[a-z][a-z0-9_]*$",
@@ -155152,6 +155863,18 @@
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
 									},
+									"run_budget_micro_usd": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 999999999999999,
+										"description": "Millionths of one US dollar",
+										"allOf": [
+											{
+												"exclusiveMinimum": 0,
+												"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+											}
+										]
+									},
 									"start": {
 										"type": "string",
 										"pattern": "^[a-z][a-z0-9_]*$",
@@ -155752,6 +156475,18 @@
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
+										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -157086,6 +157821,18 @@
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
 									},
+									"run_budget_micro_usd": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 999999999999999,
+										"description": "Millionths of one US dollar",
+										"allOf": [
+											{
+												"exclusiveMinimum": 0,
+												"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+											}
+										]
+									},
 									"platform_triggers": {
 										"type": "array",
 										"items": {
@@ -157882,6 +158629,18 @@
 													},
 													"connections": {
 														"$ref": "#/components/schemas/AutomationConnections"
+													},
+													"run_budget_micro_usd": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 999999999999999,
+														"description": "Millionths of one US dollar",
+														"allOf": [
+															{
+																"exclusiveMinimum": 0,
+																"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+															}
+														]
 													},
 													"platform_triggers": {
 														"type": "array",
@@ -159233,6 +159992,18 @@
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
 										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
+										},
 										"platform_triggers": {
 											"type": "array",
 											"items": {
@@ -160549,6 +161320,18 @@
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
+										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -161918,6 +162701,26 @@
 									},
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
+									},
+									"run_budget_micro_usd": {
+										"anyOf": [
+											{
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 999999999999999,
+												"description": "Millionths of one US dollar",
+												"allOf": [
+													{
+														"exclusiveMinimum": 0,
+														"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+													}
+												]
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "The most each later run may spend on models, or null to remove the budget."
 									},
 									"platform_triggers": {
 										"type": "array",
@@ -167779,6 +168582,18 @@
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
 										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
+										},
 										"platform_triggers": {
 											"type": "array",
 											"items": {
@@ -169097,6 +169912,18 @@
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
+										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -170426,6 +171253,18 @@
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
+										},
+										"run_budget_micro_usd": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 999999999999999,
+											"description": "Millionths of one US dollar",
+											"allOf": [
+												{
+													"exclusiveMinimum": 0,
+													"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+												}
+											]
 										},
 										"platform_triggers": {
 											"type": "array",
@@ -184128,7 +184967,7 @@
 					"repeatArrayField": {
 						"field": "files",
 						"flag": "file",
-						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional (repeatable)"
+						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), or path with file_id; content_type is optional. Required unless --made-from is given (repeatable)"
 					},
 					"examples": [
 						{
@@ -186975,7 +187814,7 @@
 					"repeatArrayField": {
 						"field": "files",
 						"flag": "file",
-						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional (repeatable)"
+						"description": "File as JSON, YAML, or @file: path with content (and optional encoding), path with file_id, or path with the sha256 of a file to keep from the version being replaced; content_type is optional. Required unless --made-from is given (repeatable)"
 					}
 				},
 				"x-checkfu-access": {
@@ -237039,6 +237878,18 @@
 					"connections": {
 						"$ref": "#/components/schemas/AutomationConnections"
 					},
+					"run_budget_micro_usd": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 999999999999999,
+						"description": "Millionths of one US dollar",
+						"allOf": [
+							{
+								"exclusiveMinimum": 0,
+								"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+							}
+						]
+					},
 					"platform_triggers": {
 						"type": "array",
 						"items": {
@@ -240388,6 +241239,18 @@
 					},
 					"connections": {
 						"$ref": "#/components/schemas/AutomationConnections"
+					},
+					"run_budget_micro_usd": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 999999999999999,
+						"description": "Millionths of one US dollar",
+						"allOf": [
+							{
+								"exclusiveMinimum": 0,
+								"description": "The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation."
+							}
+						]
 					},
 					"platform_triggers": {
 						"type": "array",
@@ -246061,6 +246924,10 @@
 																},
 																"required": ["type"],
 																"additionalProperties": false
+															},
+															"take_replies": {
+																"type": "boolean",
+																"description": "Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false."
 															}
 														},
 														"required": ["name"],
@@ -246406,6 +247273,174 @@
 				"required": ["name", "email"],
 				"additionalProperties": false,
 				"description": "The git identity the agent's sessions commit as. Without one they commit as Checkfu <agent@checkfu.com>."
+			},
+			"ListActivityResponse": {
+				"type": "object",
+				"properties": {
+					"data": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ActivityToolCall"
+						}
+					},
+					"unreadable_calls": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991,
+						"description": "How many calls this page leaves out because their stored event can no longer be read."
+					},
+					"next_page": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Token for the next page, or null when there are no more. A page can be empty and still have a next one."
+					}
+				},
+				"required": ["data", "unreadable_calls", "next_page"],
+				"additionalProperties": false
+			},
+			"ActivityToolCall": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"enum": ["tool_call"]
+					},
+					"id": {
+						"type": "string",
+						"description": "The ID of the tool call's event."
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"agent_id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"agent_version": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991
+					},
+					"session_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"run_id": {
+						"type": "string"
+					},
+					"actor": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The person the run is for. Null when its opening message named no one."
+					},
+					"name": {
+						"type": "string",
+						"description": "The tool."
+					},
+					"mcp_server_name": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The MCP server the tool belongs to. Null for a built-in or custom tool."
+					},
+					"permission": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": ["allow", "ask"]
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "allow: the call ran without asking. ask: it waited for a confirmation. Null when no permission was recorded for it."
+					},
+					"permission_source": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": ["configured", "default", "annotation", "method"],
+								"description": "Why the call was allowed or asked. configured: set on this tool. default: the toolset default. annotation: the server's read-only hint. method: the HTTP method of an OpenAPI operation."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"approved": {
+						"anyOf": [
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The answer to a call that waited for a confirmation: true when it was allowed, false when it was denied. Null when no one answered."
+					},
+					"approved_by": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The actor that answer named. Null when it named no one."
+					},
+					"is_error": {
+						"anyOf": [
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "Whether the call's result was an error. Null when the call has no result."
+					},
+					"input": {
+						"type": "string",
+						"description": "The call's input as JSON, cut to 2000 characters. Present only with include=inputs."
+					}
+				},
+				"required": [
+					"type",
+					"id",
+					"created_at",
+					"agent_id",
+					"agent_version",
+					"session_id",
+					"run_id",
+					"actor",
+					"name",
+					"mcp_server_name",
+					"permission",
+					"permission_source",
+					"approved",
+					"approved_by",
+					"is_error"
+				],
+				"additionalProperties": false
 			},
 			"DecisionsResponse": {
 				"type": "object",
@@ -246785,6 +247820,10 @@
 		{
 			"name": "audit",
 			"description": "Inspect, verify, and export the workspace audit chain."
+		},
+		{
+			"name": "activity",
+			"description": "List the tool calls agents made."
 		},
 		{
 			"name": "agents",

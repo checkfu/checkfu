@@ -96,7 +96,8 @@ import {
 } from "../Webhooks/WebhookEventsLive.ts"
 import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
 import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLive.ts"
-import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
+import type { RunBudgetStanding } from "../Workflow/AutomationStore.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService, SessionStub } from "./SessionClient.ts"
@@ -107,7 +108,8 @@ import {
 	isStoppedBySpend,
 	isAutoDrainableStopReason,
 } from "./SessionState.ts"
-import type { OpenSessionInput } from "./SessionState.ts"
+import type { OpenSessionInput, SessionCoreState } from "./SessionState.ts"
+import { subagentsSettledSpend } from "./SubagentSpend.ts"
 import {
 	DEFAULT_EXTENDED_CONTEXT,
 	EMPTY_MODEL_USAGE,
@@ -302,7 +304,7 @@ export interface SessionRunnerService {
 		/** Queues a steering message when the running turn is not for the message's actor. */
 		readonly steers_own_turn_only?: true
 		/** What the message does at the workspace's running-session limit; it is refused unless told to queue. */
-		readonly admission?: "reject" | "queue"
+		readonly admission?: "reject" | "queue" | "workspace_default"
 		/** The JSON Schema the reply of the turn that reads the message must match; such a message is never steered. */
 		readonly output?: TurnOutputContract
 		readonly verify?: RunVerifyStep
@@ -449,6 +451,7 @@ export interface SessionRunnerService {
 		readonly cost_reported?: boolean
 		readonly cached?: CachedTokens
 		readonly record_workspace_budgets?: boolean
+		readonly budget_run_id?: string | undefined
 		readonly now_ms?: number
 	}) => Effect.Effect<{ readonly ok: boolean; readonly abortRunaway: boolean }>
 }
@@ -580,6 +583,26 @@ const resolveAutomationUnattended = (
  * seal turns, or fork duplicate executions.
  */
 const noopEnsureTurnActive: SessionRunnerService["ensureTurnActive"] = () => Effect.void
+
+/** Tells the Automation run whose budget holds a Session what it has spent, and asks whether it may go on. */
+const reportToRun = (
+	runId: string | undefined,
+	sessionId: string,
+	{ spend, turn }: SessionCoreState,
+): Effect.Effect<RunBudgetStanding> =>
+	runId === undefined
+		? Effect.succeed("open")
+		: Effect.gen(function* () {
+				const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
+				return automations === undefined
+					? "budget_unavailable"
+					: yield* runBudgetStanding(automations, runId, {
+							payer_id: sessionId,
+							turn,
+							spent_micro_usd: spend.settledMicroUsd,
+							unpriced_requests: spend.unpricedRequests,
+						})
+			}).pipe(Effect.catchDefect(() => Effect.succeed("budget_unavailable" as const)))
 
 const toPreloadedWebhookPage = (
 	workspaceId: string,
@@ -758,8 +781,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		claimSessionId: string,
 		// A queued follow-up is counted but never refused, so its inputs are not stranded.
 		refusable = true,
-		// A refused claim waits in the workspace's admission queue until then instead.
-		queueUntil?: number,
+		admission: "reject" | "queue" | "workspace_default" = "reject",
 	): Effect.Effect<
 		| { readonly paused: true }
 		| {
@@ -779,13 +801,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const isDefaultWorkspace = workspaceId === DEFAULT_WORKSPACE_ID
 			let limit: number | null = null
 			let archiveAfterTurns: number | null = null
+			let queues = admission === "queue"
 			if (!isDefaultWorkspace) {
-				const admission = yield* tenants.workspaceAdmission(workspaceId)
-				if (admission.paused) {
+				const workspace = yield* tenants.workspaceAdmission(workspaceId)
+				if (workspace.paused) {
 					return { paused: true as const }
 				}
-				limit = admission.max_running_sessions
-				archiveAfterTurns = admission.event_archive_after_turns
+				limit = workspace.max_running_sessions
+				archiveAfterTurns = workspace.event_archive_after_turns
+				queues ||= admission === "workspace_default" && workspace.queue_when_full
 			}
 			const webhookLimit =
 				includeWebhooks && Option.isSome(webhookEventsOpt) ? WEBHOOK_FANOUT_PAGE_SIZE : null
@@ -801,7 +825,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 					session_id: claimSessionId,
 					seq: nowMs,
 					limit: refusable ? limit : Number.MAX_SAFE_INTEGER,
-					...(queueUntil === undefined ? {} : { queue_until: queueUntil }),
+					...(queues
+						? { queue_until: nowMs + ADMISSION_WAIT_MS }
+						: admission === "workspace_default"
+							? { queue_until_by_default: nowMs + ADMISSION_WAIT_MS }
+							: {}),
 				},
 			})
 			if (ctx.workspace_paused) {
@@ -1906,6 +1934,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				machine_credentials: input.machine_credentials,
 				vault_ids: input.vault_ids,
 				...(input.automation_run === undefined ? {} : { automation_run: input.automation_run }),
+				...(input.budget_run_id === undefined ? {} : { budget_run_id: input.budget_run_id }),
 				...(input.key === undefined ? {} : { key: input.key }),
 				...(input.channel_conversation === undefined
 					? {}
@@ -2152,7 +2181,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							true,
 							input.session_id,
 							true,
-							input.admission === "queue" ? nowMs + ADMISSION_WAIT_MS : undefined,
+							input.admission,
 						)
 						if (turnCtx.paused) {
 							return { result: { status: "workspace_paused" as const }, fork: null }
@@ -3134,21 +3163,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 		})
 	}
 
-	// What a session's subagent sessions have settled, when the session has a model spend limit they count against.
-	const subagentsSpentUnderLimit = (stub: ReturnType<typeof sessions.forSession>) =>
-		Effect.gen(function* () {
-			const spent = yield* Effect.forEach(
-				yield* stub.listSubagentSessions(),
-				(child) =>
-					Effect.map(
-						sessions.forSession(child.sessionId).getSnapshot(),
-						(childSnapshot) => childSnapshot?.state.spend.settledMicroUsd ?? 0,
-					),
-				{ concurrency: 8 },
-			)
-			return spent.reduce((sum, micro) => sum + micro, 0)
-		})
-
 	const beginModelUsage: SessionRunnerService["beginModelUsage"] = (input) =>
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
@@ -3167,17 +3181,27 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId: input.session_id,
 				nowMs,
 			})
-			if (budget === "blocked" || budget === "unavailable" || budget === "unpriced") {
-				// Refusing the call ends the turn through its failure; calls already sent finish.
-				const reason = budget === "blocked" ? "budget_reached" : "budget_unavailable"
-				yield* stub.applyAction({
-					type: "spend_refused",
+			// Refusing the call ends the turn through its failure; calls already sent finish.
+			const refuse = (reason: "budget_reached" | "budget_unavailable") =>
+				Effect.as(stub.applyAction({ type: "spend_refused", reason }), {
+					allowed: false as const,
 					reason,
 				})
-				return { allowed: false as const, reason }
+			if (budget === "blocked" || budget === "unavailable" || budget === "unpriced") {
+				return yield* refuse(budget === "blocked" ? "budget_reached" : "budget_unavailable")
+			}
+			const run = yield* reportToRun(
+				decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
+				input.session_id,
+				snapshot.state,
+			)
+			if (run === "budget_reached" || run === "budget_unavailable") {
+				return yield* refuse(run)
 			}
 			const subagentsSpent =
-				snapshot.state.spend.limitMicroUsd === undefined ? 0 : yield* subagentsSpentUnderLimit(stub)
+				snapshot.state.spend.limitMicroUsd === undefined
+					? 0
+					: yield* subagentsSettledSpend(sessions, yield* stub.listSubagentSessions())
 			// Admission is checked again with the request recorded in one step, after the await above.
 			return yield* stub.admitModelRequest({
 				...(subagentsSpent === 0 ? {} : { subagents_spent_micro_usd: subagentsSpent }),
@@ -3189,7 +3213,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.max_cost_micro_usd === undefined
 					? {}
 					: { max_cost_micro_usd: input.max_cost_micro_usd }),
-				workspace_budget: budget,
+				workspace_budget: run === "within" ? "guarded" : budget,
 				unpriced_acks: snapshot.unpricedAcks ?? 0,
 			})
 		})
@@ -3222,6 +3246,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 				costMicroUsd: input.priced ? input.cost_micro_usd : null,
 			})
 			const stateAfter = transition.state
+			// A report that is lost is made good by the Session's next request.
+			yield* reportToRun(input.budget_run_id, input.session_id, stateAfter)
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)
 			const budgetSettlement =

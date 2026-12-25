@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema"
 import { signToken, verifyToken } from "../Session/SessionToken.ts"
 import type { ApiSignIn } from "./ApiOAuthSignIn.ts"
 import { acceptJson, oauthEndpoint, oauthFetch } from "./OAuthHttp.ts"
+import { tokenAnswer } from "./TokenResponse.ts"
 
 const STATE_PREFIX = "cns_st_"
 export const CONNECT_SIGN_IN_TTL_MS = 10 * 60 * 1000
@@ -89,14 +90,6 @@ export const connectAuthorizationUrl = (
 	return url
 }
 
-const TokenAnswer = Schema.Struct({
-	access_token: Schema.String.check(Schema.isMinLength(1)),
-	token_type: Schema.optionalKey(Schema.String),
-	expires_in: Schema.optionalKey(Schema.Finite),
-	refresh_token: Schema.optionalKey(Schema.NullOr(Schema.String)),
-})
-const decodeTokens = Schema.decodeUnknownOption(TokenAnswer)
-
 export interface ConnectTokens {
 	readonly access_token: string
 	readonly refresh_token: string | null
@@ -141,12 +134,9 @@ export const exchangeConnectCode = async (
 	const body: unknown = await response.json().catch(() => null)
 	const tokens =
 		response.ok && !(typeof body === "object" && body !== null && "error" in body)
-			? Option.getOrNull(decodeTokens(body))
+			? tokenAnswer(body)
 			: null
-	if (
-		tokens === null ||
-		(tokens.token_type !== undefined && tokens.token_type.toLowerCase() !== "bearer")
-	) {
+	if (tokens === null || tokens.token_type.toLowerCase() !== "bearer") {
 		throw new Error("The service did not issue tokens for this sign-in.")
 	}
 	const lifetime = tokens.expires_in ?? signIn.lifetime

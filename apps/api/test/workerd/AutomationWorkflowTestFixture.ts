@@ -3,6 +3,7 @@ import type { CreateAutomationBody } from "@checkfu/sdk/Api"
 import { expect } from "vitest"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 export const WORKER_SETUP_TIMEOUT = 480_000
 
@@ -72,7 +73,7 @@ export const automationWorkflowTestFixture = (
 	const setup = async () => {
 		await start()
 		const [agent, environment] = await Promise.all([
-			createResource("/v1/agents", { name: "Workflow fixture", model: "gpt-4o-mini" }),
+			createResource("/v1/agents", { name: "Workflow fixture", model: TEST_MODEL }),
 			createResource("/v1/environments", { name: "Workflow environment" }),
 		])
 		agentId = agent.id

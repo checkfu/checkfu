@@ -30,6 +30,36 @@ export type SdkFetchRoute<Id extends string = string> = string & {
 	readonly [routeOperation]?: Id
 }
 
+export class ActivityResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the tool calls the workspace's agents made in settled runs, newest finished run first and in order within a run. Runs are kept for 90 days. A request with include=inputs is recorded in the audit log. */
+	list(
+		params?: PromiseOperationTypes["activity.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["activity.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["activity.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "activity.list",
+				method: "GET",
+				path: "/v1/activity",
+				safety: "idempotent",
+				query: ["from", "to", "agent_id", "session_id", "actor", "include", "limit", "page"],
+			},
+			{ query: params },
+			options,
+		)
+	}
+}
+
 export class AgentsVersionsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -2151,14 +2181,20 @@ export class EvalRunsResource {
 		)
 	}
 
-	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. */
+	/** Run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
 	create(
 		params: PromiseOperationTypes["evalRuns.create"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["evalRuns.create"]["result"]>> {
 		return callOperation(
 			this.#runtime,
-			{ id: "evalRuns.create", method: "POST", path: "/v1/eval_runs", safety: "pre-commit-only" },
+			{
+				id: "evalRuns.create",
+				method: "POST",
+				path: "/v1/eval_runs",
+				safety: "idempotency-key-gated",
+				key: "optional",
+			},
 			{ body: params },
 			options,
 		)
@@ -3972,7 +4008,7 @@ export class RunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. */
+	/** Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. While the workspace runs max_running_sessions sessions the request is refused with 429, also when limits.when_full is queue. An agent with replies_only set runs without a machine or file tools. */
 	create(
 		params: PromiseOperationTypes["runs.create"]["body"],
 		options?: PromiseRequestOptions<never>,
@@ -6054,6 +6090,7 @@ export class WorkspacesResource {
 }
 
 export class PromiseResources {
+	readonly activity: ActivityResource
 	readonly agents: AgentsResource
 	readonly apiKeys: ApiKeysResource
 	readonly artifacts: ArtifactsResource
@@ -6089,6 +6126,7 @@ export class PromiseResources {
 	readonly workspaces: WorkspacesResource
 
 	constructor(runtime: PromiseSdkRuntime) {
+		this.activity = new ActivityResource(runtime)
 		this.agents = new AgentsResource(runtime)
 		this.apiKeys = new ApiKeysResource(runtime)
 		this.artifacts = new ArtifactsResource(runtime)
@@ -6308,6 +6346,7 @@ export type JsonAgentToolset = {
 		readonly name: JsonBuiltinToolName
 		readonly enabled?: boolean
 		readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+		readonly take_replies?: boolean
 	}>
 }
 export type JsonBrowserToolName = "browser" | "request_browser_handoff"
@@ -6491,6 +6530,7 @@ export type JsonAgentToolInput =
 				readonly name: JsonBuiltinToolName
 				readonly enabled?: boolean
 				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+				readonly take_replies?: boolean
 			}>
 	  }
 	| {
@@ -6814,6 +6854,7 @@ export type JsonAgentToolInputInput =
 						readonly name: JsonBuiltinToolNameInput
 						readonly enabled?: boolean | undefined
 						readonly permission_policy?: { readonly type: JsonPermissionPolicyInput } | undefined
+						readonly take_replies?: boolean | undefined
 				  }>
 				| undefined
 	  }
@@ -8548,6 +8589,7 @@ export type JsonCreateAutomationBodyInput = {
 	readonly start?: string | undefined
 	readonly nodes?: { readonly [key: string]: JsonAutomationNodeInput } | undefined
 	readonly connections?: { readonly [key: string]: string } | undefined
+	readonly run_budget_micro_usd?: number | undefined
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTriggerInput> | undefined
 	readonly polling?:
 		| JsonAutomationCatalogPollingInput
@@ -8617,6 +8659,7 @@ export type JsonAutomationDraftDocument = {
 	readonly start?: string
 	readonly nodes?: { readonly [key: string]: JsonAutomationNode }
 	readonly connections?: { readonly [key: string]: string }
+	readonly run_budget_micro_usd?: number
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 	readonly polling?:
 		| JsonAutomationCatalogPolling
@@ -8691,6 +8734,7 @@ export type JsonAutomationDraftDocumentInput = {
 	readonly start?: string | undefined
 	readonly nodes?: { readonly [key: string]: JsonAutomationNodeInput } | undefined
 	readonly connections?: { readonly [key: string]: string } | undefined
+	readonly run_budget_micro_usd?: number | undefined
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTriggerInput> | undefined
 	readonly polling?:
 		| JsonAutomationCatalogPollingInput
@@ -8802,6 +8846,7 @@ export type JsonUpdateAutomationBodyInput = {
 	readonly start?: string | undefined
 	readonly nodes?: { readonly [key: string]: JsonAutomationNodeInput } | undefined
 	readonly connections?: { readonly [key: string]: string } | undefined
+	readonly run_budget_micro_usd?: number | null | undefined
 	readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTriggerInput> | undefined
 	readonly polling?:
 		| JsonAutomationCatalogPollingInput
@@ -10140,6 +10185,7 @@ export type JsonWorkspaceStatus = "active" | "archived" | "erasing" | "erased"
 export type JsonWorkspaceLimits = {
 	readonly requests_per_minute: 3000 | 15_000 | 60_000
 	readonly max_running_sessions: number
+	readonly when_full: "reject" | "queue"
 }
 export type JsonWorkspaceEventArchiveAfterTurns = number | null
 export type JsonCreateWorkspaceBodyInput = {
@@ -10164,6 +10210,7 @@ export type JsonUpdateWorkspaceBodyInput = {
 		| {
 				readonly requests_per_minute?: 3000 | 15_000 | 60_000 | undefined
 				readonly max_running_sessions?: number | undefined
+				readonly when_full?: "reject" | "queue" | undefined
 		  }
 		| undefined
 	readonly event_archive_after_turns?: number | null | undefined
@@ -10673,6 +10720,42 @@ export type JsonMemoryStoreSnapshot = {
 }
 /** The plain path, query, body and result types of every operation, by operation ID. */
 export interface PromiseOperationTypes {
+	"activity.list": {
+		readonly path: never
+		readonly query: {
+			readonly from?: string | undefined
+			readonly to?: string | undefined
+			readonly agent_id?: string | undefined
+			readonly session_id?: string | undefined
+			readonly actor?: string | undefined
+			readonly include?: "inputs" | undefined
+			readonly limit?: number | undefined
+			readonly page?: string | undefined
+		}
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "tool_call"
+				readonly id: string
+				readonly created_at: string
+				readonly agent_id: string
+				readonly agent_version: number
+				readonly session_id: string
+				readonly run_id: string
+				readonly actor: string | null
+				readonly name: string
+				readonly mcp_server_name: string | null
+				readonly permission: "allow" | "ask" | null
+				readonly permission_source: "configured" | "default" | "annotation" | "method" | null
+				readonly approved: boolean | null
+				readonly approved_by: string | null
+				readonly is_error: boolean | null
+				readonly input?: string
+			}>
+			readonly unreadable_calls: number
+			readonly next_page: string | null
+		}
+	}
 	"agents.archive": {
 		readonly path: { readonly agent_id: string }
 		readonly query: { readonly version?: number | undefined }
@@ -11845,6 +11928,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -11929,6 +12013,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -12027,6 +12112,7 @@ export interface PromiseOperationTypes {
 				readonly start: string
 				readonly nodes: { readonly [key: string]: JsonAutomationNode }
 				readonly connections?: { readonly [key: string]: string }
+				readonly run_budget_micro_usd?: number
 				readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 				readonly polling?:
 					| JsonAutomationCatalogPolling
@@ -12101,6 +12187,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -12207,6 +12294,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -12298,6 +12386,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -12359,6 +12448,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: {
 			readonly connections?: { readonly [key: string]: string } | undefined
+			readonly run_budget_micro_usd?: number | undefined
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNodeInput }
 			readonly automation_id?: string | undefined
@@ -12393,6 +12483,7 @@ export interface PromiseOperationTypes {
 		readonly query: never
 		readonly body: {
 			readonly connections?: { readonly [key: string]: string } | undefined
+			readonly run_budget_micro_usd?: number | undefined
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNodeInput }
 		}
@@ -12442,6 +12533,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling
@@ -12514,6 +12606,7 @@ export interface PromiseOperationTypes {
 			readonly start: string
 			readonly nodes: { readonly [key: string]: JsonAutomationNode }
 			readonly connections?: { readonly [key: string]: string }
+			readonly run_budget_micro_usd?: number
 			readonly platform_triggers?: ReadonlyArray<JsonAutomationPlatformTrigger>
 			readonly polling?:
 				| JsonAutomationCatalogPolling

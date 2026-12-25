@@ -30,6 +30,7 @@ export interface SessionInputsService {
 		readonly inputs: string
 		readonly key?: string
 		readonly model_spend_limit_micro_usd?: number
+		readonly budget_run_id?: string
 	}) => Effect.Effect<void, SessionInputsRefused | SessionInputsUnavailable>
 }
 
