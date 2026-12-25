@@ -16,6 +16,7 @@ import { makeApiHandler } from "../../src/Http/Router.ts"
 import type { ChannelImageDownload } from "../../src/Connection/VaultChannelFile.ts"
 import { InboundChannels, InboundChannelsLive } from "../../src/Incoming/InboundChannels.ts"
 import { InboundChannelVault } from "../../src/Incoming/InboundChannelVault.ts"
+import type { ChannelSendFailure } from "../../src/Incoming/InboundChannelVault.ts"
 import { InboundSecrets } from "../../src/Incoming/InboundSecrets.ts"
 import { makeMemoryObjectStorage } from "../../src/MemoryObjectStorage.ts"
 import { ProviderCredentialRegistry } from "../../src/Connection/ProviderCredentialRegistry.ts"
@@ -128,6 +129,11 @@ export const inWorld = async (
 		readonly checks: { before: Effect.Effect<void> }
 		/** What the chat platform answers when an attachment is read. */
 		readonly attachments: { read: Effect.Effect<ChannelImageDownload> }
+		/** What the chat platform and the credential's vault answer when a reply is sent. */
+		readonly platform: {
+			access: "active" | "unavailable" | "ended"
+			answers: () => ChannelSendFailure | undefined
+		}
 		readonly call: (
 			method: string,
 			path: string,
@@ -144,6 +150,7 @@ export const inWorld = async (
 	)
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
+	const platform: World["platform"] = { access: "active", answers: () => undefined }
 	const attachments: World["attachments"] = { read: Effect.succeed({ status: "refused" }) }
 	try {
 		await Effect.runPromise(
@@ -167,7 +174,7 @@ export const inWorld = async (
 											installation: { team: "TLOCAL", botUser: "UBOT" },
 										},
 									),
-								active: () => Effect.succeed("active" as const),
+								active: () => Effect.sync(() => platform.access),
 								typing: () => Effect.succeed(false),
 								file: () => Effect.suspend(() => attachments.read),
 								reply: (
@@ -177,6 +184,10 @@ export const inWorld = async (
 									content: string | { readonly text: string },
 								) =>
 									Effect.sync(() => {
+										const failure = platform.answers()
+										if (failure !== undefined) {
+											return failure
+										}
 										replies.push(typeof content === "string" ? content : content.text)
 										return {
 											status: "sent",
@@ -201,6 +212,7 @@ export const inWorld = async (
 					replies,
 					checks,
 					attachments,
+					platform,
 					call: (method, path, payload, workspace) =>
 						Effect.gen(function* () {
 							const response = yield* sendRequest(fetch, {

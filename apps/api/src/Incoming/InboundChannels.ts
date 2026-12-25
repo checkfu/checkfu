@@ -2880,8 +2880,12 @@ const channelObject = Effect.gen(function* () {
 				if (access !== "active") {
 					return access === "unavailable" ? "retry" : "credential_unavailable"
 				}
-				// An identity deleted since the delivery arrived no longer admits its sender.
-				if (owned.channel.senders?.type === "linked" && !(yield* admitsSender(owned, job.sender))) {
+				// The channel may have stopped admitting the sender since the delivery arrived.
+				if (!(yield* admitsSender(owned, job.sender))) {
+					yield* record(owned.channel.id, "ignored", job.thread, {
+						...senderOf(job.sender),
+						reason: "sender_not_admitted",
+					})
 					return null
 				}
 				const holder = yield* holderOf(owned, job.thread)
