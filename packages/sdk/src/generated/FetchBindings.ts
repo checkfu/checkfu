@@ -42,10 +42,10 @@ export class ActivityResource {
 		params?: PromiseOperationTypes["activity.list"]["query"],
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
-		CursorPage<ItemOf<PromiseOperationTypes["activity.list"]["result"]>>,
+		PageOf<PromiseOperationTypes["activity.list"]["result"]>,
 		ItemOf<PromiseOperationTypes["activity.list"]["result"]>
 	> {
-		return listOperation(
+		return listOperation<PromiseOperationTypes["activity.list"]["result"]>(
 			this.#runtime,
 			{
 				id: "activity.list",
