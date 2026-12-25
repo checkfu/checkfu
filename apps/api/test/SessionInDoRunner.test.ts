@@ -2311,7 +2311,7 @@ describe("Messages of other senders", () => {
 							if (ran.length === 1) {
 								yield* release.await
 							} else if (ran.length === 2) {
-								yield* Effect.never
+								return yield* Effect.never
 							}
 							return makeReply("done")
 						}),
@@ -2361,11 +2361,8 @@ describe("Messages of other senders", () => {
 							controller = build()
 							clockMs = deadline
 							yield* Effect.promise(() => controller.fireAlarm(clockMs))
-							yield* Effect.promise(() =>
-								vi.waitFor(async () =>
-									expect((await Effect.runPromise(controller.getState())).status).toBe("idle"),
-								),
-							)
+							const settled = yield* runner.waitForTurnSettlement(sessionId, 3, "2 seconds")
+							expect(settled.snapshot?.status).toBe("idle")
 							expect(ran.slice(2)).toEqual([
 								`${nextTurn} ${nextActor}`,
 								...(takenBack ? [] : ["3 carol"]),
