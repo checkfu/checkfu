@@ -300,14 +300,18 @@ it.live(
 				return yield* Effect.die("Missing baseline")
 			}
 			const now = template.created_at + 100_000
-			const seed = (i: number, override: string | null) =>
-				tenant.createEvalRun({
-					...template,
-					workspace_id: DEFAULT_WORKSPACE_ID,
-					id: "evrun_" + i.toString(16).padStart(24, "0"),
-					created_at: now,
-					system_override: override,
-				})
+			const seed = (i: number, override: string | null) => {
+				const id = "evrun_" + i.toString(16).padStart(24, "0")
+				return tenant
+					.createEvalRun({
+						...template,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						id,
+						created_at: now,
+						system_override: override,
+					})
+					.pipe(Effect.as(id))
+			}
 			for (let i = 1; i <= 50; i++) {
 				yield* seed(i, "Unrelated " + i)
 			}
@@ -315,7 +319,7 @@ it.live(
 			expect(yield* rows()).toHaveLength(54)
 			yield* seed(51, null)
 			const newest = yield* seed(52, null)
-			expect(ids(yield* get)).toEqual([newest.id, first.data[0]?.test?.eval_run_id])
+			expect(ids(yield* get)).toEqual([newest, first.data[0]?.test?.eval_run_id])
 			yield* edit({ cases: [{ id: "b", input: "B", expected: "Other" }] })
 			const trial = yield* launch(agent.id, system)
 			expect(yield* get).toMatchObject({
@@ -323,7 +327,7 @@ it.live(
 				data: [{ test: { eval_run_id: trial.id, better: "undecided" } }],
 			})
 			const changed = yield* test
-			expect(changed.baseline?.eval_run_id).not.toBe(newest.id)
+			expect(changed.baseline?.eval_run_id).not.toBe(newest)
 			expect(changed.data[0]?.test?.eval_run_id).toBe(trial.id)
 			yield* edit({ graders: [{ type: "exact_match" }] })
 			expect(yield* get).toMatchObject({ baseline: null, data: [{ test: null }] })

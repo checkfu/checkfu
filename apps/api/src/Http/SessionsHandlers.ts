@@ -148,7 +148,7 @@ import {
 	openApiServers,
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
-import { CreateEvalSetBody, MAX_WORKSPACE_WRITE_BYTES } from "@checkfu/sdk/Api"
+import { MAX_WORKSPACE_WRITE_BYTES, UpdateEvalSetBody } from "@checkfu/sdk/Api"
 import type {
 	AgentToolInput,
 	CreateEvalRunBody,
@@ -1827,7 +1827,7 @@ const evalSetNotFound = (id: string, version?: number) =>
 		resource_id: id,
 	})
 
-const validEvalSet = Schema.is(CreateEvalSetBody)
+const validEvalSet = Schema.is(UpdateEvalSetBody)
 
 const storedEvalSet = (body: EvalSetBody) =>
 	Effect.as(checkGraders(body), {
@@ -5401,7 +5401,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							cases.length === 0
 								? null
 								: {
-										name: `Suggested cases for ${agent.name}`.slice(0, 200),
+										name: `Suggested cases for ${agent.name}`
+											.replaceAll(/\p{Cc}+/gu, " ")
+											.slice(0, 200),
 										cases: cases.map(({ id, input, expected }) => ({
 											id,
 											input,
@@ -5485,7 +5487,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							cases: payload.cases ?? prior.cases,
 							graders: payload.graders ?? prior.graders,
 						}
-						if (!validEvalSet({ name: payload.name ?? current.name, ...merged })) {
+						if (!validEvalSet(merged)) {
 							return yield* reject(
 								400,
 								`An eval set's cases and graders are at most ${MAX_EVAL_SET_BYTES} bytes of JSON.`,
