@@ -875,6 +875,29 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
+	it("refuses another model while a call waits for its answer, and takes it once the turn has ended", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const path = `/v1/sessions/${id}`
+				expect((yield* send(call, id, [message("deploy")])).status).toBe(200)
+				const use = find(yield* until(call, id, waiting(1), "no pause"), "agent.mcp_tool_use")
+				const waitingSession = (yield* call("GET", path)).body
+				expect(waitingSession.status).toBe("idle")
+
+				expect((yield* call("POST", `${path}/runtime`, { model: "gpt-4o" })).status).toBe(409)
+				expect((yield* call("GET", path)).body.runtime).toEqual(waitingSession.runtime)
+
+				expect((yield* send(call, id, [confirm(use.id, "allow", null)])).status).toBe(200)
+				yield* until(call, id, ended, "turn did not end")
+				expect(yield* call("POST", `${path}/runtime`, { model: "gpt-4o" })).toMatchObject({
+					status: 200,
+					body: { runtime: { model: { id: "gpt-4o" } } },
+				})
+			}),
+		)
+	}, 30_000)
+
 	it("tells the model a call was denied, with the person's reason, and never runs it", async () => {
 		await world((call) =>
 			Effect.gen(function* () {

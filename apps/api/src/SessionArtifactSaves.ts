@@ -1,7 +1,6 @@
 import { ArtifactId, encodeMadeFrom } from "@checkfu/domain/Artifact"
 import { FileId } from "@checkfu/domain/File"
 import { LISTED } from "@checkfu/domain/Listing"
-import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { ARTIFACT_MOUNT_ROOT, artifactsOf } from "@checkfu/domain/Session"
 import { isApiErrorEnvelope } from "@checkfu/sdk/Errors"
 import {
@@ -35,11 +34,11 @@ import {
 } from "./Http/ArtifactsHandlers.ts"
 import type { ResolvedFiles } from "./Http/ArtifactsHandlers.ts"
 import { reject } from "./Http/HttpHelpers.ts"
+import { makeResourceEvents } from "./ResourceEvents.ts"
 import { ResourceInputError } from "./ResourceInputError.ts"
 import { SessionClient } from "./Session/SessionClient.ts"
 import { SessionResources } from "./SessionResources.ts"
 import { TenantClient } from "./Tenant/TenantClient.ts"
-import { AutomationRunExecutor } from "./Workflow/AutomationRunExecutorService.ts"
 import {
 	isArtifactCaptureDirectory,
 	MAX_TOOL_ARTIFACT_FILE_BYTES,
@@ -124,10 +123,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 	const { build, loadFiles, copyIn, stage } = yield* artifactWrites
 	const { loadManifest, requireActive } = yield* artifactReads
 	const resourcesOf = yield* SessionResources
-	const automationExecutor = Option.getOrUndefined(
-		yield* Effect.serviceOption(AutomationRunExecutor),
-	)
-	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+	const publishEvent = yield* makeResourceEvents
 
 	const workspaceOf = (sessionId: string): Effect.Effect<WorkspaceId> =>
 		Effect.gen(function* () {
@@ -403,29 +399,17 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 								return yield* retry()
 							}
 							yield* tenant.recordListingRows([artifactListingRow(added.artifact, LISTED)], [])
-							if (webhookEvents !== undefined) {
-								yield* webhookEvents
-									.publish({
-										event_id: `evt_artifact_${id}_${added.artifact.version}`,
-										event_type: "artifact.version_added",
-										resource_type: "artifact",
-										resource_id: id,
-										workspace_id: workspaceId,
-										occurred_at: added.artifact.updated_at,
-									})
-									.pipe(Effect.ignore)
-							}
-							if (automationExecutor !== undefined) {
-								yield* automationExecutor.dispatchPlatformEvent({
-									workspaceId,
-									eventId: `evt_artifact_${id}_${added.artifact.version}`,
-									eventType: "artifact.version_added",
-									resourceId: id,
-									resourceType: "artifact",
-									occurredAt: added.artifact.updated_at,
-									originSessionId: sessionId,
-								})
-							}
+							yield* publishEvent(
+								{
+									event_id: `evt_artifact_${id}_${added.artifact.version}`,
+									event_type: "artifact.version_added",
+									resource_type: "artifact",
+									resource_id: id,
+									workspace_id: workspaceId,
+									occurred_at: added.artifact.updated_at,
+								},
+								sessionId,
+							)
 							return saved(added.artifact.version, true)
 						}
 						let reservation = state?.open_reservation ?? 0
@@ -487,29 +471,17 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 							return yield* retry()
 						}
 						yield* tenant.recordListingRows([artifactListingRow(created.artifact, LISTED)], [])
-						if (webhookEvents !== undefined) {
-							yield* webhookEvents
-								.publish({
-									event_id: `evt_artifact_${id}_${created.artifact.version}`,
-									event_type: "artifact.created",
-									resource_type: "artifact",
-									resource_id: id,
-									workspace_id: workspaceId,
-									occurred_at: created.artifact.created_at,
-								})
-								.pipe(Effect.ignore)
-						}
-						if (automationExecutor !== undefined) {
-							yield* automationExecutor.dispatchPlatformEvent({
-								workspaceId,
-								eventId: `evt_artifact_${id}_${created.artifact.version}`,
-								eventType: "artifact.created",
-								resourceId: id,
-								resourceType: "artifact",
-								occurredAt: created.artifact.created_at,
-								originSessionId: sessionId,
-							})
-						}
+						yield* publishEvent(
+							{
+								event_id: `evt_artifact_${id}_${created.artifact.version}`,
+								event_type: "artifact.created",
+								resource_type: "artifact",
+								resource_id: id,
+								workspace_id: workspaceId,
+								occurred_at: created.artifact.created_at,
+							},
+							sessionId,
+						)
 						return saved(created.artifact.version, true)
 					}).pipe(Effect.catchTag("ArtifactReservationStale", retry))
 

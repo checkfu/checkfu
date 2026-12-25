@@ -41,6 +41,7 @@ import {
 	hasAutomationSessionInputs,
 	IncomingAutomationEvent,
 	incomingEventText,
+	isWorkflowParked,
 	nextPlatformAutomationOrigin,
 	overrideAutomationSessionInputs,
 	renderStartingMessage,
@@ -122,6 +123,7 @@ import { LocalAutomationRun } from "./AutomationRun.do.ts"
 import { AutomationRunExecutor, startEventRun } from "./AutomationRunExecutorService.ts"
 import type {
 	AutomationRunExecutorService,
+	PlatformEventInput,
 	RecoverableStepCandidate,
 	StartAutomationRunInput,
 	StartAutomationRunResult,
@@ -481,6 +483,9 @@ const agentTurnRingMs = (runningMs: number) => Math.min(15_000, 2000 + Math.floo
 
 const sourceUnavailable = new Error("Platform source unavailable")
 const unavailableSource = () => Effect.die(sourceUnavailable)
+
+const runEventType = (status: AutomationRunSettlement["public_status"]) =>
+	status === "started" ? "automation_run.succeeded" : (`automation_run.${status}` as const)
 
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const remoteAutomations = yield* AutomationClient
@@ -1230,6 +1235,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		readonly graphJson: string
 		readonly createdAt: number
 		readonly isInlineBranch: boolean
+		/** Every step of the run is recorded, and only its outcome is left to settle. */
+		readonly ended?: boolean
 		readonly branchStart?: string
 		readonly inheritedInputs?: ReadonlyArray<AutomationRunStep>
 		readonly priorSteps?: ReadonlyArray<AutomationRunStep>
@@ -1776,6 +1783,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								settledParallelBranches: (nodeId) => settledBranchesByNode.get(nodeId),
 							}),
 					...(effectivePriorSteps === undefined ? {} : { priorSteps: effectivePriorSteps }),
+					...(params.ended === true ? { ended: true } : {}),
 					...(stepPositionOffset === 0 ? {} : { stepPositionOffset }),
 					resumeStepStartedAt: (id, visit) => {
 						currentStep = { node: id, visit }
@@ -1886,7 +1894,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									),
 							}),
 					startStep: () => checkStopStatus(),
-					finishStep: (position, startedAt, step, afterWait) =>
+					finishStep: (position, startedAt, step, next) =>
 						Effect.gen(function* () {
 							const nowMs = yield* Clock.currentTimeMillis
 							const completed: AutomationRunStep = {
@@ -1935,7 +1943,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										...pos,
 										active_wait: null,
 										pending_join: null,
-										in_flight: afterWait,
 									}),
 								}
 							} else {
@@ -1951,6 +1958,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									...(persistedInheritedSteps === undefined
 										? {}
 										: { inherited_steps: persistedInheritedSteps }),
+									...(next === undefined ? {} : { next }),
 								} satisfies StoredRunProgress),
 							})
 							if (checkpoint !== undefined && saved.position_json !== checkpoint.position_json) {
@@ -2151,6 +2159,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 											turn: sent.turn,
 											agent: sent.agent,
 											since: sent.since,
+											criteria: sent.criteria,
 										}
 									: undefined
 							const sessionPrefix = params.isInlineBranch
@@ -2186,11 +2195,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							let turn = opened.turn
 							const sessionId = opened.session_id
 							const criteria = node.criteria
-							const trace: Array<CriteriaAttemptRecord> = []
-							let attempt = 1
+							const trace: Array<CriteriaAttemptRecord> = [...(resumed?.criteria ?? [])]
+							let sentAt = resumed?.since
 							for (;;) {
+								const attempt = trace.length + 1
 								const nowMs = yield* Clock.currentTimeMillis
-								const since = (trace.length === 0 ? resumed?.since : undefined) ?? nowMs
+								const since = sentAt ?? nowMs
 								yield* patchPosition((cur) => ({
 									...cur,
 									active_session: {
@@ -2200,13 +2210,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										visit,
 										agent: opened.agent,
 										since,
+										...(trace.length === 0 ? {} : { criteria: trace }),
 									},
 								}))
 								// in a piece driven inside the run's object, a step asks after its turn and
-								// rings the object again while it runs; a revision's turn is waited on
+								// rings the object again while it runs
 								const timeoutSeconds = node.timeout ?? 3600
-								const pieced =
-									(yield* LocalAutomationRun)?.runId === params.runId && trace.length === 0
+								const pieced = (yield* LocalAutomationRun)?.runId === params.runId
 								const reply = yield* readSettledAgentTurn(
 									sessionId,
 									turn,
@@ -2220,7 +2230,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									parkedForWait = true
 									return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
 								}
-								yield* patchPosition((cur) => ({ ...cur, active_session: null }))
 								if (reply.exit !== "done" || criteria === undefined) {
 									return {
 										...reply,
@@ -2386,6 +2395,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										workspace_id: params.workspaceId,
 										automationId: params.automationId,
 										text: revisionMessage,
+										event_id: `workflow-revision/${params.runId}/${nodeVisitKey(id, visit)}/${attempt}`,
 									}),
 									(result) => result.status === "concurrency_limited",
 									node.timeout ?? 3600,
@@ -2412,10 +2422,16 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										},
 									}
 								}
-								attempt += 1
 								turn = sent.turn
+								sentAt = undefined
 							}
-						}),
+						}).pipe(
+							Effect.tap((result) =>
+								isWorkflowParked(result)
+									? Effect.void
+									: patchPosition((cur) => ({ ...cur, active_session: null })),
+							),
+						),
 					consolidate: (step, node) =>
 						Effect.gen(function* () {
 							const model = Option.getOrUndefined(modelOpt)
@@ -3744,10 +3760,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					publicStatus,
 					publicStatus === "failed",
 				)
-				const eventType =
-					publicStatus === "started"
-						? "automation_run.succeeded"
-						: (`automation_run.${publicStatus}` as const)
+				const eventType = runEventType(publicStatus)
 				yield* publishWebhook({
 					event_id: `evt_${run.runId}_${eventType.slice("automation_run.".length)}`,
 					event_type: eventType,
@@ -3756,20 +3769,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					workspace_id: run.workspaceId,
 					automation_id: run.automationId,
 				})
-				const occurredAt = yield* Clock.currentTimeMillis
-				// Other Automations that follow this run's outcome start in the background.
-				yield* forkBackground(
-					dispatchPlatformEvent({
-						workspaceId: run.workspaceId,
-						eventId: `evt_${run.runId}_${eventType}`,
-						eventType,
-						resourceId: run.runId,
-						resourceType: "automation_run",
-						occurredAt,
-						automationId: run.automationId,
-					}).pipe(Effect.catchCause((cause) => Effect.logError("Run event not dispatched", cause))),
-					scope,
-				)
 			}
 			yield* notifyParentOfSettlement(run.runId, run.trigger, {
 				status: publicStatus,
@@ -3799,6 +3798,19 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			if (publicStatus === "cancelled") {
 				yield* cancelChildren(run.runId)
+			}
+			if (!run.isInlineBranch) {
+				const eventType = runEventType(publicStatus)
+				// Starts the Automations that follow this run's outcome, each once per event id.
+				yield* sendPlatformEvent({
+					workspaceId: run.workspaceId,
+					eventId: `evt_${run.runId}_${eventType}`,
+					eventType,
+					resourceId: run.runId,
+					resourceType: "automation_run",
+					occurredAt: yield* Clock.currentTimeMillis,
+					automationId: run.automationId,
+				})
 			}
 		})
 
@@ -4704,11 +4716,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				: executeGraphRun({ ...resume.params, runDetails: resume.details }),
 		)
 
-	// What drives a running run on from the node it had in flight, or from its start when `fresh`
-	// allows one not yet begun. A node in flight is taken up when it waits on an agent's turn, which
-	// any drive can ask after; an action a cut drive left in flight is taken up only when
-	// `recovering`, by the recovery tick, as a run silent for its interval. Undefined when the run
-	// is parked, ended or between nodes.
+	// What drives a running run on from the node it had in flight or the one after its last step, or
+	// from its start when `fresh` allows one not yet begun. A node in flight is taken up when it waits
+	// on an agent's turn, which any drive can ask after; whatever else a cut drive left is taken up
+	// only when `recovering`, by the recovery tick, as a run silent for its interval. Undefined when
+	// the run is parked or ended.
 	const continueRun = (
 		runId: string,
 		how: {
@@ -4738,28 +4750,30 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			// read last: a piece starts from these details without reading them again
 			const details = yield* runStub.getDetails()
 			const position = parseRunPosition(details.position_json)
-			const inFlight = position.in_flight
 			const sent = position.active_session
 			const progress = parseRunProgress(details.progress_json)
-			const begun = inFlight !== undefined || progress.steps.length > 0
+			const marked = position.in_flight
+			const recorded = progress.steps.some(
+				(step) => step.node === marked?.node && (step.visit ?? 1) === marked.visit,
+			)
+			const inFlight = recorded ? undefined : marked
+			const node = inFlight === undefined ? progress.next : inFlight.node
 			// a drive cut before it opened the wait it is parked on takes its node up again
 			const parkedOn = (position.active_wait ?? position.pending_join)?.wait_id
 			const parked =
 				parkedOn !== undefined && !(how.recovering && (yield* runStub.getWait(parkedOn)) === null)
 			if (
 				details.cancel_requested ||
-				(inFlight === undefined
-					? begun || !how.fresh
+				(node === undefined
+					? progress.steps.length > 0 || !how.fresh
 					: !how.recovering &&
-						!(sent?.node === inFlight.node && sent.visit === inFlight.visit) &&
-						!(
-							position.active_batch?.node === inFlight.node &&
-							position.active_batch.visit === inFlight.visit
-						)) ||
-				parked ||
-				progress.steps.some(
-					(step) => step.node === inFlight?.node && (step.visit ?? 1) === inFlight.visit,
-				)
+						(inFlight === undefined ||
+							(!(sent?.node === inFlight.node && sent.visit === inFlight.visit) &&
+								!(
+									position.active_batch?.node === inFlight.node &&
+									position.active_batch.visit === inFlight.visit
+								)))) ||
+				parked
 			) {
 				return undefined
 			}
@@ -4770,7 +4784,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				workspaceId: WorkspaceId.make(meta.tenantId),
 				config,
 				details: autoDetails,
-				trigger: inFlight === undefined ? trigger : { ...trigger, start_node: inFlight.node },
+				trigger: typeof node === "string" ? { ...trigger, start_node: node } : trigger,
+				...(node === null ? { ended: true } : {}),
 				graphJson: meta.graphJson,
 				createdAt: meta.createdAt,
 				isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
@@ -5266,7 +5281,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				)
 			}
 		})
-	const dispatchPlatformEvent: AutomationRunExecutorService["dispatchPlatformEvent"] = (event) =>
+	const sendPlatformEvent = (event: PlatformEventInput): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			if (!isPlatformEvent(event.eventType)) {
 				return
@@ -5279,7 +5294,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			const page = { event, attempt: yield* nextUuid(), after: "", first }
 			yield* (remoteAutomations.dispatchPlatform ?? inlinePage)(page)
-		}).pipe(Effect.catchDefect((defect) => Effect.logError("dispatchPlatformEvent defect", defect)))
+		})
+	const dispatchPlatformEvent: AutomationRunExecutorService["dispatchPlatformEvent"] = (event) =>
+		sendPlatformEvent(event).pipe(
+			Effect.catchDefect((defect) => Effect.logError("dispatchPlatformEvent defect", defect)),
+		)
 
 	return {
 		startRun,
