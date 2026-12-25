@@ -136,6 +136,7 @@ import type {
 	WorkspacePreparation,
 } from "../../src/Workspace/WorkspaceShapes.ts"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type * as Schema from "effect/Schema"
 import { allowedHostsOf } from "../../src/Workspace/MachineEgress.ts"
 import { readSkill } from "../../src/Skills/ReadSkill.ts"
 import { SkillReader } from "../../src/Skills/SkillReader.ts"
@@ -1544,8 +1545,44 @@ const openApiJsonPath = runsFromSource(import.meta.url)
 	? "../../public/openapi.json"
 	: "../../../public/openapi.json"
 
-export const openApiDocument = <Document>(): Document =>
-	JSON.parse(readFileSync(new URL(openApiJsonPath, import.meta.url), "utf8")) as Document
+const isJsonList = (value: Schema.Json): value is ReadonlyArray<Schema.Json> => Array.isArray(value)
+
+/** The published document, whose paths have every reference written out except to a `kept` schema or into itself. */
+export const openApiDocument = <Document>(kept: ReadonlyArray<string> = []): Document => {
+	const document = JSON.parse(readFileSync(new URL(openApiJsonPath, import.meta.url), "utf8")) as {
+		readonly paths: Schema.JsonObject
+		readonly components: Readonly<Record<string, Schema.JsonObject>>
+	}
+	const expand = (value: Schema.Json, within: ReadonlyArray<string>): Schema.Json => {
+		if (isJsonList(value)) {
+			return value.map((entry) => expand(entry, within))
+		}
+		if (typeof value !== "object" || value === null) {
+			return value
+		}
+		const reference = value["$ref"]
+		if (typeof reference !== "string") {
+			return Object.fromEntries(
+				Object.entries(value).map(([key, entry]) => [key, expand(entry, within)]),
+			)
+		}
+		const [kind = "", name = ""] = reference.split("/").slice(-2)
+		const found = document.components[kind]?.[name]
+		return found === undefined || kept.includes(name) || within.includes(name)
+			? value
+			: expand(found, [...within, name])
+	}
+	const paths = Object.defineProperties(
+		{},
+		Object.fromEntries(
+			Object.entries(document.paths).map(([path, item]) => [
+				path,
+				{ enumerable: true, get: () => expand(item, []) },
+			]),
+		),
+	)
+	return { ...document, paths } as Document
+}
 
 export const sendRequest = (
 	fetchEffect: Effect.Effect<

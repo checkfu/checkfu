@@ -96,8 +96,18 @@ it("describes the raw provider route separately from endpoint management", () =>
 	})
 	const schemaAt = (operation: Schema.JsonObject, status: number) => {
 		const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
-		const response = jsonObject(jsonObject(operation["responses"])[String(status)])
-		return jsonObject(jsonObject(jsonObject(response["content"])["application/json"])["schema"])
+		const read = (value: unknown): Schema.JsonObject => {
+			const found = jsonObject(value)
+			const reference = found["$ref"]
+			return typeof reference === "string"
+				? reference
+						.split("/")
+						.slice(1)
+						.reduce((from, key) => jsonObject(from[key]), document)
+				: found
+		}
+		const response = read(jsonObject(operation["responses"])[String(status)])
+		return read(jsonObject(jsonObject(response["content"])["application/json"])["schema"])
 	}
 	const responseVariants = schemaAt(delivery, 200)["anyOf"]
 	expect(responseVariants).toHaveLength(6)

@@ -1165,7 +1165,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				}
 			>
 			readonly components?: { readonly schemas?: Record<string, JsonSchemaNode> }
-		}>()
+		}>(["SessionEvent", "SessionEventPreview"])
 		const schemas = spec.components?.schemas ?? {}
 		const resolve = (node: JsonSchemaNode | undefined): JsonSchemaNode | undefined => {
 			if (node?.$ref === undefined) {

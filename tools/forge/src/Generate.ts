@@ -23,6 +23,7 @@ import { generateCliFiles } from "./CliTransformer.ts"
 import { generateDocsTables } from "./DocsTables.ts"
 import { generateMcpFiles } from "./McpTransformer.ts"
 import { exportDeterministicOpenApiJson } from "./OpenApiExport.ts"
+import { shareOpenApiSchemas } from "./OpenApiShare.ts"
 import { generateSdkFiles } from "./SdkTransformer.ts"
 import { pythonClient } from "./Python.ts"
 
@@ -191,6 +192,7 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 		)
 	}
 	const openApiJson = exportDeterministicOpenApiJson()
+	const published = shareOpenApiSchemas(openApiJson)
 	const forge = parse(openApiJson)
 	const cliFiles = generateCliFiles(forge)
 	const sdkFiles = generateSdkFiles(forge)
@@ -199,15 +201,15 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 	return [
 		{
 			relativePath: "openapi.json",
-			content: openApiJson,
+			content: published,
 		},
 		{
 			relativePath: "apps/api/public/openapi.json",
-			content: openApiJson,
+			content: published,
 		},
 		{
 			relativePath: "apps/docs/openapi.json",
-			content: openApiJson,
+			content: published,
 		},
 		...generateApplySchemas(),
 		{ relativePath: "apps/app/src/generated/AgentStarters.ts", content: agentStarters() },
