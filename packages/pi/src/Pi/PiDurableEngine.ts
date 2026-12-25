@@ -1723,7 +1723,12 @@ const settledOutcome = (
 			}
 			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
-			const error = mapUnansweredToError(settled.reason, failed, savedCredential)
+			const error = mapUnansweredToError(
+				settled.reason,
+				failed,
+				snapshot.toolEvents.length > 0,
+				savedCredential,
+			)
 			const status = failed === undefined ? undefined : providerFailureStatus(failed)
 			yield* Effect.logWarning("pi turn unanswered").pipe(
 				Effect.annotateLogs({
