@@ -1,3 +1,4 @@
+import { AutomationId } from "@checkfu/domain/Automation"
 import { FileId } from "@checkfu/domain/File"
 import { SessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
@@ -12,6 +13,8 @@ import { sessionFileId } from "../src/Files/OutputsSaverLive.ts"
 import { SessionArtifactSaves, sessionArtifactId } from "../src/SessionArtifactSaves.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { ResourceEvents } from "../src/ResourceEvents.ts"
+import { makeWorkflowArtifacts } from "../src/Workflow/WorkflowArtifacts.ts"
 import { makeWorkflowFiles } from "../src/Workflow/WorkflowFiles.ts"
 import {
 	MAX_TOOL_ARTIFACT_FILES,
@@ -694,7 +697,7 @@ describe("An artifact the agent saves", () => {
 				)
 				const writeFile = yield* makeWorkflowFiles.pipe(Effect.provideService(TenantClient, cut))
 				const written = yield* again(
-					writeFile(DEFAULT_WORKSPACE_ID, "arun_cut", "save", {
+					writeFile(DEFAULT_WORKSPACE_ID, AutomationId.make("auto_cut"), "arun_cut", "save", {
 						type: "file",
 						action: "write",
 						name: "b.txt",
@@ -713,6 +716,55 @@ describe("An artifact the agent saves", () => {
 					yield* lookupArtifactWorkspace(saved.ok ? saved.artifact_id : ""),
 					yield* lookupArtifactWorkspace((yield* json<ArtifactBody>(posted)).id),
 				]).toEqual(Array.from({ length: 4 }, () => DEFAULT_WORKSPACE_ID))
+			}),
+		))
+
+	it("sends the event of a workflow step's File or Artifact version once, even when sending fails or the step runs again", () =>
+		withSessions((apiFetch) =>
+			Effect.gen(function* () {
+				const sent: Array<readonly [string, unknown]> = []
+				// The step's File or version is saved by then, so an event that fails must not fail it.
+				const recorded = Effect.provideService(ResourceEvents, (event, origin) =>
+					Effect.sync(() => void sent.push([event.event_type, origin])).pipe(
+						Effect.andThen(Effect.die(new Error("offline"))),
+					),
+				)
+				const writeFile = yield* makeWorkflowFiles.pipe(recorded)
+				const saveArtifact = yield* makeWorkflowArtifacts.pipe(recorded)
+				const { id } = yield* json<ArtifactBody>(
+					yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/artifacts",
+						headers: { ...AUTH_HEADERS, "idempotency-key": "repeated-step" },
+						body: { name: "Report", files: [{ path: "a.txt", content: "one" }] },
+					}),
+				)
+				const automation = AutomationId.make("auto_repeated")
+				const step = Effect.all([
+					writeFile(DEFAULT_WORKSPACE_ID, automation, "arun_repeated", "write", {
+						type: "file",
+						action: "write",
+						name: "b.txt",
+						mime_type: "text/plain",
+						content: "b",
+						then: { out: null, error: null },
+					}),
+					saveArtifact(DEFAULT_WORKSPACE_ID, automation, "arun_repeated", "save", {
+						type: "artifact",
+						action: "save",
+						artifact_id: id,
+						expected_version: "1",
+						files: [{ path: "a.txt", content: "two" }],
+						then: { out: null, error: null, conflict: null },
+					}),
+				]).pipe(Effect.orDie)
+				const first = yield* step
+				expect(yield* step).toEqual(first)
+				const origin = { automation_id: automation, run_id: "arun_repeated" }
+				expect(sent).toEqual([
+					["file.created", origin],
+					["artifact.version_added", origin],
+				])
 			}),
 		))
 

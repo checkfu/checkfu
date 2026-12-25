@@ -2,6 +2,7 @@ import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
+import type * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import type { PlatformEventInput } from "./Workflow/AutomationRunExecutorService.ts"
@@ -74,6 +75,11 @@ export const ResourceEventsLive = Layer.effect(
 				})
 			})
 	}),
+)
+
+/** For work that is already saved: an event that cannot be sent does not fail it. */
+export const logUnsentEvent = Effect.catchCause((cause: Cause.Cause<never>) =>
+	Effect.logWarning("Resource event not published", cause),
 )
 
 export const ResourceEventsNoop = Layer.succeed(ResourceEvents, () => Effect.void)

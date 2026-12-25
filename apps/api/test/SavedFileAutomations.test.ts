@@ -21,6 +21,14 @@ import {
 
 const OUTPUTS = "/mnt/session/outputs"
 const end = { type: "end", result: "{{trigger.body.automation_id}}" }
+const write = {
+	type: "file",
+	action: "write",
+	name: "copy.txt",
+	mime_type: "text/plain",
+	content: "copy",
+	then: { out: "end", error: null },
+}
 const agentStep = { type: "agent", then: { done: "end", needs_action: null, error: null } }
 
 type Harness = ReturnType<typeof makePiDurableTestLayer>
@@ -442,3 +450,77 @@ it("reads the run of a workflow's message from the message's id", () => {
 	expect(runOfWorkflowMessage("workflow-later/arun_auto_0a1b_12")).toBeUndefined()
 	expect(runOfWorkflowMessage("evt_auto_0a1b_12")).toBeUndefined()
 })
+
+it(
+	"starts another Automation once for a File or Artifact a step saves, and never its own",
+	{
+		timeout: 60_000,
+	},
+	() =>
+		inWorld(({ automation, call, producers }) =>
+			Effect.gen(function* () {
+				const file = yield* call("POST", "/v1/artifacts", {
+					name: "Report",
+					files: [{ path: "a.txt", content: "one" }],
+				})
+				const save = {
+					type: "artifact",
+					action: "save",
+					artifact_id: file.id,
+					expected_version: "{{trigger.body.version}}",
+					files: [{ path: "a.txt", content: "two" }],
+					then: { out: "end", error: null, conflict: null },
+				}
+				const files = yield* automation("Files", "file.created", end)
+				const versions = yield* automation("Versions", "artifact.version_added", end)
+				const writer = yield* automation("Writer", "file.created", write)
+				const saver = yield* automation("Saver", "artifact.version_added", save)
+				const run = (id: string, body: Schema.JsonObject) =>
+					call("POST", `/v1/automations/${id}/run_with_input`, { input: body })
+				yield* run(writer, {})
+				expect(yield* producers(files)).toEqual([writer])
+				expect(yield* producers(writer)).toHaveLength(1)
+				yield* run(saver, { version: 1 })
+				expect(yield* producers(versions)).toEqual([saver])
+				expect(yield* producers(saver)).toHaveLength(1)
+			}),
+		),
+)
+
+it("ends a chain of Automations that each write a File", { timeout: 60_000 }, () =>
+	inWorld(({ automation, call, producers }) =>
+		Effect.gen(function* () {
+			const ids: Array<string> = []
+			for (const name of ["A", "B", "C", "D", "E"]) {
+				ids.push(yield* automation(name, "file.created", write))
+			}
+			const [first = "", second = "", ...rest] = ids
+			const run = call("POST", `/v1/automations/${first}/run`)
+			yield* Effect.forEach(rest, (id) => call("POST", `/v1/automations/${id}/pause`))
+			yield* run
+			// Two of them do not start each other back and forth.
+			expect(yield* producers(second)).toEqual([first])
+			expect(yield* producers(first)).toEqual([null])
+			yield* Effect.forEach(rest, (id) => call("POST", `/v1/automations/${id}/unpause`))
+			yield* run
+			expect(yield* producers(first)).toEqual([null, null])
+			const started = yield* Effect.forEach([second, ...rest], producers)
+			// The first run above, then 4 runs that each start 3, that each start 2, which start none.
+			expect(started.flat()).toHaveLength(1 + 4 + 4 * 3 + 4 * 3 * 2)
+		}),
+	),
+)
+
+it("ends a chain of Automations whose shared helper writes a File", { timeout: 60_000 }, () =>
+	inWorld(({ automation, call, producers }) =>
+		Effect.gen(function* () {
+			const helper = yield* automation("Helper", "file.deleted", write)
+			const step = { type: "run", automation_id: helper, then: { out: "end", error: null } }
+			const first = yield* automation("First", "file.created", step)
+			const second = yield* automation("Second", "file.created", step)
+			yield* call("POST", `/v1/automations/${first}/run`)
+			expect(yield* producers(second)).toEqual([helper])
+			expect(yield* producers(first)).toEqual([null])
+		}),
+	),
+)
