@@ -65,6 +65,7 @@ const withFiles = <A>(
 	run: (world: {
 		readonly open: (path: string, headers?: Record<string, string>) => Effect.Effect<Response>
 		readonly store: World["fileStore"]
+		readonly storage: FileStore["Service"]
 		readonly retryDeletes: (at: number) => Effect.Effect<void>
 		readonly call: (
 			method: string,
@@ -143,6 +144,7 @@ const withFiles = <A>(
 				return yield* run({
 					open: (path, headers = {}) => sendRequest(apiFetch, { method: "GET", path, headers }),
 					store: fileStore,
+					storage,
 					retryDeletes: (at) =>
 						Effect.promise(() =>
 							tenantClient.runAlarms(DEFAULT_WORKSPACE_ID, at, {
@@ -299,7 +301,7 @@ describe("Files API", () => {
 	it("uploads a file in parts, resumes after a missing part, and completes it once its SHA-256 matches", () => {
 		let clock = Date.UTC(2026, 11, 19)
 		return withFiles(
-			({ send, call, store }) =>
+			({ send, call, store, storage }) =>
 				Effect.gen(function* () {
 					const data = bytesOf(FILE_PART_BYTES + 1000)
 					const started = yield* send({
@@ -340,6 +342,12 @@ describe("Files API", () => {
 					).toEqual([2])
 
 					expect((yield* part(1, data.subarray(0, FILE_PART_BYTES))).status).toBe(200)
+					// a completion cut after it joined the parts leaves the upload to be completed again
+					yield* Effect.orDie(storage.joinParts(upload.id))
+					expect(
+						(yield* json<UploadBody>(yield* call("GET", `/v1/files/${upload.id}/upload`)))
+							.uploaded_parts,
+					).toEqual([1, 2])
 					const done = yield* complete(sha256(data))
 					expect(done.status).toBe(201)
 					const file = yield* json<FileBody>(done)
@@ -697,17 +705,27 @@ describe("Files API", () => {
 		)
 	})
 
-	it("takes the content type from the query, then the filename, then a default", () =>
+	it("takes the content type from the query, then the header, then the filename, then a default", () =>
 		withFiles(({ upload }) =>
 			Effect.gen(function* () {
-				const typeOf = (query: string) =>
+				const typeOf = (query: string, header = "application/octet-stream") =>
 					Effect.map(
-						Effect.flatMap(upload(query, bytesOf(4)), json<FileBody>),
+						Effect.flatMap(upload(query, bytesOf(4), { "content-type": header }), json<FileBody>),
 						(file) => file.content_type,
 					)
 				expect(yield* typeOf("filename=notes.md")).toBe("text/markdown")
 				expect(yield* typeOf("filename=notes.md&content_type=text%2Fplain")).toBe("text/plain")
 				expect(yield* typeOf("filename=data")).toBe("application/octet-stream")
+				expect(yield* typeOf("filename=data", "text/csv; charset=utf-8")).toBe(
+					"text/csv; charset=utf-8",
+				)
+				expect(yield* typeOf("filename=notes.md", "text/plain")).toBe("text/plain")
+				expect(yield* typeOf("filename=data&content_type=text%2Fplain", "text/csv")).toBe(
+					"text/plain",
+				)
+				for (const untyped of ["application/x-www-form-urlencoded", "not a type"]) {
+					expect(yield* typeOf("filename=notes.md", untyped), untyped).toBe("text/markdown")
+				}
 			}),
 		))
 

@@ -12,7 +12,7 @@ To inspect one turn without setting up delivery, [read its trace](/concepts/sess
 Use a workspace root key. Give the full public HTTPS ingestion URL, including the path. The collector must accept OTLP JSON over HTTP. A workspace can have five exporters.
 
 ```sh
-checkfu otel-exporters create <<'JSON'
+EXPORTER_ID=$(checkfu otel-exporters create --transform id -r <<'JSON'
 {
   "name": "Operations",
   "endpoint": "https://collector.example.com/v1/traces",
@@ -21,6 +21,7 @@ checkfu otel-exporters create <<'JSON'
   "sample_rate": 0.25
 }
 JSON
+)
 ```
 
 This exports about one in four turns that finish after registration. Sampling applies to whole turns. Set `sample_rate` to `1` for every turn or `0` for none. Disabling automatic delivery still allows test spans.

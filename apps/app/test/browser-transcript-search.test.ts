@@ -373,9 +373,7 @@ it.skipIf(!required && !chrome)(
 							})
 							await until(
 								() =>
-									evaluate<boolean>(
-										'document.body.innerText.includes("Cost unavailable · 0 metered requests")',
-									),
+									evaluate<boolean>('document.body.innerText.includes("No metered requests yet")'),
 								"model usage to load alongside the transcript",
 							)
 							await send("Input.dispatchKeyEvent", {

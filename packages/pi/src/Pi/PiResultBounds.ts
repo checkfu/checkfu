@@ -3,18 +3,13 @@ import { boundOutput, utf8ByteLength } from "@earendil-works/chord/output"
 import type { OutputLimits } from "@earendil-works/chord/output"
 import { ToolTask, defineExtension, hook } from "@earendil-works/pi-durable"
 import type { ToolExecutionResult, ToolRegistration } from "@earendil-works/pi-durable"
+import { MODEL_TEXT_LIMITS } from "../Protocol/Limits.ts"
 
 /** Maximum serialized byte budget for a single persisted Pi Durable storage row. */
 export const STORAGE_ROW_BYTES = 2_000_000
 
-const PI_TEXT_BYTES = 50 * 1024
-
 /** Default tool output byte, line, and head-retention limits applied when a tool declares none. */
-const PI_DEFAULT_LIMITS: OutputLimits = {
-	maxBytes: PI_TEXT_BYTES,
-	maxLines: 2000,
-	retain: "head",
-}
+const PI_DEFAULT_LIMITS: OutputLimits = { ...MODEL_TEXT_LIMITS, retain: "head" }
 
 /** Resolves effective `OutputLimits` for a tool registration by filling defaults from `PI_DEFAULT_LIMITS`. */
 const outputLimitsOf = (tool: Pick<ToolRegistration, "outputLimits">): OutputLimits => ({
@@ -26,7 +21,7 @@ const outputLimitsOf = (tool: Pick<ToolRegistration, "outputLimits">): OutputLim
 const ENTRY_RESERVE_BYTES = 64 * 1024
 
 /** Maximum serialized byte budget allocated to diagnostics attached to a single tool result. */
-const DIAGNOSTIC_BUDGET_BYTES = PI_TEXT_BYTES
+const DIAGNOSTIC_BUDGET_BYTES = MODEL_TEXT_LIMITS.maxBytes
 
 /** Maximum number of diagnostic entries retained on a single tool result. */
 const MAX_RESULT_DIAGNOSTICS = 64

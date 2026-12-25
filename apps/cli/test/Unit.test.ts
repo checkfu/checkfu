@@ -26,7 +26,7 @@ import {
 } from "../src/TerminalOutput.ts"
 import { evaluateTransform, formatOutput, parseTransform } from "../src/Transform.ts"
 import { configurationChanges, desiredBody } from "../src/Project/Resources.ts"
-import type { Agent, Environment } from "@checkfu/sdk/Api"
+import type { Agent, Automation, Environment } from "@checkfu/sdk/Api"
 
 const toWebRequest = (input: RequestInfo | URL, init?: RequestInit): Request =>
 	typeof input === "string" || "href" in input ? new Request(input, init) : input
@@ -1522,6 +1522,37 @@ describe("agent fields left out of a file", () => {
 			}),
 		).toEqual({})
 	})
+})
+
+it("removes an automation's run budget the file no longer names", () => {
+	const saved = {
+		type: "automation",
+		name: "Report",
+		description: null,
+		agent: null,
+		environment_id: null,
+		initial_events: null,
+		schedule: null,
+		resources: [],
+		vault_ids: [],
+		mcp_server_credentials: [],
+		machine_credentials: [],
+		custom_tools: "refuse",
+		approvals: "refuse",
+		metadata: {},
+		start: "done",
+		nodes: { done: { type: "end", result: "Done" } },
+		run_budget_micro_usd: 5_000_000,
+	} as unknown as Automation
+	const file = desiredBody({
+		kind: "automation",
+		body: {
+			name: "Report",
+			start: "done",
+			nodes: { done: { type: "end", result: "Done" } },
+		},
+	})
+	expect(configurationChanges(saved, file.body)).toEqual({ run_budget_micro_usd: null })
 })
 
 describe("agent skill pins", () => {

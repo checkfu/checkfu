@@ -9,6 +9,7 @@ import { runCli } from "./Cli.ts"
 import { INTERRUPTED_EXIT_CODE, isCliFailure } from "./Errors.ts"
 import { SigintCoordinator, makeSigintController } from "./Signals.ts"
 import { escapeTerminalControlCharacters } from "./TerminalOutput.ts"
+import * as TypedLines from "./TypedLines.ts"
 
 const releaseStdin = () => {
 	process.stdin.pause()
@@ -22,7 +23,10 @@ export const startCli = (
 	program: ReturnType<typeof runCli> = runCli(),
 ) => {
 	const sigintController = makeSigintController()
-	const layer = Layer.merge(platform, Layer.succeed(SigintCoordinator, sigintController))
+	const layer = Layer.merge(
+		TypedLines.layer.pipe(Layer.provideMerge(platform)),
+		Layer.succeed(SigintCoordinator, sigintController),
+	)
 
 	const runMain = Runtime.makeRunMain(({ fiber, teardown }) => {
 		let exitSignalCode: number | undefined

@@ -32,7 +32,7 @@ export const AgentStarters = Html.component({
 		view: (h) => {
 			const { draft, blocked } = h.props
 			const suggestions = valueOf(h.queries.models)
-			const starterModel = draft.model.trim() || suggestions?.items[0]?.id || "o3"
+			const starterModel = draft.model.trim() || suggestions?.items[0]?.id || ""
 			const showStarters =
 				same(draft, { ...emptyDraft, model: draft.model }) ||
 				starters.some((item) => same(draft, starterDraft(item, draft.model)))

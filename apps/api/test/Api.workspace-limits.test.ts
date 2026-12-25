@@ -317,7 +317,12 @@ it(
 					const refused = yield* call("GET", "/v1/agents", undefined, headers)
 					expect(refused).toMatchObject({
 						status: 429,
-						body: { error: { code: "workspace_rate_limited" } },
+						body: {
+							error: {
+								code: "workspace_rate_limited",
+								message: `Workspace ${workspace} made more than 15000 requests in the last minute. Try again in 60 seconds.`,
+							},
+						},
 						retryAfter: "60",
 					})
 					expect((yield* call("GET", "/v1/agents")).status).toBe(200)
