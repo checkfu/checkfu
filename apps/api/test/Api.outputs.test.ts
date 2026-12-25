@@ -121,6 +121,8 @@ const withSessions = async (
 			readonly outputs: (sessionId: string) => Effect.Effect<OutputsBody>
 			readonly replies: (sessionId: string) => Effect.Effect<ReadonlyArray<string>>
 			readonly textOf: (fileId: string) => Effect.Effect<string>
+			/** The reads of file records the API made, in order. */
+			readonly fileReads: Array<string>
 		},
 	) => Effect.Effect<void, never, RuntimeContext | Layer.Success<World["layer"]>>,
 	saveTimeout: Duration.Input = "180 seconds",
@@ -134,7 +136,29 @@ const withSessions = async (
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				const { fetch: apiFetch } = yield* makeApiHandler
+				const tenants = yield* TenantClient
+				const fileReads: Array<string> = []
+				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(TenantClient, {
+						...tenants,
+						forTenant: (id) => {
+							const tenant = tenants.forTenant(id)
+							return {
+								...tenant,
+								getFile: (file) =>
+									Effect.suspend(() => {
+										fileReads.push("one")
+										return tenant.getFile(file)
+									}),
+								getFiles: (files) =>
+									Effect.suspend(() => {
+										fileReads.push("many")
+										return tenant.getFiles(files)
+									}),
+							}
+						},
+					}),
+				)
 				const agent = yield* json<{ id: string }>(
 					yield* request(apiFetch, "POST", "/v1/agents", { name: "Agent", model: "gpt-4o-mini" }),
 				)
@@ -143,6 +167,7 @@ const withSessions = async (
 				)
 				yield* run(apiFetch, {
 					...world,
+					fileReads,
 					replyAndSave: (sessionId, input, turn) =>
 						Effect.gen(function* () {
 							yield* sendAndSettle(apiFetch, sessionId, input, turn)
@@ -329,7 +354,16 @@ describe("A session's outputs", () => {
 			withSessions(
 				(
 					apiFetch,
-					{ replyAndSave, workspaceFiles, fileStore, onTurn, createSession, outputs, textOf },
+					{
+						replyAndSave,
+						workspaceFiles,
+						fileStore,
+						onTurn,
+						createSession,
+						outputs,
+						textOf,
+						fileReads,
+					},
 				) =>
 					Effect.gen(function* () {
 						const session = yield* createSession
@@ -390,7 +424,9 @@ describe("A session's outputs", () => {
 						expect(yield* textOf(older.data[1]?.files[0]?.id ?? "")).toBe("one")
 						expect(yield* textOf(older.data[0]?.files[0]?.id ?? "")).toBe("two")
 						yield* request(apiFetch, "DELETE", `/v1/files/${first.files[2]?.id}`)
+						fileReads.length = 0
 						const retained = yield* history(historyPath)
+						expect(fileReads).toEqual(["many"])
 						expect(retained.data.map((capture) => capture.turn)).toEqual([1, 2, 3, 4])
 						expect(retained.data[0]?.files).toEqual(first.files.slice(0, 2))
 						expect((yield* request(apiFetch, "GET", `${historyPath}?limit=11`)).status).toBe(400)

@@ -777,6 +777,13 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		return row === undefined ? null : decodeFileRow(row)
 	}
 
+	const getFiles = (ids: ReadonlyArray<string>): ReadonlyArray<TenantFileRecord> =>
+		sqlAll(
+			sql,
+			"SELECT * FROM files_v2 WHERE id IN (SELECT value FROM json_each(?))",
+			JSON.stringify(ids),
+		).map(decodeFileRow)
+
 	const reserveFile = (input: {
 		readonly id: string
 		readonly workspace_id: string
@@ -2737,6 +2744,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			deleteDirectory("automation_directory", "automation_id", automationId),
 		// Files
 		getFile,
+		getFiles,
 		reserveFile,
 		expireFileReservation,
 		createFile,

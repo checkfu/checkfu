@@ -1,6 +1,5 @@
 import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
-import { FileId } from "@checkfu/domain/File"
 import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
 import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
@@ -90,7 +89,7 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import type { SessionToolConfirmationRecord } from "../Session/SessionRuntimeStore.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import type { SessionEventRow } from "../Session/SessionStore.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, readFiles } from "../Tenant/TenantClient.ts"
 import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
 import {
 	catalogChannel,
@@ -2733,10 +2732,11 @@ const channelObject = Effect.gen(function* () {
 				}
 				if (image !== null && snapshot.status === "running") {
 					const next = [...messageState.unsentImages, image]
-					const tenant = tenants.forTenant(owned.workspaceId)
-					const sizes = yield* Effect.forEach(next, ({ file_id }) =>
-						Effect.map(tenant.getFile(FileId.make(file_id)), (file) => file?.size ?? 0),
+					const files = yield* readFiles(
+						tenants.forTenant(owned.workspaceId),
+						next.map(({ file_id }) => file_id),
 					)
+					const sizes = next.map(({ file_id }) => files.get(file_id)?.size ?? 0)
 					if (
 						next.length > MAX_MESSAGE_IMAGES ||
 						queuedImagesTooLarge([...messageState.unsentTexts, text], sizes) !== undefined

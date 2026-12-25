@@ -69,6 +69,12 @@ export const inputs = {
 		key: MessageAgentBody.fields.key,
 		actor: MessageAgentBody.fields.actor,
 		timeout_ms: MessageAgentBody.fields.timeout_ms,
+		idempotency_key: Schema.optionalKey(
+			Schema.String.annotate({
+				description:
+					"A new value for each message; send it again with a retry, so the message is sent once",
+			}),
+		),
 	}),
 	delegate_task: Schema.Struct({
 		// Tool arguments are kept by clients and model providers, so no tool takes a repository token.

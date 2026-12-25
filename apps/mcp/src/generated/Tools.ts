@@ -136,11 +136,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "agents_message",
 		title: "Message an agent",
 		description:
-			"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out.",
+			"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false.",
 		method: "POST",
 		path: "/v1/agents/{agent_id}/message",
 		readOnly: false,
 		body: "{ input: string, key?: string, actor?: string, wait?: boolean, timeout_ms?: integer }",
+		idempotencyKey: "optional",
 		idempotent: false,
 		destructive: false,
 	},

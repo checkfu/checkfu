@@ -144,7 +144,7 @@ import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import type { FileId } from "@checkfu/domain/File"
-import { MAX_OUTPUT_FILES, decodeSavedOutputs, decodeSkippedOutputs } from "@checkfu/domain/Outputs"
+import { decodeSavedOutputs, decodeSkippedOutputs } from "@checkfu/domain/Outputs"
 import { modelUsageResource, sessionUsageResource } from "./ModelUsageResources.ts"
 import { readTurnTrace } from "../Session/TurnTrace.ts"
 import { LISTED, LIST_PAGE_MAX, listingSearchKey } from "@checkfu/domain/Listing"
@@ -316,7 +316,7 @@ import type {
 import { sessionRunStatus } from "../Session/SessionRunStatus.ts"
 import { makeIssueHandlers, makeListRunIndex } from "./RunsHandlers.ts"
 import { profileVersion } from "./AgentProfiles.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
+import { TenantClient, readFiles } from "../Tenant/TenantClient.ts"
 import type { TenantEvalStore } from "../Tenant/TenantEvalStore.ts"
 import type { KeyedRun } from "../Tenant/TenantRunIndex.ts"
 import type {
@@ -1868,22 +1868,30 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const sessions = yield* SessionClient
 		const goneFiles = (workspaceId: string, resources: SessionResources) =>
 			Effect.gen(function* () {
-				const tenant = tenants.forTenant(workspaceId)
-				const now = yield* Clock.currentTimeMillis
-				const gone = yield* Effect.forEach(
-					resources.flatMap((resource) => (resource.type === "file" ? [resource.file_id] : [])),
-					(fileId) =>
-						Effect.map(tenant.getFile(fileId), (state) =>
-							state === null ||
-							state.status !== "ready" ||
-							(state.expires_at !== null && state.expires_at <= now)
-								? [fileId]
-								: [],
-						),
-					{ concurrency: 8 },
+				const mounted = resources.flatMap((resource) =>
+					resource.type === "file" ? [resource.file_id] : [],
 				)
-				return new Set(gone.flat())
+				const files = yield* readFiles(tenants.forTenant(workspaceId), mounted)
+				return new Set(mounted.filter((id) => files.get(id)?.status !== "ready"))
 			})
+		/** The files a session saved that are still there, by id. */
+		const savedFiles = (
+			workspaceId: WorkspaceId,
+			sessionId: SessionId,
+			ids: ReadonlyArray<FileId>,
+		) =>
+			Effect.map(
+				readFiles(tenants.forTenant(workspaceId), ids),
+				(files) =>
+					new Map(
+						ids.flatMap((id) => {
+							const file = files.get(id)
+							return file?.status === "ready" && file.origin_session_id === sessionId
+								? [[id, fileResource(id, file)] as const]
+								: []
+						}),
+					),
+			)
 		const sessionView = (snapshot: SessionViewSnapshot, agent: AgentVersionSnapshot) =>
 			Effect.map(goneFiles(snapshot.workspace_id, snapshot.resources), (gone) =>
 				serializeSession(snapshot, agent, gone),
@@ -2243,12 +2251,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			if (joining.length === 0 || images.length === 0) {
 				return
 			}
-			const tenant = tenants.forTenant(workspaceId)
-			const sizes = yield* Effect.forEach(images, ({ file_id }) =>
-				Effect.map(tenant.getFile(file_id), (file) =>
-					file !== null && file.status === "ready" ? file.size : 0,
-				),
+			const files = yield* readFiles(
+				tenants.forTenant(workspaceId),
+				images.map(({ file_id }) => file_id),
 			)
+			const sizes = images.map(({ file_id }) => {
+				const file = files.get(file_id)
+				return file?.status === "ready" ? file.size : 0
+			})
 			const text = [
 				...pendingQueue.map((m) => m.text),
 				...joining.map((message) => message.content.map((block) => block.text).join("\n")),
@@ -3832,17 +3842,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("taskArtifacts", ({ params, query }) =>
 				Effect.gen(function* () {
 					const { files } = yield* taskOf(params.session_id)
-					const tenant = tenants.forTenant(yield* CurrentWorkspace)
-					const data = yield* Effect.forEach(
-						files.filter((f) => f.kind === query.kind),
-						({ file }) =>
-							Effect.map(tenant.getFile(file.file_id), (state) =>
-								state?.status === "ready" && state.origin_session_id === params.session_id
-									? [fileResource(file.file_id, state)]
-									: [],
-							),
-					)
-					return { data: data.flat() }
+					const ids = files.flatMap(({ kind, file }) => (kind === query.kind ? [file.file_id] : []))
+					const saved = yield* savedFiles(yield* CurrentWorkspace, params.session_id, ids)
+					return { data: ids.flatMap((id) => saved.get(id) ?? []) }
 				}).pipe(handled),
 			)
 			.handle("create", ({ payload, headers }) =>
@@ -4175,22 +4177,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								.slice(1)
 								.find((row) => !decodeSkippedOutputs(row.skipped_json).some((e) => e.path === "*"))
 						: record
-					const tenant = tenants.forTenant(workspaceId)
-					const saved =
+					const ids =
 						filesRecord === undefined
 							? []
-							: yield* Effect.forEach(
-									decodeSavedOutputs(filesRecord.saved_json),
-									({ file_id }) =>
-										Effect.map(tenant.getFile(file_id), (state) =>
-											state !== null &&
-											state.status === "ready" &&
-											state.origin_session_id === sessionId
-												? [fileResource(file_id, state)]
-												: [],
-										),
-									{ concurrency: 8 },
-								)
+							: decodeSavedOutputs(filesRecord.saved_json).map(({ file_id }) => file_id)
+					const saved = yield* savedFiles(workspaceId, sessionId, ids)
 					const skipped = rawSkipped.filter((entry) => entry.path !== "*")
 					return {
 						type: "session_outputs" as const,
@@ -4198,7 +4189,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						turn: record.turn,
 						status: isSkippedTurn ? ("skipped" as const) : ("saved" as const),
 						reason: isSkippedTurn ? sentinel.reason : null,
-						files: saved.flat(),
+						files: ids.flatMap((id) => saved.get(id) ?? []),
 						skipped,
 						recorded_at: record.turn === 0 ? null : DateTime.makeUnsafe(record.saved_at),
 					}
@@ -4244,35 +4235,27 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						limit: query.limit ?? MAX_OUTPUT_HISTORY_PAGE_SIZE,
 						order: query.order ?? "asc",
 					})
-					const tenant = tenants.forTenant(workspaceId)
-					const savedFiles = yield* Cache.make({
-						capacity: MAX_OUTPUT_HISTORY_PAGE_SIZE * MAX_OUTPUT_FILES,
-						lookup: (fileId: FileId) =>
-							Effect.map(tenant.getFile(fileId), (state) =>
-								state !== null && state.status === "ready" && state.origin_session_id === sessionId
-									? [fileResource(fileId, state)]
-									: [],
-							),
-					})
-					const { data, lastHandled, firstOmitted } = yield* hydratePage(page.data, (record) =>
-						Effect.gen(function* () {
+					const captures = page.data.map((record) => ({
+						...record,
+						ids: decodeSavedOutputs(record.saved_json).map(({ file_id }) => file_id),
+					}))
+					const saved = yield* savedFiles(
+						workspaceId,
+						sessionId,
+						captures.flatMap(({ ids }) => ids),
+					)
+					const { data, lastHandled, firstOmitted } = yield* hydratePage(captures, (record) =>
+						Effect.sync(() => {
 							const rawSkipped = decodeSkippedOutputs(record.skipped_json)
 							const sentinel = rawSkipped.find((entry) => entry.path === "*")
 							const isSkippedTurn = sentinel !== undefined
-							const savedEntries = decodeSavedOutputs(record.saved_json)
-							const saved = yield* Effect.forEach(
-								savedEntries,
-								({ file_id }) => Cache.get(savedFiles, file_id),
-								{ concurrency: 8 },
-							)
-							const flatSaved = saved.flat()
 							return {
 								type: "session_output_capture" as const,
 								session_id: sessionId,
 								turn: record.turn,
 								status: isSkippedTurn ? ("skipped" as const) : ("saved" as const),
 								reason: isSkippedTurn ? sentinel.reason : null,
-								files: flatSaved,
+								files: record.ids.flatMap((id) => saved.get(id) ?? []),
 								skipped: rawSkipped.filter((entry) => entry.path !== "*"),
 								recorded_at: DateTime.makeUnsafe(record.saved_at),
 							}
@@ -5369,15 +5352,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 				}).pipe(handled),
 			)
-			.handle("messageAgent", ({ params, payload }) =>
+			.handle("messageAgent", ({ headers, params, payload }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
+					const idempotencyKey = headers["idempotency-key"]
 					const created = yield* createSession(
 						{
 							agent: params.agent_id,
 							...(payload.key === undefined ? {} : { key: payload.key }),
 						},
-						undefined,
+						payload.key === undefined && idempotencyKey !== undefined
+							? `message\n${idempotencyKey}`
+							: undefined,
 					)
 					if (HttpServerResponse.isHttpServerResponse(created)) {
 						return created
@@ -5388,12 +5374,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`The key ${payload.key ?? ""} holds a session of another agent: ${created.id}.`,
 						)
 					}
+					const commandId = yield* idempotencyKey === undefined
+						? randomId(random, "msg")
+						: idempotentCommandId(digest, "message", [created.id, idempotencyKey])
+					if (idempotencyKey !== undefined) {
+						const claim = yield* sessions.forSession(created.id).claimIdempotency({
+							key_hash: commandId,
+							fingerprint: yield* sha256Json(digest, {
+								input: payload.input,
+								actor: payload.actor ?? null,
+							}),
+							result_json: "{}",
+						})
+						if (claim.status === "conflict") {
+							return yield* reusedKey
+						}
+					}
 					const run = yield* runSessionPrompt(runner, sessions, tenants, {
 						sessionId: created.id,
 						workspaceId,
 						prompt: payload.input,
 						...(payload.actor === undefined ? {} : { actor: payload.actor }),
-						eventId: submittedSessionEventId(created.id, yield* randomId(random, "msg")),
+						eventId: submittedSessionEventId(created.id, commandId),
 						...(payload.wait === false ? {} : { waitMs: payload.timeout_ms ?? 60_000 }),
 					})
 					return {
