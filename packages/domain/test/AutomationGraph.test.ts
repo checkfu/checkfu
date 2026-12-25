@@ -1070,6 +1070,42 @@ describe("automation graph", () => {
 		expect(Option.map(decoded, (value) => graphProblems(value))).toEqual(Option.some([]))
 	})
 
+	it.each([
+		["report.md", "text/markdown; charset=utf-8", []],
+		["{{trigger.name}}", "{{trigger.type}}", []],
+		[
+			"report.md",
+			"# Report",
+			["report: use a text content type, such as text/markdown or application/json."],
+		],
+		[
+			"report.png",
+			"image/png",
+			["report: use a text content type, such as text/markdown or application/json."],
+		],
+		["reports/today.md", "text/markdown", ["report: use a file name without a folder."]],
+	])(
+		"checks the literal name and content type of a file step: %s as %s",
+		(name, mime_type, expected) => {
+			const graph = {
+				start: "report",
+				nodes: {
+					report: {
+						type: "file",
+						action: "write",
+						name,
+						mime_type,
+						content: "# Report",
+						then: { out: "done", error: null },
+					},
+					done: { type: "end" },
+				},
+			}
+			const decoded = Option.getOrThrow(decodeGraph(JSON.stringify(graph)))
+			expect(graphProblems(decoded)).toEqual(expected)
+		},
+	)
+
 	it("reports invalid literal resource paths and hashes on the step", () => {
 		const graph = {
 			start: "memory",

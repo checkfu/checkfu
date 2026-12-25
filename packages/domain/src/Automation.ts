@@ -74,6 +74,7 @@ export {
 	isWorkflowListReference,
 	isWorkflowParked,
 	isWorkflowResource,
+	isWorkflowTextType,
 	questionExits,
 	erasedOutputRead,
 	expectedArtifactVersion,
