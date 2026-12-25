@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { waitFor, within } from "@testing-library/dom"
+import { PageHeader } from "@checkfu/ui/collection"
 import { Effect, Schema } from "effect"
 import { BrowserHost, Html } from "effect/ui/html"
 import { afterEach, expect, it, vi } from "vitest"
@@ -169,3 +170,34 @@ it.each([{ preserveFormFocus: true }, { onlyWhenUnfocused: true }])(
 		}
 	},
 )
+
+it("leaves the focus on the page title when a control of the page asks for a free focus", async () => {
+	const Page = Html.component({
+		name: "Page",
+		model: Schema.Null,
+		message: Schema.Never,
+		restore: false,
+	}).make({
+		init: () => null,
+		update: {},
+		view: (h) =>
+			h.main.children(
+				PageHeader(h, {
+					title: "Webhooks",
+					focus: true,
+					actions: [
+						h.button
+							.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
+							.children("Add webhook"),
+					],
+				}),
+			),
+	})
+	const page = await mountView("/", (container) =>
+		BrowserHost.mountEffect(Page, Effect.succeed({}), container),
+	)
+	const title = page.getByRole("heading", { name: "Webhooks" })
+	expect(document.activeElement).toBe(title)
+	await afterFrames()
+	expect(document.activeElement).toBe(title)
+})
