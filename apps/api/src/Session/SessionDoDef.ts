@@ -37,6 +37,8 @@ import type {
 } from "./SessionState.ts"
 import type {
 	BeginDeletionResult,
+	EndTurnSegmentInput,
+	EndTurnSegmentResult,
 	ForkIdentity,
 	DrainPendingInputsResult,
 	ImportForkEventsOptions,
@@ -281,6 +283,10 @@ export type SessionObjectShape = {
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
 	readonly slot: () => Effect.Effect<SessionSlot>
 	readonly failInterruptedTurn: (fence: TurnFailureFence) => Effect.Effect<boolean>
+	/** Writes how a segment of the running turn is over, in one transaction, and publishes its events. Repeating the call answers the same. */
+	readonly endTurnSegment: (
+		input: EndTurnSegmentInput,
+	) => Effect.Effect<EndTurnSegmentResult | null>
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>

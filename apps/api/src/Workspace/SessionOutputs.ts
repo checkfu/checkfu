@@ -1,3 +1,4 @@
+import { sha256Hex } from "../Sha256Hex.ts"
 import {
 	MAX_OUTPUT_ENTRIES,
 	MAX_OUTPUT_FILES,
@@ -255,9 +256,6 @@ const hasCode = (error: unknown, code: string): boolean =>
 
 const changedDuringCapture = (error: unknown): boolean =>
 	["ENOENT", "ENOTDIR", "EAGAIN"].some((code) => hasCode(error, code))
-
-const sha256Hex = async (bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
-	Hex.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
 
 export const makeSessionOutputs = (
 	files: {

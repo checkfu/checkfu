@@ -12,7 +12,7 @@ import { rateLimitNamespace } from "./WorkspaceRateLimit.ts"
 
 const FAILED_KEYS_PER_MINUTE = 100
 const REFUSE_MS = 60_000
-const LOOKUP_SECONDS = 10
+export const LOOKUP_SECONDS = 10
 const REMEMBERED = 1000
 const TOO_MANY = "Too many wrong API keys were sent from this address."
 

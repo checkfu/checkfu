@@ -1246,7 +1246,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
-	it("keeps an agent's fallback models on each version and refuses one it could not run", async () => {
+	it("keeps an agent's fallback models and tool call limit on each version and refuses ones it could not run", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -1275,6 +1275,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					const created = yield* call("POST", "/v1/agents", {
 						name: "Backed up",
 						model: { id: "gpt-4o-mini", fallbacks },
+						max_tool_calls_per_turn: 3,
 					})
 					expect(created).toMatchObject({
 						status: 201,
@@ -1284,14 +1285,22 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect((yield* call("POST", path, { model: "gpt-4.1-mini" })).body).toMatchObject({
 						version: 2,
 						model: { id: "gpt-4.1-mini", fallbacks },
+						max_tool_calls_per_turn: 3,
 					})
 					const cleared = yield* call("POST", path, {
 						model: { id: "gpt-4.1-mini", fallbacks: [] },
+						max_tool_calls_per_turn: null,
 					})
 					expect(cleared.body).toMatchObject({ version: 3 })
 					expect(cleared.body.model).toEqual({ id: "gpt-4.1-mini" })
+					expect(cleared.body).not.toHaveProperty("max_tool_calls_per_turn")
+					expect((yield* call("POST", path, { max_tool_calls_per_turn: 1001 })).status).toBe(400)
 					expect((yield* call("GET", `${path}/versions`)).body.data).toContainEqual(
-						expect.objectContaining({ version: 1, model: { id: "gpt-4o-mini", fallbacks } }),
+						expect.objectContaining({
+							version: 1,
+							max_tool_calls_per_turn: 3,
+							model: { id: "gpt-4o-mini", fallbacks },
+						}),
 					)
 					const refused = (ids: ReadonlyArray<string>) =>
 						Effect.map(

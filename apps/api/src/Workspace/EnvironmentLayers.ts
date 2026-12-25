@@ -4,6 +4,7 @@ import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
+import { sha256Hex } from "../Sha256Hex.ts"
 import { ENVIRONMENT_LAYER_ROOT } from "../Artifacts/ArtifactBucket.ts"
 import type { Sandbox, MachineBoot } from "../Sandbox/Sandboxes.ts"
 import { SETUP_STATE, runSetup } from "./MachineSetup.ts"
@@ -185,8 +186,7 @@ export const planDigest = async (plan: MachineSetupPlan): Promise<string> => {
 			? {}
 			: { env: Object.entries(plan.env).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) }),
 	})
-	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical))
-	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
+	return sha256Hex(canonical)
 }
 
 const buildKey = async (id: string, plan: MachineSetupPlan) =>

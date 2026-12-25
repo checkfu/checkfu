@@ -1565,6 +1565,9 @@ export const SessionHarnessLive = boundedHarness(
 						...(version.max_identical_tool_calls === undefined
 							? {}
 							: { maxIdenticalToolCalls: version.max_identical_tool_calls }),
+						...(version.max_tool_calls_per_turn === undefined
+							? {}
+							: { maxToolCalls: version.max_tool_calls_per_turn }),
 						unpublishedOperationIds: unpublishedTurns(
 							args.last_context_turn ?? args.last_reply_turn,
 							args.turn,

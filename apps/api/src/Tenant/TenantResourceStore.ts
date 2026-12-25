@@ -177,6 +177,7 @@ export interface TenantAgentRecord {
 	readonly turn_timeout_seconds: number | null
 	readonly stream_idle_timeout_seconds: number | null
 	readonly max_identical_tool_calls: number | null
+	readonly max_tool_calls_per_turn: number | null
 	/** JSON array of the tool names whose last successful call marks a run as handed to a person. */
 	readonly handoff_tools: string
 	/** The saved, unpublished change to the agent as the API's draft JSON, or "" when there is none. */
@@ -215,6 +216,7 @@ export interface TenantAgentVersionRecord {
 	readonly turn_timeout_seconds: number | null
 	readonly stream_idle_timeout_seconds: number | null
 	readonly max_identical_tool_calls: number | null
+	readonly max_tool_calls_per_turn: number | null
 	/** JSON array of the tool names whose last successful call marks a run as handed to a person. */
 	readonly handoff_tools: string
 	readonly metadata_json: string
@@ -533,6 +535,7 @@ const decodeAgentFields = (row: SqlRow) => ({
 	turn_timeout_seconds: rowNullableNumber(row, "turn_timeout_seconds"),
 	stream_idle_timeout_seconds: rowNullableNumber(row, "stream_idle_timeout_seconds"),
 	max_identical_tool_calls: rowNullableNumber(row, "max_identical_tool_calls"),
+	max_tool_calls_per_turn: rowNullableNumber(row, "max_tool_calls_per_turn"),
 	handoff_tools: rowString(row, "handoff_tools"),
 	metadata_json: rowString(row, "metadata_json"),
 	created_at: rowNumber(row, "created_at"),
@@ -1273,7 +1276,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	// ─── Agents ──────────────────────────────────────────────────────────────
 
 	const versionFields =
-		"workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, model_fallbacks, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json"
+		"workspace_id, name, harness, replies_only, model_id, provider_credential_id, model_effort, model_fallbacks, has_system, system, has_description, description, mcp_servers, tools, skills, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, max_tool_calls_per_turn, handoff_tools, metadata_json"
 	const recordAgentVersion = (id: string) =>
 		sql.exec(
 			`INSERT INTO agent_versions_v2 (agent_id, version, version_id, ${versionFields}, created_at)
@@ -1339,6 +1342,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly turn_timeout_seconds?: number | null
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
+		readonly max_tool_calls_per_turn?: number | null
 		readonly handoff_tools?: string
 		readonly metadata_json: string
 		readonly idempotency_key_hash?: string
@@ -1370,7 +1374,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				return { status: "already_exists" as const }
 			}
 			sql.exec(
-				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, model_fallbacks, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, handoff_tools, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+				"INSERT INTO agents_v2 (id, workspace_id, status, version, current_version_id, name, name_search, harness, replies_only, model_id, provider_credential_id, model_effort, model_fallbacks, has_system, system, has_description, description, mcp_servers, tools, skills, skill_history, subagents, requires_action_timeout_seconds, git_identity, default_model_spend_limit_micro_usd, memory_stores, turn_timeout_seconds, stream_idle_timeout_seconds, max_identical_tool_calls, max_tool_calls_per_turn, handoff_tools, metadata_json, created_at, updated_at, archived_at) VALUES (?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
 				input.id,
 				input.workspace_id,
 				input.version_id,
@@ -1398,6 +1402,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.turn_timeout_seconds ?? null,
 				input.stream_idle_timeout_seconds ?? null,
 				input.max_identical_tool_calls ?? null,
+				input.max_tool_calls_per_turn ?? null,
 				input.handoff_tools ?? "[]",
 				input.metadata_json,
 				ts,
@@ -1445,6 +1450,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly turn_timeout_seconds?: number | null
 		readonly stream_idle_timeout_seconds?: number | null
 		readonly max_identical_tool_calls?: number | null
+		readonly max_tool_calls_per_turn?: number | null
 		readonly handoff_tools?: string
 		readonly experiment?: ExperimentChange
 		/** Drop the draft in the same transaction that publishes it. */
@@ -1477,7 +1483,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.id,
 			)
 			sql.exec(
-				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, model_fallbacks = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, default_model_spend_limit_micro_usd = ?, memory_stores = ?, turn_timeout_seconds = ?, stream_idle_timeout_seconds = ?, max_identical_tool_calls = ?, handoff_tools = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
+				"UPDATE agents_v2 SET version = ?, current_version_id = ?, name = ?, name_search = ?, harness = ?, replies_only = ?, model_id = ?, provider_credential_id = ?, model_effort = ?, model_fallbacks = ?, has_system = ?, system = ?, has_description = ?, description = ?, mcp_servers = ?, tools = ?, skills = ?, skill_history = ?, subagents = ?, requires_action_timeout_seconds = ?, git_identity = ?, default_model_spend_limit_micro_usd = ?, memory_stores = ?, turn_timeout_seconds = ?, stream_idle_timeout_seconds = ?, max_identical_tool_calls = ?, max_tool_calls_per_turn = ?, handoff_tools = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
 				nextVersion,
 				input.version_id,
 				input.name,
@@ -1504,6 +1510,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				input.turn_timeout_seconds ?? null,
 				input.stream_idle_timeout_seconds ?? null,
 				input.max_identical_tool_calls ?? null,
+				input.max_tool_calls_per_turn ?? null,
 				input.handoff_tools ?? "[]",
 				input.metadata_json,
 				ts,

@@ -27,7 +27,7 @@ import { SESSION_TOKEN_PREFIX } from "../Session/SessionToken.ts"
 import type { MemberRole } from "@checkfu/sdk/SchemaPrimitives"
 import { namedKeyScopes, ApiCaller, Authentication, endpointAccess, operationScope } from "./Api.ts"
 import type { ERRORS } from "./Api.ts"
-import { makeFailedKeys } from "./FailedAuthentication.ts"
+import { FailedKeyLimiter, LOOKUP_SECONDS, makeFailedKeys } from "./FailedAuthentication.ts"
 import { reject } from "./HttpHelpers.ts"
 import { makeSessionTokenVerifier, SessionTokenGrant } from "./SessionTokenAuth.ts"
 
@@ -222,6 +222,13 @@ export const dashboardSession = (command: DashboardCall["args"]["Type"][0]) =>
 			return null
 		}
 		if (command.type === "open") {
+			// Counted before the key is checked, so a right guess after too many wrong ones is refused too.
+			if (
+				command.address !== undefined &&
+				!(yield* (yield* FailedKeyLimiter).lookUp(`sign-in ${command.address}`))
+			) {
+				return { type: "limited", retry_after_seconds: LOOKUP_SECONDS }
+			}
 			const mac = yield* Mac.Mac
 			const salt = yield* mac.generateKey(Mac.hmacSha256).pipe(Effect.orDie)
 			const tag = yield* mac.sign(salt, utf8.encode(Redacted.value(secret))).pipe(Effect.orDie)

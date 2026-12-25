@@ -1,6 +1,7 @@
 import * as Data from "effect/Data"
 import * as Predicate from "effect/Predicate"
 import * as Stream from "effect/Stream"
+import { sha256Hex } from "../Sha256Hex.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
 import type { SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
@@ -170,18 +171,6 @@ export const lineageBlobKey = (tenantId: string, lineageId: string, sha256: stri
 export const sessionDepCacheKey = (tenantId: string, sessionId: string): string =>
 	`dep-cache/${tenantId}/sessions/${sessionId}.tar.gz`
 
-/** Computes the lowercase hex SHA-256 digest of a byte array. */
-export const sha256BytesHex = async (bytes: Uint8Array): Promise<string> => {
-	const copy = new Uint8Array(bytes.byteLength)
-	copy.set(bytes)
-	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", copy))
-	let out = ""
-	for (const byte of digest) {
-		out += byte.toString(16).padStart(2, "0")
-	}
-	return out
-}
-
 /** Storage adapter used by `RepoStore` for durable blob persistence in R2. */
 export interface RepoR2Port {
 	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
@@ -227,7 +216,7 @@ export const putStreamBuffered =
 	(put: RepoR2Port["put"]): RepoR2Port["putStream"] =>
 	async (key, body, size, sha256) => {
 		const bytes = await readAll(body, size)
-		const computed = await sha256BytesHex(bytes)
+		const computed = await sha256Hex(new Uint8Array(bytes))
 		if (computed !== sha256) {
 			throw new Error(`Blob SHA-256 mismatch: expected ${sha256}, computed ${computed}`)
 		}
@@ -434,7 +423,7 @@ const countBlob = (blobs: TreeBlobs, entry: TreeEntry, by: 1 | -1): void => {
 }
 
 const hashChunk = async (cut: CutChunk): Promise<ChunkRef & { readonly json: string }> => ({
-	id: await sha256BytesHex(textEncoder.encode(`chunk\0${cut.json}`)),
+	id: await sha256Hex(`chunk\0${cut.json}`),
 	first: cut.first,
 	count: cut.count,
 	json: cut.json,
@@ -594,7 +583,7 @@ export const makeRepoStore = (
 		readonly deduplicated: boolean
 		readonly queuedOutbox: boolean
 	}> => {
-		const sha256 = await sha256BytesHex(bytes)
+		const sha256 = await sha256Hex(new Uint8Array(bytes))
 		if (expectedSha256 !== undefined) {
 			assertSha256(expectedSha256)
 			if (expectedSha256 !== sha256) {
@@ -925,7 +914,7 @@ export const makeRepoStore = (
 		if (rootBytes > maxTreeRootBytes) {
 			throw new RepoTreeTooLarge(fileCount, rootBytes, maxTreeRootBytes)
 		}
-		const treeId = await sha256BytesHex(textEncoder.encode(`tree\0${root}`))
+		const treeId = await sha256Hex(`tree\0${root}`)
 		sql.exec(
 			"INSERT INTO trees (tree_id, chunks_json, file_count, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(tree_id) DO NOTHING",
 			treeId,
@@ -1158,7 +1147,7 @@ export const makeRepoStore = (
 
 		for (;;) {
 			const parentId = input.orphan === true ? null : observedHead
-			const commitId = await sha256BytesHex(
+			const commitId = await sha256Hex(
 				new TextEncoder().encode(
 					JSON.stringify([
 						parentId,
