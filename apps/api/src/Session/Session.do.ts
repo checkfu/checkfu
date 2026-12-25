@@ -34,6 +34,7 @@ import type { ToolUrlAnswer } from "../Connection/ToolUrlCall.ts"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { FileStore } from "../Files/FileStore.ts"
+import { ResourceEvents } from "../ResourceEvents.ts"
 import type { FileStoreService } from "../Files/FileStore.ts"
 import { OutputsSaverLive } from "../Files/OutputsSaverLive.ts"
 import { SessionHarnessLive } from "../Harness/SessionHarness.ts"
@@ -248,6 +249,7 @@ export interface SessionObjectControllerOptions {
 	readonly sessionClient?: SessionClientService
 	readonly fileStore?: FileStoreService
 	readonly webhookEvents?: WebhookEvents["Service"]
+	readonly resourceEvents?: ResourceEvents["Service"]
 	readonly automations?: AutomationClientService
 	readonly turnExecutor?: TurnExecutorService
 	readonly traces?: TraceTransport["Service"]
@@ -863,7 +865,7 @@ export const makeSessionObjectController = (
 		await alarms().schedule({
 			jobId: ADMISSION_JOB_ID,
 			kind: ADMISSION_JOB_KIND,
-			dueAt: Math.min(expiresAt, nowMs + ADMISSION_POLL_MS),
+			dueAt: nowMs + ADMISSION_POLL_MS,
 			payload: { expires_at: expiresAt },
 			policy: "retry",
 		})
@@ -889,9 +891,16 @@ export const makeSessionObjectController = (
 				runner: Pick<SessionRunnerService, "admitQueued" | "expireAdmission">,
 			) => Effect.Effect<A>,
 		) => (options.admissionRunner === undefined ? withInDoRunner(fn) : fn(options.admissionRunner))
-		if (nowMs >= payload.expires_at) {
-			await runEffect(viaRunner((runner) => runner.expireAdmission(sessionId, workspaceId)))
-			return
+		if (nowMs >= (currentStore.admissionExpiresAt() ?? payload.expires_at)) {
+			await runEffect(viaRunner((runner) => runner.expireAdmission(sessionId, workspaceId, nowMs)))
+			if (currentStore.admissionExpiresAt() === null) {
+				// A message with no record that it queued waits on without a place in line.
+				if (currentStore.getState().status === "idle" && currentStore.countPendingInputs() > 0) {
+					currentStore.releaseHeldInputs()
+					await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+				}
+				return
+			}
 		}
 		const admitted = await runEffect(
 			viaRunner((runner) => runner.admitQueued(sessionId, workspaceId)),
@@ -1234,6 +1243,9 @@ export const makeSessionObjectController = (
 		if (options.workspaces === undefined || options.fileStore === undefined) {
 			return Effect.undefined
 		}
+		if (options.resourceEvents === undefined) {
+			return Effect.die(new Error("SessionDO saves outputs only with ResourceEvents."))
+		}
 		const digestLayer =
 			options.digest === undefined
 				? Digest.layerWebCrypto
@@ -1244,6 +1256,7 @@ export const makeSessionObjectController = (
 				Layer.succeed(SessionClient, selfSessionClient),
 				Layer.succeed(TenantClient, tenants),
 				Layer.succeed(FileStore, options.fileStore),
+				Layer.succeed(ResourceEvents, options.resourceEvents),
 				digestLayer,
 			]),
 		)
@@ -1550,6 +1563,9 @@ export const makeSessionObjectController = (
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
 			)
+			if (run.corrected === true) {
+				return
+			}
 			if (run.parentSessionId !== undefined) {
 				await runEffect(tellParent(run.parentSessionId, run))
 			}
@@ -2225,12 +2241,14 @@ export const makeSessionObjectController = (
 				return result
 			}),
 		listPendingInputs: () => Effect.sync(() => store().listPendingInputs()),
-		clearPendingInputs: () =>
-			Effect.sync(() => {
-				const currentStore = store()
-				const dropped = currentStore.listPendingInputs().map((row) => row.inputId)
-				currentStore.clearPendingInputs()
-				return dropped
+		dropLateInputs: (nowMs) =>
+			Effect.promise(async () => {
+				const error = store().dropLateInputs(nowMs)
+				if (error !== null) {
+					await scheduleOutboxFlush(nowMs, "immediate")
+					await publishEventIfBus(store().getMeta().sessionId, error)
+				}
+				return store().admissionExpiresAt() !== null
 			}),
 		awaitAdmission: (expiresAt) =>
 			Effect.gen(function* () {
@@ -2361,6 +2379,7 @@ export const makeSessionObjectController = (
 		readHistory: (input) => Effect.sync(() => store().readHistory(input)),
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
+		findInput: (inputId) => Effect.sync(() => store().findInput(inputId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
 		getFirstTurn: () => Effect.sync(() => store().getFirstTurn()),
 		readTurnEvents: (turn, payloadTypes) =>
@@ -2768,6 +2787,7 @@ export const SessionDOLive = SessionDO.make(
 			const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
 			const fileStore = Option.getOrUndefined(yield* Effect.serviceOption(FileStore))
 			const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+			const resourceEvents = yield* ResourceEvents
 			const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
 			const turnExecutor = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
 			const traces = Option.getOrUndefined(yield* Effect.serviceOption(TraceTransport))
@@ -2789,6 +2809,7 @@ export const SessionDOLive = SessionDO.make(
 				repos,
 				fileStore,
 				webhookEvents,
+				resourceEvents,
 				automations,
 				turnExecutor,
 				workspaces,
@@ -2812,6 +2833,7 @@ export const SessionDOLive = SessionDO.make(
 			repos,
 			fileStore,
 			webhookEvents,
+			resourceEvents,
 			automations,
 			turnExecutor,
 			workspaces,
@@ -2898,6 +2920,7 @@ export const SessionDOLive = SessionDO.make(
 					...(repos === undefined ? {} : { repos }),
 					...(fileStore === undefined ? {} : { fileStore }),
 					...(webhookEvents === undefined ? {} : { webhookEvents }),
+					resourceEvents,
 					...(automations === undefined ? {} : { automations }),
 					...(turnExecutor === undefined ? {} : { turnExecutor }),
 					...(workspaces === undefined ? {} : { workspaces }),
@@ -2960,6 +2983,7 @@ export const SessionDOLive = SessionDO.make(
 					readHistory: controller.readHistory,
 					getRun: controller.getRun,
 					getRunForEvent: controller.getRunForEvent,
+					findInput: controller.findInput,
 					getTurnActor: controller.getTurnActor,
 					getFirstTurn: controller.getFirstTurn,
 					readTurnEvents: controller.readTurnEvents,
@@ -3018,7 +3042,7 @@ export const SessionDOLive = SessionDO.make(
 					runnerDeleteSession: controller.runnerDeleteSession,
 					runnerWaitForTurnSettlement: controller.runnerWaitForTurnSettlement,
 					awaitAdmission: controller.awaitAdmission,
-					clearPendingInputs: controller.clearPendingInputs,
+					dropLateInputs: controller.dropLateInputs,
 					runnerBeginModelUsage: controller.runnerBeginModelUsage,
 					runnerSettleModelUsage: controller.runnerSettleModelUsage,
 					beginModelUsage: controller.beginModelUsage,

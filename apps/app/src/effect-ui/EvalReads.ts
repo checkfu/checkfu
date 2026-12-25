@@ -11,7 +11,7 @@ import { apiRequest } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 import { valueOf } from "./query-result.ts"
 
-const EvalsChanged = Query.Tag("dashboard/EvalsChanged")
+export const EvalsChanged = Query.Tag("dashboard/EvalsChanged")
 
 const UnpricedRequests = Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0)))
 const Summary = Schema.Struct({
