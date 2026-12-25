@@ -204996,6 +204996,7 @@
 												"agent.created",
 												"agent.updated",
 												"agent.archived",
+												"model.retiring",
 												"environment.created",
 												"environment.updated",
 												"environment.archived",
@@ -206997,6 +206998,7 @@
 												"agent.created",
 												"agent.updated",
 												"agent.archived",
+												"model.retiring",
 												"environment.created",
 												"environment.updated",
 												"environment.archived",
@@ -246089,6 +246091,7 @@
 									"agent.created",
 									"agent.updated",
 									"agent.archived",
+									"model.retiring",
 									"environment.created",
 									"environment.updated",
 									"environment.archived",
@@ -246155,6 +246158,16 @@
 								"type": "integer",
 								"minimum": 0,
 								"maximum": 9007199254740991
+							},
+							"model": {
+								"type": "string",
+								"description": "The model that retires, on model.retiring events"
+							},
+							"retires_on": {
+								"type": "string"
+							},
+							"replaced_by": {
+								"type": "string"
 							},
 							"vault_id": {
 								"type": "string",

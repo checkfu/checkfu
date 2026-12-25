@@ -1,4 +1,5 @@
 import { PRICE_REFRESH_CRON, PRICE_REFRESH_ENV } from "../src/Pi/PriceRefresh.ts"
+import { MODEL_RETIREMENT_CRON } from "../src/Webhooks/ModelRetirementNotices.ts"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -303,7 +304,7 @@ describe("Alchemy stack and worker entry", () => {
 	)
 
 	it.live(
-		"adds the daily price refresh to the API Worker only when the deployment turns it on",
+		"runs the daily jobs on the API Worker, the price refresh only when the deployment turns it on",
 		() =>
 			Effect.gen(function* () {
 				const scratch = yield* Effect.acquireRelease(
@@ -340,8 +341,11 @@ describe("Alchemy stack and worker entry", () => {
 							adopt: false,
 						}),
 					)
-				expect(yield* crons("off", "prices-off")).toEqual([])
-				expect(yield* crons("openrouter", "prices-on")).toEqual([PRICE_REFRESH_CRON])
+				expect(yield* crons("off", "prices-off")).toEqual([MODEL_RETIREMENT_CRON])
+				expect((yield* crons("openrouter", "prices-on"))?.toSorted()).toEqual([
+					PRICE_REFRESH_CRON,
+					MODEL_RETIREMENT_CRON,
+				])
 			}),
 		60_000,
 	)

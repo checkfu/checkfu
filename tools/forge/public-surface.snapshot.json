@@ -20203,7 +20203,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "event_types", "filters", "url"],
 					"requiredFields": ["event_types", "url"],
-					"schemaHash": "5ed43696158ad3c056fb5251659708d721237da33cb55031ee159b717da5a817"
+					"schemaHash": "0c2a8ea0793e80d300e7408b1cbeeb93b80cb6f48a049519fb6107d934169a5e"
 				},
 				"responses": {
 					"201": {
@@ -20300,7 +20300,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "event_types", "filters", "reactivate", "url"],
 					"requiredFields": [],
-					"schemaHash": "a56b1c595aad25e4f1cc462986d04830eb3ff8726f8522d1a56b12650f43af56"
+					"schemaHash": "cdf433421a1a819b7eaf2b1332a1670a6ee962b5ed89da00b292d946f3167a3b"
 				},
 				"responses": {
 					"200": {
@@ -23090,7 +23090,7 @@
 			"WebhookEventEnvelope": {
 				"fields": ["created_at", "data", "id", "type"],
 				"required": ["created_at", "data", "id", "type"],
-				"schemaHash": "5b3d77136f9f62e2012ed9c41da6c717037226fed2e5f396f27afce20874ddfb"
+				"schemaHash": "d4a954a7f3c31c3c6dfcce9d1d910914e88d96c9067b46b6273f20e4c74febe0"
 			}
 		}
 	},
@@ -23512,6 +23512,7 @@
 				"memory_store.archived",
 				"memory_store.created",
 				"memory_store.deleted",
+				"model.retiring",
 				"session.forked",
 				"session.outputs_recorded",
 				"session.status_idled",
@@ -23528,7 +23529,7 @@
 				"workspace.checkpoint",
 				"workspace.restored"
 			],
-			"schemaHash": "5b3d77136f9f62e2012ed9c41da6c717037226fed2e5f396f27afce20874ddfb"
+			"schemaHash": "d4a954a7f3c31c3c6dfcce9d1d910914e88d96c9067b46b6273f20e4c74febe0"
 		}
 	},
 	"sdk": {
@@ -37546,7 +37547,7 @@
 			"fields": ["$schema", "description", "event_types", "filters", "type", "url"],
 			"required": ["event_types", "url"],
 			"defs": [],
-			"schemaHash": "c08021c7dfd3e975cd9154f84edfa1738697962660420efc392dcfc55c70ea15"
+			"schemaHash": "ad6e124933aafdf01a5d630b31cbfb7a6024dd1d56a7f5d825b999e6c45cc258"
 		}
 	},
 	"mcp": {
