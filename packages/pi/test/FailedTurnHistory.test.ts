@@ -250,14 +250,18 @@ describe("the history before a failed turn", () => {
 			await forked.close()
 
 			const compacted = await open(lost.tables, full.window, true)
-			await Effect.runPromise(changePiContext(compacted.backend, { _tag: "Compact" }))
+			// Before the switch only the failed turn's results follow its summary: nothing is old enough to summarize.
+			const switched = entriesIn(lost.tables, "checkfu.published-history") > 0
+			expect(await Effect.runPromise(changePiContext(compacted.backend, { _tag: "Compact" }))).toBe(
+				switched ? "changed" : "unchanged",
+			)
 			await endFailedTurn(compacted)
 			expect(await compacted.send("again.")).toBe(true)
 			const last = JSON.stringify(compacted.contexts.at(-1))
 			expect(count(last, "failed-")).toBe(0)
 			expect(count(last, `published-${HISTORY}.`)).toBe(1)
-			// The oldest message is there word for word, or a summary is there in its place.
-			expect(count(last, "published-1.") + count(last, "summary-")).toBe(1)
+			expect(count(last, "published-1.")).toBe(switched ? 0 : 1)
+			expect(count(last, "summary-")).toBe(switched ? 1 : 0)
 			await compacted.close()
 			if (lost.result !== "gone") {
 				break
