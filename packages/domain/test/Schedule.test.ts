@@ -87,6 +87,28 @@ describe("schedule firings", () => {
 		).toEqual(["2026-03-08T07:15:00.000Z", "2026-03-09T06:15:00.000Z"])
 	})
 
+	it("fires once for each time in the hour that the clocks repeat, the first time round", () => {
+		const from = Date.parse("2027-11-07T04:59:00Z")
+		const next = (expression: string, count: number) =>
+			upcomingOccurrences(expression, "America/New_York", from, count).map((at) =>
+				new Date(at).toISOString(),
+			)
+		expect(next("*/30 * * * *", 3)).toEqual([
+			"2027-11-07T05:00:00.000Z",
+			"2027-11-07T05:30:00.000Z",
+			"2027-11-07T07:00:00.000Z",
+		])
+		expect(next("30 1 * * *", 2)).toEqual(["2027-11-07T05:30:00.000Z", "2027-11-08T06:30:00.000Z"])
+		expect(
+			upcomingOccurrences(
+				"*/30 * * * *",
+				"America/New_York",
+				Date.parse("2027-11-07T06:10:00Z"),
+				1,
+			).map((at) => new Date(at).toISOString()),
+		).toEqual(["2027-11-07T07:00:00.000Z"])
+	})
+
 	it("returns no firings for a count that is not a positive whole number, without searching", () => {
 		for (const count of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
 			expect([count, upcomingOccurrences("0 9 * * *", "UTC", 0, count)]).toEqual([count, []])
