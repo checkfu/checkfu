@@ -10,6 +10,7 @@ import {
 	WorkflowResourceRefused,
 	WorkflowResources,
 	WorkflowHttpRefused,
+	WorkflowOutputRefused,
 	WorkflowOutputs,
 	automationRunId,
 	sessionIdOfNextRun,
@@ -2277,6 +2278,104 @@ describe("Automation run recovery after its driver goes silent", () => {
 			)
 		},
 	)
+
+	it.each([
+		{
+			name: "goes on once the output can be read again",
+			broken: 1,
+			ended: { public_status: "succeeded", result: "seed" },
+		},
+		{
+			name: "fails naming the step when the output stays unreadable",
+			broken: 100,
+			ended: {
+				public_status: "failed",
+				error: {
+					type: "workflow_output_unavailable",
+					message: 'The stored output of step "seed" could not be read.',
+				},
+			},
+		},
+		{
+			name: "fails naming the step when the output was erased",
+			broken: "erased" as const,
+			ended: { public_status: "failed", error: { type: "workflow_output_erased" } },
+		},
+	])("a run that needs a stored output $name", async ({ broken, ended: expected }) => {
+		let clockMs = 1_700_009_980_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_unread_output")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Unread output", {
+			start: "seed",
+			nodes: {
+				seed: fetchPath("seed", "pause"),
+				pause: { type: "wait", for: 60, then: { out: "done" } },
+				done: { type: "end", result: "{{nodes.seed.output.body}}" },
+			},
+		})
+		let parked = false
+		let reads = 0
+		let stored: Schema.Json = null
+		const outputs: WorkflowOutputs["Service"] = {
+			put: ({ output }) =>
+				Effect.sync(() => {
+					stored = output
+					return { size_bytes: 3000, sha256: "0".repeat(64) }
+				}),
+			find: () => Effect.succeed({ reference: null }),
+			get: () =>
+				Effect.gen(function* () {
+					reads += parked ? 1 : 0
+					if (parked && broken === "erased") {
+						return { stored: null }
+					}
+					if (parked && reads <= Number(broken)) {
+						return yield* Effect.fail(
+							WorkflowOutputRefused.make({
+								error_type: "workflow_output_unavailable",
+								message: "The stored workflow output is unavailable.",
+								unrecoverable: false,
+							}),
+						)
+					}
+					return { stored: { output: stored } }
+				}),
+			preview: () => Effect.succeed({}),
+			eraseRun: () => Effect.succeed({}),
+			eraseAutomation: () => Effect.succeed({}),
+		}
+		const http: WorkflowHttp["Service"] = {
+			send: () => Effect.succeed({ output: { status: 200, body: "seed", rest: "x".repeat(3000) } }),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { controller } = cluster.getRunEntry(run_id)
+					yield* Effect.promise(() => controller.fireAlarm(clockMs))
+					yield* waitUntil(() => controller.store.getRun()?.status === "waiting", "the run to wait")
+					parked = true
+					const settled = () =>
+						["completed", "failed"].includes(controller.store.getRun()?.status ?? "")
+					for (let round = 0; round < 6 && !settled(); round += 1) {
+						clockMs += 61_000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						yield* Effect.promise(
+							() =>
+								new Promise<void>((resolve) => {
+									setTimeout(resolve, 30)
+								}),
+						)
+					}
+					expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject(
+						expected,
+					)
+				}),
+			{ http, outputs },
+		)
+	})
 
 	it("cancels the branches of a run that was cut while it forked", async () => {
 		const clockMs = 1_700_009_950_000

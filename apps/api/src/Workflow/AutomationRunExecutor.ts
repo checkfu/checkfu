@@ -244,6 +244,22 @@ const decodeIncomingEvent = Schema.decodeUnknownOption(IncomingAutomationEvent)
 
 const isBranchOutputs = Schema.is(Schema.Record(Schema.String, Schema.Json))
 
+const OUTPUT_ERASED = "workflow_output_erased"
+const outputUnread = (node: string) => ({
+	type: "workflow_output_unavailable",
+	message: `The stored output of step "${node}" could not be read.`,
+})
+const outputErased = (node: string) => ({
+	type: OUTPUT_ERASED,
+	message: `The stored output of step "${node}" was erased or is no longer kept.`,
+})
+
+/** A finished step's output that a drive needs and did not get. */
+const StepOutputMissing = Schema.TaggedStruct("StepOutputMissing", {
+	node: Schema.String,
+	erased: Schema.Boolean,
+})
+
 /** A finished branch of a resumed run, with the branch run it was done in. */
 interface ReusedBranch {
 	readonly output: Schema.Json
@@ -840,8 +856,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						stored === null
 							? Effect.fail(
 									WorkflowOutputRefused.make({
-										error_type: "workflow_output_unavailable",
-										message: "The stored workflow output is unavailable.",
+										error_type: OUTPUT_ERASED,
+										message: "The stored workflow output is no longer kept.",
 										unrecoverable: false,
 									}),
 								)
@@ -1532,9 +1548,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return
 			}
 
+			const { unread_output: _retried, ...position } = existingPos
 			yield* runStub.patchDetails({
 				position_json: JSON.stringify({
-					...existingPos,
+					...position,
 					public_status: "running",
 					execution_deadline: executionDeadline,
 				} satisfies StoredRunPosition),
@@ -1579,29 +1596,42 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					: [params.trigger.recovery.run_id, ...(params.trigger.earlier_run_ids ?? [])]
 			const hydrateSteps = (
 				stepsToHydrate: ReadonlyArray<AutomationRunStep>,
-			): Effect.Effect<ReadonlyArray<AutomationRunStep>> => {
+			): Effect.Effect<ReadonlyArray<AutomationRunStep>, typeof StepOutputMissing.Type> => {
 				if (outputStorage === undefined || stepsToHydrate.length === 0) {
 					return Effect.succeed(stepsToHydrate)
 				}
-				return Effect.forEach(stepsToHydrate, (step) => {
-					const stored = step.stored_output
-					if (stored === undefined || step.output !== undefined) {
-						return Effect.succeed(step)
-					}
-					return earlierRunIds
-						.map((runId) => makeOutputStorage(params.workspaceId, params.automationId, runId))
-						.reduce(
-							(read, earlier) =>
-								earlier === undefined
-									? read
-									: read.pipe(Effect.catch(() => earlier.restore({ stored_output: stored }))),
-							outputStorage.restore({ stored_output: stored }),
+				return Effect.forEach(stepsToHydrate, (step) =>
+					Effect.gen(function* () {
+						const { stored_output } = step
+						if (stored_output === undefined || step.output !== undefined) {
+							return step
+						}
+						let erased = true
+						const earlier = earlierRunIds.flatMap(
+							(runId) => makeOutputStorage(params.workspaceId, params.automationId, runId) ?? [],
 						)
-						.pipe(
-							Effect.map((restored): AutomationRunStep => ({ ...step, output: restored.output })),
-							Effect.orElseSucceed(() => step),
-						)
-				})
+						for (const storage of [outputStorage, ...earlier]) {
+							const read = yield* Effect.exit(storage.restore({ stored_output }))
+							if (Exit.isSuccess(read)) {
+								return { ...step, output: read.value.output }
+							}
+							if (Cause.hasInterrupts(read.cause)) {
+								return yield* Effect.interrupt
+							}
+							const refused = Option.getOrUndefined(Cause.findErrorOption(read.cause))
+							if (refused?.error_type !== OUTPUT_ERASED) {
+								erased = false
+								yield* Effect.logWarning(
+									"Step output not read",
+									params.runId,
+									step.node,
+									read.cause,
+								)
+							}
+						}
+						return yield* Effect.fail(StepOutputMissing.make({ node: step.node, erased }))
+					}),
+				)
 			}
 			const hydratedRecordedSteps = yield* hydrateSteps(recordedSteps)
 			const hydratedInheritedSteps =
@@ -3778,6 +3808,30 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 			)
 		}).pipe(
+			Effect.catchTag("StepOutputMissing", ({ node, erased }) =>
+				Effect.gen(function* () {
+					if (erased) {
+						const error = outputErased(node)
+						yield* settleRunOutcome(
+							params,
+							"failed",
+							"failed",
+							{ public_status: "failed", error },
+							error.message,
+						)
+						return
+					}
+					// left as a cut drive leaves it: the recovery alarm drives it again, a bounded number of times
+					const runStub = automations.forRun(params.runId)
+					const position = parseRunPosition((yield* runStub.getDetails()).position_json)
+					yield* runStub.patchDetails({
+						position_json: JSON.stringify({
+							...position,
+							unread_output: node,
+						} satisfies StoredRunPosition),
+					})
+				}),
+			),
 			Effect.catchDefect((defect) =>
 				Effect.gen(function* () {
 					// The run object's recovery alarm resumes from the last recorded step with bounded retries.
@@ -4968,6 +5022,12 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (trigger === null) {
 				return
 			}
+			const { position_json } = yield* automations.forRun(runId).getDetails()
+			const { unread_output } = parseRunPosition(position_json)
+			const error =
+				unread_output === undefined
+					? { type: "recovery_exhausted", message: RECOVERY_STRIKE_EXHAUSTED_MESSAGE }
+					: outputUnread(unread_output)
 			yield* settleRunOutcome(
 				{
 					runId,
@@ -4979,11 +5039,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 				"failed",
 				"failed",
-				{
-					public_status: "failed",
-					error: { type: "recovery_exhausted", message: RECOVERY_STRIKE_EXHAUSTED_MESSAGE },
-				},
-				RECOVERY_STRIKE_EXHAUSTED_MESSAGE,
+				{ public_status: "failed", error },
+				error.message,
 			)
 		})
 

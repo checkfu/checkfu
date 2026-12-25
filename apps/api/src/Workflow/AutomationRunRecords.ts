@@ -283,6 +283,7 @@ export const StoredRunPositionSchema = Schema.Struct({
 			}),
 		),
 	),
+	unread_output: Schema.optionalKey(Schema.String),
 	in_flight: Schema.optionalKey(
 		Schema.Struct({
 			node: Schema.String,
@@ -513,6 +514,8 @@ export interface StoredRunPosition {
 	 * `since` is when the node was first marked, which is when its step began.
 	 */
 	readonly in_flight?: { readonly node: string; readonly visit: number; readonly since?: number }
+	/** The step whose stored output the last drive could not read; the next drive tries again. */
+	readonly unread_output?: string
 }
 
 export interface StoredRunProgress {
