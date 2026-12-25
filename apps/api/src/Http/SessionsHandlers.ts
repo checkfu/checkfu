@@ -252,7 +252,6 @@ import {
 	settled,
 	sha256Json,
 	toApiError,
-	recordCommandRejection,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
@@ -4647,7 +4646,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						const outcome = yield* settled(dispatchEvent())
 						if (outcome._tag === "Failure") {
 							const { confirmed, error } = outcome.failure
-							yield* recordCommandRejection(error)
 							const mapped = toApiError(error, yield* currentRequestId)
 							const isUnconfirmed = !confirmed || statusOf(mapped) >= 500
 							if (isUnconfirmed) {

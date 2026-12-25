@@ -580,6 +580,9 @@ describe("Checkfu Code Mode MCP server", () => {
 					),
 				)
 				expect(oversized.status).toBe(413)
+				expect(yield* Effect.promise(() => oversized.text())).toContain(
+					`Request body exceeds ${MAX_MCP_BODY_BYTES} bytes.`,
+				)
 
 				const authorized = yield* fetch(
 					listToolsRequest("/mcp", { authorization: `Bearer ${TEST_API_KEY}` }),

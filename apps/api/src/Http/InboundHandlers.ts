@@ -1006,7 +1006,7 @@ export const InboundDeliveriesLive = HttpApiBuilder.group(
 						Effect.option,
 					)
 					if (Option.isNone(body)) {
-						return yield* reject(413, "Body is too large.")
+						return yield* reject(413, `Request body exceeds ${MAX_INBOUND_BYTES} bytes.`)
 					}
 					const channels = yield* channelService
 					return channelResponse(
