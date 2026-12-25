@@ -4021,14 +4021,20 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									machine:
 										machine.state === "asleep"
 											? machine
-											: {
-													state: machine.state,
-													reason: machine.reason,
-													sleeps_at:
-														machine.sleepsAt === null
-															? null
-															: DateTime.makeUnsafe(machine.sleepsAt),
-												},
+											: machine.state === "unknown"
+												? {
+														state: machine.state,
+														runner_seen_at:
+															machine.seenAt === null ? null : DateTime.makeUnsafe(machine.seenAt),
+													}
+												: {
+														state: machine.state,
+														reason: machine.reason,
+														sleeps_at:
+															machine.sleepsAt === null
+																? null
+																: DateTime.makeUnsafe(machine.sleepsAt),
+													},
 								}),
 						settled: status !== null && !status.working && (yield* settledSession(view)),
 					}

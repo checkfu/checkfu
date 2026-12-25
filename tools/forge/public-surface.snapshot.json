@@ -23432,9 +23432,9 @@
 				"schemaHash": "0c497ccf8b2b23ed1f1afa36adb55c5033e08f4e7ae8a49a5296946b70ede8b3"
 			},
 			"SessionMachine": {
-				"fields": ["reason", "sleeps_at", "state"],
-				"required": ["reason", "sleeps_at", "state"],
-				"schemaHash": "9b97377908b78ab118d74e75f073c20a09f13bf42c3cbcf214cc3486739932e3"
+				"fields": ["reason", "runner_seen_at", "sleeps_at", "state"],
+				"required": ["reason", "runner_seen_at", "sleeps_at", "state"],
+				"schemaHash": "14f8b7200eeca5982c933eaa53e879e67a905493309032d70c8f639b265a203f"
 			},
 			"SessionRunDiffResource": {
 				"fields": [
