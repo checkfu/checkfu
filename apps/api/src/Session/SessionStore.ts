@@ -259,6 +259,8 @@ export const SessionRunSummaryOutboxPayload = Schema.Struct({
 	evalRunId: Schema.optionalKey(Schema.String),
 	/** The session whose turn started this one as its subagent. */
 	parentSessionId: Schema.optionalKey(Schema.String),
+	/** The Automation run that ends as this turn does. */
+	endsRunId: Schema.optionalKey(Schema.String),
 	workspaceId: Schema.String,
 	sessionId: Schema.String,
 	agentId: Schema.String,
@@ -2866,7 +2868,7 @@ FROM session_meta WHERE id=1`,
 	): void => {
 		const meta = sqlOne(
 			sql,
-			"SELECT session_id, tenant_id, agent_id, agent_version, (SELECT json_extract(metadata_json, '$.eval_run_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS eval_run_id, (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS subagent_parent FROM session_meta WHERE id = 1",
+			"SELECT session_id, tenant_id, agent_id, agent_version, (SELECT json_extract(metadata_json, '$.eval_run_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS eval_run_id, (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS subagent_parent, (SELECT json_extract(NULLIF(system_context_json, ''), '$.ends_run_id') FROM session_details WHERE id = 1) AS ends_run_id FROM session_meta WHERE id = 1",
 		)
 		const settledBy = run.settledBy
 		if (meta === undefined || settledBy === null) {
@@ -2885,12 +2887,14 @@ FROM session_meta WHERE id=1`,
 		const candidate = runHandoffCandidate(run)
 		const evalRunId = meta["eval_run_id"]
 		const parentSessionId = meta["subagent_parent"]
+		const endsRunId = run.turn === 1 ? meta["ends_run_id"] : undefined
 		enqueueOutbox(
 			"run_summary",
 			{
 				runId: sessionRunId(sessionId, run.turn),
 				...(typeof evalRunId === "string" ? { evalRunId } : {}),
 				...(typeof parentSessionId === "string" ? { parentSessionId } : {}),
+				...(typeof endsRunId === "string" ? { endsRunId } : {}),
 				workspaceId: rowString(meta, "tenant_id"),
 				sessionId,
 				agentId: rowString(meta, "agent_id"),

@@ -184,6 +184,10 @@ export const makeRunSettlement = ({
 							: { workflow_usage: addRunUsage(cur.workflow_usage, usage) }),
 					}))
 				}
+				// A run that ended by opening its last session ends as that session's first turn does.
+				if (publicStatus !== "started" && publicStatus !== "skipped") {
+					yield* autoStub.recordRunEnd(run.runId, publicStatus)
+				}
 				yield* recordRunListing(
 					run.workspaceId,
 					run.runId,

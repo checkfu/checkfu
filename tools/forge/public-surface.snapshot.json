@@ -3893,7 +3893,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "3e88e0e3de9a8629e77ad98bb3b0d07392ac86428b64f614e978697062d353fa"
+						"schemaHash": "2cfd657a4dcdccd0f4a2ee9390df503e48f673d04899d773dcca09ea8c8a3bf4"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3955,6 +3955,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -4006,7 +4007,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12560,6 +12561,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -12611,7 +12613,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12709,6 +12711,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -12760,7 +12763,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -12836,6 +12839,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -12887,7 +12891,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13147,6 +13151,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -13198,7 +13203,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13412,6 +13417,7 @@
 							"id",
 							"initial_events",
 							"last_poll",
+							"last_run",
 							"last_run_at",
 							"machine_credentials",
 							"mcp_server_credentials",
@@ -13463,7 +13469,7 @@
 							"updated_at",
 							"vault_ids"
 						],
-						"schemaHash": "8be55d359a22fcfddbe879e9c6bed2ee5ea0c96afb43eee4de5898885dd5a7e0"
+						"schemaHash": "909c8772c51f31082bca12880c9009a7e87cd1d36139be90099d1cc03d429bba"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -25785,6 +25791,7 @@
 					"AutomationHttpPreview",
 					"AutomationId",
 					"AutomationIncomingTrigger",
+					"AutomationLastRunOutcome",
 					"AutomationModelNode",
 					"AutomationName",
 					"AutomationNode",
@@ -26469,6 +26476,7 @@
 					"AutomationHttpNode",
 					"AutomationHttpPreview",
 					"AutomationId",
+					"AutomationLastRunOutcome",
 					"AutomationListParams",
 					"AutomationNode",
 					"AutomationNodes",
@@ -27486,6 +27494,7 @@
 					"AutomationHttpPreview",
 					"AutomationId",
 					"AutomationIncomingTrigger",
+					"AutomationLastRunOutcome",
 					"AutomationModelNode",
 					"AutomationName",
 					"AutomationNode",
@@ -28049,6 +28058,7 @@
 					"AutomationHttpNode",
 					"AutomationHttpPreview",
 					"AutomationId",
+					"AutomationLastRunOutcome",
 					"AutomationNode",
 					"AutomationNodes",
 					"AutomationQuestion",
