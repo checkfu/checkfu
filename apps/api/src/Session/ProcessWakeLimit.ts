@@ -7,6 +7,10 @@ export const MAX_PROCESS_WAKES = 20
 /** Said with the last of them. */
 export const LAST_WAKE = `This is turn ${MAX_PROCESS_WAKES} in a row that a process started. The next process to end starts none until someone sends a message.`
 
+/** Who takes the result of a turn when it ends, so that nobody would read what a later turn says. */
+export const ResultTaker = Schema.Literals(["automation", "parent"])
+export type ResultTaker = typeof ResultTaker.Type
+
 const decodeWake = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ process_wakes: Schema.Finite })),
 )

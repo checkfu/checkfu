@@ -360,7 +360,6 @@ export interface SessionRunnerService {
 	}) => Effect.Effect<
 		| { readonly status: "ok"; readonly event: SessionEventRow }
 		| { readonly status: "not_found" }
-		| { readonly status: "not_running" }
 		| { readonly status: "terminated" }
 	>
 	readonly answerToolConfirmation: (input: {
@@ -2495,9 +2494,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				workspace_id: input.workspace_id,
 				...(input.event_id === undefined ? {} : { event_id: `${input.event_id}_interrupt` }),
 			})
-			return stopped.status === "ok" || stopped.status === "not_running"
-				? yield* submitUserMessage(input)
-				: first
+			return stopped.status === "ok" ? yield* submitUserMessage(input) : first
 		})
 
 	const changeContext: SessionRunnerService["changeContext"] = (input) =>
@@ -2538,9 +2535,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (details.archived || state.status === "terminated") {
 						return { result: { status: "terminated" as const }, after: null }
 					}
-					if (state.status !== "running" && state.status !== "paused") {
-						return { result: { status: "not_running" as const }, after: null }
-					}
 					const nowMs = yield* Clock.currentTimeMillis
 					const runtime = decodeSessionRuntimeJson(details.runtime_json)
 					const wasPaused = state.status === "paused"
@@ -2556,6 +2550,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 							fingerprint: input.event_id,
 							result_json: JSON.stringify({ event }),
 						})
+					}
+					// No turn to stop: the stored event alone keeps the ends of processes from starting one.
+					if (state.status !== "running" && !wasPaused) {
+						return { result: { status: "ok" as const, event }, after: null }
 					}
 					if (wasPaused) {
 						yield* endSegment(input.session_id, input.workspace_id, {

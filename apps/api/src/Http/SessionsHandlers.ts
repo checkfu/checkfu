@@ -4550,9 +4550,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								if (res.status === "terminated") {
 									return yield* reject(409, `Session ${id} is terminated.`)
 								}
-								if (res.status === "not_running") {
-									return yield* reject(409, `Session ${id} is not running.`)
-								}
 								return yield* persistReceipt({
 									type: "user.interrupt" as const,
 									id: eventId,

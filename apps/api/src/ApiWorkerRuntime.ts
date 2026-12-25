@@ -608,8 +608,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					text,
 				}),
 			),
-		automationTurn: (sessionId, turn) =>
-			ofSession(sessionId, (session) => session.isAutomationTurn(turn)),
+		resultTakenBy: (sessionId, turn) =>
+			ofSession(sessionId, (session) => session.resultTakenBy(turn)),
 		reportMachineTime: (sessionId, { id, turn, reason, machine }) =>
 			ofSession(sessionId, (session) =>
 				Effect.asVoid(

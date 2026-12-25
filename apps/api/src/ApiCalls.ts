@@ -3,6 +3,7 @@ import { McpPreview, McpPreviewRequest } from "./Connection/McpPreview.ts"
 import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
 import { OAuthFailureReason } from "./Connection/OAuthRefreshOutcome.ts"
 import { OpenApiPreview } from "./OpenApi/Preview.ts"
+import { ResultTaker } from "./Session/ProcessWakeLimit.ts"
 import { SessionSubagentCalls } from "./Session/SessionSubagents.ts"
 import { SessionAutomationMcpReply } from "./Workflow/SessionAutomationConnector.ts"
 import { MachineCredentialBinding } from "./Workspace/MachineCredentials.ts"
@@ -106,8 +107,11 @@ export const ApiCalls = {
 		]),
 		result: Schema.Boolean,
 	},
-	/** Whether an automation's run started the turn, asked before a process of it is to wake the session. */
-	automationTurn: { args: Schema.Tuple([Schema.String, Schema.Finite]), result: Schema.Boolean },
+	/** Who takes the turn's result, asked before a process of it is to wake the session. */
+	resultTakenBy: {
+		args: Schema.Tuple([Schema.String, Schema.Finite]),
+		result: Schema.NullOr(ResultTaker),
+	},
 	/** Records time the session's machine worked outside a tool call, once an id. */
 	reportMachineTime: {
 		args: Schema.Tuple([Schema.String, MachineUse]),

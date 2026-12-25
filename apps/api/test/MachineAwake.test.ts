@@ -40,7 +40,11 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		/** How long the next process runs. */
 		runsFor: undefined as number | undefined,
 	}
-	const api = { paused: false, reportsToFail: 0, automationTurn: false }
+	const api = {
+		paused: false,
+		reportsToFail: 0,
+		resultTakenBy: null as "automation" | "parent" | null,
+	}
 	const uses: Array<MachineUse> = []
 	const wakes: Array<string> = []
 	const ago = (at: number) => Math.round((Date.now() - at) / 1000)
@@ -101,7 +105,7 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 			artifactMounts: async () => [],
 			memoryMounts: async () => [],
 			newWorkPaused: async () => api.paused,
-			automationTurn: async () => api.automationTurn,
+			resultTakenBy: async () => api.resultTakenBy,
 			wakeSession: async (_: string, wake: { readonly text: string }) => {
 				wakes.push(wake.text)
 				return true
@@ -272,12 +276,15 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		expect(session.machine.up).toBe(false)
 	})
 
-	it("holds no wake in a turn whose result an automation takes", async () => {
+	it("holds no wake in a turn whose result an automation or a parent agent takes", async () => {
 		using session = await awakeSession("sess_step")
-		session.api.automationTurn = true
-		const refused = await session.tool("process_start", { command: "build", wake_on_exit: true })
-		expect(refused).toMatchObject({ isError: true })
-		expect(session.machine.processes).toEqual([])
+		for (const taker of ["automation", "parent"] as const) {
+			session.api.resultTakenBy = taker
+			const refused = await session.tool("process_start", { command: "build", wake_on_exit: true })
+			expect(refused).toMatchObject({ isError: true })
+			expect(JSON.stringify(refused)).toContain("takes the result of this turn")
+			expect(session.machine.processes).toEqual([])
+		}
 	})
 
 	it("tells the session how a process ended before it stops the machine", async () => {

@@ -1363,7 +1363,7 @@ it("takes a message an earlier release dropped out of the next turn, and leaves 
 	}
 })
 
-const waitingStore = () => {
+const waitingStore = (parentSessionId: string | null = null) => {
 	const { sql, close } = makeTestDoSql()
 	const store = makeSessionStore(sql, { now: () => 1000 })
 	store.initSession({
@@ -1374,6 +1374,7 @@ const waitingStore = () => {
 		environmentId: "env_1",
 		harness: "pi",
 		model: "provider/model",
+		parentSessionId,
 	})
 	const send = (inputId: string, actor: string, more: { readonly steeredTurn?: number } = {}) =>
 		store.submitUserInput({
@@ -1509,6 +1510,18 @@ it("starts turns for ended processes until too many in a row, an interrupt, or a
 		expect(step.store.nextProcessWake(2)).toBe(1)
 	} finally {
 		step.close()
+	}
+
+	const child = waitingStore("sess_parent")
+	try {
+		await child.send("task", "alice")
+		// A fork names its source as the parent too, and a person goes on with it.
+		expect(child.store.nextProcessWake(1)).toBe(1)
+		child.store.patchDetails({ metadata_json: '{"parent_session_id":"sess_parent"}' })
+		expect(child.store.resultTakenBy(1)).toBe("parent")
+		expect(child.store.nextProcessWake(1)).toBeNull()
+	} finally {
+		child.close()
 	}
 })
 

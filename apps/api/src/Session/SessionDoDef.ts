@@ -1,4 +1,5 @@
 import type { CachedTokens } from "./SessionRuntimeStore.ts"
+import type { ResultTaker } from "./ProcessWakeLimit.ts"
 import type { PassageRequest, HistoryPassage } from "./SessionHistory.ts"
 import type { HistoryScope } from "./SharedHistory.ts"
 import type { ToolUrlRequest } from "../Harness/ToolUrlRequest.ts"
@@ -158,7 +159,6 @@ interface RunnerSendUserInterruptInput {
 type RunnerSendUserInterruptResult =
 	| { readonly status: "ok"; readonly event: SessionEventRow }
 	| { readonly status: "not_found" }
-	| { readonly status: "not_running" }
 	| { readonly status: "terminated" }
 
 /** Wire-safe input payload for `SessionDO.runnerAnswerToolConfirmation`. */
@@ -307,8 +307,8 @@ export type SessionObjectShape = {
 	) => Effect.Effect<ScheduleUserMessageResult>
 	/** Starts a turn with word that a process ended, unless none may start; false while it cannot be taken. */
 	readonly wakeForProcess: (input: ProcessWakeInput) => Effect.Effect<boolean>
-	/** Whether an automation's run started the turn, and so takes its result when it ends. */
-	readonly isAutomationTurn: (turn: number) => Effect.Effect<boolean>
+	/** Who takes the turn's result when it ends: the run of an automation, or the agent that started a subagent. */
+	readonly resultTakenBy: (turn: number) => Effect.Effect<ResultTaker | null>
 	readonly countPendingInputs: () => Effect.Effect<number>
 	/** Records a session a subagent tool of this session started. */
 	readonly recordSubagentSession: (sessionId: string, turn: number) => Effect.Effect<void>

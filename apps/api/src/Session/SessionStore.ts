@@ -27,6 +27,7 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { MAX_PROCESS_WAKES } from "./ProcessWakeLimit.ts"
+import type { ResultTaker } from "./ProcessWakeLimit.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { historyPassages, clearHistoryIndex, readHistory, searchHistory } from "./SessionHistory.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
@@ -2391,17 +2392,28 @@ FROM session_meta WHERE id=1`,
 	// The actor of the turn's first message, without reading the rest of the turn.
 	const TURN_ACTOR_SQL =
 		"SELECT json_extract(payload_json, '$.actor') AS actor FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1"
-	const isAutomationTurn = (turn: number): boolean =>
-		sqlOne(
+	// A fork also names a parent session, but its metadata does not name the same one.
+	const resultTakenBy = (turn: number): ResultTaker | null => {
+		if (
+			sqlOne(
+				sql,
+				"SELECT 1 AS owned FROM events WHERE turn = ? AND type = 'user.message' AND automation_id IS NOT NULL LIMIT 1",
+				turn,
+			) !== undefined
+		) {
+			return "automation"
+		}
+		const subagent = sqlOne(
 			sql,
-			"SELECT 1 AS owned FROM events WHERE turn = ? AND type = 'user.message' AND automation_id IS NOT NULL LIMIT 1",
-			turn,
-		) !== undefined
+			"SELECT 1 AS subagent FROM session_meta WHERE id = 1 AND parent_session_id = (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json))",
+		)
+		return subagent === undefined ? null : "parent"
+	}
 
 	/**
 	 * Which turn in a row, since the last message of anyone, the end of a process would start. Null when it may start
-	 * none: enough started already, someone interrupted the turn that started the process or a later one, or a run of
-	 * an automation took that turn's result, so nobody would read what another turn says.
+	 * none: enough started already, someone interrupted the session during the turn that started the process or since,
+	 * or an automation or a parent agent took that turn's result.
 	 */
 	const nextProcessWake = (turn: number): number | null => {
 		const interrupted = sqlOne(
@@ -2409,7 +2421,7 @@ FROM session_meta WHERE id=1`,
 			"SELECT 1 AS stopped FROM events WHERE turn >= ? AND type = 'user.interrupt' LIMIT 1",
 			turn,
 		)
-		if (interrupted !== undefined || isAutomationTurn(turn)) {
+		if (interrupted !== undefined || resultTakenBy(turn) !== null) {
 			return null
 		}
 		const row = sqlOne(
@@ -4230,7 +4242,7 @@ FROM session_meta WHERE id=1`,
 		getRun,
 		getRunForEvent,
 		getTurnActor,
-		isAutomationTurn,
+		resultTakenBy,
 		nextProcessWake,
 		getFirstTurn,
 		readTurnEvents,

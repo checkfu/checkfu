@@ -2046,7 +2046,7 @@ export const makeSessionObjectController = (
 					return status !== "full"
 				}),
 			),
-		isAutomationTurn: (turn) => Effect.sync(() => store().isAutomationTurn(turn)),
+		resultTakenBy: (turn) => Effect.sync(() => store().resultTakenBy(turn)),
 		countPendingInputs: () => Effect.sync(() => store().countPendingInputs()),
 		recordSubagentSession: (sessionId, turn) =>
 			Effect.sync(() => store().recordSubagentSession(sessionId, turn)),
@@ -2658,7 +2658,7 @@ export const SessionDOLive = SessionDO.make(
 					listScheduledInputs: controller.listScheduledInputs,
 					scheduleUserMessage: controller.scheduleUserMessage,
 					wakeForProcess: controller.wakeForProcess,
-					isAutomationTurn: controller.isAutomationTurn,
+					resultTakenBy: controller.resultTakenBy,
 					countPendingInputs: controller.countPendingInputs,
 					recordSubagentSession: controller.recordSubagentSession,
 					listSubagentSessions: controller.listSubagentSessions,

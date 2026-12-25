@@ -5,6 +5,7 @@ import {
 	SESSION_STATE_IGNORE,
 } from "./WorkspacePolicy.ts"
 import * as Schema from "effect/Schema"
+import type { ResultTaker } from "../Session/ProcessWakeLimit.ts"
 import type { WorkspaceTool, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { toolParameters } from "./WorkspaceTools.ts"
 
@@ -286,20 +287,25 @@ export const startProcess = async (
 // Room for the machine to end the script that waits, after the wait itself.
 const WAIT_MARGIN_SECONDS = 10
 
-/** Whether the end of a process wakes the session: not of too many, nor of one an automation's turn started. */
-export type WakeHold = "held" | "full" | "automation"
+/** Whether the end of a process wakes the session: not of too many, nor when something takes the turn's result. */
+export type WakeHold = "held" | "full" | ResultTaker
+
+const TAKEN: Readonly<Record<ResultTaker, string>> = {
+	automation: "an automation takes the result of this turn when the turn ends",
+	parent: "the agent that started this subagent takes the result of this turn when the turn ends",
+}
 
 const LEFT_RUNNING: Readonly<Record<WakeHold, string>> = {
 	held: "A message will tell you when it ends, so go on with other work or end your turn.",
 	full: "Too many processes already wait to wake this session, so look at it with process_read.",
-	automation:
-		"No message will tell you when it ends, because an automation takes the result of this turn when the turn ends. Wait for it with process_watch.",
+	automation: `No message will tell you when it ends, because ${TAKEN.automation}. Wait for it with process_watch.`,
+	parent: `No message will tell you when it ends, because ${TAKEN.parent}. Wait for it with process_watch.`,
 }
 
 const NOT_WOKEN: Readonly<Record<Exclude<WakeHold, "held">, string>> = {
 	full: `${MAX_WAKING_PROCESSES} processes already wait to wake this session. Start it without wake_on_exit, or stop one of them.`,
-	automation:
-		"An automation takes the result of this turn when the turn ends, so nothing wakes the session later. Start it without wake_on_exit and wait for it with process_watch.",
+	automation: `Nothing wakes the session later, because ${TAKEN.automation}. Start it without wake_on_exit and wait for it with process_watch.`,
+	parent: `Nothing wakes the session later, because ${TAKEN.parent}. Start it without wake_on_exit and wait for it with process_watch.`,
 }
 
 /**

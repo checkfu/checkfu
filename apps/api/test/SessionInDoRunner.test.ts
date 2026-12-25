@@ -123,7 +123,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				listScheduledInputs: w0("listScheduledInputs", c.listScheduledInputs),
 				scheduleUserMessage: w1("scheduleUserMessage", c.scheduleUserMessage),
 				wakeForProcess: w1("wakeForProcess", c.wakeForProcess),
-				isAutomationTurn: w1("isAutomationTurn", c.isAutomationTurn),
+				resultTakenBy: w1("resultTakenBy", c.resultTakenBy),
 				countPendingInputs: w0("countPendingInputs", c.countPendingInputs),
 				recordSubagentSession: w2("recordSubagentSession", c.recordSubagentSession),
 				listSubagentSessions: w0("listSubagentSessions", c.listSubagentSessions),
@@ -2722,6 +2722,14 @@ describe("Messages scheduled for later", () => {
 					yield* settled(3)
 					yield* ended("fourth", 3)
 					yield* settled(4)
+
+					// Between turns an interrupt takes back what waits and silences what still runs.
+					yield* controller.wakeForProcess({ input_id: "fifth", turn: 4, text: "fifth ended." })
+					expect(yield* controller.listScheduledInputs()).toHaveLength(1)
+					expect((yield* runner.sendUserInterrupt(at)).status).toBe("ok")
+					expect(yield* controller.listScheduledInputs()).toEqual([])
+					yield* ended("sixth", 4)
+					expect(yield* controller.getState()).toMatchObject({ status: "idle", turn: 4 })
 					expect(heard).toEqual(["build", "first ended.", "build again", "fourth ended."])
 					expect(answers).toEqual([
 						{ allowed: true },

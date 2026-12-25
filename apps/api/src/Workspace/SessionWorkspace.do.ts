@@ -1450,8 +1450,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const waking = () => storage.kv.get<ReadonlyArray<WakingProcess>>(WAKING) ?? []
 				const holdWake = async (process: WakingProcess, signal: AbortSignal): Promise<WakeHold> => {
 					// The session decides again when the process ends, so an unanswered question holds the wake.
-					if (await call(api.automationTurn(sessionId, process.turn)).catch(() => false)) {
-						return "automation"
+					const taker = await call(api.resultTakenBy(sessionId, process.turn)).catch(() => null)
+					if (taker !== null) {
+						return taker
 					}
 					const held = waking()
 					if (held.length >= MAX_WAKING_PROCESSES) {

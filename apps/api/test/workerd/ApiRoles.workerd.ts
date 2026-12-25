@@ -36,7 +36,7 @@ const expected = {
 	machineCredentials: ["harness", []],
 	newWorkPaused: ["harness", false],
 	wakeSession: ["harness", true],
-	automationTurn: ["harness", false],
+	resultTakenBy: ["harness", null],
 	reportMachineTime: ["harness", undefined],
 	workspaceStorage: ["harness", "refs/heads/main"],
 	recordWorkspaceCommit: ["harness", undefined],
