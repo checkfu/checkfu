@@ -1973,6 +1973,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 
 	it("starts the branch of a resumed run that was cut before it started it", async () => {
 		let clockMs = 1_700_009_900_000
+		const tick = () => (clockMs += RECOVERY_TICK_INTERVAL_MS)
 		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 		const automationId = AutomationId.make("auto_cut_resume")
 		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cut resume", {
@@ -2023,7 +2024,10 @@ describe("Automation run recovery after its driver goes silent", () => {
 					const { run_id } = yield* startByHand(executor, automationId)
 					const { controller } = cluster.getRunEntry(run_id)
 					void controller.fireAlarm(clockMs)
-					yield* waitUntil(() => controller.store.getRun()?.status === "failed", "the run to fail")
+					yield* waitUntil(() => sent.length === 3, "the branch to fail")
+					expect(yield* takeUpFork(cluster, run_id, tick)).toMatchObject({
+						public_status: "failed",
+					})
 					resumed = true
 					yield* Effect.forkChild(
 						executor.recoverRun({
@@ -2034,13 +2038,10 @@ describe("Automation run recovery after its driver goes silent", () => {
 					)
 					yield* waitUntil(cut.silenced, "the resumed run to be cut")
 					cut.speak()
-					expect(
-						yield* takeUpFork(
-							cluster,
-							automationRunId(automationId, 2),
-							() => (clockMs += RECOVERY_TICK_INTERVAL_MS),
-						),
-					).toMatchObject({ public_status: "succeeded", result: "branch" })
+					expect(yield* takeUpFork(cluster, automationRunId(automationId, 2), tick)).toMatchObject({
+						public_status: "succeeded",
+						result: "branch",
+					})
 					expect(sent).toEqual(["seed", "first", "second", "second"])
 				}),
 			{ client: cut.client, http },
