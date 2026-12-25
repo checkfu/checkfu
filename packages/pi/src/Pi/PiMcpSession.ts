@@ -936,27 +936,13 @@ export const makeSessionMcp = (options: {
 
 type SessionMcp = ReturnType<typeof makeSessionMcp>
 
-/** Factory binding `makeSessionMcp` to Durable Object KV storage and Vault relay callbacks. */
-export const durableSessionMcp =
-	(
-		storage: WorkerObjectState["storage"],
-		vault: Parameters<typeof vaultsOver>[0],
-		authorize: Parameters<typeof vaultsOver>[2],
-	) =>
-	async (
-		session: string,
-		admittedTurn: () => number,
-		agentTools: () => ReadonlyArray<AgentTool>,
-	): Promise<SessionMcp> =>
-		makeSessionMcp({
-			session,
-			kv: {
-				get: (key) => storage.kv.get<string>(key),
-				put: (key, value) => {
-					storage.kv.put(key, value)
-				},
-			},
-			vaults: vaultsOver(vault, session, authorize),
-			admittedTurn,
-			agentTools,
-		})
+/** Opens a session's MCP over the session object's storage and its Vault relay. */
+export type DurableSessionMcp = (
+	storage: WorkerObjectState["storage"],
+	vault: Parameters<typeof vaultsOver>[0],
+	authorize: Parameters<typeof vaultsOver>[2],
+) => (
+	session: string,
+	admittedTurn: () => number,
+	agentTools: () => ReadonlyArray<AgentTool>,
+) => Promise<SessionMcp>

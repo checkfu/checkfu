@@ -10,6 +10,7 @@ import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_MODEL } from "./TestModel.ts"
 
 it(
 	"admits a token-proven Teams message, refuses redirected keys and replies with a minted bearer",
@@ -99,7 +100,7 @@ it(
 				environmentId: () => "",
 			})
 			const [agent, environment, vault] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Teams agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/agents", { name: "Teams agent", model: TEST_MODEL }),
 				api.createResource("/v1/environments", { name: "Teams environment" }),
 				api.createResource("/v1/vaults", { display_name: "Teams vault" }),
 			])

@@ -349,6 +349,72 @@ it(
 type SessionBody = { readonly overrides?: object; readonly runtime?: object }
 
 describe("Session agent overrides", () => {
+	it("runs a first turn on the model chosen just before the turn was claimed, and records it on the turn", async () => {
+		let change = true
+		const { layer, closeAll, requests } = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+			{
+				wrapSessionClient: (client) => ({
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							applyAction: (action) => {
+								if (!change || action.type !== "start_turn") {
+									return stub.applyAction(action)
+								}
+								change = false
+								return Effect.andThen(
+									stub.selectRuntime({ harness: "pi", model: { id: "claude-sonnet-5-5" } }),
+									stub.applyAction(action),
+								)
+							},
+						}
+					},
+				}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const sessions = yield* SessionClient
+					const post = (path: string, body: unknown) =>
+						sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body }).pipe(
+							Effect.flatMap((res) => Effect.promise(() => res.json())),
+							Effect.map((created) => created as { readonly id: string }),
+						)
+					const agent = yield* post("/v1/agents", { name: "Agent", model: "gpt-4o-mini" })
+					const environment = yield* post("/v1/environments", { name: "Env" })
+					const { id } = yield* post("/v1/sessions", {
+						agent: agent.id,
+						environment_id: environment.id,
+						initial_events: [{ type: "user.message", content: messageContent("Go") }],
+					})
+					yield* waitForSession(
+						apiFetch,
+						id,
+						(session) => session.status === "idle" && session.turn === 1,
+					)
+
+					expect(change).toBe(false)
+					expect(requests.at(-1)).toMatchObject({ modelId: "claude-sonnet-5-5" })
+					const running = yield* sessions
+						.forSession(id)
+						.listEvents({ limit: 100, order: "asc", types: ["session.status_running"] })
+					expect(running.data.map((row) => JSON.parse(row.payloadJson) as unknown)).toEqual([
+						expect.objectContaining({
+							turn: 1,
+							runtime: { harness: "pi", model: { id: "claude-sonnet-5-5" }, generation: 1 },
+						}),
+					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("runs the model, effort and system prompt chosen at create and reports them", async () => {
 		let held = Promise.resolve()
 		const { layer, closeAll, requests } = makePiDurableTestLayer(async (model) => {
@@ -1681,6 +1747,11 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					expect(events.at(-1)?.stop_reason).toEqual({ type: "end_turn" })
 					expect(aborted).toBe(1)
 					expect(workspaceCalls).toContain(`interrupt ${interrupted.id} 1`)
+					expect(
+						(yield* post(interrupted.id, "/events", { events: [{ type: "user.interrupt" }] }))
+							.status,
+					).toBe(200)
+					expect(yield* statusOf(interrupted.id)).toBe("idle")
 
 					const archived = yield* createIdleSession(apiFetch)
 					yield* post(archived.id, "/events", message)
@@ -4433,7 +4504,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const wireRefused = yield* create("fragmented", fragmentedBody)
 					expect(wireRefused.status).toBe(413)
 					expect(yield* Effect.promise(() => wireRefused.json())).toMatchObject({
-						error: { message: "Request body is too large." },
+						error: { message: `Request body exceeds ${MAX_SESSION_BODY_BYTES} bytes.` },
 					})
 
 					const automationBody = (text: string) => ({

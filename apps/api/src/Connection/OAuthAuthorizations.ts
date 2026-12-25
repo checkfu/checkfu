@@ -97,11 +97,49 @@ export const makeOAuthAuthorizations = (
 		attempt.expires > now() &&
 		attempt.nonce === nonce &&
 		(browser === undefined || attempt.browser === browser)
-	const failed = (id: string, attempt: Attempt) => {
-		write(id, { ...attempt, code: null, verifier: null, issuer: null, phase: "failed" })
-		if (attempt.reconnect === undefined) {
-			grants.lose(attempt.credential, attempt.epoch, { reason: "attempt_failed", at: now() })
-		}
+	const failed = (id: string, attempt: Attempt) =>
+		sql.transaction(() => {
+			write(id, { ...attempt, code: null, verifier: null, issuer: null, phase: "failed" })
+			if (attempt.reconnect === undefined) {
+				grants.lose(attempt.credential, attempt.epoch, { reason: "attempt_failed", at: now() })
+			}
+		})
+	// Settles the pending attempt a callback answers, when its browser, state, redirect and issuer match.
+	const answered = async (
+		id: string,
+		nonce: string,
+		state: string,
+		issuer: string | undefined,
+		redirect: string,
+		settle: (attempt: Attempt) => void,
+	): Promise<boolean> => {
+		const { validateAuthorizationResponseIssuer } = await import("@modelcontextprotocol/client")
+		return sql.transaction(() => {
+			const attempt = read(id)
+			if (
+				!belongs(attempt, nonce) ||
+				attempt.state !== state ||
+				attempt.phase !== "pending" ||
+				attempt.redirect !== redirect
+			) {
+				return false
+			}
+			const profile = pending(attempt)
+			if (profile === null) {
+				return false
+			}
+			try {
+				validateAuthorizationResponseIssuer({
+					iss: issuer,
+					expectedIssuer: profile.issuer,
+					issParameterSupported: attempt.iss_supported,
+				})
+			} catch {
+				return false
+			}
+			settle(attempt)
+			return true
+		})
 	}
 	return {
 		nextExpiry: (): number | null => {
@@ -165,75 +203,25 @@ export const makeOAuthAuthorizations = (
 				? grants.stageAuthorization(credential, prepared.profile, hooks)
 				: grants.beginAuthorization(credential, prepared.profile, hooks)
 		},
-		stage: async (
+		stage: (
 			id: string,
 			nonce: string,
 			state: string,
 			code: string,
 			issuer: string | undefined,
 			redirect: string,
-		): Promise<boolean> => {
-			const { validateAuthorizationResponseIssuer } = await import("@modelcontextprotocol/client")
-			return sql.transaction(() => {
-				const attempt = read(id)
-				if (
-					!belongs(attempt, nonce) ||
-					attempt.state !== state ||
-					attempt.phase !== "pending" ||
-					attempt.redirect !== redirect
-				) {
-					return false
-				}
-				const profile = pending(attempt)
-				if (profile === null) {
-					return false
-				}
-				try {
-					validateAuthorizationResponseIssuer({
-						iss: issuer,
-						expectedIssuer: profile.issuer,
-						issParameterSupported: attempt.iss_supported,
-					})
-				} catch {
-					return false
-				}
-				write(id, { ...attempt, phase: "received", code, issuer: issuer ?? null })
-				return true
-			})
-		},
-		deny: async (
+		): Promise<boolean> =>
+			answered(id, nonce, state, issuer, redirect, (attempt) =>
+				write(id, { ...attempt, phase: "received", code, issuer: issuer ?? null }),
+			),
+		deny: (
 			id: string,
 			nonce: string,
 			state: string,
 			issuer: string | undefined,
 			redirect: string,
-		): Promise<boolean> => {
-			const { validateAuthorizationResponseIssuer } = await import("@modelcontextprotocol/client")
-			const attempt = read(id)
-			if (
-				!belongs(attempt, nonce) ||
-				attempt.state !== state ||
-				attempt.phase !== "pending" ||
-				attempt.redirect !== redirect
-			) {
-				return false
-			}
-			const profile = pending(attempt)
-			if (profile === null) {
-				return false
-			}
-			try {
-				validateAuthorizationResponseIssuer({
-					iss: issuer,
-					expectedIssuer: profile.issuer,
-					issParameterSupported: attempt.iss_supported,
-				})
-			} catch {
-				return false
-			}
-			failed(id, attempt)
-			return true
-		},
+		): Promise<boolean> =>
+			answered(id, nonce, state, issuer, redirect, (attempt) => failed(id, attempt)),
 		claim: (id: string, nonce: string, browser: string) =>
 			sql.transaction(() => {
 				const attempt = read(id)

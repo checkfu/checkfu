@@ -68,8 +68,8 @@ export const ExporterConfig = Schema.Struct({
 	endpoint: Schema.String.check(Schema.isMaxLength(2048)).annotate({
 		description: "Full public HTTPS trace ingestion URL, including its path.",
 	}),
-	protocol: Schema.Literal("otlp_http_json").annotate({
-		description: "Send trace data as JSON over HTTPS.",
+	protocol: Schema.Literals(["otlp_http_json", "otlp_http_protobuf"]).annotate({
+		description: "Send trace data over HTTPS as OTLP JSON or OTLP protobuf.",
 	}),
 	enabled: Schema.Boolean.annotate({ description: "Export sampled turns automatically." }),
 	sample_rate: Schema.Finite.annotate({
