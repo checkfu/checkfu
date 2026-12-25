@@ -3894,6 +3894,78 @@ describe("A run whose graph this release cannot read", () => {
 		)
 	})
 
+	it.each(["releasing its slot", "clearing its settlement"])(
+		"counts the steps it ran before once, also when %s was cut and the settlement is repeated",
+		async (cutAt) => {
+			let clockMs = 1_700_022_000_000
+			const cluster = makeSharedAutomationCluster(() => clockMs)
+			const automationId = AutomationId.make("auto_unreadable_usage")
+			const request = { type: "http", method: "POST", url: "https://example.com/orders" } as const
+			registerAutomation(cluster.getAutomationStore(automationId), automationId, "Order twice", {
+				start: "first",
+				nodes: {
+					first: { ...request, then: { out: "second", error: null } },
+					second: { ...request, then: { out: "hold", error: null } },
+					hold: { type: "wait", for: 60, then: { out: "done" } },
+					done: { type: "end", result: "held" },
+				},
+			})
+			let cuts = 0
+			const cutOnce = <A>(at: string, effect: Effect.Effect<A>) =>
+				Effect.suspend(() => {
+					if (at !== cutAt || cuts > 0) {
+						return effect
+					}
+					cuts += 1
+					return Effect.die(new Error(`cut while ${at}`))
+				})
+			const client: AutomationClientService = {
+				forAutomation: (id) => {
+					const object = cluster.client.forAutomation(id)
+					return {
+						...object,
+						releaseRun: (...args) => cutOnce("releasing its slot", object.releaseRun(...args)),
+					}
+				},
+				forRun: (runId) => {
+					const object = cluster.client.forRun(runId)
+					return { ...object, settled: () => cutOnce("clearing its settlement", object.settled()) }
+				},
+			}
+			const { sent, http } = countingHttp()
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor }) =>
+					Effect.gen(function* () {
+						const { run_id } = yield* startByHand(executor, automationId)
+						const entry = cluster.getRunEntry(run_id)
+						yield* waitUntil(() => readRun(entry).status === "waiting", "the run to wait")
+						entry.db
+							.prepare("UPDATE run_meta SET graph_json = ?")
+							.run(JSON.stringify({ start: "first", nodes: { first: post, later } }))
+						yield* executor.resumeAfterWait({
+							runId: run_id,
+							waitId: "hold",
+							resolution: "elapsed",
+							timedOut: true,
+						})
+						yield* waitUntil(() => cuts === 1, "the settlement to be cut")
+						for (const _ of [1, 2]) {
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => entry.controller.fireAlarm(clockMs))
+						}
+						expect(readRun(entry).outcome).toMatchObject({ error: unreadable })
+						expect(entry.listAlarmJobs()).toEqual([])
+						expect(sent.count).toBe(2)
+						const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
+						expect(stats.workflow_usage).toEqual({ metered_runs: 1, steps: 2, tool_calls: 0 })
+					}),
+				{ client, http },
+			)
+		},
+	)
+
 	it("fails when its wait ends, and keeps the result of a run that has ended", async () => {
 		let clockMs = 1_700_021_000_000
 		const cluster = makeSharedAutomationCluster(() => clockMs)
