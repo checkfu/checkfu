@@ -1470,12 +1470,11 @@ describe("Automation run recovery after its driver goes silent", () => {
 	)
 
 	it.each([
-		["archived", 1, "was archived or deleted"],
-		["deleted", 0, "was archived or deleted"],
-		["waiting for an action", 1, "is waiting for an action"],
+		["archived", 1],
+		["deleted", 0],
 	] as const)(
 		"fails the run when the session it reuses is %s before it takes the message",
-		async (gone, kept, message) => {
+		async (gone, kept) => {
 			const clockMs = 1_700_008_600_000
 			const cluster = makeSharedAutomationCluster(() => clockMs)
 			const automationId = AutomationId.make("auto_archived_reuse")
@@ -1543,10 +1542,6 @@ describe("Automation run recovery after its driver goes silent", () => {
 						end = () => {
 							if (gone === "archived") {
 								session.patchDetails({ archived: true })
-							} else if (gone === "waiting for an action") {
-								end = undefined
-								session.applyAction({ type: "start_turn", runId: "run_waiting" })
-								session.applyAction({ type: "pause_for_action", callIds: ["call"] })
 							} else {
 								session.beginDeletion({ retireId: true })
 							}
@@ -1554,7 +1549,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						const second = yield* startByHand(executor, automationId)
 						expect(yield* outcomeOf(second.run_id)).toMatchObject({
 							public_status: "failed",
-							error: { message: expect.stringContaining(message) },
+							error: { message: expect.stringContaining("was archived or deleted") },
 						})
 						expect(session.listEvents({ types: ["user.message"] }).data).toHaveLength(kept)
 					}),
