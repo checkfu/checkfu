@@ -1,43 +1,47 @@
-import * as Schema from "effect/Schema"
 import { readBoundedBodyBytes } from "./BoundedBody.ts"
+import { isJsonObject } from "./JsonParse.ts"
 import { MAX_MESSAGE_TEXT_LENGTH } from "./Limits.ts"
 import {
 	STANDARD_WEBHOOK_HEADERS,
 	signWebhookBody,
 	verifyWebhookSignature,
-} from "./WebhookVerification.ts"
-import { parsePublicHttpsWebhookUrl } from "./WebhookUrl.ts"
+} from "./WebhookSignature.ts"
 
-const coordinate = Schema.String.check(
-	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u, {
-		expected: "an ID of letters, digits, ., _ or -",
-	}),
-)
-const deliveryId = Schema.String.check(
-	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u, {
-		expected: "an ID of letters, digits, ., :, _ or -",
-	}),
-)
-const text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH))
-const bridgeMessage = Schema.Struct({
-	id: deliveryId,
-	account: coordinate,
-	space: coordinate,
-	sender: coordinate,
-	text,
-})
-const bridgeReply = Schema.Struct({ space: coordinate, text })
-const decodeMessage = Schema.decodeUnknownSync(bridgeMessage)
-const decodeReply = Schema.decodeUnknownSync(bridgeReply, { onExcessProperty: "error" })
+// This entry loads no package, so a bridge runs from an install of `@checkfu/sdk` alone.
+const COORDINATE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u
+const DELIVERY_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u
 
-export type ChannelBridgeMessage = typeof bridgeMessage.Type
-export type ChannelBridgeReply = typeof bridgeReply.Type & { readonly id: string }
+const isText = (value: string): boolean =>
+	value.length > 0 && value.length <= MAX_MESSAGE_TEXT_LENGTH
+
+export interface ChannelBridgeMessage {
+	readonly id: string
+	readonly account: string
+	readonly space: string
+	readonly sender: string
+	readonly text: string
+}
+export interface ChannelBridgeReply {
+	readonly id: string
+	readonly space: string
+	readonly text: string
+}
 
 export const channelBridgeOptions = (replyUrl: string) => {
-	const url = parsePublicHttpsWebhookUrl(replyUrl)
-	if (url === null || new URL(url).search !== "") {
+	// The API checks that the address is public when the channel is created.
+	const parsed = URL.canParse(replyUrl.trim()) ? new URL(replyUrl.trim()) : undefined
+	if (
+		parsed === undefined ||
+		replyUrl.includes("#") ||
+		parsed.protocol !== "https:" ||
+		parsed.username !== "" ||
+		parsed.password !== "" ||
+		parsed.search !== "" ||
+		parsed.href.length > 2048
+	) {
 		throw new TypeError("Choose a fixed public HTTPS bridge reply address.")
 	}
+	const url = parsed.href
 	return {
 		verifier: "standard_webhooks",
 		kind: "direct",
@@ -62,9 +66,26 @@ export const signChannelBridgeMessage = async (
 		nowSeconds = Math.floor(Date.now() / 1000),
 	}: { readonly secret: string; readonly nowSeconds?: number },
 ): Promise<{ readonly body: string; readonly headers: Headers }> => {
-	const decoded = decodeMessage(message)
-	const body = JSON.stringify({ type: "message", ...decoded })
-	return { body, headers: await signWebhookBody(body, decoded.id, nowSeconds, secret) }
+	const { id, account, space, sender, text } = message
+	if (typeof id !== "string" || !DELIVERY_ID.test(id)) {
+		throw new TypeError("A bridge message's id is 1 to 256 letters, digits, ., :, _ or -.")
+	}
+	for (const [name, value] of [
+		["account", account],
+		["space", space],
+		["sender", sender],
+	] as const) {
+		if (typeof value !== "string" || !COORDINATE.test(value)) {
+			throw new TypeError(`A bridge message's ${name} is 1 to 256 letters, digits, ., _ or -.`)
+		}
+	}
+	if (typeof text !== "string" || !isText(text)) {
+		throw new TypeError(
+			`A bridge message's text is 1 to ${MAX_MESSAGE_TEXT_LENGTH} characters long.`,
+		)
+	}
+	const body = JSON.stringify({ type: "message", id, account, space, sender, text })
+	return { body, headers: await signWebhookBody(body, id, nowSeconds, secret) }
 }
 
 export const readChannelBridgeReply = async (
@@ -79,7 +100,7 @@ export const readChannelBridgeReply = async (
 		return null
 	}
 	const id = request.headers.get(STANDARD_WEBHOOK_HEADERS.id)
-	if (!Schema.is(deliveryId)(id)) {
+	if (id === null || !DELIVERY_ID.test(id)) {
 		return null
 	}
 	const input = await readBoundedBodyBytes({
@@ -98,10 +119,18 @@ export const readChannelBridgeReply = async (
 		return null
 	}
 	try {
-		const reply = decodeReply(
-			JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(input.body)),
-		)
-		return reply.space === space ? { ...reply, id } : null
+		const reply: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(input.body))
+		if (!isJsonObject(reply)) {
+			return null
+		}
+		const { space: replySpace, text, ...others } = reply
+		return Object.keys(others).length === 0 &&
+			replySpace === space &&
+			COORDINATE.test(space) &&
+			typeof text === "string" &&
+			isText(text)
+			? { id, space, text }
+			: null
 	} catch {
 		return null
 	}

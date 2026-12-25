@@ -292,7 +292,7 @@ export const decodeIdleWebhook = Schema.decodeUnknownSync(
 )
 
 /** A stored idle webhook, which the object sends as soon as the ending is committed. */
-export type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
+type StoredIdleWebhook = ReturnType<typeof decodeIdleWebhook> & {
 	readonly outboxSeq: number
 }
 
@@ -1107,13 +1107,12 @@ const LEFT_TURN =
 
 /**
  * The turn number after the last one. One that a message left is not given again: its caller holds it as a run id.
- * Turn 1 is the exception until it runs, because a session's setup belongs to it.
+ * Turn 1 is the exception while no turn has it, because a session's setup belongs to it.
  */
-const nextTurn = (currentTurn: number, lastTurn: number, left: SqlRow | undefined): number =>
-	Math.max(
-		lastTurn,
-		(currentTurn === 0 || left === undefined ? null : rowNullableNumber(left, "left_turn")) ?? 0,
-	) + 1
+const nextTurn = (lastTurn: number, left: SqlRow | undefined): number =>
+	lastTurn === 0 || left === undefined
+		? lastTurn + 1
+		: Math.max(lastTurn, rowNullableNumber(left, "left_turn") ?? 0) + 1
 
 /** Creates the authoritative SQLite store for a single `SessionDO` instance. */
 export const makeSessionStore = (
@@ -1431,7 +1430,7 @@ export const makeSessionStore = (
 		const lastTurn = last === undefined ? null : rowNullableNumber(last, "turn")
 		return last !== undefined && lastTurn !== null && rowNullableString(last, "actor") === actor
 			? lastTurn
-			: nextTurn(currentTurn, lastTurn ?? currentTurn, last)
+			: nextTurn(lastTurn ?? currentTurn, last)
 	}
 
 	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
@@ -4070,7 +4069,7 @@ FROM session_meta WHERE id=1`,
 					)
 					const turn =
 						priorRows.length === 0
-							? nextTurn(before.turn, before.turn, rows[0])
+							? nextTurn(before.turn, rows[0])
 							: turnForInput(actor, before.turn)
 					const joins = priorInputs.every((prior) => prior.turn === turn)
 					const transition = joins

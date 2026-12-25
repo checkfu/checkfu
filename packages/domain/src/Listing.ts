@@ -1,7 +1,4 @@
 export {
-	ARCHIVED,
-	DELETED,
-	LISTED,
 	LIST_PAGE_MAX,
 	ListingKind,
 	ListingOrder,
@@ -23,5 +20,6 @@ export type {
 	ListingPage,
 	ListingPageRequest,
 	ListingPosition,
-	ListingStatus,
 } from "./Listing/ListingStore.ts"
+export { ARCHIVED, DELETED, LISTED } from "./Listing/ListingStatus.ts"
+export type { ListingStatus } from "./Listing/ListingStatus.ts"

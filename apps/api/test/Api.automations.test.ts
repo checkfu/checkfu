@@ -3929,6 +3929,38 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 		}),
 	))
 
+it("archives an agent and environment after a create that wrote no automation", () =>
+	run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const cut = yield* call(apiFetch, "POST", "/v1/automations", {
+					name: "Cut",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Report."),
+				})
+				expect(cut.status).toBe(500)
+				for (const target of [`agents/${agentId}`, `environments/${environmentId}`]) {
+					const archived = yield* call(apiFetch, "POST", `/v1/${target}/archive?version=1`)
+					expect(archived.status).toBe(200)
+				}
+			}),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{
+			wrapAutomationClient: (client) => ({
+				...client,
+				forAutomation: (id) => ({
+					...client.forAutomation(id),
+					create: () => Effect.die(new Error("Automation object offline")),
+				}),
+			}),
+		},
+	))
+
 it(
 	"dispatches bounded platform pages and skips unrelated automations after backfill",
 	{ timeout: 60_000 },

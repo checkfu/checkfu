@@ -1219,9 +1219,7 @@ const inFlight = [
 		kind: "automation",
 		path: "/v1/automations",
 		body: automationBody,
-		at: (tenant, hold) => ({
-			claimAutomationResourceRefs: hold(tenant.claimAutomationResourceRefs),
-		}),
+		at: (tenant, hold) => ({ pageListingRows: hold(tenant.pageListingRows) }),
 	},
 	{
 		kind: "written automation",
