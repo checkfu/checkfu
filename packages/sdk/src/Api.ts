@@ -6690,7 +6690,7 @@ export const UpdateInboundChannel = Schema.Struct({
 	sender_vaults: Schema.optionalKey(
 		Schema.NullOr(Schema.Struct({ type: Schema.Literal("create") })).annotate({
 			description:
-				"Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay.",
+				"Turns a vault for each sender on, as create describes it, or off with null. Turned on, a sender who already has an identity keeps it and its vaults; anyone else gets a vault, and a new session that holds it, with their next direct message. Turned off, the vaults and identities already made stay, and those senders count as linked when senders is linked: delete the identities you do not want before choosing it.",
 		}),
 	),
 	connection_requests: Schema.optionalKey(
