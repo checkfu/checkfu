@@ -37,7 +37,6 @@ import * as Schema from "effect/Schema"
 import type { unhandled } from "effect/Types"
 import * as SchemaAST from "effect/SchemaAST"
 import { MAX_ARTIFACT_BODY_BYTES } from "../Artifacts/ArtifactFiles.ts"
-import { Metrics, commandRejectionOf } from "../Metrics.ts"
 import { nearMissQueryName } from "./QueryNames.ts"
 import {
 	AgentBodyLimit,
@@ -227,18 +226,10 @@ export const present = <A, S extends HandlerErrorStatus>(
 		: Effect.succeed(value)
 }
 
-export const recordCommandRejection = (error: unknown): Effect.Effect<void> => {
-	const rejected = commandRejectionOf(error)
-	return rejected === undefined
-		? Effect.void
-		: Effect.flatMap(Metrics, (metrics) => metrics.commandRejected(rejected))
-}
-
 export const handled = <A, E, R>(
 	effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, HandlerError, R> =>
 	effect.pipe(
-		Effect.tapError(recordCommandRejection),
 		Effect.catch((error) =>
 			Effect.flatMap(currentRequestId, (request_id) => {
 				const mapped = toApiError(error, request_id)
@@ -357,8 +348,7 @@ export const SessionBodyLimitLive = Layer.succeed(SessionBodyLimit, (httpEffect)
 	),
 )
 
-export const ARTIFACT_BODY_TOO_LARGE_MESSAGE =
-	'Request body is too large. Send large or heavily escaped file content with "encoding": "base64".'
+export const ARTIFACT_BODY_TOO_LARGE_MESSAGE = `Request body is too large: an artifact takes at most ${MAX_ARTIFACT_BODY_BYTES} bytes. Send large or heavily escaped file content with "encoding": "base64".`
 
 export const EVENTS_BODY_TOO_LARGE_MESSAGE = `Request body is too large: sending events takes at most ${MAX_EVENTS_BODY_BYTES} bytes. Upload a large image with POST /v1/files and send it as "source": {"type": "file", "file_id": ...}.`
 
@@ -443,6 +433,24 @@ export const RequestValidationLive = Layer.succeed(RequestValidation, (httpEffec
 		return httpEffect.pipe(Effect.catch(answerFailure))
 	}),
 )
+
+const decodeRejection = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			type: Schema.Literal("error"),
+			error: Schema.Struct({ type: Schema.String, code: Schema.optionalKey(Schema.String) }),
+		}),
+	),
+)
+
+/** The error a 4xx answer carries. Webhook replies and HTML pages carry none. */
+export const rejectionOf = ({ status, body }: HttpServerResponse.HttpServerResponse) =>
+	status >= 400 && status < 500 && body._tag === "Uint8Array"
+		? Option.map(decodeRejection(new TextDecoder().decode(body.body)), ({ error }) => ({
+				type: error.type,
+				code: error.code ?? "none",
+			}))
+		: Option.none()
 
 export const errorResponse = (error: ApiError) =>
 	HttpServerResponse.json(error, { status: statusOf(error) }).pipe(Effect.orDie)

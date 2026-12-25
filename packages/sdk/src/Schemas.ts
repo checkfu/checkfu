@@ -691,7 +691,25 @@ export const AgentToolset = Schema.Struct({
 			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch, web_extract, web_screenshot, web_search, history_search, history_read and ask_user, which this default never turns on.",
 	}),
 	configs: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields }))
+		Schema.Array(
+			Schema.Struct({
+				name: BuiltinToolName,
+				...PermissionConfig.fields,
+				take_replies: Schema.optionalKey(
+					Schema.Boolean.annotate({
+						description:
+							"Only on send_channel_message: set true to let the agent pass take_replies, which starts a new Slack thread and brings what people write there to the session that sent it. Whoever may write to the channel can then direct that session with everything it holds. Defaults to false.",
+					}),
+				),
+			}).check(
+				Schema.makeFilter(
+					({ name, take_replies }) =>
+						take_replies === undefined ||
+						name === "send_channel_message" ||
+						`take_replies is a setting of send_channel_message, not ${name}.`,
+				),
+			),
+		)
 			.check(Schema.isMaxLength(BUILTIN_TOOL_NAMES.length))
 			.annotate({
 				description:
@@ -4188,10 +4206,16 @@ export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBase
 		description: "Named public HTTPS servers used by workflow tools.",
 	})
 
+export const AutomationRunBudget = MicroUsd.check(Schema.isGreaterThan(0)).annotate({
+	description:
+		"The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
+})
+
 export const AutomationGraph = Schema.Struct({
 	start: AutomationNodeId,
 	nodes: AutomationNodes,
 	connections: Schema.optionalKey(AutomationConnections),
+	run_budget_micro_usd: Schema.optionalKey(AutomationRunBudget),
 })
 export type AutomationGraph = typeof AutomationGraph.Type
 
@@ -4311,8 +4335,14 @@ export const WorkspaceLimits = Schema.Struct({
 	}),
 	max_running_sessions: WorkspaceMaxRunningSessions.annotate({
 		description:
-			"Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited.",
+			"Sessions that may run a turn at once. What happens to a message that would start one more turn is up to its admission, or else to when_full.",
 	}),
+	when_full: Schema.Literals(["reject", "queue"])
+		.annotate({
+			description:
+				"What a message or run sent through the API without admission does while max_running_sessions sessions run. reject (default) refuses it with workspace_concurrency_limited. queue lets it wait for a slot, as admission queue does.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed("reject"))),
 })
 export type WorkspaceLimits = typeof WorkspaceLimits.Type
 
