@@ -270,6 +270,11 @@
 										"type": {
 											"type": "string",
 											"enum": ["authentication_verified"]
+										},
+										"role": {
+											"type": "string",
+											"enum": ["owner", "admin", "member", "viewer"],
+											"description": "The role the workspace member behind this credential has now. Left out for the root key and for a key that belongs to no member. Scopes set on a key can allow less than the role does."
 										}
 									},
 									"required": ["type"],
@@ -303,7 +308,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Succeeds when the request's API key is accepted. Reads no stored data.",
+				"description": "Succeeds when the request's API key is accepted, and names the role of the member it belongs to.",
 				"summary": "Verify a credential",
 				"x-forge-skip": true,
 				"x-checkfu-access": {

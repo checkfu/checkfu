@@ -5996,12 +5996,20 @@ const Capabilities = Schema.Struct({
 const Auth = HttpApiGroup.make("auth")
 	.add(
 		HttpApiEndpoint.get("verify", "/v1/auth/verify", {
-			success: Schema.Struct({ type: Schema.Literal("authentication_verified") }),
+			success: Schema.Struct({
+				type: Schema.Literal("authentication_verified"),
+				role: Schema.optionalKey(
+					MemberRole.annotate({
+						description:
+							"The role the workspace member behind this credential has now. Left out for the root key and for a key that belongs to no member. Scopes set on a key can allow less than the role does.",
+					}),
+				),
+			}),
 		})
 			.annotate(OpenApi.Summary, "Verify a credential")
 			.annotate(
 				OpenApi.Description,
-				"Succeeds when the request's API key is accepted. Reads no stored data.",
+				"Succeeds when the request's API key is accepted, and names the role of the member it belongs to.",
 			)
 			.annotate(OpenApi.Override, { "x-forge-skip": true }),
 	)
