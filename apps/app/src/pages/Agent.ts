@@ -342,17 +342,20 @@ const RetirementNote = Html.component({
 
 const isWorkspaceModelAlias = Schema.is(WorkspaceModelAlias)
 
+const WorkspaceModelMessage = UiSchema.TaggedEnum({ Change: {} })
+const defaultModels = "/vaults#workspace-default-models"
+
 const WorkspaceModel = Html.component({
 	name: "WorkspaceModel",
 	props: Schema.Struct({ alias: WorkspaceModelAlias }),
 	model: Schema.Null,
-	message: Schema.Never,
+	message: WorkspaceModelMessage,
 	restore: false,
 	queries: { models: { query: WorkspaceModels, args: () => ({}) } },
 })
 	.make({
 		init: () => null,
-		update: {},
+		update: { Change: ($) => $.run(Navigate.make({ href: defaultModels })) },
 		view: (h) => {
 			const models = valueOf(h.queries.models)
 			if (models === undefined) {
@@ -361,12 +364,14 @@ const WorkspaceModel = Html.component({
 				)
 			}
 			const now = models[h.props.alias].id
-			return now === ""
-				? h.span.children("Not set.")
-				: h.div.children(
-						h.span.attrs(sx(ui.code)).children(now),
-						RetirementNote(h, { props: { id: now } }),
-					)
+			return h.div.children(
+				now === "" ? "Not set." : h.span.attrs(sx(ui.code)).children(now),
+				" ",
+				routeLink(h, defaultModels, WorkspaceModelMessage.Change())
+					.attrs(sx(ui.underlined))
+					.children("Change default models"),
+				now === "" ? null : RetirementNote(h, { props: { id: now } }),
+			)
 		},
 	})
 	.pipe(Component.provide(WorkspaceModels.layer))
