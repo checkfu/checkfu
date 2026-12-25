@@ -62,6 +62,7 @@ import {
 	evaluatePipedSettlement,
 	extractSubmittedMessageReceipt,
 	hasInterruptReceipt,
+	hasTurnToInterrupt,
 	markCallsShown,
 	markSessionEnded,
 	resolveFinalPipedError,
@@ -492,6 +493,25 @@ const renderConnectEvent = (
 				}
 				break
 			}
+			case "user.message_steered": {
+				if (!rawStructuredMode) {
+					yield* writeStderrLine(
+						`[user message handed to turn ${event.turn}] ${event.steered_event_id}`,
+					)
+				}
+				break
+			}
+			case "session.agent_updated": {
+				if (!rawStructuredMode) {
+					yield* writeStderrLine(`[agent version: ${event.from_version} to ${event.to_version}]`)
+					for (const { type, name } of event.removed_resources) {
+						yield* writeStderrLine(
+							`[no longer mounted] ${type} ${escapeTerminalControlCharacters(name)}`,
+						)
+					}
+				}
+				break
+			}
 			case "session.error": {
 				if (!rawStructuredMode) {
 					yield* writeStderrLine(`[error] ${event.error.type}: ${event.error.message}`)
@@ -733,9 +753,13 @@ const sendInterrupt = (
 		return { status: "unconfirmed", failure: uncertain }
 	})
 
-const reportInterrupt = (delivery: InterruptDelivery, failOnError = false) =>
+const reportInterrupt = (delivery: InterruptDelivery, turnToStop: boolean, failOnError = false) =>
 	delivery.status === "confirmed"
-		? writeStderrLine("Interrupt requested.")
+		? writeStderrLine(
+				turnToStop
+					? "Interrupt requested."
+					: "Interrupt requested. No turn is running: nothing was stopped, and a command left running in the background will not start one.",
+			)
 		: failOnError
 			? Effect.fail(delivery.failure)
 			: writeStderrLine(`Interrupt failed: ${delivery.failure.message}`)
@@ -832,9 +856,10 @@ const dispatchUserLine = (
 			if (options?.interrupt !== undefined) {
 				yield* options.interrupt
 			} else {
+				const turnToStop = hasTurnToInterrupt(yield* Ref.get(stateRef))
 				const key = yield* client.generateIdempotencyKey
 				const result = yield* sendInterrupt(client, sessionId, key, options?.onInterruptedSend)
-				yield* reportInterrupt(result, options?.failOnInterruptError)
+				yield* reportInterrupt(result, turnToStop, options?.failOnInterruptError)
 			}
 			return "continue" as const
 		}
@@ -1051,7 +1076,7 @@ export const sessionsConnectCommand = Command.make(
 			const initiallyEnded = session.status === "terminated" || session.archived_at !== null
 
 			yield* writeStderrLine(
-				`Connected to ${session.id} (agent ${session.agent.id}@v${session.agent.version}, status: ${session.status}). Type a message, ${isInteractiveTty ? "/allow, /deny, /answer, /show, " : ""}/interrupt, or /exit.`,
+				`Connected to ${session.id} (agent ${session.agent.id}@v${session.agent.version}, status: ${session.status}). Type a message, ${isInteractiveTty && !rawStructuredMode ? "/allow, /deny, /answer, /show, " : ""}/interrupt, or /exit.`,
 			)
 			const printed = rawStructuredMode
 				? new Map<string, ShownCall>()
@@ -1263,7 +1288,7 @@ export const sessionsConnectCommand = Command.make(
 									attempt.status = result.status
 								}
 							}
-							yield* reportInterrupt(result)
+							yield* reportInterrupt(result, true)
 							const latest = Ref.getUnsafe(stateRef)
 							if (
 								fromSignal &&
@@ -1285,6 +1310,7 @@ export const sessionsConnectCommand = Command.make(
 								yield* sendInterrupt(client, sessionId, key, (error) =>
 									Ref.set(incompleteTurnRef, error),
 								),
+								hasTurnToInterrupt(current),
 							)
 							return
 						}

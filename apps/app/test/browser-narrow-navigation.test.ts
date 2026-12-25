@@ -1171,6 +1171,7 @@ it.skipIf(!required && !chrome)(
 						agent_id: "agnt_support",
 						agent_version: "2",
 						status: "failed",
+						from: expect.any(String) as unknown,
 						group_by: "error_type",
 						limit: "1",
 					})

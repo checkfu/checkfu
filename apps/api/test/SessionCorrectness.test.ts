@@ -1,4 +1,7 @@
-import { DEFAULT_EXTENDED_CONTEXT } from "../src/Session/SessionSnapshotCodec.ts"
+import {
+	DEFAULT_EXTENDED_CONTEXT,
+	decodeSessionExtendedContext,
+} from "../src/Session/SessionSnapshotCodec.ts"
 
 import { DatabaseSync } from "node:sqlite"
 import { Harness, SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
@@ -9,6 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
+import * as References from "effect/References"
 import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
 import {
@@ -627,6 +631,66 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 			db.close()
 			tenantMem.close()
 		}
+	})
+})
+
+it("keeps what another fiber writes to the session's context while a system message is added to it", async () => {
+	using db = new DatabaseSync(":memory:")
+	const store = makeSessionStore(makeNodeDoSql(db))
+	const contextNow = () => decodeSessionExtendedContext(store.getDetails().system_context_json)
+	const client = makeSessionClientFromStores(() => store)
+	const written: Record<string, number> = {}
+	const tenants = makeTenantClientMemory()
+	const sessionId = SessionId.make("sesn_context_write")
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			const { runner, scope } = yield* makeIsolatedRunner(
+				Layer.succeed(SessionClient, {
+					...client,
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							// Each read is followed by a write that is due as soon as the reader pauses.
+							getDetails: () =>
+								Effect.tap(stub.getDetails(), () =>
+									Effect.sync(() => {
+										const turn = String(Object.keys(written).length + 1)
+										written[turn] = 1
+										queueMicrotask(() => {
+											const context = contextNow()
+											store.patchDetails({
+												system_context_json: JSON.stringify({
+													...context,
+													turn_completed_at: { ...context.turn_completed_at, [turn]: 1 },
+												}),
+											})
+										})
+									}),
+								),
+						}
+					},
+				}),
+				tenants.layer,
+				makeStubHarness(() => Effect.never),
+			)
+			yield* openTestSession(runner, sessionId)
+			const added = yield* runner
+				.sendSystemMessage({
+					session_id: sessionId,
+					workspace_id: WORKSPACE_ID,
+					text: "Answer in French.",
+				})
+				.pipe(Effect.provideService(References.MaxOpsBeforeYield, 1))
+			expect(added.status).toBe("ok")
+			yield* Effect.promise(() => Promise.resolve())
+			yield* Scope.close(scope, Exit.void)
+		}),
+	).finally(() => tenants.close())
+	expect(Object.keys(written).length).toBeGreaterThan(0)
+	expect(contextNow()).toMatchObject({
+		system_messages: ["Answer in French."],
+		turn_completed_at: written,
 	})
 })
 

@@ -14,6 +14,9 @@ const REFRESH = `cfrefresh_aw_${"b".repeat(43)}`
 const OLD_ACCESS = `cfoa_w_${"c".repeat(43)}`
 const OLD_REFRESH = `cfrefresh_aw_${"d".repeat(43)}`
 const SIGN_IN_AGAIN = `The dashboard at ${DASHBOARD} refused the browser credential. Sign in again: \`${COMMAND} --base-url ${API_URL} login --browser ${DASHBOARD}\`.`
+const ACCESS_MAY_REMAIN =
+	"so browser access may still be active. To end it, sign out of the dashboard in the browser that approved it, or end that sign-in on the dashboard's Sign-ins page."
+const REVOKE = { path: "/v1/oauth/revoke", form: { client_id: "checkfu-cli", token: OLD_REFRESH } }
 const env = { CHECKFU_CONFIG_DIR: "/config" }
 
 const granted = () =>
@@ -253,28 +256,58 @@ describe("a saved browser grant", () => {
 		}),
 	)
 
-	it.live("is revoked at the dashboard before logout removes it", () =>
+	it.live("is revoked at the dashboard when logout removes it", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
 			const files = virtualFiles({ [CONFIG_FILE]: expiredGrant() })
-
-			const turnedDown = dashboard(refused)
-			const kept = yield* cli.run(["logout"], {
-				env,
-				files,
-				interceptFetch: turnedDown.interceptFetch,
-			})
-			expect(kept.errorMessage).toContain(
-				`The dashboard at ${DASHBOARD} refused to revoke browser access, so the saved connection was kept.`,
-			)
-			expect(files[CONFIG_FILE]).toBe(expiredGrant())
-
 			const { forms, interceptFetch } = dashboard(() => new Response(null, { status: 200 }))
+
 			const removed = yield* cli.run(["logout"], { env, files, interceptFetch })
 			expect(removed.errorMessage).toBeUndefined()
-			expect(forms).toEqual([
-				{ path: "/v1/oauth/revoke", form: { client_id: "checkfu-cli", token: OLD_REFRESH } },
-			])
+			expect(removed.exitCode, removed.stderr).toBe(0)
+			expect(removed.stderr).toContain(`Removed ${CONFIG_FILE}.`)
+			expect(forms).toEqual([REVOKE])
+			expect(files[CONFIG_FILE]).toBeUndefined()
+		}),
+	)
+
+	it.live.each([
+		{ outcome: "refuses the revoke", answer: refused },
+		{ outcome: "cannot be reached", answer: () => Promise.reject(new TypeError("fetch failed")) },
+	])("is removed by logout when the dashboard $outcome, with where to end it", ({ answer }) =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const files = virtualFiles({ [CONFIG_FILE]: expiredGrant() })
+			const { forms, interceptFetch } = dashboard(answer)
+
+			const unconfirmed = yield* cli.run(["logout"], { env, files, interceptFetch })
+			expect(unconfirmed.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(unconfirmed.errorMessage).toContain(
+				`Removed ${CONFIG_FILE}, but the dashboard at ${DASHBOARD} did not confirm the revoke, ${ACCESS_MAY_REMAIN}`,
+			)
+			expect(unconfirmed.stderr).not.toContain(OLD_REFRESH)
+			expect(forms).toEqual([REVOKE])
+			expect(files[CONFIG_FILE]).toBeUndefined()
+
+			const again = yield* cli.run(["logout"], { env, files, interceptFetch })
+			expect(again.exitCode, again.stderr).toBe(0)
+			expect(again.stderr).toContain("No saved deployment")
+			expect(forms).toEqual([REVOKE])
+		}),
+	)
+
+	it.live("is reported as possibly active when logout cannot read the saved file", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const files = virtualFiles({ [CONFIG_FILE]: "{" })
+			const { forms, interceptFetch } = dashboard(() => new Response(null, { status: 200 }))
+
+			const unread = yield* cli.run(["logout"], { env, files, interceptFetch })
+			expect(unread.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(unread.errorMessage).toContain(
+				`Removed ${CONFIG_FILE}, but it could not be read to tell the dashboard, ${ACCESS_MAY_REMAIN}`,
+			)
+			expect(forms).toEqual([])
 			expect(files[CONFIG_FILE]).toBeUndefined()
 		}),
 	)

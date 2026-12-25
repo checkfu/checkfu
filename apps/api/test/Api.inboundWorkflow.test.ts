@@ -44,7 +44,7 @@ import type { JsonObject } from "effect/Schema"
 import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
-import { SessionId } from "@checkfu/domain/Session"
+import { Harness, SessionId } from "@checkfu/domain/Session"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
@@ -5138,6 +5138,8 @@ const approvalFixture =
 			readonly deleteWorkspace: Effect.Effect<void>
 			readonly expire: (session: string) => Effect.Effect<void>
 			readonly interrupt: (session: string) => Effect.Effect<number>
+			/** Stops the first turn of a session once its "Hold" message waits for the model, as a lost runtime does: nobody asked for it. */
+			readonly drop: (session: Effect.Effect<string>) => Effect.Effect<void>
 		}) => Effect.Effect<void>,
 		options: {
 			/** The session object ignores the turn filter, as an earlier release does. */
@@ -5152,9 +5154,21 @@ const approvalFixture =
 		const prompts: Array<Prompt> = []
 		const updates: Array<{ space: string; message: string; text: string }> = []
 		const replies: Array<{ space: string; text: string }> = []
+		const held = Promise.withResolvers<void>()
 		const { layer, closeAll } = makePiDurableTestLayer(
-			async (model, context) => {
+			async (model, context, signal) => {
 				const text = extractLastUserText(context)
+				if (text.startsWith("Hold")) {
+					held.resolve()
+					await new Promise<void>((resolve) => {
+						if (signal?.aborted === true) {
+							resolve()
+							return
+						}
+						signal?.addEventListener("abort", () => resolve(), { once: true })
+					})
+					return { ...makeAssistantReply(model, null, "", 0, 0), stopReason: "aborted" as const }
+				}
 				const start = context.messages.findLastIndex((message) => message.role === "user")
 				const results = context.messages
 					.slice(start + 1)
@@ -5207,6 +5221,7 @@ const approvalFixture =
 				Effect.gen(function* () {
 					const host = yield* callbackHost
 					const runner = yield* SessionRunner
+					const harness = yield* Harness
 					const context = yield* Layer.build(
 						InboundChannelsLive.pipe(
 							Layer.provide([
@@ -5410,6 +5425,12 @@ const approvalFixture =
 								}),
 								(response) => response.status,
 							),
+						drop: (session) =>
+							Effect.gen(function* () {
+								yield* Effect.promise(() => held.promise)
+								const session_id = SessionId.make(yield* session)
+								yield* Effect.orDie(harness.interrupt({ session_id, turn: 1 }))
+							}),
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
@@ -5544,6 +5565,32 @@ it(
 					text: "I stopped before I could finish that request. You can ask again.",
 				},
 			])
+			yield* send(654_321, "Hello")
+			yield* until(() => replies.length === 2)
+			expect(replies[1]).toEqual({ space: "654321", text: "Reply to Hello" })
+		}),
+	),
+)
+
+it(
+	"says it stopped when a turn was stopped without anyone interrupting it, and answers the next message",
+	{ timeout: 90_000 },
+	approvalFixture(({ replies, send, session, drop, events, until }) =>
+		Effect.gen(function* () {
+			yield* send(654_321, "Hold this")
+			yield* drop(session(654_321))
+			yield* until(() => replies.length === 1)
+			expect(replies).toEqual([
+				{
+					space: "654321",
+					text: "I stopped before I could finish that request. You can ask again.",
+				},
+			])
+			// A turn a person interrupts is listed as end_turn; this one is not.
+			const listed = yield* events(yield* session(654_321))
+			expect(listed.findLast(({ type }) => type === "session.status_idle")).toMatchObject({
+				stop_reason: { type: "interrupted" },
+			})
 			yield* send(654_321, "Hello")
 			yield* until(() => replies.length === 2)
 			expect(replies[1]).toEqual({ space: "654321", text: "Reply to Hello" })

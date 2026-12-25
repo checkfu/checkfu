@@ -8638,7 +8638,7 @@ const Environments = HttpApiGroup.make("environments")
 		HttpApiEndpoint.delete("delete", "/v1/environments/:environment_id", {
 			params: environmentParams,
 			success: EnvironmentDeleted,
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete an environment")
 			.annotate(OpenApi.Description, "Delete an environment")
@@ -9394,7 +9394,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Message an agent")
 			.annotate(
 				OpenApi.Description,
-				"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false.",
+				"Send one message to an agent and return its answer. The session is the one key holds for this agent, or a new one in the workspace's default environment. With wait (the default), the request is held until the run settles, the agent asks for a confirmation or a custom tool result, or the wait times out. A repeat with the same Idempotency-Key sends nothing again: it waits for the first message's run and returns it as it is then. With a key, that holds within the conversation: once its session is archived or deleted, a repeat sends the message again, in the new conversation. The TypeScript client sends a key by itself unless it is made with autoIdempotencyKey: false.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",

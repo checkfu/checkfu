@@ -66,13 +66,25 @@ export const inputs = {
 	message: Schema.Struct({
 		agent_id: resourceId("an agent ID (agent_...)"),
 		input: MessageText.check(Schema.isPattern(/\S/u, { expected: "a message that is not blank" })),
-		key: MessageAgentBody.fields.key,
-		actor: MessageAgentBody.fields.actor,
-		timeout_ms: MessageAgentBody.fields.timeout_ms,
+		// Said shorter than in the API: every client reads the whole tool list into its model's context.
+		key: Schema.optionalKey(
+			MessageAgentBody.fields.key.schema.annotate({
+				description: "Without one, each message starts a new session",
+			}),
+		),
+		actor: Schema.optionalKey(
+			MessageAgentBody.fields.actor.schema.annotate({
+				description: "The person this is for: a user ID, an email or a name",
+			}),
+		),
+		timeout_ms: Schema.optionalKey(
+			MessageAgentBody.fields.timeout_ms.schema.annotate({
+				description: "Longest wait, 60000 by default",
+			}),
+		),
 		idempotency_key: Schema.optionalKey(
 			Schema.String.annotate({
-				description:
-					"A new value for each message; send it again with a retry, so the message is sent once",
+				description: "A new value per message; repeat it on a retry, so the message is sent once",
 			}),
 		),
 	}),
@@ -110,7 +122,7 @@ const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = 
 		name: "search",
 		title: "Search the API",
 		description:
-			"Find API endpoints by keyword, HTTP method or path prefix, with their exact paths, query parameters and bodies, before calling execute_read or execute_write. In a body, ? marks a field you may leave out, and {...} an object cut short: search for the endpoint's name to see it whole. What it does not list, such as adding a provider key, needs the dashboard, CLI or HTTP API.",
+			"Before execute_read or execute_write, find API endpoints by keyword, HTTP method or path prefix, with their exact paths, query parameters and bodies. In a body, ? marks an optional field, and {...} an object cut short: search for the endpoint's name to see it whole. What is not listed, such as adding a provider key, needs the dashboard, CLI or HTTP API.",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
@@ -137,7 +149,7 @@ const definitions: ReadonlyArray<Omit<CodeModeToolDefinition, "inputSchema">> = 
 		name: "message",
 		title: "Message an agent",
 		description:
-			"Send one message to an agent and get its answer in the same call. Pass the same key to continue the conversation. requires_action means the agent waits for a confirmation or tool result.",
+			"Send an agent one message and get its answer in the same call. Pass the same key to continue the conversation. requires_action means the agent waits for a confirmation or tool result.",
 		readOnly: false,
 		idempotent: false,
 		destructive: false,

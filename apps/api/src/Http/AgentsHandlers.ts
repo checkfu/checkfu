@@ -45,7 +45,6 @@ import { keyedAgent } from "./KeyedAgent.ts"
 import type { AgentDraft, CreateAgentBody, UpdateAgentBody } from "@checkfu/sdk/Api"
 import {
 	AgentEffort,
-	AutomationId,
 	BROWSER_TOOL_NAMES,
 	ProviderCredentialId,
 	isWorkspaceModelAlias,
@@ -84,7 +83,7 @@ import {
 import { CheckfuApi } from "./Api.ts"
 import { LIST_MODELS, makeModelCheck } from "./ModelCheck.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
-import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
+import { checkAutomationArchiveConflict, rejectInUse } from "./ArchiveInventory.ts"
 import { makeArtifactInputs } from "../Artifacts/ArtifactInputs.ts"
 import {
 	handled,
@@ -103,7 +102,7 @@ import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
-import { unsetWorkspaceModelMessage, workspaceModelFor } from "../Workspaces/WorkspaceModels.ts"
+import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 
 export { IsSupportedAgentModel } from "./ModelCheck.ts"
 
@@ -614,9 +613,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						`"${id}" is the workspace's model and runs on its credential, so it takes no provider_credential_id and no fallbacks. Send fallbacks: [] to drop the ones the agent has.`,
 					)
 				}
-				if ((yield* workspaceModelFor(tenants, workspaceId, id)) === undefined) {
-					return yield* reject(400, unsetWorkspaceModelMessage(id))
-				}
+				yield* workspaceModelToOpen(tenants, workspaceId, id).pipe(
+					Effect.catchTag("WorkspaceModelUnset", ({ message }) => reject(400, message)),
+				)
 				return model
 			})
 
@@ -1550,9 +1549,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (version !== undefined && head.version !== version) {
 						return yield* reject(409, "Agent version does not match.")
 					}
-					if (version !== undefined) {
-						yield* checkAutomationArchiveConflict(tenants, { field: "agent_id", id }, workspaceId)
-					}
+					yield* checkAutomationArchiveConflict(tenants, { field: "agent_id", id }, workspaceId)
 					const archived = yield* tenant.archiveAgentV2({
 						id,
 						expected_version: version ?? null,
@@ -1564,14 +1561,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						return yield* reject(409, "Agent version does not match.")
 					}
 					if (archived.status === "in_use") {
-						return yield* reject(
-							409,
-							`Automation ${archived.automation_id} still references this resource.`,
-							{
-								code: ERROR_CODES.automationDependencyInUse,
-								automation_id: AutomationId.make(archived.automation_id),
-							},
-						)
+						return yield* rejectInUse(archived.automation_id)
 					}
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive agent.")

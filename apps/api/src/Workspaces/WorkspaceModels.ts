@@ -1,6 +1,7 @@
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { WORKSPACE_FAST_MODEL, isWorkspaceModelAlias } from "@checkfu/sdk/Schemas"
 import type { WorkspaceModel, WorkspaceModelAlias } from "@checkfu/sdk/Schemas"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { TenantWorkspaceRecord } from "../Tenant/TenantControlPlaneStore.ts"
@@ -19,7 +20,7 @@ export const workspaceModelIn = (
 	isWorkspaceModelAlias(modelId) ? (workspace?.[settingOf(modelId)] ?? undefined) : undefined
 
 /** The model the workspace names now, for an agent that runs on it; undefined for any other agent, or when the workspace names none. */
-export const workspaceModelFor = (
+const workspaceModelFor = (
 	tenants: Pick<TenantClientService, "directory">,
 	workspaceId: string,
 	modelId: string,
@@ -29,6 +30,25 @@ export const workspaceModelFor = (
 				workspaceModelIn(workspace, modelId),
 			)
 		: Effect.undefined
+
+/** No session opens: its agent runs on a setting of the workspace that names no model. */
+export class WorkspaceModelUnset extends Data.TaggedError("WorkspaceModelUnset")<{
+	readonly message: string
+}> {}
+
+/** The workspace model a new session takes; undefined for an agent that names its own. */
+export const workspaceModelToOpen = (
+	tenants: Pick<TenantClientService, "directory">,
+	workspaceId: string,
+	modelId: string,
+): Effect.Effect<WorkspaceModel | undefined, WorkspaceModelUnset> =>
+	Effect.gen(function* () {
+		const model = yield* workspaceModelFor(tenants, workspaceId, modelId)
+		if (model === undefined && isWorkspaceModelAlias(modelId)) {
+			return yield* new WorkspaceModelUnset({ message: unsetWorkspaceModelMessage(modelId) })
+		}
+		return model
+	})
 
 /** The workspace model a session runs on: the one it recorded, or the workspace's now when v0.0.9 rewrote the session without it. */
 export const workspaceModelOfSession = (

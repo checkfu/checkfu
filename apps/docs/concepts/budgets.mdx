@@ -53,7 +53,7 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/budgets" \
 
 Reaching `soft_limit` or `hard_limit` emits `budget.threshold_reached` or `budget.exceeded` [webhooks](/concepts/webhooks) once per window (`period_key`, e.g. `2026-12`).
 
-In the Dashboard, open **Budgets** to create a budget, see how much of its limit is used, and change, pause or archive it. Before it saves a change that stops new model requests at once, it says so and asks again.
+In the Dashboard, open **Budgets** to create a budget, see how much of its limit is used, and change, pause or archive it. Before it saves a change that stops new model requests at once, or resumes a budget that does, it says so and asks again.
 
 ## How blocking budgets work
 

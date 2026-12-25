@@ -307,7 +307,9 @@ const prepareSource = async (
 		throw new Error("Rollback requires a recorded qualified apply and no interrupted apply.")
 	}
 	if (request.edge && (from !== undefined || stage === "live" || stage === "production")) {
-		throw new Error("Use a separate development stage for --edge.")
+		throw new Error(
+			`--edge deploys main to a development stage of its own, not to "${stage}". Pass \`--stage <name>\` with a stage that holds no release.`,
+		)
 	}
 	const release =
 		retained !== null

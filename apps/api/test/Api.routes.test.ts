@@ -32,7 +32,7 @@ it("answers every route as the API description says when nothing it names exists
 		const undocumented = await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler
-				return yield* Effect.forEach(
+				const answers = yield* Effect.forEach(
 					operations,
 					({ path, method, operation }) =>
 						Effect.gen(function* () {
@@ -57,6 +57,13 @@ it("answers every route as the API description says when nothing it names exists
 						}),
 					{ concurrency: 8 },
 				)
+				const last = yield* sendRequest(apiFetch, {
+					method: "GET",
+					path: "/v1/agents",
+					headers: AUTH_HEADERS,
+				})
+				expect(last.status, "the key the requests used still works").toBe(200)
+				return answers
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 		expect(undocumented.flat()).toEqual([])

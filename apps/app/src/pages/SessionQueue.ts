@@ -1,10 +1,10 @@
-import { sessionsInputsCancel, sessionsInputsList } from "@checkfu/sdk/fetch"
+import { sessionsInputsCancel, sessionsInputsList, sessionsInputsSteer } from "@checkfu/sdk/fetch"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema } from "effect"
+import { Effect, Record, Schema } from "effect"
 import { Command, Component, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, withSignal } from "../api.ts"
@@ -21,9 +21,16 @@ const styles = stylex.create({
 		columnGap: space.lg,
 	},
 	text: { minWidth: 0, overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
+	actions: { display: "flex", flexShrink: 0, columnGap: space.md },
 })
 
-const Waiting = Schema.Struct({ id: Schema.String, text: Schema.String, images: Schema.Int })
+const Waiting = Schema.Struct({
+	id: Schema.String,
+	text: Schema.String,
+	images: Schema.Int,
+	/** Whether the running turn can still take it: it waits for that turn alone and has no images. */
+	steerable: Schema.Boolean,
+})
 
 class ReadSessionQueue extends Query.Service<ReadSessionQueue>()("dashboard/ReadSessionQueue", {
 	args: SessionKey,
@@ -39,45 +46,53 @@ class ReadSessionQueue extends Query.Service<ReadSessionQueue>()("dashboard/Read
 					path: { session_id: sessionId },
 					...withSignal(signal),
 				})
-				return data.flatMap(({ id, content, scheduled_for }) =>
-					scheduled_for === null
-						? [
-								{
-									id,
-									text: content
-										.flatMap((part) => (part.type === "text" ? [part.text] : []))
-										.join("\n"),
-									images: content.filter(({ type }) => type === "image").length,
-								},
-							]
-						: [],
-				)
+				return data.flatMap(({ id, content, scheduled_for, queue_reason }) => {
+					if (scheduled_for !== null) {
+						return []
+					}
+					const images = content.filter(({ type }) => type === "image").length
+					return [
+						{
+							id,
+							text: content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
+							images,
+							steerable: queue_reason === "running_turn" && images === 0,
+						},
+					]
+				})
 			},
 			catch: collectionError,
 		}),
 	)
 }
 
+/** Take a waiting message back, or hand it to the running turn. */
+const Action = Schema.Literals(["take_back", "steer"])
+
 const Message = UiSchema.TaggedEnum({
-	TakeBack: { id: Schema.String },
-	TakenBack: {},
+	Change: { id: Schema.String, action: Action },
+	Changed: {},
 	Refused: { id: Schema.String, error: CollectionError },
 	Reload: {},
 })
 
-class TakeBackMessage extends Command.Service<TakeBackMessage>()("dashboard/TakeBackMessage", {
-	args: { ...SessionKey, id: Schema.String },
-	success: Message,
-	mode: "concurrent",
-	invalidates: () => [SessionQueueChanged],
-}) {
-	static readonly layer = this.toLayer(({ sessionId, id }) =>
+class ChangeWaitingMessage extends Command.Service<ChangeWaitingMessage>()(
+	"dashboard/ChangeWaitingMessage",
+	{
+		args: { ...SessionKey, id: Schema.String, action: Action },
+		success: Message,
+		mode: "concurrent",
+		invalidates: () => [SessionQueueChanged],
+	},
+) {
+	static readonly layer = this.toLayer(({ sessionId, id, action }) =>
 		Effect.promise(async () => {
+			const path = { session_id: sessionId, input_id: id }
 			try {
-				await apiRequest(sessionsInputsCancel, {
-					path: { session_id: sessionId, input_id: id },
-				})
-				return Message.TakenBack()
+				await (action === "steer"
+					? apiRequest(sessionsInputsSteer, { path })
+					: apiRequest(sessionsInputsCancel, { path }))
+				return Message.Changed()
 			} catch (error) {
 				return Message.Refused({ id, error: collectionError(error) })
 			}
@@ -92,7 +107,7 @@ class ReloadSessionQueue extends Command.Service<ReloadSessionQueue>()(
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-/** The messages waiting behind a session's turn, each with a button that takes it back. */
+/** The messages waiting behind a session's turn, each with a button that takes it back and one that hands it to the running turn. */
 export const SessionQueue = Html.component({
 	name: "SessionQueue",
 	props: Schema.Struct({
@@ -101,7 +116,7 @@ export const SessionQueue = Html.component({
 		senders: Schema.Record(Schema.String, Schema.String),
 	}),
 	model: Schema.Struct({
-		taking: Schema.Array(Schema.String),
+		changing: Schema.Record(Schema.String, Action),
 		error: Schema.NullOr(Schema.String),
 	}),
 	message: Message,
@@ -115,21 +130,21 @@ export const SessionQueue = Html.component({
 	},
 })
 	.make({
-		init: () => ({ taking: [], error: null }),
+		init: () => ({ changing: {}, error: null }),
 		update: {
-			TakeBack: ($, { id }) =>
-				$.model.taking.includes(id)
+			Change: ($, { id, action }) =>
+				$.model.changing[id] !== undefined
 					? $.model
-					: $.evolve({ taking: [...$.model.taking, id], error: null }).run(
-							TakeBackMessage.make({ sessionId: $.props.sessionId, id }),
+					: $.evolve({ changing: { ...$.model.changing, [id]: action }, error: null }).run(
+							ChangeWaitingMessage.make({ sessionId: $.props.sessionId, id, action }),
 						),
 			// The message stays marked: it leaves the list with the next read.
-			TakenBack: ($) => $.model,
+			Changed: ($) => $.model,
 			Refused: ($, { id, error }) =>
-				$.evolve({ taking: $.model.taking.filter((other) => other !== id), error: error.message }),
+				$.evolve({ changing: Record.remove($.model.changing, id), error: error.message }),
 			Reload: ($) => $.run(ReloadSessionQueue.make()),
 		},
-		view: (h, { taking, error }) => {
+		view: (h, { changing, error }) => {
 			const waiting = valueOf(h.queries.queue) ?? []
 			const problem = errorOf(h.queries.queue)
 			const refused = error === null ? null : Callout(h, "error", [error])
@@ -147,11 +162,18 @@ export const SessionQueue = Html.component({
 			return h.section.attrs({ "aria-label": "Waiting messages", ...sx(styles.queue) }).children(
 				h.p.attrs(sx(ui.eyebrow)).children("Waiting"),
 				h.ul.attrs(sx(styles.queue)).children(
-					waiting.map(({ id, text, images }) => {
+					waiting.map(({ id, text, images, steerable }) => {
 						const sender = h.props.senders[id]
 						const pictures = images === 0 ? [] : [images === 1 ? "1 image" : `${images} images`]
 						const from = sender === undefined ? [] : [`Sent by ${sender}`]
 						const details = [...from, ...pictures].join(" · ")
+						const action = changing[id]
+						const change = (to: typeof Action.Type, label: string, doing: string) =>
+							Button(h, { variant: "outline", size: "sm" })
+								.attr("aria-label", `${label}: ${text.slice(0, 60)}`)
+								.disabled(action !== undefined)
+								.on("click", Message.Change({ id, action: to }))
+								.children(action === to ? doing : label)
 						return h.li
 							.key(id)
 							.attrs(sx(styles.row))
@@ -162,11 +184,12 @@ export const SessionQueue = Html.component({
 										text,
 										details === "" ? null : h.p.attrs(sx(ui.controlHint)).children(details),
 									),
-								Button(h, { variant: "outline", size: "sm" })
-									.attr("aria-label", `Take back: ${text.slice(0, 60)}`)
-									.disabled(taking.includes(id))
-									.on("click", Message.TakeBack({ id }))
-									.children(taking.includes(id) ? "Taking back…" : "Take back"),
+								h.div
+									.attrs(sx(styles.actions))
+									.children(
+										steerable ? change("steer", "Send now", "Sending…") : null,
+										change("take_back", "Take back", "Taking back…"),
+									),
 							)
 					}),
 				),
@@ -175,5 +198,9 @@ export const SessionQueue = Html.component({
 		},
 	})
 	.pipe(
-		Component.provide([ReadSessionQueue.layer, TakeBackMessage.layer, ReloadSessionQueue.layer]),
+		Component.provide([
+			ReadSessionQueue.layer,
+			ChangeWaitingMessage.layer,
+			ReloadSessionQueue.layer,
+		]),
 	)

@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest"
 import { Checkfu } from "../src/Checkfu.ts"
+import { ConflictError } from "../src/Errors.ts"
 import { defineTool, isLocalToolJsonObject, runWithLocalTools } from "../src/LocalTools.ts"
 import type {
 	LocalToolEvent,
 	LocalToolOutgoingEvent,
 	LocalToolSessionClient,
 } from "../src/LocalTools.ts"
+import type { SessionToolChannel } from "../src/SessionSocket.ts"
 
 type Push = (...events: ReadonlyArray<LocalToolEvent>) => void
 
@@ -408,6 +410,75 @@ describe("runWithLocalTools", () => {
 			"user.custom_tool_result",
 		])
 		expect(session.streams()).toBe(1)
+	})
+
+	/** The fake session reached over a socket whose tool channel answers with `submit`. */
+	const overSocket = (
+		session: ReturnType<typeof fakeSession>,
+		submit: SessionToolChannel["submit"],
+	): LocalToolSessionClient => ({
+		sessions: {
+			events: {
+				...session.client.sessions.events,
+				stream: (sessionId, params, streamOptions) => {
+					streamOptions.onToolChannel?.({ sessionId, submit })
+					return session.client.sessions.events.stream(sessionId, params, streamOptions)
+				},
+			},
+		},
+	})
+	const socketOptions = {
+		sessionId: "ses_1",
+		prompt: "Compute 19 + 23",
+		tools: [addTool],
+		transport: "websocket",
+	} as const
+
+	it("keeps a result the session socket carried off HTTP", async () => {
+		const session = fakeSession(adding)
+		const client = overSocket(session, async (result) => {
+			adding({ ...result, type: "user.custom_tool_result" }, session.push)
+			return "sevt_result"
+		})
+		const result = await runWithLocalTools(client, socketOptions)
+		expect(result.text).toBe("The sum is 42")
+		expect(session.sent.map((event) => event.type)).toEqual(["user.message"])
+	})
+
+	it.each(["No available tool channel.", "Session socket disconnected."])(
+		"sends a tool's result over HTTP when the session socket fails with %s",
+		async (failure) => {
+			const session = fakeSession(adding)
+			const tried: Array<string | undefined> = []
+			const client = overSocket(session, async (result) => {
+				tried.push(result.id)
+				throw new Error(failure)
+			})
+			const result = await runWithLocalTools(client, socketOptions)
+			expect(result.text).toBe("The sum is 42")
+			expect(result.toolRuns).toHaveLength(1)
+			expect(tried).toEqual([expect.stringMatching(/\S/u)])
+			expect(session.sent).toHaveLength(2)
+			expect(session.sent[1]).toMatchObject({
+				id: tried[0],
+				type: "user.custom_tool_result",
+				custom_tool_use_id: "call_add",
+				is_error: false,
+			})
+		},
+	)
+
+	it("does not send again a result the API refused over the session socket", async () => {
+		const session = fakeSession(adding)
+		const refused = new ConflictError({
+			status: 409,
+			message: "Custom tool call call_add is not pending.",
+		})
+		const client = overSocket(session, async () => {
+			throw refused
+		})
+		await expect(runWithLocalTools(client, socketOptions)).rejects.toBe(refused)
+		expect(session.sent.map((event) => event.type)).toEqual(["user.message"])
 	})
 
 	it("sends a result over the limit cut and marked, and returns it whole", async () => {

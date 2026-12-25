@@ -1,7 +1,8 @@
 import { ArtifactObjectsLive } from "../../src/Artifacts/ArtifactObjects.do.ts"
 import { artifactPrefix } from "../../src/Artifacts/ArtifactStore.ts"
 import { FileExpiredDriver, FileObjectsLive, FileStoreR2 } from "../../src/Files/FileObjects.do.ts"
-import { FileStore, fileContentKey } from "../../src/Files/FileStore.ts"
+import { FileStore, FileStoreError, fileContentKey, filePrefix } from "../../src/Files/FileStore.ts"
+import { makeStoreFile } from "../../src/Files/StoreFile.ts"
 import {
 	FileObjects,
 	ArtifactObjects,
@@ -14,7 +15,7 @@ import { rowString, sqlAll, wrapDurableObjectSql } from "../../src/Sqlite/SqlSto
 import type { DoSql } from "../../src/Sqlite/SqlStorage.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { FileId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -559,6 +560,7 @@ export default OutboxCrashWorker.make(
 		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 		const runner = makeSessionRunnerRemote(sessions, repos)
 		const files = yield* FileStore
+		const storeFile = yield* makeStoreFile
 
 		return {
 			fetch: Effect.gen(function* () {
@@ -599,6 +601,40 @@ export default OutboxCrashWorker.make(
 					)
 					const together = yield* Effect.all([join, join], { concurrency: "unbounded" })
 					return HttpServerResponse.jsonUnsafe([...together, yield* join])
+				}
+
+				if (url.pathname === "/stream" && request.method === "POST") {
+					const id = FileId.make(url.searchParams.get("id") ?? "")
+					const sent = request.stream.pipe(
+						Stream.mapError((cause) => new FileStoreError({ cause })),
+					)
+					const outcome = yield* storeFile({
+						id,
+						workspace_id: FORK_WORKSPACE_ID,
+						filename: "large.bin",
+						content_type: "application/octet-stream",
+						origin: null,
+						size: Number(url.searchParams.get("declared")),
+						body: url.searchParams.has("cut")
+							? Stream.concat(
+									sent,
+									Stream.fail(new FileStoreError({ cause: "The sender went away." })),
+								)
+							: sent,
+					}).pipe(
+						Effect.map((result) =>
+							result._tag === "Stored"
+								? { _tag: result._tag, size: result.state.size, sha256: result.state.sha256 }
+								: result,
+						),
+						Effect.orElseSucceed(() => ({ _tag: "Failed" })),
+					)
+					const scope = yield* Effect.orDie(storageScope)
+					const { objects } = yield* bucket.list({ prefix: filePrefix(scope, id) })
+					return HttpServerResponse.jsonUnsafe({
+						outcome,
+						stored: objects.map(({ size }) => size),
+					})
 				}
 
 				if (url.pathname === "/lifetime") {
@@ -901,22 +937,24 @@ export default OutboxCrashWorker.make(
 				}
 
 				if (url.pathname === "/fork/setup" && request.method === "POST") {
-					yield* runner.openSession({
-						session_id: FORK_SRC_ID,
-						workspace_id: FORK_WORKSPACE_ID,
-						agent_id: "agnt_fork_1",
-						agent_version: 1,
-						environment_id: "env_fork_1",
-						harness: "pi",
-						agent_default_model_spend_limit_micro_usd: null,
-						model: "openai/gpt-5.4-mini",
-						title: "Workerd Fork Source",
-						metadata_json: "{}",
-						resources: [],
-						mcp_server_credentials: [],
-						machine_credentials: [],
-						vault_ids: [],
-					})
+					yield* runner
+						.openSession({
+							session_id: FORK_SRC_ID,
+							workspace_id: FORK_WORKSPACE_ID,
+							agent_id: "agnt_fork_1",
+							agent_version: 1,
+							environment_id: "env_fork_1",
+							harness: "pi",
+							agent_default_model_spend_limit_micro_usd: null,
+							model: "openai/gpt-5.4-mini",
+							title: "Workerd Fork Source",
+							metadata_json: "{}",
+							resources: [],
+							mcp_server_credentials: [],
+							machine_credentials: [],
+							vault_ids: [],
+						})
+						.pipe(Effect.orDie)
 					const srcStub = sessions.forSession(FORK_SRC_ID)
 					const srcMeta = yield* srcStub.getMeta()
 					const repoStub = repos.forLineage(srcMeta.lineageId)

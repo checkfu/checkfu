@@ -1734,11 +1734,29 @@ describe("Cloudflare Forge pipeline", () => {
 						description: "Page size",
 						schema: { type: "integer" },
 					},
+					{
+						name: "page",
+						in: "query",
+						required: false,
+						description: "Page cursor",
+						schema: { type: "string" },
+					},
 				],
 				responses: {
 					"200": {
 						description: "Success",
-						content: { "application/json": { schema: { type: "object" } } },
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										data: { type: "array", items: { type: "string" } },
+										next_page: { anyOf: [{ type: "string" }, { type: "null" }] },
+									},
+									required: ["data", "next_page"],
+								},
+							},
+						},
 					},
 				},
 			},

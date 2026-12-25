@@ -755,6 +755,7 @@ it("holds the Sessions of a run to one budget, and opens no further one once it 
 						total_tokens: 0,
 						cost_micro_usd,
 						priced: true,
+						budget_run_id: queued.id,
 					})
 				expect(yield* begin(0, "a1")).toEqual({ allowed: true })
 				expect(yield* begin(1, "b1")).toEqual({ allowed: true })
@@ -788,7 +789,8 @@ it("holds the Sessions of a run to one budget, and opens no further one once it 
 					call<RunBody>("GET", `/v1/automation_runs/${queued.id}`),
 					({ status }) => status !== "queued" && status !== "running",
 				)
-				expect(run.result).toBe("3 failed")
+				// These models do not ask before a call, so both open Sessions still give their reply.
+				expect(run.result).toBe("1 failed")
 				expect(turns).toBe(3)
 				expect(
 					yield* call("GET", `/v1/automation_runs/${queued.id}/steps/classify/batch_items`),
@@ -798,11 +800,19 @@ it("holds the Sessions of a run to one budget, and opens no further one once it 
 				expect(
 					yield* call("POST", `/v1/automations/${automation.id}`, { run_budget_micro_usd: null }),
 				).not.toHaveProperty("run_budget_micro_usd")
-			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			}).pipe(
+				// The layer closes only once every turn has its reply, so a failed check must release them.
+				Effect.ensuring(
+					Effect.sync(() => {
+						first.resolve()
+						held.resolve()
+					}),
+				),
+				Effect.scoped,
+				Effect.provide(world.layer),
+			),
 		)
 	} finally {
-		first.resolve()
-		held.resolve()
 		await world.closeAll()
 	}
 }, 60_000)
