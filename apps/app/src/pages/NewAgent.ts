@@ -110,7 +110,10 @@ export const NewAgent = Html.component({
 					? null
 					: DraftDiscardDialog(h, {
 							props: { resource: "agent", closing: false, pending },
-							onEmit: { KeepEditing: Message.KeepEditing, Discard: Message.Discard },
+							onEmit: {
+								KeepEditing: () => Message.KeepEditing(),
+								Discard: () => Message.Discard(),
+							},
 							fallback,
 						}),
 			)
