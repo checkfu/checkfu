@@ -261,7 +261,7 @@ const MAX_RETAINED_TURNS = 16
 const MAX_RETAINED_CHARACTERS = 32_768
 
 /** Appends a completed turn exchange to retained history within turn and character budgets. */
-export const retainPublishedTurn = (
+const retainPublishedTurn = (
 	history: ReadonlyArray<PublishedTurn>,
 	turn: number,
 	input: ReadonlyArray<string>,
