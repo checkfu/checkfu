@@ -199,9 +199,6 @@ it.skipIf(!required && !chrome)(
 								}
 								await contains("The save reply was lost.")
 								expect(await evaluate(`${name}?.value`)).toBe(desired)
-								await expect
-									.poll(async () => (await owner.automations.retrieve(automation.id)).revision)
-									.toBe(automation.revision + 1)
 								const committed = await owner.automations.retrieve(automation.id)
 								expect(committed).toMatchObject({
 									name: desired,

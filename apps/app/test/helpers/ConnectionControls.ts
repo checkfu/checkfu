@@ -50,5 +50,16 @@ export const connectionControls = ({ send, evaluate }: Tab) => {
 				a.textContent.trim() === ${JSON.stringify(name)})?.href`),
 			name,
 		)
-	return { click, fill, choose, text, link }
+	// The editor closes once the save is answered, so one read of the API then finds what was saved.
+	const saveWorkflow = async () => {
+		await click("Save workflow")
+		await until(
+			() =>
+				evaluate<boolean>(
+					`[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Edit workflow')`,
+				),
+			"the workflow editor closing after the save",
+		)
+	}
+	return { click, fill, choose, text, link, saveWorkflow }
 }

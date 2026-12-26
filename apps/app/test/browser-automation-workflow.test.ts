@@ -13,6 +13,7 @@ import {
 } from "../../mcp/test/helpers/McpHarness.ts"
 import type { JsonAutomationRun } from "../src/api.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { connectionControls } from "./helpers/ConnectionControls.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -180,6 +181,7 @@ it.skipIf(!required && !chrome)(
 					await withDashboard(dashboardFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
 							const { send, evaluate } = browser
+							const { saveWorkflow } = connectionControls(browser)
 							const click = (label: string) =>
 								until(
 									() =>
@@ -1293,21 +1295,19 @@ it.skipIf(!required && !chrome)(
 									})
 								).data,
 							).toEqual([])
-							await click("Save workflow")
-							await expect
-								.poll(() => client.automations.retrieve(parent.id))
-								.toMatchObject({
-									revision: parent.revision + 1,
-									start: "run_1",
-									nodes: {
-										run_1: {
-											type: "run",
-											automation_id: review.id,
-											input: { subject: "Delegated review" },
-											then: { out: "done", error: null },
-										},
+							await saveWorkflow()
+							expect(await client.automations.retrieve(parent.id)).toMatchObject({
+								revision: parent.revision + 1,
+								start: "run_1",
+								nodes: {
+									run_1: {
+										type: "run",
+										automation_id: review.id,
+										input: { subject: "Delegated review" },
+										then: { out: "done", error: null },
 									},
-								})
+								},
+							})
 							await click("Run now")
 							const approvals = {
 								automation_id: AutomationId.make(review.id),

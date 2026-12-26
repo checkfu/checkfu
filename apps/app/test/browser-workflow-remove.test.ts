@@ -95,7 +95,7 @@ it.skipIf(!required && !chrome)(
 							await withDashboard(dashboardFetch, (origin) =>
 								withChrome(chrome, async (browser) => {
 									const { evaluate, send } = browser
-									const { click, choose, fill, text } = connectionControls(browser)
+									const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 									const selectStep = (id: string) =>
 										until(
 											() =>
@@ -163,10 +163,8 @@ it.skipIf(!required && !chrome)(
 										"removal selects and focuses its destination",
 									)
 									expect((await retrieve()).revision).toBe(automation.revision)
-									await click("Save workflow")
-									await expect
-										.poll(async () => (await retrieve()).revision)
-										.toBe(automation.revision + 1)
+									await saveWorkflow()
+									expect((await retrieve()).revision).toBe(automation.revision + 1)
 									await pendingRefresh.promise
 									await click("Edit workflow")
 									await until(
@@ -176,10 +174,8 @@ it.skipIf(!required && !chrome)(
 										"the reopened editor shows the saved destination and omits the removed step",
 									)
 									await fill("#workflow-done-result", "Request recorded")
-									await click("Save workflow")
-									await expect
-										.poll(async () => (await retrieve()).revision)
-										.toBe(automation.revision + 2)
+									await saveWorkflow()
+									expect((await retrieve()).revision).toBe(automation.revision + 2)
 								}),
 							)
 						} finally {

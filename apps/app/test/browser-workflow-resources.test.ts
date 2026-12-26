@@ -401,7 +401,7 @@ it.skipIf(!required && !chrome)(
 				proxy,
 				(origin) =>
 					withChrome(chrome, async (browser) => {
-						const { click, choose, fill, text } = connectionControls(browser)
+						const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 						const selected = (id: string) =>
 							until(
 								() =>
@@ -477,23 +477,21 @@ it.skipIf(!required && !chrome)(
 						await click("Preview selected step")
 						await text("Would run an action for each item")
 						expect((await sdk.files.list()).data).toEqual([])
-						await click("Save workflow")
-						await expect
-							.poll(() => sdk.automations.retrieve(automation.id))
-							.toMatchObject({
-								nodes: {
-									file_1: {
-										name: "{{nodes#/source/output/document.name}}",
-										content: "{{nodes#/source/output/text~1line}}",
-									},
-									each_1: {
-										do: {
-											name: "{{trigger#/item/file~1name}}",
-											content: "{{trigger#/item/line.text}}",
-										},
+						await saveWorkflow()
+						expect(await sdk.automations.retrieve(automation.id)).toMatchObject({
+							nodes: {
+								file_1: {
+									name: "{{nodes#/source/output/document.name}}",
+									content: "{{nodes#/source/output/text~1line}}",
+								},
+								each_1: {
+									do: {
+										name: "{{trigger#/item/file~1name}}",
+										content: "{{trigger#/item/line.text}}",
 									},
 								},
-							})
+							},
+						})
 					}),
 				TEST_API_KEY,
 			)
@@ -567,7 +565,7 @@ it.skipIf(!required && !chrome)(
 				proxy,
 				(dashboard) =>
 					withChrome(chrome, async (browser) => {
-						const { click, choose, fill } = connectionControls(browser)
+						const { click, choose, fill, saveWorkflow } = connectionControls(browser)
 						await browser.send("Page.navigate", {
 							url: `${dashboard}/automations/${automation.id}`,
 						})
@@ -599,22 +597,20 @@ it.skipIf(!required && !chrome)(
 							"the successful Artifact Preview",
 						)
 						expect((await sdk.artifacts.retrieve(artifact.id)).version).toBe(1)
-						await click("Save workflow")
-						await expect
-							.poll(() => sdk.automations.retrieve(automation.id))
-							.toMatchObject({
-								nodes: {
-									artifact_1: {
-										expected_version: "{{trigger.body.count}}",
-										files: [
-											{
-												path: "{{trigger#/body/file.name}}",
-												content: "{{trigger#/body/file~1body}}",
-											},
-										],
-									},
+						await saveWorkflow()
+						expect(await sdk.automations.retrieve(automation.id)).toMatchObject({
+							nodes: {
+								artifact_1: {
+									expected_version: "{{trigger.body.count}}",
+									files: [
+										{
+											path: "{{trigger#/body/file.name}}",
+											content: "{{trigger#/body/file~1body}}",
+										},
+									],
 								},
-							})
+							},
+						})
 					}),
 				TEST_API_KEY,
 			)

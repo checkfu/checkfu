@@ -169,20 +169,18 @@ it.skipIf(!required && !chrome)(
 										await page.click("Check and save credential")
 										await page.text("Credential checked and saved as Stripe (acct_fixture).")
 										expect((await owner.agents.list()).data).toEqual([])
-										await expect
-											.poll(async () => (await owner.vaults.credentials.list(vault.id)).data)
-											.toMatchObject([
-												{
-													auth: {
-														scope: { match: "prefix", targets: ["https://api.stripe.com/"] },
-														send: {
-															type: "header",
-															name: "Authorization",
-															value: "Bearer {token}",
-														},
+										expect((await owner.vaults.credentials.list(vault.id)).data).toMatchObject([
+											{
+												auth: {
+													scope: { match: "prefix", targets: ["https://api.stripe.com/"] },
+													send: {
+														type: "header",
+														name: "Authorization",
+														value: "Bearer {token}",
 													},
 												},
-											])
+											},
+										])
 										expect(network).toHaveBeenCalledTimes(2)
 										await page.choose("openapi-policy-list_customers", "always_ask")
 										await page.click("Use selected operations")
@@ -434,7 +432,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 							apiFetch,
 							(origin) =>
 								withChrome(chrome, async (browser) => {
-									const { click, choose, fill, text } = connectionControls(browser)
+									const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 									await browser.send("Page.navigate", {
 										url: `${origin}/automations/${automation.id}`,
 									})
@@ -602,41 +600,39 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 									}
 									await click("Test workflow")
 									await text("Would call OpenAPI operation")
-									await click("Save workflow")
-									await expect
-										.poll(() => client.automations.retrieve(automation.id))
-										.toMatchObject({
-											start: "tool_1",
-											nodes: {
-												tool_1: {
-													type: "tool",
-													target: {
-														type: "openapi",
-														operation: {
-															name: operation,
-															method: "get",
-															...(configured
-																? { path: "/collections/inventory", parameters: [] }
-																: {}),
-														},
+									await saveWorkflow()
+									expect(await client.automations.retrieve(automation.id)).toMatchObject({
+										start: "tool_1",
+										nodes: {
+											tool_1: {
+												type: "tool",
+												target: {
+													type: "openapi",
+													operation: {
+														name: operation,
+														method: "get",
+														...(configured
+															? { path: "/collections/inventory", parameters: [] }
+															: {}),
 													},
-													vault_id: vault.id,
-													credential_id: credential.id,
-													...(configured
-														? {}
-														: {
-																arguments: {
-																	...(linked
-																		? { query: fixedQueryFixture, headers: fixedHeaderFixture }
-																		: {}),
-																	path: Object.fromEntries(
-																		fields.map((field) => [field, `{{trigger.body.${field}}}`]),
-																	),
-																},
-															}),
 												},
+												vault_id: vault.id,
+												credential_id: credential.id,
+												...(configured
+													? {}
+													: {
+															arguments: {
+																...(linked
+																	? { query: fixedQueryFixture, headers: fixedHeaderFixture }
+																	: {}),
+																path: Object.fromEntries(
+																	fields.map((field) => [field, `{{trigger.body.${field}}}`]),
+																),
+															},
+														}),
 											},
-										})
+										},
+									})
 									if (configured) {
 										const newEndpoint = target + "alternate/"
 										await click("Edit workflow")
@@ -644,10 +640,10 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 										await choose("workflow-tool_1-attempts", "3")
 										await fill("#workflow-tool_1-endpoint", newEndpoint)
 										await choose("workflow-tool_1-credential", credential.id)
-										await click("Save workflow")
+										await saveWorkflow()
 										const readTool = async () =>
 											(await client.automations.retrieve(automation.id)).nodes?.tool_1
-										await expect.poll(readTool).toMatchObject({
+										expect(await readTool()).toMatchObject({
 											target: { type: "openapi", url: newEndpoint },
 											credential_id: credential.id,
 											then: { out: "result", error: null },
@@ -744,7 +740,7 @@ it.skipIf(!required && !chrome)(
 							apiFetch,
 							(origin) =>
 								withChrome(chrome, async (browser) => {
-									const { click, choose, fill, text } = connectionControls(browser)
+									const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 									await browser.send("Page.navigate", {
 										url: `${origin}/automations/${automation.id}`,
 									})
@@ -775,15 +771,13 @@ it.skipIf(!required && !chrome)(
 									await text("Would call OpenAPI operation")
 									await text("view=private")
 									await text("format=compact")
-									await click("Save workflow")
-									await expect
-										.poll(
-											async () => (await client.automations.retrieve(automation.id)).nodes?.tool_1,
-										)
-										.toMatchObject({
-											target: { operation: { name: "private_entries" } },
-											arguments: { query: { view: "private", format: "{{trigger.body.format}}" } },
-										})
+									await saveWorkflow()
+									expect(
+										(await client.automations.retrieve(automation.id)).nodes?.tool_1,
+									).toMatchObject({
+										target: { operation: { name: "private_entries" } },
+										arguments: { query: { view: "private", format: "{{trigger.body.format}}" } },
+									})
 									expect((await client.automations.runs.list(automation.id)).data).toEqual([])
 								}),
 							TEST_API_KEY,
@@ -865,7 +859,7 @@ it.skipIf(!required && !chrome)(
 							apiFetch,
 							(origin) =>
 								withChrome(chrome, async (browser) => {
-									const { click, choose, fill, text } = connectionControls(browser)
+									const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 									await browser.send("Page.navigate", {
 										url: `${origin}/automations/${automation.id}`,
 									})
@@ -894,17 +888,15 @@ it.skipIf(!required && !chrome)(
 									).toBe("")
 									await choose(field + "-credential", credential.id)
 									await click("Save script tool")
-									await click("Save workflow")
-									await expect
-										.poll(
-											async () => (await client.automations.retrieve(automation.id)).nodes?.lookup,
-										)
-										.toMatchObject({
-											type: "code",
-											tools: {
-												lookup: { target: { operation: { path: "/collections/inventory" } } },
-											},
-										})
+									await saveWorkflow()
+									expect(
+										(await client.automations.retrieve(automation.id)).nodes?.lookup,
+									).toMatchObject({
+										type: "code",
+										tools: {
+											lookup: { target: { operation: { path: "/collections/inventory" } } },
+										},
+									})
 									const node = (await client.automations.retrieve(automation.id)).nodes?.lookup
 									assert.ok(node?.type === "code")
 									expect(node.tools?.lookup?.idempotent).toBeUndefined()
@@ -992,7 +984,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 					proxy,
 					(dashboard) =>
 						withChrome(chrome, async (browser) => {
-							const { click, choose, fill, text } = connectionControls(browser)
+							const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 							await browser.send("Page.navigate", {
 								url: `${dashboard}/automations/${automation.id}`,
 							})
@@ -1020,16 +1012,14 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 								await choose("workflow-openapi-add-repeatable", "yes")
 								await choose("workflow-openapi-add-attempts", "3")
 								await click("Insert step")
-								await click("Save workflow")
-								await expect
-									.poll(
-										async () => (await client.automations.retrieve(automation.id)).nodes?.tool_1,
-									)
-									.toMatchObject({
-										target: { operation: { method: "get", name: "issues_list_for_repo" } },
-										idempotent: true,
-										retry: { max_attempts: 3 },
-									})
+								await saveWorkflow()
+								expect(
+									(await client.automations.retrieve(automation.id)).nodes?.tool_1,
+								).toMatchObject({
+									target: { operation: { method: "get", name: "issues_list_for_repo" } },
+									idempotent: true,
+									retry: { max_attempts: 3 },
+								})
 								await click("Edit workflow")
 								await fill("#workflow-sample", JSON.stringify(input))
 								await click("Browse apps")
