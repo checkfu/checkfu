@@ -19,7 +19,6 @@ interface WorkspacePackageSpec {
 	readonly compiler?: "tsrs"
 	readonly include: ReadonlyArray<string>
 	readonly extraAssets?: ReadonlyArray<string>
-	readonly extraExports?: Readonly<Record<string, string>>
 }
 
 /**
@@ -45,9 +44,6 @@ export const WORKSPACE_PACKAGE_SPECS: ReadonlyArray<WorkspacePackageSpec> = [
 		rootDir: ".",
 		include: ["src"],
 		extraAssets: ["public"],
-		extraExports: {
-			"./public/*": "./public/*",
-		},
 	},
 	{ dir: "apps/app", rootDir: ".", include: ["src", "session-scope.ts"] },
 ]
@@ -344,15 +340,11 @@ export const packWorkspacePackages = async (
 				dependencies[dep] = resolveDependencySpec(dep, depSpec, packedUrls, catalog, namedCatalogs)
 			}
 
-			const rawExports = {
-				...(pkg.exports ?? {}),
-				...(spec.extraExports ?? {}),
-			}
 			const exportsMap: Record<
 				string,
 				string | { readonly types: string; readonly default: string }
 			> = {}
-			for (const [subpath, target] of Object.entries(rawExports)) {
+			for (const [subpath, target] of Object.entries(pkg.exports ?? {})) {
 				exportsMap[subpath] = mapWorkspaceExportTarget(target, spec.rootDir)
 			}
 			exportsMap["./package.json"] = "./package.json"

@@ -6,7 +6,8 @@
 	"type": "module",
 	"sideEffects": false,
 	"exports": {
-		"./*": "./src/*.ts"
+		"./*": "./src/*.ts",
+		"./public/*": "./public/*"
 	},
 	"scripts": {
 		"typecheck": "effect-tsgo tsc --noEmit",
