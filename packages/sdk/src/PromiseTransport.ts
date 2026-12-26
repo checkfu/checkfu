@@ -576,7 +576,7 @@ export const fetchOnce = async (
 		cancelBody(response)
 		throw makeApiStatusError(
 			response.status,
-			`HTTP ${response.status}: StatusCode: Unexpected HTTP ${response.status} redirect (redirects are not followed). Check baseURL. (${response.status} ${describe})`,
+			`HTTP ${response.status} redirect (${describe}): redirects are not followed. Check baseURL.`,
 			{ headers: responseHeaders, requestId: requestIdOf(responseHeaders) },
 		)
 	}
@@ -602,6 +602,10 @@ export const sendRequest = async <A>(
 	// The caller can repeat a write with its own key. It never sees a generated one.
 	const callerKeyed = hasRequestKey(options)
 	const uncertainMethod = callerKeyed ? undefined : request.method
+	const aborted = () =>
+		lifecycle.aborted
+			? new APIUserAbortError({ message: "This client was closed." })
+			: abortedError()
 
 	const attempt = async (): Promise<SentResponse<A>> => {
 		const { controller, release } = linkSignals([signal, lifecycle])
@@ -616,7 +620,7 @@ export const sendRequest = async <A>(
 			if (!accept(response.status)) {
 				throw await errorFromResponse(
 					response,
-					`HTTP ${response.status}: StatusCode: non 2xx status code (${response.status} ${describe})`,
+					`HTTP ${response.status} (${describe})`,
 					ERROR_BODY_TIMEOUT_MS,
 					controller.signal,
 					request.errorBodyBytes,
@@ -645,7 +649,7 @@ export const sendRequest = async <A>(
 				})
 			}
 			if (controller.signal.aborted) {
-				throw abortedError()
+				throw aborted()
 			}
 			throw isTransportFailure(error) ? error.error : asSdkError(error)
 		} finally {
@@ -659,7 +663,7 @@ export const sendRequest = async <A>(
 	try {
 		for (let attemptNumber = 0; ;) {
 			if (cancelled.controller.signal.aborted) {
-				throw abortedError()
+				throw aborted()
 			}
 			try {
 				return await attempt()
