@@ -467,6 +467,7 @@ describe("coding through real clients and native Workers", () => {
 						environmentId,
 						model: fakeOpenAI,
 						driver,
+						...(mcp === undefined ? {} : { beforeArchive: mcp.changeWorkspace }),
 						signal,
 						progress: (phase) => {
 							phases.push({ phase, at: Date.now() })

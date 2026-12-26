@@ -45,6 +45,38 @@ export const CurrentWorkspace = Context.Reference<WorkspaceId>("@checkfu/api/Cur
 	defaultValue: () => DEFAULT_WORKSPACE_ID,
 })
 
+const requireWorkspace = Effect.fnUntraced(function* (
+	directory: TenantClient["Service"]["directory"],
+	workspaceId: WorkspaceId,
+) {
+	const state = yield* directory.getWorkspace(workspaceId)
+	if (state === null || state.status === "erased") {
+		return yield* reject(404, `Workspace ${workspaceId} not found.`, { resource_id: workspaceId })
+	}
+	if (state.status === "erasing") {
+		return yield* rejectWorkspaceErasing(workspaceId)
+	}
+	return state
+})
+
+const LATE_ROWS = 25
+
+/**
+ * For a create that stored its row outside the workspace's own records. A deletion that began
+ * meanwhile may already have passed that store, so the row goes and the create is refused.
+ */
+export const keepOnlyInWorkspace = (
+	directory: TenantClient["Service"]["directory"],
+	workspaceId: WorkspaceId,
+	erase: (workspaceId: WorkspaceId, limit: number) => Effect.Effect<number>,
+) =>
+	workspaceId === DEFAULT_WORKSPACE_ID
+		? Effect.void
+		: requireWorkspace(directory, workspaceId).pipe(
+				Effect.tapError(() => erase(workspaceId, LATE_ROWS)),
+				Effect.asVoid,
+			)
+
 const isWorkspaceId = Schema.is(WorkspaceId)
 
 const isMutatingMethod = (method: string): boolean =>
@@ -154,15 +186,7 @@ export const WorkspaceScopeLive = Layer.effect(
 				if (workspaceId === DEFAULT_WORKSPACE_ID) {
 					return yield* admitted(httpEffect, workspaceId, DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE)
 				}
-				const state = yield* directory.getWorkspace(workspaceId)
-				if (state === null || state.status === "erased") {
-					return yield* reject(404, `Workspace ${workspaceId} not found.`, {
-						resource_id: workspaceId,
-					})
-				}
-				if (state.status === "erasing") {
-					return yield* rejectWorkspaceErasing(workspaceId)
-				}
+				const state = yield* requireWorkspace(directory, workspaceId)
 				if (
 					state.status === "archived" &&
 					isMutatingMethod(request.method) &&

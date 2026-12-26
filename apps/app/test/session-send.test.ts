@@ -8,7 +8,7 @@ import { Effect, Exit, Layer, Scheduler, Scope } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { JsonSessionOutputs } from "../src/api.ts"
 import { DASHBOARD_SCOPE_CHANGED, OTHER_KEY, OTHER_KEY_STATUS } from "../session-scope.ts"
-import { CONNECTION_LOST } from "../src/dashboard-fetch.ts"
+import { CONNECTION_LOST, NO_ANSWER } from "../src/dashboard-fetch.ts"
 import { readSessionImages } from "../src/effect-ui/ReadSessionImages.ts"
 import { Navigate } from "../src/effect-ui/Navigation.ts"
 import { DashboardRoute } from "../src/effect-ui/routes.ts"
@@ -758,6 +758,38 @@ describe("sending a message from a session's page", () => {
 			await page.unmount()
 		}
 	})
+
+	it.each([
+		["an answer without an error of Checkfu's", { status: 502, body: {} }, NO_ANSWER, false],
+		[
+			"a refusal by the API",
+			{
+				status: 503,
+				body: { error: { type: "api_error", message: "Workspace storage is unavailable." } },
+			},
+			"Workspace storage is unavailable.",
+			true,
+		],
+	])(
+		"after %s, the notice stays once the stream reopens only for a refusal",
+		async (_, answer, notice, stays) => {
+			const page = await open(settled, undefined, {
+				reply: ({ method }) => (method === "POST" ? answer : undefined),
+			})
+			try {
+				fireEvent.input(message(page.container), { target: { value: "still here" } })
+				await waitFor(() => expect(button(page.container, "Send").disabled).toBe(false))
+				button(page.container, "Send").click()
+				await waitFor(() => expect(page.container.textContent).toContain(notice))
+				await page.reopenStream()
+				await settle()
+				await waitFor(() => expect(page.container.textContent?.includes(notice)).toBe(stays))
+				expect(message(page.container).value).toBe("still here")
+			} finally {
+				await page.unmount()
+			}
+		},
+	)
 
 	it("blocks an oversized follow-up from the button, form, and shortcut until corrected", async () => {
 		const page = await open(settled)

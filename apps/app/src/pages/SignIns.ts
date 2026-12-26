@@ -133,11 +133,13 @@ export const SignIns = Html.component({
 								{
 									key: "start",
 									heading: "Started",
+									namedWhenStacked: true,
 									cell: (row) => new Date(row.created_at).toLocaleString(),
 								},
 								{
 									key: "expires",
 									heading: "Expires",
+									namedWhenStacked: true,
 									cell: (row) => new Date(row.expires_at).toLocaleString(),
 								},
 								{

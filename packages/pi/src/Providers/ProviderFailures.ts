@@ -53,7 +53,11 @@ const RATE_LIMIT_BILLING_TEXT = /(?<![\w-])(?:credits?|billing)(?![\w-])|insuffi
 const OVERLOADED_TEXT = /overloaded/i
 /** What the provider SDKs and the Workers runtime say when a response stops before its end. */
 const BROKEN_OFF_TEXT =
-	/^terminated$|\bstream ended (?:before|without)\b|^network connection lost\.?$/i
+	/^terminated(?::|$)|\bstream ended (?:before|without)\b|^network connection lost\.?(?::|$)/i
+/** What the provider SDKs say when no answer came, before the cause that the runtime names. */
+const NO_CONNECTION_TEXT = /^connection error\.?(?::\s*|$)/i
+const HTML_PAGE = /^\s*(?:\d{3}\s+)?<(?:!doctype\s+html|html)\b/i
+const HTML_TITLE = /<title[^>]*>([^<]+)<\/title>/i
 /** How a router that answers 400 names a model it does not have. */
 const UNKNOWN_MODEL_TEXT = /\bis not a valid model\b/i
 
@@ -133,11 +137,20 @@ const ownMessage = (errorMessage: string): string => {
 	return fromBody(text, messageOf) ?? text
 }
 
+/** A proxy in front of a provider answers with a page; its title is the part a person can use. */
+const readable = (text: string): string => {
+	if (!HTML_PAGE.test(text)) {
+		return text
+	}
+	const title = HTML_TITLE.exec(text)?.[1]?.trim()
+	return `an HTML page${title ? ` titled "${title}"` : ""} instead of an error message`
+}
+
 export const redactProviderErrorText = (errorMessage: string | undefined): string => {
 	if (errorMessage === undefined) {
 		return ""
 	}
-	const redacted = ownMessage(errorMessage)
+	const redacted = readable(ownMessage(errorMessage))
 		.replaceAll(/\bbearer\s+[^\s"',;]+/gi, "Bearer [redacted]")
 		.replaceAll(/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{6,}/g, "[redacted]")
 		.replaceAll(/\bAIza[0-9A-Za-z_-]{20,}/g, "[redacted]")
@@ -199,19 +212,23 @@ const classifyProviderFailure = (input: ProviderFailureInput): ProviderFailure =
 	const status = isHttpStatus(input.status)
 		? input.status
 		: statusFromErrorMessage(input.errorMessage)
-	const text = redactProviderErrorText(input.errorMessage)
+	const said = redactProviderErrorText(input.errorMessage)
+	const unconnected = status === undefined && NO_CONNECTION_TEXT.test(said)
+	const text = unconnected ? said.replace(NO_CONNECTION_TEXT, "") : said
 	const type = input.errorType ?? providerErrorType(input.errorMessage ?? "")
 	const kind = failureKind(status, type?.toLowerCase(), input.errorMessage ?? "")
-	if (status === undefined && text.length === 0) {
+	if (status === undefined && said.length === 0) {
 		return { ...kind, message: PROVIDER_FAILURE_MESSAGE }
 	}
 	const name = findProvider(input.provider)?.name ?? input.provider
 	const head =
 		status !== undefined
 			? `${name} returned ${status}`
-			: BROKEN_OFF_TEXT.test(text)
-				? `${name}'s answer broke off before it was complete`
-				: `${name} request failed`
+			: unconnected
+				? `The connection to ${name} failed`
+				: BROKEN_OFF_TEXT.test(text)
+					? `${name}'s answer broke off before it was complete`
+					: `${name} request failed`
 	const wait = askedToWait(input.retryAfterMs)
 	const end = text.length === 0 && wait === "" ? "." : ""
 	return { ...kind, message: `${head}${text.length === 0 ? "" : `: ${text}`}${wait}${end}` }

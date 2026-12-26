@@ -41,7 +41,6 @@ const styles = stylex.create({
 	},
 	ownRow: { gridColumn: { default: "auto", [screen.compact]: "1 / -1" } },
 	/** Stacked rows have no headings. */
-	stackedLabel: { display: { default: "none", [screen.compact]: "inline" } },
 	actions: { display: "flex", flexWrap: "wrap", gap: space.sm },
 })
 
@@ -304,13 +303,12 @@ export const WorkflowApprovals = Html.component({
 								{
 									key: "deadline",
 									heading: "Answer by",
+									namedWhenStacked: true,
 									style: [ui.muted, styles.ownRow],
-									cell: ({ wait }) => [
-										h.span.attrs(sx(styles.stackedLabel)).children("Answer by "),
+									cell: ({ wait }) =>
 										h.time
 											.attr("datetime", wait.expires_at)
 											.children(firingLabel(wait.expires_at, zone)),
-									],
 								},
 								{
 									key: "answer",

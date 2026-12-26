@@ -245,6 +245,7 @@ interface FixtureMcpState {
 	operationId: string | null
 	tools?: string | undefined
 	builtins?: HarnessTurnRequest["builtins"]
+	unattended?: HarnessTurnRequest["unattended"]
 }
 
 const unexpectedVault = async () => ({
@@ -648,7 +649,7 @@ export const makePiDurableTestLayer = (
 			registry.install(builtinTools)
 		}
 		const toolOf = (name: string) => builtinToolOf(state.builtins, name) ?? mcp.toolOf(name)
-		registry.install(actionsExtension(toolOf))
+		registry.install(actionsExtension(toolOf, undefined, undefined, () => state.unattended))
 		registry.install(replayAnswersExtension(replay))
 		return {
 			registry,
@@ -661,6 +662,7 @@ export const makePiDurableTestLayer = (
 					replay.log.start(request.operationId, request.replay)
 				}
 				state.builtins = request.builtins
+				state.unattended ??= request.unattended
 				state.tools = request.tools ?? state.tools
 				const published = request.mcp !== undefined && mcp.publish(request.turn, request.mcp)
 				install()

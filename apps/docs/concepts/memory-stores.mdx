@@ -66,11 +66,11 @@ try {
 
 ## Version history and redaction
 
-Every write to a memory saves a version. `GET /v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions` lists them newest first, with who saved each (`api`, `session:<id>` for a Session, or `automation_run:<id>` for a workflow step) and when, and `.../versions/{version_id}` reads one with the content it had then. A deleted memory has no versions endpoint. A memory created again at the same path starts a new history; versions from before the deletion are no longer listed, but can still be redacted by their `version_id`. The CLI is `checkfu memory-stores:memories:versions list` and `retrieve`.
+Every write to a memory saves a version. `GET /v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions` lists them newest first, with who saved each (`api`, `session:<id>` for a Session, or `automation_run:<id>` for a workflow step) and when, and `.../versions/{version_id}` reads one with the content it had then. A deleted memory has no versions endpoint. A memory created again at the same path starts a new history; versions from before the deletion are no longer listed, but once a memory exists at that path again they can still be redacted by their `version_id`. The CLI is `checkfu memory-stores:memories:versions list` and `retrieve`.
 
 To hide a value that should not have been saved, redact it: `POST /v1/memory_stores/{memory_store_id}/memories/{memory_id}/redact` with a `reason` (CLI `checkfu memory-stores:memories redact`). With no `version_id` the latest version is redacted and the memory's live content becomes `[redacted: <reason>]`, so Sessions stop reading the value; with a `version_id` an older version is hidden in the history only. A redacted version reads with `redacted: true`, its `redaction_reason` and no content.
 
-Redaction hides content from reads. The bytes stay in the store's history until the store is deleted. An archived store takes redactions too, because Sessions still read it; its memories take no other change.
+After a version is redacted or a memory is deleted, no request returns its text. The bytes stay in the store's history until the store is deleted, so to erase a text, delete the store. An archived store takes redactions too, because Sessions still read it; its memories take no other change.
 
 ## Mount in Sessions and Automations
 
@@ -163,7 +163,7 @@ nodes:
 
 An idle Session of any Agent in the workspace starts the second one. The step still reads only the Agent it names, so a run started by another Agent's Session ends without a model call when the named Agent has nothing new. In a busy workspace the nightly file starts fewer runs.
 
-Save either file under `automations/` and run [`checkfu apply`](/guides/agents-as-code). To update the notes at once, start a run of the Automation yourself: `checkfu automations run --automation-id <id>`.
+Save either file under `automations/` and run [`checkfu apply`](/guides/agents-as-code). When the Agent and the store are files of the same project, name them by path instead of by ID: `agent_id: ../agents/support.md` and `memory_store_id: ../memory_stores/support.yaml`. To update the notes at once, start a run of the Automation yourself: `checkfu automations run --automation-id <id>`.
 
 If you or the Agent edit the notes while a run works on them, both edits are merged, by lines where that works and by the model where it does not. The step leaves by `conflict` only if the notes change again while that merge is saved, or the versions are too large for the model to merge. What the run had already saved stays, and the next run reads the rest of the messages again. To review the notes with a second Agent before they are saved, use [Write nightly lessons](/guides/write-nightly-lessons) instead.
 

@@ -13,6 +13,7 @@ import type {
 	StoredOAuthClient,
 } from "../Connection/OAuthClientRegistry.ts"
 import { issuerKey } from "../Connection/OAuthHttp.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
 import {
 	canonicalJsonDigest,
@@ -24,7 +25,7 @@ import {
 } from "./HttpHelpers.ts"
 import { tooMuchMetadata } from "./ResourceMetadata.ts"
 import { publicOrigin } from "./PublicOrigin.ts"
-import { CurrentWorkspace } from "./WorkspaceContext.ts"
+import { CurrentWorkspace, keepOnlyInWorkspace } from "./WorkspaceContext.ts"
 
 const PREFIX = "oac_"
 const ID_HEX_LENGTH = 32
@@ -158,6 +159,7 @@ const exposed = (client: StoredOAuthClient) =>
 
 export const OAuthClientsLive = HttpApiBuilder.group(CheckfuApi, "oauth_clients", (handlers) =>
 	Effect.gen(function* () {
+		const { directory } = yield* TenantClient
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const identity = (key: string | undefined, workspaceId: WorkspaceId, body: unknown) =>
@@ -203,6 +205,7 @@ export const OAuthClientsLive = HttpApiBuilder.group(CheckfuApi, "oauth_clients"
 						client_secret: yield* sha256Json(digest, ["oauth_client.client_secret", secret]),
 					})
 					const created = yield* services.createOAuthClient(workspaceId, id, input, fingerprint)
+					yield* keepOnlyInWorkspace(directory, workspaceId, services.eraseOAuthClients)
 					if (created.status === "service_taken") {
 						return yield* reject(
 							409,

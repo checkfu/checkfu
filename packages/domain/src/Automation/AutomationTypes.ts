@@ -85,7 +85,7 @@ export const PAUSED_MANUALLY = "manual"
 export const SCHEDULE_EXHAUSTED = "schedule_exhausted"
 
 export const MAX_LIVE_AUTOMATIONS = 100
-const MAX_PENDING_CURSOR_SESSIONS = 64
+export const MAX_PENDING_CURSOR_SESSIONS = 64
 export const AutomationSessionPosition = Schema.Struct({
 	after: Schema.NullOr(Schema.String.check(Schema.isMaxLength(512))),
 	pending: Schema.Array(ResourceId).check(Schema.isMaxLength(MAX_PENDING_CURSOR_SESSIONS)),

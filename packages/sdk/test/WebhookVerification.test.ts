@@ -79,6 +79,11 @@ describe("SDK WebhookVerification", () => {
 		const fork = { type: "session.forked", id: "sess_copy", forked_from_session_id: "sess_source" }
 		for (const data of [
 			{ type: "workspace.checkpoint", id: "sess_1", turn: 3 },
+			{ type: "session.status_run_started", id: "sess_1", turn: 3 },
+			{ type: "session.status_idled", id: "sess_1", turn: 3 },
+			{ type: "session.status_idled", id: "sess_1" },
+			{ type: "session.outputs_recorded", id: "sess_1", turn: 3 },
+			{ type: "session.status_terminated", id: "sess_1" },
 			{ type: "workspace.restored", id: "sess_1", commit_id: "new", restored_from: "old" },
 			fork,
 			{ ...fork, at_seq: 0 },
@@ -97,6 +102,7 @@ describe("SDK WebhookVerification", () => {
 		}
 		for (const data of [
 			{ type: "workspace.checkpoint", id: "sess_1", turn: "3" },
+			{ type: "session.status_idled", id: "sess_1", turn: "3" },
 			{ type: "workspace.restored", id: "sess_1", commit_id: "new" },
 			{ ...fork, at_seq: -1 },
 			{ type: "model.retiring", id: "agent_1", model: "openai/gpt-4o" },
