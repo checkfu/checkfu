@@ -497,7 +497,10 @@ describe("Sandbox mount materialization and memory write-back", () => {
 			`${MEMORY_MOUNT_ROOT}/notes/${tooLong}.md`,
 		])
 		expect(leftOut.filter((path) => files.has(path))).toEqual([])
-		const told = withLeftOutMounts({ content: [{ type: "text", text: "done" }] }, leftOut)
+		const told = withLeftOutMounts(
+			{ content: [{ type: "text", text: "done" }], isError: false },
+			leftOut,
+		)
 		expect(told.content).toEqual([
 			{ type: "text", text: "done" },
 			{ type: "text", text: expect.stringContaining(leftOut.join("\n")) },
