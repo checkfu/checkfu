@@ -85,7 +85,7 @@ export const patchAutomationDetails = (
 	})
 
 /** Agents and Environments whose archive must wait for this Automation. */
-const collectAutomationResourceRefs = (
+export const collectAutomationResourceRefs = (
 	agentId: string | null,
 	environmentId: string | null,
 	graph: AutomationGraph,
@@ -100,7 +100,7 @@ const collectAutomationResourceRefs = (
 	}
 	for (const step of Object.values(graph.nodes)) {
 		const node = step.type === "each" ? step.do : step
-		if (node.type === "agent") {
+		if (node.type === "agent" || node.type === "batch") {
 			if (node.agent?.id !== undefined && node.agent.id !== "") {
 				agentIds.add(node.agent.id)
 			}

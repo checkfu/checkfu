@@ -10,6 +10,7 @@ import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { TenantAgentMutationResult } from "../Tenant/TenantResourceStore.ts"
 import type { TenantListingEntry } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { collectAutomationResourceRefs } from "../Workflow/PlatformDispatch.ts"
 import { reject } from "./HttpHelpers.ts"
 
 export type ArchiveResource =
@@ -79,13 +80,8 @@ const graphReferencesResource = (graphJson: string, resource: ArchiveResource): 
 	if (graph === null) {
 		return false
 	}
-	return Object.values(graph.nodes).some((step) => {
-		const node = step.type === "each" ? step.do : step
-		return resource.field === "agent_id"
-			? (node.type === "agent" && node.agent?.id === resource.id) ||
-					(node.type === "sessions" && node.agent_id === resource.id)
-			: node.type === "agent" && node.environment_id === resource.id
-	})
+	const { agent_ids, environment_ids } = collectAutomationResourceRefs(null, null, graph)
+	return (resource.field === "agent_id" ? agent_ids : environment_ids).includes(resource.id)
 }
 
 export const checkAutomationArchiveConflict = (

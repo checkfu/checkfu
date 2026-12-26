@@ -4122,6 +4122,70 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 		}),
 	))
 
+it("refuses to archive or delete an agent or environment only a batch step names, until the automation is archived", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const defaults = yield* prerequisites(apiFetch)
+			const step = yield* prerequisites(apiFetch)
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Batch overrides",
+				agent: defaults.agentId,
+				environment_id: defaults.environmentId,
+				start: "each_item",
+				nodes: {
+					each_item: {
+						type: "batch",
+						items: "[1,2]",
+						prompt: "Handle the item",
+						agent: { type: "agent", id: step.agentId, version: 1 },
+						environment_id: step.environmentId,
+						then: { out: null, error: null },
+					},
+				},
+			})
+			expect(created.status).toBe(201)
+			const agent = `/v1/agents/${step.agentId}`
+			const environment = `/v1/environments/${step.environmentId}`
+			for (const [method, path] of [
+				["POST", `${agent}/archive`],
+				["POST", `${environment}/archive`],
+				["DELETE", environment],
+			] as const) {
+				const refused = yield* call<ErrorBody>(apiFetch, method, path)
+				expect([refused.status, refused.body.error]).toMatchObject([
+					409,
+					{ code: "automation_dependency_in_use", automation_id: created.body.id },
+				])
+			}
+			const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+			expect(yield* tenant.deleteEnvironmentV2(step.environmentId)).toEqual({
+				status: "in_use",
+				automation_id: created.body.id,
+			})
+			yield* call(apiFetch, "POST", `/v1/automations/${created.body.id}/archive`)
+			expect((yield* call(apiFetch, "POST", `${agent}/archive`)).status).toBe(200)
+			expect((yield* call(apiFetch, "POST", `${environment}/archive`)).status).toBe(200)
+			expect((yield* call(apiFetch, "DELETE", environment)).status).toBe(200)
+
+			const missing = yield* call(apiFetch, "POST", "/v1/automations", {
+				name: "Batch in a deleted environment",
+				agent: defaults.agentId,
+				environment_id: defaults.environmentId,
+				start: "each_item",
+				nodes: {
+					each_item: {
+						type: "batch",
+						items: "[1,2]",
+						prompt: "Handle the item",
+						environment_id: step.environmentId,
+						then: { out: null, error: null },
+					},
+				},
+			})
+			expect(missing.status).toBe(404)
+		}),
+	))
+
 it("refuses to delete an environment while a live automation uses it, and deletes it after", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
