@@ -154,6 +154,22 @@ const populate = (call: Call, name: string) =>
 			content: `${name} secret`,
 		})
 		expect(note.status, JSON.stringify(note.body)).toBe(201)
+		const kept = yield* post(`/v1/automations/${automation}`, {
+			start: "hold",
+			nodes: {
+				hold: { type: "wait", for: 600, then: { out: "note" } },
+				note: {
+					type: "memory",
+					action: "write",
+					memory_store_id: store,
+					path: "/done.md",
+					content: "Done",
+					precondition: { type: "absent" },
+					then: { out: null, error: null, conflict: null },
+				},
+			},
+		})
+		expect(kept.status, JSON.stringify(kept.body)).toBe(200)
 		const lineage =
 			(yield* tenants.forTenant(workspace).getMemoryStoreV2(MemoryStoreId.make(store)))
 				?.lineage_id ?? ""
@@ -1634,11 +1650,12 @@ it(
 				const gone = yield* populate(call, "Old")
 				// As the release before this one left it: the store marked and unlisted, its versions kept.
 				const tenant = (yield* TenantClient).forTenant(gone.workspace)
-				const old = yield* tenant.deleteMemoryStoreV2(MemoryStoreId.make(gone.store))
-				if (old === null) {
-					throw new Error("missing memory store")
-				}
-				yield* tenant.recordListingRows([memoryStoreListingRow(old, DELETED)], [])
+				const old = yield* tenant.deleteMemoryStorePage(gone.workspace, null, 10)
+				expect(old.map(({ id }) => id)).toContain(gone.store)
+				yield* tenant.recordListingRows(
+					old.map((store) => memoryStoreListingRow(store, DELETED)),
+					[],
+				)
 				const versions = (yield* RepoClient).forLineage(gone.lineage)
 				expect(yield* versions.listRefs()).toHaveLength(1)
 				yield* eraseWorkspace(gone.workspace)

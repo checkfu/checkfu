@@ -43,6 +43,7 @@ import {
 	requireEmptyBody,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
+import { checkAutomationArchiveConflict, refuseWhileClaimed } from "./ArchiveInventory.ts"
 import { listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
@@ -344,18 +345,28 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					)
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.memory_store_id
-					yield* requireStore(id, workspaceId)
+					const head = yield* requireStore(id, workspaceId)
 					const expected =
 						query.configuration_sha256 === undefined
 							? undefined
 							: yield* expectedConfiguration(id, query.configuration_sha256, workspaceId)
 					const tenant = tenants.forTenant(workspaceId)
-					const archived = yield* tenant.archiveMemoryStoreV2({
-						id,
-						...(expected === undefined
-							? {}
-							: { expected_configuration_version: expected.configuration_version }),
-					})
+					if (head.status !== "archived") {
+						yield* checkAutomationArchiveConflict(
+							tenants,
+							{ field: "memory_store_id", id, deleting: false },
+							workspaceId,
+						)
+					}
+					const archived = yield* refuseWhileClaimed(
+						workspaceId,
+						tenant.archiveMemoryStoreV2({
+							id,
+							...(expected === undefined
+								? {}
+								: { expected_configuration_version: expected.configuration_version }),
+						}),
+					)
 					if (archived.status === "not_found") {
 						return yield* reject(404, `Memory store ${id} not found.`, { resource_id: id })
 					}
@@ -386,9 +397,22 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					const eraseVersions = eraseMemoryVersions(store).pipe(
 						Effect.provideService(RepoClient, repos),
 					)
-					// The versions go first: a failure here leaves a store that a repeated request finds.
+					yield* checkAutomationArchiveConflict(
+						tenants,
+						{ field: "memory_store_id", id, deleting: true },
+						workspaceId,
+					)
+					// Archived first, so that no Automation saved meanwhile can mount it.
+					const held = yield* refuseWhileClaimed(
+						workspaceId,
+						tenant.archiveMemoryStoreV2({ id, for_deletion: true }),
+					)
+					if (held.status === "ok") {
+						yield* tenant.recordListingRows([memoryStoreListingRow(held.store, ARCHIVED)], [])
+					}
+					// The versions go before the store: a failure here leaves one that a repeated request finds.
 					yield* eraseVersions
-					const deleted = yield* tenant.deleteMemoryStoreV2(id)
+					const deleted = yield* refuseWhileClaimed(workspaceId, tenant.deleteMemoryStoreV2(id))
 					if (deleted !== null) {
 						yield* tenant.recordListingRows([memoryStoreListingRow(deleted, DELETED)], [])
 						// A write that began before the store was marked may have saved one more.

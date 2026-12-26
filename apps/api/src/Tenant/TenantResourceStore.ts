@@ -262,6 +262,16 @@ export type TenantAutomationResourceClaimResult =
 	| { readonly status: "agent_archived"; readonly id: string }
 	| { readonly status: "environment_not_found"; readonly id: string }
 	| { readonly status: "environment_archived"; readonly id: string }
+	| { readonly status: "memory_store_not_found"; readonly id: string }
+	| { readonly status: "memory_store_archived"; readonly id: string }
+
+export interface AutomationMemoryStoreRef {
+	readonly id: string
+	/** The Automation only reads it, which an archived store still allows. */
+	readonly read_only: boolean
+	/** The saved Automation names it already, so its state is not checked again. */
+	readonly saved: boolean
+}
 
 /** Cursor-paginated page of tenant agent records. */
 export interface TenantAgentPage {
@@ -400,6 +410,10 @@ export type TenantMemoryStoreMutationResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "archived" }
 	| { readonly status: "configuration_conflict" }
+
+type TenantInUse = Extract<TenantAgentMutationResult, { readonly status: "in_use" }>
+export type TenantMemoryStoreArchival = TenantMemoryStoreMutationResult | TenantInUse
+export type TenantMemoryStoreDeletion = TenantMemoryStoreRecord | TenantInUse | null
 
 /** Optimistic concurrency precondition checked before writing or deleting a memory entry. */
 export type TenantMemoryWritePrecondition =
@@ -1234,7 +1248,10 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		})
 
 	/** A claim is written before its Automation is listed, so only a listing that is not live frees it. */
-	const findLiveAutomationUsing = (kind: "agent" | "environment", id: string) => {
+	const findLiveAutomationUsing = (
+		kind: "agent" | "environment" | "memory_store" | "memory_store_read",
+		id: string,
+	) => {
 		const row = sqlOne(
 			sql,
 			"SELECT refs.automation_id AS automation_id FROM automation_resource_refs AS refs LEFT JOIN listing ON listing.kind = 'automation' AND listing.id = refs.automation_id WHERE refs.resource_kind = ? AND refs.resource_id = ? AND (listing.id IS NULL OR listing.status = 0) ORDER BY refs.automation_id ASC LIMIT 1",
@@ -2120,6 +2137,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "created" as const, store: created }
 		})
 
+	const findLiveAutomationWithStore = (id: string) =>
+		findLiveAutomationUsing("memory_store", id) ?? findLiveAutomationUsing("memory_store_read", id)
+
 	const updateMemoryStoreV2 = (input: {
 		readonly id: string
 		readonly expected_configuration_version?: number
@@ -2162,11 +2182,13 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "ok" as const, store: updated }
 		})
 
+	/** With `for_deletion`, an Automation that only reads the store keeps it too. */
 	const archiveMemoryStoreV2 = (input: {
 		readonly id: string
 		readonly expected_configuration_version?: number
+		readonly for_deletion?: boolean
 		readonly now_ms?: number
-	}): TenantMemoryStoreMutationResult =>
+	}): TenantMemoryStoreArchival =>
 		sql.transaction(() => {
 			const existing = getMemoryStoreV2(input.id)
 			if (existing === null || existing.status === "deleted") {
@@ -2177,6 +2199,15 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				existing.configuration_version !== input.expected_configuration_version
 			) {
 				return { status: "configuration_conflict" as const }
+			}
+			const inUse =
+				input.for_deletion === true
+					? findLiveAutomationWithStore(input.id)
+					: existing.status === "archived"
+						? undefined
+						: findLiveAutomationUsing("memory_store", input.id)
+			if (inUse !== undefined) {
+				return inUse
 			}
 			if (existing.status === "archived") {
 				return { status: "ok" as const, store: existing }
@@ -2195,7 +2226,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			return { status: "ok" as const, store: updated }
 		})
 
-	const deleteMemoryStoreV2 = (id: string, nowMs?: number): TenantMemoryStoreRecord | null =>
+	const eraseMemoryStore = (id: string, nowMs?: number): TenantMemoryStoreRecord | null =>
 		sql.transaction(() => {
 			const existing = getMemoryStoreV2(id)
 			if (existing === null) {
@@ -2211,6 +2242,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			sql.exec("DELETE FROM memory_consolidation_marks WHERE memory_store_id = ?", id)
 			return getMemoryStoreV2(id)
 		})
+
+	const deleteMemoryStoreV2 = (id: string, nowMs?: number): TenantMemoryStoreDeletion =>
+		sql.transaction(() => findLiveAutomationWithStore(id) ?? eraseMemoryStore(id, nowMs))
 
 	/**
 	 * Deletes a page of a workspace's memory stores and returns them, those deleted before included:
@@ -2231,7 +2265,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			limit,
 		).map(decodeMemoryStoreRow)
 		for (const store of page) {
-			deleteMemoryStoreV2(store.id, nowMs)
+			eraseMemoryStore(store.id, nowMs)
 		}
 		return page
 	}
@@ -2522,6 +2556,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly workspace_id: string
 		readonly agent_ids: ReadonlyArray<string>
 		readonly environment_ids: ReadonlyArray<string>
+		readonly memory_stores?: ReadonlyArray<AutomationMemoryStoreRef>
 		readonly epoch?: number
 		readonly reserve?: boolean
 		readonly allow_archived?: boolean
@@ -2559,6 +2594,22 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 					return { status: "environment_archived" as const, id: envId }
 				}
 			}
+			for (const { id, read_only, saved } of input.memory_stores ?? []) {
+				if (saved) {
+					continue
+				}
+				const store = getMemoryStoreV2(id)
+				if (
+					store === null ||
+					store.workspace_id !== input.workspace_id ||
+					store.status === "deleted"
+				) {
+					return { status: "memory_store_not_found" as const, id }
+				}
+				if (!read_only && store.status === "archived") {
+					return { status: "memory_store_archived" as const, id }
+				}
+			}
 			if (!input.reserve) {
 				sql.exec(
 					"DELETE FROM automation_resource_refs WHERE automation_id = ?",
@@ -2577,6 +2628,14 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'environment', ?)",
 					input.automation_id,
 					envId,
+				)
+			}
+			for (const { id, read_only } of input.memory_stores ?? []) {
+				sql.exec(
+					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, ?, ?)",
+					input.automation_id,
+					read_only ? "memory_store_read" : "memory_store",
+					id,
 				)
 			}
 			return { status: "ok" as const }

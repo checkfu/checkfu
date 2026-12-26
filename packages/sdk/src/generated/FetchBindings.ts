@@ -3545,7 +3545,7 @@ export class MemoryStoresResource {
 		this.memories = new MemoryStoresMemoriesResource(runtime)
 	}
 
-	/** Make a memory store read-only and stop new sessions from attaching it */
+	/** Make a memory store read-only and stop new sessions from attaching it. Answers 409 while an automation that is not archived mounts it or writes to it. */
 	archive(
 		memoryStoreId: PromiseOperationTypes["memoryStores.archive"]["path"]["memory_store_id"],
 		params?: PromiseOperationTypes["memoryStores.archive"]["query"],
@@ -3584,7 +3584,7 @@ export class MemoryStoresResource {
 		)
 	}
 
-	/** Delete a memory store and make its memories unreachable */
+	/** Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it. */
 	delete(
 		memoryStoreId: PromiseOperationTypes["memoryStores.delete"]["path"]["memory_store_id"],
 		options?: PromiseRequestOptions<never>,

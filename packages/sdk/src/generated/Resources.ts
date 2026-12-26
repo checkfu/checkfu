@@ -10596,7 +10596,7 @@ export class EffectMemoryStoresResource {
 		this.memories = new EffectMemoryStoresMemoriesResource(runtime)
 	}
 
-	/** Make a memory store read-only and stop new sessions from attaching it */
+	/** Make a memory store read-only and stop new sessions from attaching it. Answers 409 while an automation that is not archived mounts it or writes to it. */
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
 		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> | undefined,
@@ -10680,7 +10680,7 @@ export class EffectMemoryStoresResource {
 		)
 	}
 
-	/** Delete a memory store and make its memories unreachable */
+	/** Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it. */
 	delete(
 		memoryStoreId: PathParam<"memory_stores", "delete", "memory_store_id">,
 		options: WithResponseRequestOptions<never>,
