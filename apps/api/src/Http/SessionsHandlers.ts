@@ -2777,12 +2777,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (payload.metadata !== undefined && SUBAGENT_PARENT_KEY in payload.metadata) {
 					return yield* rejectParentKey
 				}
-				if (
-					(payload.initial_events ?? []).length > 0 &&
-					(yield* tenants.workspacePaused(workspaceId))
-				) {
-					return yield* rejectWorkspacePaused(workspaceId)
-				}
 				const agent = payload.agent
 				const rawAgentId = typeof agent === "string" ? agent : agent.id
 				const decodedAgentId = Schema.decodeOption(AgentId)(rawAgentId)
@@ -2981,6 +2975,40 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 				})
 
+				/** Sends the request's messages to the session. A refusal of the first turn names the session. */
+				const sendInitial = Effect.fnUntraced(function* (
+					images: ReadonlyArray<ReadonlyArray<MessageImage>>,
+				) {
+					const sent = yield* runner.sendInitialMessages({
+						session_id: id,
+						workspace_id: workspaceId,
+						messages: messages.map((blocks, idx) => {
+							const imgs = images[idx] ?? []
+							const actor = payload.initial_events?.[idx]?.actor
+							return {
+								text: blocks.map((b) => b.text).join("\n"),
+								blocks,
+								...(imgs.length > 0 ? { images: imgs } : {}),
+								...(actor === undefined ? {} : { actor }),
+								...initialEventIds(idx),
+							}
+						}),
+					})
+					if (sent.concurrency_limited !== undefined) {
+						return yield* rejectFirstTurn(
+							workspaceId,
+							id,
+							{ status: "concurrency_limited", limit: sent.concurrency_limited.limit },
+							repeatWith,
+						)
+					}
+					if (sent.refused !== undefined) {
+						return yield* sent.refused.status === "workspace_paused"
+							? rejectFirstTurn(workspaceId, id, sent.refused, repeatWith)
+							: rejectRefusedMessage(runner, id, workspaceId, sent.refused)
+					}
+				})
+
 				/** Answers for the session that is there. Before its first turn it still takes the request's messages and tokens. */
 				const answerExisting = Effect.fnUntraced(function* (existingSnap: SessionViewSnapshot) {
 					if (payload.if_exists === "fail") {
@@ -2991,32 +3019,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							return
 						}
 						const retryImages = imageCount === 0 ? [] : yield* storeInitialImages(id, request)
-						const resent = yield* runner.sendInitialMessages({
-							session_id: id,
-							workspace_id: workspaceId,
-							messages: messages.map((blocks, idx) => {
-								const imgs = retryImages[idx] ?? []
-								const actor = payload.initial_events?.[idx]?.actor
-								return {
-									text: blocks.map((b) => b.text).join("\n"),
-									blocks,
-									...(imgs.length > 0 ? { images: imgs } : {}),
-									...(actor === undefined ? {} : { actor }),
-									...initialEventIds(idx),
-								}
-							}),
-						})
-						if (resent.concurrency_limited !== undefined) {
-							return yield* rejectFirstTurn(
-								workspaceId,
-								id,
-								{ status: "concurrency_limited", limit: resent.concurrency_limited.limit },
-								repeatWith,
-							)
-						}
-						if (resent.refused !== undefined) {
-							return yield* rejectRefusedMessage(runner, id, workspaceId, resent.refused)
-						}
+						yield* sendInitial(retryImages)
 					})
 					if (idempotencyKey === undefined) {
 						if (existingSnap.turn === 0 && existingSnap.status === "idle") {
@@ -3071,6 +3074,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (existingSnap !== null) {
 						return yield* answerExisting(existingSnap)
 					}
+				}
+				if (messages.length > 0 && (yield* tenants.workspacePaused(workspaceId))) {
+					return yield* rejectWorkspacePaused(workspaceId)
 				}
 
 				const vaultIds = [...new Set(payload.vault_ids)]
@@ -3244,34 +3250,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				yield* storeTokens(resources)
 
 				if (firstMessage !== undefined) {
-					const sent = yield* runner.sendInitialMessages({
-						session_id: id,
-						workspace_id: workspaceId,
-						messages: messages.map((blocks, idx) => {
-							const imgs = initialImages[idx] ?? []
-							const actor = payload.initial_events?.[idx]?.actor
-							return {
-								text: blocks.map((b) => b.text).join("\n"),
-								blocks,
-								...(imgs.length > 0 ? { images: imgs } : {}),
-								...(actor === undefined ? {} : { actor }),
-								...initialEventIds(idx),
-							}
-						}),
-					})
-					if (sent.concurrency_limited !== undefined) {
-						return yield* rejectFirstTurn(
-							workspaceId,
-							id,
-							{ status: "concurrency_limited", limit: sent.concurrency_limited.limit },
-							repeatWith,
-						)
-					}
-					if (sent.refused !== undefined) {
-						return yield* sent.refused.status === "workspace_paused"
-							? rejectFirstTurn(workspaceId, id, sent.refused, repeatWith)
-							: rejectRefusedMessage(runner, id, workspaceId, sent.refused)
-					}
+					yield* sendInitial(initialImages)
 				}
 
 				const creationReceipt = {
