@@ -63,6 +63,12 @@ class Webhooks(unittest.TestCase):
     def test_rotation_and_unknown_event(self, _):
         self.assertEqual(verify_webhook(BODY, headers(), SECRET)["data"]["type"], "future.test")
 
+    def test_says_that_the_body_is_bytes(self, _):
+        for body, kind in ((EVENT, "dict"), (BODY.decode(), "str")):
+            with self.subTest(kind), self.assertRaisesRegex(TypeError, f"bytes that were received, not {kind}"):
+                verify_webhook(body, headers(), SECRET)
+        self.assertEqual(verify_webhook(memoryview(BODY), headers(), SECRET)["id"], EVENT["id"])
+
     def test_rejects_wrong_bytes_and_key(self, _):
         for body, secret in [(BODY + b" ", SECRET), (BODY, "YWJj"), (BODY, "whsec_")]:
             with self.assertRaises(WebhookVerificationError):
@@ -588,6 +594,19 @@ class Calls(BothClients):
             self.assertIsInstance(result, TypeError)
             self.assertEqual(str(result), "The answer has no pages. Call the method itself: it answers members")
 
+    async def test_says_that_pages_takes_the_method(self):
+        for result, sent, _ in await self.both([], lambda api: api.pages({"data": [], "next_page": None})):
+            self.assertIsInstance(result, TypeError)
+            self.assertIn("Pass the list method itself, such as client.agents.list", str(result))
+            self.assertEqual(sent, [])
+
+    async def test_names_the_groups_there_are(self):
+        for result, _, _ in await self.both([], lambda api: api.memoryStores.list()):
+            self.assertIsInstance(result, AttributeError)
+            self.assertIn("Checkfu has no memoryStores. It has: ", str(result))
+            self.assertIn("memory_stores", str(result))
+            self.assertNotIn("_http", str(result))
+
     async def test_names_the_methods_there_are(self):
         for result, sent, _ in await self.both([], lambda api: api.agents.get("agent_1")):
             self.assertIsInstance(result, AttributeError)
@@ -605,9 +624,10 @@ class Calls(BothClients):
             self.assertEqual(sent[0].url.query, b"")
 
     async def test_refuses_what_is_not_bytes_before_it_creates_an_upload(self):
-        for wrong in ("text", io.BytesIO(b"file")):
+        for wrong, kind in (("text", "str"), (io.BytesIO(b"file"), "BytesIO")):
             for result, sent, _ in await self.both([], lambda api: api.files.upload(wrong, filename="a.txt")):
                 self.assertIsInstance(result, TypeError)
+                self.assertIn(f"content as bytes, not {kind}", str(result))
                 self.assertEqual(sent, [])
 
     async def test_uploads_any_buffer(self):
