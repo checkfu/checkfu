@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto"
+import * as Hex from "effect/encoding/Hex"
+import { hash } from "fast-sha256"
 import { canonicalJson } from "@checkfu/sdk/Security"
 
 export interface AuditContent {
@@ -28,7 +29,8 @@ export const auditContentText = (input: AuditContent): string =>
 export const auditHeadText = (previousHeadHash: string, contentHash: string): string =>
 	canonicalJson({ v: 2, previous_head_hash: previousHeadHash, content_hash: contentHash })
 
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
+const utf8 = new TextEncoder()
+const sha256 = (text: string) => Hex.encode(hash(utf8.encode(text)))
 
 /** An entry's hashes after the given head, at once, so they can be made inside a SQL transaction. */
 export const auditHashesAfter = (previousHeadHash: string, content: AuditContent) => {
