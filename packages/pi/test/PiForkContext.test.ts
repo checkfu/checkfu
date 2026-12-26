@@ -6,6 +6,7 @@ import type { ConversationCut } from "../src/Harness/TurnContract.ts"
 import { PI_HARNESS_SETTINGS } from "../src/Pi/PiContextBudget.ts"
 import {
 	InheritedContextLimit,
+	changePiContext,
 	exportPiContext,
 	importPiContext,
 	runPiDurableTurn,
@@ -320,3 +321,59 @@ it("holds its source's history once when an earlier version had written a part o
 		await world.close()
 	}
 })
+
+it.each(["fork", "reset", "compact"] as const)(
+	"leads the request with the session's system messages after a %s, when the agent has no prompt",
+	async (change) => {
+		const leading: Array<unknown> = []
+		const models = makeScriptedPiModels((model, context) => {
+			if (!JSON.stringify(context.messages).includes("<conversation>")) {
+				leading.push(context.messages.filter((message) => message.role === "system"))
+			}
+			return Promise.resolve(makeAssistantReply(model, null, "ok", 10, 5))
+		})
+		const source = await createInMemoryPiDurableBackend(models)
+		const target = await createInMemoryPiDurableBackend(models)
+		const send = (backend: InMemoryPiDurableBackend, turn: number, systemContext: string) =>
+			Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: `turn:${turn}`,
+					unpublishedOperationIds: [],
+					turn,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					systemContext,
+					text: `Question ${turn} ${"x".repeat(15_000)}`,
+				}),
+			)
+		const instructions = (content: string) => [
+			{ role: "system", content, timestamp: expect.any(Number) },
+		]
+		try {
+			for (let turn = 1; turn <= 8; turn++) {
+				await send(source, turn, "Answer in French")
+			}
+			expect(leading.at(-1)).toEqual(instructions("Answer in French"))
+			if (change === "fork") {
+				expect(await fork(source, target, { turn: 8, unpublishedOperationIds: [] })).toBe(true)
+			} else {
+				expect(
+					await Effect.runPromise(
+						changePiContext(
+							source,
+							change === "reset" ? { _tag: "Reset", summary: "Start here." } : { _tag: "Compact" },
+						),
+					),
+				).toBe("changed")
+			}
+			const changed = change === "fork" ? target : source
+			await send(changed, 9, "Answer in French")
+			expect(leading.at(-1)).toEqual(instructions("Answer in French"))
+			await send(changed, 10, "Answer in French\n\nAnswer briefly")
+			expect(leading.at(-1)).toEqual(instructions("Answer in French\n\nAnswer briefly"))
+		} finally {
+			await Promise.all([source.close(), target.close()])
+		}
+	},
+)
