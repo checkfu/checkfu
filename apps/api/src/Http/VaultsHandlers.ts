@@ -29,7 +29,6 @@ import {
 	decodeStoredCredentialAuth,
 	encodeCredentialAuth,
 	credentialClaimId,
-	sameCredentialTypeAndScope,
 } from "@checkfu/domain/Vault"
 import {
 	EMPTY_RESOURCE_METADATA,
@@ -62,6 +61,7 @@ import { makeWorkspaceCredentialCheck } from "../Connection/WorkspaceCredentials
 import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TokenSigning } from "../Session/TokenSigning.ts"
+import { sameCredentialTypeAndScope } from "../Tenant/StoredCredentialAuth.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type {
 	CredentialCatalogSource,

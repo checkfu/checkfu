@@ -107,6 +107,16 @@ export const makeVaultsTestLayer = (
 			call("oauthSummary", vaultId, id, (_, connection) =>
 				suppliedOAuthSummary(connection.grants.read(id)),
 			),
+		oauthStatus: (vaultId, id) =>
+			call("oauthStatus", vaultId, id, (_, connection) => {
+				const read = connection.grants.read(id)
+				return {
+					state:
+						read.type === "held" && read.grant.lifecycle.phase === "reauthorize"
+							? "reconnect"
+							: "connected",
+				}
+			}),
 		erase: (vaultId, id) =>
 			call("erase", vaultId, id, (custody) => custody.erase(id), eraseBlocked.has(id)),
 		seal: (vaultId) => call("seal", vaultId, null, (custody) => custody.seal()),

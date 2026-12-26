@@ -290,11 +290,14 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 			const payload = Option.getOrUndefined(decoded)
 			const result = payload !== undefined && "result" in payload ? payload.result : payload
 			const response = result !== undefined && "result" in result ? result.result : result
-			const invalid = refused(
-				JUDGMENT_FAILED,
-				"The decision model returned an answer that does not fit the question.",
-				false,
-			)
+			const invalid = JudgmentRefused.make({
+				...refused(
+					JUDGMENT_FAILED,
+					"The decision model returned an answer that does not fit the question.",
+					false,
+				),
+				usage: response === undefined ? {} : { input_tokens: response.usage.input_tokens },
+			})
 			if (response === undefined) {
 				return yield* Effect.fail(invalid)
 			}

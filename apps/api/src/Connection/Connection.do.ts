@@ -217,6 +217,19 @@ const makeConnection = connectionInit.pipe(
 				now: Date.now,
 				live: async (credentialId) => (await credentialAccess(credentialId)) === "held",
 				retain: (promise) => state.raw.waitUntil(promise),
+				clientSecrets: async (credentialId, { client_id, token_endpoint }) => {
+					const vaultId = state.raw.id.name
+					return vaultId === undefined
+						? []
+						: run(
+								ownerApi.currentOAuthClientSecrets(
+									vaultId,
+									credentialId,
+									client_id,
+									token_endpoint,
+								),
+							)
+				},
 				notify: async (credentialId, epoch, reason) => {
 					const vaultId = state.raw.id.name
 					return (
@@ -412,7 +425,14 @@ const makeConnection = connectionInit.pipe(
 						contentLength: response.headers.get("content-length"),
 						maximumBytes: MAX_UPSTREAM_DISPATCH_BODY_BYTES,
 					})
-					return read.ok ? { status: 200, text: read.body } : { status: 502, text: "" }
+					if (read.ok) {
+						return { status: 200, text: read.body }
+					}
+					// The provider bills an answer that is too large or not text. A 502 has the question asked again.
+					return {
+						status: read.reason === "read_failed" || read.reason === "aborted" ? 502 : 200,
+						text: "",
+					}
 				}),
 			listOAuthClients: (
 				workspaceId: WorkspaceId,

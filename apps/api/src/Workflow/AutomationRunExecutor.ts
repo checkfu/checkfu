@@ -369,7 +369,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		judgmentOpt,
 	})
 
-	const { openAgentSession, readSettledAgentTurn } = yield* makeAgentSessions({
+	const { openAgentSession, readSettledAgentTurn, stoppedByCancel } = yield* makeAgentSessions({
 		withRuntime,
 		refusedByRunBudget,
 	})
@@ -377,6 +377,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		withRuntime,
 		openAgentSession,
 		readSettledAgentTurn,
+		stoppedByCancel,
 	})
 
 	// The run's recovery alarm strikes a run that is silent for a whole interval. A third of that
@@ -1024,6 +1025,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const settleGraphOutcome = makeGraphOutcome({
 		automations,
 		openAgentSession,
+		stoppedByCancel,
 		settleRunOutcome,
 	})
 
