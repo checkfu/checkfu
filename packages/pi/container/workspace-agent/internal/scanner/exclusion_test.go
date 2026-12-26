@@ -122,6 +122,10 @@ func TestScanSavesTrackedFilesInDependencyDirectories(t *testing.T) {
 		"no repository": {func(t *testing.T, root string) {
 			put(t, root, tracked...)
 		}, nil},
+		"a repository without an index": {func(t *testing.T, root string) {
+			git(t, root, "init", "-q")
+			put(t, root, tracked...)
+		}, nil},
 		"an index cut short": {func(t *testing.T, root string) {
 			git(t, root, "init", "-q")
 			fill(t, root)

@@ -74,6 +74,7 @@ import {
 	githubApiBaseUrl,
 	githubBaseUrl,
 	repositoryEnvironment,
+	REPOSITORY_TOKEN_MISSING,
 	repositoryTokenGate,
 	enforceRepositoryAccess,
 	ownTokenRepository,
@@ -1320,7 +1321,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								}
 								unavailable.push({
 									resource_id: repository.id,
-									message: "Repository token was not stored.",
+									message: REPOSITORY_TOKEN_MISSING,
 								})
 								continue
 							}
