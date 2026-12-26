@@ -89,7 +89,27 @@ const isSettled = (run: Pick<SessionRunResource, "status">) =>
 
 /** A run as a command got it: whole, or as the answer to one message, which has only the first parts. */
 type CommandRun = Pick<SessionRunResource, "id" | "session_id" | "status" | "error" | "warning"> &
-	Partial<Pick<SessionRunResource, "stop_reason" | "held_by" | "output_grade" | "verification">>
+	Partial<
+		Pick<
+			SessionRunResource,
+			"stop_reason" | "budget_stop" | "held_by" | "output_grade" | "verification"
+		>
+	>
+
+/** Names the limit that ended a run, and what lets the session go on. */
+const limitThatStopped = ({
+	session_id,
+	budget_stop,
+}: Pick<CommandRun, "session_id" | "budget_stop">): string => {
+	if (budget_stop === undefined) {
+		return `To see which limit it was, read budget_stop in ${COMMAND} sessions:events list --session-id ${session_id} --type session.status_idle --order desc --limit 1.`
+	}
+	const { budget, reason } = budget_stop
+	const unpriced = "a request of unknown price ran under it"
+	return budget === null
+		? `The spend limit of the session, its parent session or its workflow run ended it: ${reason === "limit_reached" ? "the limit was reached" : unpriced}.`
+		: `The ${budget.scope_kind} budget "${budget.name}" (${budget.id}) ended it: ${reason === "limit_reached" ? "its hard limit was reached" : unpriced}. An admin can raise its limit or pause it.`
+}
 
 /** How a run ends the command: a reply, one that did not pass a check, a refusal, a wait for an answer, or a turn that did not finish. */
 type RunEnding =
@@ -156,9 +176,7 @@ const runEnding = (run: CommandRun): RunEnding => {
 				? {
 						_tag: "Failed",
 						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.${
-							run.stop_reason?.type === "budget_reached"
-								? ` To see which limit it was, read budget_stop in ${COMMAND} sessions:events list --session-id ${run.session_id} --type session.status_idle --order desc --limit 1.`
-								: ""
+							run.stop_reason?.type === "budget_reached" ? ` ${limitThatStopped(run)}` : ""
 						}`,
 						exitCode: FAILURE_EXIT_CODE,
 					}

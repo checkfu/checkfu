@@ -322,7 +322,7 @@ describe("checkfu apply with channel files", () => {
 				}).pipe(Effect.provide(layer)),
 			),
 	)
-	it.live("exports same-type channels by ID and refuses an older response before writing", () =>
+	it.live("exports same-type channels by ID and leaves out one that is not set up", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const cli = yield* makeTestServer()
@@ -362,14 +362,17 @@ describe("checkfu apply with channel files", () => {
 					),
 				)
 				expect(preview.map(({ action }) => action)).toEqual(["unchanged", "unchanged"])
-				for (const [id, { credential: _credential, ...legacy }] of fake.channels) {
-					fake.channels.set(id, legacy)
+				const [unfinished = ""] = fake.channels.keys()
+				for (const [id, { credential: _credential, ...rest }] of fake.channels) {
+					if (id === unfinished) {
+						fake.channels.set(id, rest)
+					}
 				}
-				const empty = yield* fs.makeTempDirectoryScoped()
-				const refused = yield* run(empty)
-				expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
-				expect(refused.stderr).toContain("has no credential reference")
-				expect(yield* fs.readDirectory(empty)).toEqual([])
+				const partial = yield* run(yield* fs.makeTempDirectoryScoped())
+				expect(rows(partial).map(({ file }) => file)).toEqual(["./channels/telegram.yaml"])
+				expect(partial.stderr).toContain(
+					`Skipped channel ${unfinished}: its setup is not finished, so it has no credential.`,
+				)
 			}).pipe(Effect.provide(layer)),
 		),
 	)

@@ -439,13 +439,15 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 			for (const channel of channels) {
 				const { credential, id, type, agent_id, environment_id } = channel
 				if (credential === null) {
-					return yield* usageError(
-						`Channel ${id} has no credential reference. Finish setup or update the server, or use --include to export other resources.`,
+					yield* writeStderrLine(
+						`Skipped channel ${id}: its setup is not finished, so it has no credential.`,
 					)
+					continue
 				}
 				const requirements = yield* requirementsOf(type)
 				if (typeof requirements === "string") {
-					return yield* usageError(requirements)
+					yield* writeStderrLine(`Skipped channel ${id}: ${requirements}`)
+					continue
 				}
 				const base = slug(type) || "channel"
 				let name = base
