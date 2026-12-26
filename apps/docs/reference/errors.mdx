@@ -23,18 +23,18 @@ Provider webhook and Channel deliveries, which both arrive at `POST /v1/incoming
 
 ## Status codes
 
-| Status | `error.type`             | Meaning                                                                                                     | Retry                |
-| :----- | :----------------------- | :---------------------------------------------------------------------------------------------------------- | :------------------- |
-| `400`  | `invalid_request_error`  | Invalid parameters, schema violation, or malformed JSON                                                     | No                   |
-| `401`  | `authentication_error`   | Missing, malformed, or revoked API key / Session token                                                      | No                   |
-| `403`  | `permission_error`       | Named API key or Session token lacks permission (for example API keys, workspace limits, or custody rewrap) | No                   |
-| `404`  | `not_found_error`        | Resource or route does not exist                                                                            | No                   |
-| `409`  | `conflict_error`         | Stale `version`/`revision`, archived/paused resource, reused key, storage cap, or waiting turn              | No — read and decide |
-| `413`  | `payload_too_large`      | Request body exceeds [body limit](/reference/limits#request-bodies)                                         | No                   |
-| `415`  | `unsupported_media_type` | Missing `Content-Type: application/json` on a JSON endpoint                                                 | No                   |
-| `429`  | `rate_limit_error`       | Workspace rate/concurrency cap or Automation capacity reached                                               | Yes, after delay     |
-| `500`  | `internal_error`         | Unexpected server failure                                                                                   | Yes                  |
-| `503`  | `service_unavailable`    | Timeout, unready dependency, or missing `CHECKFU_API_KEY`                                                   | Yes                  |
+| Status | `error.type`             | Meaning                                                                                                     | Retry                                                                                          |
+| :----- | :----------------------- | :---------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
+| `400`  | `invalid_request_error`  | Invalid parameters, schema violation, or malformed JSON                                                     | No                                                                                             |
+| `401`  | `authentication_error`   | Missing, malformed, or revoked API key / Session token                                                      | No                                                                                             |
+| `403`  | `permission_error`       | Named API key or Session token lacks permission (for example API keys, workspace limits, or custody rewrap) | No                                                                                             |
+| `404`  | `not_found_error`        | Resource or route does not exist                                                                            | No                                                                                             |
+| `409`  | `conflict_error`         | Stale `version`/`revision`, archived/paused resource, reused key, storage cap, or waiting turn              | No — read and decide                                                                           |
+| `413`  | `payload_too_large`      | Request body exceeds [body limit](/reference/limits#request-bodies)                                         | No                                                                                             |
+| `415`  | `unsupported_media_type` | Missing `Content-Type: application/json` on a JSON endpoint                                                 | No                                                                                             |
+| `429`  | `rate_limit_error`       | Workspace rate/concurrency cap or Automation capacity reached                                               | Yes, after delay, except [a create that opened its Session](#a-create-that-opened-its-session) |
+| `500`  | `internal_error`         | Unexpected server failure                                                                                   | Yes                                                                                            |
+| `503`  | `service_unavailable`    | Timeout, unready dependency, or missing `CHECKFU_API_KEY`                                                   | Yes                                                                                            |
 
 ## Retry decision flow
 
@@ -52,6 +52,15 @@ flowchart TD
 ```
 
 A `503` carrying `x-should-retry: true` is safe to retry with the same `Idempotency-Key` and body: either a write committed and could not be read back, and the retry returns the saved resource, or the runtime was unreachable or updating to a new release, or a read was lost on its way to stored data. The TypeScript SDK retries it for reads and for writes that are safe to repeat or carry an idempotency key ([retries](/reference/typescript-sdk#retries)). A read that is refused because its data is under too much load answers `503` with `x-should-retry: false`: wait before you send it again.
+
+### A create that opened its Session
+
+A request that opens a Session with its first message, such as `POST /v1/sessions` with `initial_events` or `POST /v1/agents/{agent_id}/message`, can answer `429 workspace_concurrency_limited` after the Session was created: only its first turn did not start. The message names the Session.
+
+- **Sent with a `key` or an `Idempotency-Key`:** repeat the same request with the same key, or send the message to the Session. Both reach the same Session.
+- **Sent without one:** do not repeat it, because that opens another Session. The answer carries `x-should-retry: false`. Send the message to `POST /v1/sessions/{session_id}/events` when a running Session goes idle.
+
+The CLI ends such a command with [exit code `5`](/reference/cli#exit-codes) instead of `7`.
 
 ## Error codes
 
@@ -79,7 +88,7 @@ A `503` carrying `x-should-retry: true` is safe to retry with the same `Idempote
 | `machine_credential_invalid`       | `400`        | Selected machine Credential is invalid or conflicts with another machine Credential on the same host.                                                                                                                                      |
 | `workspace_paused`                 | `409`        | Operator [paused new work](/self-hosting/configuration#pause-or-stop-a-workspace) in this workspace.                                                                                                                                       |
 | `workspace_rate_limited`           | `429`        | Workspace exceeded its per-minute [request limit](/self-hosting/configuration#workspace-rate-and-concurrency-limits). Wait `Retry-After`.                                                                                                  |
-| `workspace_concurrency_limited`    | `429`        | Workspace reached `max_running_sessions`. Retry once a running Session goes idle.                                                                                                                                                          |
+| `workspace_concurrency_limited`    | `429`        | Workspace reached `max_running_sessions`. Retry once a running Session goes idle, except [a create that opened its Session](#a-create-that-opened-its-session).                                                                            |
 | `route_not_found`                  | `404`        | No API route matches the method and path: the server may be older than the client.                                                                                                                                                         |
 | `resource_not_found`               | `404`        | A resource the request names does not exist; `error.resource_id` names it when the request did.                                                                                                                                            |
 | `resource_archived`                | `409`        | A resource the request changes or uses is archived; `error.resource_id` names it.                                                                                                                                                          |

@@ -15,6 +15,7 @@ import type { CheckfuClient } from "../Client.ts"
 import {
 	AUTH_EXIT_CODE,
 	CliFailure,
+	CONFLICT_EXIT_CODE,
 	FAILURE_EXIT_CODE,
 	RETRY_EXIT_CODE,
 	actionRequired,
@@ -435,7 +436,11 @@ const executeRun = (
 						: `Session ${sessionId} was created for this run. To use it, run \`${COMMAND} run --session ${sessionId}\` with the prompt.`
 					return new CliFailure({
 						message: `${failure.message} ${next}`,
-						exitCode: failure.exitCode,
+						// Exit code 7 tells a script to run the command again, which would open another session.
+						exitCode:
+							isApiErrorEnvelope(error) && error.error.type === "rate_limit_error"
+								? CONFLICT_EXIT_CODE
+								: failure.exitCode,
 						...(failure.server === undefined ? {} : { server: failure.server }),
 					})
 				}),
