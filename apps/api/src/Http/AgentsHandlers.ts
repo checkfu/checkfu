@@ -948,11 +948,14 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			if (mode.type === "draft") {
 				return head
 			}
+			// A draft that cannot be read can be neither published nor saved over, so a direct update removes it.
+			const clearDraft =
+				head.draft_json !== "" && (mode.clearDraft || decodeAgentDraft(head.draft_json) === null)
 			if (unchanged) {
 				if (mode.experiment) {
 					return yield* reject(409, "An experiment needs a draft that changes the agent.")
 				}
-				if (mode.clearDraft && head.draft_json !== "") {
+				if (clearDraft) {
 					const cleared = yield* tenant.setAgentDraftV2({
 						id,
 						expected_version: head.version,
@@ -987,7 +990,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				max_identical_tool_calls: nextMaxIdenticalToolCalls,
 				max_tool_calls_per_turn: nextMaxToolCallsPerTurn,
 				handoff_tools: nextHandoffTools,
-				clear_draft: mode.clearDraft,
+				clear_draft: clearDraft,
 				...(mode.experiment ? { experiment: mode.experiment } : {}),
 				metadata_json: nextMetadataJson,
 			})
@@ -1574,7 +1577,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (stored !== "" && kept === null) {
 						return yield* reject(
 							409,
-							"The agent's saved draft cannot be read, so this save did not replace it. Update the agent without a target to change it directly.",
+							"The agent's saved draft cannot be read, so this save did not replace it. Update the agent without a target: that changes it directly and removes this draft.",
 							{ resource_id: id },
 						)
 					}
