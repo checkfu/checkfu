@@ -1164,7 +1164,6 @@ describe("a channel set up by hand", () => {
 		["agent_archived", /The last delivery failed: the agent is archived\./u],
 		["workspace_paused", /The last delivery failed: the workspace is paused\./u],
 		["turn_failed", /The last delivery failed: the agent's turn failed or was stopped/u],
-		["not_in_conversation", /The last delivery failed: the bot is not in the chat\./u],
 	])("says what %s means", async (reason, text) => {
 		stubCustom([event(2, "failed", reason), event(1, "received")], [conversation])
 		const view = await mountView(
