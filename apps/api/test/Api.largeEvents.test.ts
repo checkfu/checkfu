@@ -3,6 +3,7 @@ import { expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
+	extractSystemText,
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	readSseUntil,
@@ -20,9 +21,11 @@ interface Event {
 const CONTEXT = "漢".repeat(60_000)
 const RESULT = "字".repeat(100_000)
 
-it("lists and streams a system message and a tool result at their documented length in any script", async () => {
+it("lists, streams and forks a large system message and tool result in any script", async () => {
+	const systems: Array<string> = []
 	const { layer, closeAll } = makePiDurableTestLayer(
 		async (model, context) => {
+			systems.push(extractSystemText(context))
 			const reply = makeAssistantReply(model, null, "Done", 1, 1)
 			return context.messages.some(({ role }) => role === "toolResult")
 				? reply
@@ -74,11 +77,19 @@ it("lists and streams a system message and a tool result at their documented len
 				const frames = yield* Effect.promise(() =>
 					readSseUntil(stream, (event) => event.type === "session.status_idle"),
 				)
-				const listed = yield* call("GET", `/v1/sessions/${id}/events?limit=100`)
-				const { data } = (yield* Effect.promise(() => listed.json())) as {
-					readonly data: ReadonlyArray<Event>
-				}
-				for (const events of [data, frames.map((frame) => frame.data as Event)]) {
+				const list = (session: string) =>
+					Effect.gen(function* () {
+						const res = yield* call("GET", `/v1/sessions/${session}/events?limit=100`)
+						const page = yield* Effect.promise(() => res.json())
+						return (page as { readonly data: ReadonlyArray<Event> }).data
+					})
+				const fork = yield* made(`/v1/sessions/${id}/fork`, {})
+				expect(systems.map((system) => system.includes(CONTEXT))).toEqual([true, true])
+				for (const events of [
+					yield* list(id),
+					frames.map((frame) => frame.data as Event),
+					yield* list(fork.id),
+				]) {
 					const textOf = (type: string) =>
 						events
 							.filter((event) => event.type === type)
@@ -90,6 +101,19 @@ it("lists and streams a system message and a tool result at their documented len
 					expect(textOf("system.message")).toEqual([[CONTEXT, undefined]])
 					expect(textOf("agent.mcp_tool_result")).toEqual([[RESULT, undefined]])
 				}
+
+				// The fork counts the characters it kept toward the limit of 100,000.
+				const add = (length: number) =>
+					Effect.map(
+						call("POST", `/v1/sessions/${fork.id}/events`, {
+							events: [
+								{ type: "system.message", content: [{ type: "text", text: "x".repeat(length) }] },
+							],
+						}),
+						({ status }) => status,
+					)
+				expect(yield* add(39_000)).toBe(200)
+				expect(yield* add(2000)).toBe(400)
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {
