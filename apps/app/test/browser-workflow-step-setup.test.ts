@@ -44,6 +44,10 @@ it.skipIf(!required && !chrome)(
 						withChrome(chrome, async (browser) => {
 							const { send, evaluate } = browser
 							const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
+							const open = (step: string) =>
+								evaluate(
+									`document.querySelector('[aria-label="Workflow map"] button[title=${JSON.stringify(step)}]')?.click()`,
+								)
 							const shown = (id: string) =>
 								evaluate<string | null>(
 									`document.getElementById(${JSON.stringify(id)})?.selectedOptions[0]?.textContent ?? null`,
@@ -56,10 +60,25 @@ it.skipIf(!required && !chrome)(
 							await choose("workflow-step-kind", "agent")
 							await choose("workflow-step-position", "route:pause:out")
 							await click("Insert step")
-							await choose("workspace-environment", desk.id)
+							const focused = (id: string) =>
+								until(
+									() => evaluate<boolean>(`document.activeElement?.id === ${JSON.stringify(id)}`),
+									`the focus on ${id}`,
+								)
+							await fill("#workflow-agent_1-prompt", "Say hello.")
+							await open("pause")
+							await until(
+								() => evaluate<boolean>(`document.getElementById("workspace-agent") === null`),
+								"the other step open",
+							)
+							await click("Save workflow")
+							await focused("workspace-agent")
+							await text("agent_1: choose an Agent for this node")
 							await choose("workspace-agent", agent.id)
 							await text(`Greeter v${agent.version}`)
-							await fill("#workflow-agent_1-prompt", "Say hello.")
+							await click("Save workflow")
+							await focused("workspace-environment")
+							await choose("workspace-environment", desk.id)
 							await saveWorkflow()
 							const step = {
 								type: "agent",
@@ -85,6 +104,37 @@ it.skipIf(!required && !chrome)(
 							expect((await owner.automations.retrieve(automation.id)).nodes).toMatchObject({
 								agent_1: { ...step, environment_id: lab.id },
 							})
+
+							// Defaults that are set later leave the step's own choices in place, and can replace them.
+							const current = await owner.automations.retrieve(automation.id)
+							await owner.automations.update(automation.id, {
+								revision: current.revision,
+								agent: agent.id,
+								environment_id: desk.id,
+							})
+							await owner.environments.archive(lab.id)
+							await send("Page.reload")
+							await click("Edit workflow")
+							await open("agent_1")
+							await until(
+								async () => (await shown("workspace-environment")) === "Lab (archived)",
+								"the archived environment of the step",
+							)
+							expect(await shown("workspace-agent")).toContain(`Greeter v${agent.version}`)
+							await click("Use the Automation's Agent")
+							await click("Use the Automation's Environment")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.getElementById("workspace-agent") === null && document.getElementById("workspace-environment") === null`,
+									),
+								"the step without choices of its own",
+							)
+							await saveWorkflow()
+							const restored = (await owner.automations.retrieve(automation.id)).nodes?.["agent_1"]
+							expect(restored).toMatchObject({ type: "agent", prompt: "Say hello." })
+							expect(restored).not.toHaveProperty("agent")
+							expect(restored).not.toHaveProperty("environment_id")
 						}),
 					)
 				})

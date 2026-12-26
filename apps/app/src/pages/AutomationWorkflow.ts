@@ -53,7 +53,7 @@ import { WorkflowDraftEditorContext } from "../workflow-draft.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
-import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
+import { focusIsFree, FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import {
 	describeWorkflow,
@@ -494,6 +494,51 @@ function invalidHttpStep(graph: Graph, drafts: Readonly<Record<string, typeof Ht
 		}
 	}
 	return undefined
+}
+
+/** The step and the empty field that a refused save names. */
+const refusedField = (
+	error: string | null,
+	graph: Graph,
+	defaults: {
+		readonly agent: unknown
+		readonly environment: string | null
+		readonly prompt: string
+	},
+) => {
+	for (const [id, node] of Object.entries(graph.nodes)) {
+		if (node.type !== "agent" || error?.includes(`${id}: `) !== true) {
+			continue
+		}
+		if (node.agent === undefined && defaults.agent === null) {
+			return { id, field: "workspace-agent" }
+		}
+		if (node.environment_id === undefined && defaults.environment === null) {
+			return { id, field: "workspace-environment" }
+		}
+		if (node.prompt === undefined && defaults.prompt === "") {
+			return { id, field: `workflow-${id}-prompt` }
+		}
+	}
+	return undefined
+}
+
+/** Runs once the refused step is on the page, unless the person has moved to another control. */
+class FocusRefusedField extends Command.Service<FocusRefusedField>()(
+	"dashboard/FocusRefusedWorkflowField",
+	{ args: { field: Schema.String } },
+) {
+	static readonly layer = this.toLayer(({ field }) =>
+		Effect.callback<void>((resume) => {
+			const frame = requestAnimationFrame(() => {
+				if (focusIsFree(document)) {
+					document.getElementById(field)?.focus()
+				}
+				resume(Effect.void)
+			})
+			return Effect.sync(() => cancelAnimationFrame(frame))
+		}),
+	)
 }
 
 const incompleteStepId = (drafts: Readonly<Record<string, ConfiguredStepDraft>>, parent: string) =>
@@ -1640,6 +1685,13 @@ function agentFields(
 				Environment: ({ id: chosen }) => update({ ...node, environment_id: chosen }),
 			},
 		})
+	const backToDefault = (label: string, saved: AgentStep) =>
+		Button(h, { size: "sm", variant: "outline" })
+			.disabled(busy)
+			.on("click", update(saved))
+			.children(label)
+	const { agent: ownAgent, ...withoutAgent } = node
+	const { environment_id: ownEnvironment, ...withoutEnvironment } = node
 	return [
 		agent === null
 			? null
@@ -1654,8 +1706,14 @@ function agentFields(
 		defaultAgent === null || node.agent !== undefined
 			? setup("agent", node.agent?.id ?? "", node.agent?.version)
 			: null,
+		defaultAgent !== null && ownAgent !== undefined
+			? backToDefault("Use the Automation's Agent", withoutAgent)
+			: null,
 		defaultEnvironment === null || node.environment_id !== undefined
 			? setup("environment", node.environment_id ?? "")
+			: null,
+		defaultEnvironment !== null && ownEnvironment !== undefined
+			? backToDefault("Use the Automation's Environment", withoutEnvironment)
 			: null,
 		Field(
 			h,
@@ -2729,8 +2787,21 @@ const AutomationWorkflow = Html.component({
 				),
 			ReviewSave: ($, { resource, scope }) =>
 				$.evolve({ busy: false, saveScope: scope, saveReview: resource, saveRecovery: null }),
-			SaveFailed: ($, { error, scope, recovery }) =>
-				$.evolve({ busy: false, error, saveScope: scope, saveRecovery: recovery }),
+			SaveFailed: ($, { error, scope, recovery }) => {
+				const failed = { busy: false, error, saveScope: scope, saveRecovery: recovery }
+				const { agent, environment } = $.props
+				const refused = refusedField(error, $.model.graph, {
+					agent,
+					environment,
+					prompt: $.model.prompt,
+				})
+				return refused === undefined
+					? $.evolve(failed)
+					: $.evolve({ ...failed, selected: refused.id, removalReview: null }).run(
+							revealWorkflowCard(refused.id),
+							FocusRefusedField.make({ field: refused.field }),
+						)
+			},
 			Failed: ($, { error }) => $.evolve({ busy: false, error }),
 		},
 		view: (h, model) => {
@@ -3997,6 +4068,7 @@ const AutomationWorkflow = Html.component({
 	.pipe(
 		Component.provide([
 			Submit.layer,
+			FocusRefusedField.layer,
 			Load.layer,
 			PlanRemoval.layer,
 			AgentCredentials.layer,

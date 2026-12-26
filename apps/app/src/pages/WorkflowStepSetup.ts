@@ -142,7 +142,7 @@ export const WorkflowStepSetup = Html.component({
 				items.splice(
 					at === -1 ? items.length : at,
 					at === -1 ? 0 : 1,
-					...(saved.archived ? [] : [saved]),
+					saved.archived ? { ...saved, name: `${saved.name} (archived)` } : saved,
 				)
 			}
 			const more = page?.more
@@ -171,7 +171,7 @@ export const WorkflowStepSetup = Html.component({
 						...(finding === null && version !== undefined ? { pinnedVersion: version } : {}),
 					},
 				),
-				more?._tag === "End" && items.length === 0
+				more?._tag === "End" && items.every(({ archived }) => archived)
 					? ButtonLink(h, `/${kind}s/new`, { size: "sm", variant: "outline" })
 							.attrs({ target: "_blank", rel: "noopener" })
 							.children(`New ${kind} (new tab)`)
