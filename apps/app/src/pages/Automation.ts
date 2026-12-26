@@ -45,7 +45,6 @@ import { requireArchiveVersion } from "../resource-archive-version.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionPath as sessionHrefFor } from "../session-navigation.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
-import { mayWrite, ReadRole } from "../effect-ui/WorkspaceRole.ts"
 import {
 	afterRunFailure,
 	RunAttempt,
@@ -349,7 +348,6 @@ export const Automation = Html.component({
 	restore: false,
 	queries: {
 		automation: { query: GetAutomation, args: ({ props }) => ({ id: props.id }) },
-		role: { query: ReadRole, args: () => ({ visit: 0 }), restore: false },
 		runs: {
 			query: ListAutomationRuns,
 			args: ({ props, model }) => (model.edit === null ? historyQuery(props) : undefined),
@@ -950,7 +948,7 @@ export const Automation = Html.component({
 										pages: runs.pages,
 										requested: requested ?? null,
 										controlsBlocked,
-										canRerun: !archived && mayWrite(h.queries.role),
+										archived,
 										runPending: model.runAttempt !== null,
 										runPaths: model.runPaths,
 										narrowHistory: model.narrowHistory,
@@ -1305,7 +1303,6 @@ export const Automation = Html.component({
 			ReloadAutomationRuns.layer,
 			ReloadRequestedRun.layer,
 			RunAutomation.layer,
-			ReadRole.layer,
 			ApplyAction.layer,
 			ResolveWait.layer,
 			Export.layer,

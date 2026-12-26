@@ -5,11 +5,10 @@ import {
 	automationsRunWithInput,
 	automationsUnpause,
 } from "@checkfu/sdk/fetch"
-import { ApiError, apiRequest } from "./api.ts"
-import { attemptAutomationWrite } from "./automation-write-scope.ts"
-export { automationScopeChanged } from "./automation-write-scope.ts"
+import { ApiError, apiRequest, errorMessage, isSignedOut } from "./api.ts"
+import { attemptAutomationWrite, automationScopeChanged } from "./automation-write-scope.ts"
 import type { AutomationChange } from "./pages/Automation.ts"
-import type { AutomationRunAttempt } from "./pages/AutomationRunAttempt.ts"
+import type { AutomationRunAttempt, AutomationRunFailure } from "./pages/AutomationRunAttempt.ts"
 import { automationWrites } from "./resource-writes-api.ts"
 
 export const applyAutomationChange = async ({
@@ -50,11 +49,11 @@ export const applyAutomationChange = async ({
 	}
 }
 
-export const runAutomation = (
+export const runAutomation = async (
 	{ id, input, key, replay, scope }: AutomationRunAttempt,
 	signal: AbortSignal,
-) =>
-	attemptAutomationWrite(
+): Promise<{ readonly run: number; readonly scope: string } | AutomationRunFailure> => {
+	const outcome = await attemptAutomationWrite(
 		scope,
 		signal,
 		async (client) => {
@@ -77,3 +76,12 @@ export const runAutomation = (
 		},
 		{ keepScopeAfterSignOut: true },
 	)
+	return outcome._tag === "Saved"
+		? { run: outcome.value.run, scope: outcome.scope }
+		: {
+				message: errorMessage(outcome.error),
+				signedOut: isSignedOut(outcome.error),
+				scope: outcome.scope,
+				scopeChanged: automationScopeChanged(outcome.error),
+			}
+}

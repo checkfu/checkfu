@@ -2,7 +2,6 @@ import { Button } from "@checkfu/ui/controls"
 import { Effect, Schema } from "effect"
 import { Command, UiSchema } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { errorMessage, isSignedOut } from "../api.ts"
 import { automationRunHistoryEntries, GetAutomation } from "../effect-ui/AutomationReads.ts"
 import { CatalogChanged } from "../effect-ui/Collection.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
@@ -30,11 +29,12 @@ const failure = {
 export const runAttemptMessages = { RunQueued: { receipt: RunReceipt }, RunFailed: failure }
 const Result = UiSchema.TaggedEnum(runAttemptMessages)
 const Failure = Schema.Struct(failure)
+export type AutomationRunFailure = typeof Failure.Type
 
 /** Only a request that may have arrived is kept, to be sent again or discarded. */
 export const afterRunFailure = (
 	original: AutomationRunAttempt | null,
-	{ message, signedOut, scope, scopeChanged }: typeof Failure.Type,
+	{ message, signedOut, scope, scopeChanged }: AutomationRunFailure,
 ): {
 	readonly runAttempt: AutomationRunAttempt | null
 	readonly runRecovery: typeof RunRecoveryState.Type
@@ -81,16 +81,11 @@ export class RunAutomation extends Command.Service<RunAutomation>()("dashboard/R
 	static readonly layer = this.toLayer((attempt) =>
 		Effect.promise((signal) =>
 			import("../automation-actions.ts").then(
-				async ({ runAutomation, automationScopeChanged }) => {
+				async ({ runAutomation }) => {
 					const outcome = await runAutomation(attempt, signal)
-					return outcome._tag === "Saved"
-						? Result.RunQueued({ receipt: { run: outcome.value.run, scope: outcome.scope } })
-						: Result.RunFailed({
-								message: errorMessage(outcome.error),
-								signedOut: isSignedOut(outcome.error),
-								scope: outcome.scope,
-								scopeChanged: automationScopeChanged(outcome.error),
-							})
+					return "run" in outcome
+						? Result.RunQueued({ receipt: outcome })
+						: Result.RunFailed(outcome)
 				},
 				() =>
 					Result.RunFailed({
