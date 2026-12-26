@@ -587,4 +587,13 @@ export const acceptedCallChanges: ReadonlyArray<{
 		reason: "The value is only a key.",
 		changes: ["WorkspaceTaskId is no longer `native-step:${string}`"],
 	},
+	{
+		reason:
+			"Only a redaction sends it. An object of the previous release leaves it out and answers that the store is archived, as it did before; the redaction works when sent again.",
+		changes: [
+			"TenantDO.commitConsolidation argument 1.write.redaction is new and optional",
+			"TenantDO.writeMemoryV2 argument 1.redaction is new and optional",
+			"TenantMemoryWriteInput.redaction is new and optional",
+		],
+	},
 ]
