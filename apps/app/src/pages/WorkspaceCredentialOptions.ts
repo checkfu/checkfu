@@ -9,6 +9,7 @@ import { Html, HtmlSubscription } from "effect/ui/html"
 import { UiSchema } from "effect/ui"
 import { Schema } from "effect"
 import * as stylex from "@stylexjs/stylex"
+import { DEFAULT_MCP_PERMISSION } from "../agent-draft.ts"
 import { Agent } from "../effect-ui/AgentReads.ts"
 import { CredentialChecks, Server, VaultOptions } from "../effect-ui/WorkspaceCredentials.ts"
 import type { Credential, VaultName } from "../effect-ui/WorkspaceCredentials.ts"
@@ -73,9 +74,10 @@ function toolPermissions<M>(h: Html.H<M>, server: Server, tools: ReviewTools) {
 						defaults === undefined ? undefined : { default_config: defaults },
 						"",
 					)
-	const rules = (configured?.configs ?? []).flatMap(({ name }) => {
+	const standard = tools !== null && fallback === "ask" && defaults?.permission_policy === undefined
+	const rules = (configured?.configs ?? []).flatMap(({ name, permission_policy }) => {
 		const permission = configuredToolPermission(configured, name)
-		return permission === fallback
+		return permission === fallback && !(standard && permission_policy !== undefined)
 			? []
 			: [h.li.key(name).children(`${name} · ${permissionLabel(permission)}`)]
 	})
@@ -83,7 +85,7 @@ function toolPermissions<M>(h: Html.H<M>, server: Server, tools: ReviewTools) {
 		.attrs(sx(ui.controlHint))
 		.children(
 			h.p.children(
-				`${rules.length === 0 ? "Tools" : "Other tools"} · ${permissionLabel(fallback)}`,
+				`${rules.length === 0 ? "Tools" : "Other tools"} · ${standard ? DEFAULT_MCP_PERMISSION : permissionLabel(fallback)}`,
 			),
 			rules.length === 0
 				? null

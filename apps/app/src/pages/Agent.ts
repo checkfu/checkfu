@@ -1,3 +1,4 @@
+import { DEFAULT_MCP_PERMISSION } from "../agent-draft.ts"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { agentWrites } from "../resource-writes-api.ts"
 import { configuredToolPermission } from "@checkfu/domain/Mcp"
@@ -1249,7 +1250,7 @@ function policySummary(agent: Agent, server: string) {
 				? "Always ask first"
 				: type === "allow_read_only"
 					? "Run reads, ask before changes"
-					: "Ask first (default)"
+					: DEFAULT_MCP_PERMISSION
 	if (toolset?.type !== "mcp_toolset") {
 		return `All tools · ${fallback}`
 	}
@@ -1260,5 +1261,5 @@ function policySummary(agent: Agent, server: string) {
 	}
 	return configs.length === 0
 		? `All tools · ${fallback}`
-		: `All tools unless excluded · ${fallback} · ${configs.length} tool rule${configs.length === 1 ? "" : "s"}`
+		: `All tools unless excluded · ${configs.length} tool rule${configs.length === 1 ? "" : "s"} · ${fallback}`
 }
