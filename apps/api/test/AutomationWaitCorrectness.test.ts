@@ -1953,6 +1953,67 @@ describe("Automation run recovery after its driver goes silent", () => {
 		},
 	)
 
+	it("announces an approval in a branch of a branch as the run that a person can open", async () => {
+		const clockMs = 1_700_009_760_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_nested_branch_waiting")
+		const ask = (message: string) => ({
+			type: "approve" as const,
+			message,
+			timeout: 3600,
+			then: { approved: null, declined: null, timed_out: null },
+		})
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Nested", {
+			start: "outer",
+			nodes: {
+				outer: {
+					type: "parallel",
+					branches: {
+						near: { type: "inline", start: "near" },
+						deep: { type: "inline", start: "inner" },
+					},
+					then: { out: null, error: null },
+				},
+				inner: {
+					type: "parallel",
+					branches: {
+						left: { type: "inline", start: "left" },
+						right: { type: "inline", start: "right" },
+					},
+					then: { out: null, error: null },
+				},
+				near: ask("Near?"),
+				left: ask("Left?"),
+				right: ask("Right?"),
+			},
+		})
+		const heard: Array<{ readonly event_id: string; readonly resource_id: string }> = []
+		const webhooks: WebhookEvents["Service"] = {
+			publish: ({ event_type, event_id, resource_id }) =>
+				Effect.sync(() => {
+					if (event_type === "automation_run.waiting") {
+						heard.push({ event_id, resource_id })
+					}
+				}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					void cluster.getRunEntry(run_id).controller.fireAlarm(clockMs)
+					yield* waitUntil(() => heard.length >= 3, "the three approvals to be announced")
+					expect(heard).toHaveLength(3)
+					expect(new Set(heard.map(({ event_id }) => event_id.split("_waiting_")[1]))).toEqual(
+						new Set(["near", "left", "right"]),
+					)
+					expect(new Set(heard.map(({ resource_id }) => resource_id))).toEqual(new Set([run_id]))
+				}),
+			{ webhooks },
+		)
+	})
+
 	const branchExists = (args: ReadonlyArray<unknown>) =>
 		JSON.stringify(args[0] ?? null).includes('"runId":"wfbranch_')
 	const branchSetUp = (args: ReadonlyArray<unknown>) =>
