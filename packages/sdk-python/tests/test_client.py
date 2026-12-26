@@ -570,6 +570,45 @@ class Calls(BothClients):
         for result, _, _ in await self.both([httpx.ConnectError("refused")] * 3, lambda api: api.agents.create(body={})):
             self.assertFalse(hasattr(result, "__notes__"))
 
+    async def test_gives_the_servers_text_apart_from_the_errors_own(self):
+        said = "Memory path /users conflicts with /users/ada.md"
+        body = {"type": "error", "error": {"type": "conflict_error", "message": said}, "request_id": "req_1"}
+        answer = dict(status_code=409, headers={"request-id": "req_1"}, json=body)
+        for result, _, _ in await self.both([answer], lambda api: api.agents.list()):
+            self.assertEqual(result.message, said)
+            self.assertNotIn(said, str(result))
+            self.assertEqual(pickle.loads(pickle.dumps(result)).message, said)
+        for other in ({"text": "<html>"}, {"json": []}, {"json": {"error": "expired"}}, {"json": {"error": {"message": 1}}}):
+            for result, _, _ in await self.both([dict(status_code=409, **other)], lambda api: api.agents.list()):
+                self.assertIsNone(result.message)
+
+    async def test_names_the_server_it_cannot_reach(self):
+        stream = lambda api: api.sessions.events.stream("ses_1", params={"after": 3})
+        for call in (lambda api: api.agents.list(params={"limit": 1}), stream):
+            for failure in (httpx.ConnectError("refused"), httpx.ConnectTimeout("")):
+                for result, _, _ in await self.both([failure] * 6, call):
+                    self.assertIsInstance(result, type(failure))
+                    self.assertTrue(str(result).startswith(str(failure)))
+                    self.assertTrue(
+                        str(result).endswith("Cannot reach https://example.test. Check base_url or CHECKFU_BASE_URL.")
+                    )
+        for result, _, _ in await self.both([httpx.ReadTimeout("slow")] * 3, lambda api: api.agents.list()):
+            self.assertEqual(str(result), "slow")
+
+    async def test_a_stream_that_is_refused_raises_and_goes_on_after_the_last_event(self):
+        refused = dict(status_code=503, headers={"x-should-retry": "false"})
+        event = dict(status_code=200, headers={"Content-Type": "text/event-stream"}, text='data: {"seq": 4}\n\n')
+        seen = []
+
+        def stream(api, after):
+            return api.sessions.events.stream("ses_1", params={"after": after})
+
+        for result, sent, _ in await self.both([refused], lambda api: stream(api, 3)):
+            self.assertEqual((result.status, len(sent)), (503, 1))
+        for _, sent, _ in await self.both([event, dict(status_code=204)], lambda api: stream(api, 3)):
+            seen.append([request.url.params["after"] for request in sent])
+        self.assertEqual(seen, [["3", "4"]] * 2)
+
     async def test_does_not_repeat_what_will_not_change(self):
         for status, headers in ((400, {}), (404, {}), (409, {}), (503, {"x-should-retry": "false"})):
             answers = [dict(status_code=status, headers=headers)]
