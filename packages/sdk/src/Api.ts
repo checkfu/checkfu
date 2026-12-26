@@ -2113,6 +2113,12 @@ export const SessionRunResource = Schema.Struct({
 				"What the run has cost, as on its session.status_idle event. Null while it is queued or running.",
 		}),
 	),
+	context: Schema.optionalKey(
+		Schema.NullOr(TurnContext).annotate({
+			description:
+				"How full the conversation's context is after the run, as on its session.status_idle event. Null while the run is queued or running, and when none of its model requests reported its tokens.",
+		}),
+	),
 	tool_calls: Schema.Array(SessionRunToolCall).annotate({
 		description: `The tool calls the run made, oldest first, up to ${MAX_SESSION_RUN_TOOL_CALLS}. tool_call_count counts them all.`,
 	}),
