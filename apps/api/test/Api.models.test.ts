@@ -733,6 +733,15 @@ it("admits an Agent on a catalog provider and takes its turn to the saved creden
 					// credential without asking for a deployment key.
 					expect(withKey).toContain("model_credential_unavailable")
 					expect(withKey).not.toContain("missing_api_key_error")
+
+					const cleared = yield* post(`/v1/agents/${(bound.body as { readonly id: string }).id}`, {
+						model: { id: model, provider_credential_id: null },
+					})
+					expect(cleared).toMatchObject({ status: 200, body: { version: 2, model: { id: model } } })
+					expect(cleared.body).not.toHaveProperty("model.provider_credential_id")
+					const afterwards = yield* run(cleared.body)
+					expect(afterwards).toContain("missing_api_key_error")
+					expect(afterwards).toContain(credential)
 				}).pipe(Effect.provide(layer)),
 			),
 		)

@@ -2,6 +2,7 @@
 import { fireEvent, waitFor } from "@testing-library/dom"
 import { BrowserHost } from "effect/ui/html"
 import { afterEach, expect, it, vi } from "vitest"
+import { firingLabel, localTimezone } from "../src/automation-firing-label.ts"
 import { WorkflowApprovals } from "../src/pages/WorkflowApprovals.ts"
 import { mountView, settle } from "./native-dom.ts"
 
@@ -22,6 +23,7 @@ const inbox = (visit = 1) =>
 					node: "review",
 					kind: "approval",
 					visit,
+					expires_at: "2099-12-27T14:32:00.000Z",
 				})),
 			},
 		],
@@ -120,9 +122,16 @@ it("names the values an approval message is missing", async () => {
 							kind: "approval",
 							message: "Pay  EUR to ?",
 							absent_references: ["trigger.body.amount", "trigger.body.name"],
+							expires_at: "2099-12-27T14:32:00.000Z",
 						},
 						branch_waits: [
-							{ branch_id: "b1", node: "ship", kind: "approval", message: "Ship order 7?" },
+							{
+								branch_id: "b1",
+								node: "ship",
+								kind: "approval",
+								message: "Ship order 7?",
+								expires_at: "2099-12-27T14:32:00.000Z",
+							},
 						],
 					},
 				],
@@ -138,6 +147,48 @@ it("names the values an approval message is missing", async () => {
 		expect(page.getAllByText(/^No value for/u).map(({ textContent }) => textContent)).toEqual([
 			"No value for trigger.body.amount, trigger.body.name",
 		])
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("shows until when each approval can be answered, and an expired one without its buttons", async () => {
+	const later = "2099-12-27T14:32:00.000Z"
+	let reads = 0
+	vi.stubGlobal("fetch", () => {
+		reads++
+		const soon = new Date(Date.now() + 1500).toISOString()
+		return Promise.resolve(
+			Response.json({
+				data: [soon, later].map((expires_at, index) => ({
+					id: `run${index}`,
+					automation_name: index === 0 ? "Refunds" : "Orders",
+					automation_id: "automation1",
+					run: index + 1,
+					created_at: "2026-11-24T00:00:00.000Z",
+					wait: { node: "ask", kind: "approval", message: "Go on?", expires_at },
+				})),
+				next_page: null,
+			}),
+		)
+	})
+	const page = await mountView("/automations/approvals", (container) =>
+		BrowserHost.mountEffect(WorkflowApprovals, {}, container),
+	)
+	try {
+		await waitFor(() => expect(page.getAllByRole("button", { name: /^Approve /u })).toHaveLength(2))
+		expect(page.queryByText("Expired")).toBeNull()
+		expect(page.getByText(firingLabel(later, localTimezone())).getAttribute("datetime")).toBe(later)
+		await page.findByText("Expired", {}, { timeout: 5000 })
+		expect(
+			page
+				.getAllByRole("button", { name: /^(Approve|Decline) /u })
+				.map((button) => button.getAttribute("aria-label")),
+		).toEqual([
+			expect.stringMatching(/^Approve .*Orders/u),
+			expect.stringMatching(/^Decline .*Orders/u),
+		])
+		expect(reads).toBe(1)
 	} finally {
 		await page.unmount()
 	}

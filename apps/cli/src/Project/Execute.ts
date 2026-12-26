@@ -12,7 +12,7 @@ import {
 } from "../Errors.ts"
 import { executeChannels } from "./Channels.ts"
 import { writeLockfile } from "./Lockfile.ts"
-import { hashOf, pendingDefinition } from "./Plan.ts"
+import { hashOf, lockHashOf, pendingDefinition } from "./Plan.ts"
 import type { PlanRow, ProjectPlan } from "./Plan.ts"
 import {
 	archiveResource,
@@ -367,7 +367,7 @@ export const executePlan = (
 				}
 				confirmed = row.action === "unchanged" ? current : yield* reconcile(file, desired, current)
 			}
-			const confirmedHash = hashOf(confirmed)
+			const confirmedHash = lockHashOf(confirmed, desired)
 			if (resources[file]?.hash !== confirmedHash || resources[file]?.id !== confirmed.id) {
 				resources[file] = { kind: confirmed.type, id: confirmed.id, hash: confirmedHash }
 				yield* save

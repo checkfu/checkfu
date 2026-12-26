@@ -6740,6 +6740,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									const live = liveSub.stream.pipe(
 										Stream.filter((row) => row.seq > cursor),
 										Stream.tap((row) => Effect.sync(() => (cursor = Math.max(cursor, row.seq)))),
+										// The bus carries an event too large for its row without its content.
+										Stream.mapEffect((row) =>
+											row.spilloverR2Key === null
+												? Effect.succeed(row)
+												: Effect.map(
+														sessions.forSession(id).listEvents({ afterSeq: row.seq - 1, limit: 1 }),
+														({ data }) => data[0] ?? row,
+													),
+										),
 									)
 									const startEventIds = new Map<string, string>()
 									const frames = Stream.concat(

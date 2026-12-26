@@ -502,6 +502,10 @@ function invalidHttpStep(graph: Graph, drafts: Readonly<Record<string, typeof Ht
 	return undefined
 }
 
+/** A chosen Agent whose version is on its way changes the graph when it arrives. */
+const awaitsAgent = (lookups: Readonly<Record<string, typeof AgentLookup.Type>>) =>
+	Object.values(lookups).some(({ error }) => error === null)
+
 const isDefaultGraph = (graph: Graph) =>
 	canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
 
@@ -2313,20 +2317,33 @@ const AutomationWorkflow = Html.component({
 				$.evolve({ selected: id }).run(
 					HtmlCommand.focus(StepTimeoutInput.at(id), () => Component.noop),
 				),
-			ChooseAgent: ($, { step, id }) =>
-				$.model.busy
-					? $.model
-					: $.evolve({
-							agentLookups: { ...$.model.agentLookups, [step]: { id, error: null } },
-						}).run(
-							FindAgentVersion.make({ id }).pipe(
-								Command.map((answer) =>
-									answer._tag === "Found"
-										? Message.AgentFound({ step, id, version: answer.version })
-										: Message.AgentNotFound({ step, id, error: answer.error }),
-								),
-							),
+			ChooseAgent: ($, { step, id }) => {
+				if ($.model.busy) {
+					return $.model
+				}
+				const node = $.model.graph.nodes[step]
+				const lookup = $.model.agentLookups[step]
+				// Back to the Agent the step has: it keeps the version it names.
+				if (
+					lookup !== undefined &&
+					lookup.id !== id &&
+					node?.type === "agent" &&
+					node.agent?.id === id
+				) {
+					return $.evolve({ agentLookups: withoutStep($.model.agentLookups, step) })
+				}
+				return $.evolve({
+					agentLookups: { ...$.model.agentLookups, [step]: { id, error: null } },
+				}).run(
+					FindAgentVersion.make({ id }).pipe(
+						Command.map((answer) =>
+							answer._tag === "Found"
+								? Message.AgentFound({ step, id, version: answer.version })
+								: Message.AgentNotFound({ step, id, error: answer.error }),
 						),
+					),
+				)
+			},
 			AgentFound: ($, { step, id, version }) => {
 				const node = $.model.graph.nodes[step]
 				if ($.model.agentLookups[step]?.id !== id || node?.type !== "agent") {
@@ -2661,6 +2678,7 @@ const AutomationWorkflow = Html.component({
 				const { busy, graph, prompt, selected, removalReview } = $.model
 				if (
 					busy ||
+					awaitsAgent($.model.agentLookups) ||
 					removalReview === null ||
 					removalReview.id !== selected ||
 					removalReview.draft !== removalDraft(graph, prompt) ||
@@ -3290,7 +3308,11 @@ const AutomationWorkflow = Html.component({
 									removal.choices.length === 0
 										? null
 										: Button(h, { size: "sm", variant: "destructive" })
-												.disabled(model.busy || !removal.choices.includes(removal.target))
+												.disabled(
+													model.busy ||
+														awaitsAgent(model.agentLookups) ||
+														!removal.choices.includes(removal.target),
+												)
 												.on("click", Message.ConfirmRemoval())
 												.children("Remove step"),
 								),
