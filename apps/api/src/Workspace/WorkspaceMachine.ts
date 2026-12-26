@@ -192,7 +192,7 @@ done
 LC_ALL=C tar -c -C / -- "\${paths[@]}" 2>"$staging/.tar" | zstd -q -1 | split -b "$bytes" -a 6 -d - "$staging/"
 codes=("\${PIPESTATUS[@]}")
 cat "$staging/.tar" >&2
-if [ "\${codes[0]}" -eq 1 ] && [ "$running" = 1 ] && [ -s "$staging/.tar" ] && ! grep -qvF -e ": file changed as we read it" -e ": File removed before we read it" -e ": socket ignored" "$staging/.tar"; then codes[0]=0; fi
+if [ "\${codes[0]}" -eq 1 ] && [ "$running" = 1 ] && [ -s "$staging/.tar" ] && ! grep -qvE '(: file changed as we read it|: File removed before we read it|: socket ignored)$' "$staging/.tar"; then codes[0]=0; fi
 [ "\${#codes[@]}" -eq 3 ] && [ "\${codes[0]}" -eq 0 ] && [ "\${codes[1]}" -eq 0 ] && [ "\${codes[2]}" -eq 0 ] || exit 1
 ls "$staging" | wc -l`
 const ARCHIVE_MS = 15 * 60 * 1000
