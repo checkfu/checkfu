@@ -220,11 +220,12 @@ it("keeps the current provider and ID visible and blocks stale confirmations", a
 })
 
 describe("replacing a saved key", () => {
+	type Answer = { readonly status?: number; readonly body: unknown }
 	const research = { id: "pcrd_" + "a".repeat(32), provider: "openai", display_name: "Research" }
 	const path = `/v1/provider_credentials/${research.id}`
 	const open = async (
 		role: string | undefined,
-		answers: Array<{ readonly status?: number; readonly body: unknown } | Error>,
+		answers: Array<Answer | Promise<Answer> | Error>,
 	) => {
 		const sent = stubApi((request) => {
 			if (request.path === "/v1/auth/verify") {
@@ -262,6 +263,9 @@ describe("replacing a saved key", () => {
 		const field = await enter(page, "new-fixture-key")
 		await submit(field.closest("form"))
 		await page.findByText("The key of Research was replaced.")
+		expect(document.activeElement).toBe(
+			page.getByRole("button", { name: "Replace key of Research · OpenAI" }),
+		)
 		expect(changes()).toEqual([["POST", path, { key: "new-fixture-key" }]])
 		expect(page.queryByLabelText("New API key for Research · OpenAI")).toBeNull()
 		expect(page.container.innerHTML).not.toContain("new-fixture-key")
@@ -287,6 +291,41 @@ describe("replacing a saved key", () => {
 		expect(document.activeElement).toBe(
 			page.getByRole("button", { name: "Replace key of Research · OpenAI" }),
 		)
+	})
+
+	it("keeps the form while the key is saved, and the other actions wait", async () => {
+		const answer = Promise.withResolvers<{ readonly body: unknown }>()
+		const { page, changes } = await open("owner", [answer.promise])
+		const field = await enter(page, "slow-fixture-key")
+		await submit(field.closest("form"))
+		await page.findByRole("button", { name: "Saving…" })
+		for (const name of ["Revoke Research · OpenAI", "Replace key of Research · OpenAI", "Cancel"]) {
+			const button = page.getByRole<HTMLButtonElement>("button", { name })
+			expect(button.matches(":disabled")).toBe(true)
+			await click(button)
+		}
+		expect(page.queryByText(/will lose access/u)).toBeNull()
+		answer.resolve({ body: research })
+		await page.findByText("The key of Research was replaced.")
+		expect(changes()).toHaveLength(1)
+		expect(
+			page.getByRole<HTMLButtonElement>("button", { name: "Revoke Research · OpenAI" }).disabled,
+		).toBe(false)
+	})
+
+	it.each([
+		["an ended sign-in", { status: 401, body: null }, "Sign in again, then save the key."],
+		[
+			"the API's own 401",
+			{ status: 401, body: { error: { type: "authentication_error", message: "Key expired." } } },
+			"Key expired.",
+		],
+	])("names %s and keeps the form", async (_name, answer, text) => {
+		const { page } = await open("admin", [answer])
+		const field = await enter(page, "typed-fixture-key")
+		await submit(field.closest("form"))
+		await page.findByText(text)
+		expect(field.isConnected).toBe(true)
 	})
 
 	it.each(["viewer", "member"])("offers it to no %s", async (role) => {

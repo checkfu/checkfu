@@ -149,5 +149,7 @@ export const replaceProviderKey = async (
 	return response === undefined || response.status >= 500
 		? "Could not confirm the new key. Save it again."
 		: (apiMessage(await response.json().catch(() => null)) ??
-				"Could not replace the key. Check it and try again.")
+				(response.status === 401
+					? "Sign in again, then save the key."
+					: "Could not replace the key. Check it and try again."))
 }

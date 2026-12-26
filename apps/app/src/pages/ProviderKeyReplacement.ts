@@ -27,7 +27,7 @@ const Message = UiSchema.TaggedEnum({
 	Failed: { message: Schema.String },
 	Canceled: {},
 })
-const Events = UiSchema.TaggedEnum({ Replaced: {}, Canceled: {} })
+const Events = UiSchema.TaggedEnum({ Saving: {}, Replaced: {}, Failed: {}, Canceled: {} })
 
 class Replace extends Command.Service<Replace>()("dashboard/ReplaceProviderKey", {
 	args: { id: Schema.String, key: Schema.Redacted(Schema.String) },
@@ -56,11 +56,11 @@ export const ProviderKeyReplacement = Html.component({
 			Submitted: ($, { key }) =>
 				$.model.saving || Redacted.value(key) === ""
 					? $.model
-					: $.evolve({ saving: true, error: null }).run(
-							Replace.make({ id: $.props.credential.id, key }),
-						),
+					: $.evolve({ saving: true, error: null })
+							.run(Replace.make({ id: $.props.credential.id, key }))
+							.emit(Events.Saving()),
 			Replaced: ($) => $.emit(Events.Replaced()),
-			Failed: ($, { message }) => $.evolve({ saving: false, error: message }),
+			Failed: ($, { message }) => $.evolve({ saving: false, error: message }).emit(Events.Failed()),
 			Canceled: ($) => ($.model.saving ? $.model : $.emit(Events.Canceled())),
 		},
 		view: (h, { saving, error }) => {

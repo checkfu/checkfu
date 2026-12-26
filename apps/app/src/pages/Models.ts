@@ -91,7 +91,9 @@ const Message = UiSchema.TaggedEnum({
 	RevokeFailed: { message: Schema.String },
 	RequestedReplace: { credential: Credential },
 	CanceledReplace: {},
+	SavingKey: {},
 	ReplacedKey: {},
+	KeyNotReplaced: {},
 })
 
 const REVOKE_FAILED = "Could not revoke the credential."
@@ -140,7 +142,8 @@ export const ProviderCredentialsPanel = Html.component({
 		target: Schema.NullOr(Credential),
 		revokeProblem: Schema.NullOr(Schema.String),
 		replacing: Schema.NullOr(Credential),
-		replaced: Schema.NullOr(Schema.String),
+		savingKey: Schema.Boolean,
+		replaced: Schema.NullOr(Credential),
 	}),
 	message: Message,
 	restore: false,
@@ -155,12 +158,13 @@ export const ProviderCredentialsPanel = Html.component({
 			target: null,
 			revokeProblem: null,
 			replacing: null,
+			savingKey: false,
 			replaced: null,
 		}),
 		update: {
 			ClickedRefresh: ($) => $.run(Refresh.make()),
 			RequestedRevoke: ($, { credential }) =>
-				$.model.revoking
+				$.model.revoking || $.model.savingKey
 					? $.model
 					: $.evolve({
 							target: credential,
@@ -194,7 +198,7 @@ export const ProviderCredentialsPanel = Html.component({
 			Revoked: ($) =>
 				$.evolve({ target: null, revoking: false }).run(HtmlCommand.focus(Title, silent)),
 			RequestedReplace: ($, { credential }) =>
-				$.model.revoking
+				$.model.revoking || $.model.savingKey
 					? $.model
 					: $.evolve({ replacing: credential, replaced: null, target: null, revokeProblem: null }),
 			CanceledReplace: ($) => {
@@ -205,13 +209,15 @@ export const ProviderCredentialsPanel = Html.component({
 							HtmlCommand.focus(ReplaceTrigger.at(replacing.id), silent),
 						)
 			},
+			SavingKey: ($) => $.evolve({ savingKey: true }),
+			KeyNotReplaced: ($) => $.evolve({ savingKey: false }),
 			ReplacedKey: ($) => {
 				const { replacing } = $.model
 				return replacing === null
 					? $.model
-					: $.evolve({ replacing: null, replaced: replacing.display_name }).run(
+					: $.evolve({ replacing: null, savingKey: false, replaced: replacing }).run(
 							Refresh.make(),
-							HtmlCommand.focus(Title, silent),
+							HtmlCommand.focus(ReplaceTrigger.at(replacing.id), silent),
 						)
 			},
 			RevokeFailed: ($, { message }) =>
@@ -220,7 +226,7 @@ export const ProviderCredentialsPanel = Html.component({
 				),
 		},
 		view: (h, model) => {
-			const { target, revoking, revokeProblem, replacing, replaced } = model
+			const { target, revoking, revokeProblem, replacing, savingKey, replaced } = model
 			const mayReplace = mayAdminister(h.queries.role)
 			const credentials = listOf(h.queries.credentials, (rows) => rows)
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.credentials))
@@ -258,12 +264,12 @@ export const ProviderCredentialsPanel = Html.component({
 					credentials?.length === 0
 						? h.p.attrs(sx(ui.hint)).children("No model credentials yet.")
 						: null,
-					...(credentials ?? []).map((credential) => {
+					...(credentials ?? []).flatMap((credential) => {
 						const trigger = Button(h, { variant: "ghost", size: "sm" })
 							.attr("aria-label", `Revoke ${labelForCredential(credential)}`)
-							.disabled(revoking)
+							.disabled(revoking || savingKey)
 							.on("click", Message.RequestedRevoke({ credential }))
-						return h.div
+						const row = h.div
 							.key(credential.id)
 							.attrs(sx(styles.card, styles.credential))
 							.children(
@@ -277,31 +283,39 @@ export const ProviderCredentialsPanel = Html.component({
 										? Button(h, { variant: "ghost", size: "sm" })
 												.ref(ReplaceTrigger.at(credential.id))
 												.attr("aria-label", `Replace key of ${labelForCredential(credential)}`)
-												.disabled(revoking)
+												.disabled(revoking || savingKey)
 												.on("click", Message.RequestedReplace({ credential }))
 												.children("Replace key")
 										: null,
 									trigger.ref(RevokeTrigger.at(credential.id)).children("Revoke"),
 								),
 							)
+						return [
+							row,
+							replaced?.id === credential.id
+								? h.p
+										.key(`replaced-${credential.id}`)
+										.attr("role", "status")
+										.children(`The key of ${replaced.display_name} was replaced.`)
+								: null,
+							replacing?.id === credential.id
+								? KeyReplacement(h, {
+										key: `replace-${credential.id}`,
+										props: { credential: replacing },
+										onEmit: {
+											Saving: () => Message.SavingKey(),
+											Replaced: () => Message.ReplacedKey(),
+											Failed: () => Message.KeyNotReplaced(),
+											Canceled: () => Message.CanceledReplace(),
+										},
+										fallback: (result) =>
+											result._tag === "Failure"
+												? Callout(h, "error", ["Could not load the form. Reload the page."])
+												: PendingBlock(h, "Loading the form", 1),
+									})
+								: null,
+						]
 					}),
-					replaced === null
-						? null
-						: h.p.attr("role", "status").children(`The key of ${replaced} was replaced.`),
-					replacing === null
-						? null
-						: KeyReplacement(h, {
-								key: replacing.id,
-								props: { credential: replacing },
-								onEmit: {
-									Replaced: () => Message.ReplacedKey(),
-									Canceled: () => Message.CanceledReplace(),
-								},
-								fallback: (result) =>
-									result._tag === "Failure"
-										? Callout(h, "error", ["Could not load the form. Reload the page."])
-										: PendingBlock(h, "Loading the form", 1),
-							}),
 					target === null
 						? null
 						: Callout(h, "info", [
