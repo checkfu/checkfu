@@ -83,6 +83,15 @@ const probes: Record<
 		),
 	previewOpenApi: (api) => probe(api.previewOpenApi({})),
 	credentialAccess: (api) => probe(api.credentialAccess("vault_role_probe", "vcrd_role_probe")),
+	currentOAuthClientSecret: (api) =>
+		probe(
+			api.currentOAuthClientSecret(
+				"vault_role_probe",
+				"vcrd_role_probe",
+				"client",
+				"https://tools.example/token",
+			),
+		),
 	credentialReconnectRequired: (api) =>
 		probe(
 			api.credentialReconnectRequired("vault_role_probe", "vcrd_role_probe", 1, "invalid_grant"),

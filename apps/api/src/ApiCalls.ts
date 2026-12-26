@@ -82,6 +82,11 @@ export const ApiCalls = {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: CredentialAccess,
 	},
+	/** The secret the vault's workspace holds now for the OAuth client a credential was signed in with. */
+	currentOAuthClientSecret: {
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.String, Schema.String]),
+		result: Schema.NullOr(Schema.String),
+	},
 	credentialReconnectRequired: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.Int, OAuthFailureReason]),
 		result: Schema.Boolean,

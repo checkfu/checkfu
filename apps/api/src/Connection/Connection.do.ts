@@ -219,6 +219,14 @@ const makeConnection = connectionInit.pipe(
 				now: Date.now,
 				live: async (credentialId) => (await credentialAccess(credentialId)) === "held",
 				retain: (promise) => state.raw.waitUntil(promise),
+				clientSecret: async (credentialId, { client_id, token_endpoint }) => {
+					const vaultId = state.raw.id.name
+					return vaultId === undefined
+						? null
+						: run(
+								ownerApi.currentOAuthClientSecret(vaultId, credentialId, client_id, token_endpoint),
+							)
+				},
 				notify: async (credentialId, epoch, reason) => {
 					const vaultId = state.raw.id.name
 					return (

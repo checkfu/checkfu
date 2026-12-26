@@ -353,8 +353,18 @@ export const makeOAuthGrantStore = (
 				write(credentialId, grant)
 				return grant
 			}),
-		commitRefresh: (credentialId: string, epoch: number, tokens: OAuthTokenPair) =>
-			commit(credentialId, epoch, withTokens(tokens), oauthRefreshCommitted),
+		commitRefresh: (
+			credentialId: string,
+			epoch: number,
+			tokens: OAuthTokenPair,
+			profile: OAuthProfile | null = null,
+		) =>
+			commit(
+				credentialId,
+				epoch,
+				(grant) => ({ ...withTokens(tokens)(grant), profile: profile ?? grant.profile }),
+				oauthRefreshCommitted,
+			),
 		resumeRefresh: (credentialId: string, epoch: number) =>
 			commit(credentialId, epoch, (grant) => grant, oauthRefreshCommitted),
 		deferRefresh: (
