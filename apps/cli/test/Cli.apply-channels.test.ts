@@ -338,56 +338,67 @@ describe("checkfu apply with channel files", () => {
 				}).pipe(Effect.provide(layer)),
 			),
 	)
-	it.live("exports same-type channels by ID and refuses an older response before writing", () =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const cli = yield* makeTestServer()
-				const fake = fakeChannels()
-				const files = yield* project
-				yield* files.write(
-					"channels/another.yaml",
-					"channel: telegram\nagent: ../agents/support.md\ntoken_env: SECOND\n",
-				)
-				const options = {
-					fileSystem: NodeFileSystem.layer,
-					env: env(),
-					interceptFetch: fake.intercept,
-				}
-				rows(
-					yield* cli.run(["apply", "--lock-file", files.lockFile, "--yes", files.root], {
-						...options,
-						env: env({ TELEGRAM_BOT_TOKEN: TOKEN, SECOND: SLACK_TOKEN }),
-					}),
-				)
-				const fs = yield* FileSystem.FileSystem
-				const path = yield* Path.Path
-				const target = yield* fs.makeTempDirectoryScoped()
-				const run = (root: string) =>
-					cli.run(["export", "--path", root, "--include", "channels"], options)
-				expect(rows(yield* run(target)).map(({ file }) => file)).toEqual([
-					"./channels/telegram.yaml",
-					"./channels/telegram-2.yaml",
-				])
-				const yaml = yield* fs.readFileString(path.join(target, "channels/telegram-2.yaml"))
-				expect(yaml).toContain("token_env: TELEGRAM_2_TOKEN")
-				expect(yaml).not.toContain("../")
-				const preview = rows(
-					yield* cli.run(
-						["apply", "--lock-file", path.join(target, "checkfu-lock.json"), "--dry-run", target],
-						options,
-					),
-				)
-				expect(preview.map(({ action }) => action)).toEqual(["unchanged", "unchanged"])
-				for (const [id, { credential: _credential, ...legacy }] of fake.channels) {
-					fake.channels.set(id, legacy)
-				}
-				const empty = yield* fs.makeTempDirectoryScoped()
-				const refused = yield* run(empty)
-				expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
-				expect(refused.stderr).toContain("has no credential reference")
-				expect(yield* fs.readDirectory(empty)).toEqual([])
-			}).pipe(Effect.provide(layer)),
-		),
+	it.live(
+		"exports same-type channels by ID, leaves out one no file can hold, and refuses an older response",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const fake = fakeChannels()
+					const files = yield* project
+					yield* files.write(
+						"channels/another.yaml",
+						"channel: telegram\nagent: ../agents/support.md\ntoken_env: SECOND\n",
+					)
+					const options = {
+						fileSystem: NodeFileSystem.layer,
+						env: env(),
+						interceptFetch: fake.intercept,
+					}
+					rows(
+						yield* cli.run(["apply", "--lock-file", files.lockFile, "--yes", files.root], {
+							...options,
+							env: env({ TELEGRAM_BOT_TOKEN: TOKEN, SECOND: SLACK_TOKEN }),
+						}),
+					)
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const target = yield* fs.makeTempDirectoryScoped()
+					const run = (root: string) =>
+						cli.run(["export", "--path", root, "--include", "channels"], options)
+					expect(rows(yield* run(target)).map(({ file }) => file)).toEqual([
+						"./channels/telegram.yaml",
+						"./channels/telegram-2.yaml",
+					])
+					const yaml = yield* fs.readFileString(path.join(target, "channels/telegram-2.yaml"))
+					expect(yaml).toContain("token_env: TELEGRAM_2_TOKEN")
+					expect(yaml).not.toContain("../")
+					const preview = rows(
+						yield* cli.run(
+							["apply", "--lock-file", path.join(target, "checkfu-lock.json"), "--dry-run", target],
+							options,
+						),
+					)
+					expect(preview.map(({ action }) => action)).toEqual(["unchanged", "unchanged"])
+					const [first = "", ...others] = fake.channels.keys()
+					const { credential: _credential, ...pending } = fake.channels.get(first) as Channel
+					for (const [left, reason] of [
+						[{ ...pending, registration: { status: "pending" } }, "its setup is not finished"],
+						[{ ...pending, type: "custom" }, "a project file cannot describe a custom channel"],
+					] as const) {
+						fake.channels.set(first, left)
+						const partial = yield* run(yield* fs.makeTempDirectoryScoped())
+						expect(rows(partial).map(({ id }) => id)).toEqual(others)
+						expect(partial.stderr).toContain(`Skipped channel ${first}: ${reason}.`)
+					}
+					fake.channels.set(first, pending)
+					const empty = yield* fs.makeTempDirectoryScoped()
+					const refused = yield* run(empty)
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain("has no credential reference")
+					expect(yield* fs.readDirectory(empty)).toEqual([])
+				}).pipe(Effect.provide(layer)),
+			),
 	)
 	it.live(
 		"recovers a lost create reply and retains the managed credential until cleanup is confirmed",
