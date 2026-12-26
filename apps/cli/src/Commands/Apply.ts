@@ -267,7 +267,9 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			}
 			for (const row of plan.rows) {
 				const fields = row.fields?.join(", ")
-				yield* writeStderrLine(`${row.action} ${row.file}${fields ? ` (${fields})` : ""}`)
+				yield* writeStderrLine(
+					`${row.action} ${row.file}${fields ? ` (${fields})` : ""}${row.reason === undefined ? "" : `: ${row.reason}`}`,
+				)
 			}
 			for (;;) {
 				const decision = yield* Prompt.Select({
