@@ -238,6 +238,67 @@ it("does not prune a tracked file that was renamed in, or moved into, a Skill's 
 		}),
 	))
 
+it.each([
+	["another folder", "agents/a.yaml", "agents/team/a.yaml", agent("Support")],
+	["another name", "agents/a.yaml", "agents/b.yaml", agent("Support")],
+	[
+		"another folder and changed",
+		"agents/a.yaml",
+		"agents/team/b.yaml",
+		`${agent("Support")}description: Changed\n`,
+	],
+])("does not prune a file that moved to %s apply reads", (_, from, to, text) =>
+	inProject(({ fs, at, lock, write, run, rows, liveAgents }) =>
+		Effect.gen(function* () {
+			yield* write({ [from]: agent("Support"), "agents/other.yaml": agent("Other") })
+			const id = (yield* rows(["."], "--yes")).rows.find(({ file }) => file === `./${from}`)?.id
+			yield* fs.remove(at(from))
+			yield* write({ [to]: text })
+			const before = yield* fs.readFileString(lock)
+			const refused = yield* run(["."], "--yes", "--prune")
+			expect(refused.exitCode, refused.stdout).toBe(USAGE_EXIT_CODE)
+			expect(refused.stderr).toContain(
+				`./${from}: The file is missing, but ./${to} is new and may be the same resource. If you moved it, rename the key "./${from}" to "./${to}" in checkfu-lock.json.`,
+			)
+			expect(planned((yield* rows(["."], "--dry-run", "--prune")).rows)).toContain(
+				`blocked ./${from}`,
+			)
+			expect(yield* fs.readFileString(lock)).toBe(before)
+			expect(yield* liveAgents).toEqual(["Other", "Support"])
+
+			yield* fs.writeFileString(lock, before.replace(`"./${from}"`, `"./${to}"`))
+			const kept = (yield* rows(["."], "--yes", "--prune")).rows
+			expect(kept.find(({ file }) => file === `./${to}`)?.id).toBe(id)
+			expect(yield* liveAgents).toEqual(["Other", "Support"])
+		}),
+	),
+)
+
+it("prunes one Agent beside a new one of another name, and creates a moved one without --prune", () =>
+	inProject(({ fs, at, write, rows, liveAgents }) =>
+		Effect.gen(function* () {
+			yield* write({ "agents/a.yaml": agent("First"), "agents/b.yaml": agent("Second") })
+			yield* rows(["."], "--yes")
+			yield* fs.remove(at("agents/a.yaml"))
+			yield* write({ "agents/c.yaml": agent("Third") })
+			expect(planned((yield* rows(["."], "--yes", "--prune")).rows)).toEqual([
+				"archive ./agents/a.yaml",
+				"create ./agents/c.yaml",
+				"unchanged ./agents/b.yaml",
+			])
+			yield* fs.rename(at("agents/b.yaml"), at("agents/d.yaml"))
+			expect(planned((yield* rows(["."], "--yes")).rows)).toEqual([
+				"create ./agents/d.yaml",
+				"skipped ./agents/b.yaml",
+				"unchanged ./agents/c.yaml",
+			])
+			expect(yield* liveAgents).toEqual(["Second", "Second", "Third"])
+			expect(planned((yield* rows(["."], "--yes", "--prune")).rows)).toContain(
+				"archive ./agents/b.yaml",
+			)
+		}),
+	))
+
 it("recognizes an Environment with a type field that was renamed and moved into a Skill's folder", () =>
 	inProject(({ fs, at, write, run, rows }) =>
 		Effect.gen(function* () {

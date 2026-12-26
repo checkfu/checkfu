@@ -22,7 +22,7 @@ import {
 } from "../Project/Lockfile.ts"
 import { detailedPlan, planProject } from "../Project/Plan.ts"
 import type { PlanRow, ProjectPlan } from "../Project/Plan.ts"
-import { listResources } from "../Project/Resources.ts"
+import { listResources, matchesConfiguration } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
 import { directories, loadProject, movedCandidates, probablyResource } from "../Project/Source.ts"
 import type { Definition, SkippedSource } from "../Project/Source.ts"
@@ -241,7 +241,40 @@ const warnRows = (plan: ProjectPlan, warnings: ReadonlyMap<string, string>): Pro
 
 const removals: ReadonlySet<PlanRow["action"]> = new Set(["archive", "delete", "revoke"])
 
-/** Why --prune must not remove a resource: a file that apply skipped may be its file, moved. */
+/**
+ * The new files that may be the missing file of a resource: those that say the same as the resource,
+ * or else those of its name. A channel has no name, so its service and token variable stand for it.
+ */
+const newFilesFor = (
+	plan: ProjectPlan,
+	missing: string,
+	tracked: ReadonlyMap<string, ProjectKind>,
+): ReadonlyArray<string> => {
+	const channel = plan.channels.removed.find(({ row }) => row.file === missing)
+	if (channel !== undefined) {
+		return plan.channels.channels.flatMap(({ row, source: { definition } }) =>
+			!tracked.has(row.file) &&
+			definition.channel === channel.remote?.type &&
+			definition.token_env === channel.lock.token_env
+				? [row.file]
+				: [],
+		)
+	}
+	const remote = plan.removed.find(({ row }) => row.file === missing)?.remote
+	if (remote === undefined || remote === null) {
+		return []
+	}
+	const named = plan.resources.filter(
+		({ row, desired }) =>
+			!tracked.has(row.file) &&
+			desired.kind === remote.type &&
+			labelOf(desired.body) === labelOf(remote),
+	)
+	const same = named.filter(({ desired }) => matchesConfiguration(remote, desired))
+	return (same.length > 0 ? same : named).map(({ row }) => row.file)
+}
+
+/** Why --prune must not remove a resource: a new file, or one that apply skipped, may be its file, moved. */
 const movedSources = (
 	plan: ProjectPlan,
 	skipped: ReadonlyArray<SkippedSource>,
@@ -251,10 +284,12 @@ const movedSources = (
 	new Map(
 		plan.rows.flatMap(({ file, action }) => {
 			const kind = tracked.get(file)
+			if (kind === undefined || !removals.has(action)) {
+				return []
+			}
+			const created = newFilesFor(plan, file, tracked)
 			const found =
-				kind === undefined || !removals.has(action)
-					? []
-					: movedCandidates(skipped, file, kind).map(({ key }) => key)
+				created.length > 0 ? created : movedCandidates(skipped, file, kind).map(({ key }) => key)
 			const [only, ...others] = found
 			if (only === undefined) {
 				return []
@@ -263,7 +298,11 @@ const movedSources = (
 			return [
 				[
 					file,
-					`The file is missing, but apply skipped ${found.join(", ")}, which may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${newKey} in ${lockFileName}. If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`,
+					`The file is missing, but ${
+						created.length === 0
+							? `apply skipped ${found.join(", ")}, which`
+							: `${found.join(", ")} ${others.length === 0 ? "is" : "are"} new and`
+					} may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${newKey} in ${lockFileName}. If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`,
 				] as const,
 			]
 		}),
