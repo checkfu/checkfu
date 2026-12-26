@@ -65936,7 +65936,8 @@
 							{
 								"type": "null"
 							}
-						]
+						],
+						"description": "null while the request is pending and when its token counts are unknown. Every count is 0 for a request that was not sent, or that the provider refused without a charge."
 					},
 					"cost": {
 						"$ref": "#/components/schemas/ModelRequestCost"
@@ -69259,7 +69260,8 @@
 					"unreported_usage_requests": {
 						"type": "integer",
 						"minimum": 0,
-						"maximum": 9007199254740991
+						"maximum": 9007199254740991,
+						"description": "Settled requests whose token counts are unknown. A request that the provider answered with an error status it charges nothing for counts as 0 tokens and is not among them."
 					},
 					"known_cost_micro_usd": {
 						"anyOf": [
