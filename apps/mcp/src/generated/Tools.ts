@@ -1439,7 +1439,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "memoryStores_deleteMemory",
 		title: "Delete a memory",
-		description: "Delete a memory from its store",
+		description:
+			"Delete a memory from its store. Neither it nor its versions can be read after that, but their text stays in the store's history until the store is deleted.",
 		method: "DELETE",
 		path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
 		readOnly: false,

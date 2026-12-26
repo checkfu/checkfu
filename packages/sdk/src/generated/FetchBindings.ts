@@ -3412,7 +3412,7 @@ export class MemoryStoresMemoriesResource {
 		)
 	}
 
-	/** Delete a memory from its store */
+	/** Delete a memory from its store. Neither it nor its versions can be read after that, but their text stays in the store's history until the store is deleted. */
 	delete(
 		memoryStoreId: PromiseOperationTypes["memoryStores.memories.delete"]["path"]["memory_store_id"],
 		memoryId: PromiseOperationTypes["memoryStores.memories.delete"]["path"]["memory_id"],

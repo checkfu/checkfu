@@ -11153,7 +11153,11 @@ const memoryStoresMemoriesDeleteCommand = CommandMake(
 		),
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresMemoriesDeleteCommandSpec, flags),
-).pipe(CommandWithDescription("Delete a memory from its store"))
+).pipe(
+	CommandWithDescription(
+		"Delete a memory from its store. Neither it nor its versions can be read after that, but their text stays in the store's history until the store is deleted.",
+	),
+)
 
 const memoryStoresMemoriesListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores:memories list",

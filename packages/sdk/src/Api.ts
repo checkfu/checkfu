@@ -13594,7 +13594,10 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 			},
 		)
 			.annotate(OpenApi.Summary, "Delete a memory")
-			.annotate(OpenApi.Description, "Delete a memory from its store")
+			.annotate(
+				OpenApi.Description,
+				"Delete a memory from its store. Neither it nor its versions can be read after that, but their text stays in the store's history until the store is deleted.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores.memories",
 				"x-forge-method-name": "delete",
