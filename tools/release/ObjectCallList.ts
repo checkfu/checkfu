@@ -88,6 +88,14 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason:
+			"The previous release ignores it. The work then stays leased to the runner that did not get it, and after 30 seconds the session's call fails with the message that the runner stopped reporting.",
+		changes: [
+			"EnvironmentWork.heartbeat argument 4 (notReceived) is new and optional",
+			"SessionHostWorker.heartbeatWork.args[4] is new and optional",
+		],
+	},
+	{
 		reason: "The previous release ignores it. Without it a file is placed again, as before.",
 		changes: ["ArtifactFileInfo.identity is new and optional"],
 	},
@@ -327,7 +335,6 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"Connection.rewrapSecrets answer.ran is new and optional",
 			"EnvironmentMachine.max_awake_seconds is new and optional",
 			"EnvironmentWork.heartbeat argument 3 (stopping) is new and optional",
-			"EnvironmentWork.heartbeat argument 4 (notReceived) is new and optional",
 			"EnvironmentWork.lease argument 4 (mounts) is new and optional",
 			"FileObjects.partUpload answer.joined is new and optional",
 			"HarnessRecoveredTurn.model_fallbacks is new and optional",
@@ -372,7 +379,6 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionHostWorker.dispatchWorkflowModel.result.listed_price.cache_read is new and optional",
 			"SessionHostWorker.dispatchWorkflowModel.result.listed_price.cache_write is new and optional",
 			"SessionHostWorker.heartbeatWork.args[3] is new and optional",
-			"SessionHostWorker.heartbeatWork.args[4] is new and optional",
 			"SessionHostWorker.leaseWork.args[4] is new and optional",
 			"SessionHostWorker.prepareWorkspace.args[6] is new and optional",
 			"SessionMount.access is new and optional",
