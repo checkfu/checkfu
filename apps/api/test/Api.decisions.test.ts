@@ -25,6 +25,7 @@ const run = async (
 	) => Effect.Effect<void>,
 ) => {
 	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "", 1, 1), {
+		metered: true,
 		systemOneNetwork: network,
 		env: { CHECKFU_API_KEY: TEST_API_KEY, ...env },
 	})
@@ -181,8 +182,6 @@ it(
 				})
 				const used = Effect.gen(function* () {
 					const budget = yield* call("GET", `/v1/budgets/${cap.body.id}`)
-					// The usage window ends before the present millisecond.
-					yield* Effect.sleep("5 millis")
 					const usage = yield* call("GET", "/v1/usage")
 					return {
 						spent: budget.body.spent_units,
@@ -204,7 +203,7 @@ it(
 							type: "decide",
 							input: "Refund my order.",
 							question: question?.question,
-							then: { yes: "done", no: "done", error: "failed" },
+							then: { yes: "done", no: "done", unsure: "done", error: "failed" },
 						},
 						done: { type: "end", result: "sorted" },
 						failed: { type: "end", result: "refused" },
