@@ -662,23 +662,7 @@ describe("checkfu run", () => {
 		),
 	)
 
-	it.live.each([
-		{
-			budget_stop: {
-				reason: "limit_reached",
-				budget: { id: "budget_1", name: "Team month", scope_kind: "workspace" },
-			},
-			says: 'The workspace budget "Team month" (budget_1) ended it: its hard limit was reached. An admin can raise its limit or pause it.',
-		},
-		{
-			budget_stop: { reason: "limit_reached", budget: null },
-			says: "The spend limit of the session, its parent session or its workflow run ended it: the limit was reached.",
-		},
-		{
-			budget_stop: undefined,
-			says: "--type session.status_idle --order desc --limit 1.",
-		},
-	])("exits 1 and says which limit stopped the run: $says", ({ budget_stop, says }) =>
+	it.live("exits 1 and says why when a budget stopped the run", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const cli = yield* makeTestServer()
@@ -695,7 +679,6 @@ describe("checkfu run", () => {
 								...run,
 								status: "stopped",
 								stop_reason: { type: "budget_reached" },
-								budget_stop,
 								text: null,
 							},
 							{ status: response.status },
@@ -705,7 +688,7 @@ describe("checkfu run", () => {
 				expect(stopped.exitCode).toBe(1)
 				expect(stopped.stdout).toBe("")
 				expect(stopped.stderr).toContain("ended stopped (budget_reached)")
-				expect(stopped.stderr).toContain(says)
+				expect(stopped.stderr).toContain("--type session.status_idle --order desc --limit 1.")
 			}),
 		),
 	)

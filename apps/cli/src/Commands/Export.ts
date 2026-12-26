@@ -437,17 +437,22 @@ const runExport = (options: Command.Command.Config.Infer<typeof flags>) =>
 				),
 			)
 			for (const channel of channels) {
-				const { credential, id, type, agent_id, environment_id } = channel
-				if (credential === null) {
+				const { credential, id, type, agent_id, environment_id, registration } = channel
+				const requirements = yield* requirementsOf(type)
+				const unfinished = credential === null && registration?.status === "pending"
+				if (unfinished || typeof requirements === "string") {
+					const used = [agent_id, environment_id].map(
+						(resource) => files.get(resource)?.reference.replace(/^\.\./u, ".") ?? resource,
+					)
 					yield* writeStderrLine(
-						`Skipped channel ${id}: its setup is not finished, so it has no credential.`,
+						`Skipped channel ${id}: ${unfinished ? "its setup is not finished" : `a project file cannot describe a ${type} channel`}. ${COMMAND} apply --prune does not see that it uses ${used.join(" and ")}, so keep them.`,
 					)
 					continue
 				}
-				const requirements = yield* requirementsOf(type)
-				if (typeof requirements === "string") {
-					yield* writeStderrLine(`Skipped channel ${id}: ${requirements}`)
-					continue
+				if (credential === null) {
+					return yield* usageError(
+						`Channel ${id} has no credential reference. Update the server, or use --include to export other resources.`,
+					)
 				}
 				const base = slug(type) || "channel"
 				let name = base
