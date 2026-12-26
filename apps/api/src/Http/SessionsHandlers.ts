@@ -441,6 +441,8 @@ type PreparedEvent =
 	  }
 	| {
 			readonly type: "user.custom_tool_result"
+			/** Not in `eventFields`: an event sent again after an upgrade keeps the fingerprint it had. */
+			readonly actor?: string
 			readonly custom_tool_use_id: string
 			readonly content: ToolResultContent
 			readonly is_error: boolean
@@ -1375,6 +1377,7 @@ const storedEventOf = (
 				...base,
 				type,
 				custom_tool_use_id: normalizedToolUseId,
+				...(typeof parsed.actor === "string" ? { actor: parsed.actor } : {}),
 				content,
 				...(parsed.is_error === true ? { is_error: true as const } : {}),
 			}
@@ -4760,6 +4763,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							prepared.push({
 								type: "user.custom_tool_result",
 								eventId: event.id,
+								...(event.actor === undefined ? {} : { actor: event.actor }),
 								commandId,
 								custom_tool_use_id: toolUseId,
 								content: [{ type: "text", text: JSON.stringify(answer) }],
@@ -4796,6 +4800,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							prepared.push({
 								type: "user.custom_tool_result",
 								eventId: event.id,
+								...(event.actor === undefined ? {} : { actor: event.actor }),
 								commandId,
 								custom_tool_use_id: yield* readToolUseId(id, event.custom_tool_use_id),
 								content,
@@ -4987,6 +4992,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									b.type === "image" ? [{ file_id: b.file_id, media_type: b.media_type }] : [],
 								)
 								const res = yield* runner.returnCustomToolResult({
+									...(item.actor === undefined ? {} : { actor: item.actor }),
 									session_id: id,
 									workspace_id: workspaceId,
 									tool_use_id: item.custom_tool_use_id,
@@ -5014,6 +5020,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}
 								return yield* persistReceipt({
 									type: "user.custom_tool_result" as const,
+									...(item.actor === undefined ? {} : { actor: item.actor }),
 									id: eventId,
 									processed_at: DateTime.makeUnsafe(res.event.createdAt),
 									custom_tool_use_id: toolUseEventId(id, item.custom_tool_use_id),

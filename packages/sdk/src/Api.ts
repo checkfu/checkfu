@@ -5297,6 +5297,7 @@ export type UserToolConfirmationEventReceipt = typeof UserToolConfirmationEventR
 
 /** Receipt schema returned when a `user.custom_tool_result` event is accepted by a session. */
 export const UserCustomToolResultEventReceipt = Schema.Struct({
+	actor: Schema.optionalKey(Actor),
 	type: Schema.Literal("user.custom_tool_result"),
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),

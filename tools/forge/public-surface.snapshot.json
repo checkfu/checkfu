@@ -23365,7 +23365,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "f4fba0f3d186730d131650a7483b4f6f41a3922dc926eaf25eabd387e2a1de99"
+				"schemaHash": "c325eb1f53824abd5ed862616959a299d162aa0620ad0f0df24200b53bd45afb"
 			},
 			"SessionEvent": {
 				"fields": [
@@ -23466,7 +23466,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "593c979ab7e6460388d923adf877d59fe62b2de4cd135da55909963d17be47ec"
+				"schemaHash": "29253fd546768874f02565c6e040b16eb664f77af435f602da34cb8f879dab50"
 			},
 			"SessionEventPreview": {
 				"fields": ["delta", "event", "event_id", "type"],
@@ -23957,6 +23957,7 @@
 			},
 			"user.custom_tool_result": {
 				"fields": [
+					"actor",
 					"content",
 					"created_at",
 					"custom_tool_use_id",
@@ -23975,7 +23976,7 @@
 					"seq",
 					"type"
 				],
-				"schemaHash": "63dd0b4779637c4a49066473b622b053ea45c4d9db33f6b69e37fe29efcae5b6"
+				"schemaHash": "bdd66f5f7c09ebb9a1051e65ee499f10392ff320948b24c2f621f84dc8e8cfd5"
 			},
 			"user.interrupt": {
 				"fields": ["actor", "created_at", "id", "processed_at", "seq", "type"],
