@@ -14,7 +14,7 @@ Skip what does not concern you:
 - No Slack Channel: step 14 before the deploy.
 - No agent that starts background processes with `process_start`: step 15 before the deploy.
 
-If your app has `@checkfu/sdk` from npm: the newest version there before this release is 0.0.6. What this page says about the clients of 0.0.9 holds for it too, at the same steps. It also does not know the event type `user.message_cancelled` (step 5), nor two answers that a server of 0.0.9 already gives:
+If your app has `@checkfu/sdk` from npm: the newest version there before this release is 0.0.6. What this page says about the clients of 0.0.9 holds for it too, at the same steps. It also does not know the event type `user.message_cancelled` (step 5), nor some answers that a server of 0.0.9 already gives, above all these two:
 
 - `session_id` is `null` when you start, rerun or recover an automation that is a workflow. The Effect client of 0.0.6 then reports a failure although the run was started: look before you start it again.
 - `turn` of a sent `user.message` is `null` when the message has `scheduled_for`.
