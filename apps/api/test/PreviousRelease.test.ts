@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { describe, expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient, AutomationClientLive } from "../src/Workflow/AutomationClient.ts"
@@ -57,6 +58,13 @@ interface RunCalls {
 	/** the methods a run object lacked */
 	readonly refused: Array<string>
 }
+
+const AGENT_SETTINGS = ["model_fallbacks", "max_tool_calls_per_turn"]
+
+// The client's answer for a method the object lacks.
+const lacks = (method: string) => ({
+	[method]: () => Effect.die(new ObjectUpdating({ method })),
+})
 
 // The words the platform refuses a call with when the object's class lacks the method.
 const lacking = (methods: ReadonlyArray<string>, refused: Array<string> = []) =>
@@ -212,6 +220,19 @@ const previousTenants = (client: TenantClient["Service"]): TenantClient["Service
 		const object = client.forTenant(id)
 		return {
 			...object,
+			...lacks("getFiles"),
+			createAgentV2: (input) =>
+				Effect.map(object.createAgentV2(without(input, ...AGENT_SETTINGS)), (created) =>
+					"agent" in created
+						? { ...created, agent: without(created.agent, ...AGENT_SETTINGS) }
+						: created,
+				),
+			updateAgentV2: (input) =>
+				Effect.map(object.updateAgentV2(without(input, ...AGENT_SETTINGS)), (updated) =>
+					"agent" in updated
+						? { ...updated, agent: without(updated.agent, ...AGENT_SETTINGS) }
+						: updated,
+				),
 			createWorkspaceBudget: (input) =>
 				Effect.map(object.createWorkspaceBudget(input), (created) => without(created, "created")),
 			updateEvalSet: (input) =>
@@ -220,7 +241,7 @@ const previousTenants = (client: TenantClient["Service"]): TenantClient["Service
 				),
 			getAgentV2: (...args) =>
 				Effect.map(object.getAgentV2(...args), (agent) =>
-					agent === null ? null : without(agent, "model_fallbacks", "max_tool_calls_per_turn"),
+					agent === null ? null : without(agent, ...AGENT_SETTINGS),
 				),
 		}
 	},
@@ -701,6 +722,74 @@ describe.each(["this", "the previous"] as const)("objects on %s release", (relea
 				)
 				expect(listed.body.data).toHaveLength(1)
 			}),
+		)
+	})
+
+	describe.each([
+		{ max_tool_calls_per_turn: 5 },
+		{ model: { id: "openai/gpt-4o-mini", fallbacks: [{ id: "openai/gpt-4o" }] } },
+	])("an agent with %o", (setting) => {
+		const plain = { name: "Helper", model: "openai/gpt-4o-mini" }
+
+		it.each([
+			["POST", "/v1/agents"],
+			["PUT", "/v1/agents/by-key/helper"],
+		])("is created whole by %s %s, or not at all", async (method, path) => {
+			await withApi(({ send }) =>
+				Effect.gen(function* () {
+					const made = yield* send(method, path, { ...plain, ...setting })
+					const listed = yield* send("GET", "/v1/agents")
+					if (release === "the previous") {
+						expect([made.status, made.retry]).toEqual([503, "true"])
+						expect(listed.body.data).toEqual([])
+						expect((yield* send(method, path, plain)).status).toBeLessThan(300)
+					} else {
+						expect(made.status).toBeLessThan(300)
+						expect(made.body).toMatchObject(setting)
+					}
+				}),
+			)
+		})
+
+		it.each(["update", "replacement by key", "published draft", "experiment"])(
+			"is saved whole by %s, or stays as it was",
+			async (way) => {
+				await withApi(({ send }) =>
+					Effect.gen(function* () {
+						const byKey = "/v1/agents/by-key/helper"
+						const { id } = (yield* send("PUT", byKey, plain)).body
+						const path = `/v1/agents/${id}`
+						const draft = { target: "draft", ...setting }
+						if (way === "published draft" || way === "experiment") {
+							expect((yield* send("POST", path, draft)).status).toBe(200)
+						}
+						const planned =
+							way === "experiment"
+								? yield* send("POST", `${path}/experiment`, { type: "plan", share: 10 })
+								: undefined
+						const { confirmation } = answers<{
+							readonly experiment?: { readonly confirmation: string }
+						}>(planned?.body ?? {}).experiment ?? { confirmation: "" }
+						const saved = yield* way === "update"
+							? send("POST", path, setting)
+							: way === "replacement by key"
+								? send("PUT", byKey, { ...plain, ...setting })
+								: way === "published draft"
+									? send("POST", `${path}/publish`, {})
+									: send("POST", `${path}/experiment`, { type: "apply", confirmation })
+						const now = yield* send("GET", path)
+						if (release === "the previous") {
+							expect([saved.status, saved.retry]).toEqual([503, "true"])
+							expect(now.body.version).toBe(1)
+							expect((yield* send("POST", path, { name: "Other" })).status).toBe(200)
+						} else {
+							expect(saved.status).toBe(200)
+							expect(now.body.version).toBe(2)
+							expect(now.body).toMatchObject(setting)
+						}
+					}),
+				)
+			},
 		)
 	})
 
