@@ -15,6 +15,7 @@ import type { CheckfuClient } from "../Client.ts"
 import {
 	AUTH_EXIT_CODE,
 	CliFailure,
+	CONFLICT_EXIT_CODE,
 	FAILURE_EXIT_CODE,
 	RETRY_EXIT_CODE,
 	actionRequired,
@@ -123,37 +124,36 @@ const unmetChecks = ({ output_grade, verification }: CommandRun): ReadonlyArray<
 	return reasons
 }
 
-const STOPPING_LIMITS = {
-	workspace: "A budget of the workspace",
-	automation_run: "The run_budget_micro_usd of the automation run",
-	run: "The model_spend_limit_micro_usd of this run",
-	session: "The model_spend_limit_micro_usd of the session",
-	parent_session: "A limit of the session that started this one",
-}
-
-/** The limit that stopped a run, and the command that lets the session go on where there is one. */
-const stoppingLimit = (
+/** Which limit stopped a run's spend, and what lets the work go on. */
+const spendStop = (
 	{ session_id, stop_reason, budget_stop }: CommandRun,
 	sessionKept: boolean,
 ): string => {
-	if (budget_stop === undefined) {
-		return stop_reason?.type === "budget_reached"
-			? ` To see which limit it was, read budget_stop in ${COMMAND} sessions:events list --session-id ${session_id} --type session.status_idle --order desc --limit 1.`
-			: ""
+	const spent = budget_stop?.reason === "limit_reached"
+	switch (budget_stop?.limit) {
+		case "workspace":
+			return budget_stop.budget === null
+				? "A workspace budget stopped it and no longer does. Run it again."
+				: `Budget "${budget_stop.budget.name}" (${budget_stop.budget.id}) ${spent ? "is spent" : "covers a request of unknown price"}. A workspace admin can raise its hard_limit or pause it with ${COMMAND} budgets update --budget-id ${budget_stop.budget.id} --hard-limit INT or ${COMMAND} budgets pause --budget-id ${budget_stop.budget.id}. You can also wait for its window to end.`
+		case "automation_run":
+			return spent
+				? "The budget of the automation run is spent. Raise run_budget_micro_usd on the automation whose run is spent, then rerun it: a run keeps the limit it started with."
+				: "The budget of the automation run covers a request of unknown price. Use a model with a known price or remove run_budget_micro_usd from the automation, then rerun it."
+		case "run":
+			return spent
+				? "The run's own model_spend_limit_micro_usd is reached. Start another run, with a higher limit if it needs one."
+				: "The run has a model_spend_limit_micro_usd and its model has no known price. Start another run without the limit, or with another model."
+		case "session":
+			return `The model_spend_limit_micro_usd of session ${session_id} ${spent ? "is reached. Raise" : "covers a request of unknown price. Remove"} the limit first.${sessionKept ? ` Use ${COMMAND} sessions update --session-id ${session_id} --model-spend-limit-micro-usd ${spent ? "INT" : "null"}, then send a message to continue.` : ""}`
+		case "parent_session":
+			return "A spend limit of the session that started this one stopped it. Continue in that session."
+		case undefined:
+			return `To see which limit it was, read budget_stop in ${COMMAND} sessions:events list --session-id ${session_id} --type session.status_idle --order desc --limit 1.${
+				stop_reason?.type === "budget_unavailable"
+					? " Without that field, a limit could not be read: try again later."
+					: ""
+			}`
 	}
-	const { budget, limit, reason } = budget_stop
-	const unpriced = "counts a request of unknown price, so what is left of it is not known."
-	if (budget !== null) {
-		return ` The ${budget.scope_kind} budget "${budget.name}" ${
-			reason === "limit_reached" ? "reached its hard limit." : unpriced
-		} Raise it with ${COMMAND} budgets update --budget-id ${budget.id} --hard-limit INT, or pause it with ${COMMAND} budgets pause --budget-id ${budget.id}.`
-	}
-	const named = limit === undefined ? "A spend limit" : STOPPING_LIMITS[limit]
-	const changeable = sessionKept && limit === "session"
-	const update = `${COMMAND} sessions update --session-id ${session_id} --model-spend-limit-micro-usd`
-	return reason === "limit_reached"
-		? ` ${named} was reached.${changeable ? ` Raise it with ${update} INT, then send a message to continue.` : ""}`
-		: ` ${named} ${unpriced}${changeable ? ` Remove it with ${update} null, then send a message to continue.` : ""}`
 }
 
 const runEnding = (run: CommandRun, sessionKept: boolean): RunEnding => {
@@ -194,7 +194,12 @@ const runEnding = (run: CommandRun, sessionKept: boolean): RunEnding => {
 			return run.error === null
 				? {
 						_tag: "Failed",
-						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.${stoppingLimit(run, sessionKept)}`,
+						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.${
+							run.stop_reason?.type === "budget_reached" ||
+							run.stop_reason?.type === "budget_unavailable"
+								? ` ${spendStop(run, sessionKept)}`
+								: ""
+						}`,
 						exitCode: FAILURE_EXIT_CODE,
 					}
 				: {
@@ -469,7 +474,11 @@ const executeRun = (
 						: `Session ${sessionId} was created for this run. To use it, run \`${COMMAND} run --session ${sessionId}\` with the prompt.`
 					return new CliFailure({
 						message: `${failure.message} ${next}`,
-						exitCode: failure.exitCode,
+						// Exit code 7 tells a script to run the command again, which would open another session.
+						exitCode:
+							isApiErrorEnvelope(error) && error.error.type === "rate_limit_error"
+								? CONFLICT_EXIT_CODE
+								: failure.exitCode,
 						...(failure.server === undefined ? {} : { server: failure.server }),
 					})
 				}),
@@ -572,7 +581,7 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 				(root.rawOutput && root.format === "auto") ||
 				(root.format === "auto" && isTerminal))
 
-		const ending = runEnding(settled)
+		const ending = runEnding(settled, true)
 		if (wantRawText) {
 			if (settled.text !== null) {
 				yield* writeStdoutLine(

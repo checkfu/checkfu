@@ -8,7 +8,6 @@ export {
 	sessionIdOfNextRun,
 } from "./Automation/Automation.id.ts"
 
-export type { AutomationCapacityId } from "./Automation/AutomationCapacity.id.ts"
 export {
 	AutomationRunDeadline,
 	DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS,
@@ -25,6 +24,7 @@ export {
 	ENVIRONMENT_UNAVAILABLE,
 	ENVIRONMENT_UNAVAILABLE_MESSAGE,
 	MAX_LIVE_AUTOMATIONS,
+	MAX_PENDING_CURSOR_SESSIONS,
 	McpEventSubscriptionConfiguration,
 	NO_SESSION_INPUTS,
 	PAUSED_MANUALLY,
@@ -47,6 +47,7 @@ export {
 	DEFAULT_DECIDE_MODEL,
 	DEFAULT_GRAPH,
 	answerDecision,
+	DEFAULT_YES_NO_SURE_AT,
 	MAX_AUTOMATION_DELIVERY_BODY_LENGTH,
 	WORKFLOW_PARKED,
 	answerCount,

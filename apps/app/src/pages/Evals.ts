@@ -106,18 +106,28 @@ export const runLabels = (
 	}
 }
 
-const verdict = <M>(h: Html.H<M>, value: boolean | null) =>
+const verdict = <M>(h: Html.H<M>, value: boolean | null, waiting: boolean) =>
 	value === null
-		? Chip(h, "Running", "blue", true)
+		? waiting
+			? Chip(h, "Waiting", "gray")
+			: Chip(h, "Running", "blue", true)
 		: value
 			? Chip(h, "Passed", "green")
 			: Chip(h, "Failed", "red")
 
+const waits = (run: EvalRun | undefined, caseId: string) =>
+	run?.results.some((row) => row.case_id === caseId && row.waiting_reason !== undefined) === true
+
 /** A run of another set version may lack a case, which then has no verdict to wait for. */
-const comparedVerdict = <M>(h: Html.H<M>, value: boolean | null, { settled, cases }: EvalSummary) =>
+const comparedVerdict = <M>(
+	h: Html.H<M>,
+	value: boolean | null,
+	{ settled, cases }: EvalSummary,
+	waiting: boolean,
+) =>
 	value === null && settled === cases
 		? h.span.attrs(sx(ui.muted)).children("Not in this run")
-		: verdict(h, value)
+		: verdict(h, value, waiting)
 
 const why = (result: EvalCaseResult) =>
 	result.grades
@@ -208,15 +218,8 @@ export const Evals = HtmlComponent.component({
 		},
 		other: {
 			query: ReadEvalRun,
-			args: ({ props, queries }) => {
-				const runs = valueOf(queries.runs)
-				return props._tag === "Run" &&
-					props.with !== null &&
-					runs !== undefined &&
-					!runs.items.some((row) => row.id === props.with)
-					? { id: props.with }
-					: undefined
-			},
+			args: ({ props }) =>
+				props._tag === "Run" && props.with !== null ? { id: props.with } : undefined,
 			dropPrevious: true,
 		},
 		comparison: {
@@ -460,12 +463,14 @@ export const Evals = HtmlComponent.component({
 										{
 											key: "input",
 											heading: "Input",
+											namedWhenStacked: true,
 											style: styles.reply,
 											cell: (row) => excerpt(row.input),
 										},
 										{
 											key: "expected",
 											heading: "Expected",
+											namedWhenStacked: true,
 											style: styles.reply,
 											cell: (row) => (row.expected === undefined ? "—" : excerpt(row.expected)),
 										},
@@ -476,6 +481,7 @@ export const Evals = HtmlComponent.component({
 			}
 
 			const comparison = valueOf(h.queries.comparison)
+			const other = valueOf(h.queries.other)
 			const error = errorOf(h.queries.run) ?? errorOf(h.queries.comparison) ?? setError
 			const others = (runs?.items ?? []).filter((row) => row.id !== props.run)
 			return h.div.attrs(sx(styles.stack)).children(
@@ -550,12 +556,26 @@ export const Evals = HtmlComponent.component({
 									{
 										key: "base",
 										heading: label(comparison.base.eval_run_id),
-										cell: (row) => comparedVerdict(h, row.base_passed, comparison.base.summary),
+										namedWhenStacked: true,
+										cell: (row) =>
+											comparedVerdict(
+												h,
+												row.base_passed,
+												comparison.base.summary,
+												waits(run, row.case_id),
+											),
 									},
 									{
 										key: "other",
 										heading: label(comparison.other.eval_run_id),
-										cell: (row) => comparedVerdict(h, row.other_passed, comparison.other.summary),
+										namedWhenStacked: true,
+										cell: (row) =>
+											comparedVerdict(
+												h,
+												row.other_passed,
+												comparison.other.summary,
+												waits(other, row.case_id),
+											),
 									},
 								],
 							}),
@@ -573,10 +593,7 @@ export const Evals = HtmlComponent.component({
 								{
 									key: "result",
 									heading: "Result",
-									cell: (row) =>
-										row.waiting_reason === undefined
-											? verdict(h, row.passed)
-											: Chip(h, "Waiting", "gray"),
+									cell: (row) => verdict(h, row.passed, row.waiting_reason !== undefined),
 								},
 								{
 									key: "reply",

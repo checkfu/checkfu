@@ -662,11 +662,36 @@ describe("checkfu run", () => {
 		),
 	)
 
-	it.live("exits 1 and says why when a budget stopped the run", () =>
+	it.live.each([
+		{
+			stop: "budget_reached",
+			says: "--type session.status_idle --order desc --limit 1.",
+		},
+		{ stop: "budget_unavailable", says: "a limit could not be read: try again later." },
+		{
+			stop: "budget_reached",
+			budget_stop: { reason: "limit_reached", budget: null, limit: "automation_run" },
+			says: "Raise run_budget_micro_usd on the automation whose run is spent, then rerun it",
+		},
+		{
+			stop: "budget_reached",
+			budget_stop: {
+				reason: "limit_reached",
+				budget: { id: "bdg_1", name: "Team", scope_kind: "workspace" },
+				limit: "workspace",
+			},
+			says: 'Budget "Team" (bdg_1) is spent. A workspace admin can raise its hard_limit or pause it',
+		},
+		{
+			stop: "budget_unavailable",
+			budget_stop: { reason: "unpriced_request", budget: null, limit: "session" },
+			says: "covers a request of unknown price. Remove the limit first.",
+		},
+	])("exits 1 and says which limit stopped the run and what helps: $says", (stopped) =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const cli = yield* makeTestServer()
-				const stopped = yield* cli.run(["run", "hello", "--transform", "text", "-r"], {
+				const ended = yield* cli.run(["run", "hello", "--transform", "text", "-r"], {
 					env: { CHECKFU_API_KEY: TEST_API_KEY },
 					interceptFetch: async (next, request) => {
 						const response = await next(request)
@@ -678,17 +703,18 @@ describe("checkfu run", () => {
 							{
 								...run,
 								status: "stopped",
-								stop_reason: { type: "budget_reached" },
+								stop_reason: { type: stopped.stop },
+								...(stopped.budget_stop === undefined ? {} : { budget_stop: stopped.budget_stop }),
 								text: null,
 							},
 							{ status: response.status },
 						)
 					},
 				})
-				expect(stopped.exitCode).toBe(1)
-				expect(stopped.stdout).toBe("")
-				expect(stopped.stderr).toContain("ended stopped (budget_reached)")
-				expect(stopped.stderr).toContain("--type session.status_idle --order desc --limit 1.")
+				expect(ended.exitCode).toBe(1)
+				expect(ended.stdout).toBe("")
+				expect(ended.stderr).toContain(`ended stopped (${stopped.stop})`)
+				expect(ended.stderr).toContain(stopped.says)
 			}),
 		),
 	)
@@ -701,7 +727,7 @@ describe("checkfu run", () => {
 				limit: "workspace",
 			},
 			says: [
-				'The agent budget "Support cap" reached its hard limit.',
+				'Budget "Support cap" (bdg_1) is spent.',
 				"budgets update --budget-id bdg_1 --hard-limit INT",
 				"budgets pause --budget-id bdg_1",
 			],
@@ -712,18 +738,15 @@ describe("checkfu run", () => {
 				budget: { id: "bdg_1", name: "Support cap", scope_kind: "agent" },
 				limit: "workspace",
 			},
-			says: ['The agent budget "Support cap" counts a request of unknown price'],
+			says: ['Budget "Support cap" (bdg_1) covers a request of unknown price'],
 		},
 		{
 			budget_stop: { reason: "limit_reached", budget: null, limit: "session" },
-			says: [
-				"The model_spend_limit_micro_usd of the session was reached.",
-				"--model-spend-limit-micro-usd INT",
-			],
+			says: ["is reached. Raise the limit first.", "--model-spend-limit-micro-usd INT"],
 		},
 		{
-			budget_stop: { reason: "limit_reached", budget: null, limit: "automation_run" },
-			says: ["The run_budget_micro_usd of the automation run was reached."],
+			budget_stop: { reason: "unpriced_request", budget: null, limit: "session" },
+			says: ["--model-spend-limit-micro-usd null"],
 		},
 	])("names the limit that stopped a run: $says.0", ({ budget_stop, says }) =>
 		Effect.scoped(

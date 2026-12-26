@@ -23,7 +23,13 @@ export const makeProviderCredentialTestStore = (network: typeof fetch = offline)
 			Effect.promise(() => store.updateChecked(id, change, workspaceId)),
 		listProviderModels: (workspaceId) => Effect.sync(() => store.listModels(workspaceId)),
 		deleteProviderCredential: (id, workspaceId) => Effect.sync(() => store.remove(id, workspaceId)),
+		eraseProviderCredentials: (...args) => Effect.sync(() => store.eraseWorkspace(...args)),
 		dispatchJudgment: () => Effect.succeed({ status: 403, text: "" }),
 	}
-	return { registry, store, close: () => db.close() }
+	return {
+		registry,
+		store,
+		rows: () => Array.from(db.sql.exec("SELECT * FROM provider_credentials")),
+		close: () => db.close(),
+	}
 }

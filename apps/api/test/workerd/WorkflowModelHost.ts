@@ -53,6 +53,8 @@ export default SessionHostWorker.make(
 				listProviderModels: (...args) => Effect.orDie(credentials().listProviderModels(...args)),
 				deleteProviderCredential: (...args) =>
 					Effect.orDie(credentials().deleteProviderCredential(...args)),
+				eraseProviderCredentials: (...args) =>
+					Effect.orDie(credentials().eraseProviderCredentials(...args)),
 				dispatchJudgment: (...args) => Effect.orDie(credentials().dispatchJudgment(...args)),
 				dispatchWorkflowModel: (...args) =>
 					Effect.orDie(credentials().dispatchWorkflowModel(...args)),

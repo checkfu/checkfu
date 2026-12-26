@@ -24,6 +24,8 @@ export const Description = <M, C extends View.Children<M>>(
 interface Column<Row, M> {
 	readonly key: string
 	readonly heading: string
+	/** Puts the heading before the value once rows stack, where the header row is out of sight. */
+	readonly namedWhenStacked?: boolean
 	readonly cell: (row: Row) => View.Input<M>
 	readonly style?: Style
 }
@@ -131,14 +133,24 @@ export const DataTable = <M, Row>(
 												),
 											})
 											.children(
-												options.columns.map(({ key, cell, style }) =>
+												options.columns.map(({ key, heading, namedWhenStacked, cell, style }) =>
 													h.td
 														.key(key)
 														.attrs({
 															role: role("cell"),
 															...sx(tableStyles.cell, stacked && tableStyles.stackedCell, style),
 														})
-														.children(cell(row)),
+														.children(
+															stacked && namedWhenStacked === true
+																? h.span
+																		.attrs({
+																			"aria-hidden": "true",
+																			...sx(tableStyles.stackedName),
+																		})
+																		.children(`${heading} `)
+																: null,
+															cell(row),
+														),
 												),
 											)
 										return detail === undefined
