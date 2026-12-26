@@ -4398,6 +4398,31 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* sessionView(yield* existing(sessionId), agent)
 				}).pipe(handled),
 			)
+			.handle("listCommands", ({ params }) =>
+				Effect.gen(function* () {
+					const session = yield* existing(params.session_id)
+					const path = `/v1/sessions/${session.id}`
+					return {
+						commands: [
+							{
+								kind: "builtin",
+								name: "compact",
+								description: "Summarize older messages and keep recent ones in context.",
+								route: `${path}/compact`,
+							},
+							{
+								kind: "builtin",
+								name: "reset_context",
+								description: "Start a new context while keeping the session history.",
+								route: `${path}/reset-context`,
+							},
+							...session.resources
+								.filter((resource) => resource.type === "skill")
+								.map(({ name, description }) => ({ kind: "skill" as const, name, description })),
+						],
+					} as const
+				}).pipe(handled),
+			)
 			.handle("compact", ({ params, payload, headers }) =>
 				Effect.gen(function* () {
 					const key = headers["idempotency-key"]

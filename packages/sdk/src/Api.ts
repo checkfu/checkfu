@@ -3844,6 +3844,27 @@ export const SessionDeleted = Schema.Struct({
 /** Decoded response type confirming deletion of a session. */
 export type SessionDeleted = typeof SessionDeleted.Type
 
+/** Built-in actions and mounted skills available to a session's message composer. */
+export const SessionCommands = Schema.Struct({
+	commands: Schema.Array(
+		Schema.Union([
+			Schema.Struct({
+				kind: Schema.Literal("builtin"),
+				name: Schema.Literals(["compact", "reset_context"]),
+				description: Schema.String,
+				route: Schema.String.annotate({ description: "POST to this path on the same API." }),
+			}),
+			Schema.Struct({
+				kind: Schema.Literal("skill"),
+				name: Schema.String,
+				description: Schema.String,
+			}),
+		]),
+	),
+})
+/** Decoded command menu for a session. */
+export type SessionCommands = typeof SessionCommands.Type
+
 /** Request body schema for compacting a session's context now. */
 export const CompactSessionBody = Schema.Struct({
 	instructions: Schema.optionalKey(
@@ -10714,6 +10735,24 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "sessions_replayTurn", destructive: false },
 			})
 			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.get("listCommands", "/v1/sessions/:session_id/commands", {
+			params: sessionParams,
+			success: SessionCommands,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List a session's commands and skills")
+			.annotate(
+				OpenApi.Description,
+				"Build a command menu with the built-in context actions and the skills mounted by the session and its pinned agent version. POST to a built-in's route. For a skill, send a message such as 'Use the skill review to check this change.' The client handles the selection. Checkfu does not parse slash commands.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "listCommands",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listCommands" },
+				"x-checkfu-mcp": { name: "sessions_listCommands" },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("compact", "/v1/sessions/:session_id/compact", {

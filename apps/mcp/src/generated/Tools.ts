@@ -1955,6 +1955,16 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		idempotent: false,
 	},
 	{
+		name: "sessions_listCommands",
+		title: "List a session's commands and skills",
+		description:
+			"Build a command menu with the built-in context actions and the skills mounted by the session and its pinned agent version. POST to a built-in's route. For a skill, send a message such as 'Use the skill review to check this change.' The client handles the selection. Checkfu does not parse slash commands.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/commands",
+		readOnly: true,
+		idempotent: true,
+	},
+	{
 		name: "sessions_listEvents",
 		title: "List session events",
 		description:

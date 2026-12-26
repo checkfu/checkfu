@@ -969,6 +969,11 @@ const spareSet = await run(["eval-sets", "create", "--name", "CLI spare"], {
 })
 assert.equal((await run(["eval-sets", "delete", "--eval-set-id", spareSet.id])).id, spareSet.id)
 await fails(["eval-sets", "retrieve", "--eval-set-id", spareSet.id], 4, /404/)
+const menu = await run(["sessions", "list-commands", "--session-id", forkedSession.id])
+assert.deepEqual(
+	menu.commands.filter(({ kind }) => kind === "builtin").map(({ route }) => route),
+	[`/v1/sessions/${forkedSession.id}/compact`, `/v1/sessions/${forkedSession.id}/reset-context`],
+)
 // This backend serves sessions without the agent runtime that holds a context, so both reach the API and answer 503.
 await fails(["sessions", "compact", "--session-id", forkedSession.id], 7, /503/)
 await fails(

@@ -49,6 +49,7 @@ it("says what a deployment can do, leaving out what it has switched off", async 
 			"repeating_messages",
 			"run_budget",
 			"session_agent_version",
+			"session_commands",
 			"session_settled",
 			"workspace_models",
 		]),

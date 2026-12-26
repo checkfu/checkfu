@@ -42,6 +42,70 @@ const ask = (apiFetch: ApiFetch, sessionId: string, prompt: string) =>
 const transcriptText = (context: TranscriptContext): string => JSON.stringify(context.messages)
 
 describe("Session context", () => {
+	it("lists the built-ins and the skills pinned by the session and its agent", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const create = (path: string, body: unknown) =>
+						Effect.gen(function* () {
+							const result = yield* post(apiFetch, path, body)
+							expect(result.status).toBe(201)
+							return (result.body as { id: string }).id
+						})
+					const skill = (name: string, description: string) =>
+						Effect.gen(function* () {
+							const content = `---\nname: ${name}\ndescription: ${description}\n---\n# Steps\nRead the file.\n`
+							const artifact_id = yield* create("/v1/artifacts", {
+								name: `Artifact for ${name}`,
+								files: [{ path: "SKILL.md", content }],
+							})
+							return { type: "skill", artifact_id }
+						})
+					const agent = yield* create("/v1/agents", {
+						name: "Writer",
+						model: "gpt-4o-mini",
+						skills: [yield* skill("review", "Review a change.")],
+					})
+					const id = yield* create("/v1/sessions", {
+						agent,
+						resources: [yield* skill("edit", "Edit the draft.")],
+					})
+					const path = `/v1/sessions/${id}`
+					const res = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `${path}/commands`,
+						headers: AUTH_HEADERS,
+					})
+					expect(res.status).toBe(200)
+					expect(yield* Effect.promise(() => res.json())).toEqual({
+						commands: [
+							{
+								kind: "builtin",
+								name: "compact",
+								description: expect.any(String),
+								route: `${path}/compact`,
+							},
+							{
+								kind: "builtin",
+								name: "reset_context",
+								description: expect.any(String),
+								route: `${path}/reset-context`,
+							},
+							{ kind: "skill", name: "edit", description: "Edit the draft." },
+							{ kind: "skill", name: "review", description: "Review a change." },
+						],
+					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("starts the context over from a summary, compacts it, and keeps every event", async () => {
 		const contexts: Array<string> = []
 		const { layer, closeAll } = makePiDurableTestLayer((model, context) => {

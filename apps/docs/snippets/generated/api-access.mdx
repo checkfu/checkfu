@@ -219,6 +219,7 @@
 | `POST`   | `/v1/runs`                                                                       | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `POST`   | `/v1/sessions/{session_id}/archive`                                              | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `POST`   | `/v1/sessions/{session_id}/browser/live_view`                                    | `root_key`, `named_key`                  | `sessions:write`             |                                   |
+| `GET`    | `/v1/sessions/{session_id}/commands`                                             | `root_key`, `named_key`                  | `sessions:read`              |                                   |
 | `POST`   | `/v1/sessions/{session_id}/compact`                                              | `root_key`, `named_key`                  | `sessions:write`             |                                   |
 | `GET`    | `/v1/sessions/{session_id}/events/stream`                                        | `root_key`, `named_key`, `session_token` | `sessions:read`              | `events:read`                     |
 | `GET`    | `/v1/sessions/{session_id}/events`                                               | `root_key`, `named_key`, `session_token` | `sessions:read`              | `events:read`                     |
