@@ -318,7 +318,7 @@ it("says once that the lock file belongs elsewhere, and how to settle its confli
 			yield* fs.writeFileString(lock, `<<<<<<< HEAD\n${text}=======\n${text}>>>>>>> theirs\n`)
 			const conflict = yield* run(["."], "--yes")
 			expect(conflict.exitCode).toBe(USAGE_EXIT_CODE)
-			expect(conflict.stderr).toContain("keep the entries of both sides")
+			expect(conflict.stderr).toContain("keep the entries of both sides, with a comma between them")
 			expect(conflict.stderr).not.toContain("restore it from version control")
 		}),
 	))

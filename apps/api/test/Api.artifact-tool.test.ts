@@ -1767,4 +1767,101 @@ describe("saving the next version of a mounted artifact", () => {
 					}
 				}),
 		))
+
+	it("keeps a workflow step that saves an artifact only for a caller who may save artifacts", () =>
+		withSessions((apiFetch) =>
+			Effect.gen(function* () {
+				const { id } = yield* createFolder(apiFetch, [{ path: "todo.md", content: "- first" }])
+				const keyOf = (scopes: ReadonlyArray<string>) =>
+					Effect.map(
+						Effect.flatMap(
+							request(apiFetch, "POST", "/v1/api_keys", { name: scopes.join(" "), scopes }),
+							json<{ readonly secret: string }>,
+						),
+						({ secret }) => ({ authorization: `Bearer ${secret}` }),
+					)
+				const automationsOnly = yield* keyOf(["automations:write"])
+				const savesToo = yield* keyOf(["automations:write", "artifacts:write"])
+				const send = (
+					headers: Record<string, string>,
+					method: string,
+					path: string,
+					body: unknown,
+				) =>
+					Effect.gen(function* () {
+						const response = yield* sendRequest(apiFetch, { method, path, headers, body })
+						const text = yield* Effect.promise(() => response.text())
+						return { status: response.status, text }
+					})
+				const save = {
+					type: "artifact",
+					action: "save",
+					artifact_id: id,
+					expected_version: 1,
+					files: [{ path: "todo.md", content: "- second" }],
+				} as const
+				const done = { type: "end" } as const
+				const then = { out: "done", conflict: null, error: null }
+				const workflows = {
+					step: { start: "save", nodes: { save: { ...save, then }, done } },
+					"each item": {
+						start: "each",
+						nodes: {
+							each: {
+								type: "each",
+								items: "{{trigger.body.items}}",
+								do: save,
+								then: { out: "done", error: null },
+							},
+							done,
+						},
+					},
+					"inline branch": {
+						start: "fork",
+						nodes: {
+							fork: {
+								type: "parallel",
+								branches: {
+									notes: { type: "inline", start: "save" },
+									nothing: { type: "inline", start: "idle" },
+								},
+								then: { out: "done", error: null },
+							},
+							save: { ...save, then: { ...then, out: "saved" } },
+							saved: done,
+							idle: done,
+							done,
+						},
+					},
+				}
+				const waits = { start: "done", nodes: { done } }
+				for (const [name, workflow] of Object.entries(workflows)) {
+					const plain = yield* send(automationsOnly, "POST", "/v1/automations", { name, ...waits })
+					expect(plain.status, plain.text).toBe(201)
+					const path = `/v1/automations/${(JSON.parse(plain.text) as { id: string }).id}`
+					const draft = { revision: 0, base_revision: 1, definition: { name, ...workflow } }
+					const changes = [
+						["POST", "/v1/automations", { name, ...workflow }],
+						["PUT", `${path}/draft`, draft],
+						["POST", `${path}/draft/publish`, { revision: 1 }],
+						// The save step is as it was published; only the end of the workflow changes.
+						[
+							"POST",
+							path,
+							{ ...workflow, nodes: { ...workflow.nodes, done: { ...done, result: "Kept" } } },
+						],
+					] as const
+					for (const [method, at, body] of changes) {
+						const refused = yield* send(automationsOnly, method, at, body)
+						expect(refused.status, `${name} ${method} ${at} ${refused.text}`).toBe(403)
+						expect(refused.text).toContain("artifacts:write")
+						const saved = yield* send(savesToo, method, at, body)
+						expect(saved.status, `${name} ${method} ${at} ${saved.text}`).toBeLessThan(300)
+					}
+					// The saved step stays while something else changes.
+					const renamed = yield* send(automationsOnly, "POST", path, { name: `${name} 2` })
+					expect(renamed.status, renamed.text).toBe(200)
+				}
+			}),
+		))
 })

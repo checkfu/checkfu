@@ -686,7 +686,7 @@ export class ArtifactsResource {
 		)
 	}
 
-	/** Permanently delete an artifact and every version of its files, and send an artifact.deleted event. */
+	/** Permanently delete an artifact and every version of its files, and send an artifact.deleted event. Answers 409 while it is a skill of an agent, of a version that a profile or a running experiment uses, or while an automation that is not archived uses it. */
 	delete(
 		artifactId: PromiseOperationTypes["artifacts.delete"]["path"]["artifact_id"],
 		options?: PromiseRequestOptions<never>,
@@ -1226,7 +1226,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
+	/** Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. To keep a human in the loop, such as to ask a person for approval before a payment, put an approve node before that step. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
 	create(
 		params: PromiseOperationTypes["automations.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -1360,7 +1360,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Retrieve an automation by ID */
+	/** Retrieve an automation by ID, with its steps, its schedule and when it runs next (upcoming_runs_at). */
 	retrieve(
 		automationId: PromiseOperationTypes["automations.retrieve"]["path"]["automation_id"],
 		options?: PromiseRequestOptions<never>,
@@ -1451,7 +1451,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run. */
+	/** Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. A run whose last step only opens a session stays started: its first_turn says how the agent's turn ended. Retrying with the same Idempotency-Key returns the same run. */
 	run(
 		automationId: PromiseOperationTypes["automations.run"]["path"]["automation_id"],
 		options?: PromiseRequestOptions,

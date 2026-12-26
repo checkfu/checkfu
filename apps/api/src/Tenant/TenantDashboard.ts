@@ -19,7 +19,7 @@ type GrantCommand =
 			readonly access: string
 			readonly refresh: string
 	  }
-	| { readonly type: "resolve" | "revoke"; readonly hash: string }
+	| { readonly type: "resolve" | "revoke" | "standing"; readonly hash: string }
 
 /** Sessions belong to the signing-in credential. Only the digest of each bearer is retained. */
 export const makeDashboardStore = (
@@ -60,7 +60,7 @@ export const makeDashboardStore = (
 	const getDashboard = (hash: string) => {
 		const row = sqlOne(
 			sql,
-			"SELECT id,principal,member_id,workspace_id FROM dashboard_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?",
+			"SELECT id,principal,member_id,workspace_id,expires_at FROM dashboard_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?",
 			hash,
 			now(),
 		)
@@ -75,6 +75,7 @@ export const makeDashboardStore = (
 			principal,
 			member,
 			workspace,
+			expires_at: rowNumber(row, "expires_at"),
 			// A member's sign-in answers with the key and the member it stands on now, so one read checks all three.
 			...(member === null || workspace === null
 				? {}
@@ -138,6 +139,9 @@ export const makeDashboardStore = (
 			switch (command.type) {
 				case "revoke":
 					return revoke()
+				// An app keeps its access while it renews it, so an access past its own five minutes still stands.
+				case "standing":
+					return session
 				case "resolve":
 					return kind === "access" && rowNumber(row, "expires") > ts ? session : null
 				case "exchange": {

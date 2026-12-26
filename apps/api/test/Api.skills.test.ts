@@ -1,7 +1,10 @@
 import { describe, expect, it } from "@effect/vitest"
-import { MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import type * as Layer from "effect/Layer"
+import type * as Scope from "effect/Scope"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	extractSystemText,
@@ -64,7 +67,11 @@ const withSessions = async (
 				files: ReadonlyArray<FileInput>,
 			) => Effect.Effect<{ readonly id: string }>
 		},
-	) => Effect.Effect<void>,
+	) => Effect.Effect<
+		void,
+		never,
+		Layer.Success<ReturnType<typeof makePiDurableTestLayer>["layer"]> | Scope.Scope
+	>,
 ) => {
 	const systems: Array<string> = []
 	let look: () => Promise<void> = () => Promise.resolve()
@@ -449,6 +456,198 @@ describe("Skills on an agent", () => {
 
 				yield* request(apiFetch, "POST", `/v1/agents/${agent.id}/archive`)
 				expect((yield* request(apiFetch, "DELETE", `/v1/artifacts/${pdf.id}`)).status).toBe(200)
+			}),
+		))
+
+	const post = (apiFetch: ApiFetch, path: string, body?: unknown) =>
+		Effect.gen(function* () {
+			const response = yield* request(apiFetch, "POST", path, body)
+			const read = yield* json<{ readonly id: string; readonly confirmation: string }>(response)
+			expect(response.status, JSON.stringify(read)).toBeLessThan(300)
+			return read
+		})
+	const drop = (apiFetch: ApiFetch, id: string) =>
+		Effect.gen(function* () {
+			const response = yield* request(apiFetch, "DELETE", `/v1/artifacts/${id}`)
+			const { error } = yield* json<{
+				readonly error?: { readonly message: string; readonly automation_id?: string }
+			}>(response)
+			return { status: response.status, error }
+		})
+	/** An agent whose version 1 has the skill and whose version 2 has none. */
+	const formerUser = (apiFetch: ApiFetch, artifact_id: string) =>
+		Effect.gen(function* () {
+			const { id } = yield* post(apiFetch, "/v1/agents", {
+				name: "Filler",
+				model: "gpt-4o-mini",
+				skills: [{ type: "skill", artifact_id }],
+			})
+			yield* post(apiFetch, `/v1/agents/${id}`, { skills: [] })
+			return id
+		})
+	const go = [{ type: "user.message", content: [{ type: "text", text: "Go" }] }]
+
+	it("keeps a skill that a profile or a running experiment still uses", () =>
+		withSessions((apiFetch, { createArtifact }) =>
+			Effect.gen(function* () {
+				const pdf = yield* createArtifact("Pdf", [{ path: "SKILL.md", content: PDF_SKILL }])
+				const agent = yield* formerUser(apiFetch, pdf.id)
+				yield* post(apiFetch, `/v1/agents/${agent}/profiles`, { name: "stable", version: 1 })
+				const pinned = yield* drop(apiFetch, pdf.id)
+				expect(pinned.status).toBe(409)
+				expect(pinned.error?.message).toContain(
+					`version 1 of Filler (${agent}), which its profile "stable" uses`,
+				)
+				expect((yield* request(apiFetch, "GET", `/v1/artifacts/${pdf.id}`)).status).toBe(200)
+
+				const form = yield* createArtifact("Form", [
+					{ path: "SKILL.md", content: skillFile("form", "Fill in a form.") },
+				])
+				const tried = yield* post(apiFetch, "/v1/agents", {
+					name: "Tried",
+					model: "gpt-4o-mini",
+					skills: [{ type: "skill", artifact_id: form.id }],
+				})
+				yield* post(apiFetch, `/v1/agents/${tried.id}`, { target: "draft", skills: [] })
+				const experiment = `/v1/agents/${tried.id}/experiment`
+				yield* post(apiFetch, experiment, { type: "plan", share: 10 })
+				const { confirmation } = yield* json<{ confirmation: string }>(
+					yield* request(apiFetch, "GET", experiment),
+				)
+				yield* post(apiFetch, experiment, { type: "apply", confirmation })
+				const compared = yield* drop(apiFetch, form.id)
+				expect(compared.status).toBe(409)
+				expect(compared.error?.message).toContain(
+					`version 1 of Tried (${tried.id}), which its running experiment uses`,
+				)
+			}),
+		))
+
+	it.each([
+		[
+			"runs an older agent version that has it as a skill",
+			(_: string, agent: string) => ({ agent: { type: "agent", id: agent, version: 1 } }),
+		],
+		[
+			"runs that version in a step",
+			(_: string, agent: string) => ({
+				start: "worker",
+				nodes: { worker: { type: "agent", agent: { type: "agent", id: agent, version: 1 } } },
+			}),
+		],
+		[
+			"runs that version for each item of a batch",
+			(_: string, agent: string) => ({
+				start: "worker",
+				nodes: {
+					worker: {
+						type: "batch",
+						items: "[1]",
+						prompt: "Go",
+						then: { out: null, error: null },
+						agent: { type: "agent", id: agent, version: 1 },
+					},
+				},
+			}),
+		],
+		[
+			"mounts it as a skill for every run",
+			(artifact_id: string) => ({ resources: [{ type: "skill", artifact_id }] }),
+		],
+		[
+			"mounts its files in a step",
+			(artifact_id: string) => ({
+				start: "worker",
+				nodes: { worker: { type: "agent", resources: [{ type: "artifact", artifact_id }] } },
+			}),
+		],
+		[
+			"reads it in a step",
+			(artifact_id: string) => ({
+				start: "read",
+				nodes: {
+					read: {
+						type: "artifact",
+						action: "read",
+						artifact_id,
+						path: "SKILL.md",
+						then: { out: null, error: null, missing: null },
+					},
+				},
+			}),
+		],
+	] as const)("keeps an artifact while a live automation %s", (_, uses) =>
+		withSessions((apiFetch, { createArtifact }) =>
+			Effect.gen(function* () {
+				const pdf = yield* createArtifact("Pdf", [{ path: "SKILL.md", content: PDF_SKILL }])
+				const agent = yield* formerUser(apiFetch, pdf.id)
+				const environment = yield* post(apiFetch, "/v1/environments", { name: "Cloud" })
+				const automation = yield* post(apiFetch, "/v1/automations", {
+					name: "Fills",
+					agent,
+					environment_id: environment.id,
+					initial_events: go,
+					...uses(pdf.id, agent),
+				})
+				const refused = yield* drop(apiFetch, pdf.id)
+				expect(refused).toMatchObject({
+					status: 409,
+					error: { code: "automation_dependency_in_use", automation_id: automation.id },
+				})
+				expect((yield* request(apiFetch, "GET", `/v1/artifacts/${pdf.id}`)).status).toBe(200)
+				yield* post(apiFetch, `/v1/automations/${automation.id}/archive`)
+				expect((yield* drop(apiFetch, pdf.id)).status).toBe(200)
+			}),
+		),
+	)
+
+	it("keeps an artifact that an automation starts to use while it is deleted, and refuses one that is gone", () =>
+		withSessions((apiFetch, { createArtifact }) =>
+			Effect.gen(function* () {
+				const tenants = yield* TenantClient
+				const pdf = yield* createArtifact("Pdf", [{ path: "SKILL.md", content: PDF_SKILL }])
+				const agent = yield* formerUser(apiFetch, pdf.id)
+				const environment = yield* post(apiFetch, "/v1/environments", { name: "Cloud" })
+				const definition = (name: string) => ({
+					name,
+					agent,
+					environment_id: environment.id,
+					initial_events: go,
+					resources: [{ type: "skill", artifact_id: pdf.id }],
+				})
+				const { fetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(TenantClient, {
+						...tenants,
+						forTenant: (workspace) => {
+							const tenant = tenants.forTenant(workspace)
+							return {
+								...tenant,
+								deleteUnusedArtifact: (...args) =>
+									Effect.andThen(
+										Effect.orDie(post(apiFetch, "/v1/automations", definition("Saved meanwhile"))),
+										tenant.deleteUnusedArtifact(...args),
+									),
+							}
+						},
+					}),
+				)
+				expect(yield* drop(fetch, pdf.id)).toMatchObject({
+					status: 409,
+					error: { code: "automation_dependency_in_use" },
+				})
+				expect((yield* request(apiFetch, "GET", `/v1/artifacts/${pdf.id}`)).status).toBe(200)
+				const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
+				const claim = (saved: boolean) =>
+					tenant.claimAutomationResourceRefs({
+						automation_id: "auto_late",
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_ids: [],
+						environment_ids: [],
+						artifact_ids: ["art_gone"],
+						saved: saved ? ["art_gone"] : [],
+					})
+				expect(yield* claim(false)).toEqual({ status: "artifact_not_found", id: "art_gone" })
+				expect(yield* claim(true)).toEqual({ status: "ok" })
 			}),
 		))
 })

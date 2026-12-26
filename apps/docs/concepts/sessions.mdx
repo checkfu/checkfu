@@ -335,6 +335,8 @@ Mint one token per person, with `actor` set to the [person](#actors) who will ho
 
 Send the token as `Authorization: Bearer` or `x-api-key`. Calls to other Sessions, outside scopes, or `system.message` return `403`. To end every token of a Session before it expires, call `POST /v1/sessions/{session_id}/token/revoke` with an API key: each token minted before the call answers `401`, and one minted after it works. Event streams opened with an earlier token end within 15 seconds. A caller that holds only a token cannot revoke.
 
+A token minted from a Dashboard sign-in or a connected app ends with it, so read `expires_at`. The CLI signed in through the browser and MCP clients are connected apps. Such a token lasts at most one hour, whatever `ttl_seconds` asks for. It ends earlier when the person signs out, disconnects the app, or when the API key they signed in with is archived or expires. An app that renews its access keeps the tokens it minted. For a token that lasts longer, mint it with an API key.
+
 A page on any origin can call the routes a session token reaches. They answer the browser's preflight and allow every origin, without cookies, so the token is the only credential. Stream events from a page with `fetch`, because `EventSource` cannot send an `Authorization` header.
 
 ## Fork

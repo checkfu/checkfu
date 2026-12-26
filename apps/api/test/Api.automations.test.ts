@@ -39,6 +39,9 @@ import * as Cause from "effect/Cause"
 import * as Exit from "effect/Exit"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
+import { credentialRefused } from "../src/Connection/CredentialResolver.ts"
+import { makeVaultApi } from "../src/Connection/VaultApi.ts"
+import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import * as Effect from "effect/Effect"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import type * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -224,7 +227,7 @@ const run = async <A>(
 		...harness
 	}: Pick<
 		NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>,
-		"mcpTools" | "wrapAutomationClient"
+		"mcpTools" | "wrapAutomationClient" | "workflowHost"
 	> & {
 		readonly respond?: Parameters<typeof makePiDurableTestLayer>[0]
 	} = {},
@@ -1311,6 +1314,94 @@ it(
 	},
 )
 
+it.each(["is there", "is archived"] as const)(
+	"resumes a failed run with the settings it started with, when their Environment %s",
+	(old) => {
+		let down = true
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Report on an article",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Write the original report."),
+						start: "check",
+						nodes: {
+							check: {
+								type: "http",
+								method: "GET",
+								url: "https://publisher.example.com/articles",
+								then: { out: "write", error: null },
+							},
+							write: { type: "agent", then: { done: null, needs_action: null, error: null } },
+						},
+					})
+					expect(created.status, JSON.stringify(created.body)).toBe(201)
+					const path = `/v1/automations/${created.body.id}`
+					const fired = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
+					const source = `/v1/automation_runs/${fired.body.id}`
+					expect(
+						(yield* readSettledRun(call<RunBody>(apiFetch, "GET", source))).body,
+					).toMatchObject({ status: "failed", recoverable_step: { node: "check" } })
+					down = false
+					const later = yield* prerequisites(apiFetch)
+					const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+						display_name: "Later",
+					})
+					const edited = yield* call(apiFetch, "POST", path, {
+						agent: later.agentId,
+						environment_id: later.environmentId,
+						initial_events: message("Write the revised report."),
+						vault_ids: [vault.body.id],
+					})
+					expect(edited.status).toBe(200)
+					if (old === "is archived") {
+						const archive = `/v1/environments/${environmentId}/archive`
+						expect((yield* call(apiFetch, "POST", archive)).status).toBe(200)
+					}
+					const queued = yield* call<RunBody>(apiFetch, "POST", `${source}/recover`)
+					expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+					const resumed = yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+					)
+					if (old === "is archived") {
+						expect(resumed.body).toMatchObject({
+							status: "failed",
+							steps: [
+								{ node: "check", exit: "out" },
+								{ node: "write", exit: "error" },
+							],
+							error: { type: "environment_unavailable" },
+						})
+						return
+					}
+					expect(resumed.body).toMatchObject({ status: "succeeded", automation_revision: 1 })
+					const session = `/v1/sessions/${resumed.body.steps?.at(-1)?.session_id}`
+					expect((yield* call(apiFetch, "GET", session)).body).toMatchObject({
+						agent: { id: agentId },
+						environment_id: environmentId,
+						vault_ids: [],
+					})
+					const events = yield* call<{ data: ReadonlyArray<{ type: string }> }>(
+						apiFetch,
+						"GET",
+						`${session}/events`,
+					)
+					expect(events.body.data.filter((event) => event.type === "user.message")).toEqual([
+						expect.objectContaining({
+							content: [{ type: "text", text: "Write the original report." }],
+						}),
+					])
+				}),
+			undefined,
+			undefined,
+			async () => Response.json({}, { status: down ? 503 : 200 }),
+		)
+	},
+)
+
 it("says to rerun a failed run with no recoverable step, and that a run which did not fail has none", () =>
 	run(
 		(apiFetch) =>
@@ -1664,6 +1755,152 @@ it(
 		)
 	},
 )
+
+it("says in a step why its credential was refused before anything was sent", async () => {
+	const reconnect = "needs to be reconnected: its sign-in no longer works. Sign in again"
+	const busy = "The connection could not be refreshed. Try again."
+	const refusal = (type: string, message: string) => ({
+		type,
+		message: expect.stringContaining(message),
+	})
+	const sent: Array<string> = []
+	const network: typeof fetch = async (input) => {
+		sent.push(new Request(input).url)
+		throw new Error("connect ECONNREFUSED private-relay")
+	}
+	const resolve = async (_credential: string, url: string) =>
+		url.includes("/ended")
+			? credentialRefused("This connection needs authorization.", true)
+			: credentialRefused(busy)
+	const custody = {
+		read: () => ({
+			token: "step-refusal-fixture",
+			auth: {
+				type: "static_secret" as const,
+				scope: { match: "prefix" as const, targets: ["https://tools.example.com/"] },
+				send: { type: "header" as const, name: "Authorization", value: "Bearer {token}" },
+			},
+		}),
+		ended: () => false,
+	}
+	const refused = makeVaultApi(custody, network, resolve)
+	const reachable = makeVaultApi(custody, network)
+	const mcp = makeVaultMcp(custody, network, resolve)
+	await run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+					display_name: "Issue tracker",
+				})
+				const credential = yield* call<{ id: string }>(
+					apiFetch,
+					"POST",
+					`/v1/vaults/${vault.body.id}/credentials`,
+					{ auth: { ...custody.read().auth, token: custody.read().token } },
+				)
+				const pair = { vault_id: vault.body.id, credential_id: credential.body.id }
+				const http = (path: string) => ({
+					type: "http",
+					method: "POST",
+					url: `https://tools.example.com/${path}`,
+					credential: pair,
+				})
+				const openApi = (path: string) => ({
+					type: "tool",
+					target: {
+						type: "openapi",
+						url: "https://tools.example.com/",
+						operation: {
+							name: "send_note",
+							description: "Send a note.",
+							method: "post",
+							path: `/${path}`,
+							parameters: [],
+							input_schema: {},
+						},
+					},
+					...pair,
+					arguments: {},
+				})
+				const mcpTool = {
+					type: "tool",
+					target: { type: "mcp", url: "https://tools.example.com/ended", name: "send_note" },
+					...pair,
+					arguments: {},
+				}
+				const errorOf = (step: Readonly<Record<string, Schema.Json>>) =>
+					Effect.gen(function* () {
+						const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+							name: "Send a note",
+							start: "call",
+							nodes: {
+								call: { ...step, then: { out: "done", error: null } },
+								done: { type: "end" },
+							},
+						})
+						expect(created.status, JSON.stringify(created.body)).toBe(201)
+						const fired = yield* call<RunBody>(
+							apiFetch,
+							"POST",
+							`/v1/automations/${created.body.id}/run_with_input`,
+							{ input: {} },
+						)
+						const settled = yield* readSettledRun(
+							call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${fired.body.id}`),
+						)
+						expect(settled.body.status).toBe("failed")
+						return settled.body.steps?.[0]?.error
+					})
+				expect({
+					http: yield* errorOf(http("ended")),
+					openapi: yield* errorOf(openApi("ended")),
+					mcp: yield* errorOf(mcpTool),
+				}).toEqual({
+					http: refusal("http_credential_reconnect_required", reconnect),
+					openapi: refusal("tool_credential_reconnect_required", reconnect),
+					mcp: refusal("tool_credential_reconnect_required", reconnect),
+				})
+				expect({
+					http: yield* errorOf(http("busy")),
+					openapi: yield* errorOf(openApi("busy")),
+				}).toEqual({
+					http: refusal("http_failed", busy),
+					openapi: refusal("tool_failed", busy),
+				})
+				expect(sent).toEqual([])
+
+				expect({
+					http: yield* errorOf(http("down")),
+					openapi: yield* errorOf(openApi("down")),
+				}).toEqual({
+					http: refusal("http_failed", "Check the destination before retrying."),
+					openapi: refusal("tool_failed", "Check the tool before retrying."),
+				})
+				expect(sent).toHaveLength(2)
+			}),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		{
+			workflowHost: {
+				apiCall: (_vault, id, request, _callId, authorization, limit) =>
+					Effect.promise(() =>
+						(request.url.endsWith("/down") ? reachable : refused)(
+							id,
+							request,
+							undefined,
+							authorization,
+							limit,
+						),
+					),
+				mcpList: (_vault, id, key, url, limit, callId) =>
+					Effect.promise(() => mcp.list(id, key, url, limit, callId)),
+				mcpCall: () => Effect.die("Unexpected MCP call"),
+			},
+		},
+	)
+})
 
 it("returns resolved tool arguments from Preview without admitting a run", () =>
 	run((apiFetch) =>

@@ -7,7 +7,11 @@ import type {
 import type { AutomationRunStep, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
-import type { BatchDoneItems, StoredRunRecoverySource } from "./AutomationRunRecords.ts"
+import type {
+	BatchDoneItems,
+	StoredRunRecoverySource,
+	StoredRunTrigger,
+} from "./AutomationRunRecords.ts"
 import type { AutomationRunMeta, AutomationRunSettlement } from "./AutomationStore.ts"
 import * as Effect from "effect/Effect"
 
@@ -45,8 +49,8 @@ export interface StartRunInternalExtra {
 	readonly parent_budget_run_id?: string
 	readonly recovery?: StoredRunRecoverySource
 	readonly priorSteps?: ReadonlyArray<AutomationRunStep>
-	readonly overrideGraphJson?: string
-	readonly overrideRevision?: number
+	/** The run whose settings and steps this one takes instead of the Automation's current ones. */
+	readonly source?: { readonly trigger: StoredRunTrigger; readonly graphJson: string }
 	readonly scheduled_at?: number | null
 }
 

@@ -227,6 +227,8 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.claimedEvalRun is new",
 			"TenantDO.confirmBytePurge is new",
 			"TenantDO.confirmSessionCleanup is new",
+			"TenantDO.deleteUnusedArtifact is new",
+			"TenantDO.skillUsers is new",
 			"TenantDO.deleteEvalSet is new",
 			"TenantDO.deleteMemoryStorePage is new",
 			"TenantDO.deleteSessionImages is new",
@@ -328,6 +330,8 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantAuditChainChronologicalOptions.resource_id is new and optional",
 			"TenantAuditChainChronologicalOptions.to_ms is new and optional",
 			"TenantDO.archiveMemoryStoreV2 argument 1.for_deletion is new and optional",
+			"TenantDO.claimAutomationResourceRefs argument 1.agent_versions is new and optional",
+			"TenantDO.claimAutomationResourceRefs argument 1.artifact_ids is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.epoch is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.memory_stores is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.reserve is new and optional",
@@ -503,6 +507,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			'AutomationDO.releaseRun argument 2 may now be "unstarted"',
 			'ModelStopReason.type may now be "tool_limit"',
 			'RunnerSendUserMessageInput.admission may now be "workspace_default"',
+			'TenantAutomationResourceClaimResult may now be status="artifact_not_found"',
 			'TenantAutomationResourceClaimResult may now be status="memory_store_archived"',
 			'TenantAutomationResourceClaimResult may now be status="memory_store_not_found"',
 			'TenantAutomationResourceClaimResult may now be status="stale"',
@@ -592,6 +597,21 @@ export const acceptedCallChanges: ReadonlyArray<{
 		reason:
 			"Answered only to a compact that asks for it with `explains`, which the previous release never sends.",
 		changes: ["ContextChangeResult may now be ContextSummaryFailed"],
+	},
+	{
+		reason:
+			"The previous release ignores it and never sends it. A summary that fails then answers `unavailable` without its cause, as before.",
+		changes: ["ContextChange.explains is new and optional"],
+	},
+	{
+		reason:
+			"The previous release ignores it and never sends it. The API Worker filters each page again, so a page may hold fewer deliveries, and `next_page` still leads to the rest.",
+		changes: ["ListWebhookDeliveriesQuery.status is new and optional"],
+	},
+	{
+		reason:
+			"Only the session's own object reads it. A deletion that the previous release began has no turn: its event goes out without one, as that release sent it.",
+		changes: ["SessionDeletionMarkerPayload.terminated_webhook.turn is new and optional"],
 	},
 	{
 		reason: "The value is only a key.",
