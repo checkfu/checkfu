@@ -256,6 +256,33 @@ Two more calls return the bytes of what an agent made:
 - `client.artifacts.versions.download(artifact_id, version, params={"file": "report.pdf"})` for one file of an [Artifact](/concepts/artifacts) version.
 - `client.sessions.workspace.download(session_id, params={"path": "/workspace/report.csv"})` for one file of a session's saved workspace.
 
+## Delete a customer's data
+
+Deleting a Session leaves the Files it saved and the Sessions of its [subagents](/concepts/agents#subagents). A subagent's Session does not carry your `metadata`, only `parent_session_id`. This deletes them all for a customer whose Sessions you created with `"metadata": {"customer": customer}`:
+
+```python
+from checkfu import Checkfu
+
+def delete_session(client, session_id):
+    client.sessions.archive(session_id)
+    children = {"metadata": f"parent_session_id={session_id}", "include_archived": True}
+    for child in list(client.pages(client.sessions.list, params=children)):
+        delete_session(client, child["id"])
+    for file in list(client.pages(client.files.list, params={"session_id": session_id})):
+        client.files.delete(file["id"])
+    client.sessions.delete(session_id)
+
+def delete_customer(customer, upload_ids):
+    with Checkfu() as client:
+        sessions = {"metadata": f"customer={customer}", "include_archived": True}
+        for session in list(client.pages(client.sessions.list, params=sessions)):
+            delete_session(client, session["id"])
+        for file_id in upload_ids:
+            client.files.delete(file_id)
+```
+
+The order matters: when the script stops halfway, run it again and it still finds what is left. `upload_ids` are the Files you uploaded for this customer. `files.list` with a `session_id` does not name them, because other Sessions may use the same File, so keep their IDs. Artifacts, memory stores and vaults you made for the customer are deleted by their own IDs too. Run records and usage totals [stay for a time](/concepts/sessions#archive-and-delete), with the `actor` you sent.
+
 ## Automations
 
 `client.automations.run_with_input` starts one run of an [Automation](/concepts/automations) and returns at once, with the run still `queued`. Read the run until it has ended:
@@ -311,6 +338,8 @@ with Checkfu() as client:
 ## Retries
 
 A call that is safe to repeat is sent up to two more times when the connection fails or the server answers `408`, `429` or `5xx`: any read, a write that takes an `idempotency_key=`, and a write the API marks safe to repeat, which is most `PUT` and `DELETE` calls and a few others such as archiving. The fifth value of each route in the route table says which. When you pass no key, the client makes one for the call and repeats it, so the server makes one change. Pass your own to repeat the call from another process. The client waits as long as `Retry-After` says, up to 60 seconds, or about half a second, doubling each time up to 8 seconds. Set `max_retries=` on the client to change the count, `0` to turn it off. Any other write is sent again only when the server did not take it: no connection was made, or the API itself answered `429`. When such a write fails with no answer, a `408` or a `5xx`, the server may have made the change, and the error carries a note that says to check before sending it again. An event stream has its own limit, described under [Async calls](#async-calls). It raises at once when the server refuses the connection for good, such as with a `404`, or answers with the header `x-should-retry: false`. To go on after either, keep the `seq` of the last event you handled and stream again with `params={"after": seq}`.
+
+A Workspace runs up to 100 Sessions at once unless you [change its limit](/self-hosting/configuration#workspace-rate-and-concurrency-limits). A message that would start one more is refused with `429`, and repeating it twice is often not enough when turns are long. A job for more Sessions sends each message with `"admission": "queue"`, in `sessions.runs.create` or on a `user.message`: it then [waits for a free place](/concepts/workspaces#pause-stop-running-work-archive-and-delete), up to an hour.
 
 ## Errors and webhooks
 

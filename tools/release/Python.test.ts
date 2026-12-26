@@ -364,7 +364,7 @@ with Checkfu() as client:
 )
 
 it.runIf(python)(
-	"waits for the outputs of the turn it asks for, as the guide shows",
+	"waits for a turn's outputs and deletes a customer's data, as the guide shows",
 	{ timeout: 60_000 },
 	async () => {
 		const docs = await readFile(
@@ -375,7 +375,12 @@ it.runIf(python)(
 		if (!example) {
 			throw new Error("The Python page has no example with output_files")
 		}
+		const erase = docs.match(/```python\n((?:(?!```)[\s\S])*def delete_customer[\s\S]+?)```/u)?.[1]
+		if (!erase) {
+			throw new Error("The Python page has no example with delete_customer")
+		}
 		let filesOf: ((sessionId: string) => Map<string, string>) | undefined
+		let link: Effect.Success<ReturnType<typeof makePiTestServer>>["makeSubagent"] | undefined
 		let early: Response | undefined
 		let runs = 0
 		await withTestApi(
@@ -404,13 +409,39 @@ with Checkfu() as client:
         pass
     else:
         raise AssertionError("Took an earlier turn's files")
+
+${erase}
+with Checkfu() as client:
+    def made(metadata):
+        session = client.sessions.create(body={"agent": agent["id"], "metadata": metadata})["id"]
+        turn = client.sessions.runs.create(session, body={"prompt": "Report", "wait": True})["turn"]
+        [saved] = output_files(client, session, turn)
+        return session, saved["id"]
+    parent, report = made({"customer": "c_1"})
+    child, childs_report = made({})
+    client._http.post(f"/test/subagents/{parent}/{child}").raise_for_status()
+    fork = client.sessions.fork(parent, body={})["id"]
+    client.sessions.archive(fork)
+    other, others_report = made({"customer": "c_2"})
+    upload = client.files.upload(b"in", filename="in.txt")["id"]
+    for _ in range(2):
+        delete_customer("c_1", [upload])
+    sessions = client.pages(client.sessions.list, params={"include_archived": True})
+    assert {item["id"] for item in sessions} == {session["id"], other}
+    files = {item["id"] for item in client.pages(client.files.list)}
+    assert others_report in files and not files & {report, childs_report, upload}, files
 `,
 					PI_API_KEY,
 				)
 			},
 			async (request, apiFetch) => {
-				const [, id, call] =
-					/^\/v1\/sessions\/([^/]+)\/(runs|outputs)$/u.exec(new URL(request.url).pathname) ?? []
+				const { pathname } = new URL(request.url)
+				const [, parent, child] = /^\/test\/subagents\/([^/]+)\/([^/]+)$/u.exec(pathname) ?? []
+				if (parent !== undefined && child !== undefined) {
+					await link?.(parent, child)
+					return new Response()
+				}
+				const [, id, call] = /^\/v1\/sessions\/([^/]+)\/(runs|outputs)$/u.exec(pathname) ?? []
 				if (id !== undefined && call === "runs") {
 					// The first read after a turn gets the answer from before it, as when the save is slow.
 					const outputs = new URL(`/v1/sessions/${id}/outputs`, request.url)
@@ -427,9 +458,10 @@ with Checkfu() as client:
 			},
 			Effect.tap(
 				makePiTestServer(async (model) => makeAssistantReply(model, null, "Done", 1, 1)),
-				({ workspaceFiles }) =>
+				({ makeSubagent, workspaceFiles }) =>
 					Effect.sync(() => {
 						filesOf = workspaceFiles
+						link = makeSubagent
 					}),
 			),
 		)
