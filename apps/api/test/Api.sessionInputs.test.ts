@@ -758,8 +758,16 @@ it(
 					)
 					expect(after.data).toEqual([])
 
-					expect((yield* schedule("Too soon.", at(-1000))).status).toBe(400)
-					expect((yield* schedule("Too far.", at(31 * 24 * 60 * 60 * 1000))).status).toBe(400)
+					for (const refused of [at(-1000), at(31 * 24 * 60 * 60 * 1000)]) {
+						const response = yield* schedule("Too soon or too far.", refused)
+						expect(response.status).toBe(400)
+						expect(yield* json<object>(response)).toMatchObject({
+							error: {
+								message:
+									"Expected a time in the future, at most 30 days ahead\n  at events[0].scheduled_for",
+							},
+						})
+					}
 					const filled = yield* Effect.forEach(
 						Array.from({ length: MAX_SCHEDULED_USER_MESSAGES }, (_, index) => index),
 						(index) => Effect.map(schedule(`later ${index}`, later), (response) => response.status),
