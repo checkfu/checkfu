@@ -324,7 +324,7 @@ export const planProject = (
 						: { id: current.id },
 				)
 			}
-			if (row.action === "create" && definition.kind === "agent") {
+			if (pending === undefined && row.action === "create" && definition.kind === "agent") {
 				createdAgents.add(file)
 			}
 			resources.push({
