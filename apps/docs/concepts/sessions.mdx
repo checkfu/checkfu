@@ -294,6 +294,10 @@ Reading the same turn again gives the same trace and span ids. To place a turn i
 
 `POST /v1/sessions/{session_id}/compact` summarizes the older part of the model's context now and returns once the summary is in place. Pass optional `instructions` to say what the summary keeps. `POST /v1/sessions/{session_id}/reset-context` starts the context over, from an optional `summary`. Both answer `409` while a turn runs or waits for an action. Every event stays readable.
 
+The summary is a model request. It counts in the session's usage and spend and in the workspace's budgets, but in no session run's cost. In a session that an automation run started, it also counts in that run's budget until the run ends. When one of these budgets or the session's `model_spend_limit_micro_usd` is spent, `compact` answers `429`, names it and sends nothing to the model. A fork that has not run a turn of its own answers `409`: send it a message first.
+
+Send an `Idempotency-Key` with `compact` to repeat a lost answer without a second summary: for 24 hours the same key and body get the first result, and a repeat that arrives while the first request runs waits for it. A refused request keeps no result, so the same key works later. The same key with other instructions gets a `409`. If Checkfu could not reach the session's context (`503`), or restarted while the summary was being written, a repeat can write and charge a second one. `changed` is `false` when nothing was old enough to summarize, or when the context was reset meanwhile.
+
 ### Replay a turn
 
 `POST /v1/sessions/{session_id}/replay` with `{ "turn": N }` forks the session just before turn N's message and sends that message again, so the model answers anew while no tool runs. Each tool call gets the result the same call (same name and arguments) got in the recorded turn, and a call the recording does not hold gets an error result. The fork carries `replay_of_session_id` and `replay_of_turn` in its metadata. Only an ended turn that started from its own message can be replayed, and only its text is sent again.
