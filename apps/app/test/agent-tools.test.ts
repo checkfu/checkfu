@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { duplicateJsonMember } from "@checkfu/authoring/json-members"
 import * as codec from "@checkfu/authoring/document"
 import { connectors } from "@checkfu/integrations/connectors"
 import { SESSION_AUTOMATION_MCP_SERVER } from "@checkfu/sdk/AgentInput"
@@ -77,7 +78,7 @@ const open = async () => {
 				AgentToolFields(
 					h,
 					draft,
-					problemsOf(draft),
+					problemsOf(draft, duplicateJsonMember),
 					(next) => Changed.Draft({ draft: next }),
 					{ accounts: {}, choose: () => Changed.Draft({ draft }) },
 					{ visible: false, toggle: Changed.Draft({ draft }), service: undefined },

@@ -1,3 +1,4 @@
+import { duplicateJsonMember } from "@checkfu/authoring/json-members"
 import { bodyOf, changesFrom, editSourceBody } from "../src/agent-draft-write.ts"
 import { rebase } from "../src/agent-rebase.ts"
 import { AgentTool } from "@checkfu/sdk/Schemas"
@@ -158,7 +159,7 @@ describe("agent drafts", () => {
 		const result = rebase(base, edited, latest)
 		expect(result.draft.customTools).toEqual(edited.customTools)
 		expect(result.overlapping).toEqual(["custom tool second"])
-		expect(hasProblems(problemsOf(result.draft))).toBe(true)
+		expect(hasProblems(problemsOf(result.draft, duplicateJsonMember))).toBe(true)
 	})
 
 	it("keeps both definitions when independent renames converge on one name", () => {
@@ -180,7 +181,7 @@ describe("agent drafts", () => {
 			{ name: "shared", description: "first" },
 			{ name: "shared", description: "Local second description" },
 		])
-		expect(hasProblems(problemsOf(result.draft))).toBe(true)
+		expect(hasProblems(problemsOf(result.draft, duplicateJsonMember))).toBe(true)
 	})
 
 	it("preserves a quoted YAML description when a teammate changes its input schema", () => {
@@ -643,7 +644,7 @@ describe("agent drafts with MCP servers and tools", () => {
 		})
 		const rebased = rebase(base, mine, latest)
 		expect(rebased.overlapping).toEqual([])
-		expect(hasProblems(problemsOf(rebased.draft))).toBe(false)
+		expect(hasProblems(problemsOf(rebased.draft, duplicateJsonMember))).toBe(false)
 		expect(changesFrom(latest, rebased.draft)).toEqual({})
 		const permission = withServer(mine, { ...rowNamed(mine, "reports"), fallback: "always_allow" })
 		const withPermission = rebase(base, permission, latest)
@@ -805,7 +806,7 @@ describe("agent drafts with MCP servers and tools", () => {
 			],
 			customTools: [{ name: "ping", description: " Says pong. ", schema: '{"type":"object"}' }],
 		}
-		expect(hasProblems(problemsOf(draft))).toBe(false)
+		expect(hasProblems(problemsOf(draft, duplicateJsonMember))).toBe(false)
 		expect(bodyOf(draft)).toMatchObject({
 			mcp_servers: [{ type: "url", name: "github", url: "https://mcp.github.com/mcp" }],
 			tools: [
@@ -874,7 +875,7 @@ describe("agent drafts with MCP servers and tools", () => {
 				},
 			],
 		}
-		expect(problemsOf(draft).servers.get(0)).toEqual({
+		expect(problemsOf(draft, duplicateJsonMember).servers.get(0)).toEqual({
 			field: "rule",
 			rule: 0,
 			message: "Name each tool you set a permission for.",
@@ -892,10 +893,13 @@ describe("agent drafts with MCP servers and tools", () => {
 
 	it("refuses the server names the API refuses, next to their rows", () => {
 		const named = (...names: Array<string>) =>
-			problemsOf({
-				...emptyDraft,
-				servers: names.map((name) => ({ ...newServer(), name, url: "https://mcp.example.com" })),
-			}).servers
+			problemsOf(
+				{
+					...emptyDraft,
+					servers: names.map((name) => ({ ...newServer(), name, url: "https://mcp.example.com" })),
+				},
+				duplicateJsonMember,
+			).servers
 		expect([...named("git__hub", "_github", "github_", "git hub").keys()]).toEqual([0, 1, 2, 3])
 		expect(named("git_hub", "git-hub", "GitHub2").size).toBe(0)
 		expect(named("same", "same").get(1)?.message).toContain("already named same")
@@ -903,10 +907,13 @@ describe("agent drafts with MCP servers and tools", () => {
 
 	it("says when a custom tool's input schema is not a JSON object", () => {
 		const problem = (schema: string) =>
-			problemsOf({
-				...emptyDraft,
-				customTools: [{ name: "ping", description: "Pong.", schema }],
-			}).customTools.get(0)?.message
+			problemsOf(
+				{
+					...emptyDraft,
+					customTools: [{ name: "ping", description: "Pong.", schema }],
+				},
+				duplicateJsonMember,
+			).customTools.get(0)?.message
 		expect(problem("{not json")).toContain("JSON object")
 		expect(problem("[]")).toContain("JSON object")
 		expect(problem('{"type":"object"}')).toBeUndefined()
@@ -914,10 +921,13 @@ describe("agent drafts with MCP servers and tools", () => {
 
 	it("says when a custom tool's input schema is not an object schema, as the API requires", () => {
 		const problem = (schema: string) =>
-			problemsOf({
-				...emptyDraft,
-				customTools: [{ name: "ping", description: "Pong.", schema }],
-			}).customTools.get(0)?.message
+			problemsOf(
+				{
+					...emptyDraft,
+					customTools: [{ name: "ping", description: "Pong.", schema }],
+				},
+				duplicateJsonMember,
+			).customTools.get(0)?.message
 		expect(problem("{}")).toBe('The input schema must have "type": "object".')
 		expect(problem('{"type":"string"}')).toBe('The input schema must have "type": "object".')
 		expect(problem('{"type":"object","properties":{}}')).toBeUndefined()
@@ -939,7 +949,7 @@ describe("agent drafts with MCP servers and tools", () => {
 			...emptyDraft,
 			customTools: [{ name: "ping", description: "Pong.", schema }],
 		}
-		expect(problemsOf(draft).customTools.get(0)).toEqual({
+		expect(problemsOf(draft, duplicateJsonMember).customTools.get(0)).toEqual({
 			field: "schema",
 			message: expect.stringContaining(error),
 		})
@@ -958,7 +968,7 @@ describe("agent drafts with MCP servers and tools", () => {
 				},
 			],
 		}
-		expect(hasProblems(problemsOf(draft))).toBe(false)
+		expect(hasProblems(problemsOf(draft, duplicateJsonMember))).toBe(false)
 		expect(bodyOf(draft).tools).toEqual([
 			{
 				type: "custom",
@@ -989,11 +999,11 @@ describe("agent drafts with MCP servers and tools", () => {
 				},
 			],
 		})
-		expect(hasProblems(problemsOf(draft('{"n":1}')))).toBe(false)
+		expect(hasProblems(problemsOf(draft('{"n":1}'), duplicateJsonMember))).toBe(false)
 		expect(bodyOf(draft('{"n":1}')).tools[0]?.type).toBe("custom")
-		expect(problemsOf(draft('{"n":1,"n":2}')).customTools.get(0)?.message).toContain(
-			"Duplicate object member",
-		)
+		expect(
+			problemsOf(draft('{"n":1,"n":2}'), duplicateJsonMember).customTools.get(0)?.message,
+		).toContain("Duplicate object member")
 	})
 })
 
@@ -1401,7 +1411,7 @@ describe("agent drafts, for any agent", () => {
 				const was = draftOf(base)
 				const mine = edit(was, mySteps, "mine")
 				const theirs = edit(was, theirSteps, "theirs")
-				fc.pre(!hasProblems(problemsOf(theirs)))
+				fc.pre(!hasProblems(problemsOf(theirs, duplicateJsonMember)))
 				const { mcp_servers = [], tools = [] } = editSourceBody(theirs)
 				const latest = { ...base, version: 2, mcp_servers, tools: savedTools(tools) }
 				const current = draftOf(latest)
