@@ -385,6 +385,40 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect(JSON.stringify((await session.bash("true", 6)).content)).not.toContain("notes/a.md")
 	})
 
+	it("name at most ten files that gave way to the store's newer text", async () => {
+		using session = await sessionWithMemory("sess_memory_many")
+		const many = Array.from({ length: 40 }, (_, index) => `/many/${index}.md`)
+		many.forEach((path) => session.store.set(path, "old"))
+		await session.start("the agent", "job")
+		many.forEach((path) => session.store.set(path, "new"))
+		const said = JSON.stringify((await session.bash("true", 2)).content)
+		expect(said.match(/notes\/many\//gu)).toHaveLength(10)
+		expect(said).toContain("and 30 more")
+	})
+
+	it.each([false, true])(
+		"do not bring back a memory deleted in the store after placing stopped half way (restarts %s)",
+		async (restarts) => {
+			using session = await sessionWithMemory(`sess_memory_deleted_${restarts}`)
+			session.machine.commands.set("make", async () => {
+				session.folder.set(`${FOLDER}made.md`, "made here")
+			})
+			await session.bash("make")
+			expect(session.store.get("/made.md")).toBe("made here")
+			session.store.set("/b.md", "newer")
+			session.machine.failsWrite = true
+			expect(await session.bash("true")).toMatchObject({ isError: true })
+			session.store.delete("/made.md")
+			if (restarts) {
+				await session.restart()
+			}
+			await session.bash("true")
+			await session.endTurn()
+			expect(Object.fromEntries(session.store)).toEqual({ "/a.md": "a", "/b.md": "newer" })
+			expect(session.folder.keys()).toEqual([`${FOLDER}a.md`, `${FOLDER}b.md`])
+		},
+	)
+
 	it("are there for a command while another one waits for a machine that is gone", async () => {
 		using session = await sessionWithMemory("sess_memory_beside_gone")
 		let seen: ReadonlyArray<string> = []

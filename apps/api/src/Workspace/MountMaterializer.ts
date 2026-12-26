@@ -192,8 +192,8 @@ const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : S
 
 /**
  * Why a store the scan stopped on, for a limit the agent can stay under, saved none of a
- * command's changes; undefined for any other exit. Each command mounts the stores afresh, so the
- * next one finds the folder as the store holds it.
+ * command's changes; undefined for any other exit. The folder of such a store is written afresh, so
+ * the next command finds it as the store holds it.
  */
 const overLimitReason = (storeName: string, scanExit: number): string | undefined => {
 	const over = (what: string, keep: string) =>
@@ -286,16 +286,18 @@ const PersistedMemoryStoreSchema = Schema.Struct({
 	hashes: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
 })
 
+const PersistedSnapshotSchema = Schema.Struct({
+	writtenFiles: Schema.Finite,
+	memoryStores: Schema.Array(PersistedMemoryStoreSchema),
+})
+
 const PersistedMountStateSchema = Schema.Struct({
 	materialized: Schema.Boolean,
 	/** The incarnation of the machine that has the files; a record of v0.0.9 names none. */
 	machine: Schema.optionalKey(Schema.String),
-	snapshot: Schema.NullOr(
-		Schema.Struct({
-			writtenFiles: Schema.Finite,
-			memoryStores: Schema.Array(PersistedMemoryStoreSchema),
-		}),
-	),
+	snapshot: Schema.NullOr(PersistedSnapshotSchema),
+	/** The snapshot of before a placement that has not ended: no save may take a file for removed by it. */
+	before: Schema.optionalKey(PersistedSnapshotSchema),
 })
 
 export type PersistedMountState = typeof PersistedMountStateSchema.Type
@@ -304,12 +306,41 @@ export interface DecodedMountState {
 	readonly materialized: boolean
 	readonly machine?: string
 	readonly snapshot: SandboxMountSnapshot | undefined
+	readonly before: SandboxMountSnapshot | undefined
 }
 
 const decodePersistedMountStateOrThrow = decodeStoredOrThrow(
 	PersistedMountStateSchema,
 	"mount_state",
 )
+
+const encodeSnapshot = (
+	snapshot: SandboxMountSnapshot | undefined,
+): typeof PersistedSnapshotSchema.Type | null =>
+	snapshot === undefined || snapshot.memoryStores.length === 0
+		? null
+		: {
+				writtenFiles: snapshot.writtenFiles,
+				memoryStores: snapshot.memoryStores.map((store) => ({
+					name: store.name,
+					access: store.access,
+					hashes: store.access === "read_write" ? [...store.hashes.entries()] : [],
+				})),
+			}
+
+const decodeSnapshot = (
+	snapshot: typeof PersistedSnapshotSchema.Type | null | undefined,
+): SandboxMountSnapshot | undefined =>
+	snapshot === null || snapshot === undefined || snapshot.memoryStores.length === 0
+		? undefined
+		: {
+				writtenFiles: snapshot.writtenFiles,
+				memoryStores: snapshot.memoryStores.map((store) => ({
+					name: store.name,
+					access: store.access,
+					hashes: new Map(store.hashes),
+				})),
+			}
 
 export const encodePersistedMountState = (
 	materialized: boolean,
@@ -318,38 +349,23 @@ export const encodePersistedMountState = (
 ): PersistedMountState => ({
 	materialized,
 	...(machine === undefined ? {} : { machine }),
-	snapshot:
-		snapshot === undefined || snapshot.memoryStores.length === 0
-			? null
-			: {
-					writtenFiles: snapshot.writtenFiles,
-					memoryStores: snapshot.memoryStores.map((store) => ({
-						name: store.name,
-						access: store.access,
-						hashes: store.access === "read_write" ? [...store.hashes.entries()] : [],
-					})),
-				},
+	snapshot: encodeSnapshot(snapshot),
 })
+
+/** The state while files are placed: no snapshot, so that no save removes what is not there yet. */
+export const encodePlacingState = (
+	before: SandboxMountSnapshot | undefined,
+): PersistedMountState => {
+	const encoded = encodeSnapshot(before)
+	return { materialized: true, snapshot: null, ...(encoded === null ? {} : { before: encoded }) }
+}
 
 export const decodePersistedMountState = (raw: unknown): DecodedMountState => {
 	if (raw === undefined) {
-		return { materialized: false, snapshot: undefined }
+		return { materialized: false, snapshot: undefined, before: undefined }
 	}
-	const { snapshot, ...placed } = decodePersistedMountStateOrThrow(raw)
-	if (snapshot === null || snapshot.memoryStores.length === 0) {
-		return { ...placed, snapshot: undefined }
-	}
-	return {
-		...placed,
-		snapshot: {
-			writtenFiles: snapshot.writtenFiles,
-			memoryStores: snapshot.memoryStores.map((store) => ({
-				name: store.name,
-				access: store.access,
-				hashes: new Map(store.hashes),
-			})),
-		},
-	}
+	const { snapshot, before, ...placed } = decodePersistedMountStateOrThrow(raw)
+	return { ...placed, snapshot: decodeSnapshot(snapshot), before: decodeSnapshot(before) }
 }
 
 export interface MemoryWriteBackPort {
@@ -441,6 +457,8 @@ const named = (
 export interface MemoryBefore {
 	readonly snapshot: SandboxMountSnapshot | undefined
 	readonly unsaved: UnsavedMemory
+	/** Whether a placement since that save has not ended, so that some files may be newer. */
+	readonly halfPlaced?: boolean
 }
 
 export interface MaterializedMounts extends SandboxMountSnapshot {
@@ -496,6 +514,7 @@ export const materializeSandboxMounts = (
 						access,
 						afresh: before?.unsaved.stores.includes(name) === true,
 						before: saved?.hashes,
+						halfPlaced: before?.halfPlaced === true,
 						unsaved: before?.unsaved.files.filter(({ store }) => store === name) ?? [],
 						files: yield* Effect.forEach(
 							files.filter(({ relativePath }) => fitsMemoryFolder(relativePath)),
@@ -932,7 +951,7 @@ function tooLargeReason(storeName: string, relativePath: string): string {
 	return `Memory file '${storeName}/${relativePath}' exceeds ${MAX_MEMORY_CONTENT_BYTES} bytes.`
 }
 
-const namedUpTo = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
+export const namedUpTo = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
 	names.length > MAX_LEFT_OUT_NAMED
 		? [...names.slice(0, MAX_LEFT_OUT_NAMED), `and ${names.length - MAX_LEFT_OUT_NAMED} more`]
 		: names

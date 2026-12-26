@@ -54,6 +54,8 @@ interface StoreToPlace {
 	readonly files: ReadonlyArray<FileToPlace & { readonly identity: string }>
 	/** The text this machine last had in common with the store, undefined when that is not known. */
 	readonly before: ReadonlyMap<string, string> | undefined
+	/** Whether files placed since then may be newer than `before`; the machine's own list knows them. */
+	readonly halfPlaced: boolean
 	readonly unsaved: ReadonlyArray<UnsavedFile>
 	/** Whether the folder is written afresh, whatever is in it. */
 	readonly afresh: boolean
@@ -310,8 +312,8 @@ def plan_store(store):
     wanted = {path: (index, sha) for index, path, sha in store["files"]}
     folders = {parent for path in wanted for parent in parents(path)}
     before = store["before"]
-    if before is None:
-        before = known["hashes"] if known else {}
+    listed = known["hashes"] if known and (before is None or store["half_placed"]) else {}
+    before = {**listed, **(before or {})}
     unsaved = {}
     for path, sha, seen in store["unsaved"]:
         unsaved[path] = (sha, seen)
@@ -339,7 +341,7 @@ def plan_store(store):
                 held = digest(fd, path)
                 if path in wanted and held == wanted[path][1]:
                     equal.add(path)
-                elif held is not None and held == before.get(path) and not fixed:
+                elif held is not None and held in (before.get(path), listed.get(path)) and not fixed:
                     go[path] = True
                     outdated.append(path)
                 elif fixed or (held is not None and held == sha) or seen == stat_of(found):
@@ -601,12 +603,13 @@ export const placeMounts = (
 					folders,
 					files: listed(root, files),
 				})),
-			stores: stores.map(({ name, id, access, files, before, unsaved, afresh }) => ({
+			stores: stores.map(({ name, id, access, files, before, halfPlaced, unsaved, afresh }) => ({
 				name,
 				id,
 				access,
 				afresh,
 				files: listed(`${memoryRoot}/${name}`, files),
+				half_placed: halfPlaced,
 				before: before === undefined ? null : Object.fromEntries(before),
 				unsaved: unsaved.map(({ path, sha256, stat }) => [path, sha256, stat]),
 			})),

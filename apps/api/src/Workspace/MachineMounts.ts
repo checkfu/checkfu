@@ -2,9 +2,11 @@ import * as Effect from "effect/Effect"
 import {
 	decodePersistedMountState,
 	encodePersistedMountState,
+	encodePlacingState,
 	hasMaterializedMounts,
 	materializeSandboxMounts,
 	memoryLeftOut,
+	namedUpTo,
 	syncMemoryMountsBack,
 } from "./MountMaterializer.ts"
 import type {
@@ -25,8 +27,8 @@ const REPLACED =
 const KEPT =
 	"The mounted folders were left as they are for this command. The next one saves the changes again, then refreshes the folders."
 
-const outdatedNote = (path: string) =>
-	`${path} was changed or removed in the store, so its file was replaced or removed here. A process that already had the file open still writes to the old one, which is not saved.`
+const outdatedNote = (paths: ReadonlyArray<string>) =>
+	`Changed or removed in the store, so replaced or removed here: ${namedUpTo(paths).join(", ")}. A process that already had such a file open still writes to the old one, which is not saved.`
 
 export interface MountStateStore {
 	readonly get: <A>(key: string) => A | undefined
@@ -163,7 +165,7 @@ export const makeMachineMounts = (options: {
 		const plan = await options.load(signal)
 		leftOut = memoryLeftOut(plan)
 		const hasAny = hasMaterializedMounts(plan)
-		const { materialized, snapshot } = state()
+		const { materialized, snapshot, before } = state()
 		if (!hasAny && !materialized) {
 			return unsaved
 		}
@@ -171,14 +173,18 @@ export const makeMachineMounts = (options: {
 		signal.throwIfAborted()
 		setLostChanges([...lostChanges(), ...unsaved])
 		// Until every file is written again, a missing one is not a memory someone removed.
-		write(true)
+		kv.put(MOUNT_STATE, encodePlacingState(snapshot ?? before))
 		const placed = await options.inMachine(
 			(sandbox) =>
 				Effect.map(
 					materializeSandboxMounts(
 						sandbox,
 						{ ...plan, ...(materialized ? { cleanMissing: true } : {}) },
-						{ snapshot, unsaved: files },
+						{
+							snapshot: snapshot ?? before,
+							halfPlaced: snapshot === undefined,
+							unsaved: files,
+						},
 					),
 					(mounts) => ({ mounts, machine: sandbox.incarnation }),
 				),
@@ -186,8 +192,9 @@ export const makeMachineMounts = (options: {
 			{ internal: true },
 		)
 		write(hasAny, placed.mounts, placed.machine)
-		if (options.processes()) {
-			setLostChanges([...lostChanges(), ...placed.mounts.outdated.map(outdatedNote)])
+		const { outdated } = placed.mounts
+		if (outdated.length > 0 && options.processes()) {
+			setLostChanges([...lostChanges(), outdatedNote(outdated)])
 		}
 		return []
 	}
