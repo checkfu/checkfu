@@ -600,6 +600,10 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							"/v1/environments",
 							{ name: "Large", config: { type: "cloud", files: filesOf(count) } },
 						)
+					type EnvironmentPage = {
+						readonly data: ReadonlyArray<{ readonly id: string }>
+						readonly next_page: string | null
+					}
 					const ids: Array<string> = []
 					for (let index = 0; index < 9; index++) {
 						const created = yield* create(full)
@@ -616,14 +620,12 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					const listed: Array<string> = []
 					let page: string | null = ""
 					while (page !== null) {
-						const answer: {
-							readonly body: {
-								readonly data: ReadonlyArray<{ readonly id: string }>
-								readonly next_page: string | null
-							}
-						} = yield* request("GET", `/v1/environments${page === "" ? "" : `?page=${page}`}`)
-						listed.push(...answer.body.data.map(({ id }) => id))
-						page = answer.body.next_page
+						const { body }: { readonly body: EnvironmentPage } = yield* request<EnvironmentPage>(
+							"GET",
+							`/v1/environments${page === "" ? "" : `?page=${page}`}`,
+						)
+						listed.push(...body.data.map(({ id }) => id))
+						page = body.next_page
 					}
 					expect(listed).toEqual(ids.toReversed())
 
