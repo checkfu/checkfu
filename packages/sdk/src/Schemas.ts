@@ -2046,10 +2046,13 @@ export const MachineTime = Schema.Struct({
 })
 
 const AnswerDeadline = Schema.optionalKey(
-	Schema.DateTimeUtc.annotate({
-		description:
-			"When a call that waits for an answer stops waiting. From this time it takes none, and the turn goes on without it. Fixed when the call starts to wait. Absent when the agent sets no requires_action_timeout_seconds: the call then waits until it is answered or the turn ends.",
-	}),
+	Schema.DateTimeUtc.pipe(
+		// An annotation on the time itself does not reach the OpenAPI document.
+		Schema.annotateKey({
+			description:
+				"When a call that waits for an answer stops waiting. From this time it takes none, and the turn goes on without it. Fixed when the call starts to wait. Absent when the agent sets no requires_action_timeout_seconds: the call then waits until it is answered or the turn ends.",
+		}),
+	),
 )
 
 /** A Skill or memory store a session lost when it moved to another version of its Agent. */
