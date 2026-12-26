@@ -1638,7 +1638,6 @@ interface AutomationChildContext {
 type WorkflowBranchJoin<R> = Effect.Effect<
 	{
 		readonly join: Effect.Effect<Json | WorkflowParked, JudgmentFailure, R>
-		readonly branch_id?: string
 		readonly child_run_id?: string
 	},
 	JudgmentFailure,
