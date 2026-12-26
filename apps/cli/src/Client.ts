@@ -10,6 +10,7 @@ import {
 	streamApiSse as sdkStreamApiSse,
 	streamSessionEvents as sdkStreamSessionEvents,
 } from "@checkfu/sdk/Sse"
+import { SseFollow } from "@checkfu/sdk/SseFollow"
 import type {
 	ApiSseStreamConfig,
 	StreamSessionEventsOptions,
@@ -41,6 +42,7 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
+import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import {
 	NOT_FOUND_EXIT_CODE,
@@ -58,6 +60,7 @@ import {
 import type { CliFailure } from "./Errors.ts"
 import { COMMAND, LOGIN_COMMAND } from "./Invocation.ts"
 import type { SavedConnection } from "./SavedConnection.ts"
+import { writeStderrLine } from "./TerminalOutput.ts"
 
 export { DEFAULT_API_URL }
 export type { SessionEvent as SessionStreamEvent, UnknownSessionEvent }
@@ -357,7 +360,11 @@ export interface CheckfuClient {
 const mapSdkStreamError = (err: CheckfuSdkError): CliFailure => {
 	if (isAPIStatusError(err)) {
 		if (isApiErrorEnvelope(err.body)) {
-			return formatApiErrorEnvelope(err.body, err.status)
+			// The error's own message also says how to resume.
+			return formatApiErrorEnvelope(
+				{ ...err.body, error: { ...err.body.error, message: err.message } },
+				err.status,
+			)
 		}
 		return httpFailure(err.status, err.message)
 	}
@@ -369,6 +376,23 @@ const mapSdkStreamError = (err: CheckfuSdkError): CliFailure => {
 	}
 	return err.retryable ? networkFailure(err.message) : failure(err.message)
 }
+
+/** Tells a person or a log that a stream reconnects, and how to go on with `command` once it gives up. */
+export const followedBy =
+	(command: string) =>
+	<A, E, R>(events: Stream.Stream<A, E, R>): Stream.Stream<A, E, R | Stdio.Stdio> =>
+		Stream.unwrap(
+			Effect.map(Effect.service(Stdio.Stdio), (stdio) =>
+				Stream.provideService(events, SseFollow, {
+					onLost: writeStderrLine("No connection to the event stream. Trying again.").pipe(
+						Effect.provideService(Stdio.Stdio, stdio),
+						Effect.ignore,
+					),
+					resumeAdvice: (sessionId, seq) =>
+						`To go on after the last event, run ${COMMAND} ${command} --session-id ${sessionId} --after ${seq}.`,
+				}),
+			),
+		)
 
 const streamApiSse = <Event>(config: ApiSseStreamConfig<Event>): Stream.Stream<Event, CliFailure> =>
 	sdkStreamApiSse(config).pipe(Stream.mapError(mapSdkStreamError))

@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import * as Terminal from "effect/Terminal"
+import { followedBy } from "../Client.ts"
 import type { CheckfuClient, SessionStreamEvent, UnknownSessionEvent } from "../Client.ts"
 import {
 	CliFailure,
@@ -1134,6 +1135,8 @@ export const sessionsConnectCommand = Command.make(
 			const streamFiber = yield* client
 				.streamSessionEvents(sessionId, after === undefined ? undefined : { after })
 				.pipe(
+					// Piped input would be sent a second time.
+					followedBy(isInteractiveTty ? "sessions connect" : "sessions:events stream"),
 					Stream.runForEach((event) =>
 						renderConnectEvent(
 							client,
