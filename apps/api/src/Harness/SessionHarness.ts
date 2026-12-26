@@ -178,14 +178,19 @@ const imageUnavailable = (message: string): TurnFailed => ({
 const imageUnread = (file_id: string, cause: unknown) =>
 	Effect.andThen(
 		Effect.logWarning("Image not read", file_id, cause),
-		Effect.fail(imageUnavailable(`Image file ${file_id} could not be read. Try again.`)),
+		Effect.fail(
+			imageUnavailable(
+				`Image file ${file_id} could not be read. Try again. If it fails again, upload the image again.`,
+			),
+		),
 	)
 
-const withRetry = <A, E>(call: Effect.Effect<A, E>) =>
+const withRetry = <A, E>(call: Effect.Effect<A, E>, again: (error: E) => boolean = () => true) =>
 	Effect.gen(function* () {
 		const { attempts, baseDelay } = yield* HarnessLimits
 		return yield* Effect.retry(call, {
 			times: attempts - 1,
+			while: again,
 			schedule: Schedule.exponential(baseDelay).pipe(Schedule.jittered),
 		})
 	})
@@ -196,14 +201,22 @@ const readTurnImages = (
 	images: ReadonlyArray<MessageImage>,
 	text: string,
 	where: string,
-): Effect.Effect<ReadonlyArray<HarnessImage>, TurnFailed> =>
+	interrupted: Effect.Effect<boolean>,
+): Effect.Effect<ReadonlyArray<HarnessImage>, TurnFailed | TurnInterrupted> =>
 	Effect.gen(function* () {
+		const stopIfInterrupted = Effect.flatMap(interrupted, (stop) =>
+			stop ? Effect.fail<TurnInterrupted>({ _tag: "TurnInterrupted" }) : Effect.void,
+		)
 		const read = yield* Effect.forEach(
 			images,
 			({ file_id, media_type }) =>
 				Effect.gen(function* () {
+					let failed = false
 					const bytes = yield* withRetry(
 						Effect.gen(function* () {
+							if (failed) {
+								yield* stopIfInterrupted
+							}
 							const state = yield* tenants.getFileById(file_id)
 							if (state === null || state.status !== "ready") {
 								return null
@@ -215,7 +228,12 @@ const readTurnImages = (
 						}).pipe(
 							Effect.catchTag("FileStoreError", (error) => imageUnread(file_id, error)),
 							Effect.catchDefect((defect) => imageUnread(file_id, defect)),
+							Effect.tapError(() => {
+								failed = true
+								return stopIfInterrupted
+							}),
 						),
+						(error) => error._tag !== "TurnInterrupted",
 					)
 					if (bytes === null) {
 						return yield* Effect.fail(
@@ -843,6 +861,15 @@ export const SessionHarnessLive = boundedHarness(
 				}),
 			)
 
+		const interruptedTurn = (session_id: SessionId) =>
+			sessionClient
+				.forSession(session_id)
+				.getDetails()
+				.pipe(
+					Effect.map((details) => details.interrupted),
+					Effect.catchDefect(() => Effect.succeed(false)),
+				)
+
 		const waitOn = (args: TurnArgs, calls: ReadonlyArray<HarnessParkedCall>) =>
 			Effect.gen(function* () {
 				const stub = sessionClient.forSession(args.session_id)
@@ -969,6 +996,7 @@ export const SessionHarnessLive = boundedHarness(
 										attached,
 										resultText,
 										`The result of ${call.name}`,
+										interruptedTurn(args.session_id),
 									)
 						answers.push({
 							tool_use_id: call.tool_use_id,
@@ -1380,6 +1408,7 @@ export const SessionHarnessLive = boundedHarness(
 									args.images,
 									userText,
 									`Turn ${args.turn}'s input`,
+									interruptedTurn(args.session_id),
 								)
 
 					const token = { turn: args.turn }
