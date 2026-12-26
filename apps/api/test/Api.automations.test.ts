@@ -979,6 +979,12 @@ it("tests a workflow on as much data as a run accepts", () =>
 				call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
 			)
 			expect(settled.body).toMatchObject({ status: "succeeded", result: "Selected" })
+			expect(
+				yield* call(apiFetch, "POST", `/v1/automation_runs/${queued.body.id}/cancel`),
+			).toMatchObject({
+				status: 409,
+				body: { error: { message: expect.stringContaining("finished") } },
+			})
 			const tested = yield* call(apiFetch, "POST", "/v1/automations/test", {
 				...graph,
 				trigger: { body: input },
@@ -5271,7 +5277,14 @@ it("cancels a running workflow without starting any later nodes", { timeout: 60_
 				const ended = yield* call(apiFetch, "GET", path)
 				expect(ended.body).toMatchObject({ status: "cancelled" })
 				expect(requests).toEqual(["https://example.com/first"])
-				expect((yield* call(apiFetch, "POST", `${path}/cancel`)).status).toBe(409)
+				expect(yield* call(apiFetch, "POST", `${path}/cancel`)).toMatchObject({
+					status: 200,
+					body: { run_id: queued.body.id, resolution: "cancelled" },
+				})
+				expect((yield* call(apiFetch, "GET", path)).body).toEqual(ended.body)
+				expect(yield* call(apiFetch, "POST", `${path}/cancel?node=first`)).toMatchObject({
+					status: 409,
+				})
 			}),
 		undefined,
 		undefined,

@@ -406,7 +406,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automationRuns_cancel",
 		title: "Cancel an automation run",
 		description:
-			"Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
+			"Cancel a queued, running, or waiting workflow. A run that is already cancelled gets the same answer again; one that succeeded or failed answers 409. Pass node when the cancellation should apply only to a specific active wait.",
 		method: "POST",
 		path: "/v1/automation_runs/{automation_run_id}/cancel",
 		readOnly: false,

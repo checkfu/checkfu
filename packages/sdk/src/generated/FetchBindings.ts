@@ -857,7 +857,7 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait. */
+	/** Cancel a queued, running, or waiting workflow. A run that is already cancelled gets the same answer again; one that succeeded or failed answers 409. Pass node when the cancellation should apply only to a specific active wait. */
 	cancel(
 		automationRunId: PromiseOperationTypes["automationRuns.cancel"]["path"]["automation_run_id"],
 		params?: PromiseOperationTypes["automationRuns.cancel"]["query"],
