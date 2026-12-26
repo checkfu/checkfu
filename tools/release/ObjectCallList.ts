@@ -48,6 +48,13 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason: "The previous release leaves it out and waits 30 seconds for the token, as it did.",
+		changes: [
+			"RepositoryMount.token_not_copied is new and optional",
+			"SessionMount.token_not_copied is new and optional",
+		],
+	},
+	{
 		reason: "A session is opened by its own object, or in an object that no release has used yet.",
 		changes: [
 			"SessionDO.init answer.opened is new",

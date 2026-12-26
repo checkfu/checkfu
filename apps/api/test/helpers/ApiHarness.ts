@@ -1260,7 +1260,9 @@ export const makePiDurableTestLayer = (
 					for (const repository of repositories) {
 						if (
 							repository.requires_token &&
-							!(yield* tokens.awaitToken(repositoryKey(sessionId, repository.id)))
+							!(repository.token_not_copied
+								? repositoryTokens.has(repositoryKey(sessionId, repository.id))
+								: yield* tokens.awaitToken(repositoryKey(sessionId, repository.id)))
 						) {
 							return {
 								ok: false,

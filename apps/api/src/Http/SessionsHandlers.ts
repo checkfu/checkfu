@@ -578,7 +578,7 @@ const serializeResources = (
 		const times = { created_at: added, updated_at: added }
 		switch (resource.type) {
 			case "github_repository":
-				return { ...Struct.omit(resource, ["requires_token"]), ...times }
+				return { ...Struct.omit(resource, ["requires_token", "token_not_copied"]), ...times }
 			case "artifact":
 				return { ...Struct.omit(resource, ["older_copies", "saved_in_turn"]), ...times }
 			case "file":

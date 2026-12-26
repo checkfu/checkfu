@@ -769,6 +769,61 @@ describe("Session resources", () => {
 		}
 	})
 
+	it("tells a fork at once that it has no token, and runs with the one it is given", async () => {
+		const { layer, closeAll, preparedWorkspaces } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const base = yield* createAgentAndEnvironment(apiFetch)
+					const session = yield* json<SessionBody>(
+						yield* request(apiFetch, "POST", "/v1/sessions", {
+							...base,
+							resources: [
+								{
+									type: "github_repository",
+									url: "https://github.com/acme/api",
+									authorization_token: TOKEN,
+								},
+							],
+						}),
+					)
+					yield* sendAndSettle(apiFetch, session.id, ["first"], 1)
+					const fork = yield* json<SessionBody>(
+						yield* request(apiFetch, "POST", `/v1/sessions/${session.id}/fork`, {}),
+					)
+					const [repository] = fork.resources
+					expect(Object.keys(repository ?? {})).toEqual(Object.keys(session.resources[0] ?? {}))
+
+					yield* sendAndSettle(apiFetch, fork.id, ["second"], 2)
+					const events = yield* json<{
+						data: ReadonlyArray<{ type: string; error?: { message: string } }>
+					}>(yield* request(apiFetch, "GET", `/v1/sessions/${fork.id}/events`))
+					expect(
+						events.data.find(({ type }) => type === "session.error")?.error?.message,
+					).toContain("Set one with sessions.resources.update")
+
+					const given = yield* request(
+						apiFetch,
+						"POST",
+						`/v1/sessions/${fork.id}/resources/${repository?.id}`,
+						{ authorization_token: TOKEN },
+					)
+					expect(given.status).toBe(200)
+					yield* sendAndSettle(apiFetch, fork.id, ["third"], 3)
+					expect(preparedWorkspaces.map(({ sessionId }) => sessionId)).toEqual([
+						session.id,
+						fork.id,
+					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("rotates a repository's token while the session lives, and not after it ends", async () => {
 		const { layer, closeAll, repositoryTokens, beforeTokenStored, tokenDeliveries, unreachable } =
 			makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))

@@ -2553,6 +2553,8 @@ export type SkillMount = typeof SkillMount.Type
 const GitHubRepositoryMount = GitHubRepositoryResource.mapFields((fields) => ({
 	...fields,
 	requires_token: Schema.optionalKey(Schema.Literal(true)),
+	/** The session was copied from another one, whose token it does not have. */
+	token_not_copied: Schema.optionalKey(Schema.Literal(true)),
 }))
 const StoredArtifactMount = ArtifactMount.mapFields((fields) => ({
 	...fields,
@@ -3946,6 +3948,9 @@ export const FileMountParams = Schema.Struct({
 			description: `Path under ${FILE_MOUNT_ROOT}, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.`,
 		}),
 	),
+}).annotate({
+	otherKind:
+		"Only files can be added to a session that exists. Repositories and other resources are given when it is created.",
 })
 
 export const McpServerCredentialBindings = Schema.Array(
