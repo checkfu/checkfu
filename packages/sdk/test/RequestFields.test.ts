@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { UpdateAutomationBody } from "../src/Api.ts"
+import { CreateEnvironmentBody, UpdateAutomationBody } from "../src/Api.ts"
 import { fieldPath } from "../src/FieldPath.ts"
 import { requestSchemaMessage } from "../src/RequestFields.ts"
 import { ArtifactFilesInput, AutomationNode } from "../src/Schemas.ts"
@@ -124,6 +124,40 @@ it("gives a step's own advice once for a field it does not take", () => {
 	).toBe(
 		"A parallel branch takes type: inline and start, or automation_id with an optional input and timeout\n  at branches.a.type",
 	)
+})
+
+it.each([
+	[
+		{ env: { CHECKFU_X: "1" } },
+		"CHECKFU_X starts with CHECKFU_, which Checkfu keeps for itself\n  at config.env.CHECKFU_X",
+	],
+	[
+		{ env: { "1A": "1" } },
+		'Expected a variable name of letters, digits and underscores, not starting with a digit\n  at config.env["1A"]',
+	],
+	[
+		{ env: { PORT: 8080 } },
+		'Expected text, in quotes when it is a number, such as "8080"\n  at config.env.PORT',
+	],
+	[
+		{ env: ["PORT=8080"] },
+		'Expected an object of names and values, such as {"PORT": "8080"}\n  at config.env',
+	],
+	[
+		{ packages: ["ripgrep"] },
+		'Expected an object with a list for each package manager, such as {"apt": ["ripgrep"]}\n  at config.packages',
+	],
+	[{ packages: { apt: "ripgrep" } }, "Expected a list of package names\n  at config.packages.apt"],
+])("says what an environment takes instead of %j", (config, message) => {
+	const issue = Effect.runSync(
+		Effect.flip(
+			Schema.decodeUnknownEffect(CreateEnvironmentBody, { onExcessProperty: "error" })({
+				name: "build",
+				config: { type: "cloud", ...config },
+			}),
+		),
+	)
+	expect(requestSchemaMessage(issue)).toBe(message)
 })
 
 it("writes a field's path the way code reaches it", () => {
