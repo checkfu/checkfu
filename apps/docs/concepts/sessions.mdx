@@ -106,6 +106,12 @@ This gives each of your users a recurring message in their own Session without a
 - `summary` (with `append: false`) tells the agent what the conversation was about, ahead of the newest imported messages it keeps in context: about 80,000 characters with the `summary`, and fewer in a script such as Chinese that takes several bytes a character. Every imported message stays readable in the events, but the agent does not see the older ones, so give a `summary` for a longer conversation. For a model with a small context window, a `summary` with fewer messages leaves more room.
 - Repeating a call returns its first answer without importing twice. A call that contradicts what was imported, or comes after the Session's first turn, answers `409`.
 
+## Turn deadlines
+
+A running turn stops with a `turn_idle_timeout` error after ten minutes without progress. Model text, thinking and tool arguments, a complete reply, and tool calls and results refresh this window. The window survives a restart. A turn that resumes after waiting for your answer gets a fresh window.
+
+A running tool may buffer output until it finishes, so it keeps its own timeout. A model request has time for its stream timeout and retry delay. Neither extends the [hard turn deadline](/reference/limits#sessions) or raises a spend limit.
+
 ## Keys and idempotency
 
 Pass your own `key` (1–255 characters, no leading/trailing spaces) to map one Session to a customer, ticket, or chat thread:
