@@ -155,7 +155,7 @@ import {
 } from "../Evals/EvalGrading.ts"
 import { EvalSettlement } from "../Evals/EvalSettlement.ts"
 import type { SettledCase } from "../Evals/EvalSettlement.ts"
-import { makeEvalJudges } from "../Evals/EvalJudges.ts"
+import { makeEvalJudges, requireEvalJudges } from "../Evals/EvalJudges.ts"
 import { makeGradingClaim, withGrading } from "../Evals/GradingClaim.ts"
 import { recordedTurn } from "../Session/TurnReplay.ts"
 import {
@@ -3368,6 +3368,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* evalSetNotFound(payload.eval_set_id, payload.eval_set_version)
 				}
 				const body = yield* evalSetBody(set)
+				yield* requireEvalJudges(body.graders, workspaceId)
 				const agent = yield* tenant.getAgentV2(payload.agent_id)
 				if (agent === null || agent.workspace_id !== workspaceId) {
 					return yield* reject(404, `Agent ${payload.agent_id} not found.`, {

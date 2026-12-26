@@ -1483,6 +1483,35 @@ describe("Eval mistakes", () => {
 		),
 	)
 
+	it.each([
+		[
+			{ type: "rubric", rubric: "Is it polite?" },
+			400,
+			"Set TYPESAFE_API_KEY on the deployment or select a saved credential with provider_credential_id.",
+		],
+		[{ type: "code", script: "return true" }, 503, "The script sandbox is unavailable."],
+	])(
+		"refuses a run whose grader nothing can answer, before a case starts: %o",
+		(grader, status, message) =>
+			inWorld((send) =>
+				Effect.gen(function* () {
+					const { set, start } = yield* prepare(send, [one("a", "yes")])
+					const earlier = yield* start(undefined, "earlier")
+					expect(earlier.status).toBe(201)
+					const sessions = Effect.map(send("GET", "/v1/sessions"), ({ body }) => body.data?.length)
+					expect(yield* sessions).toBe(1)
+					expect((yield* send("POST", `/v1/eval_sets/${set}`, { graders: [grader] })).status).toBe(
+						200,
+					)
+					expect(yield* start()).toMatchObject({ status, body: { error: { message } } })
+					expect(yield* sessions).toBe(1)
+					const runs = yield* send("GET", `/v1/eval_sets/${set}/runs`)
+					expect(runs.body.data).toHaveLength(1)
+					expect((yield* start(undefined, "earlier")).body.id).toBe(earlier.body.id)
+				}),
+			)(),
+	)
+
 	it(
 		"compares two runs over the cases both ran",
 		inWorld((send) =>
