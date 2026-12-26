@@ -466,6 +466,11 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 		if (prompt.trim().length === 0) {
 			return yield* usageError("Prompt must not be empty.")
 		}
+		if (prompt === "-") {
+			return yield* usageError(
+				'`checkfu run` does not read stdin. Pass the text as the argument, such as checkfu run "$(cat prompt.md)".',
+			)
+		}
 		if (prompt.length > MAX_MESSAGE_TEXT_LENGTH) {
 			return yield* usageError(
 				`Prompt exceeds maximum length of ${MAX_MESSAGE_TEXT_LENGTH} characters.`,
