@@ -3872,7 +3872,7 @@ const automationRunsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
+		"Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. When the run only opened a session, error stays null and first_turn says how the session's turn ended: read why at GET /v1/sessions/{session_id}/runs, in error or in stop_reason, such as refusal, tool_limit or budget_reached. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
 	),
 	CommandWithExamples([
 		{
@@ -15540,7 +15540,7 @@ const sessionsRunsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsRunsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null.",
+		"List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null.",
 	),
 )
 
