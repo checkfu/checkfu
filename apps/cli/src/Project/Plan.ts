@@ -223,6 +223,13 @@ export const planProject = (
 					Effect.orElseSucceed(() => id),
 				),
 		})
+		const credentialInUse = (current: Resource, desired: Definition) =>
+			Effect.gen(function* () {
+				const credential = unnamedCredential(current, desired.body)
+				return credential === undefined
+					? undefined
+					: `The file does not set model.provider_credential_id. The Agent uses the saved credential ${yield* Cache.get(credentialLabels, credential)}.`
+			})
 		const resources: Array<PlannedResource> = []
 		for (const source of project.resources) {
 			const { key: file, definition } = source
@@ -312,11 +319,16 @@ export const planProject = (
 									file,
 									action: "blocked",
 									id: current.id,
-									reason: remoteChanged(
-										fields,
-										definition,
-										yield* editedSince(api, current, entry.hash, desired),
-									),
+									reason: [
+										remoteChanged(
+											fields,
+											definition,
+											yield* editedSince(api, current, entry.hash, desired),
+										),
+										yield* credentialInUse(current, desired),
+									]
+										.filter((sentence) => sentence !== undefined)
+										.join(" "),
 									fields,
 								}
 							: { file, action: "update", id: current.id, fields }
@@ -347,14 +359,10 @@ export const planProject = (
 					row = { ...row, action: "blocked", reason }
 				}
 			}
-			const credential =
-				current !== null && (row.action === "unchanged" || row.action === "update")
-					? unnamedCredential(current, desired.body)
-					: undefined
-			if (credential !== undefined) {
-				row = {
-					...row,
-					reason: `The file does not set model.provider_credential_id. The Agent uses the saved credential ${yield* Cache.get(credentialLabels, credential)}.`,
+			if (current !== null && (row.action === "unchanged" || row.action === "update")) {
+				const reason = yield* credentialInUse(current, desired)
+				if (reason !== undefined) {
+					row = { ...row, reason }
 				}
 			}
 			const blockedTarget = deferredReferences.find(({ target }) => blockedFiles.has(target))
