@@ -407,7 +407,7 @@ describe("PiSession turn setup", () => {
 			saved: true,
 			refused: "openai",
 			origin:
-				'The request used the saved provider credential pcred_mine; replace its key with "checkfu provider-credentials update" or POST /v1/provider_credentials/pcred_mine.',
+				'The request used the saved provider credential pcred_mine; replace its key on the Models page of the Dashboard, with "checkfu provider-credentials update" or with POST /v1/provider_credentials/pcred_mine.',
 		},
 		{
 			name: "the deployment's key",

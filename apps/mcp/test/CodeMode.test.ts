@@ -450,6 +450,18 @@ describe("Code Mode MCP", () => {
 		expect(await remove("/v1/runs/srun_1")).toContain("Find the right path with search.")
 	})
 
+	it("names the methods a path does take when it is called with another", async () => {
+		const path = "/v1/sessions/sess_1/workspace/files"
+		const { result, calls } = await callServedTool("execute_write", {
+			endpoints: [{ method: "PUT", path }],
+			calls: [{ method: "PUT", path }],
+		})
+		expect(calls).toEqual([])
+		const text = errorText(result)
+		expect(text).toContain(`MCP has no endpoint PUT ${path}. This path takes GET (`)
+		expect(text).toContain("POST (Write a file into a session's workspace)")
+	})
+
 	it("refuses a query parameter the endpoint does not take, before any call is sent", async () => {
 		const agents = { method: "GET", path: "/v1/agents" }
 		const refused = await callServedTool("execute_read", {

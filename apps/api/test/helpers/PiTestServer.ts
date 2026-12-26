@@ -1,3 +1,4 @@
+import { SessionId } from "@checkfu/domain/Session"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -12,12 +13,24 @@ export const makePiTestServer = (
 	options?: Pick<NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>, "builtinTools">,
 ) =>
 	Effect.gen(function* () {
-		const { layer, workspaceFiles } = makePiDurableTestLayer(model, { mcpTools: [], ...options })
+		const { layer, sessionClient, workspaceFiles } = makePiDurableTestLayer(model, {
+			mcpTools: [],
+			...options,
+		})
 		const context = yield* Layer.build(layer)
 		const { fetch } = yield* makeApiHandler.pipe(Effect.provide(context))
 		const run = Effect.runPromiseWith(context)
 		return {
 			workspaceFiles,
+			/** Makes a session the subagent of another, as `subagent_start` opens one. */
+			makeSubagent: (parent: string, child: string) => {
+				sessionClient.storeFor(parent).recordSubagentSession(child, 1)
+				return run(
+					sessionClient.service
+						.forSession(SessionId.make(child))
+						.patchDetails({ metadata_json: JSON.stringify({ parent_session_id: parent }) }),
+				)
+			},
 			apiFetch: (request: Request) =>
 				run(
 					fetch.pipe(

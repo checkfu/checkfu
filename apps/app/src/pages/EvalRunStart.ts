@@ -232,7 +232,7 @@ export const EvalRunStart = Html.component({
 									? null
 									: Callout(h, "error", [
 											unknown
-												? `${error} The run may have started. Try again: you get that run, not a second one.`
+												? `${error} The run may have started. Try again: you get that run, not a second one. Before you cancel, look for it in the runs below.`
 												: error,
 										]),
 								ConfirmAction(h, {

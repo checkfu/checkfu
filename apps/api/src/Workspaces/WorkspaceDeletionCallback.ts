@@ -33,6 +33,6 @@ export const registerWorkspaceDeletion = (driver: WorkspaceDeletionDriver["Servi
 						// running schedules its own next one over this, so the walk keeps its place.
 						yield* schedule({ ...first, step: (pending.progress ?? 0) + 1 })
 					}
-				}).pipe(Effect.orDie),
+				}),
 			)
 	})

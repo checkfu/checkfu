@@ -1,7 +1,5 @@
 import { isRunSetUp, isWaitResolution } from "./AutomationRunDrive.ts"
 import type { ReusedBranch, ExecuteGraphRunParams, WaitResolution } from "./AutomationRunDrive.ts"
-import { AutomationId } from "@checkfu/domain/Automation"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
@@ -18,6 +16,7 @@ import {
 	parseRunTrigger,
 	parseRunPosition,
 	parseRunProgress,
+	storedRun,
 	withOpeningError,
 } from "./AutomationRunRecords.ts"
 import type {
@@ -236,9 +235,26 @@ export const makeRunResume = ({
 				return
 			}
 			const autoDetails = detailsAtStart(yield* autoStub.getDetails(), trigger)
-			const isInlineBranch =
-				trigger.is_inline_branch === true || input.runId.startsWith("wfbranch_")
-			const rootRunId = trigger.root_run_id ?? input.runId
+			const driveOn = (
+				node: string,
+				resumed: Pick<
+					ExecuteGraphRunParams,
+					| "resumedWait"
+					| "resumedChild"
+					| "resumedEachChild"
+					| "resumedParallel"
+					| "resumedBranchSteps"
+				>,
+			) =>
+				driveInBackground({
+					...storedRun(input.runId, meta, trigger),
+					rootRunId: trigger.root_run_id ?? input.runId,
+					config,
+					details: autoDetails,
+					trigger: { ...trigger, start_node: node },
+					graphJson: meta.graphJson,
+					...resumed,
+				})
 
 			const activeWait = position.active_wait
 			if (activeWait !== undefined && activeWait !== null && activeWait.wait_id === input.waitId) {
@@ -249,17 +265,7 @@ export const makeRunResume = ({
 							? "elapsed"
 							: "timed_out"
 						: "received"
-				const fiber = yield* driveInBackground({
-					runId: input.runId,
-					rootRunId,
-					automationId: AutomationId.make(meta.automationId),
-					workspaceId: WorkspaceId.make(meta.tenantId),
-					config,
-					details: autoDetails,
-					trigger: { ...trigger, start_node: activeWait.node },
-					graphJson: meta.graphJson,
-					createdAt: meta.createdAt,
-					isInlineBranch,
+				const fiber = yield* driveOn(activeWait.node, {
 					resumedWait: {
 						waitId: activeWait.wait_id,
 						node: activeWait.node,
@@ -285,73 +291,34 @@ export const makeRunResume = ({
 				return
 			}
 
-			if (pendingJoin.kind === "child") {
+			if (pendingJoin.kind !== "parallel") {
+				const childRunId = pendingJoin.child_run_id
 				if (input.timedOut) {
-					yield* requestCancel(pendingJoin.child_run_id).pipe(Effect.ignore)
+					yield* requestCancel(childRunId).pipe(Effect.ignore)
 				}
 				const childOutcome = input.timedOut
 					? ({ status: "cancelled" } satisfies ChildRunOutcome)
-					: yield* readChildRunOutcome(pendingJoin.child_run_id)
-				const result = yield* childResult(pendingJoin.child_run_id, childOutcome, input.timedOut)
-				yield* driveInBackground({
-					runId: input.runId,
-					rootRunId,
-					automationId: AutomationId.make(meta.automationId),
-					workspaceId: WorkspaceId.make(meta.tenantId),
-					config,
-					details: autoDetails,
-					trigger: { ...trigger, start_node: pendingJoin.node },
-					graphJson: meta.graphJson,
-					createdAt: meta.createdAt,
-					isInlineBranch,
-					resumedChild: {
-						waitId: pendingJoin.wait_id,
-						runId: pendingJoin.child_run_id,
-						node: pendingJoin.node,
-						visit: pendingJoin.visit,
-						startedAt: pendingJoin.started_at,
-						result,
-					},
-				})
-				return
-			}
-
-			if (pendingJoin.kind === "each_child") {
-				if (input.timedOut) {
-					yield* requestCancel(pendingJoin.child_run_id).pipe(Effect.ignore)
+					: yield* readChildRunOutcome(childRunId)
+				const result = yield* childResult(childRunId, childOutcome, input.timedOut)
+				const joined = {
+					waitId: pendingJoin.wait_id,
+					node: pendingJoin.node,
+					visit: pendingJoin.visit,
+					startedAt: pendingJoin.started_at,
 				}
-				const childOutcome = input.timedOut
-					? ({ status: "cancelled" } satisfies ChildRunOutcome)
-					: yield* readChildRunOutcome(pendingJoin.child_run_id)
-				const currentChildRes = yield* childResult(
-					pendingJoin.child_run_id,
-					childOutcome,
-					input.timedOut,
+				yield* driveOn(
+					pendingJoin.node,
+					pendingJoin.kind === "child"
+						? { resumedChild: { ...joined, runId: childRunId, result } }
+						: {
+								resumedEachChild: {
+									...joined,
+									itemIndex: pendingJoin.item_index,
+									priorItems: priorItemsOf(pendingJoin),
+									currentResult: Result.map(result, (output) => ({ output })),
+								},
+							},
 				)
-				const currentResult = Result.isSuccess(currentChildRes)
-					? Result.succeed({ output: currentChildRes.success })
-					: Result.fail(currentChildRes.failure)
-				yield* driveInBackground({
-					runId: input.runId,
-					rootRunId,
-					automationId: AutomationId.make(meta.automationId),
-					workspaceId: WorkspaceId.make(meta.tenantId),
-					config,
-					details: autoDetails,
-					trigger: { ...trigger, start_node: pendingJoin.node },
-					graphJson: meta.graphJson,
-					createdAt: meta.createdAt,
-					isInlineBranch,
-					resumedEachChild: {
-						waitId: pendingJoin.wait_id,
-						node: pendingJoin.node,
-						visit: pendingJoin.visit,
-						startedAt: pendingJoin.started_at,
-						itemIndex: pendingJoin.item_index,
-						priorItems: priorItemsOf(pendingJoin),
-						currentResult,
-					},
-				})
 				return
 			}
 
@@ -448,17 +415,7 @@ export const makeRunResume = ({
 				rowByBranchId,
 			)
 
-			yield* driveInBackground({
-				runId: input.runId,
-				rootRunId,
-				automationId: AutomationId.make(meta.automationId),
-				workspaceId: WorkspaceId.make(meta.tenantId),
-				config,
-				details: autoDetails,
-				trigger: { ...trigger, start_node: pendingJoin.node },
-				graphJson: meta.graphJson,
-				createdAt: meta.createdAt,
-				isInlineBranch,
+			yield* driveOn(pendingJoin.node, {
 				resumedParallel: {
 					waitId,
 					node: pendingJoin.node,
@@ -509,7 +466,6 @@ export const makeRunResume = ({
 			const position = parseRunPosition(details.position_json)
 			const sent = position.active_session
 			const progress = parseRunProgress(details.progress_json)
-			const isInlineBranch = trigger.is_inline_branch === true || runId.startsWith("wfbranch_")
 			// Its start was cut before the run had its details, as v0.0.9 stores them on their own. A
 			// fork gives its branch them when it is taken up; any other run ends by its strikes.
 			if (!isRunSetUp(position)) {
@@ -541,21 +497,18 @@ export const makeRunResume = ({
 				return undefined
 			}
 			const join = position.pending_join
-			const forkSourceRunId = isInlineBranch
+			const run = storedRun(runId, meta, trigger)
+			const forkSourceRunId = run.isInlineBranch
 				? trigger.fork_source_run_id
 				: trigger.recovery?.branch && trigger.recovery.run_id
 			const params: ExecuteGraphRunParams = {
-				runId,
+				...run,
 				rootRunId: trigger.root_run_id ?? runId,
-				automationId: AutomationId.make(meta.automationId),
-				workspaceId: WorkspaceId.make(meta.tenantId),
 				config,
 				details: autoDetails,
 				trigger: typeof node === "string" ? { ...trigger, start_node: node } : trigger,
 				...(node === null ? { ended: true } : {}),
 				graphJson: meta.graphJson,
-				createdAt: meta.createdAt,
-				isInlineBranch,
 				...(forkSourceRunId === undefined ? {} : { recoverySourceRunId: forkSourceRunId }),
 				...(join?.kind === "each_child" && join.node === node
 					? {

@@ -15,7 +15,7 @@ const WRITE_FILES = `while [ "$#" -gt 0 ]; do { [ "$2" = 0 ] || dd bs="$2" count
 const MOUNT_PARENT = "/mnt"
 /** Root's own folder beside the mounts: the lock, the list of what was placed, and staged files. */
 const PLACEMENT_FOLDER = `${MOUNT_PARENT}/.checkfu`
-/** Memory folders whose store left the session before all in them was saved. */
+/** Memory folders whose store left the session, or became read-only, before all in them was saved. */
 const UNSAVED_FOLDER = "unsaved-memory"
 
 /** A mounted file's bytes left in storage, read in bounded parts while it is written. */
@@ -308,7 +308,9 @@ def apply_root(root, planned, files):
 
 def set_aside(name, store):
     known = placed["stores"].get(name) if placed else None
-    if known is None or known["id"] in (None, store and store["id"]) or known["access"] == "read_only":
+    if known is None or known["id"] is None or known["access"] == "read_only":
+        return
+    if store and (store["id"], store["access"]) == (known["id"], known["access"]):
         return
     path = want["memory_root"] + "/" + name
     fd = open_root(path, False)
@@ -507,7 +509,7 @@ const PlaceAnswer = Schema.fromJsonString(
 			),
 			/** Memory whose saved text gave way to the store's newer one, or that the store removed. */
 			outdated: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
-			/** Memory folders with unsaved text of a store that is not there any more, moved to a folder. */
+			/** Memory folders with unsaved text that the store there now cannot take, moved to a folder. */
 			aside: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
 		}),
 	]),

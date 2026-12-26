@@ -82,7 +82,10 @@ import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import { readableMemoryStores } from "../SessionMemoryAccess.ts"
-import { credentialWithoutPublicHost, providersForModel } from "../Connection/WorkspaceProviders.ts"
+import {
+	credentialWithoutPublicHost,
+	savedProvidersForModel,
+} from "../Connection/WorkspaceProviders.ts"
 import { isCatalogMcpServer } from "../Connection/CatalogMcpServers.ts"
 import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
 import { toolUrlRequest } from "./ToolUrlRequest.ts"
@@ -1340,7 +1343,11 @@ export const SessionHarnessLive = boundedHarness(
 					const overrides = decodeSessionOverrides(sessionView.overrides)
 					const configured = sessionToolConfiguration(version, overrides)
 					const modelId = args.runtime?.model.id ?? overrides?.model?.id ?? version.model.id
-					const providers = yield* providersForModel(modelId, customProviders, workspaceId)
+					const { providers, credentials: savedCredentials } = yield* savedProvidersForModel(
+						modelId,
+						customProviders,
+						workspaceId,
+					)
 					if (isWorkspaceModelAlias(modelId)) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
@@ -1359,13 +1366,13 @@ export const SessionHarnessLive = boundedHarness(
 						})
 					}
 					const resolved = resolveModelSpecifier(modelId, { customProviders: providers })
-					// A model the deployment itself serves needs no saved address, so no turn on one waits for this read.
+					// A model the deployment itself serves needs no saved address.
 					const unreachable =
 						resolved === null || providers !== customProviders
-							? yield* credentialWithoutPublicHost(
+							? credentialWithoutPublicHost(
 									modelId,
 									version.model.provider_credential_id || undefined,
-									workspaceId,
+									savedCredentials,
 								)
 							: undefined
 					if (unreachable !== undefined) {
