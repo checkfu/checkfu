@@ -21,6 +21,7 @@ import {
 import type { Extension, Registry } from "@earendil-works/pi-durable"
 import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
 import { truncateText } from "../Protocol/TextBounds.ts"
+import { providerFailureOf } from "../Providers/ProviderFailures.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
 
 /** Maximum character length kept for a single transcript item during compaction. */
@@ -35,8 +36,6 @@ export const COMPACTION_MAX_TAIL_TOKENS = 20_000
 const COMPACTION_MIN_CHUNK_CHARS = 4000
 const COMPACTION_CHARS_PER_TOKEN = 3
 const COMPACTION_CHUNK_WINDOW_FRACTION = 0.45
-const isAnthropicModel = (model: Model<Api>): model is Model<"anthropic-messages"> =>
-	model.api === "anthropic-messages"
 const PI_SUMMARY_PREFIX =
 	"The conversation history before this point was compacted into the following summary:\n\n<summary>\n"
 const PI_SUMMARY_SUFFIX = "\n</summary>"
@@ -369,15 +368,26 @@ const normalizeFailedSummaryMessage = (message: AssistantMessage): AssistantMess
 const outputLimit = (model: Model<Api>): number =>
 	model.maxTokens > 0 ? Math.min(MAX_MODEL_OUTPUT_TOKENS, model.maxTokens) : MAX_MODEL_OUTPUT_TOKENS
 
-/** The least thinking `model` allows, or `level` itself when the provider is sent the same for both. */
-const leastThinkingBelow = (model: Model<Api>, level: ModelThinkingLevel): ModelThinkingLevel => {
-	const least = getSupportedThinkingLevels(model)[0] ?? "off"
-	const sentAlike =
-		level === "low" &&
-		least === "minimal" &&
-		isAnthropicModel(model) &&
-		model.compat?.forceAdaptiveThinking === true
-	return sentAlike ? level : least
+/** The least thinking `model` allows. `minimal` counts only where the model's own list names it: elsewhere it may be refused. */
+const leastThinkingOf = (model: Model<Api>): ModelThinkingLevel =>
+	getSupportedThinkingLevels(model).find(
+		(level) => level !== "minimal" || typeof model.thinkingLevelMap?.minimal === "string",
+	) ?? "off"
+
+/**
+ * Whether a failed answer says something about the level it was asked at, so the answer before it counts. A text that
+ * does not fit, a refusal, an ended turn and a request that was never paid for say the same at every level.
+ */
+const isLevelRefused = (message: AssistantMessage, contextWindow: number): boolean => {
+	if (
+		message.stopReason !== "error" ||
+		isContextOverflow(message, contextWindow) ||
+		isRefusalAssistantMessage(message)
+	) {
+		return false
+	}
+	const { error_type } = providerFailureOf(message)
+	return error_type !== "billing_error" && error_type !== "harness_unavailable"
 }
 
 /**
@@ -446,8 +456,9 @@ export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit)
 						agent.compaction?.reserveTokens ?? DEFAULT_COMPACTION_POLICY.reserveTokens
 					const maxChunkChars = maxChunkCharsForWindow(model.contextWindow, reserveTokens)
 					const maxTokens = outputLimit(model)
+					const leastThinking = leastThinkingOf(model)
 					let thinkingLevel = agent.thinkingLevel ?? "off"
-					const leastThinking = leastThinkingBelow(model, thinkingLevel)
+					let canThinkLess = thinkingLevel !== leastThinking
 
 					try {
 						const summary = await foldEntries({
@@ -477,25 +488,29 @@ export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit)
 										},
 									],
 								} satisfies Context & { [compactionRequest]: "idle" | "turn" }
-								const ask = async () => {
+								const ask = async (level: ModelThinkingLevel) => {
 									const response = await api.models.completeSimple(model, request, {
 										cacheRetention: "none",
 										maxTokens,
 										...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
 										...(context.telemetry === undefined ? {} : { telemetry: context.telemetry }),
-										...(thinkingLevel === "off" ? {} : { reasoning: thinkingLevel }),
+										...(level === "off" ? {} : { reasoning: level }),
 									})
 									context.abortSignal?.throwIfAborted()
 									return response
 								}
-								let response = await ask()
+								let response = await ask(thinkingLevel)
 								if (
+									canThinkLess &&
 									response.stopReason === "length" &&
-									!isContextOverflow(response, model.contextWindow) &&
-									thinkingLevel !== leastThinking
+									!isContextOverflow(response, model.contextWindow)
 								) {
-									thinkingLevel = leastThinking
-									response = await ask()
+									canThinkLess = false
+									const second = await ask(leastThinking)
+									if (!isLevelRefused(second, model.contextWindow)) {
+										thinkingLevel = leastThinking
+										response = second
+									}
 								}
 								const answering = api.models.getModel(response.provider, response.model) ?? model
 								return extractSummaryOrThrow(response, answering)
