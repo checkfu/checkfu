@@ -49,7 +49,7 @@ export {
 } from "../Harness/TurnContract.ts"
 export { CONTEXT_CHANGE_REQUEST_PREFIX, isContextChangeRequest } from "../Protocol/UsageRpc.ts"
 export type { HarnessParkedCall } from "../Harness/TurnContract.ts"
-export { TurnOutput, TurnOutputContract } from "../Protocol/TurnOutput.ts"
+export { outputGrade, TurnOutput, TurnOutputContract } from "../Protocol/TurnOutput.ts"
 export {
 	BUILTIN_TOOL_NAMES,
 	BUILTIN_TOOL_SERVER,

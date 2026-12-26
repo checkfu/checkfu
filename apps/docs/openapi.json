@@ -54386,29 +54386,7 @@
 					"output_grade": {
 						"anyOf": [
 							{
-								"type": "object",
-								"properties": {
-									"status": {
-										"type": "string",
-										"enum": ["valid", "invalid"],
-										"description": "valid: the final reply matched output_schema. invalid: it did not."
-									},
-									"attempts": {
-										"type": "integer",
-										"minimum": 1,
-										"maximum": 9007199254740991,
-										"description": "Replies checked: the first and one for each correction sent back."
-									},
-									"errors": {
-										"type": "array",
-										"items": {
-											"type": "string"
-										},
-										"description": "Why the final reply did not match, or empty when it did."
-									}
-								},
-								"required": ["status", "attempts", "errors"],
-								"additionalProperties": false
+								"$ref": "#/components/schemas/OutputGrade"
 							},
 							{
 								"type": "null"
@@ -66710,6 +66688,31 @@
 				"required": ["type", "name", "base_url", "operations"],
 				"additionalProperties": false
 			},
+			"OutputGrade": {
+				"type": "object",
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": ["valid", "invalid"],
+						"description": "valid: the final reply matched output_schema. invalid: it did not."
+					},
+					"attempts": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 9007199254740991,
+						"description": "Replies checked: the first and one for each correction sent back."
+					},
+					"errors": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Why the final reply did not match, or empty when it did."
+					}
+				},
+				"required": ["status", "attempts", "errors"],
+				"additionalProperties": false
+			},
 			"RedactMemoryBody": {
 				"type": "object",
 				"properties": {
@@ -68841,6 +68844,32 @@
 						"required": ["reason", "budget"],
 						"additionalProperties": false,
 						"description": "With stop_reason budget_reached or budget_unavailable, the budget that stopped the turn and why. Older servers and other stops omit it."
+					},
+					"output_grade": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": ["valid", "invalid"],
+								"description": "valid: the final reply matched output_schema. invalid: it did not."
+							},
+							"attempts": {
+								"type": "integer",
+								"minimum": 1,
+								"maximum": 9007199254740991,
+								"description": "Replies checked: the first and one for each correction sent back."
+							},
+							"errors": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Why the final reply did not match, or empty when it did."
+							}
+						},
+						"required": ["status", "attempts", "errors"],
+						"additionalProperties": false,
+						"description": "Whether the reply matched the run's output_schema, as on the run. Left out for a run without output_schema, one that ended without a reply, and one from an older server."
 					},
 					"cancelled_event_ids": {
 						"type": "array",
