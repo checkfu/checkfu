@@ -645,8 +645,9 @@ export const makeProviderCredentials = (
 						listed_price: {
 							input: listed.input,
 							output: listed.output,
-							cache_read: listed.cacheRead,
-							cache_write: listed.cacheWrite,
+							// Many lists say zero for a cache price they do not have: those tokens count as input.
+							...(listed.cacheRead > 0 ? { cache_read: listed.cacheRead } : {}),
+							...(listed.cacheWrite > 0 ? { cache_write: listed.cacheWrite } : {}),
 						},
 					}
 		},
