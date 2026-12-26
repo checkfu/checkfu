@@ -139,7 +139,7 @@ export const mountedAttachment = (mountPath: string, file: ChannelDocumentReques
 	`[Attachment: ${mountPath}, ${file.mediaType}, ${sizeText(file.size)}]`
 
 /** The line for a chosen attachment that could not be read, kept, mounted or shown to the model. */
-export const unreadAttachment = (
+const unreadAttachment = (
 	file: ChannelFileRequest,
 	reason = "It could not be read from the channel.",
 ) => `[Attachment not delivered: ${facts(file.name ?? null, file.mediaType, file.size)}. ${reason}]`
