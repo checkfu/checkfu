@@ -89,6 +89,7 @@ import type {
 	JournalStepSummary,
 	ModelAdmission,
 	SpendAdmissionDecision,
+	SpendStopLimit,
 	SessionAction,
 	SessionCoreState,
 	SessionStopReason,
@@ -452,6 +453,8 @@ export type EndTurnSegmentResult =
 			readonly type: "needs_budget_stop"
 			readonly agentId: string
 			readonly reason: "budget_reached" | "budget_unavailable"
+			/** Left out for a turn that the previous release stopped. */
+			readonly limit?: "workspace"
 	  }
 
 const TRACE_EXPORT_ATTEMPTS_BEFORE_ERASURE = 12
@@ -1018,6 +1021,16 @@ const SessionCoreStateSchema = Schema.Struct({
 		unpricedRequests: Schema.Finite,
 		tenantBudgetBlocked: Schema.Boolean,
 		turnSpendStop: Schema.optionalKey(Schema.Literals(["budget_reached", "budget_unavailable"])),
+		turnSpendLimit: Schema.optionalKey(
+			Schema.Literals([
+				"workspace",
+				"automation_run",
+				"run",
+				"session",
+				"parent_session",
+				"unread",
+			]),
+		),
 	}),
 	lastStopReason: Schema.NullOr(
 		Schema.Literals([
@@ -4292,22 +4305,37 @@ FROM session_meta WHERE id=1`,
 			const refusedBy =
 				ending.type === "refused" ||
 				(ending.type === "failed" && ending.error.type === "billing_error")
-					? admission.ok
-						? (state.spend.turnSpendStop ?? null)
-						: admission.stopReason
+					? (state.spend.turnSpendStop ?? (admission.ok ? null : admission.stopReason))
 					: null
 			const spendStop = stopped ? ("budget_reached" as const) : refusedBy
 			if (ending.type === "refused" && spendStop === null) {
 				return null
 			}
 			const terminal = ending.type === "failed" && ending.terminal
+			const limit =
+				state.spend.turnSpendLimit ?? (stopped || admission.ok ? undefined : ("session" as const))
+			const budgetStop: BudgetStop | null | undefined =
+				limit === "unread"
+					? null
+					: limit === undefined || limit === "workspace"
+						? input.budgetStop
+						: {
+								reason: spendStop === "budget_reached" ? "limit_reached" : "unpriced_request",
+								budget: null,
+								limit,
+							}
 			if (
 				spendStop !== null &&
 				!terminal &&
 				ending.type !== "refused" &&
-				input.budgetStop === undefined
+				budgetStop === undefined
 			) {
-				return { type: "needs_budget_stop", agentId: meta.agentId, reason: spendStop }
+				return {
+					type: "needs_budget_stop",
+					agentId: meta.agentId,
+					reason: spendStop,
+					...(limit === "workspace" ? { limit } : {}),
+				}
 			}
 			const replied = ending.type === "replied" ? ending : undefined
 			const failed =
@@ -4362,11 +4390,9 @@ FROM session_meta WHERE id=1`,
 									...(interrupted && stopReason.type === "interrupted"
 										? { interrupted_by_user: true }
 										: {}),
-									...(spendStop === null ||
-									input.budgetStop === undefined ||
-									input.budgetStop === null
+									...(spendStop === null || budgetStop === undefined || budgetStop === null
 										? {}
-										: { budget_stop: input.budgetStop }),
+										: { budget_stop: budgetStop }),
 									...(replied?.output === undefined
 										? {}
 										: { output_grade: outputGrade(replied.output) }),
@@ -5054,10 +5080,24 @@ FROM session_meta WHERE id=1`,
 		readonly max_cost_micro_usd?: number
 		/** The subagents were asked for what they had not reported. */
 		readonly checked?: boolean
-	}): SpendAdmissionDecision | { readonly check: SubagentSpendCheck } => {
+	}):
+		| Extract<SpendAdmissionDecision, { readonly ok: true }>
+		| (Extract<SpendAdmissionDecision, { readonly ok: false }> & { readonly limit: SpendStopLimit })
+		| { readonly check: SubagentSpendCheck } => {
 		const { spend, stale, turn, runLimit } = request
+		const named = (decision: SpendAdmissionDecision, counted: SessionCoreState["spend"]) =>
+			decision.ok
+				? decision
+				: {
+						...decision,
+						limit: !checkSpendAdmission({ ...counted, tenantBudgetBlocked: false }).ok
+							? ("session" as const)
+							: stale || counted.tenantBudgetBlocked
+								? ("workspace" as const)
+								: ("run" as const),
+					}
 		if (spend.limitMicroUsd === undefined && runLimit === undefined) {
-			return checkSpendAdmission(spend, stale)
+			return named(checkSpendAdmission(spend, stale), spend)
 		}
 		const unread =
 			spend.limitMicroUsd === undefined || request.checked === true ? [] : subagentSpend.unread()
@@ -5071,7 +5111,7 @@ FROM session_meta WHERE id=1`,
 			unpricedRequests: spend.unpricedRequests + subagents.unpricedRequests,
 		}
 		if (runLimit === undefined) {
-			return checkSpendAdmission(total, stale)
+			return named(checkSpendAdmission(total, stale), total)
 		}
 		const decision = checkRunSpendAdmission(
 			total,
@@ -5081,7 +5121,7 @@ FROM session_meta WHERE id=1`,
 			request.max_cost_micro_usd,
 		)
 		const held = decision.ok || request.checked === true ? [] : subagentSpend.unsettled(turn)
-		return held.length === 0 ? decision : { check: { unread: [], held } }
+		return held.length === 0 ? named(decision, total) : { check: { unread: [], held } }
 	}
 
 	/** Admits a subagent's request under this session's limits and holds its most, in one step. */
@@ -5202,7 +5242,11 @@ FROM session_meta WHERE id=1`,
 			}
 			if (!admission.ok) {
 				if (!contextChange) {
-					applyActionInTx({ type: "spend_refused", reason: admission.stopReason }, atMs, stored)
+					applyActionInTx(
+						{ type: "spend_refused", reason: admission.stopReason, limit: admission.limit },
+						atMs,
+						stored,
+					)
 				}
 				return { allowed: false, reason: admission.stopReason }
 			}

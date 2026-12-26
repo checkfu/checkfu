@@ -2104,7 +2104,7 @@ const SessionRunWarning = Schema.optionalKey(
 const SessionRunBudgetStop = Schema.optionalKey(
 	BudgetStop.annotate({
 		description:
-			"The budget or spend limit that stopped the run, as on its session.status_idle event. Left out for every other run.",
+			"The budget or spend limit that stopped the run, as on its session.status_idle event. Left out when a limit could not be read, and for every other run.",
 	}),
 )
 
@@ -5475,7 +5475,7 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 	budget_stop: Schema.optionalKey(
 		BudgetStop.annotate({
 			description:
-				"With stop_reason budget_reached or budget_unavailable, the budget that stopped the turn and why. Older servers and other stops omit it.",
+				"With stop_reason budget_reached or budget_unavailable, the budget or spend limit that stopped the turn and why. Left out when a limit could not be read, for other stops and by older servers.",
 		}),
 	),
 	output_grade: Schema.optionalKey(

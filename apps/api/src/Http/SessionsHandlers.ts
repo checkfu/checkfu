@@ -847,7 +847,7 @@ const rejectSummarySpend = (sessionId: SessionId, by: SummaryRefusal) => {
 		by.limit === "workspace"
 			? [
 					`Budget "${by.budget.name}" (${by.budget.id})`,
-					`${spent ? "Raise its hard_limit, pause it" : "Pause it"}, or wait for its window to end.`,
+					"A workspace admin can raise its hard_limit or pause it; or wait for its window to end.",
 				]
 			: by.limit === "session"
 				? [
