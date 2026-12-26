@@ -1,7 +1,7 @@
-# An expired File starts its Automations after a failed try
+# An expired File starts its Automations even when the first hand-over fails
 
-When a File reaches the end of its lifetime, `file.deleted` goes to webhooks and to Automations. If handing it to the Automations failed, the event was logged and lost. It is now sent again under the same event ID, with growing pauses, for about a day. An Automation that already started for it does not start again.
+When a File reaches the end of its lifetime, its `file.deleted` event starts the Automations that wait for it, even when the first hand-over fails. The event is sent again under the same event ID, with growing pauses, for about 23 hours. An Automation that already started for it does not start again.
 
-The File itself is deleted at the first try, as before.
+The File itself is deleted at the first try.
 
 Config changes: none
