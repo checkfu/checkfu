@@ -2929,7 +2929,7 @@ FROM session_meta WHERE id=1`,
 	): void => {
 		const meta = sqlOne(
 			sql,
-			"SELECT session_id, tenant_id, agent_id, agent_version, (SELECT json_extract(metadata_json, '$.eval_run_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS eval_run_id, (SELECT json_extract(metadata_json, '$.parent_session_id') FROM session_details WHERE id = 1 AND json_valid(metadata_json)) AS subagent_parent, (SELECT json_extract(NULLIF(system_context_json, ''), '$.ends_run_id') FROM session_details WHERE id = 1) AS ends_run_id FROM session_meta WHERE id = 1",
+			"SELECT m.session_id, m.tenant_id, m.agent_id, m.agent_version, CASE WHEN json_valid(d.metadata_json) THEN json_extract(d.metadata_json, '$.eval_run_id') END AS eval_run_id, CASE WHEN json_valid(d.metadata_json) THEN json_extract(d.metadata_json, '$.parent_session_id') END AS subagent_parent, json_extract(NULLIF(d.system_context_json, ''), '$.ends_run_id') AS ends_run_id FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1",
 		)
 		const settledBy = run.settledBy
 		if (meta === undefined || settledBy === null) {
