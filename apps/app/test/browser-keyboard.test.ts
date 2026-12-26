@@ -157,19 +157,17 @@ it.skipIf(!required && !chrome)(
 							await fill("#workflow-agent_1-prompt", "Use {{nodes.missing.output.text}}")
 							await focusOn("Save workflow")
 							await press("Enter")
-							await text("must run before this reference")
+							await text("is not a node")
 							await until(
 								() =>
-									evaluate<boolean>(
-										`document.activeElement.innerText.includes("must run before this reference")`,
-									),
+									evaluate<boolean>(`document.activeElement.innerText.includes("is not a node")`),
 								"the reason of the refused save",
 								5000,
 							).catch(async () => {})
-							expect.soft(await focused()).toContain("must run before this reference")
+							expect.soft(await focused()).toContain("is not a node")
 							const gap = await evaluate<number>(`(() => {
 								const save = [...document.querySelectorAll("button")].find((at) => at.textContent.trim() === "Save workflow")
-								const reason = [...document.querySelectorAll("[role=alert]")].find((at) => at.innerText.includes("must run before this reference"))
+								const reason = [...document.querySelectorAll("[role=alert]")].find((at) => at.innerText.includes("is not a node"))
 								return Math.round(save.getBoundingClientRect().top - reason.getBoundingClientRect().bottom)
 							})()`)
 							expect.soft(gap).toBeGreaterThanOrEqual(0)
