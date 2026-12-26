@@ -1271,6 +1271,7 @@ it.each([
 		kind: "approval",
 		expires_at: "2026-01-06T12:00:00.000Z",
 		message: "Approve the request",
+		absent_references: ["trigger.body.amount"],
 	} as const
 	let accepted = false
 	let acceptedReads = 0
@@ -1304,6 +1305,7 @@ it.each([
 	const page = await openAutomation()
 	try {
 		await page.findByText(first.message)
+		expect(page.getByText("No value for trigger.body.amount")).toBeDefined()
 		expect(page.getByRole("button", { name: "Decline run #1" })).toBeDefined()
 		await click(
 			page.getByRole("button", {

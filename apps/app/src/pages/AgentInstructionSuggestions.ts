@@ -153,7 +153,7 @@ const verdicts: Record<NonNullable<InstructionChange["test"]>["better"], readonl
 const passed = (run: RunTotals) =>
 	run.status === "completed"
 		? `${run.summary.passed}/${run.summary.cases} passed`
-		: `${run.summary.settled}/${run.summary.cases} done`
+		: `${run.summary.settled}/${run.summary.cases} done${run.waiting === null ? "" : `. ${run.waiting}`}`
 
 const busy = (step: Step) =>
 	step._tag === "Testing" || step._tag === "Applying" || step._tag === "Undoing"
@@ -307,7 +307,9 @@ export const AgentInstructionSuggestions = Html.component({
 										: result.baseline.answered
 											? h.p
 													.attrs(sx(ui.muted))
-													.children(`Current instructions: ${passed(result.baseline)}.`)
+													.children(
+														`Current instructions: ${passed(result.baseline)}${result.baseline.waiting === null ? "." : ""}`,
+													)
 											: h.p.children(
 													"Current instructions: ",
 													again(result.baseline, "the current instructions"),
@@ -339,7 +341,9 @@ export const AgentInstructionSuggestions = Html.component({
 													const [label, tone] =
 														result.baseline?.answered === false
 															? (["Not compared", "gray"] as const)
-															: verdicts[change.test.better]
+															: change.test.waiting === null
+																? verdicts[change.test.better]
+																: (["Waiting", "gray"] as const)
 													return h.span.children(Chip(h, label, tone), " ", passed(change.test))
 												},
 											},

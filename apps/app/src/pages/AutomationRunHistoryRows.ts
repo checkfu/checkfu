@@ -13,7 +13,7 @@ import { Schema } from "effect"
 import { firingLabel } from "../automation-firing-label.ts"
 import { RunHistoryFilter } from "../automation-run-filter.ts"
 import { automationLinks } from "../automation-catalog-navigation.ts"
-import { runResult, runSourceLabel } from "../automation-run-label.ts"
+import { missingValues, runResult, runSourceLabel } from "../automation-run-label.ts"
 import { automationRunHistoryAnchor } from "../automation-run-path.ts"
 import { AutomationRunRow, RunPage } from "../effect-ui/AutomationReads.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
@@ -185,10 +185,12 @@ export const AutomationRunHistoryRows = Html.component({
 				if (wait === undefined) {
 					return runIsInProgress(status) ? decide("cancelled", "Cancel run") : null
 				}
+				const missing = missingValues(wait)
 				return h.div
 					.attrs(sx(styles.stack))
 					.children(
 						h.span.children(wait.message ?? `Waiting until ${firingLabel(wait.expires_at, zone)}`),
+						missing === null ? null : h.span.children(missing),
 						h.div
 							.attrs(sx(styles.row))
 							.children(

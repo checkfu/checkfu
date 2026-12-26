@@ -2714,38 +2714,19 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 					input.automation_id,
 				)
 			}
-			for (const agentId of agentIds) {
-				sql.exec(
-					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'agent', ?)",
-					input.automation_id,
-					agentId,
-				)
-			}
-			for (const envId of envIds) {
-				sql.exec(
-					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, 'environment', ?)",
-					input.automation_id,
-					envId,
-				)
-			}
-			for (const [kind, ids] of [
-				["agent_version", input.agent_versions ?? []],
-				["artifact", input.artifact_ids ?? []],
-			] as const) {
-				for (const id of ids) {
-					sql.exec(
-						"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, ?, ?)",
-						input.automation_id,
-						kind,
-						id,
-					)
-				}
-			}
-			for (const { id, read_only } of input.memory_stores ?? []) {
+			for (const [kind, id] of [
+				...agentIds.map((id) => ["agent", id] as const),
+				...envIds.map((id) => ["environment", id] as const),
+				...(input.agent_versions ?? []).map((id) => ["agent_version", id] as const),
+				...(input.artifact_ids ?? []).map((id) => ["artifact", id] as const),
+				...(input.memory_stores ?? []).map(
+					({ id, read_only }) => [read_only ? "memory_store_read" : "memory_store", id] as const,
+				),
+			]) {
 				sql.exec(
 					"INSERT OR IGNORE INTO automation_resource_refs (automation_id, resource_kind, resource_id) VALUES (?, ?, ?)",
 					input.automation_id,
-					read_only ? "memory_store_read" : "memory_store",
+					kind,
 					id,
 				)
 			}

@@ -482,18 +482,9 @@ it.each([
 			{
 				metered: true,
 				workflowModelDispatch: (workspace, credential, body) =>
-					Effect.promise(async () => {
-						const { response, listed_price } = await credentials.store.dispatchWorkflowModel(
-							workspace,
-							credential,
-							body,
-						)
-						return {
-							status: response.status,
-							text: await response.text(),
-							...(listed_price === undefined ? {} : { listed_price }),
-						}
-					}),
+					Effect.promise(() =>
+						credentials.store.dispatchWorkflowModel(workspace, credential, body),
+					),
 			},
 		)
 		try {
@@ -595,21 +586,28 @@ it.each([
 )
 
 it.each([
-	{ status: 429, unknown: false },
-	{ status: 503, unknown: false },
-	{ status: 504, unknown: true },
+	{ answer: "HTTP 429", status: 429, unknown: false },
+	{ answer: "HTTP 503", status: 503, unknown: false },
+	{ answer: "HTTP 504", status: 504, unknown: true },
+	{ answer: "more than it reads", status: 200, bytes: 600 * 1024, unknown: true },
+	{ answer: "text that is not UTF-8", status: 200, bytes: 1, unknown: true },
 ])(
-	"counts a model step that ended with HTTP $status at an unknown price: $unknown",
+	"counts a model step answered with $answer at an unknown price: $unknown",
 	{ timeout: 60_000 },
-	async ({ status, unknown }) => {
-		const credentials = makeProviderCredentialTestStore(async () =>
-			Response.json({ object: "list", data: [] }),
+	async ({ status, bytes = 0, unknown }) => {
+		const credentials = makeProviderCredentialTestStore(async (input, init) =>
+			new Request(input, init).method === "POST"
+				? new Response(new Uint8Array(bytes).fill(0xff), { status })
+				: Response.json({ object: "list", data: [] }),
 		)
 		const { layer, closeAll } = makePiDurableTestLayer(
 			async (used) => makeAssistantReply(used, null, "ok", 1, 1),
 			{
 				metered: true,
-				workflowModelDispatch: () => Effect.succeed({ status, text: "{}" }),
+				workflowModelDispatch: (workspace, credential, body) =>
+					Effect.promise(() =>
+						credentials.store.dispatchWorkflowModel(workspace, credential, body),
+					),
 			},
 		)
 		try {
@@ -657,10 +655,13 @@ it.each([
 						result: "refused",
 						steps: [
 							{
-								error: {
-									type: "workflow_model_unavailable",
-									message: expect.stringContaining(`HTTP ${status}`),
-								},
+								error:
+									status === 200
+										? { type: "workflow_model_incomplete" }
+										: {
+												type: "workflow_model_unavailable",
+												message: expect.stringContaining(`HTTP ${status}`),
+											},
 							},
 							{},
 						],

@@ -281,6 +281,7 @@ const Model = Schema.Struct({
 	workspace: Workspace,
 	filePath: Schema.NullOr(Schema.Struct({ id: Schema.String, value: Schema.String })),
 	choosingFile: Schema.Boolean,
+	retried: Schema.Boolean,
 	uploadBlocked: Schema.Boolean,
 	attachmentRecovery: AttachmentRecovery,
 	saving: Schema.Boolean,
@@ -853,6 +854,7 @@ const SessionForm = Html.component({
 			spendLimit: props.reused?.spendLimit ?? "",
 			optionsOpen: false,
 			contextOpen: null,
+			retried: false,
 			overrides: emptySessionOverrides,
 			workspace: startingWorkspace(props),
 			filePath: null,
@@ -1102,7 +1104,7 @@ const SessionForm = Html.component({
 					attachmentRecovery: finishAttachmentSignIn($.model.attachmentRecovery, "dismissed"),
 				}),
 			MoreVaults: ($) => $.loadMore("vaults"),
-			RetryRules: ($) => $.run(RetryWorkspaceRules.make()),
+			RetryRules: ($) => $.evolve({ retried: true }).run(RetryWorkspaceRules.make()),
 			RetryVaults: ($) =>
 				valueOf($.queries.vaults)?.more._tag === "Failed"
 					? $.loadMore("vaults")
@@ -1602,7 +1604,11 @@ const SessionForm = Html.component({
 											})
 										: null,
 									info.rulesFailed
-										? checksFailed(h, queries.rules.waiting, Message.RetryRules())
+										? checksFailed(
+												h,
+												{ waiting: queries.rules.waiting, retried: model.retried },
+												Message.RetryRules(),
+											)
 										: null,
 									h.div.attrs({ "data-form-buttons": "", ...sx(styles.actions) }).children(
 										h.p

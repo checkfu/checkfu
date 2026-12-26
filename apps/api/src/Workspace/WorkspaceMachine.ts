@@ -36,7 +36,7 @@ import type { ProcessRan } from "./ProcessTools.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./RepoWorkspaceDisk.ts"
 import type { Archive, WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
-import { failedDepRestore } from "./WorkspaceAgentBridge.ts"
+import { failedDepRestore, tooLargeToSave } from "./WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentClient } from "./WorkspaceAgentBridge.ts"
 import { DEFAULT_GIT_IDENTITY, gitEnvironment } from "./WorkspacePolicy.ts"
 import { COMMAND_HEAD_BYTES, COMMAND_OUTPUT_LINES, COMMAND_TAIL_BYTES } from "./WorkspaceTools.ts"
@@ -341,6 +341,7 @@ interface StoredSaveState {
 	readonly failedCount: number
 	readonly noticePending: boolean
 	readonly lastFailure: string | null
+	readonly advice?: string
 }
 
 export interface WorkspaceMachineEvent {
@@ -403,6 +404,17 @@ export const isMachineReplaced = (error: unknown): error is MachineReplaced =>
 	Predicate.isTagged(error, "MachineReplaced")
 const SAVE_FAILED_NOTICE =
 	"Note: the last automatic save of this workspace failed, so recent changes in /workspace and /mnt/session/outputs exist only on the running machine until a save succeeds. Check the files if the machine restarts."
+
+/** What the agent can do about a failed save, for the causes it can remove itself. */
+const saveAdvice = (error: unknown): string | undefined => {
+	const tooLarge = tooLargeToSave(error)
+	if (tooLarge !== undefined) {
+		return `The reason: ${tooLarge}. Delete it or make it smaller, or move it to /tmp when it need not be kept. Until then only the save made when the machine sleeps can hold the changes, and that one needs free disk space for a packed copy of the workspace.`
+	}
+	return /no space left on device/iu.test(errorMessage(error))
+		? "The reason: the machine's disk has too little free space to save the workspace. Delete files that are not needed, such as build output, caches or downloads."
+		: undefined
+}
 
 const DEPENDENCIES_LOST_NOTICE =
 	"Note: the dependency folders of this workspace, such as node_modules or .venv, were not restored completely. Delete the ones that are there and install the dependencies again. All other files were restored."
@@ -909,11 +921,13 @@ export const makeWorkspaceMachine = (options: {
 		const previous = storedSave()
 		const failedCount = (previous?.failedCount ?? 0) + 1
 		const cause = errorMessage(error)
+		const advice = saveAdvice(error)
 		options.store.put(SAVE_STATE, {
 			lastSavedAt: previous?.lastSavedAt ?? null,
 			failedCount,
 			noticePending,
 			lastFailure: cause,
+			...(advice === undefined ? {} : { advice }),
 		} satisfies StoredSaveState)
 		emit({
 			level: "warning",
@@ -1326,7 +1340,7 @@ export const makeWorkspaceMachine = (options: {
 			return []
 		}
 		options.store.put(SAVE_STATE, { ...save, noticePending: false } satisfies StoredSaveState)
-		return [SAVE_FAILED_NOTICE]
+		return [save.advice === undefined ? SAVE_FAILED_NOTICE : `${SAVE_FAILED_NOTICE} ${save.advice}`]
 	}
 
 	return {

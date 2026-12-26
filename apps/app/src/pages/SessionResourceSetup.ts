@@ -15,6 +15,7 @@ import {
 	ListModels,
 	RefreshModelKeys,
 	RefreshModels,
+	suggestedModels,
 } from "../effect-ui/AgentData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
@@ -400,9 +401,9 @@ export const SessionResourceSetup = Html.component({
 											})
 											.children(
 												(starter
-													? suggestions.items.slice(0, STARTER_MODEL_COUNT)
-													: suggestions.items
-												).map(({ id }) =>
+													? suggestedModels(suggestions.items).slice(0, STARTER_MODEL_COUNT)
+													: suggestions.items.map(({ id }) => id)
+												).map((id) =>
 													h.li.key(id).children(
 														Button(h, {
 															variant: starter ? "outline" : "ghost",
