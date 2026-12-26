@@ -54256,6 +54256,17 @@
 						],
 						"description": "What the run has cost, as on its session.status_idle event. Null while it is queued or running."
 					},
+					"context": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/TurnContext"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "How full the conversation's context is after the run, as on its session.status_idle event. Null while the run is queued or running, when none of its model requests reported its tokens, when the session was terminated, and for a run that ended before the server was upgraded to a version that records it."
+					},
 					"tool_calls": {
 						"type": "array",
 						"items": {
@@ -69858,6 +69869,23 @@
 					}
 				},
 				"required": ["eval_set_id"],
+				"additionalProperties": false
+			},
+			"TurnContext": {
+				"type": "object",
+				"properties": {
+					"used_tokens": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991,
+						"description": "The tokens of the turn's last model request that answered the conversation: its input, cached input included, and its output. Compare it with the model's context_window from GET /v1/models."
+					},
+					"compacted": {
+						"type": "boolean",
+						"description": "True when the conversation's older part was replaced by a summary during this turn, because the context was nearly full."
+					}
+				},
+				"required": ["used_tokens", "compacted"],
 				"additionalProperties": false
 			},
 			"TurnCost": {
