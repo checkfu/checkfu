@@ -10,7 +10,7 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { errorMessage } from "../api.ts"
 import { workflowApi } from "../workflow-api.ts"
-import { workspaceRunLabels } from "../automation-run-label.ts"
+import { missingValues, workspaceRunLabels } from "../automation-run-label.ts"
 import { automationRunPath } from "../automation-run-path.ts"
 import { focusIsFree } from "../effect-ui/FocusOnMount.ts"
 import { AutomationRunsChanged } from "../effect-ui/AutomationCache.ts"
@@ -91,7 +91,10 @@ const FocusAnswer = Mount.make(
 		}),
 )
 
-type ApprovalWait = Pick<NonNullable<AutomationRunRow["wait"]>, "message" | "node" | "visit">
+type ApprovalWait = Pick<
+	NonNullable<AutomationRunRow["wait"]>,
+	"message" | "absent_references" | "node" | "visit"
+>
 
 const approvalRow = (run: AutomationRunRow, wait: ApprovalWait, branchId?: string) => ({
 	run,
@@ -233,7 +236,13 @@ export const WorkflowApprovals = Html.component({
 									key: "request",
 									heading: "Request",
 									style: styles.wideCell,
-									cell: ({ wait }) => wait.message ?? wait.node,
+									cell: ({ wait }) => {
+										const missing = missingValues(wait)
+										return [
+											wait.message ?? wait.node,
+											missing === null ? null : h.p.attrs(sx(ui.controlHint)).children(missing),
+										]
+									},
 								},
 								{
 									key: "created",

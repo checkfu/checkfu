@@ -61,6 +61,16 @@ func DefaultExcludedDirs() []string {
 	}
 }
 
+// isExcluded reports whether the directory rel, slash-separated below the root, is one of the excluded
+// names. Below a .git directory none is: a branch "target/x" is the file .git/refs/heads/target/x.
+func isExcluded(excluded map[string]struct{}, rel string) bool {
+	if strings.HasPrefix(rel, ".git/") || strings.Contains(rel, "/.git/") {
+		return false
+	}
+	_, named := excluded[path.Base(rel)]
+	return named
+}
+
 // FileMode is the tree mode of a regular file with the given on-disk mode: its exact permissions.
 func FileMode(mode fs.FileMode) uint32 {
 	return ModeRegular | uint32(mode.Perm())
@@ -264,7 +274,7 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 		}
 
 		if d.IsDir() {
-			if _, skip := excluded[d.Name()]; skip {
+			if isExcluded(excluded, relSlash) {
 				skippedDirs++
 				return fs.SkipDir
 			}

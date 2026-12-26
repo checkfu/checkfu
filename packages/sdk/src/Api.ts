@@ -4394,6 +4394,10 @@ const AutomationRunWait = Schema.Struct({
 	kind: Schema.Literals(["delay", "approval", "signal"]),
 	visit: Schema.optionalKey(PositiveInt),
 	message: Schema.NullOr(Schema.String),
+	absent_references: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+		description:
+			"References in an approval's message that had no value when the run asked, such as trigger.body.amount, each as written in the message. The message has empty text in their place. A field that was sent as null or as an empty value is not listed. Left out when there are none. The approval can be answered as usual.",
+	}),
 	expires_at: Schema.DateTimeUtc,
 })
 
@@ -9679,7 +9683,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Suggest instruction changes for an agent's open issues")
 			.annotate(
 				OpenApi.Description,
-				"Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first.",
+				"Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -9848,7 +9852,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "List eval runs")
 			.annotate(
 				OpenApi.Description,
-				"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null.",
+				"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalSets.runs",
@@ -9870,7 +9874,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Get an eval run")
 			.annotate(
 				OpenApi.Description,
-				"Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops.",
+				"Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -9889,7 +9893,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Compare two eval runs")
 			.annotate(
 				OpenApi.Description,
-				"See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
+				"See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -11798,7 +11802,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Compare thresholds for a workflow decision")
 			.annotate(
 				OpenApi.Description,
-				"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`.",
+				"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model needs `automations:write`; saved answers can be read with `automations:read`.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",

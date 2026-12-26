@@ -117,3 +117,32 @@ const bindingOf = (auth: StoredCredentialAuth): CredentialAuth => {
 }
 export const decodeCredentialAuth = (text: string): Option.Option<CredentialAuth> =>
 	Option.map(decodeStoredCredentialAuth(text), bindingOf)
+
+/** Whether two credentials are sent to the same targets, matched the same way. */
+export const sameCredentialScope = (one: CredentialAuth, other: CredentialAuth) =>
+	one.scope.match === other.scope.match &&
+	one.scope.targets.length === other.scope.targets.length &&
+	one.scope.targets.every((target, index) => target === other.scope.targets[index])
+
+/** Whether two stored authorizations are of one type and scope, whatever they send or refresh with. */
+export const sameCredentialTypeAndScope = (one: string, other: string) => {
+	const first = Option.getOrNull(decodeStoredCredentialAuth(one))
+	const second = Option.getOrNull(decodeStoredCredentialAuth(other))
+	return (
+		first !== null &&
+		second !== null &&
+		first.type === second.type &&
+		sameCredentialScope(bindingOf(first), bindingOf(second))
+	)
+}
+
+/** Whether two stored authorizations are the same in every field, refresh settings included. */
+export const sameStoredAuth = (one: string, other: string) => {
+	const first = Option.getOrNull(decodeStoredCredentialAuth(one))
+	const second = Option.getOrNull(decodeStoredCredentialAuth(other))
+	return (
+		first !== null &&
+		second !== null &&
+		encodeCredentialAuth(first) === encodeCredentialAuth(second)
+	)
+}

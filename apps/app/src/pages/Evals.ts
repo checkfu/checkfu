@@ -281,7 +281,8 @@ export const Evals = HtmlComponent.component({
 								stackOnSmall: true,
 								rows: sets.items,
 								rowKey: ({ id }) => id,
-								empty: "No eval sets yet. Create one with the API, the CLI or MCP.",
+								empty:
+									"No eval sets yet. Create one with checkfu eval-sets create, the API or MCP.",
 								columns: [
 									{
 										key: "name",
@@ -559,7 +560,7 @@ export const Evals = HtmlComponent.component({
 								],
 							}),
 						),
-				run === undefined || comparison !== undefined
+				run === undefined
 					? null
 					: DataTable<Message, EvalRun["results"][number]>(h, {
 							label: "Cases",
