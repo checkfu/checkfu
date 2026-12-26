@@ -522,6 +522,10 @@ it(
 				expect((yield* log).filter((entry) => entry.startsWith("failed"))).toEqual([
 					"failed turn_failed",
 				])
+				// The thread is free again, so asking again is answered.
+				yield* reply("3", "UONE", thread)
+				yield* pass(1)
+				expect(world.replies.slice(3)).toEqual(["ok"])
 			}),
 		),
 )
@@ -625,6 +629,7 @@ it.each([
 				yield* storeModel("nobody/serves-this")
 				yield* say("1")
 				yield* pass(1)
+				expect(world.replies).toEqual([cannotGoOn])
 				let tries = 0
 				world.platform.answers = (text) => {
 					if (text !== cannotGoOn || ++tries > 1) {
@@ -637,7 +642,7 @@ it.each([
 				}
 				yield* reply("2")
 				yield* pass(3)
-				expect(world.replies.filter((text) => text === cannotGoOn)).toHaveLength(notices)
+				expect(world.replies.slice(1)).toEqual(Array.from({ length: notices }, () => cannotGoOn))
 				expect(
 					(yield* log)
 						.filter((entry) => entry.startsWith("failed") && entry !== "failed turn_failed")
@@ -670,10 +675,7 @@ it(
 					"failed turn_failed",
 				])
 				expect(yield* failedSessions).toEqual([ended, ended])
-				expect(world.replies).toEqual([
-					"I stopped before I could finish that request. You can ask again.",
-					cannotGoOn,
-				])
+				expect(world.replies).toEqual([cannotGoOn, cannotGoOn])
 				yield* archiveSession
 				yield* reply("3")
 				yield* pass(1)

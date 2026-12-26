@@ -196,7 +196,9 @@ export const makeChannelReplies = (given: {
 	readonly reply: Callback.Callback<string>
 	/** Deletes the row with its key. */
 	readonly forget: Callback.Callback<string>
-	readonly turnReply: (session: SessionId, turn: number) => Effect.Effect<TurnReply | undefined>
+	readonly turnReply: (
+		job: Pick<ReplyJob, "session" | "turn" | "thread">,
+	) => Effect.Effect<TurnReply | undefined>
 	/** The turn each of these messages is in now, by its place in the session's events. */
 	readonly messageTurns: (
 		session: SessionId,
@@ -370,7 +372,7 @@ export const makeChannelReplies = (given: {
 				wait.thread === job.thread &&
 				wait.turn < job.turn &&
 				wait.state === "pending" &&
-				(yield* turnReply(job.session, wait.turn))?.type === "reply"
+				(yield* turnReply(wait))?.type === "reply"
 			) {
 				return key
 			}
@@ -419,7 +421,7 @@ export const makeChannelReplies = (given: {
 		}
 		const turn: TurnReply | undefined =
 			job.notice === undefined
-				? yield* turnReply(job.session, job.turn)
+				? yield* turnReply(job)
 				: { type: "reply", text: job.notice.text, failed: false }
 		const sessionEnded = turn?.type === "reply" && turn.sessionEnded === true
 		if (turn !== undefined && !(yield* followMoved(job, sessionEnded))) {

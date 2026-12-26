@@ -1161,7 +1161,7 @@ const channelObject = Effect.gen(function* () {
 				| { readonly text: string; readonly failed: boolean; readonly cut?: boolean }
 				| undefined
 			let pendingReply: { readonly text: string; readonly cut: boolean } | undefined
-			let settled: "requires_action" | "stopped" | "limited" | "silent" | undefined
+			let settled: "requires_action" | "stopped" | "limited" | "ended" | "silent" | undefined
 			let left = false
 			let sessionEnded = false
 			yield* readEvents(
@@ -1173,6 +1173,7 @@ const channelObject = Effect.gen(function* () {
 						"session.status_running",
 						"session.status_idle",
 						"session.status_terminated",
+						"session.archived",
 						"user.message_cancelled",
 						"user.message_steered",
 					],
@@ -1200,8 +1201,11 @@ const channelObject = Effect.gen(function* () {
 						settled = undefined
 						left = false
 					} else if (event.type === "session.status_terminated") {
-						settled = "stopped"
+						settled = "ended"
 						sessionEnded = true
+					} else if (event.type === "session.archived") {
+						// The chat's next message opens a new session.
+						settled = "stopped"
 					} else if (event.type === "session.status_idle") {
 						const decoded = decodeSessionStatusIdlePayload(event.payloadJson)
 						const stopType = Option.isSome(decoded) ? decoded.value.stop_reason?.type : undefined
@@ -1244,12 +1248,13 @@ const channelObject = Effect.gen(function* () {
 			}
 			return settled === undefined
 				? undefined
-				: settled === "stopped" || settled === "limited"
+				: settled === "stopped" || settled === "limited" || settled === "ended"
 					? ({
 							type: "reply",
-							text: settled === "limited" ? LIMIT_REPLY : STOPPED_REPLY,
+							text: { stopped: STOPPED_REPLY, limited: LIMIT_REPLY, ended: ENDED_REPLY }[settled],
 							failed: true,
 							sessionEnded,
+							failedSession: settled === "ended",
 						} as const)
 					: ({ type: settled } as const)
 		})
@@ -2382,7 +2387,20 @@ const channelObject = Effect.gen(function* () {
 				storage,
 				reply,
 				forget,
-				turnReply: readPublishedTurnReply,
+				turnReply: Effect.fnUntraced(function* ({ session, turn, thread }) {
+					const read = yield* readPublishedTurnReply(session, turn)
+					const owned = yield* binding
+					if (read?.type !== "reply" || !("failedSession" in read) || owned === undefined) {
+						return read
+					}
+					// A thread is free once the session that took it has ended, so asking again is answered.
+					const holder = read.failedSession
+						? yield* storage.get<SessionId>(
+								takenKey(yield* conversationIdOf(digest, owned.channel.id, thread)),
+							)
+						: undefined
+					return holder === session ? { ...read, text: STOPPED_REPLY } : read
+				}),
 				messageTurns: readMessageTurns,
 				chat: Effect.map(binding, (owned) => (owned === undefined ? undefined : replyChat(owned))),
 			})
