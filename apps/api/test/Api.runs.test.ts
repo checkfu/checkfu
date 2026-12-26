@@ -424,18 +424,21 @@ describe("Batch runs", () => {
 					const environment = yield* post<{ readonly id: string }>(apiFetch, "/v1/environments", {
 						name: "Orders",
 					})
-					const batch = (prompt: string) =>
+					const batch = (
+						prompt: string,
+						items: ReadonlyArray<unknown> = [{ order: 1 }, { order: 2, note: null }],
+					) =>
 						post<{ readonly error?: { readonly message: string } }>(apiFetch, "/v1/runs/batch", {
 							agent: agent.body.id,
 							environment_id: environment.body.id,
 							prompt,
-							items: [{ order: 1 }, { order: 2, note: null }],
+							items,
 						})
 					for (const reference of ["{{trigger.item.ordr}}", "{{trigger.body.customer}}"]) {
 						const refused = yield* batch(`Decide {{trigger.item.order}} ${reference}.`)
 						expect([refused.status, refused.body.error?.message]).toEqual([
 							400,
-							`The prompt reads ${reference}, which neither an item nor the request has. Correct the name or leave it out.`,
+							`The prompt reads ${reference}, which neither an item nor the request has. Correct the name, leave it out, or send the field as null.`,
 						])
 					}
 					const saved = yield* sendRequest(apiFetch, {
@@ -452,6 +455,9 @@ describe("Batch runs", () => {
 					]) {
 						expect([prompt, (yield* batch(prompt)).status]).toEqual([prompt, 201])
 					}
+					const noted = "Decide {{trigger.item.note}} again."
+					expect((yield* batch(noted, [{ order: 1 }])).status).toBe(400)
+					expect((yield* batch(noted, [{ order: 1, note: null }])).status).toBe(201)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

@@ -2415,7 +2415,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			if (absent !== undefined) {
 				return yield* reject(
 					400,
-					`The prompt reads {{${absent.path}}}, which neither an item nor the request has. Correct the name or leave it out.`,
+					`The prompt reads {{${absent.path}}}, which neither an item nor the request has. Correct the name, leave it out, or send the field as null.`,
 					{ code: ERROR_CODES.automationGraphUnusable },
 				)
 			}

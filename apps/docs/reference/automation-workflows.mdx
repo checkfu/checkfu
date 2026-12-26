@@ -119,9 +119,9 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/runs/batch" \
 
 `concurrency`, `timeout` and `item_spend_limit_micro_usd` are also accepted. The answer is the Automation run: read its items with the call above. The run ends `succeeded` once every item has an outcome, also when some failed, so read `summary.failed` for how many did. Set `run_budget_micro_usd` to hold the whole run to one limit, or `item_spend_limit_micro_usd` to hold each item to one. With neither, only the Agent's own Session limit holds each item, and the workspace's [budgets](/concepts/budgets) hold the rest.
 
-A prompt that reads a field no item has, such as a misspelled `{{trigger.item.ordr}}`, is refused with `400` before anything runs. A field that only some items have is empty for the others. A prompt that reads no item is sent as it is, once per item.
+A prompt that reads a field no item has, such as a misspelled `{{trigger.item.ordr}}`, is refused with `400` before anything runs. Correct the name, leave it out, or send the field as null. A field that only some items have is empty for the others. A prompt that reads no item is sent as it is, once per item.
 
-A request sent again with the same `Idempotency-Key` returns the same run, also when the Agent has a new version since.
+A request sent again with the same `Idempotency-Key` returns the same run, also when the Agent has a new version since. The exception is a request whose prompt reads a field no item has: it is refused, also when an earlier version of Checkfu started a run for it.
 
 The run belongs to an Automation made for the prompt, the Agent version and the settings, which later requests with the same ones use again. It counts toward the workspace's limit of 100 live Automations, so put what changes between requests in the items, not in the prompt.
 
