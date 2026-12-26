@@ -1,5 +1,6 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import type * as HttpClientRequest from "effect/http/HttpClientRequest"
 
 export interface SigintController {
 	readonly register: (handler: () => boolean) => () => void
@@ -51,3 +52,11 @@ export const withSigintHandler = <A, E, R>(
 			return yield* effect
 		}),
 	)
+
+/** The writes that were sent and are not answered yet, for what to say when a signal stops the CLI. */
+export const UnansweredWrites = Context.Reference<Set<HttpClientRequest.HttpClientRequest>>(
+	"@checkfu/cli/UnansweredWrites",
+	{
+		defaultValue: () => new Set(),
+	},
+)

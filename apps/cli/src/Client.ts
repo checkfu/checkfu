@@ -60,6 +60,7 @@ import {
 import type { CliFailure } from "./Errors.ts"
 import { COMMAND, LOGIN_COMMAND } from "./Invocation.ts"
 import type { SavedConnection } from "./SavedConnection.ts"
+import { UnansweredWrites } from "./Signals.ts"
 import { writeStderrLine } from "./TerminalOutput.ts"
 
 export { DEFAULT_API_URL }
@@ -444,19 +445,34 @@ const withFirstAnswerLimit = (http: HttpClient.HttpClient, limit: Duration.Durat
 		})
 	})
 
+const makeWriteWatch =
+	(unanswered: Set<HttpClientRequest.HttpClientRequest>) =>
+	<A, E, R>(request: HttpClientRequest.HttpClientRequest, answer: Effect.Effect<A, E, R>) =>
+		isWrite(request)
+			? Effect.suspend(() => {
+					unanswered.add(request)
+					return Effect.ensuring(
+						answer,
+						Effect.sync(() => unanswered.delete(request)),
+					)
+				})
+			: answer
+
 /**
  * Makes a write whose good answer does not decode fail with that answer, since a schema error names no
  * request. The client decodes an answer in the fiber that got it.
  */
-const makeWriteAnswers = () => {
+const makeWriteAnswers = (watch: ReturnType<typeof makeWriteWatch>) => {
 	const answers = new WeakMap<object, HttpClientResponse.HttpClientResponse>()
 	return {
 		keep: <E, R>(http: HttpClient.HttpClient.With<E, R>) =>
-			HttpClient.tap(http, (response) =>
-				Effect.withFiber((fiber) => {
-					answers.set(fiber, response)
-					return Effect.void
-				}),
+			HttpClient.tap(
+				HttpClient.transform(http, (answer, request) => watch(request, answer)),
+				(response) =>
+					Effect.withFiber((fiber) => {
+						answers.set(fiber, response)
+						return Effect.void
+					}),
 			),
 		name: <A, E, R>(
 			decoded: Effect.Effect<A, E, R>,
@@ -465,7 +481,7 @@ const makeWriteAnswers = () => {
 				const response = answers.get(fiber)
 				return response === undefined || !isWrite(response.request)
 					? decoded
-					: Effect.mapError(decoded, (error) =>
+					: Effect.mapError(watch(response.request, decoded), (error) =>
 							Schema.isSchemaError(error)
 								? new HttpClientError.HttpClientError({
 										reason: new HttpClientError.DecodeError({
@@ -514,7 +530,7 @@ export const makeCheckfuClient = <R = never>(
 				`Unexpected HTTP ${status} redirect (redirects are not followed). Check --base-url.`,
 		})
 
-		const writeAnswers = makeWriteAnswers()
+		const writeAnswers = makeWriteAnswers(makeWriteWatch(yield* UnansweredWrites))
 		const api = yield* makeCheckfuHttpApiClientWith({
 			baseUrl,
 			httpClient: writeAnswers.keep(authedHttpClient),
