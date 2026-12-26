@@ -1,5 +1,7 @@
 import { expect, it } from "@effect/vitest"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import {
 	ACTION_REQUIRED_EXIT_CODE,
 	AUTH_EXIT_CODE,
@@ -225,6 +227,46 @@ it.live("exits 1 when the check a run was asked for did not pass, and keeps its 
 			}
 			const rejected = yield* commands["runs create"]("be rejected", ...schema)
 			expect(rejected.exitCode).toBe(AUTH_EXIT_CODE)
+		}),
+	),
+)
+
+it.live("says that a turn was interrupted, where it ran and where it is replayed", () =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const started = yield* Deferred.make<string>()
+			const stopped = yield* Deferred.make<void>()
+			const cli = yield* makeTestServer({
+				generate: ({ session_id, turn }) =>
+					turn > 1
+						? Effect.succeed(reply)
+						: Effect.andThen(
+								Deferred.succeed(started, session_id),
+								Effect.andThen(
+									Deferred.await(stopped),
+									Effect.fail({ _tag: "TurnInterrupted" as const }),
+								),
+							),
+				interrupt: () => Effect.asVoid(Deferred.succeed(stopped, undefined)),
+			})
+			const running = yield* Effect.forkChild(cli.run(["run", "write a book"], { env }))
+			const session = yield* Deferred.await(started)
+			const interrupt = ["--event", '{"type":"user.interrupt"}']
+			const sent = yield* cli.run(
+				["sessions:events", "send", "--session-id", session, ...interrupt],
+				{ env },
+			)
+			expect(sent.exitCode, sent.stderr).toBe(0)
+			const ended = yield* Fiber.join(running)
+			expect(ended.exitCode).toBe(FAILURE_EXIT_CODE)
+			expect(ended.stderr).toContain("was interrupted.")
+
+			const replayed = yield* cli.run(["sessions", "connect", session, "--after", "0"], {
+				env,
+				stdin: "again\n",
+			})
+			expect(replayed.stderr).toContain("[interrupt]\n")
+			expect(replayed.stderr).toContain("[status: idle (interrupted)]\n")
 		}),
 	),
 )
