@@ -1,6 +1,6 @@
 # Upgrade from 0.0.9 in this order
 
-If you have one server and one app that creates sessions, sends messages and reads events, this is enough:
+If you have one server and one app that creates sessions, sends messages and reads events, these are your steps:
 
 - **Before the deploy:** decide what a turn may cost (step 2), check the settings (step 3), export again those that a deploy does not save (step 4), and see whether your agents run on a model named in step 9. There is no way back to 0.0.9, so try the upgrade on a separate stage first if you can (step 1).
 - **In the app, also before:** pass `allowUnknownEventTypes` (step 5), remove `harness` (step 6), and look for the requests in step 13. Steps 7 and 8 count if it filters by time or interrupts turns.
@@ -18,7 +18,7 @@ Read these too if you have:
 - A self-hosted runner: step 17, and what is said about runners at the deploy.
 - Session tokens with an `actor`, or requests to `/runtime`: the points under "As soon as the new server answers".
 
-Everything under "Breaking changes" in these release notes holds for this upgrade too.
+This page has what most apps meet. Everything under "Breaking changes" in these release notes holds for this upgrade too: look there for what else you use.
 
 If your app has `@checkfu/sdk` from npm: the newest version there before this release is 0.0.6. What this page says about the clients of 0.0.9 holds for it too, at the same steps. It also does not know the event type `user.message_cancelled` (step 5), nor some answers that a server of 0.0.9 already gives, above all these two:
 
