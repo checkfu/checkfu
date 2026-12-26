@@ -4431,6 +4431,89 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 		}),
 	))
 
+it.each(["agent", "batch"])(
+	"refuses a version the Agent of a workflow's %s step does not have",
+	(type) =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const graph = (version: number) => ({
+					start: "work",
+					nodes: {
+						work: {
+							type,
+							...(type === "batch" ? { items: "[1,2]" } : {}),
+							prompt: "Handle the item",
+							agent: { type: "agent", id: agentId, version },
+							environment_id: environmentId,
+							then:
+								type === "batch"
+									? { out: null, error: null }
+									: { done: null, needs_action: null, error: null },
+						},
+					},
+				})
+				const save = (path: string, body: unknown) =>
+					call<ErrorBody & { readonly id: string }>(apiFetch, "POST", path, body)
+				const refused = yield* save("/v1/automations", { name: "Pinned", ...graph(2) })
+				expect([refused.status, refused.body.error]).toMatchObject([
+					404,
+					{ message: `${type === "batch" ? "work: " : ""}Agent ${agentId} has no version 2.` },
+				])
+				const created = yield* save("/v1/automations", { name: "Pinned", ...graph(1) })
+				expect(created.status).toBe(201)
+				const updated = yield* save(`/v1/automations/${created.body.id}`, graph(2))
+				expect([updated.status, updated.body.error]).toEqual([404, refused.body.error])
+			}),
+		),
+)
+
+it("renames, pauses and archives an automation stored with a batch step's version its Agent does not have", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const nodes = {
+				work: {
+					type: "batch",
+					items: "[1,2]",
+					prompt: "Handle the item",
+					agent: { type: "agent", id: agentId, version: 1 },
+					environment_id: environmentId,
+					then: { out: null, error: null },
+				},
+			}
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Older",
+				start: "work",
+				nodes,
+			})
+			expect(created.status).toBe(201)
+			// An earlier release saved the step without asking whether the Agent has the version.
+			const stored = (yield* AutomationClient).forAutomation(created.body.id)
+			const config = yield* stored.getConfig()
+			if (config === null) {
+				throw new Error("The automation has no configuration.")
+			}
+			yield* stored.upsertConfig({
+				...config,
+				graphJson: config.graphJson.replace('"version":1', '"version":7'),
+			})
+
+			const path = `/v1/automations/${created.body.id}`
+			const renamed = yield* call<AutomationBody>(apiFetch, "POST", path, { name: "Newer" })
+			expect([renamed.status, renamed.body.name]).toEqual([200, "Newer"])
+			expect(renamed.body).toMatchObject({ nodes: { work: { agent: { version: 7 } } } })
+			const schedule = { type: "cron", expression: "0 9 * * *", timezone: "UTC" }
+			expect((yield* call(apiFetch, "POST", path, { schedule })).status).toBe(200)
+			for (const action of ["pause", "unpause", "archive"]) {
+				expect([action, (yield* call(apiFetch, "POST", `${path}/${action}`)).status]).toEqual([
+					action,
+					200,
+				])
+			}
+		}),
+	))
+
 it("refuses to archive or delete an agent or environment only a batch step names, until the automation is archived", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
