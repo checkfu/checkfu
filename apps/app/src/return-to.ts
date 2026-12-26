@@ -6,7 +6,9 @@ export const returnTo = (value: unknown): string | undefined => {
 	}
 	try {
 		const url = new URL(value, BASE)
-		return url.origin === BASE && !url.pathname.startsWith("/sign-in")
+		return url.origin === BASE &&
+			!url.pathname.startsWith("//") &&
+			!url.pathname.startsWith("/sign-in")
 			? `${url.pathname}${url.search}${url.hash}`
 			: undefined
 	} catch {

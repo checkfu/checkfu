@@ -10,6 +10,7 @@ import {
 import {
 	AGENT_SCOPE_CHANGED,
 	AUTOMATION_SCOPE_CHANGED,
+	DASHBOARD_KEY_HEADER,
 	DASHBOARD_SCOPE_CHANGED,
 	DASHBOARD_SCOPE_HEADER,
 	DASHBOARD_SCOPE_RELOAD,
@@ -173,6 +174,10 @@ const boundedText = async (request: Request, limit: number): Promise<string | un
 	}
 }
 
+const keyHeader = async (subject: string) => ({
+	[DASHBOARD_KEY_HEADER]: await signOwnerMessage(subject, "signed-in-key"),
+})
+
 const signIn = async (request: Request, env: Env, now: number): Promise<Response> => {
 	if (
 		env.CHECKFU_DASHBOARD_SECRET === undefined ||
@@ -210,16 +215,18 @@ const signIn = async (request: Request, env: Env, now: number): Promise<Response
 	if (result?.type !== "opened") {
 		return new Response(null, { status: 401 })
 	}
+	const subject = await signOwnerMessage(env.CHECKFU_DASHBOARD_SECRET, "subject:" + key)
 	return new Response(null, {
 		status: 204,
 		headers: {
+			...(await keyHeader(subject)),
 			"set-cookie": cookie(
 				await issueSession(
 					env.CHECKFU_DASHBOARD_SECRET,
 					new URL(request.url).origin,
 					now,
 					result.token,
-					await signOwnerMessage(env.CHECKFU_DASHBOARD_SECRET, "subject:" + key),
+					subject,
 				),
 				SESSION_SECONDS,
 			),
@@ -395,7 +402,10 @@ export default {
 							},
 						})
 			}
-			return new Response(null, { status: 204, headers: NO_STORE })
+			return new Response(null, {
+				status: 204,
+				headers: { ...NO_STORE, ...(await keyHeader(key)) },
+			})
 		}
 		if (url.pathname === "/auth/deployment" && request.method === "GET") {
 			if (!(await signedIn(request, env, now))) {

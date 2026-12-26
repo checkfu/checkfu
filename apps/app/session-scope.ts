@@ -1,4 +1,6 @@
 export const DASHBOARD_SCOPE_HEADER = "checkfu-dashboard-scope"
+/** Names the key of a sign-in without revealing it. The same key always gives the same value. */
+export const DASHBOARD_KEY_HEADER = "checkfu-dashboard-key"
 export const DASHBOARD_SCOPE_CHANGED = "dashboard_scope_changed"
 export const DASHBOARD_SCOPE_REQUEST = "requested"
 export const DASHBOARD_SCOPE_RELOAD =
