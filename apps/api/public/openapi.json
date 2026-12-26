@@ -26003,7 +26003,7 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_testAutomation",
-					"readOnly": true
+					"destructive": false
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key"],
@@ -34321,7 +34321,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one.",
+				"description": "Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`.",
 				"summary": "Compare thresholds for a workflow decision",
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "calibration",
@@ -45630,6 +45630,7 @@
 					"session_queue_full",
 					"model_retired",
 					"admission_timeout",
+					"message_cancelled",
 					"idempotency_key_reused",
 					"agent_model_unavailable",
 					"automation_reference_unavailable",

@@ -948,7 +948,15 @@ it.skipIf(!required && !chrome)(
 									}),
 								"the server-side title search",
 							)
-							await row("River Maps")
+							// The list keeps its rows until the answer is in, and "River Maps" was one of them.
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const rows = document.querySelector("tbody")?.innerText ?? ""
+										return rows.includes("River Maps") && !rows.includes("Reading note")
+									})()`),
+								"the answered title search",
+							)
 							expect(await evaluate<number>("document.querySelectorAll('tbody tr').length")).toBe(1)
 							await viewport(390)
 							const narrowResult = await evaluate<{

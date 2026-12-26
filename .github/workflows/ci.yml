@@ -149,7 +149,7 @@ jobs:
           CHECKFU_TEST_PYTHON="$py" bun run --cwd tools/release test Python.test.ts
       # New image tags are published only after merge. Exercise the same build context locally.
       - name: Build unpublished runner image for the installed package test
-        if: matrix.leg.name == 'release'
+        if: github.event_name != 'push' && matrix.leg.name == 'release'
         shell: bash
         run: |
           image="ghcr.io/checkfu/sandbox:$(bun apps/cli/scripts/Image.ts)"
@@ -163,7 +163,11 @@ jobs:
             dockerfile=$(jq -er '.dockerfile' <<< "$spec")
             docker build --platform linux/amd64 --tag "$image" --file "$context/$dockerfile" "$context"
           fi
-      - run: bun x turbo run test test:package $TURBO_AFFECTED --continue ${{ matrix.leg.filter }}
+      - run: bun x turbo run test $TURBO_AFFECTED --continue ${{ matrix.leg.filter }}
+      # On main, journeys (clients) runs this file.
+      - if: ${{ !cancelled() && github.event_name != 'push' && matrix.leg.name == 'release' }}
+        name: Test the installed packages
+        run: bun x turbo run test:package $TURBO_AFFECTED --filter=@checkfu/release
       - if: ${{ !cancelled() && github.event_name != 'push' && matrix.leg.name == 'cli' }}
         name: Check executable documentation
         run: bun x turbo run test:docs --affected --filter=@checkfu/release

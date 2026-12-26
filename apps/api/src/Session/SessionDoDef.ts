@@ -34,7 +34,6 @@ import type * as Stream from "effect/Stream"
 import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
 import type { SessionMountChange } from "./SessionMountChange.ts"
 import type {
-	ContainerRebuildSeed,
 	JournalStepSummary,
 	ModelAdmission,
 	OpenSessionInput,
@@ -472,7 +471,6 @@ export type SessionObjectShape = {
 		readonly compactionSummary?: string | null
 		readonly stepSchemaVersion?: number
 	}) => Effect.Effect<JournalStepSummary>
-	readonly rebuildSeedForContainer: (maxRecentSteps?: number) => Effect.Effect<ContainerRebuildSeed>
 	readonly exportForkSnapshot: (
 		atSeq?: number,
 		options?: SessionForkExportOptions,

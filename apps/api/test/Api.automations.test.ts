@@ -5721,6 +5721,279 @@ it(
 	},
 )
 
+it.each([
+	["revision", "time limit passes"],
+	["revision", "run is cancelled"],
+	["revision", "message is taken back"],
+	["revision", "message is taken back before a later turn"],
+	["prompt", "time limit passes"],
+	["prompt", "run is cancelled"],
+	["prompt", "message is taken back"],
+	["prompt", "message is taken back before a later turn"],
+] as const)(
+	"leaves another person's turn alone while an agent step's %s waits behind it and its %s",
+	{ timeout: 60_000 },
+	(sent, when) => {
+		const ours = sent === "revision" ? "Revise your previous reply" : "Write the draft."
+		const reviewing = Promise.withResolvers<void>()
+		const review = Promise.withResolvers<void>()
+		const blocker = Promise.withResolvers<void>()
+		const answer = Promise.withResolvers<void>()
+		const asked: Array<string> = []
+		const stopped: Array<string> = []
+		const judge: typeof fetch = async () => {
+			reviewing.resolve()
+			await review.promise
+			return Response.json({
+				answers: { ready: { type: "noul", noul: 0.05 } },
+				usage: { input_tokens: 10 },
+			})
+		}
+		const until = <A, R>(read: Effect.Effect<A, never, R>, done: (value: A) => boolean) =>
+			read.pipe(
+				Effect.repeat({ until: done, schedule: Schedule.spaced("20 millis"), times: 500 }),
+				Effect.tap((value) =>
+					Effect.sync(() => expect(done(value), JSON.stringify(value)).toBe(true)),
+				),
+			)
+		return run(
+			(apiFetch, _fireRunAlarm, fireSessionAlarm) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "A step behind another person",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Write the draft."),
+						start: "draft",
+						nodes: {
+							draft: {
+								type: "agent",
+								timeout: 6,
+								...(sent === "revision"
+									? {
+											criteria: {
+												checks: [{ name: "ready", ask: "Is it ready?" }],
+												max_attempts: 2,
+											},
+											then: { done: "finish", not_met: null, needs_action: null, error: null },
+										}
+									: { then: { done: "finish", needs_action: null, error: null } }),
+							},
+							finish: { type: "end", result: "finished" },
+						},
+					})
+					expect(saved.status).toBe(201)
+					let other: string | undefined
+					if (sent === "prompt") {
+						// The one running session keeps the step's session open without its first turn.
+						const limits = { max_running_sessions: 1 }
+						const workspace = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`
+						expect((yield* call(apiFetch, "POST", workspace, { limits })).status).toBe(200)
+						const created = yield* call<{ id: string }>(apiFetch, "POST", "/v1/sessions", {
+							agent: agentId,
+							environment_id: environmentId,
+						})
+						other = created.body.id
+						yield* call(apiFetch, "POST", `/v1/sessions/${other}/runs`, { prompt: "Other work" })
+						yield* until(Effect.succeed(asked), (texts) => texts.includes("Other work"))
+					}
+					const queued = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${saved.body.id}/run`,
+					)
+					const sessionId = `sess_${queued.body.automation_id}_${queued.body.run}_draft`
+					const session = `/v1/sessions/${sessionId}`
+					if (sent === "revision") {
+						yield* Effect.promise(() => reviewing.promise)
+					} else {
+						yield* until(call(apiFetch, "GET", session), ({ status }) => status === 200)
+					}
+					const bob = (prompt: string) =>
+						call(apiFetch, "POST", `${session}/runs`, { prompt, actor: "bob", admission: "queue" })
+					expect((yield* bob("Note from Bob")).status).toBe(201)
+					review.resolve()
+					blocker.resolve()
+					if (other !== undefined) {
+						yield* until(
+							Effect.as(
+								Effect.andThen(fireSessionAlarm(other), fireSessionAlarm(sessionId)),
+								asked,
+							),
+							(texts) => texts.includes("Note from Bob"),
+						)
+					}
+					const waiting = call<{ data: ReadonlyArray<{ id: string }> }>(
+						apiFetch,
+						"GET",
+						`${session}/inputs`,
+					)
+					const inputs = yield* until(waiting, ({ body }) => JSON.stringify(body).includes(ours))
+					yield* until(Effect.succeed(asked), (texts) => texts.includes("Note from Bob"))
+					const askedBefore = [...asked]
+					const path = `/v1/automation_runs/${queued.body.id}`
+					if (when === "run is cancelled") {
+						expect((yield* call(apiFetch, "POST", `${path}/cancel`)).status).toBe(200)
+					}
+					if (when.startsWith("message is taken back")) {
+						const input = inputs.body.data.find((entry) => JSON.stringify(entry).includes(ours))
+						const back = yield* call(
+							apiFetch,
+							"DELETE",
+							`${session}/inputs/${encodeURIComponent(input?.id ?? "")}`,
+						)
+						expect(back.status).toBe(200)
+						if (when.endsWith("before a later turn")) {
+							expect((yield* bob("Later note")).status).toBe(201)
+							askedBefore.push("Later note")
+						}
+						answer.resolve()
+					}
+					const finished = yield* until(
+						call<RunBody>(apiFetch, "GET", path),
+						({ body }) => body.status !== "queued" && body.status !== "running",
+					)
+					expect(finished.body).toMatchObject(
+						when === "run is cancelled"
+							? { status: "cancelled" }
+							: {
+									status: "failed",
+									error: {
+										type:
+											when === "time limit passes"
+												? "workflow_agent_timeout"
+												: "workflow_agent_message_cancelled",
+									},
+								},
+					)
+					expect((yield* waiting).body.data).toEqual([])
+					answer.resolve()
+					yield* until(
+						call<{ status: string }>(apiFetch, "GET", session),
+						({ body }) => body.status === "idle",
+					)
+					expect(stopped).toEqual([])
+					expect(asked).toEqual(askedBefore)
+				}).pipe(
+					Effect.ensuring(
+						Effect.sync(() => {
+							review.resolve()
+							blocker.resolve()
+							answer.resolve()
+						}),
+					),
+				),
+			// The running limit counts by the time the sessions report.
+			sent === "prompt" ? Date.now : undefined,
+			judge,
+			undefined,
+			undefined,
+			{
+				respond: async (model, context, signal) => {
+					const text = extractLastUserText(context)
+					asked.push(text)
+					signal?.addEventListener("abort", () => stopped.push(text))
+					if (text === "Note from Bob") {
+						await answer.promise
+					}
+					if (text === "Other work") {
+						await blocker.promise
+					}
+					return makeAssistantReply(model, null, `Done: ${text}`, 4, 2)
+				},
+			},
+		)
+	},
+)
+
+it(
+	"sends a batch item's prompt after another person took its session's first turn",
+	{ timeout: 60_000 },
+	() => {
+		const blocker = Promise.withResolvers<void>()
+		const asked: Array<string> = []
+		const until = <A, R>(read: Effect.Effect<A, never, R>, done: (value: A) => boolean) =>
+			read.pipe(
+				Effect.repeat({ until: done, schedule: Schedule.spaced("20 millis"), times: 500 }),
+				Effect.tap((value) =>
+					Effect.sync(() => expect(done(value), JSON.stringify(value)).toBe(true)),
+				),
+			)
+		return run(
+			(apiFetch, _fireRunAlarm, fireSessionAlarm) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "A batch behind another person",
+						agent: agentId,
+						environment_id: environmentId,
+						start: "classify",
+						nodes: {
+							classify: {
+								type: "batch",
+								items: "{{trigger.body.items}}",
+								prompt: "Classify {{trigger.item}}.",
+								then: { out: "done", error: null },
+							},
+							done: { type: "end", result: "{{nodes.classify.output.done}} done" },
+						},
+					})
+					expect(saved.status, JSON.stringify(saved.body)).toBe(201)
+					const limits = { max_running_sessions: 1 }
+					const workspace = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`
+					expect((yield* call(apiFetch, "POST", workspace, { limits })).status).toBe(200)
+					const other = yield* call<{ id: string }>(apiFetch, "POST", "/v1/sessions", {
+						agent: agentId,
+						environment_id: environmentId,
+					})
+					yield* call(apiFetch, "POST", `/v1/sessions/${other.body.id}/runs`, {
+						prompt: "Other work",
+					})
+					yield* until(Effect.succeed(asked), (texts) => texts.includes("Other work"))
+					const queued = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${saved.body.id}/run_with_input`,
+						{ input: { items: ["a"] } },
+					)
+					expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+					const sessionId = `sess_${saved.body.id}_${queued.body.run}_classify_0`
+					const session = `/v1/sessions/${sessionId}`
+					yield* until(call(apiFetch, "GET", session), ({ status }) => status === 200)
+					const note = { prompt: "Note from Bob", actor: "bob", admission: "queue" }
+					expect((yield* call(apiFetch, "POST", `${session}/runs`, note)).status).toBe(201)
+					blocker.resolve()
+					const finished = yield* until(
+						Effect.forEach([other.body.id, sessionId], fireSessionAlarm, { discard: true }).pipe(
+							Effect.andThen(
+								call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+							),
+						),
+						({ body }) => body.status !== "queued" && body.status !== "running",
+					)
+					expect(finished.body).toMatchObject({ status: "succeeded", result: "1 done" })
+					expect(asked).toEqual(["Other work", "Note from Bob", "Classify a."])
+				}).pipe(Effect.ensuring(Effect.sync(() => blocker.resolve()))),
+			// The running limit counts by the time the sessions report.
+			Date.now,
+			undefined,
+			undefined,
+			undefined,
+			{
+				respond: async (model, context) => {
+					const text = extractLastUserText(context)
+					asked.push(text)
+					if (text === "Other work") {
+						await blocker.promise
+					}
+					return makeAssistantReply(model, null, `Done: ${text}`, 4, 2)
+				},
+			},
+		)
+	},
+)
+
 it(
 	"reads a new agent visit's reply separately from the previous visit's revision",
 	{ timeout: 60_000 },

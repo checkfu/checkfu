@@ -4778,6 +4778,7 @@ it(
 			const link = { sender: paired?.sender, vault_ids: [vault.id] }
 			expect((yield* api("POST", `${at}/identities`, link)).status).toBe(201)
 			expect((yield* api("POST", `${at}/identities`, link)).status).toBe(409)
+			yield* until(() => made().length > 1)
 			expect(made()).toHaveLength(2)
 			expect(made()[1]).toEqual(created(binding.id, paired?.id ?? ""))
 
@@ -4794,7 +4795,7 @@ it(
 )
 
 it(
-	"repeats the same event, records it once and answers once when linking a sender is cut after its event went out",
+	"repeats the same event, records it once and answers once when linking a sender is cut after its event was queued",
 	{ timeout: 90_000 },
 	installationFixture(({ create, post, api, until, events, replies, storage }) =>
 		Effect.gen(function* () {
@@ -4808,15 +4809,18 @@ it(
 			const { code } = (yield* Effect.promise(() => offered.json())) as { code: string }
 
 			const put = storage.put
+			let queued = false
 			let cuts = 0
 			Object.assign(storage, {
-				put: (key: string, value: unknown) =>
-					key.startsWith("pairing-reply:") && made().length === 1 && cuts++ === 0
-						? Effect.die(new Error("The channel stopped after the event went out."))
-						: put(key, value),
+				put: (key: string, value: unknown) => {
+					queued ||= key.startsWith("webhook-event:")
+					return key.startsWith("pairing-reply:") && queued && cuts++ === 0
+						? Effect.die(new Error("The channel stopped after the event was queued."))
+						: put(key, value)
+				},
 			})
 			yield* post(binding.path, yield* signedNumberText("wamid.Y3V0", code))
-			yield* until(() => replies.length > 0)
+			yield* until(() => replies.length > 0 && made().length > 1)
 
 			expect(cuts).toBeGreaterThan(0)
 			expect(made()).toHaveLength(2)
