@@ -2,6 +2,7 @@
 import { waitFor } from "@testing-library/dom"
 import { afterEach, beforeAll, expect, it, vi } from "vitest"
 import type { JsonAutomation, JsonAutomationRun } from "@checkfu/sdk/client"
+import type { BudgetStop } from "../src/budget-stop.ts"
 import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
 import { mountRoute, stubApi } from "./native-dom.ts"
 
@@ -86,12 +87,14 @@ const openRun = async (
 	run: Partial<JsonAutomationRun>,
 	{
 		error = null,
+		budgetStop,
 		nodes = { agent: { type: "agent" } },
 		status = "active",
 		role = "member",
 		rerun = () => ({ status: 201, body: { ...started, id: "arun_auto_sweep_5", run: 5 } }),
 	}: {
 		readonly error?: { readonly type: string; readonly message: string } | null
+		readonly budgetStop?: BudgetStop
 		readonly nodes?: JsonAutomation["nodes"]
 		readonly status?: "active" | "archived"
 		readonly role?: string
@@ -134,7 +137,20 @@ const openRun = async (
 			case "/v1/automation_runs/arun_auto_sweep_4/approval":
 				return { body: { run_id: started.id, resolution: "approved" } }
 			case `/v1/sessions/${SESSION}/runs`:
-				return { body: { data: [{ turn: 1, error }], next_page: null } }
+				return {
+					body: {
+						data: [
+							{
+								turn: 1,
+								error,
+								...(budgetStop === undefined
+									? {}
+									: { stop_reason: { type: "budget_reached" }, budget_stop: budgetStop }),
+							},
+						],
+						next_page: null,
+					},
+				}
 			case `/v1/agents/${agent.id}`:
 				return { body: { ...agent, name: "Triage" } }
 			default:
@@ -145,6 +161,25 @@ const openRun = async (
 	await waitFor(() => expect(page.container.textContent).toContain("Recorded"), { timeout: 10_000 })
 	return { page, asked, reruns }
 }
+
+it.each([
+	{
+		limit: "automation_run",
+		says: "Raise the run budget on the automation whose run is spent, then rerun",
+		link: true,
+	},
+	{ limit: "session", says: "Raise the limit, then send a message", link: false },
+] as const)("says that the $limit limit stopped the first turn, and what helps", async (stop) => {
+	const { page } = await openRun(
+		{
+			first_turn: { status: "failed", stop_reason: "budget_reached", event_seq: 6, updated_at: at },
+		},
+		{ budgetStop: { reason: "limit_reached", budget: null, limit: stop.limit } },
+	)
+	await waitFor(() => expect(problem(page.container)?.textContent).toContain(stop.says))
+	expect(control(page.container, "Review automation") !== undefined).toBe(stop.link)
+	expect(control(page.container, "Show failed turn")).toBeDefined()
+})
 
 it("shows why the first turn failed like any failed step, with the way to the turn and the keys", async () => {
 	const { page } = await openRun(firstTurn("failed"), { error: rejectedKey })

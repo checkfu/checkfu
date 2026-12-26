@@ -83,7 +83,7 @@ The event stream's names for a Session's moments are accepted too: `session.stat
 | **Model**            | `model.retiring`                                                                                                                                                              |
 | **Webhook**          | `webhook.disabled` (includes `reason`), `webhook.test` (test endpoint only)                                                                                                   |
 
-`automation_run.failed` is sent when an Automation run fails. A run whose last step is an agent sends `automation_run.succeeded` once the agent's Session has started, so a turn that fails there sends `session.status_idled` instead. The run's `first_turn` shows how that turn ended.
+`automation_run.failed` is sent when an Automation run fails. A run whose last step is an agent sends `automation_run.succeeded` once the agent's Session has started, so a turn that fails there sends `session.status_idled` instead. The run's `first_turn` shows how that turn ended. No event says which spend limit stopped a turn: read [`budget_stop`](/reference/events#stop-reasons) on the Session's run or its `session.status_idle`.
 
 `automation_run.waiting` is sent each time a run, or one of its parallel branches, starts to wait for an approval, a signal or a delay. Its `data.id` is always the run. Read the run to see what it waits for and until when: `wait` for the run itself, `branch_waits` for its branches, each with the `branch_id` to answer with. See [Automations](/concepts/automations) for how an approval is answered.
 
