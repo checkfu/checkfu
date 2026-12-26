@@ -982,6 +982,58 @@ it("keeps the declared Vault list current on refresh", async () => {
 	}
 }, 30_000)
 
+it("names the vault a paused automation lost and opens the form that sets another", async () => {
+	const paused: JsonAutomation = {
+		...automation,
+		status: "paused",
+		pause_reason: "resource_unavailable",
+		vault_ids: ["vlt_kept", "vlt_reports", "vlt_gone"],
+	}
+	stubApi(({ path }) => {
+		if (path === "/v1/vaults/vlt_gone") {
+			return { status: 404, body: { error: { message: "Vault vlt_gone not found." } } }
+		}
+		if (path.startsWith("/v1/vaults/vlt_")) {
+			const id = path.slice("/v1/vaults/".length)
+			return {
+				body: {
+					id,
+					type: "vault",
+					metadata: {},
+					display_name: id === "vlt_kept" ? "Kept" : "Report accounts",
+					custody: { storing: 0, held: 0, erasing: 0 },
+					created_at: automation.created_at,
+					updated_at: automation.created_at,
+					archived_at: id === "vlt_kept" ? null : automation.created_at,
+				},
+			}
+		}
+		if (path.split("?")[0] === "/v1/agents/agent_1") {
+			return { body: { ...agentFixture, version: automation.agent.version } }
+		}
+		if (path === "/v1/environments/env_1") {
+			return { body: { id: "env_1", name: "Cloud", version: 1, archived_at: null } }
+		}
+		return { body: path === endpoint ? paused : emptyPage }
+	})
+	const page = await openAutomation()
+	try {
+		const link = await page.findByRole("link", { name: "Report accounts" })
+		expect(link.getAttribute("href")).toBe("/vaults/vlt_reports")
+		const notice = link.closest("p")?.parentElement
+		expect(notice?.textContent).toContain("Report accounts is archived")
+		expect(notice?.textContent).toContain("vlt_gone is deleted")
+		expect(notice?.textContent).not.toContain("Kept")
+		await click(button(page.container, "Choose another vault"))
+		await waitFor(() => expect(page.container.querySelector("form")).not.toBeNull(), {
+			timeout: 5000,
+		})
+		expect(page.queryByText("Choose another vault")).toBeNull()
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("shows guidance for the recorded pause reason and follows the current server status", async () => {
 	let current: JsonAutomation = {
 		...automation,

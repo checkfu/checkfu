@@ -1087,7 +1087,13 @@ export const Automation = Html.component({
 							})
 						: [
 								automation.status === "paused" && automation.pause_reason !== "manual"
-									? PauseGuidance(h, { props: { reason: automation.pause_reason } })
+									? PauseGuidance(h, {
+											props: {
+												reason: automation.pause_reason,
+												vaultIds: automation.vault_ids,
+											},
+											onEmit: { Edit: () => Message.Edit() },
+										})
 									: null,
 								h.div.attrs(sx(styles.overview)).children(
 									renderRuns(zone),

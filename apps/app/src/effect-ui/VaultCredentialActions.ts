@@ -4,8 +4,13 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Redacted, Schema } from "effect"
 import { ConfirmAction, Erasure } from "./ConfirmAction.ts"
+import { loadingPart } from "./loadingPart.ts"
 import { SecretField, styles } from "./VaultControls.ts"
 import { Credential, Custody, Outcome, WriteVault } from "./VaultData.ts"
+
+const VaultUses = Component.lazy("VaultUses", () =>
+	import("../pages/VaultUses.ts").then(({ VaultUses }) => VaultUses),
+)
 
 const tokenField = (id: string) => `vault-credential-${id}-token`
 const ArchiveTrigger = Html.ref("VaultCredentialActions.archiveTrigger", "button")
@@ -162,8 +167,16 @@ export const VaultCredentialActions = Html.component({
 							label: confirming === "archive" ? "Archive credential" : "Delete credential",
 							description:
 								confirming === "archive"
-									? "Archive this credential? Its secret is erased and its record is kept. This cannot be undone."
-									: "Delete this credential? Its secret is erased. This cannot be undone.",
+									? "Archive this credential? Its secret is erased and cannot be brought back. Its record is kept."
+									: "Delete this credential? Its secret is erased and cannot be brought back.",
+							...(active
+								? {
+										effects: VaultUses(h, {
+											props: { vaultId: h.props.vaultId, credential: true },
+											fallback: (result) => loadingPart(h, result, "Automations that use it"),
+										}),
+									}
+								: {}),
 							pending: busy,
 							confirm: Message.Confirm(),
 							cancel: Message.Cancel(),

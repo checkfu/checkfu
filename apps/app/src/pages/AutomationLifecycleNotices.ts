@@ -1,10 +1,14 @@
-import { Callout } from "@checkfu/ui/controls"
+import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { UiSchema } from "effect/ui"
+import { Component, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { checkfu } from "../api.ts"
+import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
+import { Navigate } from "../effect-ui/Navigation.ts"
+import { valueOf } from "../effect-ui/query-result.ts"
 
 const Event = UiSchema.TaggedEnum({ Cancel: {}, Confirm: {} })
 
@@ -61,17 +65,92 @@ const pauseGuidance = (reason: string | null): string => {
 	}
 }
 
+const LostVault = Schema.Struct({ id: Schema.String, name: Schema.NullOr(Schema.String) })
+
+/** The vaults of an automation that are archived, by name, or deleted, without one. */
+class LostVaults extends Query.Service<LostVaults>()("dashboard/LostVaults", {
+	args: { ids: Schema.Array(Schema.String) },
+	success: Schema.Array(LostVault),
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ ids }) =>
+		Effect.forEach(
+			ids,
+			(id) =>
+				Effect.tryPromise({
+					try: (signal) => checkfu.vaults.retrieve(id, signal),
+					catch: collectionError,
+				}).pipe(
+					Effect.map(({ archived_at, display_name }) =>
+						archived_at === null ? [] : [{ id, name: display_name }],
+					),
+					Effect.catchIf(
+						({ unavailable }) => unavailable,
+						() => Effect.succeed([{ id, name: null }]),
+					),
+				),
+			{ concurrency: 4 },
+		).pipe(Effect.map((read) => read.flat())),
+	)
+}
+
+const PauseMessage = UiSchema.TaggedEnum({ Open: { href: Schema.String }, Edit: {} })
+const PauseEvents = UiSchema.TaggedEnum({ Edit: {} })
+
 export const AutomationPauseGuidance = Html.component({
 	name: "AutomationPauseGuidance",
-	props: Schema.Struct({ reason: Schema.NullOr(Schema.String) }),
-	model: Schema.Struct({}),
-	message: UiSchema.TaggedEnum({}),
+	props: Schema.Struct({
+		reason: Schema.NullOr(Schema.String),
+		vaultIds: Schema.Array(Schema.String),
+	}),
+	model: Schema.Null,
+	message: PauseMessage,
+	events: PauseEvents,
 	restore: false,
-}).make({
-	init: () => ({}),
-	update: {},
-	view: (h) => Callout(h, "info", [pauseGuidance(h.props.reason)]),
+	queries: {
+		lost: {
+			query: LostVaults,
+			args: ({ props: { reason, vaultIds } }) =>
+				reason === "resource_unavailable" && vaultIds.length > 0
+					? { ids: [...new Set(vaultIds)] }
+					: undefined,
+		},
+	},
 })
+	.make({
+		init: () => null,
+		update: {
+			Open: ($, { href }) => $.run(Navigate.make({ href })),
+			Edit: ($) => $.emit(PauseEvents.Edit()),
+		},
+		view: (h) => {
+			const lost = valueOf(h.queries.lost) ?? []
+			return lost.length === 0
+				? Callout(h, "info", [pauseGuidance(h.props.reason)])
+				: Callout(h, "info", [
+						...lost.map(({ id, name }) => {
+							const href = `/vaults/${encodeURIComponent(id)}`
+							return h.p
+								.key(id)
+								.children(
+									"Vault ",
+									name === null
+										? id
+										: routeLink(h, href, PauseMessage.Open({ href }))
+												.attrs(sx(ui.underlined))
+												.children(name),
+									` is ${name === null ? "deleted" : "archived"}, so its secrets are gone.`,
+								)
+						}),
+						h.p.children("Choose another vault, then resume the automation."),
+						Button(h, { variant: "outline", size: "sm" })
+							.on("click", PauseMessage.Edit())
+							.children("Choose another vault"),
+					])
+		},
+	})
+	.pipe(Component.provide([LostVaults.layer]))
 
 export const AutomationExportReady = Html.component({
 	name: "AutomationExportReady",

@@ -14,6 +14,7 @@ import { actionLink, CollectionError, collectionError, routeLink } from "../effe
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { hrefWith, Navigate, withAnchor } from "../effect-ui/Navigation.ts"
 import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
+import { loadingPart } from "../effect-ui/loadingPart.ts"
 import { ConfirmAction, Erasure } from "../effect-ui/ConfirmAction.ts"
 import { SignInNewTab } from "../effect-ui/SignInNewTab.ts"
 import { styles } from "../effect-ui/VaultControls.ts"
@@ -35,6 +36,9 @@ import { VaultApiOAuth, VaultOAuth } from "../effect-ui/VaultOAuth.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 
+const VaultUses = Component.lazy("VaultUses", () =>
+	import("./VaultUses.ts").then(({ VaultUses }) => VaultUses),
+)
 const ConnectionCheck = Component.lazy("VaultConnectionCheck", () =>
 	import("./ConnectionCheck.ts").then(({ ConnectionCheck }) => ConnectionCheck),
 )
@@ -873,8 +877,17 @@ export const VaultDetail = Html.component({
 											label: confirming === "archive" ? "Archive vault" : "Delete vault",
 											description:
 												confirming === "archive"
-													? "Archive this vault? Every secret in it is erased and its records are kept. This cannot be undone."
-													: "Delete this vault? Every credential in it is erased. This cannot be undone.",
+													? "Archive this vault? Every secret in it is erased and cannot be brought back. Its records are kept."
+													: "Delete this vault? Every secret in it is erased and cannot be brought back.",
+											...(writable
+												? {
+														effects: VaultUses(h, {
+															props: { vaultId: vault.id, credential: false },
+															fallback: (result) =>
+																loadingPart(h, result, "Automations that use it"),
+														}),
+													}
+												: {}),
 											pending: blocked,
 											confirm: Message.Confirm(),
 											cancel: Message.Cancel(),
