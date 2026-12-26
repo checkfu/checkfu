@@ -1,11 +1,12 @@
 import { setTimeout as sleep } from "node:timers/promises"
+import { Checkfu } from "@checkfu/sdk"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { TEST_MODEL } from "./TestModel.ts"
-import { startAlchemyDev } from "./WorkerdStack.ts"
+import { TEST_API_KEY, startAlchemyDev } from "./WorkerdStack.ts"
 
 let model: FakeOpenAIResponsesServer
 let gitHub: Awaited<ReturnType<typeof startFakeGitHubServer>>
@@ -58,6 +59,45 @@ afterAll(async () => {
 		await Promise.all([model?.close(), gitHub?.close()])
 	}
 }, 60_000)
+
+it(
+	"keeps a session's own commands and switches agent skills only when the session changes version",
+	{ timeout: 120_000 },
+	async () => {
+		if (!worker) {
+			throw new Error("The stack did not start.")
+		}
+		const client = new Checkfu({ baseURL: worker.baseUrl, apiKey: TEST_API_KEY })
+		try {
+			const skill = async (name: string) => {
+				const content = `---\nname: ${name}\ndescription: Check ${name}.\n---\n# Review`
+				const artifact = await client.artifacts.create({
+					name,
+					files: [{ path: "SKILL.md", content }],
+				})
+				return { type: "skill" as const, artifact_id: artifact.id }
+			}
+			const writer = await client.agents.create({
+				name: "Writer",
+				model: TEST_MODEL,
+				skills: [await skill("spelling")],
+			})
+			const session = await client.sessions.create({
+				agent: writer.id,
+				environment_id: environment,
+				resources: [await skill("links")],
+			})
+			const next = await client.agents.update(writer.id, { skills: [await skill("grammar")] })
+			const menu = async () =>
+				(await client.sessions.listCommands(session.id)).commands.map(({ name }) => name).toSorted()
+			expect(await menu()).toEqual(["compact", "links", "reset_context", "spelling"])
+			await client.sessions.update(session.id, { agent_version: next.version })
+			expect(await menu()).toEqual(["compact", "grammar", "links", "reset_context"])
+		} finally {
+			await client.close()
+		}
+	},
+)
 
 it(
 	"starts the next turn from the summary a reset gave, also after a restart, and from nothing after a reset without one",
