@@ -579,7 +579,6 @@ interface SentMessage {
 	readonly address?: ChannelAddress
 	readonly messageId?: string
 }
-const unsent = ({ state }: ReplyJob) => state === "pending" || state === "sending"
 const sentPrefix = (session: SessionId, turn: number) => `sent:${session}:${turn}:`
 
 /** A message its session took: the wait for its turn's reply, and the message to keep under that turn. */
@@ -2375,11 +2374,14 @@ const channelObject = Effect.gen(function* () {
 					: { ...taken, wait: { ...wait, turn } }
 			})
 
-			/** The key of an earlier reply that is ready but not sent, so a conversation reads in order. */
+			/**
+			 * The key of an earlier reply that is ready but not sent, so a conversation reads in order. Replies run one
+			 * at a time, so one found in the middle of a send was cut off there. It is never sent again.
+			 */
 			const replyAhead = Effect.fnUntraced(function* (job: ReplyJob) {
 				if (job.behind !== undefined) {
 					const known = yield* storage.get<ReplyJob>(job.behind)
-					if (known !== undefined && unsent(known)) {
+					if (known?.state === "pending") {
 						return job.behind
 					}
 				}
@@ -2388,7 +2390,7 @@ const channelObject = Effect.gen(function* () {
 					if (
 						wait.thread === job.thread &&
 						wait.turn < job.turn &&
-						unsent(wait) &&
+						wait.state === "pending" &&
 						(yield* readPublishedTurnReply(job.session, wait.turn))?.type === "reply"
 					) {
 						return key
@@ -2399,7 +2401,7 @@ const channelObject = Effect.gen(function* () {
 
 			const runReply = Effect.fnUntraced(function* (key: string) {
 				const job = yield* storage.get<ReplyJob>(key)
-				if (job === undefined || !unsent(job)) {
+				if (job === undefined || (job.state !== "pending" && job.state !== "sending")) {
 					return
 				}
 				const owned = yield* binding
