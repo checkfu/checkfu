@@ -1,4 +1,4 @@
-import { DEFAULT_MCP_PERMISSION } from "../agent-draft.ts"
+import { DEFAULT_MCP_PERMISSION } from "../default-mcp-permission.ts"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { agentWrites } from "../resource-writes-api.ts"
 import { configuredToolPermission } from "@checkfu/domain/Mcp"
