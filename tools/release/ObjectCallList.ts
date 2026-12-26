@@ -715,7 +715,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 	},
 	{
 		reason:
-			"Only reading takes more: a channel's sender ID may be longer than the 200 characters a request may name. An API Worker of the previous release cannot answer a session's events that hold a longer one.",
+			"Only reading takes more: a channel's sender ID may be longer than the 200 characters a request may name. An API Worker of the previous release shows a message with a longer one as an unreadable event, and cannot answer its run.",
 		changes: [
 			"SessionEventFields.user.message.actor was Schema.String.check(Schema.isMinLength(1), Schema.isMaxLe..., is Schema.String",
 		],
