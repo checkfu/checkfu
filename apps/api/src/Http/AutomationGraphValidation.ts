@@ -103,7 +103,11 @@ export const validateCatalogPoll = Effect.fnUntraced(function* (
 })
 
 export const workflowCredentialValidation = (hasCredential: WorkspaceCredentialCheck) =>
-	Effect.fnUntraced(function* (graph: AutomationGraph, workspaceId: WorkspaceId) {
+	Effect.fnUntraced(function* (
+		graph: AutomationGraph,
+		workspaceId: WorkspaceId,
+		pollingCredential?: WorkspaceCredential,
+	) {
 		const check = (location: string, credential: WorkspaceCredential) =>
 			Effect.flatMap(hasCredential(workspaceId, credential), (available) =>
 				available
@@ -141,6 +145,9 @@ export const workflowCredentialValidation = (hasCredential: WorkspaceCredentialC
 			if (action.type === "http" && action.credential !== undefined) {
 				yield* check(id, action.credential)
 			}
+		}
+		if (pollingCredential !== undefined) {
+			yield* check("Polling trigger", pollingCredential)
 		}
 	})
 

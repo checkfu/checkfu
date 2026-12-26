@@ -1640,6 +1640,15 @@ interface AutomationChildContext {
 	readonly priorItems?: ReadonlyArray<Result.Result<EachItemResult, WorkflowActionFailure>>
 }
 
+type WorkflowBranchJoin<R> = Effect.Effect<
+	{
+		readonly join: Effect.Effect<Json | WorkflowParked, JudgmentFailure, R>
+		readonly branch_id?: string
+	},
+	JudgmentFailure,
+	R
+>
+
 type BranchExit = "out" | "error"
 type ParallelFailure = JudgmentFailure & {
 	readonly branch_exits: Readonly<Record<string, BranchExit>>
@@ -1748,11 +1757,7 @@ export interface AutomationEffects<R> {
 		position: number,
 		mode?: "iterate",
 		context?: AutomationChildContext,
-	) => Effect.Effect<
-		{ readonly join: Effect.Effect<Json | WorkflowParked, JudgmentFailure, R> },
-		JudgmentFailure,
-		R
-	>
+	) => WorkflowBranchJoin<R>
 	readonly resumedEachChild?: (
 		node: string,
 		visit: number,
@@ -2101,7 +2106,7 @@ const renderAction = <R>(
 	}
 }
 
-const childAction = <R>(
+const startChildAction = <R>(
 	activity: string,
 	node: typeof AutomationChildBranch.Type,
 	delivery: AutomationTriggerContext,
@@ -2114,25 +2119,37 @@ const childAction = <R>(
 	const input = mapArgument(node.input ?? null, (text) => resolveTemplate(text, delivery, steps))
 	const body = JSON.stringify(input)
 	return utf8.encode(body).byteLength <= MAX_AUTOMATION_DELIVERY_BODY_LENGTH
-		? effects
-				?.child(
-					activity,
-					{
-						automation_id: node.automation_id,
-						body,
-						timeout: node.timeout ?? DEFAULT_WORKFLOW_WAIT_SECONDS,
-					},
-					position,
-					mode,
-					context,
-				)
-				.pipe(Effect.flatMap(({ join }) => join))
+		? effects?.child(
+				activity,
+				{
+					automation_id: node.automation_id,
+					body,
+					timeout: node.timeout ?? DEFAULT_WORKFLOW_WAIT_SECONDS,
+				},
+				position,
+				mode,
+				context,
+			)
 		: Effect.fail({
 				error_type: "workflow_child_input_too_large",
 				message: "The child automation input is too large.",
 				unrecoverable: false,
 			} satisfies JudgmentFailure)
 }
+
+const childAction = <R>(
+	activity: string,
+	node: typeof AutomationChildBranch.Type,
+	delivery: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+	effects: AutomationEffects<R> | undefined,
+	position: number,
+	mode?: "iterate",
+	context?: AutomationChildContext,
+) =>
+	startChildAction(activity, node, delivery, steps, effects, position, mode, context)?.pipe(
+		Effect.flatMap(({ join }) => join),
+	)
 
 const MAX_NAMED_ITEMS = 10
 

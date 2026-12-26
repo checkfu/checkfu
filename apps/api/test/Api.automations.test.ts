@@ -6045,6 +6045,60 @@ it("admits a catalog polling recipe with a scoped Vault credential", () =>
 		}),
 	))
 
+it("refuses to save or publish a draft whose polling credential is no longer available", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+				display_name: "Polls",
+			})
+			const credentials = `/v1/vaults/${vault.body.id}/credentials`
+			const credential = yield* call<{ id: string }>(apiFetch, "POST", credentials, {
+				auth: {
+					type: "static_secret",
+					token: "draft-poll-fixture",
+					scope: { match: "prefix", targets: ["https://api.example.com/"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				},
+			})
+			expect(credential.status).toBe(201)
+			const automation = {
+				name: "Polled updates",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Read the changes."),
+			}
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", automation)
+			const draft = `/v1/automations/${saved.body.id}/draft`
+			const definition = {
+				...automation,
+				polling: {
+					url: "https://api.example.com/changes",
+					every_seconds: 300,
+					credential: { vault_id: vault.body.id, credential_id: credential.body.id },
+				},
+			}
+			const save = (revision: number) =>
+				call(apiFetch, "PUT", draft, { revision, base_revision: 1, definition })
+			expect((yield* save(0)).status).toBe(200)
+			expect(
+				(yield* call(apiFetch, "POST", `${credentials}/${credential.body.id}/archive`)).status,
+			).toBe(200)
+			const refused = {
+				status: 400,
+				body: {
+					error: {
+						message: "Polling trigger: choose an available workspace vault credential.",
+					},
+				},
+			}
+			expect(yield* save(1)).toMatchObject(refused)
+			expect(yield* call(apiFetch, "POST", `${draft}/publish`, { revision: 1 })).toMatchObject(
+				refused,
+			)
+		}),
+	))
+
 it("validates one-time schedules and records scheduled runs", () => {
 	const now = Date.parse(NOW)
 	const at = new Date(now + 60_000).toISOString()
