@@ -1136,7 +1136,9 @@ const setupPackages = (pattern: RegExp, expected: string, maxLength: number, arc
 					notAnArchive,
 				)
 			: Schema.String.check(Schema.isMaxLength(maxLength), Schema.isPattern(pattern, { expected })),
-	).check(Schema.isMaxLength(MAX_SETUP_PACKAGES))
+	)
+		.annotate({ message: "Expected a list of package names" })
+		.check(Schema.isMaxLength(MAX_SETUP_PACKAGES))
 
 export const AptPackage = /^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$/u
 export const CargoPackage =
@@ -1197,6 +1199,7 @@ export const EnvironmentPackages = Schema.Struct({
 }).annotate({
 	description:
 		"Packages installed each time the session's machine starts, before the agent's first command and before the setup script: apt as root, then npm, pip, cargo and go as the agent.",
+	message: 'Expected an object with a list for each package manager, such as {"apt": ["ripgrep"]}',
 })
 export type EnvironmentPackages = typeof EnvironmentPackages.Type
 
@@ -1218,13 +1221,16 @@ export const EnvironmentVariables = Schema.Record(
 				`${name} starts with ${RESERVED_ENVIRONMENT_VARIABLE_PREFIX}, which Checkfu keeps for itself`,
 		),
 	),
-	Schema.String.check(
+	Schema.String.annotate({
+		message: 'Expected text, in quotes when it is a number, such as "8080"',
+	}).check(
 		Schema.isMaxLength(MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH),
 		Schema.makeFilter(
 			(value: string) => !value.includes("\0") || "A variable's value cannot hold a NUL character",
 		),
 	),
 )
+	.annotate({ message: 'Expected an object of names and values, such as {"PORT": "8080"}' })
 	.check(Schema.isMaxProperties(MAX_ENVIRONMENT_VARIABLES))
 	.annotate({
 		description:

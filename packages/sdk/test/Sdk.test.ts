@@ -5727,6 +5727,78 @@ describe("@checkfu/sdk", () => {
 			}),
 		)
 
+		it.live.each([
+			{ label: "Effect", answer: "connection" },
+			{ label: "Effect", answer: "status" },
+			{ label: "Promise", answer: "connection" },
+			{ label: "Promise", answer: "status" },
+		] as const)(
+			"tries longer once a stream has opened and then says how to resume ($label client, $answer)",
+			({ label, answer }) =>
+				Effect.gen(function* () {
+					const follow = (opens: boolean, options: StreamSseOptions) =>
+						Effect.gen(function* () {
+							let calls = 0
+							const fetch: typeof globalThis.fetch = async () => {
+								calls += 1
+								if (opens && calls === 1) {
+									return eventStreamResponse(sseFrame(sampleUserMessageEvent(7)))
+								}
+								if (answer === "connection") {
+									throw new TypeError("network gone")
+								}
+								return jsonResponse(apiErrorBody("service_unavailable", "Try later."), 503)
+							}
+							const all = { baseReconnectDelayMs: 1, ...options }
+							const error =
+								label === "Effect"
+									? yield* Effect.flip(collectEvents(fetch, all))
+									: yield* Effect.promise(async () => {
+											const client = new Checkfu({ apiKey: "ck_test_key", fetch })
+											try {
+												for await (const _ of await client.sessions.events.stream(
+													"sess_wait",
+													{},
+													{ baseReconnectDelayMs: 1, ...options, onOpen: undefined },
+												)) {
+													// Follow it to its end.
+												}
+												return undefined
+											} catch (error_) {
+												return error_
+											} finally {
+												await client.close()
+											}
+										})
+							return { calls, error }
+						})
+					const advice =
+						'To go on after the last event, call client.sessions.events.stream("sess_wait", { after: 7 }).'
+					const tag = answer === "connection" ? "APIConnectionError" : "ServiceUnavailableError"
+
+					const opened = yield* follow(true, {})
+					// The clean close after an event costs no attempt.
+					expect(opened.calls).toBe(10)
+					expect(opened.error).toMatchObject({
+						_tag: tag,
+						message: expect.stringMatching(/^(?:Try later\.|The connection failed.*) To go on/u),
+						...(answer === "status"
+							? { status: 503, body: { error: { message: "Try later." } } }
+							: {}),
+					})
+					expect(String(opened.error)).toContain(advice)
+
+					const never = yield* follow(false, {})
+					expect(never.calls).toBe(6)
+					expect(never.error).toMatchObject({ _tag: tag })
+					expect(String(never.error)).not.toContain("To go on")
+
+					const atOnce = yield* follow(true, { maxReconnectAttempts: 0 })
+					expect(atOnce.calls).toBe(2)
+					expect(String(atOnce.error)).toContain(advice)
+				}),
+		)
+
 		it.live("fails with a timeout when a stream stays silent through every reconnect", () =>
 			Effect.gen(function* () {
 				const signals: Array<AbortSignal> = []

@@ -237,6 +237,8 @@ Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over t
 
 ## Reconnecting event streams
 
+Once a stream has opened, the client tries for about a minute to connect again after the network fails. The error it then throws names the last event's `seq` and the call that goes on from there. A stream that never opens fails after about eight seconds.
+
 `maxReconnectAttempts` limits consecutive reconnects without progress, including a clean response that closes early. A new cursor or a healthy idle connection resets the limit. A generic stream without a cursor also resets the limit when it delivers an event. Session previews are delivered as they arrive and leave the durable cursor unchanged.
 
 `sessions.events.stream` takes these options:
@@ -245,7 +247,7 @@ Pass `transport: "websocket"` to `runWithLocalTools` to send tool answers over t
 | --- | --- | --- |
 | `openTimeoutMs` | 60,000 | How long to wait for the stream to open |
 | `idleTimeoutMs` | 60,000 | How long the stream may go without receiving any bytes; `0` disables it |
-| `maxReconnectAttempts` | 5 | Consecutive reconnects without progress before failing |
+| `maxReconnectAttempts` | 8, or 5 until the stream has opened once | Consecutive reconnects without progress before failing |
 | `baseReconnectDelayMs` | 250 | First reconnect delay, doubled on each attempt up to one minute |
 | `healthyIdleDurationMs` | 5,000 | How long an open connection must last to count as progress |
 

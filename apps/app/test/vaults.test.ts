@@ -972,6 +972,37 @@ describe("vault pages", () => {
 		await page.unmount()
 	})
 
+	it("points out active credentials for one address, and no others", async () => {
+		const signedIn = (
+			id: string,
+			target: string,
+			archived_at: string | null = null,
+		): JsonVaultCredential => ({
+			...credential,
+			id,
+			display_name: id,
+			archived_at,
+			auth: { ...credential.auth, scope: { match: "prefix", targets: [target] } },
+		})
+		const mail = "https://mail.example.com/"
+		const calendar = "https://calendar.example.com/"
+		const credentials = [
+			signedIn("older", mail),
+			signedIn("newer", mail),
+			signedIn("calendar", calendar),
+			signedIn("gone", calendar, AT),
+		]
+		stubApi(() => ({ body: pageOf(credentials) }))
+		const page = await openVault(vault, credentials)
+		const marked = [...page.container.querySelectorAll("tbody tr")].flatMap((row) =>
+			row.textContent?.includes("Another active credential")
+				? [row.querySelector("[id^=vault-credential-]")?.textContent]
+				: [],
+		)
+		expect(marked).toEqual(["older", "newer"])
+		await page.unmount()
+	})
+
 	it("shows where each secret stands as the API reports it", async () => {
 		const erasing = { ...credential, id: "vcrd_2", archived_at: AT, custody: "erasing" as const }
 		const erased = { ...credential, id: "vcrd_3", archived_at: AT, custody: "erased" as const }

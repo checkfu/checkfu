@@ -35,7 +35,6 @@ import {
 } from "./TransportCore.ts"
 import type { HeaderMap, HeadersLike } from "./TransportCore.ts"
 import {
-	DEFAULT_MAX_SSE_RECONNECTS,
 	DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS,
 	DEFAULT_SSE_HEALTHY_IDLE_DURATION_MS,
 	DEFAULT_SSE_IDLE_TIMEOUT_MS,
@@ -43,10 +42,13 @@ import {
 	DEFAULT_SSE_RECONNECT_DELAY_MS,
 	encodeEventId,
 	makeSseFrameHealthTracker,
+	maxSseReconnects,
 	noProgressBackoffMs,
+	resumeCall,
 	retryDisconnectDelayMs,
 	serverRetryDelayMs,
 } from "./SseReconnect.ts"
+import { gaveUp } from "./SseGiveUp.ts"
 
 const MAX_SSE_EVENT_SIZE = 10 * 1024 * 1024
 const MAX_SESSION_ID_LENGTH = 256
@@ -288,6 +290,8 @@ export interface SseStreamConfig<Event> {
 	readonly defaultHeaders?: HeaderMap | undefined
 	readonly options?: SseStreamOptions | undefined
 	readonly onOpen?: OnSseOpen | undefined
+	/** How to go on after a cursor, for the error that ends an opened stream. */
+	readonly resumeAdvice?: ((cursor: string) => string) | undefined
 }
 
 interface Timed<A> {
@@ -354,7 +358,6 @@ export async function* streamSse<Event>(
 	const options = config.options
 	const openTimeoutMs = clampTimeout(options?.openTimeoutMs ?? DEFAULT_SSE_OPEN_TIMEOUT_MS)
 	const idleTimeoutMs = clampTimeout(options?.idleTimeoutMs ?? DEFAULT_SSE_IDLE_TIMEOUT_MS)
-	const maxReconnects = Math.max(0, options?.maxReconnectAttempts ?? DEFAULT_MAX_SSE_RECONNECTS)
 	const baseDelayMs = Math.max(0, options?.baseReconnectDelayMs ?? DEFAULT_SSE_RECONNECT_DELAY_MS)
 	const errorBodyTimeoutMs = timerDelay(
 		Math.max(1, options?.errorBodyTimeoutMs ?? DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS),
@@ -381,6 +384,15 @@ export async function* streamSse<Event>(
 	}
 	const advances = (prev: string | undefined, next: string): boolean =>
 		config.isCursorAdvance ? config.isCursorAdvance(prev, next) : next !== prev
+	const mayReconnect = () =>
+		state.attempt < maxSseReconnects(options?.maxReconnectAttempts, state.notifiedOpen)
+	const giveUp = (error: CheckfuSdkError): CheckfuSdkError =>
+		gaveUp(
+			error,
+			state.notifiedOpen && state.cursor !== undefined
+				? config.resumeAdvice?.(state.cursor)
+				: undefined,
+		)
 	const scheduleRetry = (headers: Readonly<Record<string, string>> | undefined) => {
 		const retryAfterMs = parseRetryAfterMs(headers, Date.now())
 		state.pendingDelayMs =
@@ -470,11 +482,14 @@ export async function* streamSse<Event>(
 			}
 			if (failure !== undefined || response === undefined) {
 				const reason = failure ?? { kind: "incomplete" as const }
-				if (isRetryable(reason) && state.attempt < maxReconnects) {
-					scheduleRetry(undefined)
-					continue
+				if (!isRetryable(reason)) {
+					throw toSdkError(reason)
 				}
-				throw toSdkError(reason)
+				if (!mayReconnect()) {
+					throw giveUp(toSdkError(reason))
+				}
+				scheduleRetry(undefined)
+				continue
 			}
 
 			if (response.status === 204) {
@@ -483,12 +498,18 @@ export async function* streamSse<Event>(
 				return
 			}
 			if (response.status !== 200) {
-				if (isTransientHttpStatus(response.status) && state.attempt < maxReconnects) {
+				const transient = isTransientHttpStatus(response.status)
+				if (transient && mayReconnect()) {
 					cancelBody(response)
 					scheduleRetry(Object.fromEntries(response.headers))
 					continue
 				}
-				throw await errorFromResponse(response, `HTTP ${response.status}`, errorBodyTimeoutMs)
+				const error = await errorFromResponse(
+					response,
+					`HTTP ${response.status}`,
+					errorBodyTimeoutMs,
+				)
+				throw transient ? giveUp(error) : error
 			}
 			const contentType =
 				(response.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? ""
@@ -687,8 +708,8 @@ export async function* streamSse<Event>(
 					state.attempt = 0
 					state.noProgressCloses = 0
 				}
-				if (!(state.attempt < maxReconnects)) {
-					throw toSdkError(streamFailure)
+				if (!mayReconnect()) {
+					throw giveUp(toSdkError(streamFailure))
 				}
 				state.pendingDelayMs = retryDisconnectDelayMs(
 					baseDelayMs,
@@ -708,11 +729,13 @@ export async function* streamSse<Event>(
 				const minIdleDelayMs = Math.min(Math.max(baseDelayMs, 1), 50)
 				state.pendingDelayMs = Math.max(state.retryDelayMs ?? 0, minIdleDelayMs)
 			} else {
-				if (!(state.attempt < maxReconnects)) {
-					throw new APIConnectionError({
-						message:
-							"The event stream closed without progress and exhausted its reconnect attempts.",
-					})
+				if (!mayReconnect()) {
+					throw giveUp(
+						new APIConnectionError({
+							message:
+								"The event stream closed without progress and exhausted its reconnect attempts.",
+						}),
+					)
 				}
 				state.attempt += 1
 				const streak = state.noProgressCloses
@@ -926,6 +949,7 @@ export async function* streamSessionEvents(
 			defaultHeaders: runtime.config.defaultHeaders,
 			options: { ...options, headers },
 			onOpen,
+			resumeAdvice: (seq) => resumeCall(sessionId, seq),
 		},
 		signal,
 	)

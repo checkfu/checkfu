@@ -72,6 +72,7 @@ const signature = (name: string, [, path, kind, keyed]: Route, op: Operation) =>
 			? ["params: Mapping[str, Any] | None = ..."]
 			: []),
 		...(keyed ? ["idempotency_key: str | None = ..."] : []),
+		...(kind === "stream" ? ["max_reconnect_attempts: int | None = ..."] : []),
 	]
 	const all = [
 		"self",

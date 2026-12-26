@@ -49,7 +49,8 @@ const (
 const defaultHashBufferSize = 32 * 1024
 
 // DefaultExcludedDirs returns a fresh copy of the directory names excluded from
-// repository scanning and syncing: dependency directories, which the dependency cache saves.
+// repository scanning and syncing: dependency directories, which the dependency cache saves. A file in
+// one that its Git repository tracks is saved like any other.
 // A .git directory is saved like any other, as ordinary files, links and directories.
 func DefaultExcludedDirs() []string {
 	return []string{
@@ -59,16 +60,6 @@ func DefaultExcludedDirs() []string {
 		".next",
 		"__pycache__",
 	}
-}
-
-// isExcluded reports whether the directory rel, slash-separated below the root, is one of the excluded
-// names. Below a .git directory none is: a branch "target/x" is the file .git/refs/heads/target/x.
-func isExcluded(excluded map[string]struct{}, rel string) bool {
-	if strings.HasPrefix(rel, ".git/") || strings.Contains(rel, "/.git/") {
-		return false
-	}
-	_, named := excluded[path.Base(rel)]
-	return named
 }
 
 // FileMode is the tree mode of a regular file with the given on-disk mode: its exact permissions.
@@ -155,12 +146,22 @@ func (idx *Index) SortedEntries() []IndexEntry {
 	return entries
 }
 
+// errTooManyTracked ends a walk that found more tracked files in ExcludedDirs than the options allow.
+var errTooManyTracked = errors.New("scanner: too many tracked files in excluded directories")
+
 // Options configures a workspace scan.
 type Options struct {
-	// ExcludedDirs lists directory base names to skip completely.
+	// ExcludedDirs lists directory base names to skip, but for the files in them that Git tracks.
 	// When nil, DefaultExcludedDirs() is used. Pass an explicit empty slice
 	// ([]string{}) to disable all exclusions.
 	ExcludedDirs []string
+	// SkipTracked leaves out the files in ExcludedDirs that Git tracks too.
+	SkipTracked bool
+	// MaxTrackedFiles, unless it is 0, leaves out all files in ExcludedDirs when Git tracks more there.
+	MaxTrackedFiles int
+	// MaxTrackedBytes, unless it is 0, leaves out a larger file in ExcludedDirs that Git tracks, and
+	// all files there when the others are larger together.
+	MaxTrackedBytes int64
 	// HashWorkers controls how many dirty files are hashed concurrently.
 	// Defaults to min(runtime.NumCPU(), 6), at least 1.
 	HashWorkers int
@@ -174,7 +175,9 @@ type ScanResult struct {
 	TotalFiles  int
 	HashedFiles int
 	SkippedDirs int
-	Duration    time.Duration
+	// TrackedFiles counts the recorded files in ExcludedDirs.
+	TrackedFiles int
+	Duration     time.Duration
 }
 
 type dirtyCandidate struct {
@@ -220,11 +223,18 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 	if excludedList == nil {
 		excludedList = DefaultExcludedDirs()
 	}
-	excluded := make(map[string]struct{}, len(excludedList))
-	for _, name := range excludedList {
-		if name != "" {
-			excluded[name] = struct{}{}
+	excluded := newExclusion(root, excludedList)
+	excluded.skipTracked = opts.SkipTracked
+	trackedFiles := 0
+	var trackedBytes int64
+	countTracked := func(size int64) error {
+		trackedFiles++
+		trackedBytes += size
+		if opts.MaxTrackedFiles > 0 && trackedFiles > opts.MaxTrackedFiles ||
+			opts.MaxTrackedBytes > 0 && trackedBytes > opts.MaxTrackedBytes {
+			return errTooManyTracked
 		}
+		return nil
 	}
 
 	var prevEntries map[string]IndexEntry
@@ -273,11 +283,15 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 			return nil
 		}
 
-		if d.IsDir() {
-			if isExcluded(excluded, relSlash) {
+		if excluded.leavesOut(relSlash, d) {
+			if d.IsDir() {
 				skippedDirs++
 				return fs.SkipDir
 			}
+			return nil
+		}
+
+		if d.IsDir() {
 			info, err := d.Info()
 			if err != nil {
 				if errors.Is(err, fs.ErrNotExist) {
@@ -301,6 +315,11 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 			}
 			if len(target) > MaxSymlinkTarget {
 				return fmt.Errorf("scanner: symlink %q target is over %d bytes", relSlash, MaxSymlinkTarget)
+			}
+			if excluded.isInside(relSlash) {
+				if err := countTracked(int64(len(target))); err != nil {
+					return err
+				}
 			}
 			keep(IndexEntry{
 				Path:       relSlash,
@@ -329,8 +348,16 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 			return nil
 		}
 
-		markHeld(relSlash)
 		size := info.Size()
+		if excluded.isInside(relSlash) {
+			if opts.MaxTrackedBytes > 0 && size > opts.MaxTrackedBytes {
+				return nil
+			}
+			if err := countTracked(size); err != nil {
+				return err
+			}
+		}
+		markHeld(relSlash)
 		mtimeNs := info.ModTime().UnixNano()
 		mode := FileMode(info.Mode())
 
@@ -354,6 +381,10 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 		})
 		return nil
 	})
+	if errors.Is(walkErr, errTooManyTracked) {
+		opts.SkipTracked = true
+		return Scan(ctx, rootDir, prev, opts)
+	}
 	if walkErr != nil {
 		return nil, fmt.Errorf("scanner: walk %q: %w", absRoot, walkErr)
 	}
@@ -441,13 +472,14 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 	sort.Strings(deleted)
 
 	return &ScanResult{
-		NextIndex:   nextIndex,
-		Changed:     changed,
-		Deleted:     deleted,
-		TotalFiles:  len(nextIndex.Entries),
-		HashedFiles: hashedFiles,
-		SkippedDirs: skippedDirs,
-		Duration:    time.Since(start),
+		NextIndex:    nextIndex,
+		Changed:      changed,
+		Deleted:      deleted,
+		TotalFiles:   len(nextIndex.Entries),
+		HashedFiles:  hashedFiles,
+		SkippedDirs:  skippedDirs,
+		TrackedFiles: trackedFiles,
+		Duration:     time.Since(start),
 	}, nil
 }
 

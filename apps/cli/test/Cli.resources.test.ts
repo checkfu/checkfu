@@ -2350,6 +2350,22 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(object.stderr).toContain(
 						"--mcp-server-credentials takes a list. Put the value in square brackets: [ ... ].",
 					)
+					const members = yield* cli.run([
+						"history-stores",
+						"set",
+						"--history-store-id",
+						"sess_1",
+						"--name",
+						"Orders",
+						"--actor",
+						"user_42",
+						"--members",
+						"agent_1",
+					])
+					expect(members.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(members.stderr).toContain(
+						`--members takes a list of objects. Write it like --members '[{"type":"session","id":"<id>"}]'.`,
+					)
 					const other = yield* create("--metadata", "docs")
 					expect(other.stderr).toContain("Expected object\n  at metadata")
 				}),

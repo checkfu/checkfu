@@ -115,6 +115,19 @@ describe("environment build reporting", () => {
 		await store.writeManifest(prefix, { ...manifest, generation: "v2" })
 		expect(await layerSnapshot(store, "env", plan)).toBeUndefined()
 	})
+	it("keeps a failure's log readable when variables have short values, and hides the longer ones whole", async () => {
+		const store = memoryStore()
+		const plan = { script: "false" }
+		const env = { CI: "1", DEBUG: "true", HOST: "database", TOKEN: "database-key-41" }
+		await trackLayerBuild(store, "env", plan, env, async () => ({
+			ok: false,
+			step: "script",
+			tail: "added 211 packages in 11s\nstrict is true\nrefused database-key-41 at database",
+		}))
+		expect(await layerStatus(store, "env", plan)).toMatchObject({
+			log_tail: "added 211 packages in 11s\nstrict is true\nrefused [redacted] at [redacted]",
+		})
+	})
 	it("tracks pending setup, bounds UTF-8 logs and hides environment values", async () => {
 		const store = memoryStore()
 		const plan = { script: "false" }
