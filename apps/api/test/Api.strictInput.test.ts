@@ -37,6 +37,10 @@ const withApi = async <A, E>(
 							headers: AUTH_HEADERS,
 							...(body === undefined ? {} : { body }),
 						})
+						if (res.headers.get("content-type")?.startsWith("application/x-ndjson")) {
+							expect(yield* Effect.promise(() => res.text())).toBe("")
+							return [res.status, undefined] as const
+						}
 						const answer = (yield* Effect.promise(() => res.json())) as {
 							readonly error?: { readonly message: string }
 						}
@@ -105,6 +109,7 @@ describe("times a list is filtered by", () => {
 		["/v1/runs", "from"],
 		["/v1/runs", "to"],
 		["/v1/activity", "to"],
+		["/v1/activity/export", "to"],
 		["/v1/automation_runs", "created_at[gte]"],
 		["/v1/sessions", "created_at[lt]"],
 		["/v1/sessions/sess_missing/events", "created_at[gt]"],

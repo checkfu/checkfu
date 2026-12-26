@@ -214,9 +214,52 @@ it.live(
 			expect(audit.body.data).toHaveLength(1)
 			expect(audit.body.data[0]?.detail).toMatchObject({ session_id: first, inputs: true })
 
+			const download = (params: string) =>
+				sendRequest(fetch, {
+					method: "GET",
+					path: `/v1/activity/export?${window}&${params}`,
+					headers: AUTH_HEADERS,
+				})
+			const exported = yield* download("limit=1")
+			expect(exported.status).toBe(200)
+			expect(exported.headers.get("content-type")).toContain("application/x-ndjson")
+			expect(exported.headers.get("checkfu-unreadable-calls")).toBe("0")
+			expect(yield* Effect.promise(() => exported.text())).toBe(
+				JSON.stringify(all.body.data[0]) + "\n",
+			)
+			const cursor = exported.headers.get("checkfu-next-page")
+			expect(cursor).toBeTruthy()
+			const rest = yield* download("page=" + encodeURIComponent(cursor ?? ""))
+			expect(rest.headers.has("checkfu-next-page")).toBe(false)
+			expect(yield* Effect.promise(() => rest.text())).toBe(
+				all.body.data
+					.slice(1)
+					.map((item) => JSON.stringify(item) + "\n")
+					.join(""),
+			)
+			const sensitive = yield* download(`session_id=${first}&include=inputs`)
+			expect(yield* Effect.promise(() => sensitive.text())).toBe(
+				inputs.body.data.map((item) => JSON.stringify(item) + "\n").join(""),
+			)
+			expect((yield* download("page=nonsense")).status).toBe(400)
+			const exportsAudit = yield* call<{ data: Array<{ detail: unknown }> }>(
+				"GET",
+				"/v1/audit?action=activity.exported",
+			)
+			expect(exportsAudit.body.data).toHaveLength(3)
+			expect(exportsAudit.body.data.map((item) => item.detail)).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ inputs: false, page: cursor }),
+					expect.objectContaining({ inputs: true, session_id: first }),
+				]),
+			)
 			large = yield* open
 			yield* send(large, [message("large")])
 			yield* idle(large, "end_turn")
+			const incomplete = yield* download("limit=1")
+			expect(incomplete.headers.get("checkfu-unreadable-calls")).toBe("1")
+			expect(incomplete.headers.get("checkfu-next-page")).toBeTruthy()
+			expect(yield* Effect.promise(() => incomplete.text())).toBe("")
 			const pages: Array<Activity> = []
 			let next: string | null = ""
 			while (next !== null && pages.length < 10) {

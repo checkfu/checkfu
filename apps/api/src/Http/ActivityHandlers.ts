@@ -1,4 +1,6 @@
-import type { ActivityToolCall } from "@checkfu/sdk/Api"
+import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { ActivityToolCall } from "@checkfu/sdk/Api"
 import { MAX_ACTIVITY_DAYS, MAX_ACTIVITY_INPUT_LENGTH } from "@checkfu/sdk/Limits"
 import { AgentId, SessionId, truncateText } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
@@ -15,6 +17,9 @@ import { CheckfuApi } from "./Api.ts"
 import { handled, reject } from "./HttpHelpers.ts"
 import { serializeStoredEventRow } from "./SessionsHandlers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
+
+type Query = HttpApiEndpoint.Request<typeof CheckfuApi.groups.activity.endpoints.list>["query"]
+const encodeCall = Schema.encodeSync(Schema.fromJsonString(ActivityToolCall))
 
 const DAY_MS = 86_400_000
 const RUNS_PER_PAGE = 50
@@ -150,7 +155,7 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 				return { calls: [...calls.values()], unreadable, more: more ? taken : 0 }
 			})
 
-		return handlers.handle("list", ({ query }) =>
+		const readPage = (query: Query, operation: "list" | "export") =>
 			handled(
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
@@ -190,16 +195,16 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 							: { finished_at: endedAt, id: position === 0 ? runId : `${runId}!` },
 						RUNS_PER_PAGE,
 					)
-					if (withInputs) {
+					if (withInputs || operation === "export") {
 						yield* appendWorkspaceAudit({
 							workspace_id: workspaceId,
-							action: "activity.listed",
+							action: operation === "export" ? "activity.exported" : "activity.listed",
 							resource_id: workspaceId,
 							detail: {
 								from: DateTime.formatIso(since),
 								to: DateTime.formatIso(until),
 								...scope,
-								inputs: true,
+								inputs: withInputs,
 								...(query.page === undefined ? {} : { page: query.page }),
 							},
 						})
@@ -236,7 +241,20 @@ export const ActivityLive = HttpApiBuilder.group(CheckfuApi, "activity", (handle
 								: encodePageCursor([next.finished_at, ":", next.position, ":", next.id]),
 					}
 				}),
-			),
-		)
+			)
+		return handlers
+			.handle("list", ({ query }) => readPage(query, "list"))
+			.handle("export", ({ query }) =>
+				Effect.map(readPage(query, "export"), (page) =>
+					HttpServerResponse.text(page.data.map((call) => encodeCall(call) + "\n").join(""), {
+						contentType: "application/x-ndjson",
+						headers: {
+							"cache-control": "no-store",
+							"checkfu-unreadable-calls": String(page.unreadable_calls),
+							...(page.next_page === null ? {} : { "checkfu-next-page": page.next_page }),
+						},
+					}),
+				),
+			)
 	}),
 )
