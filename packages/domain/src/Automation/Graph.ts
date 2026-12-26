@@ -87,8 +87,6 @@ const decodeGraphJson = Schema.decodeOption(graphJson)
 const encodeGraphJson = Schema.encodeUnknownOption(graphJson)
 const fitsGraphText = Schema.is(AutomationGraphText)
 
-const stepsJson = Schema.fromJsonString(Schema.Array(AutomationRunStep))
-const decodeStepsJson = Schema.decodeOption(stepsJson)
 const OPEN = "{{"
 const CLOSE = "}}"
 const TRIGGER_ROOT = "trigger"
@@ -1402,9 +1400,6 @@ export const encodeGraph = (graph: AutomationGraph): string | undefined =>
 
 export const isDefaultGraph = (graph: AutomationGraph): boolean =>
 	encodeGraph(graph) === encodeGraph(DEFAULT_GRAPH)
-
-export const decodeRunSteps = (text: string | undefined): ReadonlyArray<AutomationRunStep> =>
-	text === undefined ? [] : Option.getOrElse(decodeStepsJson(text), () => [])
 
 const parseBody = Schema.decodeOption(Schema.fromJsonString(Schema.Json))
 
