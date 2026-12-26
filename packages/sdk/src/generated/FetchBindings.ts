@@ -1188,7 +1188,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question. */
+	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. */
 	calibration(
 		automationId: PromiseOperationTypes["automations.calibration"]["path"]["automation_id"],
 		node: PromiseOperationTypes["automations.calibration"]["path"]["node"],
