@@ -1,7 +1,8 @@
 /**
  * Plain requests and the endpoints that answer each. `found` is how many requests of a set have one among the
- * first five results. Raise it when a text gets better. The newcomer set was written from the endpoint names
- * alone, so do not reword a text to suit one of its requests.
+ * first five results. Raise it when a text gets better. The newcomer, plain questions and blind sets were written
+ * from the endpoint names alone, the blind one by somebody who had not read the search, so do not reword a text
+ * to suit one of their requests.
  */
 export const SEARCH_REQUESTS: ReadonlyArray<{
 	readonly set: string
@@ -10,7 +11,7 @@ export const SEARCH_REQUESTS: ReadonlyArray<{
 }> = [
 	{
 		set: "first hour",
-		found: 20,
+		found: 21,
 		requests: [
 			["run an agent every weekday morning", ["automations_createAutomation"]],
 			["schedule an agent every day at 9", ["automations_createAutomation"]],
@@ -40,7 +41,7 @@ export const SEARCH_REQUESTS: ReadonlyArray<{
 	},
 	{
 		set: "everyday work",
-		found: 12,
+		found: 13,
 		requests: [
 			["give my agent access to a github repo", ["sessions_createSession", "sessions_addResource"]],
 			[
@@ -79,7 +80,7 @@ export const SEARCH_REQUESTS: ReadonlyArray<{
 	},
 	{
 		set: "newcomer",
-		found: 8,
+		found: 9,
 		requests: [
 			["set up a new assistant with my instructions", ["agents_createAgent"]],
 			["show me every bot I have built", ["agents_listAgents"]],
@@ -118,6 +119,57 @@ export const SEARCH_REQUESTS: ReadonlyArray<{
 			],
 			["test how good my agent's answers are", ["evalRuns_create", "evalSets_create"]],
 			["how much have I spent this month", ["usage_listUsage", "usage_getUsageSeries"]],
+		],
+	},
+	{
+		set: "plain questions",
+		found: 21,
+		requests: [
+			["create an agent that uses an MCP tool server", ["agents_createAgent"]],
+			["run the agent with a vault", ["sessions_createSession"]],
+			["let the agent use the MCP tools without asking", ["agents_updateAgent"]],
+			["reconnect a credential whose sign-in ended", ["vaults_createConnectSession"]],
+			["test an agent on example questions", ["evalRuns_create"]],
+			["store the credential of an MCP server in a vault", ["vaults_createConnectSession"]],
+			["what did this session cost", ["sessions_getUsage"]],
+			["say yes to the step the workflow waits for", ["automationRuns_resolveApproval"]],
+			["make a workspace for another team", ["workspaces_createWorkspace"]],
+			["is my draft workflow valid before I publish it", ["automations_testAutomation"]],
+			["run the same prompt for every row of my list", ["runs_batch"]],
+			["make the agent forget one fact", ["memoryStores_deleteMemory"]],
+			["change when my automation runs", ["automations_updateAutomation"]],
+			["show each step of a turn with its timing", ["sessions_getTurnTrace"]],
+			["compare the results of two agent versions", ["evalRuns_compare"]],
+			["go back to the agent I had yesterday", ["agents_rollbackAgent"]],
+			["try a conversation again from an earlier point", ["sessions_forkSession"]],
+			["set up a machine with python packages", ["environments_createEnvironment"]],
+			["who changed this agent", ["audit_listAuditRecords"]],
+			["make a set of test questions", ["evalSets_create"]],
+			["which services can I connect", ["catalogEntries_listCatalogEntries"]],
+			["why did the automation not run last night", ["automationRuns_list"]],
+			["run my automation now to try it", ["automations_runAutomation"]],
+			["shorten a conversation that got too long", ["sessions_compact"]],
+			["ask once and do not keep the conversation", ["runs_create"]],
+			["stop a run that takes too long", ["sessions_sendSessionEvents"]],
+			["send the webhook again that my server missed", ["webhooks_redeliver"]],
+			["list the keys saved in a vault", ["vaults_listCredentials"]],
+			["give a running session a file to read", ["sessions_addResource"]],
+			["start the failed workflow run once more", ["automationRuns_rerun"]],
+		],
+	},
+	{
+		set: "blind",
+		found: 4,
+		requests: [
+			["set up a new assistant that answers support emails", ["agents_createAgent"]],
+			["go back to how my support bot was set up last week", ["agents_rollbackAgent"]],
+			["give this conversation another document to work with", ["sessions_addResource"]],
+			["how much has this chat cost me so far", ["sessions_getUsage"]],
+			["stop the nightly report until I get back from holiday", ["automations_pauseAutomation"]],
+			["teach it that our office is closed on Fridays", ["memoryStores_createMemory"]],
+			["who made the last change in our workspace", ["audit_listAuditRecords"]],
+			["show me the set of cases we test the bot with", ["evalSets_retrieve"]],
+			["tell our server whenever a run fails", ["webhooks_createWebhook"]],
 		],
 	},
 ]
