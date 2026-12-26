@@ -310,7 +310,6 @@ export const Catalog = Html.component({
 		catalog: {
 			query: ListCatalog,
 			args: ({ props }) => listing(props),
-			dropPrevious: true,
 			onChange: (result) =>
 				CatalogMessage.ChangedCatalogQuery({
 					signedOut: Option.getOrUndefined(AsyncResult.error(result))?.signedOut === true,

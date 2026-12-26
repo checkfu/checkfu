@@ -233,7 +233,6 @@ const Sessions = Html.component({
 		page: {
 			query: ListSessions,
 			args: ({ props }) => props.search,
-			dropPrevious: true,
 			onChange: (result) =>
 				SessionsMessage.ChangedSessionsQuery({
 					signedOut: Option.getOrUndefined(AsyncResult.error(result))?.signedOut === true,
