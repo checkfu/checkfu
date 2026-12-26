@@ -1,4 +1,4 @@
-import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
+import { matchesBinding, matchesRepositoryBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { MAX_MACHINE_CREDENTIALS } from "@checkfu/sdk/Limits"
 import type { MachineCredential } from "@checkfu/sdk/Schemas"
 import * as Result from "effect/Result"
@@ -134,10 +134,12 @@ export const withMachineCredentials =
 		readonly fetch: (request: Request) => Promise<Response>
 	}) =>
 	async (request: Request): Promise<Response> => {
+		const bindings = options.reserved?.(request) === true ? [] : options.bindings()
+		const direct = bindings.filter((binding) => matchesBinding(binding, request.url))
 		const matching =
-			options.reserved?.(request) === true
-				? []
-				: options.bindings().filter((binding) => matchesBinding(binding, request.url))
+			direct.length > 0
+				? direct
+				: bindings.filter((binding) => matchesRepositoryBinding(binding, request.url))
 		const [only, ...others] = matching
 		const headers = new Headers(request.headers)
 		headers.delete(CREDENTIAL_HEADER)

@@ -1103,32 +1103,52 @@ describe("Vaults", () => {
 		)
 	})
 
+	const OTHER_TOKEN = `${TOKEN}_other`
 	it.each([
-		{ scope: "https://github.com/acme/api.git", url: "https://github.com/acme/api" },
-		{ scope: "https://github.com/acme/api", url: "https://github.com/acme/api.git" },
-		{ scope: "https://github.com/acme/api.git", url: "https://github.com/acme/api.git" },
-	])("uses a credential for $scope to clone $url in either spelling", async ({ scope, url }) => {
+		{ what: "its address with .git", saved: ["/acme/api.git"], plain: TOKEN, dotGit: TOKEN },
+		{ what: "its address without .git", saved: ["/acme/api"], plain: TOKEN, dotGit: TOKEN },
+		{
+			what: "each of its addresses",
+			saved: ["/acme/api", "/acme/api.git"],
+			plain: TOKEN,
+			dotGit: OTHER_TOKEN,
+		},
+		{
+			what: "its owner and its address with .git",
+			saved: ["/acme", "/acme/api.git"],
+			plain: TOKEN,
+			dotGit: undefined,
+		},
+	])("clones a repository with a credential for $what", async ({ saved, plain, dotGit }) => {
 		const { run, vaults } = world()
 		await run(({ call }) =>
 			Effect.gen(function* () {
 				const vault = yield* createVault(call)
-				const credential = yield* call("POST", `/v1/vaults/${vault.id}/credentials`, {
-					auth: {
-						type: "static_secret",
-						scope: { match: "prefix", targets: [scope] },
-						send: { type: "basic", username: "x-access-token", password: "{token}" },
-						token: TOKEN,
-					},
-				})
-				expect(credential.body).toMatchObject({ auth: { scope: { targets: [scope] } } })
+				const targets = saved.map((path) => `https://github.com${path}`)
+				const credentials = yield* Effect.forEach(targets, (target, index) =>
+					Effect.map(
+						call("POST", `/v1/vaults/${vault.id}/credentials`, {
+							auth: {
+								type: "static_secret",
+								scope: { match: "prefix", targets: [target] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: index === 0 ? TOKEN : OTHER_TOKEN,
+							},
+						}),
+						({ body }) => body as CredentialBody,
+					),
+				)
+				expect(credentials).toMatchObject(
+					targets.map((target) => ({ auth: { scope: { targets: [target] } } })),
+				)
 				const agent = yield* call("POST", "/v1/agents", { name: "Release", model: "gpt-4o-mini" })
 				const environment = yield* call("POST", "/v1/environments", { name: "Build" })
 				const created = yield* call("POST", "/v1/sessions", {
 					agent: (agent.body as { readonly id: string }).id,
 					environment_id: (environment.body as { readonly id: string }).id,
 					vault_ids: [vault.id],
-					machine_credentials: [{ credential_id: (credential.body as CredentialBody).id }],
-					resources: [{ type: "github_repository", url }],
+					machine_credentials: credentials.map(({ id }) => ({ credential_id: id })),
+					resources: [{ type: "github_repository", url: "https://github.com/acme/api.git" }],
 				})
 				expect(created.status).toBe(201)
 				const session = created.body as {
@@ -1136,27 +1156,31 @@ describe("Vaults", () => {
 					readonly resources: ReadonlyArray<{ readonly url: string }>
 				}
 				const bindings = yield* (yield* MachineCredentialAccess)(session.id)
-				const sent: Array<string> = []
+				const sent: Array<string | null> = []
+				const record = async (input: RequestInfo | URL) => {
+					sent.push(new Request(input).headers.get("authorization"))
+					return new Response("ok")
+				}
 				const machine = withMachineCredentials({
 					bindings: () => bindings,
 					viaVault: (_binding, request) =>
-						makeMachineFetch(vaults.custodyOf(vault.id), async (input: RequestInfo | URL) => {
-							const { headers } = new Request(input)
-							sent.push(headers.get("authorization") ?? "")
-							return new Response("ok")
-						})(request),
-					fetch: async () => {
-						sent.push("none")
-						return new Response("ok")
-					},
+						makeMachineFetch(vaults.custodyOf(vault.id), record)(request),
+					fetch: record,
 				})
+				const cloneOf = (repository: string) =>
+					Effect.map(
+						Effect.promise(() =>
+							machine(new Request(`${repository}/info/refs?service=git-upload-pack`)),
+						),
+						({ status }) => [status, ...sent.splice(0)],
+					)
 				const mounted = session.resources[0]?.url ?? ""
-				for (const repository of [mounted, `${mounted}.git`, `${mounted}-internal`]) {
-					const clone = new Request(`${repository}/info/refs?service=git-upload-pack`)
-					expect((yield* Effect.promise(() => machine(clone))).status).toBe(200)
-				}
-				const basic = `Basic ${btoa(`x-access-token:${TOKEN}`)}`
-				expect(sent).toEqual([basic, basic, "none"])
+				expect(yield* cloneOf(mounted)).toEqual([200, `Bearer ${plain}`])
+				// Two saved prefixes that both cover the address as it is written stay a conflict.
+				expect(yield* cloneOf(`${mounted}.git`)).toEqual(
+					dotGit === undefined ? [403] : [200, `Bearer ${dotGit}`],
+				)
+				expect(yield* cloneOf("https://github.com/other/api")).toEqual([200, null])
 			}),
 		)
 	})

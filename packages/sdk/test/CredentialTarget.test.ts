@@ -10,6 +10,7 @@ import {
 	credentialBinding,
 	matchesAnyTarget,
 	matchesBinding,
+	matchesRepositoryBinding,
 	matchesTarget,
 	sendAddress,
 	sendHeaders,
@@ -79,6 +80,31 @@ describe("matchesTarget", () => {
 		["http://127.0.0.1:9000/mcp", "http://127.0.0.1:9000/mcp", true],
 		["http://127.0.0.1:9001/mcp", "http://127.0.0.1:9000/mcp", false],
 		["http://example.com/mcp", "http://example.com/mcp", false],
+	])("%s against %s is %s", (url, target, expected) => {
+		expect(matchesTarget(url, target)).toBe(expected)
+	})
+
+	it("matches when any target does", () => {
+		const targets = ["https://a.example/x", "https://b.example/"]
+		expect(matchesAnyTarget("https://b.example/anything", targets)).toBe(true)
+		expect(matchesAnyTarget("https://c.example/x", targets)).toBe(false)
+	})
+
+	it("drops the query and fragment of a target, and lowercases its host", () => {
+		expect(canonicalCredentialTarget("https://API.example.com/v1?x=1#top")).toBe(
+			"https://api.example.com/v1",
+		)
+	})
+
+	it("drops a target's trailing slash, except at the root", () => {
+		expect(canonicalCredentialTarget("https://x.com/mcp/")).toBe("https://x.com/mcp")
+		expect(canonicalCredentialTarget("https://x.com/mcp//")).toBe("https://x.com/mcp")
+		expect(canonicalCredentialTarget("https://x.com/")).toBe("https://x.com/")
+	})
+})
+
+describe("matchesRepositoryBinding", () => {
+	it.each([
 		["https://github.com/acme/api/info/refs", "https://github.com/acme/api.git", true],
 		["https://github.com/acme/api.git/info/refs", "https://github.com/acme/api", true],
 		["https://github.com/acme/api.git/info/refs", "https://github.com/acme/api.git", true],
@@ -100,25 +126,14 @@ describe("matchesTarget", () => {
 		["https://git.example/acme/api.git/info/refs", "https://git.example/acme/api", false],
 		["https://git.example/acme/api/info/refs", "https://git.example/acme/api.git", false],
 	])("%s against %s is %s", (url, target, expected) => {
-		expect(matchesTarget(url, target)).toBe(expected)
+		expect(matchesRepositoryBinding({ match: "prefix", targets: [target] }, url)).toBe(expected)
 	})
 
-	it("matches when any target does", () => {
-		const targets = ["https://a.example/x", "https://b.example/"]
-		expect(matchesAnyTarget("https://b.example/anything", targets)).toBe(true)
-		expect(matchesAnyTarget("https://c.example/x", targets)).toBe(false)
-	})
-
-	it("drops the query and fragment of a target, and lowercases its host", () => {
-		expect(canonicalCredentialTarget("https://API.example.com/v1?x=1#top")).toBe(
-			"https://api.example.com/v1",
-		)
-	})
-
-	it("drops a target's trailing slash, except at the root", () => {
-		expect(canonicalCredentialTarget("https://x.com/mcp/")).toBe("https://x.com/mcp")
-		expect(canonicalCredentialTarget("https://x.com/mcp//")).toBe("https://x.com/mcp")
-		expect(canonicalCredentialTarget("https://x.com/")).toBe("https://x.com/")
+	it("leaves an exact scope as it is", () => {
+		const targets = ["https://github.com/acme/api.git"]
+		expect(
+			matchesRepositoryBinding({ match: "exact", targets }, "https://github.com/acme/api"),
+		).toBe(false)
 	})
 })
 

@@ -68,12 +68,6 @@ export const credentialHost = (input: string): string | undefined => {
 export const ENCODED_SEPARATOR = /%(?:2f|5c)/iu
 const PATH_PARAMETER = /;|%3b/iu
 
-/** GitHub serves a repository at its name and at its name with .git, and lets no name end in .git. */
-const repositoryPath = ({ protocol, host, pathname }: URL): string =>
-	protocol === "https:" && host === "github.com"
-		? pathname.replace(/^(\/[^/]+\/[^/]+)\.git(?=\/|$)/u, "$1")
-		: pathname
-
 export const matchesTarget = (url: string, target: string): boolean => {
 	const request = parsedUrl(url, true)
 	const allowed = parsedUrl(target, true)
@@ -85,15 +79,14 @@ export const matchesTarget = (url: string, target: string): boolean => {
 	) {
 		return false
 	}
-	const prefix = withoutTrailingSlash(repositoryPath(allowed))
+	const prefix = withoutTrailingSlash(allowed.pathname)
 	if (prefix === "/") {
 		return true
 	}
 	if (ENCODED_SEPARATOR.test(request.pathname) || PATH_PARAMETER.test(request.pathname)) {
 		return false
 	}
-	const path = repositoryPath(request)
-	return path === prefix || path.startsWith(`${prefix}/`)
+	return request.pathname === prefix || request.pathname.startsWith(`${prefix}/`)
 }
 
 export const matchesAnyTarget = (url: string, targets: ReadonlyArray<string>): boolean =>
@@ -120,3 +113,19 @@ export const matchesBinding = (
 	const href = hrefOf(url)
 	return href !== undefined && binding.targets.some((target) => hrefOf(target) === href)
 }
+
+/** GitHub serves a repository at its name and at its name with .git, and lets no name end in .git. */
+const withoutGitEnding = (input: string): string => {
+	const url = parsedUrl(input, false)
+	if (url?.host !== "github.com") {
+		return input
+	}
+	url.pathname = url.pathname.replace(/^(\/[^/]+\/[^/]+)\.git(?=\/|$)/u, "$1")
+	return url.href
+}
+
+/** Whether a binding covers a URL, or the same GitHub repository's other address. */
+export const matchesRepositoryBinding: typeof matchesBinding = (binding, url) =>
+	matchesBinding(binding, url) ||
+	(binding.match === "prefix" &&
+		matchesAnyTarget(withoutGitEnding(url), binding.targets.map(withoutGitEnding)))
