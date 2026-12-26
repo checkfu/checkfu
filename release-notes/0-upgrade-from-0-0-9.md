@@ -11,6 +11,7 @@ Skip what does not concern you:
 - No TypeScript SDK: step 5 before the deploy, step 3 after it, and at the deploy what is said about the Effect client and `runWithLocalTools`. The points there about `/runtime` and `actor` hold for plain HTTP too.
 - No Python client: step 4 after the deploy.
 - `CHECKFU_API_DOMAIN` is not set: step 10 before the deploy and step 1 after it.
+- No Slack Channel: step 14 before the deploy.
 
 Before you deploy:
 
@@ -51,6 +52,7 @@ Before you deploy:
     - A session token that was minted from a Dashboard sign-in, or by an app that a person connected, such as the CLI signed in through the browser or an MCP client, ends with that sign-in or connection. A sign-in lasts at most an hour, whatever `ttl_seconds` says. In a server that needs longer tokens, mint them with an API key; 0.0.9 accepts that too, so do it now (note "A session token ends with the sign-in or app connection that minted it").
     - `POST /v1/sessions/{session_id}/compact` answers 409 when it arrives just as a turn starts, as it does while a turn runs. Send it again when the session is idle.
     - These change without an error: the type of a raw file upload, the `retry_status` of a dropped message, the tags of the `command_rejected` metric, and images sent inside messages, which are deleted with their session. An agent that has tools but neither a prompt nor MCP servers now reads the session's own instructions first on newer Claude models too; its running sessions on those models send one request without the provider's prompt cache, which can cost more. See their notes.
+14. Look at your Slack Channels. After the upgrade a Slack Channel answers when its bot is mentioned in a room, where 0.0.9 ignores the mention. Each answer is a turn that can cost money. To keep the old behavior, remove `app_mention` from the event subscriptions of the Slack app. To let only some people start a turn, set `senders` on the Channel; 0.0.9 accepts that too, and it also holds for direct messages at once (note "Post a scheduled report as a Slack thread people can answer").
 
 Then deploy the server with the `checkfu` command of this release. Upgrade no app and no other installed `checkfu` command before the server, and do not keep an upgraded one on a server of 0.0.9. An app on an upgraded SDK sends a request again when its answer is lost, and 0.0.9 can then start a second paid run, agent message or eval run, store a second budget or add a second channel. 0.0.9 also ignores what it does not know in a query: `items=failed` on a rerun runs the whole batch again, and the new `from`, `to`, `actor_id` and `resource_id` filters of the audit log have no effect.
 
