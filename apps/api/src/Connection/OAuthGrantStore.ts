@@ -38,6 +38,8 @@ export const OAuthProfile = Schema.Struct({
 	client_secret: Schema.NullOr(PrivateText),
 	client_auth: Schema.Literals(["none", "client_secret_basic", "client_secret_post"]),
 	supplied: Schema.optionalKey(Schema.Literal(true)),
+	/** Signed in through a connect link, which can also renew it. */
+	connect_link: Schema.optionalKey(Schema.Literal(true)),
 	scope_separator: Schema.optionalKey(Schema.Literal(",")),
 	refresh_redirect_uri: Schema.optionalKey(PrivateText),
 })

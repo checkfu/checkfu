@@ -50,6 +50,7 @@ import { messageOf } from "../automation-labels.ts"
 import { attemptAutomationWrite, automationScopeChanged } from "../automation-write-scope.ts"
 import { workflowApi } from "../workflow-api.ts"
 import { WorkflowDraftEditorContext } from "../workflow-draft.ts"
+import { GetAutomation } from "../effect-ui/AutomationReads.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
@@ -560,6 +561,8 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 		draft: Schema.optionalKey(WorkflowDraftEditorContext),
 	},
 	success: Message,
+	invalidates: ({ action, id, draft }) =>
+		action === "save" && draft === undefined ? [GetAutomation.entry({ id })] : [],
 }) {
 	static readonly layer = this.toLayer(
 		({
@@ -2667,7 +2670,7 @@ const AutomationWorkflow = Html.component({
 						trigger,
 						...(step === undefined ? {} : { step }),
 						...($.props.draft === undefined ? {} : { draft: $.props.draft }),
-					}),
+					}).pipe(Command.afterRefetch("5 seconds")),
 				)
 			},
 			Tested: ($, { preview }) => $.evolve({ busy: false, preview }),

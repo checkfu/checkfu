@@ -2015,8 +2015,9 @@ console.log(JSON.stringify({ ids, missing, seen, bridge }))`,
 			seen: ["GET /v1/agents", "GET /v1/agents/agent_missing"],
 			bridge: "https://bridge.example.com/reply",
 		})
-		// The Promise client's declarations must compile without effect installed.
+		// The declarations of the Promise and fetch clients must compile without effect installed.
 		await writeFile(join(bare, "Consumer.ts"), bareTypeConsumer)
+		await writeFile(join(bare, "FetchConsumer.ts"), fetchTypeConsumer)
 		await writeFile(
 			join(bare, "tsconfig.json"),
 			JSON.stringify({
@@ -2039,8 +2040,23 @@ console.log(JSON.stringify({ ids, missing, seen, bridge }))`,
 			stdio: "inherit",
 			timeout: 30_000,
 		})
+		await writeFile(
+			join(bare, "tsconfig.fetch.json"),
+			JSON.stringify({ extends: "./tsconfig.json", include: ["FetchConsumer.ts"] }),
+		)
+		const diagnostics = execFileSync(
+			"bun",
+			["x", "effect-tsgo", "tsc", "--extendedDiagnostics", "-p", join(bare, "tsconfig.fetch.json")],
+			{ cwd: repoRoot, encoding: "utf8", timeout: 30_000 },
+		)
+		// One call resolves the types of its own operation; those of every operation took 2,090,018.
+		expect(Number(/^Instantiations:\s+(\d+)$/mu.exec(diagnostics)?.[1])).toBeLessThan(500_000)
 	},
 )
+
+const fetchTypeConsumer = `import { createFetchClient, inboundBindingsRevoke } from "@checkfu/sdk/fetch"
+export const revoked = createFetchClient()(inboundBindingsRevoke, { path: { binding_id: "x" } })
+`
 
 const bareTypeConsumer = `import Checkfu, { NotFoundError, secret } from "@checkfu/sdk"
 import type { SessionEvent } from "@checkfu/sdk"

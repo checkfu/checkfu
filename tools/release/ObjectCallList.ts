@@ -66,6 +66,23 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason:
+			"Only a connect link sends `connect`, and only then can the answer be `same_service` or `channel_credential`. A tenant on the previous release ignores these fields: it adds a credential and keeps no service with it, or keeps the row's earlier refresh settings until the next connect. It never replaces the credential of another service.",
+		changes: [
+			'TenantCredentialCreateResult may now be status="channel_credential"',
+			'TenantCredentialCreateResult may now be status="same_service"',
+			"TenantDO.createCredential argument 1.catalog is new and optional",
+			"TenantDO.createCredential argument 1.connect is new and optional",
+			"TenantDO.rotateCredential argument 1.auth_json is new and optional",
+			"TenantDO.rotateCredential argument 1.catalog is new and optional",
+		],
+	},
+	{
+		reason:
+			"It only picks the text of an ended sign-in. The previous release ignores it and names the API alone.",
+		changes: ["SuppliedOAuthGrant.connect_link is new and optional"],
+	},
+	{
 		reason: "A call without files sends none.",
 		changes: [
 			"ApiWorker.sessionChannelMessage.args[4] is new",
