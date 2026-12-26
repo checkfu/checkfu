@@ -1723,7 +1723,8 @@ export const makeSessionObjectController = (
 							item.kind === "newer_release" ? { ...sample, failure: "configuration" } : sample,
 						),
 					onStuck: (item) => {
-						if (metrics !== undefined) {
+						// Only a paused workspace keeps an eval settlement waiting this long.
+						if (metrics !== undefined && item.kind !== "eval_settlement") {
 							void runEffect(metrics.outboxDeliveryStuck({ object: "SessionDO", item: item.kind }))
 						}
 					},
