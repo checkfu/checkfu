@@ -30,7 +30,7 @@ import {
 	steerPiDurableTurn,
 	withAskUser,
 } from "@checkfu/pi/testing/pi"
-import { makeSessionMcp } from "@checkfu/pi/mcp"
+import { makeSessionMcp, vaultsOver } from "@checkfu/pi/mcp"
 import { makeModelUsageRecorder } from "@checkfu/pi/usage"
 import { canonicalSessionOf, decodeAgentTools } from "@checkfu/pi/session-protocol"
 import type {
@@ -525,6 +525,7 @@ export const makePiDurableTestLayer = (
 		abortGrace = AbortGrace.defaultValue(),
 		interruptTimeout = "50 millis",
 		mcpTools,
+		sessionVault,
 		builtinTools,
 		webhookSender,
 		webhookAutoDrain,
@@ -558,6 +559,8 @@ export const makePiDurableTestLayer = (
 		readonly abortGrace?: Duration.Input
 		readonly interruptTimeout?: Duration.Input
 		readonly mcpTools?: ReadonlyArray<TestMcpTool>
+		/** The vaults a session's own calls go through, over the network of `mcpTools`; without it, a call through one fails. */
+		readonly sessionVault?: (network: typeof fetch) => Parameters<typeof vaultsOver>[0]
 		readonly builtinTools?: Parameters<Registry["install"]>[0]
 		readonly webhookSender?: WebhookHttpSender
 		readonly webhookAutoDrain?: boolean
@@ -600,7 +603,10 @@ export const makePiDurableTestLayer = (
 		const mcp = makeSessionMcp({
 			session: "ses_test",
 			kv: { get: (key) => state.kv.get(key), put: (key, value) => state.kv.set(key, value) },
-			vaults: { list: unexpectedVault, call: unexpectedVault, api: unexpectedVault },
+			vaults:
+				sessionVault === undefined
+					? { list: unexpectedVault, call: unexpectedVault, api: unexpectedVault }
+					: vaultsOver(sessionVault(fetchMcp), sessionId, async () => "held"),
 			admittedTurn: () => state.turn,
 			agentTools: declared,
 			fetch: fetchMcp,

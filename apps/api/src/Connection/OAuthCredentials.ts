@@ -21,12 +21,13 @@ import type { OAuthStatus } from "./OAuthCalls.ts"
 export { REFRESH_MARGIN_MS }
 
 const reauthorize = (credentialId: string, grant: StoredOAuthGrant | null): string => {
-	const ended = `The OAuth tokens of credential ${credentialId} no longer work.`
-	return grant?.profile?.connect_link === true
-		? `${ended} Sign in again from a connect link, or update the credential with new tokens through the API.`
-		: grant?.profile?.supplied === true
-			? `${ended} Update the credential with new tokens through the API.`
-			: `Credential ${credentialId} needs a sign-in. Reconnect it from its vault in the Dashboard.`
+	const remedy =
+		grant?.profile?.connect_link === true
+			? "Sign in again from a connect link, or replace its tokens"
+			: grant?.profile?.supplied === true
+				? "Replace its tokens"
+				: "Reconnect it in its vault"
+	return `Credential ${credentialId} needs to be reconnected: its sign-in no longer works. ${remedy}, then try again.`
 }
 const CHANGED = "The connection changed before the request could be sent. Try again."
 const RETRY_REFRESH = "The connection could not be refreshed. Try again."
