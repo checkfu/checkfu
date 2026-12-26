@@ -868,6 +868,13 @@ const splitHeadHistory = async (pi: Harness, limit: number): Promise<void> => {
 	)
 }
 
+const untilSettled = async (pi: Harness, operationId: string): Promise<void> => {
+	const record = await submissionOf(pi, operationId)
+	if (record !== undefined) {
+		await (await pi.submission(record.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
+	}
+}
+
 /**
  * Ends the steers of a turn that keeps no answer, and waits for a run that Pi gave one of them: that run would hold up
  * the next input.
@@ -875,10 +882,7 @@ const splitHeadHistory = async (pi: Harness, limit: number): Promise<void> => {
 const endSteers = async (pi: Harness, operationId: string): Promise<void> => {
 	for (const steer of await turnSteers(pi, operationId)) {
 		await abortOperation(pi, steer)
-		const record = await submissionOf(pi, steer)
-		if (record !== undefined) {
-			await (await pi.submission(record.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
-		}
+		await untilSettled(pi, steer)
 	}
 }
 
@@ -1012,7 +1016,11 @@ const finalizeNewestTurn = async (pi: Harness, restoredLimit: number): Promise<v
 	}
 	const status = (await submissionOf(pi, operation))?.status
 	if (status === "done" || status === "unanswered") {
-		await omitLateSteers(pi, await endLateSteers(pi, operation), restoredLimit)
+		const late = await endLateSteers(pi, operation)
+		for (const steer of late) {
+			await untilSettled(pi, steer)
+		}
+		await omitLateSteers(pi, late, restoredLimit)
 		await finalizeSettledTurn(pi, operation, restoredLimit)
 	}
 }
@@ -1552,7 +1560,7 @@ const admitPiTurnUnderWay = (
 							return { waitingFor: turnState.operationId }
 						}
 						if (turnState.status === "finalize") {
-							await finalizeSettledTurn(pi, turnState.operationId, restoredLimit)
+							await finalizeNewestTurn(pi, restoredLimit)
 							finalizedPrevious = turnState.operationId
 							continue
 						}

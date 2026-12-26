@@ -209,6 +209,35 @@ const shortSession = async () => {
 const compactNow = (session: Session): Promise<string> =>
 	Effect.runPromise(changePiContext(session.backend, { _tag: "Compact" }))
 
+/** Sends "asked." and has `steers` messages reach that turn too late: Pi answers them after the turn's own answer. */
+const askWithLateMessages = async (
+	session: Pick<Session, "backend" | "provider" | "progress" | "send">,
+	steers: number,
+) => {
+	const turn = `turn:${session.progress().turn + 1}`
+	const steerIds = Array.from({ length: steers }, (_, index) => `${turn}:steer:${index}`)
+	session.provider.script.push("ok", "ok")
+	session.provider.onScripted = async (left) => {
+		if (left !== 1) {
+			return
+		}
+		for (const [index, steer] of steerIds.entries()) {
+			expect(
+				await Effect.runPromise(
+					steerPiDurableTurn(session.backend, turn, steer, `failed-steer-${index}.`),
+				),
+			).toBe("steered")
+		}
+		// The turn ends its late messages under this lock: Pi answers them first.
+		void Effect.runPromise(
+			session.backend.withLock(
+				Effect.forEach(steerIds, (id) => Effect.promise(() => session.backend.wait(id))),
+			),
+		).catch(() => {})
+	}
+	return session.send("asked.")
+}
+
 describe("the history before a failed turn", () => {
 	it("can be summarized again when the failed turn's own results filled the window", async () => {
 		const session = await setUp()
@@ -600,4 +629,83 @@ describe("the history before a failed turn", () => {
 			await session.close()
 		}
 	})
+
+	it("leaves two late messages out while a compact runs, and keeps its summary", async () => {
+		const session = await shortSession()
+		let release = () => {}
+		try {
+			session.provider.beforeSummary = () =>
+				new Promise<void>((resolve) => {
+					release = resolve
+				})
+			const compact = compactNow(session)
+			await vi.waitFor(() => expect(session.summaries).toHaveLength(1))
+			expect(await askWithLateMessages(session, 2)).toBe(true)
+			expect(count(session.answered.at(-1), "failed-steer-")).toBe(2)
+			release()
+			expect(await compact).toBe("changed")
+
+			expect(await session.send("again.")).toBe(true)
+			const context = session.answered.at(-1)
+			expect(session.summaries).toHaveLength(1)
+			expect(count(context, "summary-1.")).toBe(1)
+			expect(count(context, "published-8.")).toBe(1)
+			expect(count(context, "asked.")).toBe(1)
+			expect(count(context, "failed-steer-")).toBe(0)
+		} finally {
+			release()
+			await session.close()
+		}
+	})
+
+	it("leaves a late message out of the next turn after a loss at any statement since it was answered", async () => {
+		const first = makeTestObjectState("session")
+		const provider = makeProvider()
+		const base = await openSession(provider, (await openStorage(first)).storage)
+		expect(await base.send("published-1.")).toBe(true)
+		const tables = readTables(first)
+		await base.close()
+
+		const leaked: Array<number> = []
+		let cut = 0
+		for (let lost = true; lost; cut++) {
+			const state = stateFrom(tables)
+			const opened = await openStorage(state)
+			const scripted = makeProvider()
+			const session = {
+				...scripted,
+				...(await openSession(scripted, opened.storage, { turn: 1, unpublished: [] })),
+			}
+			const asked = askWithLateMessages(session, 1)
+			const steer = session.provider.onScripted
+			session.provider.onScripted = async (left) => {
+				await steer(left)
+				if (left === 0) {
+					opened.seen.cut = opened.seen.statements + cut
+				}
+			}
+			lost = (await Promise.race([asked.catch(() => opened.gone), opened.gone])) === "gone"
+			await rolledBack()
+
+			const again = makeProvider()
+			const next = await openSession(
+				again,
+				(await openStorage(stateFrom(readTables(state)))).storage,
+				{
+					turn: 2,
+					unpublished: [],
+				},
+			)
+			expect(await next.send("again.")).toBe(true)
+			const context = again.answered.at(-1)
+			expect(count(context, "asked.")).toBe(1)
+			expect(count(context, "again.")).toBe(1)
+			if (count(context, "failed-steer-") > 0) {
+				leaked.push(cut)
+			}
+			await next.close()
+		}
+		expect(cut).toBeGreaterThan(10)
+		expect(leaked).toEqual([])
+	}, 60_000)
 })
