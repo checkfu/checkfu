@@ -1,10 +1,23 @@
 import { shortId } from "@checkfu/ui/format"
 import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
+import type { IdleStopReason } from "@checkfu/sdk/Schemas"
 import type { JsonAutomationRun } from "./api.ts"
 import { sources } from "./incoming-setup-paths.ts"
 
-type FirstTurnStatus = NonNullable<JsonAutomationRun["first_turn"]>["status"]
+type FirstTurn = NonNullable<JsonAutomationRun["first_turn"]>
+type FirstTurnStatus = FirstTurn["status"]
+
+export const runSessionStopIssue = {
+	end_turn: null,
+	interrupted: "Interrupted",
+	retries_exhausted: "Failed",
+	budget_reached: "Model budget limit reached",
+	budget_unavailable: "Model spend could not be confirmed",
+	refusal: "Reply refused",
+	tool_limit: "Tool call limit reached",
+	requires_action: null,
+} satisfies Record<IdleStopReason["type"], string | null>
 
 const runBadges = {
 	queued: ["Queued", "gray"],
@@ -36,6 +49,20 @@ export const runResult = ({
 		return ["Failed to start", "red"] as const
 	}
 	return runBadges[automationRunOutcome({ status, first_turn })]
+}
+
+/** Why a run failed, when its row says more than that it did. */
+export const runFailure = ({
+	error,
+	first_turn,
+}: Pick<JsonAutomationRun, "error"> & {
+	readonly first_turn?: Pick<FirstTurn, "status" | "stop_reason">
+}) => {
+	if (error !== null) {
+		return error.message
+	}
+	const reason = first_turn?.status === "failed" ? first_turn.stop_reason : null
+	return reason === null || reason === "retries_exhausted" ? null : runSessionStopIssue[reason]
 }
 
 /** What an approval's message is missing, for the person who answers it. */

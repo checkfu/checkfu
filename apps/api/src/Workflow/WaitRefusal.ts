@@ -57,14 +57,14 @@ export const runStanding = (
 	meta: Pick<AutomationRunMeta, "status">,
 	details: Pick<AutomationRunDetailsRecord, "position_json" | "cancel_requested">,
 ): string => {
-	if (meta.status === "cancelled" || details.cancel_requested) {
-		return `The ${subject} was cancelled. Start a new run to go on.`
-	}
 	if (meta.status === "completed") {
 		return `The ${subject} has finished. Read the run for its result.`
 	}
 	if (meta.status === "failed") {
 		return `The ${subject} has failed. Read the run for its error.`
+	}
+	if (meta.status === "cancelled" || details.cancel_requested) {
+		return `The ${subject} was cancelled. Start a new run to go on.`
 	}
 	const position = parseRunPosition(details.position_json)
 	const wait = openWaitOf(meta, position)

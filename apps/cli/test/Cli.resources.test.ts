@@ -402,6 +402,27 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
+	it.live("names the command for a verb other tools use, and no other command", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				for (const [args, command] of [
+					[["webhooks", "get", "--webhook-id", "webhook_1"], "webhooks retrieve"],
+					[["agents", "show"], "agents retrieve"],
+					[["agents", "ls"], "agents list"],
+					[["agents", "edit"], "agents update"],
+					[["agents", "remove"], "agents archive"],
+					[["webhooks", "rm"], "webhooks delete"],
+					[["vaults:credentials", "add"], "vaults:credentials create"],
+				] as const) {
+					const { exitCode, stderr } = yield* cli.run([...args])
+					expect(exitCode).toBe(USAGE_EXIT_CODE)
+					expect(stderr).toContain(`Did you mean checkfu ${command}?`)
+					expect(stderr.match(/Did you mean/gu)).toHaveLength(1)
+				}
+			}),
+		),
+	)
 	it.live("says what to type for a first guess at login, delete and a schedule", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

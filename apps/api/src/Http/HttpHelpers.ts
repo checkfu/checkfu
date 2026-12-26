@@ -287,7 +287,10 @@ export const handled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 			}),
 	)
 
-/** What a 503 says about sending the request again; without `retry` it says nothing. */
+/**
+ * What a 503 says about sending the request again; without `retry` it says nothing. `false` stands
+ * whatever fails later, and every 5xx says it.
+ */
 export interface RetryHintState {
 	retry?: boolean
 	after?: number

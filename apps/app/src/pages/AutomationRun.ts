@@ -11,7 +11,12 @@ import { AsyncResult } from "effect/reactivity"
 import { automationZone, firingLabel } from "../automation-firing-label.ts"
 import { automationLinks } from "../automation-catalog-navigation.ts"
 import { readRunHistoryFilter } from "../automation-run-filter.ts"
-import { missingValues, runResult, runSourceLabel } from "../automation-run-label.ts"
+import {
+	runSessionStopIssue,
+	missingValues,
+	runResult,
+	runSourceLabel,
+} from "../automation-run-label.ts"
 import {
 	automationRunHistoryAnchor,
 	automationRunPath,
@@ -32,7 +37,6 @@ import {
 	ReloadRunToolOutcome,
 	RunSessionActivity,
 	runSessionActivityOf,
-	runSessionStopIssue,
 } from "../effect-ui/AutomationRunSessionReads.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate, vaultCredentialPath, withAnchor } from "../effect-ui/Navigation.ts"
@@ -40,7 +44,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SessionKey } from "../effect-ui/SessionCache.ts"
 import { signInSearch } from "../return-to.ts"
 import { capturesOutputs } from "../session-capture.ts"
-import { usd } from "../session-usage-format.ts"
+import { runBudgetUse } from "../session-usage-format.ts"
 import { sessionPath } from "../session-navigation.ts"
 import { loadingPart } from "../effect-ui/loadingPart.ts"
 import { isModelKeyError, modelKeysLink } from "./ModelKeyError.ts"
@@ -849,12 +853,7 @@ export const AutomationRun = Html.component({
 									...Description(h, "Recorded", [time(run.created_at)]),
 									...(run.budget === undefined
 										? []
-										: Description(h, "Model spend", [
-												`${usd(run.budget.spent_micro_usd)} of ${usd(run.budget.limit_micro_usd)}`,
-												run.budget.unpriced_requests === 0
-													? null
-													: `, ${run.budget.unpriced_requests} unpriced`,
-											])),
+										: Description(h, "Model spend", [runBudgetUse(run.budget)])),
 									...(run.recovered_from === undefined
 										? []
 										: Description(h, "Resumed from", [

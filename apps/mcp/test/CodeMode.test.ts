@@ -77,6 +77,9 @@ describe("Code Mode MCP", () => {
 		const { next } = await answered("requires_action")
 		expect(next).toContain("GET /v1/sessions/sess_1/events")
 		expect(next).toContain("user.tool_confirmation")
+		expect(next).toContain(
+			"read what the agent says with GET /v1/sessions/sess_1/runs/srun_1 until",
+		)
 		expect(next).toContain("Another message ends the wait without running the call.")
 		expect(await answered("completed")).not.toHaveProperty("next")
 	})
@@ -378,6 +381,9 @@ describe("Code Mode MCP", () => {
 		["why is my webhook not sending", "webhooks_listWebhooks"],
 		["turn a webhook back on", "webhooks_resumeWebhook"],
 		["which credential was refused", "sessions_listEvents"],
+		["a/b test", "agents_changeExperiment"],
+		["ab test two prompts of an agent", "agents_changeExperiment"],
+		["split traffic between two versions", "agents_changeExperiment"],
 		["make room in a memory store", "memoryStores_createMemory"],
 	])("lists the endpoint for %s among the first three", async (query, name) => {
 		const { result } = await callServedTool("search", { query, limit: 3 })
@@ -413,6 +419,23 @@ describe("Code Mode MCP", () => {
 		expect(await read("/v1/runs/srun_sess_1_1")).toContain(
 			"MCP has no endpoint GET /v1/runs/srun_sess_1_1. Find the right path with search.",
 		)
+	})
+
+	it("names the archive endpoint of a resource that cannot be deleted", async () => {
+		const remove = async (path: string) => {
+			const { result, calls } = await callServedTool("execute_write", {
+				endpoints: [{ method: "DELETE", path }],
+				calls: [{ method: "DELETE", path }],
+			})
+			expect(calls).toEqual([])
+			return errorText(result)
+		}
+		for (const path of ["/v1/agents/agent_1", "/v1/automations/auto_1"]) {
+			expect(await remove(path)).toContain(
+				`MCP has no endpoint DELETE ${path}. It can only be archived: POST ${path}/archive.`,
+			)
+		}
+		expect(await remove("/v1/runs/srun_1")).toContain("Find the right path with search.")
 	})
 
 	it("refuses a query parameter the endpoint does not take, before any call is sent", async () => {

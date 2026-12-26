@@ -57,7 +57,10 @@ it("delegates one budgeted task on a stable branch and refuses conflicting retri
 					budget_micro_usd: 50_000,
 				}
 				const path = "/v1/coding_tasks"
-				const created = yield* call<Task>("POST", path, request)
+				const created = yield* call<Task>("POST", path, {
+					...request,
+					repository: `${request.repository}.git`,
+				})
 				expect(created.status, JSON.stringify(created.body)).toBe(201)
 				const id = created.body.id
 				expect(created.body).toMatchObject({ branch: "checkfu/" + id, mode: "patch" })

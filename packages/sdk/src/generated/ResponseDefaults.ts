@@ -135,9 +135,25 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		},
 	},
 	"automationRuns.list": {
-		object: { data: { plan: { array: { object: { steps: { default: [] } } } } } },
+		object: {
+			data: {
+				plan: {
+					array: {
+						object: {
+							steps: { default: [] },
+							budget: { plan: { object: { unpriced_micro_usd: { default: null } } } },
+						},
+					},
+				},
+			},
+		},
 	},
-	"automationRuns.retrieve": { object: { steps: { default: [] } } },
+	"automationRuns.retrieve": {
+		object: {
+			steps: { default: [] },
+			budget: { plan: { object: { unpriced_micro_usd: { default: null } } } },
+		},
+	},
 	"automations.archive": {
 		object: { start: { default: "agent" }, nodes: { default: { agent: { type: "agent" } } } },
 	},
@@ -168,9 +184,25 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 		object: { start: { default: "agent" }, nodes: { default: { agent: { type: "agent" } } } },
 	},
 	"automations.runs.list": {
-		object: { data: { plan: { array: { object: { steps: { default: [] } } } } } },
+		object: {
+			data: {
+				plan: {
+					array: {
+						object: {
+							steps: { default: [] },
+							budget: { plan: { object: { unpriced_micro_usd: { default: null } } } },
+						},
+					},
+				},
+			},
+		},
 	},
-	"automations.runs.retrieve": { object: { steps: { default: [] } } },
+	"automations.runs.retrieve": {
+		object: {
+			steps: { default: [] },
+			budget: { plan: { object: { unpriced_micro_usd: { default: null } } } },
+		},
+	},
 	"automations.unpause": {
 		object: { start: { default: "agent" }, nodes: { default: { agent: { type: "agent" } } } },
 	},

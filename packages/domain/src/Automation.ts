@@ -53,6 +53,8 @@ export {
 	automationTriggerType,
 	decodeGraph,
 	encodeGraph,
+	graphTextLength,
+	MAX_AUTOMATION_GRAPH_TEXT_LENGTH,
 	firstWorkflowConnectionProblem,
 	graphProblems,
 	hasWorkflowTemplateReference,

@@ -136,8 +136,8 @@ const runSchemaThroughBatchItems = (withClaim: boolean): ReadonlyArray<DoMigrati
 	},
 ]
 
-const RUN_BUDGET_SPEND =
-	"CREATE TABLE IF NOT EXISTS run_budget_spend (payer_id TEXT PRIMARY KEY, spent_micro_usd INTEGER NOT NULL, unpriced_requests INTEGER NOT NULL) WITHOUT ROWID"
+const runBudgetSpend = (withUnpricedSpend: boolean) =>
+	`CREATE TABLE IF NOT EXISTS run_budget_spend (payer_id TEXT PRIMARY KEY, spent_micro_usd INTEGER NOT NULL, unpriced_requests INTEGER NOT NULL${withUnpricedSpend ? ", unpriced_micro_usd INTEGER" : ""}) WITHOUT ROWID`
 
 export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
 	...runSchemaThroughBatchItems(false),
@@ -146,14 +146,19 @@ export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "outbox_claim_identity",
 		statements: ["ALTER TABLE run_model_requests ADD COLUMN claim_id TEXT"],
 	},
-	{ version: 9, name: "run_budget_spend", statements: [RUN_BUDGET_SPEND] },
+	{ version: 9, name: "run_budget_spend", statements: [runBudgetSpend(false)] },
+	{
+		version: 10,
+		name: "run_budget_unpriced_spend",
+		statements: ["ALTER TABLE run_budget_spend ADD COLUMN unpriced_micro_usd INTEGER"],
+	},
 ]
 
 // ALTER TABLE reads the schema for every new run. Create the final table directly.
 export const INITIAL_RUN_SCHEMA = {
-	version: 9,
+	version: 10,
 	statements: [
 		...runSchemaThroughBatchItems(true).flatMap((step) => step.statements),
-		RUN_BUDGET_SPEND,
+		runBudgetSpend(true),
 	],
 }

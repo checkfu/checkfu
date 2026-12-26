@@ -58,7 +58,7 @@ Configure built-in tools, MCP servers, OpenAPI toolsets, and custom tools on the
 - **`stream_idle_timeout_seconds`** (`5` to `600`): A model request that sends nothing for this many seconds is ended. If its answer had not started, the turn moves to the next model in `model.fallbacks`, or asks the same model once more when none is left. The turn fails with `model_stream_idle` when the last request stays silent too, when the answer had already started, or at once under a spend cap. One answer can therefore take twice this long, and up to five times with three backups; see [Backup models](#backup-models). `600` when left out.
 - **`handoff_tools`** (up to 32 tool names, custom tools included): Tools that hand the work to a person. A run whose last successful tool call is one of them completes with `handed_off: true`, and `GET /v1/sessions/{id}/runs?handed_off=true` lists those runs. Send `[]` on update to clear the list.
 - **`max_identical_tool_calls`** (`2` to `100`): Once the model makes the same tool call, with the same arguments and the same result, this many times in a row in one turn, the turn ends with stop reason `refusal` and no further model request. Off when omitted.
-- **`max_tool_calls_per_turn`** (`1` to `1,000`, default `500`): How many tool calls one turn may make, its subagents' calls included. A turn that reaches it says so in an `agent.message` and ends with stop reason `tool_limit`; its work is kept, and the next `user.message` continues it.
+- **`max_tool_calls_per_turn`** (`1` to `1,000`, default `500`): How many tool calls one turn may make. Each subagent's turn has its own count, so its calls do not count toward the parent's. A turn that reaches it says so in an `agent.message` and ends with stop reason `tool_limit`; its work is kept, and the next `user.message` continues it.
 
 Each of these settings is pinned into each agent version. `null` on update removes a numeric one.
 
@@ -134,7 +134,7 @@ await client.agents.update(agent.id, {
 - A subagent Session cannot start subagents of its own.
 - When the parent asks for several subagents at once, they start one after another, and those over `max_concurrent` are refused.
 - Each subagent Session keeps its own events, runs and usage. Pass `subagents: null` to disable.
-- When the parent has a model spend limit, its subagents spend from it. A subagent Session starts with what is left of the limit: the limit, less what the parent and its other subagents have settled. `subagent_start` refuses when nothing is left, and the parent's next model request is refused once its spend and theirs reach the limit.
+- A model spend limit of the parent Session or of its run holds its subagents too, as one amount for all of them. A subagent's request that no longer fits is not sent, and the subagent's turn ends with `budget_reached`. `subagent_start` refuses once the limit is spent. A subagent Session shows no `model_spend_limit_micro_usd` of its own; one that you set on it holds as well. See [how limits count subagents](/concepts/budgets#budgets-vs-session-spend-cap).
 
 ## Message an agent
 

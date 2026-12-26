@@ -32,7 +32,8 @@ const RUN_BUDGET_UNREADABLE = {
 }
 const RUN_BUDGET_REACHED = {
 	error_type: "budget_reached",
-	message: "The run has spent its budget, so the model call was refused.",
+	message:
+		"The run has reached its budget, so the model call was refused. A request of unknown cost counts at the most it was expected to cost.",
 }
 const BUDGET_PRICE_UNKNOWN = {
 	error_type: "budget_unavailable",
@@ -42,7 +43,7 @@ const BUDGET_PRICE_UNKNOWN = {
 const MODEL_PRICE_UNKNOWN = {
 	error_type: "budget_unavailable",
 	message:
-		"An earlier model call of this run has no known price, so under a budget the model call was refused.",
+		"An earlier model call of this run has no known cost and no known maximum, so under a budget the model call was refused.",
 }
 
 /** Admits a run's model calls under its budgets, and records what they spent. */

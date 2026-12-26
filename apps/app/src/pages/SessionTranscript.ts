@@ -74,7 +74,7 @@ type BudgetStop = NonNullable<
 const budgetStopDescription = ({ reason, budget }: BudgetStop): string => {
 	if (budget === null) {
 		return reason === "limit_reached"
-			? "This session's spend limit was reached. Raise the limit, then send a message to continue."
+			? "A spend limit of this session, its run or its parent session was reached. Raise the session's limit, or start a new run."
 			: "A request of unknown price ran under this session's spend limit."
 	}
 	const named = `The ${budget.scope_kind} budget “${budget.name}”`

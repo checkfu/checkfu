@@ -346,6 +346,19 @@ describe("the fetch client", () => {
 		expect(sent).toEqual([])
 	})
 
+	it.each([
+		{ form: "an object", headers: { "x-trace": "first-line\nsecond-line" } },
+		{
+			form: "pairs",
+			headers: [["x-trace", "first-line\nsecond-line"]] satisfies Array<[string, string]>,
+		},
+	])("checks its headers when it is created, given as $form", ({ headers }) => {
+		const fetch = vi.fn<typeof globalThis.fetch>()
+		expect(() => createFetchClient({ fetch, headers })).toThrow(
+			new Error("Invalid headers. Check them for line breaks and special characters."),
+		)
+		expect(fetch).not.toHaveBeenCalled()
+	})
 	it("uses the headers it was created with, even if the caller's object changes later", async () => {
 		const { sent, fetch } = recording(201, JSON.stringify({ id: "agent_1", type: "agent" }))
 		const shared = new Headers({ "x-trace": "dashboard" })

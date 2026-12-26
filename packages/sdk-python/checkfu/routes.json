@@ -1,974 +1,1586 @@
 {
-	"capabilities.retrieve": ["GET", "/v1/capabilities", "query", false, true],
+	"capabilities.retrieve": ["GET", "/v1/capabilities", "query", false, true, []],
 	"workspaces.invites.create": [
 		"POST",
 		"/v1/workspaces/{workspace_id}/invites",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"workspaces.invites.list": ["GET", "/v1/workspaces/{workspace_id}/invites", "query", false, true],
+	"workspaces.invites.list": [
+		"GET",
+		"/v1/workspaces/{workspace_id}/invites",
+		"query",
+		false,
+		true,
+		[]
+	],
 	"workspaces.invites.delete": [
 		"DELETE",
 		"/v1/workspaces/{workspace_id}/invites/{invite_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"workspaces.members.create": [
 		"POST",
 		"/v1/workspaces/{workspace_id}/members",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"workspaces.members.list": ["GET", "/v1/workspaces/{workspace_id}/members", "query", false, true],
+	"workspaces.members.list": [
+		"GET",
+		"/v1/workspaces/{workspace_id}/members",
+		"query",
+		false,
+		true,
+		[]
+	],
 	"workspaces.members.delete": [
 		"DELETE",
 		"/v1/workspaces/{workspace_id}/members/{member_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"workspaces.members.update": [
 		"PATCH",
 		"/v1/workspaces/{workspace_id}/members/{member_id}",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"workspaces.members.sync": [
 		"POST",
 		"/v1/workspaces/{workspace_id}/members/sync",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"workspaces.create": ["POST", "/v1/workspaces", "body", true, false],
-	"workspaces.list": ["GET", "/v1/workspaces", "query", false, true],
-	"workspaces.retrieve": ["GET", "/v1/workspaces/{workspace_id}", "query", false, true],
-	"workspaces.update": ["POST", "/v1/workspaces/{workspace_id}", "body", false, false],
-	"workspaces.delete": ["DELETE", "/v1/workspaces/{workspace_id}", "query", false, true],
-	"workspaces.archive": ["POST", "/v1/workspaces/{workspace_id}/archive", "query", false, true],
-	"workspaces.restore": ["POST", "/v1/workspaces/{workspace_id}/restore", "query", false, true],
-	"api_keys.create": ["POST", "/v1/api_keys", "body", false, false],
-	"api_keys.list": ["GET", "/v1/api_keys", "query", false, true],
-	"api_keys.retrieve": ["GET", "/v1/api_keys/{api_key_id}", "query", false, true],
-	"api_keys.archive": ["POST", "/v1/api_keys/{api_key_id}/archive", "query", false, true],
-	"custody.rewrap": ["POST", "/v1/custody/rewrap", "body", false, false],
-	"budgets.create": ["POST", "/v1/budgets", "body", true, false],
-	"budgets.list": ["GET", "/v1/budgets", "query", false, true],
-	"budgets.retrieve": ["GET", "/v1/budgets/{budget_id}", "query", false, true],
-	"budgets.update": ["POST", "/v1/budgets/{budget_id}", "body", false, false],
-	"budgets.pause": ["POST", "/v1/budgets/{budget_id}/pause", "query", false, true],
-	"budgets.resume": ["POST", "/v1/budgets/{budget_id}/resume", "query", false, true],
-	"budgets.archive": ["POST", "/v1/budgets/{budget_id}/archive", "query", false, true],
-	"usage.list": ["GET", "/v1/usage", "query", false, true],
-	"usage.series": ["GET", "/v1/usage/series", "query", false, true],
-	"decisions.create": ["POST", "/v1/decisions", "body", false, false],
-	"audit.list": ["GET", "/v1/audit", "query", false, true],
-	"audit.verify": ["GET", "/v1/audit/verify", "query", false, true],
-	"audit.export": ["GET", "/v1/audit/export", "query", false, true],
-	"activity.list": ["GET", "/v1/activity", "query", false, true],
-	"agents.list_profiles": ["GET", "/v1/agents/{agent_id}/profiles", "query", false, true],
-	"agents.create_profile": ["POST", "/v1/agents/{agent_id}/profiles", "body", false, false],
-	"agents.get_profile": ["GET", "/v1/agents/{agent_id}/profiles/{name}", "query", false, true],
-	"agents.move_profile": ["POST", "/v1/agents/{agent_id}/profiles/{name}", "body", false, false],
-	"agents.experiment": ["GET", "/v1/agents/{agent_id}/experiment", "query", false, true],
-	"agents.change_experiment": ["POST", "/v1/agents/{agent_id}/experiment", "body", false, false],
-	"agents.create": ["POST", "/v1/agents", "body", true, false],
-	"agents.list": ["GET", "/v1/agents", "query", false, true],
-	"agents.retrieve": ["GET", "/v1/agents/{agent_id}", "query", false, true],
-	"agents.update": ["POST", "/v1/agents/{agent_id}", "body", false, false],
-	"agents.versions.list": ["GET", "/v1/agents/{agent_id}/versions", "query", false, true],
-	"agents.put_by_key": ["PUT", "/v1/agents/by-key/{key}", "body", false, true],
-	"agents.get_by_key": ["GET", "/v1/agents/by-key/{key}", "query", false, true],
-	"agents.publish": ["POST", "/v1/agents/{agent_id}/publish", "body", false, false],
-	"agents.rollback": ["POST", "/v1/agents/{agent_id}/rollback", "body", false, false],
-	"agents.archive": ["POST", "/v1/agents/{agent_id}/archive", "query", false, true],
-	"models.list": ["GET", "/v1/models", "query", false, true],
-	"models.retrieve": ["GET", "/v1/models/{model_id}", "query", false, true],
-	"catalog_entries.list": ["GET", "/v1/catalog_entries", "query", false, true],
+	"workspaces.create": ["POST", "/v1/workspaces", "body", true, false, []],
+	"workspaces.list": [
+		"GET",
+		"/v1/workspaces",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "include_archived", "name"]
+	],
+	"workspaces.retrieve": ["GET", "/v1/workspaces/{workspace_id}", "query", false, true, []],
+	"workspaces.update": ["POST", "/v1/workspaces/{workspace_id}", "body", false, false, []],
+	"workspaces.delete": ["DELETE", "/v1/workspaces/{workspace_id}", "query", false, true, []],
+	"workspaces.archive": ["POST", "/v1/workspaces/{workspace_id}/archive", "query", false, true, []],
+	"workspaces.restore": ["POST", "/v1/workspaces/{workspace_id}/restore", "query", false, true, []],
+	"api_keys.create": ["POST", "/v1/api_keys", "body", false, false, []],
+	"api_keys.list": [
+		"GET",
+		"/v1/api_keys",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "include_archived", "workspace_id"]
+	],
+	"api_keys.retrieve": ["GET", "/v1/api_keys/{api_key_id}", "query", false, true, []],
+	"api_keys.archive": ["POST", "/v1/api_keys/{api_key_id}/archive", "query", false, true, []],
+	"custody.rewrap": ["POST", "/v1/custody/rewrap", "body", false, false, []],
+	"budgets.create": ["POST", "/v1/budgets", "body", true, false, []],
+	"budgets.list": [
+		"GET",
+		"/v1/budgets",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "include_archived"]
+	],
+	"budgets.retrieve": ["GET", "/v1/budgets/{budget_id}", "query", false, true, []],
+	"budgets.update": ["POST", "/v1/budgets/{budget_id}", "body", false, false, []],
+	"budgets.pause": ["POST", "/v1/budgets/{budget_id}/pause", "query", false, true, []],
+	"budgets.resume": ["POST", "/v1/budgets/{budget_id}/resume", "query", false, true, []],
+	"budgets.archive": ["POST", "/v1/budgets/{budget_id}/archive", "query", false, true, []],
+	"usage.list": [
+		"GET",
+		"/v1/usage",
+		"query",
+		false,
+		true,
+		["from", "to", "agent_id", "session_id", "automation_id", "actor", "limit", "page", "group_by"]
+	],
+	"usage.series": [
+		"GET",
+		"/v1/usage/series",
+		"query",
+		false,
+		true,
+		["from", "to", "agent_id", "session_id", "automation_id", "granularity"]
+	],
+	"decisions.create": ["POST", "/v1/decisions", "body", false, false, []],
+	"audit.list": [
+		"GET",
+		"/v1/audit",
+		"query",
+		false,
+		true,
+		["action", "actor_id", "resource_id", "from", "to", "limit", "page"]
+	],
+	"audit.verify": ["GET", "/v1/audit/verify", "query", false, true, []],
+	"audit.export": [
+		"GET",
+		"/v1/audit/export",
+		"query",
+		false,
+		true,
+		["action", "actor_id", "resource_id", "from", "to"]
+	],
+	"activity.list": [
+		"GET",
+		"/v1/activity",
+		"query",
+		false,
+		true,
+		["from", "to", "agent_id", "session_id", "actor", "include", "limit", "page"]
+	],
+	"agents.list_profiles": ["GET", "/v1/agents/{agent_id}/profiles", "query", false, true, []],
+	"agents.create_profile": ["POST", "/v1/agents/{agent_id}/profiles", "body", false, false, []],
+	"agents.get_profile": ["GET", "/v1/agents/{agent_id}/profiles/{name}", "query", false, true, []],
+	"agents.move_profile": [
+		"POST",
+		"/v1/agents/{agent_id}/profiles/{name}",
+		"body",
+		false,
+		false,
+		[]
+	],
+	"agents.experiment": [
+		"GET",
+		"/v1/agents/{agent_id}/experiment",
+		"query",
+		false,
+		true,
+		["experiment_id"]
+	],
+	"agents.change_experiment": [
+		"POST",
+		"/v1/agents/{agent_id}/experiment",
+		"body",
+		false,
+		false,
+		[]
+	],
+	"agents.create": ["POST", "/v1/agents", "body", true, false, []],
+	"agents.list": [
+		"GET",
+		"/v1/agents",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "include_archived", "name"]
+	],
+	"agents.retrieve": ["GET", "/v1/agents/{agent_id}", "query", false, true, ["version"]],
+	"agents.update": ["POST", "/v1/agents/{agent_id}", "body", false, false, []],
+	"agents.versions.list": [
+		"GET",
+		"/v1/agents/{agent_id}/versions",
+		"query",
+		false,
+		true,
+		["page", "limit"]
+	],
+	"agents.put_by_key": ["PUT", "/v1/agents/by-key/{key}", "body", false, true, []],
+	"agents.get_by_key": ["GET", "/v1/agents/by-key/{key}", "query", false, true, []],
+	"agents.publish": ["POST", "/v1/agents/{agent_id}/publish", "body", false, false, []],
+	"agents.rollback": ["POST", "/v1/agents/{agent_id}/rollback", "body", false, false, []],
+	"agents.archive": ["POST", "/v1/agents/{agent_id}/archive", "query", false, true, ["version"]],
+	"models.list": [
+		"GET",
+		"/v1/models",
+		"query",
+		false,
+		true,
+		["page", "limit", "search", "include_unusable"]
+	],
+	"models.retrieve": ["GET", "/v1/models/{model_id}", "query", false, true, []],
+	"catalog_entries.list": [
+		"GET",
+		"/v1/catalog_entries",
+		"query",
+		false,
+		true,
+		["query", "kind", "tier", "page", "limit"]
+	],
 	"catalog_entries.retrieve": [
 		"GET",
 		"/v1/catalog_entries/{catalog_entry_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"catalog_entries.openapi_document.retrieve": [
 		"GET",
 		"/v1/catalog_entries/{catalog_entry_id}/openapi_document",
 		"query",
 		false,
-		true
+		true,
+		["action", "settings"]
 	],
-	"provider_credentials.create": ["POST", "/v1/provider_credentials", "body", true, false],
-	"provider_credentials.list": ["GET", "/v1/provider_credentials", "query", false, true],
+	"provider_credentials.create": ["POST", "/v1/provider_credentials", "body", true, false, []],
+	"provider_credentials.list": [
+		"GET",
+		"/v1/provider_credentials",
+		"query",
+		false,
+		true,
+		["page", "limit"]
+	],
 	"provider_credentials.retrieve": [
 		"GET",
 		"/v1/provider_credentials/{credential_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"provider_credentials.update": [
 		"POST",
 		"/v1/provider_credentials/{credential_id}",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"provider_credentials.delete": [
 		"DELETE",
 		"/v1/provider_credentials/{credential_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
-	"oauth_clients.create": ["POST", "/v1/oauth_clients", "body", true, false],
-	"oauth_clients.list": ["GET", "/v1/oauth_clients", "query", false, true],
-	"oauth_clients.retrieve": ["GET", "/v1/oauth_clients/{oauth_client_id}", "query", false, true],
-	"oauth_clients.update": ["POST", "/v1/oauth_clients/{oauth_client_id}", "body", false, false],
-	"oauth_clients.delete": ["DELETE", "/v1/oauth_clients/{oauth_client_id}", "query", false, true],
-	"inbound_bindings.list": ["GET", "/v1/inbound_bindings", "query", false, true],
-	"inbound_bindings.create": ["POST", "/v1/inbound_bindings", "body", false, false],
-	"inbound_bindings.retrieve": ["GET", "/v1/inbound_bindings/{binding_id}", "query", false, true],
-	"inbound_bindings.update": ["POST", "/v1/inbound_bindings/{binding_id}", "body", false, false],
-	"inbound_bindings.revoke": ["DELETE", "/v1/inbound_bindings/{binding_id}", "query", false, true],
+	"oauth_clients.create": ["POST", "/v1/oauth_clients", "body", true, false, []],
+	"oauth_clients.list": [
+		"GET",
+		"/v1/oauth_clients",
+		"query",
+		false,
+		true,
+		["service", "page", "limit"]
+	],
+	"oauth_clients.retrieve": [
+		"GET",
+		"/v1/oauth_clients/{oauth_client_id}",
+		"query",
+		false,
+		true,
+		[]
+	],
+	"oauth_clients.update": ["POST", "/v1/oauth_clients/{oauth_client_id}", "body", false, false, []],
+	"oauth_clients.delete": [
+		"DELETE",
+		"/v1/oauth_clients/{oauth_client_id}",
+		"query",
+		false,
+		true,
+		[]
+	],
+	"inbound_bindings.list": ["GET", "/v1/inbound_bindings", "query", false, true, ["page"]],
+	"inbound_bindings.create": ["POST", "/v1/inbound_bindings", "body", false, false, []],
+	"inbound_bindings.retrieve": [
+		"GET",
+		"/v1/inbound_bindings/{binding_id}",
+		"query",
+		false,
+		true,
+		[]
+	],
+	"inbound_bindings.update": [
+		"POST",
+		"/v1/inbound_bindings/{binding_id}",
+		"body",
+		false,
+		false,
+		[]
+	],
+	"inbound_bindings.revoke": [
+		"DELETE",
+		"/v1/inbound_bindings/{binding_id}",
+		"query",
+		false,
+		true,
+		[]
+	],
 	"inbound_bindings.setup": [
 		"GET",
 		"/v1/inbound_bindings/{binding_id}/setup",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"inbound_bindings.confirm": [
 		"POST",
 		"/v1/inbound_bindings/{binding_id}/confirm",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"inbound_bindings.set_signing_secret": [
 		"PUT",
 		"/v1/inbound_bindings/{binding_id}/signing_secret",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"inbound_bindings.list_mcp_event_profiles": [
 		"GET",
 		"/v1/inbound_bindings/mcp_events/profiles",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"inbound_bindings.discover_mcp_events": [
 		"POST",
 		"/v1/inbound_bindings/mcp_events",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"inbound_bindings.list_mcp_event_subscriptions": [
 		"GET",
 		"/v1/inbound_bindings/mcp_events/subscriptions",
 		"query",
 		false,
-		true
+		true,
+		["automation_id"]
 	],
 	"inbound_bindings.create_mcp_event_subscription": [
 		"POST",
 		"/v1/inbound_bindings/mcp_events/subscriptions",
 		"body",
 		true,
-		false
+		false,
+		[]
 	],
 	"inbound_bindings.retrieve_mcp_event_subscription": [
 		"GET",
 		"/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"inbound_bindings.revoke_mcp_event_subscription": [
 		"DELETE",
 		"/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"inbound_bindings.register_subscription": [
 		"POST",
 		"/v1/inbound_bindings/{binding_id}/subscription",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"inbound_channels.create": ["POST", "/v1/inbound_channels", "body", true, false],
-	"inbound_channels.list": ["GET", "/v1/inbound_channels", "query", false, true],
-	"inbound_channels.retrieve": ["GET", "/v1/inbound_channels/{channel_id}", "query", false, true],
-	"inbound_channels.update": ["POST", "/v1/inbound_channels/{channel_id}", "body", false, false],
-	"inbound_channels.revoke": ["DELETE", "/v1/inbound_channels/{channel_id}", "query", false, true],
+	"inbound_channels.create": ["POST", "/v1/inbound_channels", "body", true, false, []],
+	"inbound_channels.list": ["GET", "/v1/inbound_channels", "query", false, true, ["page", "limit"]],
+	"inbound_channels.retrieve": [
+		"GET",
+		"/v1/inbound_channels/{channel_id}",
+		"query",
+		false,
+		true,
+		[]
+	],
+	"inbound_channels.update": [
+		"POST",
+		"/v1/inbound_channels/{channel_id}",
+		"body",
+		false,
+		false,
+		[]
+	],
+	"inbound_channels.revoke": [
+		"DELETE",
+		"/v1/inbound_channels/{channel_id}",
+		"query",
+		false,
+		true,
+		[]
+	],
 	"inbound_channels.list_conversations": [
 		"GET",
 		"/v1/inbound_channels/{channel_id}/conversations",
 		"query",
 		false,
-		true
+		true,
+		["page", "limit", "sender"]
 	],
 	"inbound_channels.list_events": [
 		"GET",
 		"/v1/inbound_channels/{channel_id}/events",
 		"query",
 		false,
-		true
+		true,
+		["page", "limit"]
 	],
-	"inbound_channels.test": ["POST", "/v1/inbound_channels/{channel_id}/test", "body", false, false],
+	"inbound_channels.test": [
+		"POST",
+		"/v1/inbound_channels/{channel_id}/test",
+		"body",
+		false,
+		false,
+		[]
+	],
 	"inbound_channels.send_message": [
 		"POST",
 		"/v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"inbound_channels.identities.create": [
 		"POST",
 		"/v1/inbound_channels/{channel_id}/identities",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"inbound_channels.identities.list": [
 		"GET",
 		"/v1/inbound_channels/{channel_id}/identities",
 		"query",
 		false,
-		true
+		true,
+		["page", "limit"]
 	],
 	"inbound_channels.identities.retrieve": [
 		"GET",
 		"/v1/inbound_channels/{channel_id}/identities/{identity_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"inbound_channels.identities.delete": [
 		"DELETE",
 		"/v1/inbound_channels/{channel_id}/identities/{identity_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"inbound_channels.pairing_codes.create": [
 		"POST",
 		"/v1/inbound_channels/{channel_id}/pairing_codes",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"environments.create": ["POST", "/v1/environments", "body", true, false],
-	"environments.list": ["GET", "/v1/environments", "query", false, true],
+	"environments.create": ["POST", "/v1/environments", "body", true, false, []],
+	"environments.list": [
+		"GET",
+		"/v1/environments",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "include_archived", "name"]
+	],
 	"environments.import_dockerfile": [
 		"POST",
 		"/v1/environments/import-dockerfile",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"environments.retrieve": ["GET", "/v1/environments/{environment_id}", "query", false, true],
-	"environments.update": ["POST", "/v1/environments/{environment_id}", "body", false, false],
-	"environments.delete": ["DELETE", "/v1/environments/{environment_id}", "query", false, true],
+	"environments.retrieve": ["GET", "/v1/environments/{environment_id}", "query", false, true, []],
+	"environments.update": ["POST", "/v1/environments/{environment_id}", "body", false, false, []],
+	"environments.delete": ["DELETE", "/v1/environments/{environment_id}", "query", false, true, []],
 	"environments.rebuild": [
 		"POST",
 		"/v1/environments/{environment_id}/rebuild",
 		"query",
 		false,
-		false
+		false,
+		[]
 	],
 	"environments.archive": [
 		"POST",
 		"/v1/environments/{environment_id}/archive",
 		"query",
 		false,
-		true
+		true,
+		["version"]
 	],
 	"environments.create_runner_key": [
 		"POST",
 		"/v1/environments/{environment_id}/runner_key",
 		"query",
 		false,
-		false
+		false,
+		[]
 	],
 	"environments.delete_runner_key": [
 		"DELETE",
 		"/v1/environments/{environment_id}/runner_key",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
-	"coding_tasks.delegate_task": ["POST", "/v1/coding_tasks", "body", true, false],
-	"coding_tasks.task_status": ["GET", "/v1/coding_tasks/{session_id}", "query", false, true],
+	"coding_tasks.delegate_task": ["POST", "/v1/coding_tasks", "body", true, false, []],
+	"coding_tasks.task_status": ["GET", "/v1/coding_tasks/{session_id}", "query", false, true, []],
 	"coding_tasks.task_artifacts": [
 		"GET",
 		"/v1/coding_tasks/{session_id}/artifacts",
 		"query",
 		false,
-		true
+		true,
+		["kind"]
 	],
-	"sessions.create": ["POST", "/v1/sessions", "body", true, false],
-	"sessions.list": ["GET", "/v1/sessions", "query", false, true],
-	"sessions.retrieve": ["GET", "/v1/sessions/{session_id}", "query", false, true],
-	"sessions.update": ["POST", "/v1/sessions/{session_id}", "body", false, false],
-	"sessions.delete": ["DELETE", "/v1/sessions/{session_id}", "query", false, true],
-	"sessions.select_runtime": ["POST", "/v1/sessions/{session_id}/runtime", "body", false, false],
-	"sessions.create_token": ["POST", "/v1/sessions/{session_id}/token", "body", false, false],
+	"sessions.create": ["POST", "/v1/sessions", "body", true, false, []],
+	"sessions.list": [
+		"GET",
+		"/v1/sessions",
+		"query",
+		false,
+		true,
+		[
+			"page",
+			"limit",
+			"order",
+			"include_archived",
+			"agent_id",
+			"agent_version",
+			"key",
+			"title",
+			"automation_id",
+			"memory_store_id",
+			"vault_id",
+			"statuses",
+			"requires_action",
+			"metadata",
+			"created_at[gt]",
+			"created_at[gte]",
+			"created_at[lt]",
+			"created_at[lte]"
+		]
+	],
+	"sessions.retrieve": ["GET", "/v1/sessions/{session_id}", "query", false, true, []],
+	"sessions.update": ["POST", "/v1/sessions/{session_id}", "body", false, false, []],
+	"sessions.delete": ["DELETE", "/v1/sessions/{session_id}", "query", false, true, []],
+	"sessions.select_runtime": [
+		"POST",
+		"/v1/sessions/{session_id}/runtime",
+		"body",
+		false,
+		false,
+		[]
+	],
+	"sessions.create_token": ["POST", "/v1/sessions/{session_id}/token", "body", false, false, []],
 	"sessions.revoke_tokens": [
 		"POST",
 		"/v1/sessions/{session_id}/token/revoke",
 		"query",
 		false,
-		false
+		false,
+		[]
 	],
 	"sessions.browser.create_live_view": [
 		"POST",
 		"/v1/sessions/{session_id}/browser/live_view",
 		"query",
 		false,
-		false
+		false,
+		[]
 	],
-	"sessions.runs.create": ["POST", "/v1/sessions/{session_id}/runs", "body", true, false],
-	"sessions.runs.list": ["GET", "/v1/sessions/{session_id}/runs", "query", false, true],
-	"runs.create": ["POST", "/v1/runs", "body", true, false],
-	"runs.list": ["GET", "/v1/runs", "query", false, true],
+	"sessions.runs.create": ["POST", "/v1/sessions/{session_id}/runs", "body", true, false, []],
+	"sessions.runs.list": [
+		"GET",
+		"/v1/sessions/{session_id}/runs",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "handed_off"]
+	],
+	"runs.create": ["POST", "/v1/runs", "body", true, false, []],
+	"runs.list": [
+		"GET",
+		"/v1/runs",
+		"query",
+		false,
+		true,
+		[
+			"from",
+			"to",
+			"session_id",
+			"agent_id",
+			"agent_version",
+			"status",
+			"stop_reason",
+			"error_type",
+			"actor",
+			"handed_off",
+			"group_by",
+			"limit",
+			"page"
+		]
+	],
 	"sessions.import_history": [
 		"POST",
 		"/v1/sessions/{session_id}/import-history",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"agents.message": ["POST", "/v1/agents/{agent_id}/message", "body", true, false],
+	"agents.message": ["POST", "/v1/agents/{agent_id}/message", "body", true, false, []],
 	"agents.suggest_eval_cases": [
 		"GET",
 		"/v1/agents/{agent_id}/eval_suggestions",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"agents.suggest_instructions": [
 		"GET",
 		"/v1/agents/{agent_id}/instruction_suggestions",
 		"query",
 		false,
-		true
+		true,
+		["eval_set_id"]
 	],
 	"agents.test_instruction_suggestions": [
 		"POST",
 		"/v1/agents/{agent_id}/instruction_suggestions/test",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"eval_sets.create": ["POST", "/v1/eval_sets", "body", false, false],
-	"eval_sets.list": ["GET", "/v1/eval_sets", "query", false, true],
-	"eval_sets.retrieve": ["GET", "/v1/eval_sets/{eval_set_id}", "query", false, true],
-	"eval_sets.update": ["POST", "/v1/eval_sets/{eval_set_id}", "body", false, false],
-	"eval_sets.delete": ["DELETE", "/v1/eval_sets/{eval_set_id}", "query", false, true],
-	"eval_runs.create": ["POST", "/v1/eval_runs", "body", true, false],
-	"eval_sets.runs.list": ["GET", "/v1/eval_sets/{eval_set_id}/runs", "query", false, true],
-	"eval_runs.retrieve": ["GET", "/v1/eval_runs/{eval_run_id}", "query", false, true],
-	"eval_runs.compare": ["GET", "/v1/eval_runs/{eval_run_id}/compare", "query", false, true],
-	"people.list": ["GET", "/v1/people", "query", false, true],
-	"issues.list": ["GET", "/v1/issues", "query", false, true],
-	"issues.retrieve": ["GET", "/v1/issues/{issue_id}", "query", false, true],
-	"issues.update": ["POST", "/v1/issues/{issue_id}", "body", false, false],
-	"sessions.inputs.list": ["GET", "/v1/sessions/{session_id}/inputs", "query", false, true],
+	"eval_sets.create": ["POST", "/v1/eval_sets", "body", false, false, []],
+	"eval_sets.list": ["GET", "/v1/eval_sets", "query", false, true, ["page", "limit"]],
+	"eval_sets.retrieve": ["GET", "/v1/eval_sets/{eval_set_id}", "query", false, true, ["version"]],
+	"eval_sets.update": ["POST", "/v1/eval_sets/{eval_set_id}", "body", false, false, []],
+	"eval_sets.delete": ["DELETE", "/v1/eval_sets/{eval_set_id}", "query", false, true, []],
+	"eval_runs.create": ["POST", "/v1/eval_runs", "body", true, false, []],
+	"eval_sets.runs.list": [
+		"GET",
+		"/v1/eval_sets/{eval_set_id}/runs",
+		"query",
+		false,
+		true,
+		["page", "limit"]
+	],
+	"eval_runs.retrieve": ["GET", "/v1/eval_runs/{eval_run_id}", "query", false, true, []],
+	"eval_runs.compare": [
+		"GET",
+		"/v1/eval_runs/{eval_run_id}/compare",
+		"query",
+		false,
+		true,
+		["with"]
+	],
+	"people.list": ["GET", "/v1/people", "query", false, true, ["limit", "page"]],
+	"issues.list": [
+		"GET",
+		"/v1/issues",
+		"query",
+		false,
+		true,
+		["agent_id", "agent_version", "status", "limit", "page"]
+	],
+	"issues.retrieve": ["GET", "/v1/issues/{issue_id}", "query", false, true, []],
+	"issues.update": ["POST", "/v1/issues/{issue_id}", "body", false, false, []],
+	"sessions.inputs.list": ["GET", "/v1/sessions/{session_id}/inputs", "query", false, true, []],
 	"sessions.inputs.cancel": [
 		"DELETE",
 		"/v1/sessions/{session_id}/inputs/{input_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"sessions.inputs.steer": [
 		"POST",
 		"/v1/sessions/{session_id}/inputs/{input_id}/steer",
 		"query",
 		false,
-		false
+		false,
+		[]
 	],
 	"sessions.runs.retrieve": [
 		"GET",
 		"/v1/sessions/{session_id}/runs/{run_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"sessions.runs.diff": [
 		"GET",
 		"/v1/sessions/{session_id}/runs/{run_id}/diff",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"sessions.workspace.list_files": [
 		"GET",
 		"/v1/sessions/{session_id}/workspace/files",
 		"query",
 		false,
-		true
+		true,
+		["path", "page", "limit"]
 	],
 	"sessions.workspace.write_file": [
 		"POST",
 		"/v1/sessions/{session_id}/workspace/files",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"sessions.workspace.delete_file": [
 		"DELETE",
 		"/v1/sessions/{session_id}/workspace/files",
 		"query",
 		false,
-		true
+		true,
+		["path", "expected_commit", "expected_sha256"]
 	],
 	"sessions.workspace.read_file": [
 		"GET",
 		"/v1/sessions/{session_id}/workspace/files/content",
 		"query",
 		false,
-		true
+		true,
+		["path", "at_commit"]
 	],
 	"sessions.workspace.move_file": [
 		"POST",
 		"/v1/sessions/{session_id}/workspace/files/move",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"sessions.processes.list": ["GET", "/v1/sessions/{session_id}/processes", "query", false, true],
-	"sessions.processes.start": ["POST", "/v1/sessions/{session_id}/processes", "body", false, false],
+	"sessions.processes.list": [
+		"GET",
+		"/v1/sessions/{session_id}/processes",
+		"query",
+		false,
+		true,
+		[]
+	],
+	"sessions.processes.start": [
+		"POST",
+		"/v1/sessions/{session_id}/processes",
+		"body",
+		false,
+		false,
+		[]
+	],
 	"sessions.processes.output": [
 		"GET",
 		"/v1/sessions/{session_id}/processes/{process_id}/output",
 		"query",
 		false,
-		true
+		true,
+		["after"]
 	],
 	"sessions.processes.stop": [
 		"POST",
 		"/v1/sessions/{session_id}/processes/{process_id}/stop",
 		"query",
 		false,
-		false
+		false,
+		[]
 	],
 	"sessions.workspace.download": [
 		"GET",
 		"/v1/sessions/{session_id}/workspace/files/raw",
 		"bytes",
 		false,
-		true
+		true,
+		["path", "at_commit"]
 	],
 	"sessions.workspace.search": [
 		"GET",
 		"/v1/sessions/{session_id}/workspace/search",
 		"query",
 		false,
-		true
+		true,
+		["query", "path", "limit"]
 	],
 	"sessions.workspace.list_commits": [
 		"GET",
 		"/v1/sessions/{session_id}/workspace/commits",
 		"query",
 		false,
-		true
+		true,
+		["page", "limit"]
 	],
 	"sessions.workspace.restore": [
 		"POST",
 		"/v1/sessions/{session_id}/workspace/restore",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"sessions.fork": ["POST", "/v1/sessions/{session_id}/fork", "body", true, false],
-	"sessions.replay_turn": ["POST", "/v1/sessions/{session_id}/replay", "body", false, false],
-	"sessions.compact": ["POST", "/v1/sessions/{session_id}/compact", "body", true, false],
+	"sessions.fork": ["POST", "/v1/sessions/{session_id}/fork", "body", true, false, []],
+	"sessions.replay_turn": ["POST", "/v1/sessions/{session_id}/replay", "body", false, false, []],
+	"sessions.compact": ["POST", "/v1/sessions/{session_id}/compact", "body", true, false, []],
 	"sessions.reset_context": [
 		"POST",
 		"/v1/sessions/{session_id}/reset-context",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"sessions.archive": ["POST", "/v1/sessions/{session_id}/archive", "query", false, true],
-	"sessions.events.send": ["POST", "/v1/sessions/{session_id}/events", "body", true, false],
-	"sessions.events.list": ["GET", "/v1/sessions/{session_id}/events", "query", false, true],
+	"sessions.archive": ["POST", "/v1/sessions/{session_id}/archive", "query", false, true, []],
+	"sessions.events.send": ["POST", "/v1/sessions/{session_id}/events", "body", true, false, []],
+	"sessions.events.list": [
+		"GET",
+		"/v1/sessions/{session_id}/events",
+		"query",
+		false,
+		true,
+		[
+			"page",
+			"limit",
+			"types",
+			"include",
+			"created_at[gt]",
+			"created_at[gte]",
+			"created_at[lt]",
+			"created_at[lte]",
+			"order"
+		]
+	],
 	"sessions.events.stream": [
 		"GET",
 		"/v1/sessions/{session_id}/events/stream",
 		"stream",
 		false,
-		true
+		true,
+		["event_deltas[]", "include", "after"]
 	],
-	"sessions.outputs.retrieve": ["GET", "/v1/sessions/{session_id}/outputs", "query", false, true],
-	"sessions.usage.retrieve": ["GET", "/v1/sessions/{session_id}/usage", "query", false, true],
+	"sessions.outputs.retrieve": [
+		"GET",
+		"/v1/sessions/{session_id}/outputs",
+		"query",
+		false,
+		true,
+		[]
+	],
+	"sessions.usage.retrieve": ["GET", "/v1/sessions/{session_id}/usage", "query", false, true, []],
 	"sessions.usage.requests.list": [
 		"GET",
 		"/v1/sessions/{session_id}/usage/requests",
 		"query",
 		false,
-		true
+		true,
+		["page", "limit", "order"]
 	],
 	"sessions.turns.trace": [
 		"GET",
 		"/v1/sessions/{session_id}/turns/{turn}/trace",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"sessions.outputs.history": [
 		"GET",
 		"/v1/sessions/{session_id}/outputs/history",
 		"query",
 		false,
-		true
+		true,
+		["page", "limit", "order"]
 	],
-	"sessions.resources.list": ["GET", "/v1/sessions/{session_id}/resources", "query", false, true],
-	"sessions.resources.add": ["POST", "/v1/sessions/{session_id}/resources", "body", false, false],
+	"sessions.resources.list": [
+		"GET",
+		"/v1/sessions/{session_id}/resources",
+		"query",
+		false,
+		true,
+		["limit", "page"]
+	],
+	"sessions.resources.add": [
+		"POST",
+		"/v1/sessions/{session_id}/resources",
+		"body",
+		false,
+		false,
+		[]
+	],
 	"sessions.resources.delete": [
 		"DELETE",
 		"/v1/sessions/{session_id}/resources/{resource_id}",
 		"query",
 		false,
-		false
+		false,
+		[]
 	],
 	"sessions.resources.retrieve": [
 		"GET",
 		"/v1/sessions/{session_id}/resources/{resource_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"sessions.resources.update": [
 		"POST",
 		"/v1/sessions/{session_id}/resources/{resource_id}",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"automations.test": ["POST", "/v1/automations/test", "body", false, false],
-	"automations.test_tools": ["POST", "/v1/automations/test_tools", "body", false, false],
-	"automations.create": ["POST", "/v1/automations", "body", true, false],
-	"automations.list": ["GET", "/v1/automations", "query", false, true],
-	"automations.retrieve": ["GET", "/v1/automations/{automation_id}", "query", false, true],
-	"automations.update": ["POST", "/v1/automations/{automation_id}", "body", false, false],
+	"automations.test": ["POST", "/v1/automations/test", "body", false, false, []],
+	"automations.test_tools": ["POST", "/v1/automations/test_tools", "body", false, false, []],
+	"automations.create": ["POST", "/v1/automations", "body", true, false, []],
+	"automations.list": [
+		"GET",
+		"/v1/automations",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "include_archived", "agent_id", "name"]
+	],
+	"automations.retrieve": ["GET", "/v1/automations/{automation_id}", "query", false, true, []],
+	"automations.update": ["POST", "/v1/automations/{automation_id}", "body", false, false, []],
 	"automations.retrieve_version": [
 		"GET",
 		"/v1/automations/{automation_id}/versions/{revision}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"automations.retrieve_sample": [
 		"GET",
 		"/v1/automations/{automation_id}/sample",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"automations.update_sample": [
 		"PUT",
 		"/v1/automations/{automation_id}/sample",
 		"body",
 		false,
-		true
+		true,
+		[]
 	],
 	"automations.retrieve_draft": [
 		"GET",
 		"/v1/automations/{automation_id}/draft",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
-	"automations.save_draft": ["PUT", "/v1/automations/{automation_id}/draft", "body", false, false],
+	"automations.save_draft": [
+		"PUT",
+		"/v1/automations/{automation_id}/draft",
+		"body",
+		false,
+		false,
+		[]
+	],
 	"automations.discard_draft": [
 		"POST",
 		"/v1/automations/{automation_id}/draft/discard",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"automations.restore_draft": [
 		"POST",
 		"/v1/automations/{automation_id}/draft/restore",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"automations.publish_draft": [
 		"POST",
 		"/v1/automations/{automation_id}/draft/publish",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"automations.retrieve_state": [
 		"GET",
 		"/v1/automations/{automation_id}/state",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"automations.reset_state": [
 		"DELETE",
 		"/v1/automations/{automation_id}/state",
 		"query",
 		false,
-		false
+		false,
+		[]
 	],
-	"automations.pause": ["POST", "/v1/automations/{automation_id}/pause", "query", false, false],
-	"automations.unpause": ["POST", "/v1/automations/{automation_id}/unpause", "body", false, false],
-	"automations.archive": ["POST", "/v1/automations/{automation_id}/archive", "query", false, true],
-	"automations.run": ["POST", "/v1/automations/{automation_id}/run", "query", true, false],
+	"automations.pause": ["POST", "/v1/automations/{automation_id}/pause", "query", false, false, []],
+	"automations.unpause": [
+		"POST",
+		"/v1/automations/{automation_id}/unpause",
+		"body",
+		false,
+		false,
+		[]
+	],
+	"automations.archive": [
+		"POST",
+		"/v1/automations/{automation_id}/archive",
+		"query",
+		false,
+		true,
+		["revision"]
+	],
+	"automations.run": ["POST", "/v1/automations/{automation_id}/run", "query", true, false, []],
 	"automations.run_with_input": [
 		"POST",
 		"/v1/automations/{automation_id}/run_with_input",
 		"body",
 		true,
-		false
+		false,
+		[]
 	],
-	"runs.batch": ["POST", "/v1/runs/batch", "body", true, false],
-	"automations.runs.list": ["GET", "/v1/automations/{automation_id}/runs", "query", false, true],
+	"runs.batch": ["POST", "/v1/runs/batch", "body", true, false, []],
+	"automations.runs.list": [
+		"GET",
+		"/v1/automations/{automation_id}/runs",
+		"query",
+		false,
+		true,
+		["status", "outcome", "page", "limit", "order"]
+	],
 	"automations.runs.retrieve": [
 		"GET",
 		"/v1/automations/{automation_id}/runs/{run}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"automation_runs.retrieve": [
 		"GET",
 		"/v1/automation_runs/{automation_run_id}",
 		"query",
 		false,
-		true
+		true,
+		["branch_id"]
 	],
 	"automation_runs.step_output": [
 		"GET",
 		"/v1/automation_runs/{automation_run_id}/steps/{position}/output",
 		"query",
 		false,
-		true
+		true,
+		["branch_id"]
 	],
 	"automation_runs.batch_items": [
 		"GET",
 		"/v1/automation_runs/{automation_run_id}/steps/{node}/batch_items",
 		"query",
 		false,
-		true
+		true,
+		["visit", "status", "page", "limit"]
 	],
 	"automation_runs.delivery": [
 		"GET",
 		"/v1/automation_runs/{automation_run_id}/delivery",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"automation_runs.delete_delivery": [
 		"DELETE",
 		"/v1/automation_runs/{automation_run_id}/delivery",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"automation_runs.rerun": [
 		"POST",
 		"/v1/automation_runs/{automation_run_id}/rerun",
 		"query",
 		true,
-		false
+		false,
+		["start", "items"]
 	],
 	"automation_runs.recover": [
 		"POST",
 		"/v1/automation_runs/{automation_run_id}/recover",
 		"query",
 		true,
-		false
+		false,
+		[]
 	],
 	"automation_runs.resolve_approval": [
 		"POST",
 		"/v1/automation_runs/{automation_run_id}/approval",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"automation_runs.label_decision": [
 		"POST",
 		"/v1/automation_runs/{automation_run_id}/steps/{node}/feedback",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"automations.calibration": [
 		"GET",
 		"/v1/automations/{automation_id}/nodes/{node}/calibration",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"automations.clear_decision_labels": [
 		"DELETE",
 		"/v1/automations/{automation_id}/nodes/{node}/feedback",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"automation_runs.signal_token": [
 		"GET",
 		"/v1/automation_runs/{automation_run_id}/signal_token",
 		"query",
 		false,
-		true
+		true,
+		["branch_id"]
 	],
 	"automation_runs.resume": [
 		"POST",
 		"/v1/automation_runs/{automation_run_id}/resume",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"automation_runs.cancel": [
 		"POST",
 		"/v1/automation_runs/{automation_run_id}/cancel",
 		"query",
 		false,
-		false
+		false,
+		["node", "visit", "branch_id"]
 	],
-	"automation_runs.list": ["GET", "/v1/automation_runs", "query", false, true],
-	"artifacts.create_link": ["POST", "/v1/artifacts/{artifact_id}/links", "body", false, false],
-	"artifacts.create": ["POST", "/v1/artifacts", "body", true, false],
-	"artifacts.list": ["GET", "/v1/artifacts", "query", false, true],
-	"artifacts.retrieve": ["GET", "/v1/artifacts/{artifact_id}", "query", false, true],
-	"artifacts.delete": ["DELETE", "/v1/artifacts/{artifact_id}", "query", false, true],
-	"artifacts.inspect_skill": ["GET", "/v1/artifacts/{artifact_id}/skill", "query", false, true],
+	"automation_runs.list": [
+		"GET",
+		"/v1/automation_runs",
+		"query",
+		false,
+		true,
+		[
+			"status",
+			"wait_kind",
+			"automation_id",
+			"page",
+			"limit",
+			"created_at[gt]",
+			"created_at[gte]",
+			"created_at[lt]",
+			"created_at[lte]",
+			"has_error",
+			"trigger_type",
+			"outcome",
+			"order"
+		]
+	],
+	"artifacts.create_link": ["POST", "/v1/artifacts/{artifact_id}/links", "body", false, false, []],
+	"artifacts.create": ["POST", "/v1/artifacts", "body", true, false, []],
+	"artifacts.list": [
+		"GET",
+		"/v1/artifacts",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "name"]
+	],
+	"artifacts.retrieve": ["GET", "/v1/artifacts/{artifact_id}", "query", false, true, []],
+	"artifacts.delete": ["DELETE", "/v1/artifacts/{artifact_id}", "query", false, true, []],
+	"artifacts.inspect_skill": [
+		"GET",
+		"/v1/artifacts/{artifact_id}/skill",
+		"query",
+		false,
+		true,
+		["version"]
+	],
 	"artifacts.versions.create": [
 		"POST",
 		"/v1/artifacts/{artifact_id}/versions",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"artifacts.versions.list": ["GET", "/v1/artifacts/{artifact_id}/versions", "query", false, true],
+	"artifacts.versions.list": [
+		"GET",
+		"/v1/artifacts/{artifact_id}/versions",
+		"query",
+		false,
+		true,
+		["page", "limit"]
+	],
 	"artifacts.versions.retrieve": [
 		"GET",
 		"/v1/artifacts/{artifact_id}/versions/{version}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"artifacts.versions.file": [
 		"GET",
 		"/v1/artifacts/{artifact_id}/versions/{version}/file",
 		"query",
 		false,
-		true
+		true,
+		["file"]
 	],
 	"artifacts.versions.download": [
 		"GET",
 		"/v1/artifacts/{artifact_id}/versions/{version}/content",
 		"bytes",
 		false,
-		true
+		true,
+		["file"]
 	],
-	"files.create_link": ["POST", "/v1/files/{file_id}/links", "body", false, false],
-	"files.list": ["GET", "/v1/files", "query", false, true],
-	"files.retrieve": ["GET", "/v1/files/{file_id}", "query", false, true],
-	"files.delete": ["DELETE", "/v1/files/{file_id}", "query", false, true],
-	"files.download": ["GET", "/v1/files/{file_id}/content", "bytes", false, true],
-	"files.create_upload": ["POST", "/v1/files/uploads", "body", false, true],
-	"files.retrieve_upload": ["GET", "/v1/files/{file_id}/upload", "query", false, true],
-	"files.complete_upload": ["POST", "/v1/files/{file_id}/complete", "body", false, true],
-	"vaults.create": ["POST", "/v1/vaults", "body", true, false],
-	"vaults.list": ["GET", "/v1/vaults", "query", false, true],
-	"vaults.retrieve": ["GET", "/v1/vaults/{vault_id}", "query", false, true],
-	"vaults.update": ["POST", "/v1/vaults/{vault_id}", "body", false, false],
-	"vaults.delete": ["DELETE", "/v1/vaults/{vault_id}", "query", false, true],
-	"vaults.archive": ["POST", "/v1/vaults/{vault_id}/archive", "query", false, true],
-	"vaults.credentials.create": ["POST", "/v1/vaults/{vault_id}/credentials", "body", true, false],
-	"vaults.credentials.list": ["GET", "/v1/vaults/{vault_id}/credentials", "query", false, true],
+	"files.create_link": ["POST", "/v1/files/{file_id}/links", "body", false, false, []],
+	"files.list": [
+		"GET",
+		"/v1/files",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "filename", "session_id"]
+	],
+	"files.retrieve": ["GET", "/v1/files/{file_id}", "query", false, true, []],
+	"files.delete": ["DELETE", "/v1/files/{file_id}", "query", false, true, []],
+	"files.download": ["GET", "/v1/files/{file_id}/content", "bytes", false, true, []],
+	"files.create_upload": ["POST", "/v1/files/uploads", "body", false, true, []],
+	"files.retrieve_upload": ["GET", "/v1/files/{file_id}/upload", "query", false, true, []],
+	"files.complete_upload": ["POST", "/v1/files/{file_id}/complete", "body", false, true, []],
+	"vaults.create": ["POST", "/v1/vaults", "body", true, false, []],
+	"vaults.list": [
+		"GET",
+		"/v1/vaults",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "include_archived"]
+	],
+	"vaults.retrieve": ["GET", "/v1/vaults/{vault_id}", "query", false, true, []],
+	"vaults.update": ["POST", "/v1/vaults/{vault_id}", "body", false, false, []],
+	"vaults.delete": ["DELETE", "/v1/vaults/{vault_id}", "query", false, true, []],
+	"vaults.archive": [
+		"POST",
+		"/v1/vaults/{vault_id}/archive",
+		"query",
+		false,
+		true,
+		["configuration_sha256"]
+	],
+	"vaults.credentials.create": [
+		"POST",
+		"/v1/vaults/{vault_id}/credentials",
+		"body",
+		true,
+		false,
+		[]
+	],
+	"vaults.credentials.list": [
+		"GET",
+		"/v1/vaults/{vault_id}/credentials",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "include_archived"]
+	],
 	"vaults.catalog_credentials.create": [
 		"POST",
 		"/v1/vaults/{vault_id}/catalog_credentials",
 		"body",
 		true,
-		false
+		false,
+		[]
 	],
 	"vaults.connect_sessions.create": [
 		"POST",
 		"/v1/vaults/{vault_id}/connect_sessions",
 		"body",
 		false,
-		true
+		true,
+		[]
 	],
-	"vaults.tool_calls.create": ["POST", "/v1/vaults/{vault_id}/tool_calls", "body", false, false],
+	"vaults.tool_calls.create": [
+		"POST",
+		"/v1/vaults/{vault_id}/tool_calls",
+		"body",
+		false,
+		false,
+		[]
+	],
 	"vaults.credentials.retrieve": [
 		"GET",
 		"/v1/vaults/{vault_id}/credentials/{credential_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"vaults.credentials.update": [
 		"POST",
 		"/v1/vaults/{vault_id}/credentials/{credential_id}",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"vaults.credentials.delete": [
 		"DELETE",
 		"/v1/vaults/{vault_id}/credentials/{credential_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"vaults.credentials.archive": [
 		"POST",
 		"/v1/vaults/{vault_id}/credentials/{credential_id}/archive",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
-	"webhooks.create": ["POST", "/v1/webhooks", "body", true, false],
-	"webhooks.list": ["GET", "/v1/webhooks", "query", false, true],
-	"webhooks.retrieve": ["GET", "/v1/webhooks/{webhook_id}", "query", false, true],
-	"webhooks.update": ["POST", "/v1/webhooks/{webhook_id}", "body", false, false],
-	"webhooks.delete": ["DELETE", "/v1/webhooks/{webhook_id}", "query", false, true],
-	"webhooks.pause": ["POST", "/v1/webhooks/{webhook_id}/pause", "query", false, true],
-	"webhooks.resume": ["POST", "/v1/webhooks/{webhook_id}/resume", "query", false, true],
+	"webhooks.create": ["POST", "/v1/webhooks", "body", true, false, []],
+	"webhooks.list": ["GET", "/v1/webhooks", "query", false, true, ["page", "limit", "order", "id"]],
+	"webhooks.retrieve": ["GET", "/v1/webhooks/{webhook_id}", "query", false, true, []],
+	"webhooks.update": ["POST", "/v1/webhooks/{webhook_id}", "body", false, false, []],
+	"webhooks.delete": ["DELETE", "/v1/webhooks/{webhook_id}", "query", false, true, []],
+	"webhooks.pause": ["POST", "/v1/webhooks/{webhook_id}/pause", "query", false, true, []],
+	"webhooks.resume": ["POST", "/v1/webhooks/{webhook_id}/resume", "query", false, true, []],
 	"webhooks.rotate_secret": [
 		"POST",
 		"/v1/webhooks/{webhook_id}/rotate_secret",
 		"query",
 		true,
-		false
+		false,
+		[]
 	],
-	"webhooks.test": ["POST", "/v1/webhooks/{webhook_id}/test", "query", false, false],
-	"webhooks.deliveries.list": ["GET", "/v1/webhooks/{webhook_id}/deliveries", "query", false, true],
+	"webhooks.test": ["POST", "/v1/webhooks/{webhook_id}/test", "query", false, false, []],
+	"webhooks.deliveries.list": [
+		"GET",
+		"/v1/webhooks/{webhook_id}/deliveries",
+		"query",
+		false,
+		true,
+		["status", "page", "limit"]
+	],
 	"webhooks.deliveries.retrieve": [
 		"GET",
 		"/v1/webhooks/{webhook_id}/deliveries/{delivery_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"webhooks.deliveries.redeliver": [
 		"POST",
 		"/v1/webhooks/{webhook_id}/deliveries/{delivery_id}/redeliver",
 		"query",
 		false,
-		false
+		false,
+		[]
 	],
-	"memory_stores.create": ["POST", "/v1/memory_stores", "body", true, false],
-	"memory_stores.list": ["GET", "/v1/memory_stores", "query", false, true],
-	"memory_stores.retrieve": ["GET", "/v1/memory_stores/{memory_store_id}", "query", false, true],
-	"memory_stores.update": ["POST", "/v1/memory_stores/{memory_store_id}", "body", false, false],
-	"memory_stores.delete": ["DELETE", "/v1/memory_stores/{memory_store_id}", "query", false, true],
+	"memory_stores.create": ["POST", "/v1/memory_stores", "body", true, false, []],
+	"memory_stores.list": [
+		"GET",
+		"/v1/memory_stores",
+		"query",
+		false,
+		true,
+		["page", "limit", "order", "include_archived"]
+	],
+	"memory_stores.retrieve": [
+		"GET",
+		"/v1/memory_stores/{memory_store_id}",
+		"query",
+		false,
+		true,
+		[]
+	],
+	"memory_stores.update": ["POST", "/v1/memory_stores/{memory_store_id}", "body", false, false, []],
+	"memory_stores.delete": [
+		"DELETE",
+		"/v1/memory_stores/{memory_store_id}",
+		"query",
+		false,
+		true,
+		[]
+	],
 	"memory_stores.archive": [
 		"POST",
 		"/v1/memory_stores/{memory_store_id}/archive",
 		"query",
 		false,
-		true
+		true,
+		["configuration_sha256"]
 	],
 	"memory_stores.memories.create": [
 		"POST",
 		"/v1/memory_stores/{memory_store_id}/memories",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"memory_stores.memories.list": [
 		"GET",
 		"/v1/memory_stores/{memory_store_id}/memories",
 		"query",
 		false,
-		true
+		true,
+		["page", "limit", "path_prefix", "depth"]
 	],
 	"memory_stores.memories.retrieve": [
 		"GET",
 		"/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"memory_stores.memories.update": [
 		"POST",
 		"/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"memory_stores.memories.delete": [
 		"DELETE",
 		"/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
 		"query",
 		false,
-		false
+		false,
+		["expected_content_sha256"]
 	],
 	"memory_stores.memories.versions.list": [
 		"GET",
 		"/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions",
 		"query",
 		false,
-		true
+		true,
+		["page", "limit"]
 	],
 	"memory_stores.memories.versions.retrieve": [
 		"GET",
 		"/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions/{version_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"memory_stores.memories.redact": [
 		"POST",
 		"/v1/memory_stores/{memory_store_id}/memories/{memory_id}/redact",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
-	"otel_exporters.create": ["POST", "/v1/otel_exporters", "body", false, false],
-	"otel_exporters.list": ["GET", "/v1/otel_exporters", "query", false, true],
-	"otel_exporters.delete": ["DELETE", "/v1/otel_exporters/{exporter_id}", "query", false, true],
-	"otel_exporters.retrieve": ["GET", "/v1/otel_exporters/{exporter_id}", "query", false, true],
-	"otel_exporters.test": ["POST", "/v1/otel_exporters/{exporter_id}/test", "query", false, false],
-	"goals.create": ["POST", "/v1/goals", "body", false, false],
-	"goals.list": ["GET", "/v1/goals", "query", false, true],
-	"goals.rate": ["GET", "/v1/goals/{goal_id}/rate", "query", false, true],
-	"goals.delete": ["DELETE", "/v1/goals/{goal_id}", "query", false, true],
-	"history_stores.set": ["PUT", "/v1/history_stores/{history_store_id}", "body", false, true],
-	"history_stores.retrieve": ["GET", "/v1/history_stores/{history_store_id}", "query", false, true],
+	"otel_exporters.create": ["POST", "/v1/otel_exporters", "body", false, false, []],
+	"otel_exporters.list": ["GET", "/v1/otel_exporters", "query", false, true, []],
+	"otel_exporters.delete": ["DELETE", "/v1/otel_exporters/{exporter_id}", "query", false, true, []],
+	"otel_exporters.retrieve": ["GET", "/v1/otel_exporters/{exporter_id}", "query", false, true, []],
+	"otel_exporters.test": [
+		"POST",
+		"/v1/otel_exporters/{exporter_id}/test",
+		"query",
+		false,
+		false,
+		[]
+	],
+	"goals.create": ["POST", "/v1/goals", "body", false, false, []],
+	"goals.list": ["GET", "/v1/goals", "query", false, true, []],
+	"goals.rate": ["GET", "/v1/goals/{goal_id}/rate", "query", false, true, ["page"]],
+	"goals.delete": ["DELETE", "/v1/goals/{goal_id}", "query", false, true, []],
+	"history_stores.set": ["PUT", "/v1/history_stores/{history_store_id}", "body", false, true, []],
+	"history_stores.retrieve": [
+		"GET",
+		"/v1/history_stores/{history_store_id}",
+		"query",
+		false,
+		true,
+		[]
+	],
 	"history_stores.delete": [
 		"DELETE",
 		"/v1/history_stores/{history_store_id}",
 		"query",
 		false,
-		true
+		true,
+		[]
 	],
 	"history_stores.search": [
 		"POST",
 		"/v1/history_stores/{history_store_id}/search",
 		"body",
 		false,
-		false
+		false,
+		[]
 	],
 	"history_stores.read": [
 		"POST",
 		"/v1/history_stores/{history_store_id}/read",
 		"body",
 		false,
-		false
+		false,
+		[]
 	]
 }

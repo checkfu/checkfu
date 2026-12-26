@@ -77,9 +77,9 @@ const project = Effect.gen(function* () {
 			}
 			return found
 		})
-	const save = (display_name: string) =>
+	const save = (display_name: string, provider = "openrouter") =>
 		json(["provider-credentials", "create"], {
-			provider: "openrouter",
+			provider,
 			display_name,
 			key: "model-credential-fixture",
 		}).pipe(Effect.map(({ id }) => id))
@@ -202,6 +202,64 @@ it.each(["an ID", "null"])("stops when the credential of a file that says %s was
 		}),
 	),
 )
+
+it("names the credential in use when a removed line comes with another change", () =>
+	inProject(({ cli, path, root, run, row, save, choose }) =>
+		Effect.gen(function* () {
+			const first = yield* save("Review models")
+			const second = yield* save("Other key")
+			const { id = "" } = yield* row(naming(first), "--yes")
+			yield* choose(id, second)
+			const source = `${unnamed}description: Reviews\n`
+			const inUse = `The Agent uses the saved credential "Other key" (${second}).`
+			const stopped = yield* run(source, "--yes")
+			expect(stopped.exitCode, stopped.stdout).toBe(USAGE_EXIT_CODE)
+			expect(stopped.stderr).toContain("This file differs from it in description.")
+			expect(stopped.stderr).toContain(inUse)
+			const planned = yield* cli.run(
+				["apply", root, "--lock-file", path.join(root, "checkfu-lock.json"), "--dry-run"],
+				{ fileSystem: ProjectFilesystem.pipe(Layer.provide(NodeFileSystem.layer)) },
+			)
+			expect(planned.stdout + planned.stderr).toContain("Other key")
+		}),
+	))
+
+it("takes a credential that fits when the file moves the Agent to another provider", () =>
+	inProject(({ run, row, save, agent }) =>
+		Effect.gen(function* () {
+			const first = yield* save("Review models")
+			const other = yield* save("Second provider", "deepseek")
+			const { id = "" } = yield* row(unnamed, "--yes")
+			expect(credentialOf(yield* agent(id))).toBe(first)
+			const fallback = `name: One\nmodel:\n  id: ${model}\n  fallbacks: [{ id: deepseek/deepseek-chat }]\n`
+			const refused = yield* run(fallback, "--yes")
+			expect(refused.exitCode).not.toBe(0)
+			expect(refused.stderr).toContain(
+				'Fallback model "deepseek/deepseek-chat" must use the provider of the agent\'s credential.',
+			)
+			expect(credentialOf(yield* agent(id))).toBe(first)
+			const moved = "name: One\nmodel: deepseek/deepseek-chat\n"
+			expect((yield* row(moved, "--yes")).action).toBe("update")
+			expect(credentialOf(yield* agent(id))).toBe(other)
+			expect((yield* row(moved, "--yes")).action).toBe("unchanged")
+		}),
+	))
+
+it("archives with --prune an Agent whose unnamed credential was changed", () =>
+	inProject(({ cli, fs, path, root, row, save, choose }) =>
+		Effect.gen(function* () {
+			yield* save("Review models")
+			const { id = "" } = yield* row(unnamed, "--yes")
+			yield* choose(id, yield* save("Other key"))
+			yield* fs.remove(path.join(root, file))
+			const pruned = yield* cli.run(
+				["apply", root, "--lock-file", path.join(root, "checkfu-lock.json"), "--prune", "--yes"],
+				{ fileSystem: ProjectFilesystem.pipe(Layer.provide(NodeFileSystem.layer)) },
+			)
+			expect(pruned.exitCode, pruned.stderr).toBe(0)
+			expect(JSON.parse(pruned.stdout)).toMatchObject([{ file, action: "archive", id }])
+		}),
+	))
 
 it("shows only the ID to a key that may not read model credentials", () =>
 	inProject(({ cli, path, root, row, save }) =>

@@ -44,6 +44,7 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { CheckfuApi } from "./Api.ts"
+import { requireBranchNames } from "./AutomationSessionInputs.ts"
 import { publicOrigin } from "./PublicOrigin.ts"
 import { runSessionPrompt } from "./SessionsHandlers.ts"
 import {
@@ -625,6 +626,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								"A channel's sessions answer people who cannot save artifacts, so mount the artifact read_only.",
 							)
 						}
+						yield* requireBranchNames(rest.resources ?? [])
 						for (const resource of rest.resources ?? []) {
 							if (
 								resource.type === "file" &&

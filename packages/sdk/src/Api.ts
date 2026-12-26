@@ -1061,7 +1061,7 @@ const omittableBody = Context.make(OmittableBody, true).pipe(
 	})),
 )
 
-/** HTTP API middleware enforcing payload size limits on session, eval set and environment endpoints. */
+/** HTTP API middleware enforcing payload size limits on session, eval set, environment and automation endpoints. */
 export class SessionBodyLimit extends HttpApiMiddleware.Service<SessionBodyLimit>()(
 	"@checkfu/api/SessionBodyLimit",
 ) {}
@@ -2048,6 +2048,13 @@ const SessionRunWarning = Schema.optionalKey(
 	}),
 )
 
+const SessionRunBudgetStop = Schema.optionalKey(
+	BudgetStop.annotate({
+		description:
+			"The budget or spend limit that stopped the run, as on its session.status_idle event. Left out for every other run.",
+	}),
+)
+
 /** Schema for one tool call in a session run's summary. */
 export const SessionRunToolCall = Schema.Struct({
 	id: Schema.String.annotate({ description: "The ID of the tool call's event." }),
@@ -2093,6 +2100,7 @@ export const SessionRunResource = Schema.Struct({
 		description:
 			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated. For a failed run, error holds the reason.",
 	}),
+	budget_stop: SessionRunBudgetStop,
 	held_by: Schema.optionalKey(
 		Schema.NullOr(StopReason).annotate({
 			description:
@@ -2395,6 +2403,13 @@ export const AgentMessageResource = Schema.Struct({
 	text: Schema.NullOr(Schema.String).annotate({
 		description: "The last message the agent wrote in the run, or null when it wrote none.",
 	}),
+	stop_reason: Schema.optionalKey(
+		SessionRunResource.fields.stop_reason.annotate({
+			description:
+				"Why the run stopped or what it waits for, as on the run. Null after a normal reply, and while the run is queued or running.",
+		}),
+	),
+	budget_stop: SessionRunBudgetStop,
 	error: Schema.optionalKey(
 		Schema.NullOr(SessionRunError).annotate({ description: "The error that ended a failed run." }),
 	),
@@ -3262,7 +3277,10 @@ export const CreateAutomationBody = Schema.Struct({
 	),
 	agent: Schema.optionalKey(AutomationAgentReference),
 	environment_id: Schema.optionalKey(
-		ResourceId.annotate({ description: "Default Environment for agent nodes" }),
+		ResourceId.annotate({
+			description:
+				"Default Environment for agent nodes. An agent or batch node needs one, here or of its own: an automation does not use the workspace's default Environment.",
+		}),
 	),
 	initial_events: Schema.optionalKey(
 		AutomationInitialEvents.annotate({
@@ -4541,8 +4559,15 @@ export const AutomationRunResource = Schema.Struct({
 					"What counts toward the run's budget so far, in micro-USD: its model and decide steps, the Sessions its agent and batch steps started, their subagents, and the runs it started. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended.",
 			}),
 			unpriced_requests: NonNegativeInt.annotate({
-				description: "Requests with no known price, whose cost `spent_micro_usd` leaves out.",
+				description:
+					"Requests whose cost never became known. `spent_micro_usd` leaves them out, and `unpriced_micro_usd` counts them.",
 			}),
+			unpriced_micro_usd: Schema.NullOr(NonNegativeInt)
+				.annotate({
+					description:
+						"The most the unpriced requests were expected to cost, in micro-USD. It counts toward the budget together with `spent_micro_usd`: once both reach the limit, further requests are refused with `budget_reached`. Null when it is not known for one of them; further requests are then refused with `budget_unavailable`.",
+				})
+				.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 		}).annotate({
 			description:
 				"The run's budget and its spend, when reading one run of an Automation with a run_budget_micro_usd.",
@@ -9216,9 +9241,7 @@ export const CodingTaskInput = Schema.Struct({
 	),
 	agent: ResourceId.annotate({ description: "Agent ID for the coding task" }),
 	environment_id: CreateSessionBody.fields.environment_id,
-	repository: GitHubRepositoryParams.fields.url
-		.check(Schema.isMinLength(1))
-		.annotate({ description: "HTTPS repository URL to clone" }),
+	repository: GitHubRepositoryParams.fields.url,
 	checkout: GitHubRepositoryParams.fields.checkout,
 	task: Schema.String.check(
 		Schema.isMinLength(1),
@@ -9328,7 +9351,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Create a session")
 			.annotate(
 				OpenApi.Description,
-				`Create an agent instance in an environment. Include initial user messages to start work immediately, and resources to give the agent GitHub repositories, files or memory stores. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes.`,
+				`Create an agent instance in an environment. Include initial user messages to start work immediately, resources to give the agent GitHub repositories, files or memory stores, and vault_ids to let it use the credentials of a vault with its tools. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -9835,7 +9858,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run an eval set")
 			.annotate(
 				OpenApi.Description,
-				"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
+				"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. These sessions get no vault, so a tool that needs a credential from one fails. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -11030,7 +11053,8 @@ const Automations = HttpApiGroup.make("automations")
 				},
 				"x-checkfu-endpoint": { group: "automations", endpoint: "testAutomation" },
 				"x-checkfu-mcp": { name: "automations_testAutomation", destructive: false },
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.post("testTools", "/v1/automations/test_tools", {
@@ -11048,7 +11072,8 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "testTools",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "testTools" },
 				"x-checkfu-mcp": { name: "automations_testTools", readOnly: true },
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.post("create", "/v1/automations", {
@@ -11083,7 +11108,8 @@ const Automations = HttpApiGroup.make("automations")
 						},
 					],
 				},
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.get("list", "/v1/automations", {
@@ -11176,7 +11202,8 @@ const Automations = HttpApiGroup.make("automations")
 						description: "The user message later runs start with, as JSON, YAML, or @file",
 					},
 				},
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.get("retrieveSample", "/v1/automations/:automation_id/sample", {
@@ -11260,7 +11287,8 @@ const Automations = HttpApiGroup.make("automations")
 				"x-checkfu-endpoint": { group: "automations", endpoint: "saveDraft" },
 				"x-checkfu-mcp": { name: "automations_saveDraft", destructive: false },
 				"x-checkfu-idempotent": false,
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.post("discardDraft", "/v1/automations/:automation_id/draft/discard", {
@@ -11929,7 +11957,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Cancel an automation run")
 			.annotate(
 				OpenApi.Description,
-				"Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
+				"Cancel a queued, running, or waiting workflow. A run that is already cancelled gets the same answer again; one that succeeded or failed answers 409. Pass node when the cancellation should apply only to a specific active wait.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",
@@ -12767,7 +12795,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			.annotate(OpenApi.Summary, "Create a vault connect session")
 			.annotate(
 				OpenApi.Description,
-				"Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser.",
+				"Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it lists services of the catalog, asks for the chosen one's key or sign-in, checks it with the service and saves it into this vault. For a server that is not in the catalog, a person adds the credential in the Dashboard, the CLI or over the HTTP API. Your API key never reaches the browser.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults.connectSessions",
@@ -14709,7 +14737,10 @@ const usageRangeQuery = {
 	agent_id: Schema.optionalKey(AgentId.annotate({ description: "Filter to one agent ID." })),
 	session_id: Schema.optionalKey(SessionId.annotate({ description: "Filter to one session ID." })),
 	automation_id: Schema.optionalKey(
-		AutomationId.annotate({ description: "Filter to one automation ID." }),
+		AutomationId.annotate({
+			description:
+				"Filter to one automation ID: its own model and decide steps, and the machine and agent time of its Sessions. What those Sessions spent on models is not in it: read that by session_id, which the run's agent steps name.",
+		}),
 	),
 }
 
@@ -14739,7 +14770,7 @@ const Usage = HttpApiGroup.make("usage")
 			.annotate(OpenApi.Summary, "List workspace usage")
 			.annotate(
 				OpenApi.Description,
-				"List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day.",
+				"List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. They do not depend on limit: send limit=1 when you need only them. automation_id counts what an automation's own model and decide steps spent; for what a Session it opened spent, use session_id.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "usage",
