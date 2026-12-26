@@ -533,7 +533,7 @@ export const Catalog = Html.component({
 								canIncludeArchived ? null : createAction(),
 								createSkill(),
 							)
-					: result === undefined && error !== undefined
+					: (result?.rows ?? []).length === 0 && error !== undefined
 						? null
 						: catalogTable(result === undefined ? PENDING_ROWS : undefined),
 				result === undefined

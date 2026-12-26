@@ -12,6 +12,7 @@ import { AsyncResult } from "effect/reactivity"
 import { errorMessage } from "../api.ts"
 import { refuseOtherKey } from "../other-key.ts"
 import { AgentCredentials, ListModels, ModelRetirement } from "../effect-ui/AgentData.ts"
+import { listOf } from "../effect-ui/query-result.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import {
 	Credential,
@@ -178,7 +179,7 @@ export const ProviderCredentialsPanel = Html.component({
 		},
 		view: (h, model) => {
 			const { target, revoking, revokeProblem } = model
-			const credentials = Option.getOrUndefined(AsyncResult.value(h.queries.credentials))
+			const credentials = listOf(h.queries.credentials, (rows) => rows)
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.credentials))
 			const labelForCredential = credentialLabels(credentials ?? [])
 			const inventory = h.queries.credentials

@@ -19,7 +19,7 @@ import {
 	SavedFilesChanged,
 } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
 import {
 	downloadProblem,
 	DownloadResult,
@@ -446,7 +446,8 @@ export const FileLibrary = Html.component({
 			const id = h.props.file || undefined
 			const currentDownload = download?.id === id ? download : null
 			const listError = errorOf(h.queries.files)
-			const files = listError?.signedOut === true ? undefined : valueOf(h.queries.files)
+			const files =
+				listError?.signedOut === true ? undefined : listOf(h.queries.files, ({ items }) => items)
 			const readFile = valueOf(h.queries.file)
 			const file =
 				readFile !== undefined && fileIsInSession(readFile, session) ? readFile : undefined

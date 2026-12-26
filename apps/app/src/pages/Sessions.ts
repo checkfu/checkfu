@@ -593,7 +593,7 @@ const Sessions = Html.component({
 								.children("Choose an agent and environment, then give the agent a task."),
 							start(),
 						)
-				: result === undefined && error !== undefined
+				: (result?.data ?? []).length === 0 && error !== undefined
 					? null
 					: sessionTable(result?.data ?? [], result === undefined ? PENDING_ROWS : undefined),
 			result === undefined

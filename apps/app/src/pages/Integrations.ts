@@ -774,7 +774,7 @@ export const Integrations = Html.component({
 					page === undefined && error === undefined
 						? PendingBlock(h, "Loading endpoints", 3)
 						: null,
-					endpoints?.length === 0 && page?.more._tag === "End"
+					error === undefined && endpoints?.length === 0 && page?.more._tag === "End"
 						? h.p
 								.attr("role", "status")
 								.attrs(sx(ui.hint))

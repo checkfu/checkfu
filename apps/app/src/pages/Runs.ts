@@ -12,7 +12,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import { Schema } from "effect"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
 import { RunIndexSearch } from "../effect-ui/routes.ts"
 import {
 	agentQuery,
@@ -100,10 +100,10 @@ export const Runs = Html.component({
 				...(agent_id === undefined ? {} : { agent_id }),
 				...(agent_version === undefined ? {} : { agent_version: String(agent_version) }),
 			}
-			const result = valueOf(h.queries.runs)
+			const result = listOf(h.queries.runs, ({ items }) => items)
 			const error = errorOf(h.queries.runs)
 			const agentName = (id: string) => valueOf(h.queries.names)?.[id] ?? shortId(id)
-			const failures = valueOf(h.queries.failures)
+			const failures = listOf(h.queries.failures, (rows) => rows)
 			const failuresError = errorOf(h.queries.failures)
 			const link = (href: string) => Message.Navigate({ href })
 			const filtered = (next: Search) => {
