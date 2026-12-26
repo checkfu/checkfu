@@ -4,6 +4,7 @@ import {
 	DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
 	WORKSPACE_REQUESTS_PER_MINUTE,
 } from "@checkfu/sdk/Limits"
+import { auditHashesAfter } from "../Audit/AuditHash.ts"
 import { makeDashboardStore } from "./TenantDashboard.ts"
 import { makeMembership } from "./TenantMembers.ts"
 import {
@@ -181,8 +182,9 @@ export type TenantAuditChainAppendInput = {
 }
 
 /**
- * Compare-and-swap result of appending a row to the workspace audit hash chain. `repeated` says that
- * the chain already held a record with this ID, and that nothing was written.
+ * Result of appending a row to the workspace audit hash chain, at `sequence`, which is a later one than
+ * the caller expected when other rows came first. `repeated` says that the chain already held a record
+ * with this ID, and that nothing was written. Only an object of an earlier release answers that the head has moved.
  */
 export type TenantAuditChainAppendResult =
 	| {
@@ -1248,10 +1250,12 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				}
 			}
 			const head = getAuditChainHead(input.workspace_id)
-			if (head.sequence !== input.expected_sequence) {
-				return { ok: false as const, actual_sequence: head.sequence }
-			}
 			const nextSequence = head.sequence + 1
+			// Another entry came first since the caller read the head, so this one follows it instead.
+			const hashes =
+				head.sequence === input.expected_sequence
+					? input
+					: auditHashesAfter(head.head_hash, { ...input, sequence: nextSequence })
 			sql.exec(
 				`INSERT INTO audit_records (${AUDIT_RECORD_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				input.id,
@@ -1261,9 +1265,9 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				input.actor_id,
 				input.resource_id,
 				input.detail_json,
-				input.previous_head_hash,
-				input.content_hash,
-				input.head_hash,
+				hashes.previous_head_hash,
+				hashes.content_hash,
+				hashes.head_hash,
 				input.redaction_target_record_id,
 				input.redaction_original_hash,
 				input.redaction_replacement_hash,
@@ -1279,11 +1283,11 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				   updated_at = excluded.updated_at`,
 				input.workspace_id,
 				nextSequence,
-				input.head_hash,
+				hashes.head_hash,
 				input.id,
 				input.occurred_at_ms,
 			)
-			return { ok: true as const, sequence: nextSequence, head_hash: input.head_hash }
+			return { ok: true as const, sequence: nextSequence, head_hash: hashes.head_hash }
 		})
 
 	// =========================================================================

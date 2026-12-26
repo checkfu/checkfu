@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { AuditExportResponse, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
@@ -8,6 +9,7 @@ import { describe, expect, it } from "vitest"
 import {
 	AUDIT_CHRONOLOGICAL_PAGE_SIZE,
 	AuditStore,
+	auditSavedChange,
 	computeAuditContentHash,
 	computeAuditHeadHash,
 	makeWorkspaceAuditVerifier,
@@ -1856,6 +1858,90 @@ describe("TenantDO SQLite store", () => {
 			expect(record("wh_2", "out_fresh", "failed", freshAt + 1000)?.consecutive_failures).toBe(1)
 		} finally {
 			close()
+		}
+	})
+
+	it("keeps one valid chain when callers of this and an earlier release append with a head that has moved", async () => {
+		const tenantMem = makeTenantClientMemory(() => 0)
+		const wsId = WorkspaceId.make("ws_audit_moved")
+		const store = tenantMem.storeFor(wsId)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const digest = yield* Digest.Digest
+					// Both callers read the empty chain, then append.
+					const [first, second] = yield* Effect.forEach(["aud_1", "aud_2"], (id) =>
+						Effect.gen(function* () {
+							const content = {
+								workspace_id: wsId,
+								action: "agent.created",
+								actor_id: "key_test",
+								resource_id: id,
+								detail_json: "{}",
+								occurred_at_ms: 1,
+							}
+							const content_hash = yield* computeAuditContentHash(digest, {
+								...content,
+								sequence: 1,
+							})
+							return {
+								...content,
+								id,
+								previous_head_hash: "",
+								content_hash,
+								head_hash: yield* computeAuditHeadHash(digest, "", content_hash),
+								redaction_target_record_id: "",
+								redaction_original_hash: "",
+								redaction_replacement_hash: "",
+							}
+						}),
+					)
+					if (first === undefined || second === undefined) {
+						throw new Error("Entries missing")
+					}
+					expect(store.getAuditChainHead(wsId).head_hash).toBe("")
+					// A caller of an earlier release still names the head it read, then inserts its entry again.
+					const earlierCaller = (entry: typeof first) => {
+						const appended = store.appendAuditChainRecord({ ...entry, expected_sequence: 0 })
+						store.insertAuditChainRow({ ...entry, sequence: 1 })
+						return appended
+					}
+					const caller = (change: string) =>
+						auditSavedChange({
+							workspace_id: wsId,
+							action: "api_key.created",
+							resource_id: change,
+							change,
+						})
+					expect(earlierCaller(first)).toMatchObject({ ok: true, sequence: 1 })
+					yield* caller("key_1")
+					expect(earlierCaller(second)).toMatchObject({ ok: true, sequence: 3 })
+					yield* caller("key_2")
+					expect(earlierCaller(second)).toMatchObject({ ok: true, sequence: 3, repeated: true })
+					yield* caller("key_1")
+					expect(
+						store
+							.listAuditChainRowsChronological(wsId)
+							.records.map(({ resource_id, sequence }) => [sequence, resource_id]),
+					).toEqual([
+						[1, "aud_1"],
+						[2, "key_1"],
+						[3, "aud_2"],
+						[4, "key_2"],
+					])
+					const verify = yield* makeWorkspaceAuditVerifier
+					expect(yield* verify(wsId)).toMatchObject({ valid: true, checked_records: 4 })
+				}).pipe(
+					Effect.provide([
+						tenantMem.layer,
+						TenantAuditStore.pipe(Layer.provide(tenantMem.layer)),
+						Digest.layerWebCrypto,
+						SecureRandom.layerWebCrypto,
+					]),
+				),
+			)
+		} finally {
+			tenantMem.close()
 		}
 	})
 

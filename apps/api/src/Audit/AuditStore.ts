@@ -17,6 +17,8 @@ import { randomId } from "../Http/HttpHelpers.ts"
 import { idempotentId } from "../ResourceIds.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AuditFilter } from "../Tenant/TenantStore.ts"
+import { auditContentText, auditHeadText } from "./AuditHash.ts"
+import type { AuditContent } from "./AuditHash.ts"
 
 const utf8 = new TextEncoder()
 
@@ -71,49 +73,14 @@ export class AuditStore extends Context.Service<AuditStore, AuditStoreService>()
 	"@checkfu/api/AuditStore",
 ) {}
 
-export const computeAuditContentHash = (
-	digest: Digest.Digest["Service"],
-	input: {
-		readonly workspace_id: string
-		readonly sequence: number
-		readonly action: string
-		readonly actor_id: string
-		readonly resource_id: string
-		readonly detail_json: string
-		readonly occurred_at_ms: number
-	},
-) =>
-	digest.digestHex(
-		Digest.sha256,
-		utf8.encode(
-			canonicalJson({
-				v: 2,
-				workspace_id: input.workspace_id,
-				sequence: input.sequence,
-				action: input.action,
-				actor_id: input.actor_id,
-				resource_id: input.resource_id,
-				detail_json: input.detail_json,
-				occurred_at_ms: input.occurred_at_ms,
-			}),
-		),
-	)
+export const computeAuditContentHash = (digest: Digest.Digest["Service"], input: AuditContent) =>
+	digest.digestHex(Digest.sha256, utf8.encode(auditContentText(input)))
 
 export const computeAuditHeadHash = (
 	digest: Digest.Digest["Service"],
 	previousHeadHash: string,
 	contentHash: string,
-) =>
-	digest.digestHex(
-		Digest.sha256,
-		utf8.encode(
-			canonicalJson({
-				v: 2,
-				previous_head_hash: previousHeadHash,
-				content_hash: contentHash,
-			}),
-		),
-	)
+) => digest.digestHex(Digest.sha256, utf8.encode(auditHeadText(previousHeadHash, contentHash)))
 
 export const makeAuditStoreMemory = () => {
 	const rows = new Map<string, StoredAuditRow>()
@@ -226,6 +193,9 @@ type AuditAction =
 	| "workspace.resumed"
 	| "workspace.stop_requested"
 
+/** The log could not be reached, or did not take the entry. */
+class AuditUnavailable extends Data.TaggedError("AuditUnavailable") {}
+
 class AuditHeadMoved extends Data.TaggedError("AuditHeadMoved") {}
 
 interface AuditEntry {
@@ -269,6 +239,7 @@ const writeEntry = (input: AuditEntry) =>
 					]),
 		)
 
+		// The workspace's object appends after a head that has moved. One of an earlier release refuses, and is asked again.
 		for (let attempt = 0; attempt < 5; attempt += 1) {
 			const head = yield* tenant.getAuditChainHead(input.workspace_id)
 			const nextSequence = head.sequence + 1
@@ -300,7 +271,7 @@ const writeEntry = (input: AuditEntry) =>
 				occurred_at_ms: occurredAtMs,
 			})
 			if (appended.ok) {
-				if (appended.repeated === true) {
+				if (appended.repeated === true || appended.sequence !== nextSequence) {
 					return
 				}
 				yield* store.insert({
@@ -330,9 +301,20 @@ const notRecorded = (
 	cause: Cause.Cause<unknown>,
 ) => Effect.logError("Audit entry not recorded", { workspace_id, action, resource_id }, cause)
 
-/** Records an entry. A log that cannot be reached is a defect, so what must not happen unrecorded does not. */
+/** Records an entry. A log that cannot be reached is a defect; an entry it did not take is only logged. */
 export const appendWorkspaceAudit = (input: AuditEntry) =>
 	writeEntry(input).pipe(Effect.catch((error) => notRecorded(input, Cause.fail(error))))
+
+/** Records what is about to happen. When this fails, it must not happen. */
+export const auditBeforehand = (input: AuditEntry & { readonly change: string }) =>
+	writeEntry(input).pipe(
+		Effect.sandbox,
+		Effect.catch((error) =>
+			Cause.hasInterrupts(error)
+				? Effect.interrupt
+				: Effect.andThen(notRecorded(input, error), new AuditUnavailable()),
+		),
+	)
 
 /**
  * Records a change that is already saved, so it never fails: the caller may hold a secret that is shown
