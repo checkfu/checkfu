@@ -27,7 +27,9 @@ import {
 	loadSessionMountPlan,
 	makeSessionMemoryWriteBack,
 	materializeSandboxMounts,
+	mountsLeftOut,
 	syncMemoryMountsBack,
+	withLeftOutMounts,
 	withNotSavedMemory,
 } from "../src/Workspace/MountMaterializer.ts"
 import type { SessionArtifacts } from "../src/Workspace/SessionArtifacts.ts"
@@ -458,6 +460,48 @@ describe("Sandbox mount materialization and memory write-back", () => {
 		expect(report.written.toSorted()).toEqual(changed.map((name) => `顧客メモ/${name}`).toSorted())
 		expect(report.deleted).toEqual([])
 		expect(report.notSaved).toEqual([])
+	})
+
+	it("names every mounted file and folder that it leaves out", async () => {
+		const { sandbox, files } = makeFakeSandbox()
+		const tooLong = "議".repeat(90)
+		const content = "x"
+		const plan = {
+			skills: [
+				{ name: "review", content, files: [{ relativePath: `docs/${tooLong}.md`, content }] },
+			],
+			uploads: [
+				{ relativePath: "report.pdf", content },
+				{ relativePath: `${tooLong}.pdf`, content },
+			],
+			artifacts: [
+				{ name: "site", files: [{ relativePath: `${tooLong}.html`, content }] },
+				{ name: tooLong, files: [{ relativePath: "index.html", content }] },
+			],
+			memoryStores: [
+				{
+					name: "notes",
+					access: "read_write" as const,
+					files: [{ relativePath: `${tooLong}.md`, content }],
+				},
+			],
+		}
+		await Effect.runPromise(materializeSandboxMounts(sandbox, plan))
+		expect(files.has("/mnt/session/uploads/report.pdf")).toBe(true)
+		const leftOut = mountsLeftOut(plan)
+		expect(leftOut).toEqual([
+			`/mnt/session/uploads/${tooLong}.pdf`,
+			`/mnt/artifacts/site/${tooLong}.html`,
+			`/mnt/artifacts/${tooLong}`,
+			`/mnt/skills/review/docs/${tooLong}.md`,
+			`${MEMORY_MOUNT_ROOT}/notes/${tooLong}.md`,
+		])
+		expect(leftOut.filter((path) => files.has(path))).toEqual([])
+		const told = withLeftOutMounts({ content: [{ type: "text", text: "done" }] }, leftOut)
+		expect(told.content).toEqual([
+			{ type: "text", text: "done" },
+			{ type: "text", text: expect.stringContaining(leftOut.join("\n")) },
+		])
 	})
 
 	it("rejects path traversal and unsafe mount names", () => {

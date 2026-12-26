@@ -312,6 +312,54 @@ it(
 		),
 )
 
+it(
+	"keeps 32 files in one conversation, and tells the agent why the next one is not delivered",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { heard, replied, deliver } = yield* openChannel(world)
+				let reads = 0
+				world.attachments.read = Effect.sync(() => {
+					reads += 1
+					return { status: "downloaded", bytes: new Uint8Array(100) }
+				})
+				const root = "1760000001.000001"
+				const documents = (index: number, count: number) => {
+					const delivery = JSON.parse(
+						withFile(
+							`1760000001.00000${index}`,
+							`Message ${index}`,
+							null,
+							index === 1 ? {} : { thread_ts: root },
+						),
+					)
+					delivery.event.files = Array.from({ length: count }, (_, place) => ({
+						...report,
+						id: `F${index}${place}`,
+						name: `report-${index}-${place}.pdf`,
+						mode: "hosted",
+						is_external: false,
+						url_private_download: `https://files.slack.com/files-pri/F${index}${place}/report.pdf`,
+					}))
+					return JSON.stringify(delivery)
+				}
+				for (const index of [1, 2, 3, 4]) {
+					yield* deliver(documents(index, 8))
+					yield* replied(index)
+				}
+				yield* deliver(documents(5, 1))
+				yield* replied(5)
+				const messages = yield* heard
+				expect(messages.join("\n").match(/\[Attachment: /gu)).toHaveLength(32)
+				expect(messages.at(-1)).toBe(
+					"Message 5\n[Attachment not delivered: report-5-0.pdf, application/pdf, 100 B. This conversation already holds 32 files. Start a new thread to send more.]",
+				)
+				expect(reads).toBe(32)
+			}),
+		),
+)
+
 it("skips an upload that Slack marks file_share", { timeout: 90_000 }, () =>
 	inWorld((world) =>
 		Effect.gen(function* () {
