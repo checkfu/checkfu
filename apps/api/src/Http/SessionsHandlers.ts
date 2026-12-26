@@ -187,7 +187,7 @@ import type { WorkspaceEdit } from "../Workspace/WorkspaceEdit.ts"
 import { UNCOMMITTED } from "../Workspace/WorkspaceShapes.ts"
 import type { MachineStatus, ProcessCall } from "../Workspace/WorkspaceShapes.ts"
 import { UsageStore, workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
-import { RepoClient } from "../Repo/RepoClient.ts"
+import { LineageBlobs, RepoClient } from "../Repo/RepoClient.ts"
 import {
 	listWorkspaceCommits,
 	listWorkspaceFiles,
@@ -2105,6 +2105,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const issues = yield* makeIssueHandlers
 		const mountFile = yield* makeMountSessionFile
 		const repos = yield* RepoClient
+		const lineageBlobs = yield* LineageBlobs
 		const runner = yield* SessionRunner
 
 		const eventBus = yield* SessionEventBus
@@ -2211,7 +2212,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			Effect.gen(function* () {
 				yield* existing(id)
 				const meta = yield* sessions.forSession(id).getMeta()
-				return { repo: repos.forLineage(meta.lineageId), refName: meta.refName }
+				return {
+					repo: repos.forLineage(meta.lineageId),
+					tenantId: meta.tenantId,
+					lineageId: meta.lineageId,
+					refName: meta.refName,
+				}
 			})
 
 		/** Changes one file once no run is going, and names the commit that saved the change. */
@@ -6194,7 +6200,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handleRaw("downloadWorkspaceFile", ({ params, query, request }) =>
 				Effect.flatMap(savedWorkspace(params.session_id), (saved) =>
-					downloadWorkspaceFile(saved, query, request),
+					downloadWorkspaceFile(saved, query, request, lineageBlobs),
 				).pipe(handled),
 			)
 			.handle("searchWorkspace", ({ params, query }) =>

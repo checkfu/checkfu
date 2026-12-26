@@ -9,8 +9,9 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Stream from "effect/Stream"
-import type { RepoStub } from "../Repo/RepoClient.ts"
-import { isDirectoryMode } from "../Repo/RepoStore.ts"
+import type { ByteRange } from "../Files/ByteRange.ts"
+import type { LineageBlobs, RepoStub } from "../Repo/RepoClient.ts"
+import { isDirectoryMode, MAX_CACHED_BLOB_BYTES } from "../Repo/RepoStore.ts"
 import { ERROR_CODES } from "./Api.ts"
 import { reject } from "./HttpHelpers.ts"
 import { listPage } from "./Listing.ts"
@@ -19,6 +20,8 @@ import { serveBytes } from "./ServedBytes.ts"
 /** Where a session saves its workspace: its ref in its lineage. */
 export interface SavedWorkspace {
 	readonly repo: RepoStub
+	readonly tenantId: string
+	readonly lineageId: string
 	readonly refName: string
 }
 
@@ -153,11 +156,32 @@ export const readWorkspaceFile = (saved: SavedWorkspace, query: WorkspaceFileQue
 		} satisfies SessionWorkspaceFile
 	})
 
+const largeFileBytes = (
+	{ tenantId, lineageId }: SavedWorkspace,
+	query: WorkspaceFileQuery,
+	sha256: string,
+	range: ByteRange | undefined,
+	blobs: LineageBlobs["Service"],
+) =>
+	blobs.read({ tenantId, lineageId, sha256 }, range).pipe(
+		Effect.catchTag("LineageBlobError", (error) =>
+			Effect.andThen(
+				Effect.logError("Workspace storage failed", error),
+				reject(503, "Workspace storage is unavailable. Retry the request."),
+			),
+		),
+		Effect.filterOrElse(
+			(bytes) => bytes !== null,
+			() => missingFile(query),
+		),
+	)
+
 /** Answers a saved file's bytes, whole or by one HTTP byte range, with its sha256 as the ETag. */
 export const downloadWorkspaceFile = (
 	saved: SavedWorkspace,
 	query: WorkspaceFileQuery,
 	request: { readonly headers: Readonly<Record<string, string | undefined>> },
+	blobs: LineageBlobs["Service"],
 ) =>
 	Effect.gen(function* () {
 		const { treePath, entry } = yield* savedFileEntry(saved, query)
@@ -167,11 +191,15 @@ export const downloadWorkspaceFile = (
 			contentType: "application/octet-stream",
 			filename: treePath.slice(treePath.lastIndexOf("/") + 1),
 			read: (range) =>
-				Effect.map(savedFileBytes(saved, query, treePath), (bytes) =>
-					Stream.succeed(
-						range === undefined ? bytes : bytes.subarray(range.offset, range.offset + range.length),
-					),
-				),
+				entry.size > MAX_CACHED_BLOB_BYTES
+					? largeFileBytes(saved, query, entry.sha256, range, blobs)
+					: Effect.map(savedFileBytes(saved, query, treePath), (bytes) =>
+							Stream.succeed(
+								range === undefined
+									? bytes
+									: bytes.subarray(range.offset, range.offset + range.length),
+							),
+						),
 		})
 	})
 
