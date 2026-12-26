@@ -24,6 +24,7 @@ def sync() -> None:
         except APIError as error:
             assert_type(error.status, int)
             assert_type(error.code, str | None)
+            assert_type(error.message, str | None)
         client.agents.crate(body={})  # type: ignore[attr-defined]
         client.agents.retrieve()  # type: ignore[call-arg]
         client.agents.list(body={})  # type: ignore[call-arg]
