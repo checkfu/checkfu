@@ -65,8 +65,11 @@ export const makeOAuthCredentials = (
 		readonly now: () => number
 		readonly live: (credentialId: string) => Promise<boolean>
 		readonly retain: (promise: Promise<void>) => void
-		/** The secret the workspace holds now for the client of this grant, or null. */
-		readonly clientSecret?: (credentialId: string, profile: OAuthProfile) => Promise<string | null>
+		/** The secrets the workspace holds now for the client of this grant, last updated first. */
+		readonly clientSecrets?: (
+			credentialId: string,
+			profile: OAuthProfile,
+		) => Promise<ReadonlyArray<string>>
 		readonly notify?: (
 			credentialId: string,
 			epoch: number,
@@ -127,11 +130,12 @@ export const makeOAuthCredentials = (
 		credentialId: string,
 		{ profile, ...grant }: StoredOAuthGrant,
 	): Promise<StoredOAuthGrant | null> => {
-		if (options.clientSecret === undefined || profile === null || profile.client_secret === null) {
+		if (options.clientSecrets === undefined || profile === null || profile.client_secret === null) {
 			return null
 		}
-		const current = await options.clientSecret(credentialId, profile).catch(() => null)
-		return current === null || current === profile.client_secret
+		const held = await options.clientSecrets(credentialId, profile).catch(() => [])
+		const current = held.find((secret) => secret !== profile.client_secret)
+		return current === undefined
 			? null
 			: { ...grant, profile: { ...profile, client_secret: current } }
 	}

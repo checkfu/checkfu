@@ -83,9 +83,9 @@ const probes: Record<
 		),
 	previewOpenApi: (api) => probe(api.previewOpenApi({})),
 	credentialAccess: (api) => probe(api.credentialAccess("vault_role_probe", "vcrd_role_probe")),
-	currentOAuthClientSecret: (api) =>
+	currentOAuthClientSecrets: (api) =>
 		probe(
-			api.currentOAuthClientSecret(
+			api.currentOAuthClientSecrets(
 				"vault_role_probe",
 				"vcrd_role_probe",
 				"client",

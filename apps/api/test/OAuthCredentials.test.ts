@@ -73,7 +73,7 @@ const fixture = (
 		readonly now?: () => number
 		readonly refresh?: string | null
 		readonly notify?: (credentialId: string, epoch: number, reason: string) => Promise<boolean>
-		readonly clientSecret?: () => Promise<string | null>
+		readonly clientSecrets?: () => Promise<ReadonlyArray<string>>
 	} = {},
 ) => {
 	const db = makeCustodyDatabase()
@@ -114,7 +114,7 @@ const fixture = (
 			retained.push(promise)
 		},
 		...(options.notify === undefined ? {} : { notify: options.notify }),
-		...(options.clientSecret === undefined ? {} : { clientSecret: options.clientSecret }),
+		...(options.clientSecrets === undefined ? {} : { clientSecrets: options.clientSecrets }),
 	}
 	const credentials = makeOAuthCredentials(custody, grants, settings)
 	return { db, custody, grants, credentials, settings, sent, retained, epoch }
@@ -1170,13 +1170,13 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 			atob(request?.headers.get("authorization")?.replace("Basic ", "") ?? "").split(":")[1]
 		const refusing = (
 			answers: ReadonlyArray<() => Response | Promise<Response>>,
-			clientSecret: () => Promise<string | null>,
+			clientSecrets: () => Promise<ReadonlyArray<string>>,
 		) => {
 			let now = 2000
 			let count = 0
 			const f = fixture({
 				now: () => now,
-				clientSecret,
+				clientSecrets,
 				fetch: async () => {
 					const answer = answers[count]
 					count += 1
@@ -1205,7 +1205,7 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		] as const)(
 			"asks once more with the current secret after %s and keeps it",
 			async (_, first) => {
-				const f = refusing([first], async () => CURRENT)
+				const f = refusing([first], async () => [CURRENT])
 				expect(await f.credentials.resolve(credential, server)).toMatchObject({
 					held: { token: reply.access_token },
 				})
@@ -1216,13 +1216,23 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 			},
 		)
 
+		it("takes the last updated secret that differs from the refused one", async () => {
+			const f = refusing([clientError], async () => [
+				profile.client_secret,
+				CURRENT,
+				"private-earlier-secret",
+			])
+			expect(await f.credentials.resolve(credential, server)).toHaveProperty("held")
+			expect(f.secrets()).toEqual([profile.client_secret, CURRENT])
+		})
+
 		it.each([
 			["the client again", clientError, "client_rejected"],
 			["for another reason", tokenError(400, { error: "wrong_app_secret" }), "unrecognised"],
 			["with a server error", tokenError(503, { error: "invalid_client" }), "server_error"],
 			["by losing the connection", () => Promise.reject(new TypeError("fetch failed")), "network"],
 		] as const)("keeps the grant when the second request fails %s", async (_, second, reason) => {
-			const f = refusing([clientError, second, clientError], async () => CURRENT)
+			const f = refusing([clientError, second, clientError], async () => [CURRENT])
 			expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
 			expect(f.sent).toHaveLength(2)
 			expect(f.grants.read(credential)).toMatchObject(kept)
@@ -1235,10 +1245,9 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		})
 
 		it("ends the grant when the service ends it on the second request", async () => {
-			const f = refusing(
-				[clientError, tokenError(400, { error: "invalid_grant" })],
-				async () => CURRENT,
-			)
+			const f = refusing([clientError, tokenError(400, { error: "invalid_grant" })], async () => [
+				CURRENT,
+			])
 			expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
 			expect(f.credentials.status(credential)).toMatchObject({
 				state: "reconnect",
@@ -1247,11 +1256,11 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		})
 
 		it.each([
-			["is unchanged", async () => profile.client_secret],
-			["is not held", async () => null],
+			["is unchanged", async () => [profile.client_secret, profile.client_secret]],
+			["is not held", async () => []],
 			["cannot be read", () => Promise.reject(new Error("unreachable"))],
-		] as const)("sends one request when the current secret %s", async (_, clientSecret) => {
-			const f = refusing([tokenError(400, { error: "wrong_app_secret" })], clientSecret)
+		] as const)("sends one request when the current secret %s", async (_, clientSecrets) => {
+			const f = refusing([tokenError(400, { error: "wrong_app_secret" })], clientSecrets)
 			expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
 			expect(f.sent).toHaveLength(1)
 			expect(f.grants.read(credential)).toMatchObject(kept)
@@ -1262,11 +1271,12 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 			["lost connection", () => Promise.reject(new TypeError("fetch failed"))],
 			["ended grant", tokenError(400, { error: "invalid_grant" })],
 			["rate limit", tokenError(429, { error: "invalid_client" })],
+			["timeout", tokenError(408, { error: "invalid_client" })],
 		] as const)("does not read the current secret after a first %s", async (_, first) => {
 			let read = 0
 			const f = refusing([first], async () => {
 				read += 1
-				return CURRENT
+				return [CURRENT]
 			})
 			expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
 			expect(f.sent).toHaveLength(1)

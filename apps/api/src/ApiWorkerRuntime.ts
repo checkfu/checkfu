@@ -610,8 +610,8 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		fetch: handler.fetch,
 		credentialAccess: (vaultId, credentialId) =>
 			fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
-		currentOAuthClientSecret: (...args) =>
-			fromHarness(oauth.currentClientSecret(...args).pipe(Effect.provide(services))),
+		currentOAuthClientSecrets: (...args) =>
+			fromHarness(oauth.currentClientSecrets(...args).pipe(Effect.provide(services))),
 		credentialReconnectRequired: (vaultId, credentialId, epoch, reason) =>
 			fromHarness(
 				requireCredentialReconnect(vaultId, credentialId, epoch, reason).pipe(

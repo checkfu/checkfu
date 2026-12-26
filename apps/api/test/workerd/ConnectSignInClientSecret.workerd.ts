@@ -118,3 +118,82 @@ it(
 		}
 	},
 )
+
+it(
+	"finds the changed secret when two services share one OAuth client and only the earlier one was updated",
+	{ tags: ["acceptance"], timeout: 300_000 },
+	async ({ signal }) => {
+		const origin = "https://oauth2.googleapis.com"
+		const tokenUrl = `${origin}/token`
+		const presented: Array<string | null> = []
+		const stack = await startConnectSignIn(
+			origin,
+			async (request) => {
+				if (request.url !== tokenUrl) {
+					return Response.json({ called: true })
+				}
+				const secret = await presentedSecret(request)
+				presented.push(secret)
+				return secret === NEXT_SECRET
+					? Response.json({ access_token: "next-access", token_type: "Bearer", expires_in: 3600 })
+					: Response.json({ error: "invalid_client" }, { status: 401 })
+			},
+			signal,
+		)
+		try {
+			const register = async (service: string) => {
+				const client = await stack.apiJson<{ readonly id: string }>("/v1/oauth_clients", {
+					method: "POST",
+					body: { service, client_id: CLIENT.clientId, client_secret: CLIENT.clientSecret },
+				})
+				expect(client.status, JSON.stringify(client.body)).toBe(201)
+				return client.body.id
+			}
+			const earlier = await register("google-calendar")
+			await register("google-drive")
+			const updated = await stack.apiJson(`/v1/oauth_clients/${earlier}`, {
+				method: "POST",
+				body: { client_secret: NEXT_SECRET },
+			})
+			expect(updated.status, JSON.stringify(updated.body)).toBe(200)
+			const vault = await stack.apiJson<{ readonly id: string }>("/v1/vaults", {
+				method: "POST",
+				body: { display_name: "Shared client" },
+			})
+			const held = await stack.apiJson<{ readonly id: string }>(
+				`/v1/vaults/${vault.body.id}/credentials`,
+				{
+					method: "POST",
+					body: {
+						auth: {
+							type: "api_oauth",
+							scope: { match: "prefix", targets: [`${origin}/api`] },
+							access_token: "first-access",
+							expires_at: "2020-01-01T00:00:00Z",
+							refresh: {
+								refresh_token: "first-refresh",
+								token_endpoint: tokenUrl,
+								client_id: CLIENT.clientId,
+								client_secret: CLIENT.clientSecret,
+								token_endpoint_auth: "client_secret_post",
+							},
+						},
+					},
+				},
+			)
+			expect(held.status, JSON.stringify(held.body)).toBe(201)
+			const call = await runCall(
+				stack,
+				signal,
+				{ method: "GET", url: `${origin}/api/user` },
+				{ vault_id: vault.body.id, credential_id: held.body.id },
+			)
+			expect(call.run.status, call.text).toBe("succeeded")
+			expect(presented).toEqual([CLIENT.clientSecret, NEXT_SECRET])
+		} finally {
+			const text = await stack.stop()
+			expect(text).not.toContain(CLIENT.clientSecret)
+			expect(text).not.toContain(NEXT_SECRET)
+		}
+	},
+)

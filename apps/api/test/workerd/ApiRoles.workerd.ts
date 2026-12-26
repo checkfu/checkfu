@@ -22,7 +22,7 @@ const expected = {
 		{ state: "unavailable", expires_at: null, issuer: null, server_url: null },
 	],
 	credentialAccess: ["harness", "ended"],
-	currentOAuthClientSecret: ["harness", null],
+	currentOAuthClientSecrets: ["harness", []],
 	credentialReconnectRequired: ["harness", true],
 	previewMcpTools: ["app", { status: "unavailable" }],
 	previewOpenApi: [

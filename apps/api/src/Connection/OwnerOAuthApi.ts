@@ -124,7 +124,7 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 			}),
 			() => unavailable,
 		)
-	const currentClientSecret = (
+	const currentClientSecrets = (
 		vaultId: string,
 		credentialId: string,
 		clientId: string,
@@ -133,7 +133,7 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 		safe(
 			Effect.gen(function* () {
 				if ((yield* credentialAccessInVault(vaultId, credentialId)) !== "held") {
-					return null
+					return []
 				}
 				const workspaceId = WorkspaceId.make(yield* tenants.resolveVaultWorkspace(vaultId))
 				const { apiSignIn } = yield* Effect.promise(() => import("./ApiOAuthSignIn.ts"))
@@ -147,17 +147,22 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 					MAX_WORKSPACE_CLIENTS,
 					null,
 				)
-				const named = data.find(serves)
-				const held =
-					named === undefined
-						? null
-						: yield* harness.oauthClientForService(workspaceId, named.service)
-				return held !== null && serves(held.client) ? held.client_secret : null
+				const held = yield* Effect.forEach(
+					data
+						.filter(serves)
+						.toSorted((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
+					({ service }) => harness.oauthClientForService(workspaceId, service),
+				)
+				return held.flatMap((found) =>
+					found !== null && found.client_secret !== null && serves(found.client)
+						? [found.client_secret]
+						: [],
+				)
 			}),
-			() => null,
+			(): ReadonlyArray<string> => [],
 		)
 	return {
-		currentClientSecret,
+		currentClientSecrets,
 		startMcpAuthorization: (request: OAuthStartRequest) => {
 			let credentialId = request.credential_id
 			const start = Effect.gen(function* () {
