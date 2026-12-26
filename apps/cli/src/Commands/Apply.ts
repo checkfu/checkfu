@@ -24,6 +24,7 @@ import {
 	readLockfile,
 	withProjectLock,
 } from "../Project/Lockfile.ts"
+import { keptChoices, keptOutside } from "../Project/Kept.ts"
 import { archiveFirst, detailedPlan, planProject } from "../Project/Plan.ts"
 import type { PlanRow, ProjectPlan } from "../Project/Plan.ts"
 import { listResources, matchesConfiguration } from "../Project/Resources.ts"
@@ -453,12 +454,21 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 				yield* writeStderrLine(waysOut)
 			}
 		}
+		const notes = [
+			models.unlisted,
+			startWarnings(planned, yield* Clock.currentTimeMillis),
+			yield* keptChoices(client.api, planned),
+			yield* keptOutside(
+				root,
+				lockFile,
+				state,
+				new Set(project.resources.map(({ key }) => key)),
+				planned,
+			),
+		]
 		const plan = blockRows(
 			warnRows(
-				warnRows(
-					warnRows(planned, models.unlisted),
-					startWarnings(planned, yield* Clock.currentTimeMillis),
-				),
+				notes.reduce(warnRows, planned),
 				new Map(
 					Array.from(beside.reasons, ([file, reason]) => [
 						file,

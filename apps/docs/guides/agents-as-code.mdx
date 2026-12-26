@@ -116,6 +116,8 @@ Automations, Channels and Agents can reference sibling files by relative path in
 
 - `agent: ../agents/support.md` tracks the latest version produced by this apply. To pin a specific version, use `agent: { path: ../agents/support.md, version: 3 }`. Both forms also work inside workflow `agent` and `batch` steps.
 - An Agent lists its [subagents](/concepts/agents#subagents) the same way: `subagents.agents: [{ agent_id: ./researcher.md }]`. Without `version`, changing the subagent's file also updates the Agent that lists it.
+- A Skill, or a subagent named by its ID, without `version` stays on the version the Agent was saved with. When a newer one exists, the plan row names it in `reason`. Write that `version` to move.
+- When you apply only some files and an Agent among them changes, Automations and Agents outside the selection keep its old version. The Agent's plan row names them. `checkfu apply .` moves them too.
 - `automation_id: ./child.yaml` names the Automation that a `run` step, an `each` step's `run` action, or a `parallel` branch starts.
 - `environment_id`, `vault_ids`, and mounted `memory_store_id` paths resolve to the IDs recorded in `checkfu-lock.json`. A workflow's `agent` step takes `environment_id` and `vault_ids` by path too, and a `batch` step takes `environment_id`. Secrets never live in project files—add or rotate Vault credentials through the [Vault API](/concepts/vaults), and supply Channel secrets via environment variables.
 - An Agent mounts a Memory Store of the project the same way: `memory_stores: [{ type: memory_store, memory_store_id: ../memory_stores/reports.yaml }]`. `export` writes the mount by file when it exports the store too.
@@ -151,6 +153,8 @@ Automations, Channels and Agents can reference sibling files by relative path in
 2. In the job, set `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` from your CI's secrets and run `checkfu apply . --yes`. Any exit code but `0` means that something was not applied.
 3. When a commit adds a resource file, the job creates that resource and writes its ID to the lockfile. Commit the changed lockfile back, or apply new files yourself before you push them. Otherwise the next checkout does not know the resource and creates it again.
 4. Let only one job apply a project at a time. Two jobs in separate checkouts do not see each other's lockfile.
+
+To check a pull request, run `checkfu --format json apply . --dry-run`. It exits `0` also when apply would refuse the project, so fail the job when a row has `"action": "blocked"`; its `reason` says why.
 
 Do not pass `--force` in a job that runs on every push: it overwrites edits made elsewhere, and without the lockfile it creates every resource again.
 
