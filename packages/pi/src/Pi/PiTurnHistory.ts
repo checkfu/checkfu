@@ -56,6 +56,8 @@ export const endLateSteers = async (
 	}
 	const turn = await submissionOf(pi, operationId)
 	const answer = turn?.type === "input" && turn.status === "done" ? turn.answer : undefined
+	// A steer that waited in a turn a reset ended runs after that reset, and settles for a reason of its own.
+	const reset = turn?.status === "unanswered" && turn.reason === "reset"
 	const ended: Array<string> = []
 	for (const steer of steered.steers) {
 		const record = await submissionOf(pi, steer)
@@ -67,7 +69,7 @@ export const endLateSteers = async (
 			ended.push(steer)
 		} else if (
 			answer === undefined
-				? record.status === "done"
+				? record.status === "done" || (reset && record.reason !== "reset")
 				: record.entry !== undefined && record.entry > answer
 		) {
 			ended.push(steer)

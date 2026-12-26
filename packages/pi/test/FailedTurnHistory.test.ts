@@ -792,6 +792,82 @@ describe("the history before a failed turn", () => {
 		},
 	)
 
+	it.each([
+		["a reset with a summary", { _tag: "Reset", summary: "Start here." }, 0],
+		["a reset without a summary", { _tag: "Reset" }, 0],
+		["no reset", undefined, 1],
+	] as const)(
+		"leaves out a waiting message whose own run failed, after %s in its turn",
+		async (_, reset, published) => {
+			const provider = makeProvider()
+			const session = { ...provider, ...(await openSession(provider)) }
+			try {
+				expect(await session.send("published-1.")).toBe(true)
+				const turn = "turn:2"
+				const steer = `${turn}:steer:0`
+				session.provider.script.push("reads", "reads")
+				let ended: Promise<unknown> | undefined
+				session.provider.onScripted = async (left) => {
+					if (left !== 1) {
+						return
+					}
+					await Effect.runPromise(steerPiDurableTurn(session.backend, turn, steer, "late."))
+					if (reset !== undefined) {
+						await Effect.runPromise(changePiContext(session.backend, reset))
+					}
+					session.provider.broken = true
+					// The turn ends its late messages under this lock: their run fails first.
+					ended = Effect.runPromise(
+						session.backend.withLock(Effect.promise(() => session.backend.wait(steer))),
+					)
+				}
+				expect(await session.send("failed-1.")).toBe(false)
+				expect(await ended).toMatchObject({ status: "unanswered", reason: "model_error" })
+				const events = await Effect.runPromise(readPiDurableToolEvents(session.backend, turn))
+				expect(events).toHaveLength(reset === undefined ? 4 : 2)
+				session.provider.broken = false
+
+				expect(await session.send("late.")).toBe(true)
+				const context = session.answered.at(-1)
+				expect({
+					late: count(context, "late."),
+					work: count(context, "failed-turn-file"),
+					failed: count(context, "failed-1."),
+					published: count(context, "published-1."),
+				}).toEqual({ late: 1, work: 0, failed: 0, published })
+			} finally {
+				await session.close()
+			}
+		},
+	)
+
+	it("keeps the work after a message the turn took in, when a reset then ends the turn", async () => {
+		const provider = makeProvider()
+		const session = { ...provider, ...(await openSession(provider)) }
+		try {
+			const turn = "turn:1"
+			session.provider.script.push("reads", "reads")
+			session.provider.onScripted = async (left) => {
+				if (left === 1) {
+					await Effect.runPromise(
+						steerPiDurableTurn(session.backend, turn, `${turn}:steer:0`, "taken in."),
+					)
+				} else {
+					await Effect.runPromise(changePiContext(session.backend, { _tag: "Reset" }))
+				}
+			}
+			expect(await session.send("asked.")).toBe(false)
+			expect(count(session.answered.at(-1), "taken in.")).toBe(1)
+			const events = await Effect.runPromise(readPiDurableToolEvents(session.backend, turn))
+			expect(events).toHaveLength(4)
+
+			expect(await session.send("again.")).toBe(true)
+			expect(count(session.answered.at(-1), "taken in.")).toBe(0)
+		} finally {
+			await session.close()
+		}
+	})
+
 	it("shows a turn no tool calls of a message that Pi answers after a reset in that turn", async () => {
 		const provider = makeProvider()
 		const session = { ...provider, ...(await openSession(provider)) }
