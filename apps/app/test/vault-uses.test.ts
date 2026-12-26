@@ -114,6 +114,8 @@ it("says which automations lose a vault before it is archived, over every page o
 		expect(page.container.textContent).toContain(
 			"erased and cannot be brought back. Sessions that use the vault lose them too.",
 		)
+		await click(await page.findByText("Report auto_3"))
+		await waitFor(() => expect(location.pathname).toBe("/automations/auto_3"))
 	} finally {
 		await page.unmount()
 	}
@@ -149,6 +151,8 @@ it("warns before one credential is archived", async () => {
 		await page.findByText(
 			/1 live Automation uses this vault\. Runs that need this credential will fail/u,
 		)
+		await click(await page.findByText("Report auto_1"))
+		await waitFor(() => expect(location.pathname).toBe("/automations/auto_1"))
 	} finally {
 		await page.unmount()
 	}

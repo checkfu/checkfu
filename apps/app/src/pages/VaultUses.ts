@@ -8,7 +8,6 @@ import { automationsList } from "@checkfu/sdk/fetch"
 import { apiRequest } from "../api.ts"
 import { automationPath } from "../automation-run-path.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
-import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
 const SHOWN = 5
@@ -60,6 +59,7 @@ export const VaultUses = Html.component({
 	props: Schema.Struct({ vaultId: Schema.String, credential: Schema.Boolean }),
 	model: Schema.Null,
 	message: Message,
+	events: Message,
 	restore: false,
 	queries: {
 		automations: {
@@ -70,7 +70,7 @@ export const VaultUses = Html.component({
 })
 	.make({
 		init: () => null,
-		update: { Open: ($, { href }) => $.run(Navigate.make({ href })) },
+		update: { Open: ($, { href }) => $.emit(Message.Open({ href })) },
 		view: (h) => {
 			const using = valueOf(h.queries.automations)
 			if (using === undefined) {

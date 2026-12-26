@@ -791,6 +791,7 @@ export const VaultDetail = Html.component({
 													onEmit: {
 														ChangedVault: ({ custody, before }) =>
 															Message.Changes({ custody, before }),
+														Open: ({ href }) => Message.Navigate({ href }),
 													},
 												}),
 											)
@@ -904,6 +905,7 @@ export const VaultDetail = Html.component({
 												? [
 														VaultUses(h, {
 															props: { vaultId: vault.id, credential: false },
+															onEmit: { Open: ({ href }) => Message.Navigate({ href }) },
 															fallback: (result) =>
 																loadingPart(h, result, "Automations that use it"),
 														}),

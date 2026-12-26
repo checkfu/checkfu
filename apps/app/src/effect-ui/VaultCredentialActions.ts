@@ -24,8 +24,10 @@ const Message = UiSchema.TaggedEnum({
 	Cancel: {},
 	Confirm: {},
 	Updated: { result: Outcome },
+	Open: { href: Schema.String },
 })
 const Events = UiSchema.TaggedEnum({
+	Open: { href: Schema.String },
 	ChangedVault: { custody: Schema.NullOr(Custody), before: Schema.String },
 })
 
@@ -72,6 +74,8 @@ export const VaultCredentialActions = Html.component({
 			const changed = (custody: typeof Custody.Type | null) =>
 				Events.ChangedVault({ custody, before })
 			switch (message._tag) {
+				case "Open":
+					return $.emit(Events.Open({ href: message.href }))
 				case "ToggledRotate":
 					return canReplaceToken && !busy
 						? $.evolve({ rotating: !rotating, filled: false })
@@ -173,6 +177,7 @@ export const VaultCredentialActions = Html.component({
 								? [
 										VaultUses(h, {
 											props: { vaultId: h.props.vaultId, credential: true },
+											onEmit: { Open: ({ href }) => Message.Open({ href }) },
 											fallback: (result) => loadingPart(h, result, "Automations that use it"),
 										}),
 									]
