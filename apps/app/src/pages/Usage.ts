@@ -159,7 +159,11 @@ export const Usage = Html.component({
 				return ids === undefined || ids.length === 0 ? undefined : { ids }
 			},
 		},
-		usage: { query: ReadUsage, args: ({ props }) => ({ days: usageWindowOf(props.days) }) },
+		usage: {
+			query: ReadUsage,
+			args: ({ props }) => ({ days: usageWindowOf(props.days) }),
+			dropPrevious: true,
+		},
 	},
 })
 	.make({
