@@ -16,6 +16,10 @@ const SessionTokenClaims = Schema.Struct({
 	actor: Schema.optionalKey(Actor),
 	/** The workspace member whose key made the token; left out for any other key. */
 	memberId: Schema.optionalKey(Schema.String),
+	/** The sign-in the token was made in, and the app access when an app made it, by their digests; left out for a key. */
+	signIn: Schema.optionalKey(
+		Schema.Struct({ session: Schema.String, access: Schema.optionalKey(Schema.String) }),
+	),
 	iat: Schema.Finite,
 	exp: Schema.Finite,
 })

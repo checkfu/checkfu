@@ -21,16 +21,36 @@ export const SessionTokenGrant = Context.Reference<SessionTokenClaims | null>(
 const keyScopeOf = (scope: SessionTokenScope) =>
 	scope === "events:read" ? "sessions:read" : "sessions:write"
 
+type SignIn = NonNullable<SessionTokenClaims["signIn"]>
+
+const within = (allowed: ReadonlyArray<string> | null, claims: SessionTokenClaims) =>
+	allowed === null || claims.scopes.every((scope) => allowed.includes(keyScopeOf(scope)))
+
+/** What a sign-in allows now, or null once it ended. */
+type SignInStanding = (
+	signIn: SignIn,
+) => Effect.Effect<{ readonly scopes: ReadonlyArray<string> | null } | null>
+
 /** Whether the member whose key made a token is still in the workspace, in a role that allows all its scopes. */
 const memberAllows = (tenants: TenantClient["Service"], claims: SessionTokenClaims) =>
 	claims.memberId === undefined
 		? Effect.succeed(true)
 		: Effect.map(tenants.directory.activeMember(claims.tenantId, claims.memberId), (member) => {
-				const allowed = member === null ? [] : memberScopes(member.role, null)
-				return (
-					allowed === null || claims.scopes.every((scope) => allowed.includes(keyScopeOf(scope)))
-				)
+				return member !== null && within(memberScopes(member.role, null), claims)
 			})
+
+/** Whether what made the token still allows it: its sign-in, or else the member whose key made it. */
+const makerAllows = (
+	tenants: TenantClient["Service"],
+	standing: SignInStanding,
+	claims: SessionTokenClaims,
+) =>
+	claims.signIn === undefined
+		? memberAllows(tenants, claims)
+		: Effect.map(
+				standing(claims.signIn),
+				(answer) => answer !== null && within(answer.scopes, claims),
+			)
 
 const memberUnknown = Effect.flatMap(RetryHint, (hint) => {
 	hint.retry = true
@@ -41,7 +61,7 @@ const memberUnknown = Effect.flatMap(RetryHint, (hint) => {
  * Verifies a session token for one endpoint: the endpoint must accept session tokens, the token must
  * carry one of the scopes it accepts, and the session in the path must be the token's session.
  */
-export const makeSessionTokenVerifier = Effect.gen(function* () {
+export const makeSessionTokenVerifier = Effect.fnUntraced(function* (standing: SignInStanding) {
 	const signing = yield* Effect.serviceOption(TokenSigning)
 	const tenants = yield* Effect.serviceOption(TenantClient)
 	return (token: string, endpoint: HttpApiEndpoint.Top) =>
@@ -61,7 +81,7 @@ export const makeSessionTokenVerifier = Effect.gen(function* () {
 						.pipe(Effect.map((notBefore) => notBefore === null || claims.iat >= notBefore))
 			const allowed = Option.isNone(tenants)
 				? Effect.succeed(true)
-				: memberAllows(tenants.value, claims)
+				: makerAllows(tenants.value, standing, claims)
 			const [isUncut, isAllowed] = yield* Effect.all(
 				[uncut, allowed.pipe(Effect.catchDefect(() => memberUnknown))],
 				{ concurrency: 2 },
@@ -72,7 +92,9 @@ export const makeSessionTokenVerifier = Effect.gen(function* () {
 			if (!isAllowed) {
 				return yield* reject(
 					401,
-					"The workspace member whose key made this session token was removed, or their role no longer allows it. Mint a new one.",
+					claims.signIn === undefined
+						? "The workspace member whose key made this session token was removed, or their role no longer allows it. Mint a new one."
+						: "The sign-in or app access that made this session token has ended, or its member's role no longer allows it. Mint a new one.",
 				)
 			}
 			const accepted = Context.getOption(endpoint.annotations, SessionTokenAccess)

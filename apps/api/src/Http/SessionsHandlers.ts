@@ -266,6 +266,7 @@ import {
 } from "./SessionTokenAuth.ts"
 import {
 	ActingMember,
+	CallerSignIn,
 	CallerKeyCheck,
 	callerMay,
 	requireMountScopes,
@@ -5182,7 +5183,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						.sessionTokensNotBefore(params.session_id)
 					const iat = Math.max(Math.floor(nowMs / 1000), notBefore ?? 0)
 					const ttl = payload.ttl_seconds ?? 3600
-					const exp = iat + ttl
+					const maker = yield* CallerSignIn
+					// It ends with the sign-in it was made in, so the answer does not promise more.
+					const exp = Math.min(iat + ttl, Math.floor((maker?.expiresAt ?? Infinity) / 1000))
 					const scopes: ReadonlyArray<SessionTokenScope> = payload.scopes ?? [
 						"events:read",
 						"events:write",
@@ -5202,6 +5205,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								scopes,
 								...(payload.actor === undefined ? {} : { actor: payload.actor }),
 								...(memberId === null ? {} : { memberId }),
+								...(maker === null
+									? {}
+									: {
+											signIn: {
+												session: maker.session,
+												...(maker.access === undefined ? {} : { access: maker.access }),
+											},
+										}),
 								iat,
 								exp,
 							},
