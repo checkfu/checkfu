@@ -1,4 +1,7 @@
 import type { Api, AssistantMessageEvent, Model, StreamOptions } from "@earendil-works/pi-ai"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import { MAX_QUERY_INTEGER } from "../Protocol/Limits.ts"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import {
 	ANTHROPIC_DEFAULT_REFUSAL_ERROR,
@@ -8,6 +11,7 @@ import {
 	OPENAI_INCOMPLETE_CONTENT_FILTER_ERROR,
 	isRefusalAssistantMessage,
 } from "./Refusals.ts"
+import { recoverOpenRouterCost } from "./OpenRouterReceipt.ts"
 import { prepareSdkHeaderIsolation, resolveGuardedFetch } from "./WireTransport.ts"
 import type { WireFormatOptions, WrappedStreamOverrides } from "./WireTransport.ts"
 
@@ -97,6 +101,38 @@ type GuardedStreamStart = (
 	| ReturnType<typeof createAssistantMessageEventStream>
 	| Promise<ReturnType<typeof createAssistantMessageEventStream>>
 
+const tokens = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_QUERY_INTEGER }))
+const decodeFailedResponse = Schema.decodeUnknownOption(
+	Schema.Struct({
+		status: Schema.Literal("failed"),
+		usage: Schema.Struct({
+			input_tokens: tokens,
+			output_tokens: tokens,
+			total_tokens: tokens,
+			input_tokens_details: Schema.optionalKey(
+				Schema.Struct({
+					cached_tokens: Schema.optionalKey(tokens),
+					cache_write_tokens: Schema.optionalKey(tokens),
+				}),
+			),
+		}),
+	}),
+)
+
+// pi-ai throws on response.failed before it copies usage into the final message.
+const failedUsage = (response: unknown) => {
+	const usage = Option.getOrUndefined(decodeFailedResponse(response))?.usage
+	if (usage === undefined || usage.input_tokens + usage.output_tokens !== usage.total_tokens) {
+		return undefined
+	}
+	const cacheRead = usage.input_tokens_details?.cached_tokens ?? 0
+	const cacheWrite = usage.input_tokens_details?.cache_write_tokens ?? 0
+	const input = usage.input_tokens - cacheRead - cacheWrite
+	return input < 0
+		? undefined
+		: { input, output: usage.output_tokens, cacheRead, cacheWrite, totalTokens: usage.total_tokens }
+}
+
 export const runOpenAIResponsesRefusalGuard = (
 	model: Model<"openai-responses">,
 	options: StreamOptions | undefined,
@@ -106,6 +142,7 @@ export const runOpenAIResponsesRefusalGuard = (
 	const completedRefusalTexts: Array<string> = []
 	let completedWithRefusal = false
 	let finalRefusalTexts: ReadonlyArray<string> = []
+	let recovered: ReturnType<typeof failedUsage>
 	let sawIncompleteContentFilter = false
 	let sawStreamError = false
 	const upstreamOnEvent = options?.onProviderStreamEvent
@@ -125,6 +162,8 @@ export const runOpenAIResponsesRefusalGuard = (
 					finalRefusalTexts = texts ?? completedRefusalTexts
 					completedWithRefusal = finalRefusalTexts.length > 0
 					sawIncompleteContentFilter = false
+				} else if (data.type === "response.failed" && "response" in data) {
+					recovered = failedUsage(data.response)
 				} else if (data.type === "response.incomplete" && "response" in data) {
 					sawIncompleteContentFilter = isIncompleteContentFilterResponse(data.response)
 				} else if (data.type === "error") {
@@ -139,6 +178,14 @@ export const runOpenAIResponsesRefusalGuard = (
 		try {
 			const inner = await start(overrides)
 			for await (const event of inner) {
+				if (
+					event.type === "error" &&
+					event.reason === "error" &&
+					recovered !== undefined &&
+					event.error.usage.totalTokens === 0
+				) {
+					event.error.usage = { ...event.error.usage, ...recovered }
+				}
 				if (event.type === "done" && completedWithRefusal && event.message.stopReason === "stop") {
 					const refusalText = finalRefusalTexts.filter((text) => text.length > 0).join("")
 					outer.push({
@@ -299,6 +346,14 @@ export const runOpenAICompletionsRefusalGuard = (
 		try {
 			const inner = await start(overrides)
 			for await (const event of inner) {
+				if (event.type === "done" && model.provider === "openrouter") {
+					await recoverOpenRouterCost(
+						event.message,
+						wireOptions?.expectedBaseUrl ?? model.baseUrl,
+						options,
+						wireOptions?.fetch,
+					)
+				}
 				if (
 					event.type === "done" &&
 					sawRefusalDelta &&
