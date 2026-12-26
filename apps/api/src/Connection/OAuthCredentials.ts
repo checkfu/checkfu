@@ -17,7 +17,7 @@ export { REFRESH_MARGIN_MS }
 
 const AUTHORIZE = "This connection needs authorization. Reconnect it from the dashboard."
 const ROTATE =
-	"This credential's OAuth tokens no longer work. Update the credential with new tokens through the API."
+	"This credential's OAuth tokens no longer work. Sign in again from a connect link, or update the credential with new tokens through the API."
 
 const reauthorize = (grant: StoredOAuthGrant | null): string =>
 	grant?.profile?.supplied === true ? ROTATE : AUTHORIZE

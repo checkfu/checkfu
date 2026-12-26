@@ -489,6 +489,43 @@ describe("Connect page OAuth sign-in", () => {
 		)
 	})
 
+	it("gives a credential held without refresh settings those of the sign-in", async () => {
+		await world(
+			(send, vendor, _sent, grantOf) =>
+				Effect.gen(function* () {
+					yield* registerClient(send, "gitlab", ["api"])
+					const { vault, path } = yield* setup(send, ["gitlab"])
+					const held = yield* send("POST", `/v1/vaults/${vault}/credentials`, {
+						display_name: "Alice's GitLab",
+						auth: {
+							type: "api_oauth",
+							scope: { match: "prefix", targets: ["https://gitlab.com/"] },
+							access_token: "gitlab-SECRET-do-not-leak-11d0",
+						},
+					})
+					expect(held.status).toBe(201)
+					const { id } = yield* json<{ id: string }>(held)
+					const authorization = yield* signIn(send, path, "gitlab")
+					const callback = new URL(
+						vendor.authorize("app", authorization.searchParams).redirectUrl ?? "",
+					)
+					const done = yield* html(send, "GET", `${callback.pathname}${callback.search}`)
+					expect(done.status).toBe(200)
+					expect(yield* credentialsOf(send, vault)).toMatchObject([
+						{
+							id,
+							display_name: "Alice's GitLab",
+							auth: { refresh: { client_id: CLIENT.clientId } },
+						},
+					])
+					expect(grantOf(id)).toMatchObject({
+						grant: { refresh_token: expect.any(String), profile: { client_id: CLIENT.clientId } },
+					})
+				}),
+			gitlab,
+		)
+	})
+
 	it("returns a denied sign-in once to the app without exchanging a code", async () => {
 		await world((send, _vendor, sent) =>
 			Effect.gen(function* () {
