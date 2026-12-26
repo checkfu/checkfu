@@ -120,6 +120,7 @@ export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/Get
 	tags: [AutomationChanged],
 	error: CollectionError,
 	staleTime: 0,
+	refetchInterval: "15 seconds",
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
@@ -196,6 +197,7 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 				: Option.some(next),
 		error: CollectionError,
 		staleTime: 0,
+		refetchInterval: "15 seconds",
 	},
 ) {
 	static readonly layer = this.toLayer(({ id, filter, page: firstPage }, cursor) =>

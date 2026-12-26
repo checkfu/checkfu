@@ -26,6 +26,7 @@ export class ListWorkspaceWorkflowRuns extends Query.InfiniteService<ListWorkspa
 				: Option.some(next),
 		error: CollectionError,
 		staleTime: 0,
+		refetchInterval: "15 seconds",
 	},
 ) {
 	static readonly layer = this.toLayer(({ status, ...filters }, cursor) =>
