@@ -8,6 +8,7 @@ import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { TenantAuditStore } from "../src/Tenant/TenantDataStores.ts"
 import {
 	AUTH_HEADERS,
+	createIdleSession,
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
@@ -24,6 +25,16 @@ const Log = Schema.Struct({
 	data: Schema.Array(Schema.Struct({ action: Schema.String, resource_id: Schema.String })),
 })
 
+const DetailedLog = Schema.Struct({
+	data: Schema.Array(
+		Schema.Struct({
+			action: Schema.String,
+			resource_id: Schema.String,
+			detail: Schema.Unknown,
+		}),
+	),
+})
+
 type Append = "write" | "write, lose the answer" | "fail" | "head moved"
 
 /** Runs the API with an audit log that answers its next appends as told, then writes. */
@@ -37,6 +48,7 @@ const withAudit = async <A, E>(
 		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
 		readonly next: (answers: ReadonlyArray<Append>) => void
 		readonly logs: ReadonlyArray<string>
+		readonly idleSession: ReturnType<typeof createIdleSession>
 	}) => Effect.Effect<A, E>,
 ) => {
 	const base = makePiDurableTestLayer(async (model) =>
@@ -91,6 +103,7 @@ const withAudit = async <A, E>(
 						answers = [...told]
 					},
 					logs,
+					idleSession: createIdleSession(fetch),
 					call: (method, path, payload, headers = AUTH_HEADERS) =>
 						Effect.gen(function* () {
 							const res = yield* sendRequest(fetch, {
@@ -234,4 +247,63 @@ describe("The audit log and access changes", () => {
 				expect(lost[0]).toContain(id)
 			}),
 		))
+
+	it.each([
+		["answers", []],
+		["fails once", ["fail"]],
+	] satisfies ReadonlyArray<[string, ReadonlyArray<Append>]>)(
+		"records who receives traces and history, without the address or headers, when the log %s",
+		(_, told) =>
+			withAudit(({ call, next, idleSession }) =>
+				Effect.gen(function* () {
+					const change: typeof call = (...input) => {
+						next(told)
+						return call(...input)
+					}
+					const created = yield* change("POST", "/v1/otel_exporters", {
+						name: "Collector",
+						protocol: "otlp_http_json",
+						endpoint: "https://collector.example.com/v1/traces?token=in-the-address",
+						sample_rate: 1,
+						enabled: true,
+						headers: { authorization: "Bearer in-the-header" },
+					})
+					expect(created.status).toBe(201)
+					const { id: exporter } = yield* Schema.decodeUnknownEffect(Id)(created.body)
+					const { id: reader } = yield* idleSession
+					const { id: source } = yield* idleSession
+					const store = `/v1/history_stores/${reader}`
+					const shared = { name: "Notes", actor: "ada", members: [{ type: "session", id: source }] }
+					const changes = [
+						["PUT", store, shared],
+						["PUT", store, shared],
+						["PUT", store, { ...shared, actor: "bo" }],
+						["PUT", store, shared],
+						["DELETE", store],
+						["DELETE", store],
+						["DELETE", `/v1/otel_exporters/${exporter}`],
+						["DELETE", `/v1/otel_exporters/${exporter}`],
+					] as const
+					for (const [method, path, payload] of changes) {
+						expect((yield* change(method, path, payload)).status).toBe(200)
+					}
+					const collector = { name: "Collector", host: "collector.example.com" }
+					const { body } = yield* call("GET", "/v1/audit?limit=100")
+					expect(
+						(yield* Schema.decodeUnknownEffect(DetailedLog)(body)).data
+							.filter(({ action }) => /^(?:otel_exporter|history_store)\./u.test(action))
+							.map(({ action, resource_id, detail }) => [action, resource_id, detail])
+							.toReversed(),
+					).toEqual([
+						["otel_exporter.created", exporter, collector],
+						["history_store.set", reader, shared],
+						["history_store.set", reader, { ...shared, actor: "bo" }],
+						["history_store.set", reader, shared],
+						["history_store.deleted", reader, shared],
+						["otel_exporter.deleted", exporter, collector],
+					])
+					expect(JSON.stringify(body)).not.toContain("in-the-")
+				}),
+			),
+	)
 })

@@ -8,6 +8,7 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
+import { auditSavedChange } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantStore } from "../Tenant/TenantStore.ts"
 import { TraceTransport } from "../Webhooks/TraceTransport.ts"
@@ -93,6 +94,13 @@ export const ExportersLive = HttpApiBuilder.group(CheckfuApi, "otel_exporters", 
 							`A workspace can have ${MAX_TRACE_EXPORTERS} trace exporters.`,
 						)
 					}
+					yield* auditSavedChange({
+						workspace_id: workspace,
+						action: "otel_exporter.created",
+						resource_id: id,
+						change: "created",
+						detail: { name: config.name, host: new URL(endpoint).host },
+					})
 					return {
 						...config,
 						endpoint,
@@ -120,7 +128,19 @@ export const ExportersLive = HttpApiBuilder.group(CheckfuApi, "otel_exporters", 
 				Effect.gen(function* () {
 					const workspace = yield* CurrentWorkspace
 					const id = params.exporter_id
-					return { id, deleted: yield* tenants.forTenant(workspace).deleteExporter(workspace, id) }
+					const tenant = tenants.forTenant(workspace)
+					const [row] = yield* tenant.listExporters(workspace, id)
+					const deleted = yield* tenant.deleteExporter(workspace, id)
+					if (deleted && row !== undefined) {
+						yield* auditSavedChange({
+							workspace_id: workspace,
+							action: "otel_exporter.deleted",
+							resource_id: id,
+							change: "deleted",
+							detail: { name: row.config.name, host: new URL(row.config.endpoint).host },
+						})
+					}
+					return { id, deleted }
 				}).pipe(handled),
 			)
 			.handle("test", ({ params }) =>

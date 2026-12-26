@@ -1,18 +1,29 @@
+import type { HistoryStoreConfig } from "@checkfu/sdk/HistoryStore"
+import { canonicalJson } from "@checkfu/sdk/Security"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Effect from "effect/Effect"
+import { auditSavedChange } from "../Audit/AuditStore.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { readMember, searchMembers } from "../Session/SharedHistory.ts"
 import type { PassageRequest } from "../Session/SessionHistory.ts"
 import { CheckfuApi } from "./Api.ts"
-import { handled, reject } from "./HttpHelpers.ts"
+import { handled, randomId, reject } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
+
+const recorded = ({ name, actor, members }: HistoryStoreConfig) => ({
+	name,
+	actor,
+	members: members.map(({ type, id }) => ({ type, id })),
+})
 
 /** A workspace administrator grants a single session access to selected prior conversations. */
 export const HistoryStoresLive = HttpApiBuilder.group(CheckfuApi, "history_stores", (handlers) =>
 	Effect.gen(function* () {
 		const sessions = yield* SessionClient
 		const tenants = yield* TenantClient
+		const random = yield* SecureRandom.SecureRandom
 		const lookup = (id: string, input: PassageRequest) =>
 			sessions.forSession(id).historyPassages(input)
 		const requireStore = (reader: string) =>
@@ -47,7 +58,17 @@ export const HistoryStoresLive = HttpApiBuilder.group(CheckfuApi, "history_store
 							}),
 						{ concurrency: 8, discard: true },
 					)
+					const before = yield* tenant.getHistoryStore(workspace, id)
 					yield* tenant.writeHistoryStore(workspace, id, payload)
+					if (before === null || canonicalJson(before.store) !== canonicalJson(payload)) {
+						yield* auditSavedChange({
+							workspace_id: workspace,
+							action: "history_store.set",
+							resource_id: id,
+							change: yield* randomId(random, "set"),
+							detail: recorded(payload),
+						})
+					}
 					return { type: "history_store" as const, id, ...payload }
 				}).pipe(handled),
 			)
@@ -60,10 +81,19 @@ export const HistoryStoresLive = HttpApiBuilder.group(CheckfuApi, "history_store
 			.handle("delete", ({ params: { history_store_id: id } }) =>
 				Effect.gen(function* () {
 					const workspace = yield* CurrentWorkspace
-					return {
-						id,
-						deleted: yield* tenants.forTenant(workspace).writeHistoryStore(workspace, id, null),
+					const tenant = tenants.forTenant(workspace)
+					const before = yield* tenant.getHistoryStore(workspace, id)
+					const deleted = yield* tenant.writeHistoryStore(workspace, id, null)
+					if (deleted && before !== null) {
+						yield* auditSavedChange({
+							workspace_id: workspace,
+							action: "history_store.deleted",
+							resource_id: id,
+							change: yield* randomId(random, "del"),
+							detail: recorded(before.store),
+						})
 					}
+					return { id, deleted }
 				}).pipe(handled),
 			)
 			.handle("search", ({ params, payload }) =>
