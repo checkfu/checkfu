@@ -30579,7 +30579,7 @@
 					"name": "default-model-spend-limit-micro-usd",
 					"aliases": [],
 					"required": false,
-					"type": "INT"
+					"type": "INT|null"
 				},
 				{
 					"name": "description",
@@ -30603,13 +30603,13 @@
 					"name": "max-identical-tool-calls",
 					"aliases": [],
 					"required": false,
-					"type": "INT"
+					"type": "INT|null"
 				},
 				{
 					"name": "max-tool-calls-per-turn",
 					"aliases": [],
 					"required": false,
-					"type": "INT"
+					"type": "INT|null"
 				},
 				{
 					"name": "mcp-servers",
@@ -30651,7 +30651,7 @@
 					"name": "requires-action-timeout-seconds",
 					"aliases": [],
 					"required": false,
-					"type": "INT"
+					"type": "INT|null"
 				},
 				{
 					"name": "skills",
@@ -30663,7 +30663,7 @@
 					"name": "stream-idle-timeout-seconds",
 					"aliases": [],
 					"required": false,
-					"type": "INT"
+					"type": "INT|null"
 				},
 				{
 					"name": "subagents",
@@ -30693,7 +30693,7 @@
 					"name": "turn-timeout-seconds",
 					"aliases": [],
 					"required": false,
-					"type": "INT"
+					"type": "INT|null"
 				}
 			]
 		},
@@ -32287,7 +32287,7 @@
 					"name": "run-budget-micro-usd",
 					"aliases": [],
 					"required": false,
-					"type": "INT"
+					"type": "INT|null"
 				},
 				{
 					"name": "schedule",
@@ -36078,7 +36078,7 @@
 					"name": "model-spend-limit-micro-usd",
 					"aliases": [],
 					"required": false,
-					"type": "INT"
+					"type": "INT|null"
 				},
 				{
 					"name": "overrides",
@@ -36366,7 +36366,7 @@
 					"name": "model-spend-limit-micro-usd",
 					"aliases": [],
 					"required": false,
-					"type": "INT"
+					"type": "INT|null"
 				},
 				{
 					"name": "session-id",
@@ -38296,7 +38296,7 @@
 					"name": "event-archive-after-turns",
 					"aliases": [],
 					"required": false,
-					"type": "INT"
+					"type": "INT|null"
 				},
 				{
 					"name": "limits",

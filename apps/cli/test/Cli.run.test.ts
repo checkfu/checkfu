@@ -777,6 +777,24 @@ describe("checkfu run", () => {
 					expect(stopped.stderr).toContain(text)
 				}
 				expect(stopped.stderr).not.toContain("To see which limit it was")
+				if (budget_stop.limit === "session" && budget_stop.reason === "unpriced_request") {
+					const command = stopped.stderr.match(
+						/sessions update --session-id [^ ]+ --model-spend-limit-micro-usd null/u,
+					)
+					if (command === null) {
+						throw new Error(stopped.stderr)
+					}
+					const env = { CHECKFU_API_KEY: TEST_API_KEY }
+					const args = command[0].split(" ")
+					const limited = yield* cli.run([...args.slice(0, -1), "2000000"], { env })
+					expect(limited.exitCode, limited.stderr).toBe(0)
+					expect(JSON.parse(limited.stdout)).toMatchObject({
+						model_spend_limit_micro_usd: 2_000_000,
+					})
+					const cleared = yield* cli.run(args, { env })
+					expect(cleared.exitCode, cleared.stderr).toBe(0)
+					expect(JSON.parse(cleared.stdout)).not.toHaveProperty("model_spend_limit_micro_usd")
+				}
 			}),
 		),
 	)
