@@ -12,7 +12,7 @@ import {
 	parseApiErrorEnvelope,
 	statusOfApiErrorType,
 } from "./ErrorClasses.ts"
-import type { ApiErrorEnvelope, CheckfuSdkError } from "./ErrorClasses.ts"
+import type { ApiErrorEnvelope, CheckfuConfigError, CheckfuSdkError } from "./ErrorClasses.ts"
 import { connectionFailureMessage } from "./TransportCore.ts"
 
 export * from "./ErrorClasses.ts"
@@ -23,9 +23,13 @@ export const decodeApiErrorEnvelope = (value: unknown): Option.Option<ApiErrorEn
 export const apiErrorStatus = (error: ApiErrorEnvelope): number =>
 	statusOfApiErrorType(error.error.type)
 
+/** The cause of a request that was not sent because of one of its headers. */
+const isRefusedHeader = (cause: unknown): cause is CheckfuConfigError =>
+	Predicate.isTagged(cause, "CheckfuConfigError")
+
 /** A request that lost its connection: before an answer, or while the body of a good one was read. */
 export const isLostConnection = (reason: HttpClientError.HttpClientErrorReason): boolean =>
-	(reason._tag === "TransportError" && !isCheckfuError(reason.cause)) ||
+	(reason._tag === "TransportError" && !isRefusedHeader(reason.cause)) ||
 	(reason._tag === "DecodeError" &&
 		reason.cause !== undefined &&
 		!(reason.cause instanceof SyntaxError) &&
@@ -61,7 +65,7 @@ export const mapRawClientError = (
 	}
 	if (HttpClientError.isHttpClientError(error)) {
 		const reason = error.reason
-		if (isCheckfuError(reason.cause)) {
+		if (isRefusedHeader(reason.cause)) {
 			return reason.cause
 		}
 		if (

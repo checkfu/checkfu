@@ -7129,6 +7129,25 @@ describe("headers that cannot be sent", () => {
 			expectNamed(stream, names, fetch.mock.calls.length)
 		}),
 	)
+	it.live("a key function's own API error stays under this call's connection error", () =>
+		Effect.gen(function* () {
+			const own = new AuthenticationError({
+				status: 401,
+				errorType: "authentication_error",
+				message: "The key store refused the request.",
+			})
+			const layer = CheckfuClient.layerFetch({
+				apiKey: () => Promise.reject(own),
+				baseURL: "http://localhost:1337",
+				maxRetries: 0,
+			})
+			const error = yield* Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				return yield* client.agents.list()
+			}).pipe(Effect.provide(layer), Effect.flip)
+			expect(error).toMatchObject({ _tag: "APIConnectionError", cause: own })
+		}),
+	)
 	it.live("an event stream asks for the key once when it cannot be sent", () =>
 		Effect.gen(function* () {
 			const apiKey = vi.fn(() => Promise.resolve(value))
@@ -7162,7 +7181,7 @@ describe("headers that cannot be sent", () => {
 	})
 })
 
-describe("what the Effect client shows of a request", () => {
+describe("errors and printing of the Effect client", () => {
 	const layer = CheckfuClient.layerFetch({
 		apiKey: "ck_marked",
 		baseURL: "http://localhost:1337",
