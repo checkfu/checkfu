@@ -181,7 +181,7 @@ export const AuditActor = Context.Reference<string>("@checkfu/api/AuditActor", {
 })
 
 /** Every change the audit log records: a vault's own events, and these. */
-export type AuditAction =
+type AuditAction =
 	| WebhookPublicationEventType
 	| `invite.${"created" | "accepted" | "revoked"}`
 	| `membership.${"create" | "update" | "delete" | "sync"}`
