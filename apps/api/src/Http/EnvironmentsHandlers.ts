@@ -3,7 +3,6 @@ import { canonicalJson } from "@checkfu/sdk/Security"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { setupNetworkingProblem } from "@checkfu/authoring/environment-setup"
 import { browserNetworkingProblem } from "@checkfu/pi/session-protocol"
-import { ARCHIVED, DELETED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import {
 	StoredResourceMetadata,
 	encodeResourceMetadata,
@@ -27,7 +26,7 @@ import * as Schema from "effect/Schema"
 import { newRunnerKey, runnerKeyDigest } from "../RunnerKey.ts"
 import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import type { TenantEnvironmentRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
+import type { TenantEnvironmentRecord } from "../Tenant/TenantStore.ts"
 import { importDockerfile } from "../Workspace/DockerfileImport.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { hasSetup, machineSetupOf } from "../Workspace/MachineSetup.ts"
@@ -72,38 +71,6 @@ const refuseUnsupportedConfig = (config: EnvironmentConfig) => {
 				setupNetworkingProblem(config))
 	return problem === undefined ? Effect.void : reject(400, problem)
 }
-
-const environmentListingRow = (
-	record: TenantEnvironmentRecord,
-	status: typeof LISTED | typeof ARCHIVED | typeof DELETED,
-	created: boolean,
-): TenantListingUpsertRow => ({
-	kind: "environment",
-	id: record.id,
-	workspace_id: record.workspace_id,
-	created_at:
-		status === ARCHIVED
-			? (record.archived_at ?? record.updated_at)
-			: created
-				? record.created_at
-				: record.updated_at,
-	agent_id: null,
-	status,
-	resource_created_at: created ? record.created_at : null,
-	resource_name_search: status === LISTED ? listingSearchKey(record.name) : null,
-	resource_name_version: status === LISTED ? record.version : null,
-	session_agent_version: null,
-	session_title_search: null,
-	file_name_search: null,
-	file_session_id: null,
-	deployment_id: null,
-	run_trigger: null,
-	run_has_error: null,
-	run_status: null,
-	session_status: null,
-	session_status_seq: null,
-	session_requires_action: null,
-})
 
 const environmentResource = (browser: boolean) => (record: TenantEnvironmentRecord) => {
 	const config = Option.getOrNull(decodeEnvironmentConfig(record.config_json))
@@ -247,10 +214,6 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					}
 					yield* tenants.directory.registerEnvironmentDirectory(created.environment.id, workspaceId)
 					if (created.status === "created") {
-						yield* tenant.recordListingRows(
-							[environmentListingRow(created.environment, LISTED, true)],
-							[],
-						)
 						yield* publishEvent({
 							event_type: "environment.created",
 							resource_id: created.environment.id,
@@ -453,10 +416,6 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (updated.status !== "ok") {
 						return yield* reject(500, "Failed to update environment.")
 					}
-					yield* tenant.recordListingRows(
-						[environmentListingRow(updated.environment, LISTED, false)],
-						[],
-					)
 					if (
 						config !== undefined &&
 						headConfig !== null &&
@@ -493,7 +452,6 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (deleted === null) {
 						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
-					yield* tenant.recordListingRows([environmentListingRow(deleted, DELETED, false)], [])
 					yield* publishEvent({
 						event_type: "environment.deleted",
 						resource_id: id,
@@ -538,10 +496,6 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive environment.")
 					}
-					yield* tenant.recordListingRows(
-						[environmentListingRow(archived.environment, ARCHIVED, false)],
-						[],
-					)
 					yield* publishEvent({
 						event_type: "environment.archived",
 						resource_id: id,

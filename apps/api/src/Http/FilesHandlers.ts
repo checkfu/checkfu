@@ -29,7 +29,6 @@ import { makeCommitFile, makeStoreFile } from "../Files/StoreFile.ts"
 import { ResourceEvents, fileDeletedEvent } from "../ResourceEvents.ts"
 import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import type { TenantStub } from "../Tenant/TenantClient.ts"
-import { fileDeletedListingRow } from "../Tenant/TenantStore.ts"
 import type { TenantFileRecord } from "../Tenant/TenantStore.ts"
 import { CheckfuApi, ERRORS, FileResource, FileUploadResource } from "./Api.ts"
 import { fileResource } from "./FileResources.ts"
@@ -186,10 +185,6 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					const deleted = yield* tenant.deleteFile(record.id)
 					const deletedAt = deleted?.updated_at ?? record.updated_at
 					if (!record.internal) {
-						yield* tenant.recordListingRows(
-							[fileDeletedListingRow(record.id, workspaceId, deletedAt)],
-							[],
-						)
 						yield* publishEvent(fileDeletedEvent(record.id, workspaceId, deletedAt))
 					}
 				}

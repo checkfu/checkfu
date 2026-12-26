@@ -2280,6 +2280,55 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("removes the rows of an earlier release for resources that no list reads from the index", () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeTenantStore(sql, () => 1000)
+			const row = (kind: string, id: string, status: number) => ({
+				kind,
+				id,
+				workspace_id: "ws_acme",
+				created_at: 1000,
+				agent_id: null,
+				status,
+				resource_created_at: 1000,
+				resource_name_search: null,
+				resource_name_version: null,
+				session_agent_version: null,
+				session_title_search: null,
+				file_name_search: null,
+				file_session_id: null,
+				deployment_id: null,
+				run_trigger: null,
+				run_has_error: null,
+				run_status: null,
+				session_status: null,
+				session_status_seq: null,
+				session_requires_action: null,
+			})
+			store.recordListingRows(
+				[
+					row("agent", "a", 0),
+					row("artifact", "b", 1),
+					row("environment", "c", 2),
+					row("file", "d", 0),
+					row("memory_store", "e", 0),
+					row("session", "f", 0),
+					row("automation", "g", 0),
+					row("deployment_run", "h", 0),
+				],
+				[],
+			)
+			const kept = () => [...sql.exec("SELECT id FROM listing ORDER BY id")].map(({ id }) => id)
+			expect(store.pruneExpiredRetentionData(1000, 4).has_more).toBe(true)
+			expect(kept()).toHaveLength(4)
+			expect(store.pruneExpiredRetentionData(1000, 4).has_more).toBe(false)
+			expect(kept()).toEqual(["f", "g", "h"])
+		} finally {
+			close()
+		}
+	})
+
 	it("prunes expired idempotency_keys, budget_spend_dedup, listing tombstones, session_listing_memory, and webhook_subscription_history in bounded batches via alarm_jobs", async () => {
 		const { sql, close } = makeTestDoSql()
 		const dayMs = 24 * 60 * 60 * 1000
