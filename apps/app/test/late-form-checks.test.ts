@@ -10,18 +10,30 @@ import "../src/pages/SessionResourceSetup.ts"
 import "../src/pages/WorkspaceResources.ts"
 import { button, click, mountRoute, settle, stubApi, submit, type } from "./native-dom.ts"
 
-const late = vi.hoisted(() => ({
-	rules: Promise.withResolvers<void>(),
-	duplicates: Promise.withResolvers<void>(),
-}))
+// The first load of each part waits for the test and then fails; the next one succeeds.
+const late = vi.hoisted(() => {
+	const part = () => {
+		const first = Promise.withResolvers<void>()
+		let loads = 0
+		return {
+			fail: () => first.reject(new TypeError("Failed to fetch dynamically imported module")),
+			load: async () => {
+				loads += 1
+				await (loads === 1 ? first.promise : undefined)
+			},
+		}
+	}
+	return { rules: part(), duplicates: part() }
+})
 vi.mock("../src/pages/workspace-rules.ts", async (original) => {
-	await late.rules.promise
+	await late.rules.load()
 	return original()
 })
 vi.mock("@checkfu/authoring/json-members", async (original) => {
-	await late.duplicates.promise
+	await late.duplicates.load()
 	return original()
 })
+const FAILED = /Could not load a part of this form/
 
 afterEach(() => {
 	vi.unstubAllGlobals()
@@ -80,26 +92,40 @@ const serve = () =>
 		}
 	})
 
-it("shows an attached File at once and starts nothing before its rules have loaded", async () => {
+it("shows an attached File at once, and starts nothing until its rules have loaded on a retry", async () => {
 	const sent = serve()
 	const started = () => sent.filter(({ method }) => method === "POST")
 	const view = await mountRoute("/sessions/new?agent=agent_1&environment=env_1&file=file_1")
 	await view.findByRole("button", { name: "Remove file", hidden: true })
 	await waitFor(() => expect(sent.some(({ path }) => path === "/v1/files/file_1")).toBe(true))
+	const task = view.container.querySelector<HTMLTextAreaElement>("#session-task")
+	await type(task, "Read the attached file.")
+	await view.findByText("Checking Session setup…")
 	await settle()
 	expect(button(view.container, "Start session").disabled).toBe(true)
 	await submit(view.container.querySelector("form"))
 	expect(started()).toEqual([])
 
-	late.rules.resolve()
+	late.rules.fail()
+	await view.findByText(FAILED)
+	expect(view.queryByText("Checking Session setup…")).toBeNull()
+	expect(button(view.container, "Start session").disabled).toBe(true)
+	expect(task?.isConnected).toBe(true)
+	expect(task?.value).toBe("Read the attached file.")
+
+	await click(button(view.container, "Try again"))
 	await waitFor(() => expect(button(view.container, "Start session").disabled).toBe(false))
 	await submit(view.container.querySelector("form"))
 	await waitFor(() =>
-		expect(started()[0]?.body).toMatchObject({ resources: [{ type: "file", file_id: "file_1" }] }),
+		expect(started()[0]?.body).toMatchObject({
+			initial_events: [{ content: [{ type: "text", text: "Read the attached file." }] }],
+			resources: [{ type: "file", file_id: "file_1" }],
+		}),
 	)
+	expect(view.queryByText(FAILED)).toBeNull()
 })
 
-it("creates no agent with a custom tool before its schema was checked for a repeated member", async () => {
+it("creates no agent with a custom tool until the check of its schema has loaded on a retry", async () => {
 	const sent = serve()
 	const view = await mountRoute("/agents/new?connection=unknown")
 	const field = (selector: string) =>
@@ -115,11 +141,21 @@ it("creates no agent with a custom tool before its schema was checked for a repe
 	await type(await field("#agent-custom-tool-0-name"), "ping")
 	await type(await field("#agent-custom-tool-0-description"), "Says pong.")
 	await type(await field("#agent-custom-tool-0-schema"), '{"type":"object","type":"object"}')
+	await view.findByText("Checking custom tools…")
 	await settle()
 	expect(view.queryByText(/Duplicate object member/)).toBeNull()
 	expect(button(view.container, "Create agent").disabled).toBe(true)
 
-	late.duplicates.resolve()
+	late.duplicates.fail()
+	await view.findByText(FAILED)
+	expect(view.queryByText("Checking custom tools…")).toBeNull()
+	expect(button(view.container, "Create agent").disabled).toBe(true)
+	expect((await field("#agent-name"))?.value).toBe("Research assistant")
+	expect((await field("#agent-custom-tool-0-schema"))?.value).toBe(
+		'{"type":"object","type":"object"}',
+	)
+
+	await click(button(view.container, "Try again"))
 	await view.findByText(/Duplicate object member/)
 	expect(button(view.container, "Create agent").disabled).toBe(true)
 	await type(await field("#agent-custom-tool-0-schema"), '{"type":"object"}')

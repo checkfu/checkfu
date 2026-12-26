@@ -43,7 +43,13 @@ import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 import { emptyDraft as emptyResource } from "../new-resource.ts"
-import { LoadWorkspaceRules, checkWorkspace, needsRules } from "../effect-ui/WorkspaceRules.ts"
+import {
+	LoadWorkspaceRules,
+	RetryWorkspaceRules,
+	checkWorkspace,
+	needsRules,
+} from "../effect-ui/WorkspaceRules.ts"
+import { checksFailed } from "../effect-ui/checksFailed.ts"
 import {
 	Conflict,
 	Message,
@@ -671,6 +677,7 @@ export const AutomationForm = Html.component({
 				return id === undefined ? $.model : $.run(reloadEnvironment(id))
 			},
 			RetryMounts: ($) => $.run(ReloadMountChecks.make(mountArgs($.model.draft.context.resources))),
+			RetryRules: ($) => $.run(RetryWorkspaceRules.make()),
 			RetryCredentials: ($) =>
 				$.run(
 					ReloadWorkspaceCredentials.make(
@@ -1250,7 +1257,7 @@ export const AutomationForm = Html.component({
 													.attr("aria-expanded", "false")
 													.on("click", Message.ToggleContext())
 													.children("Resources and credentials"),
-												!state.ready && retry === null
+												!state.ready && !state.failed && retry === null
 													? h.p
 															.attrs({ role: "status", ...sx(ui.hint) })
 															.children(
@@ -1263,6 +1270,7 @@ export const AutomationForm = Html.component({
 								),
 							),
 							model.error === null ? null : Callout(h, "error", [model.error]),
+							state.failed ? checksFailed(h, h.queries.rules.waiting, Message.RetryRules()) : null,
 							h.div.attrs(sx(styles.buttonBar)).children(
 								h.span
 									.attr("role", "status")
@@ -1271,7 +1279,9 @@ export const AutomationForm = Html.component({
 											? "Saving…"
 											: !state.canSubmit && h.queries.environment.waiting
 												? "Checking environment…"
-												: "",
+												: !state.canSubmit && model.contextOpen && state.loading
+													? "Checking workspace access…"
+													: "",
 									),
 								model.review !== null
 									? null
@@ -1304,6 +1314,7 @@ export const AutomationForm = Html.component({
 			ReloadWorkspaceItems.layer,
 			GetMountChecks.layer,
 			LoadWorkspaceRules.layer,
+			RetryWorkspaceRules.layer,
 			ReloadMountChecks.layer,
 			PreviewSchedule.layer,
 			CheckWorkspaceCredentials.layer,
@@ -1353,7 +1364,11 @@ function formState(
 	}
 	const workspace = workspaceOf(draft)
 	const credentials = valueOf(queries.credentials) ?? uncheckedCredentials
-	const { waiting, mounts, machine } = checkWorkspace(workspace, credentials.items, queries)
+	const { loading, failed, waiting, mounts, machine } = checkWorkspace(
+		workspace,
+		credentials.items,
+		queries,
+	)
 	const checkingCredentials =
 		(workspace.vaultIds.length > 0 || Object.keys(workspace.explicit).length > 0) &&
 		(queries.credentials.waiting || valueOf(queries.credentials) === undefined)
@@ -1408,6 +1423,8 @@ function formState(
 		draft,
 		intent,
 		workspace,
+		loading,
+		failed,
 		waiting,
 		mounts,
 		credentials,

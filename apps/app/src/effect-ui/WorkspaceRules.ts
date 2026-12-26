@@ -1,4 +1,4 @@
-import { Query } from "effect/ui"
+import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { CollectionError, collectionError } from "./Collection.ts"
 import type { Credential } from "./WorkspaceCredentials.ts"
@@ -28,6 +28,13 @@ export class LoadWorkspaceRules extends Query.Service<LoadWorkspaceRules>()(
 	)
 }
 
+export class RetryWorkspaceRules extends Command.Service<RetryWorkspaceRules>()(
+	"dashboard/RetryWorkspaceRules",
+	{ invalidates: () => [LoadWorkspaceRules.entry({})] },
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
 export const needsRules = ({ resources, vaultIds, explicit, machine }: Workspace) =>
 	[resources, vaultIds, Object.keys(explicit), Object.keys(machine)].some(
 		({ length }) => length > 0,
@@ -44,9 +51,13 @@ export const checkWorkspace = (
 ) => {
 	const rules = needsRules(workspace) ? valueOf(queries.rules) : undefined
 	const valid = rules !== undefined || !needsRules(workspace)
+	const failed = !valid && errorOf(queries.rules) !== undefined
+	const loading = !valid && !failed
 	return {
 		rules,
-		waiting: queries.mounts.waiting || (!valid && errorOf(queries.rules) === undefined),
+		loading,
+		failed,
+		waiting: queries.mounts.waiting || loading,
 		mounts: rules?.mountStatus(
 			workspace.resources,
 			valueOf(queries.mounts) ?? [],

@@ -26,7 +26,13 @@ import {
 	findServers,
 	uncheckedCredentials,
 } from "../effect-ui/WorkspaceCredentials.ts"
-import { LoadWorkspaceRules, checkWorkspace, needsRules } from "../effect-ui/WorkspaceRules.ts"
+import {
+	LoadWorkspaceRules,
+	RetryWorkspaceRules,
+	checkWorkspace,
+	needsRules,
+} from "../effect-ui/WorkspaceRules.ts"
+import { checksFailed } from "../effect-ui/checksFailed.ts"
 import {
 	AddKind,
 	GetMountChecks,
@@ -332,6 +338,7 @@ const Message = UiSchema.TaggedEnum({
 	DismissAttachmentSignIn: {},
 	RetryCredentials: {},
 	RetryVaults: {},
+	RetryRules: {},
 	MoreVaults: {},
 	Submit: {},
 	Authenticated: {},
@@ -549,7 +556,7 @@ const sessionState = (
 	const experiment = pinned ? null : (valueOf(queries.experiment) ?? null)
 	const resources = resourcesOf(model, props.search)
 	const credentials = valueOf(queries.credentials) ?? uncheckedCredentials
-	const { rules, waiting, mounts, machine } = checkWorkspace(
+	const { rules, failed, waiting, mounts, machine } = checkWorkspace(
 		{ ...model.workspace, resources },
 		credentials.items,
 		queries,
@@ -721,6 +728,7 @@ const sessionState = (
 		credentialProblem,
 		unboundServers,
 		issue,
+		rulesFailed: failed,
 		canStart: issue === null,
 	}
 }
@@ -1093,6 +1101,7 @@ const SessionForm = Html.component({
 					attachmentRecovery: finishAttachmentSignIn($.model.attachmentRecovery, "dismissed"),
 				}),
 			MoreVaults: ($) => $.loadMore("vaults"),
+			RetryRules: ($) => $.run(RetryWorkspaceRules.make()),
 			RetryVaults: ($) =>
 				valueOf($.queries.vaults)?.more._tag === "Failed"
 					? $.loadMore("vaults")
@@ -1278,7 +1287,7 @@ const SessionForm = Html.component({
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const workspaceError = selectedError === undefined ? model.error : null
 			const blocked = model.saving
-			const issue = blocked ? null : info.issue
+			const issue = blocked || info.rulesFailed ? null : info.issue
 			const contextOpen =
 				model.contextOpen ??
 				(resources.length > 0 ||
@@ -1591,6 +1600,9 @@ const SessionForm = Html.component({
 												onEmit: { Changed: Message.ReplaceWorkspace },
 											})
 										: null,
+									info.rulesFailed
+										? checksFailed(h, queries.rules.waiting, Message.RetryRules())
+										: null,
 									h.div.attrs(sx(styles.actions)).children(
 										h.p
 											.attrs({
@@ -1643,6 +1655,7 @@ const SessionForm = Html.component({
 			GetRunningExperiment.layer,
 			GetMountChecks.layer,
 			LoadWorkspaceRules.layer,
+			RetryWorkspaceRules.layer,
 			ReloadMountChecks.layer,
 			ListWorkspaceItems.layer,
 			ReloadWorkspaceItems.layer,
