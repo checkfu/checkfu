@@ -264,7 +264,13 @@ import {
 	SessionTokenGrant,
 	sessionTokenSteering,
 } from "./SessionTokenAuth.ts"
-import { ActingMember, CallerKeyCheck, requireMountScopes, requireScope } from "./ApiKeyAuth.ts"
+import {
+	ActingMember,
+	CallerKeyCheck,
+	callerMay,
+	requireMountScopes,
+	requireScope,
+} from "./ApiKeyAuth.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { makeMountSessionFile } from "../Session/SessionFileMount.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
@@ -3559,8 +3565,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 				const unreadable = () => reject(503, `Eval run ${id} could not be read. Try again.`)
 				const body = yield* evalSetBody(set)
-				// Such a workspace starts no work, so the run stays as it is stored until the workspace works again.
-				const resting = row.results_json === null ? yield* workspaceRest(workspaceId) : null
+				// Such a workspace starts no work, and such a caller may order none, so the run stays as it is stored.
+				const resting =
+					row.results_json !== null
+						? null
+						: local === undefined && !(yield* callerMay("sessions:write"))
+							? "read_only"
+							: yield* workspaceRest(workspaceId)
 				if (local !== undefined && resting !== null) {
 					return yield* Effect.die(new Error(`The workspace is ${resting}.`))
 				}
