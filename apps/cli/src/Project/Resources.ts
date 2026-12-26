@@ -489,6 +489,61 @@ const mountedMemoryStores = (
 			: [],
 	)
 
+type StepAction =
+	| Exclude<AutomationNodes[string], { readonly type: "each" }>
+	| Extract<AutomationNodes[string], { readonly type: "each" }>["do"]
+
+/** The resources a step names. The return type makes a step type without a case a type error. */
+const stepDependencyIds = (action: StepAction): ReadonlyArray<string> => {
+	switch (action.type) {
+		case "run":
+			return [action.automation_id]
+		case "parallel":
+			return Object.values(action.branches).flatMap((branch) =>
+				"start" in branch ? [] : [branch.automation_id],
+			)
+		case "memory":
+			return [action.memory_store_id]
+		case "file":
+			return action.action === "read" ? [action.file_id] : []
+		case "artifact":
+			return [action.artifact_id]
+		case "sessions":
+			return [action.agent_id]
+		case "message":
+			return [action.session_id]
+		case "batch":
+			return [
+				...(action.agent === undefined ? [] : [action.agent.id]),
+				...(action.environment_id === undefined ? [] : [action.environment_id]),
+			]
+		case "agent":
+			return [
+				...(action.agent === undefined ? [] : [action.agent.id]),
+				...(action.environment_id === undefined ? [] : [action.environment_id]),
+				...(action.vault_ids ?? []),
+				...mountedMemoryStores(action.resources),
+				...(action.criteria?.source === undefined ? [] : [action.criteria.source.artifact_id]),
+			]
+		case "consolidate":
+			return [action.agent_id, action.memory_store_id]
+		case "tool":
+			return [action.vault_id]
+		case "http":
+			return action.credential === undefined ? [] : [action.credential.vault_id]
+		case "code":
+			return Object.values(action.tools ?? {}).map(({ vault_id }) => vault_id)
+		case "approve":
+		case "decide":
+		case "end":
+		case "if":
+		case "model":
+		case "transform":
+		case "wait":
+			return []
+	}
+}
+
 export const automationDependencyIds = (body: {
 	readonly agent?: string | { readonly id: string } | null
 	readonly environment_id?: string | null
@@ -506,57 +561,9 @@ export const automationDependencyIds = (body: {
 	...(body.vault_ids ?? []),
 	...mountedMemoryStores(body.resources),
 	...(body.polling?.credential === undefined ? [] : [body.polling.credential.vault_id]),
-	...Object.values(body.nodes ?? {}).flatMap((node) => {
-		const action = node.type === "each" ? node.do : node
-		if (action.type === "tool") {
-			return [action.vault_id]
-		}
-		if (action.type === "http" && action.credential !== undefined) {
-			return [action.credential.vault_id]
-		}
-		if (action.type === "code") {
-			return Object.values(action.tools ?? {}).map(({ vault_id }) => vault_id)
-		}
-		switch (action.type) {
-			case "run":
-				return [action.automation_id]
-			case "parallel":
-				return Object.values(action.branches).flatMap((branch) =>
-					"start" in branch ? [] : [branch.automation_id],
-				)
-			case "memory":
-				return [action.memory_store_id]
-			case "file":
-				return action.action === "read" ? [action.file_id] : []
-			case "artifact":
-				return [action.artifact_id]
-			case "sessions":
-				return [action.agent_id]
-			case "message":
-				return [action.session_id]
-			case "batch":
-				return [
-					...(action.agent === undefined ? [] : [action.agent.id]),
-					...(action.environment_id === undefined ? [] : [action.environment_id]),
-				]
-			case "agent":
-				return [
-					...(action.agent === undefined ? [] : [action.agent.id]),
-					...(action.environment_id === undefined ? [] : [action.environment_id]),
-					...(action.vault_ids ?? []),
-					...mountedMemoryStores(action.resources),
-					...(action.criteria?.source === undefined ? [] : [action.criteria.source.artifact_id]),
-				]
-			case "approve":
-			case "decide":
-			case "end":
-			case "http":
-			case "if":
-			case "wait":
-			default:
-				return []
-		}
-	}),
+	...Object.values(body.nodes ?? {}).flatMap((node) =>
+		stepDependencyIds(node.type === "each" ? node.do : node),
+	),
 ]
 
 export const makeAutomationAgentPinResolver = (api: CheckfuClient["api"], capacity: number) =>
