@@ -157,6 +157,7 @@ export const StoredActiveWaitSchema = Schema.Struct({
 	]),
 	visit: Schema.optionalKey(Schema.Finite),
 	message: Schema.NullOr(Schema.String),
+	absent_references: Schema.optionalKey(Schema.Array(Schema.String)),
 	deadline_at: Schema.Finite,
 	token: Schema.optionalKey(Schema.String),
 	started_at: Schema.optionalKey(Schema.Finite),
@@ -729,6 +730,11 @@ export const withoutStepContents = ({
 	...(error === undefined ? {} : { error: { type: error.type, message: ERASED_MESSAGE } }),
 })
 
+const withoutWaitContents = ({
+	absent_references: _absent,
+	...wait
+}: StoredActiveWait): StoredActiveWait => ({ ...wait, message: null })
+
 const withoutJoinContents = (join: StoredPendingJoin): StoredPendingJoin => {
 	if (join.kind === "parallel") {
 		return {
@@ -836,7 +842,7 @@ export const withoutRunContents = (
 				...position,
 				...(active_wait === undefined || active_wait === null
 					? {}
-					: { active_wait: { ...active_wait, message: null } }),
+					: { active_wait: withoutWaitContents(active_wait) }),
 				...(pending_join === undefined || pending_join === null
 					? {}
 					: { pending_join: withoutJoinContents(pending_join) }),

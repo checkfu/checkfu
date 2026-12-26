@@ -1205,6 +1205,13 @@ export const makePiDurableTestLayer = (
 			environmentBuild: (id, config, action) =>
 				Effect.sync(() => {
 					const key = JSON.stringify([id, config])
+					if (action === "rebuild" && config.setup?.script === "sleep 60") {
+						return {
+							state: "pending" as const,
+							started_at: "2026-01-01T00:00:00.000Z",
+							finished_at: null,
+						}
+					}
 					if (action === "rebuild") {
 						const now = "2026-01-01T00:00:00.000Z"
 						builds.set(

@@ -372,7 +372,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running. */
+	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, and 409 if the current version changed or an experiment is running. */
 	rollback(
 		agentId: PromiseOperationTypes["agents.rollback"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.rollback"]["body"],
@@ -409,7 +409,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. */
+	/** Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	suggestInstructions(
 		agentId: PromiseOperationTypes["agents.suggestInstructions"]["path"]["agent_id"],
 		params?: PromiseOperationTypes["agents.suggestInstructions"]["query"],
@@ -1188,7 +1188,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`. */
+	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model needs `automations:write`; saved answers can be read with `automations:read`. */
 	calibration(
 		automationId: PromiseOperationTypes["automations.calibration"]["path"]["automation_id"],
 		node: PromiseOperationTypes["automations.calibration"]["path"]["node"],
@@ -2163,7 +2163,7 @@ export class EvalRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. */
+	/** See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	compare(
 		evalRunId: PromiseOperationTypes["evalRuns.compare"]["path"]["eval_run_id"],
 		params: PromiseOperationTypes["evalRuns.compare"]["query"],
@@ -2202,7 +2202,7 @@ export class EvalRunsResource {
 		)
 	}
 
-	/** Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. */
+	/** Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	retrieve(
 		evalRunId: PromiseOperationTypes["evalRuns.retrieve"]["path"]["eval_run_id"],
 		options?: PromiseRequestOptions<never>,
@@ -2228,7 +2228,7 @@ export class EvalSetsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. */
+	/** List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	list(
 		evalSetId: PromiseOperationTypes["evalSets.runs.list"]["path"]["eval_set_id"],
 		params?: PromiseOperationTypes["evalSets.runs.list"]["query"],
@@ -11909,6 +11909,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 				}
 				readonly branch_waits?: ReadonlyArray<{
@@ -11916,6 +11917,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 					readonly branch_id: string
 				}>
@@ -12056,6 +12058,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 			}
 			readonly branch_waits?: ReadonlyArray<{
@@ -12063,6 +12066,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 				readonly branch_id: string
 			}>
@@ -13013,6 +13017,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 				}
 				readonly branch_waits?: ReadonlyArray<{
@@ -13020,6 +13025,7 @@ export interface PromiseOperationTypes {
 					readonly kind: "delay" | "approval" | "signal"
 					readonly visit?: number
 					readonly message: string | null
+					readonly absent_references?: ReadonlyArray<string>
 					readonly expires_at: string
 					readonly branch_id: string
 				}>
@@ -13126,6 +13132,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 			}
 			readonly branch_waits?: ReadonlyArray<{
@@ -13133,6 +13140,7 @@ export interface PromiseOperationTypes {
 				readonly kind: "delay" | "approval" | "signal"
 				readonly visit?: number
 				readonly message: string | null
+				readonly absent_references?: ReadonlyArray<string>
 				readonly expires_at: string
 				readonly branch_id: string
 			}>

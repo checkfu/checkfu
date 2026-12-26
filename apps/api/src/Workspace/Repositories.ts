@@ -471,24 +471,25 @@ export const cloneCommand = (
 	]
 }
 
-/** Export committed work as a binary-safe diff and a mailbox without changing the checkout. */
+/** Export committed work as a binary-safe diff and a mailbox, also from a branch the agent made itself. */
 export const codingArtifacts = (directory: string, outputs: string, branch: string) =>
 	[
 		"sh",
 		"-ec",
 		`cd "$1"
-[ "$(git symbolic-ref --short HEAD)" = "$3" ]
 base=$(git rev-parse --verify refs/checkfu/base)
-head=$(git rev-parse --verify HEAD)
+head=$(git rev-parse -q --verify HEAD || echo "$base")
+task=$(git rev-parse -q --verify "refs/heads/$3" || echo "$base")
+git merge-base --is-ancestor "$task" "$head" || head=$task
 [ "$head" != "$base" ] || exit 0
 git merge-base --is-ancestor "$base" "$head"
 out=$(mktemp -d "$2/.task-XXXXXX")
 trap 'rm -rf -- "$out"' EXIT
 name=coding-$base-$head
-git diff --binary --no-ext-diff "$base" "$head" > "$out/$name.diff"
+git diff-tree -p -M --binary "$base" "$head" > "$out/$name.diff"
 mv -f -- "$out/$name.diff" "$2/"
 if [ -z "$(git rev-list --merges "$base..$head")" ]; then
- git format-patch --stdout --binary "$base..$head" > "$out/$name.patch"
+ git format-patch --src-prefix=a/ --dst-prefix=b/ --stdout --binary "$base..$head" > "$out/$name.patch"
  mv -f -- "$out/$name.patch" "$2/"
 fi`,
 		"sh",

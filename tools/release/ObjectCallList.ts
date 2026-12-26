@@ -80,6 +80,23 @@ export const acceptedCallChanges: ReadonlyArray<{
 		changes: ["ArtifactFileInfo.identity is new and optional"],
 	},
 	{
+		reason:
+			"Only a connect link sends `connect`, and only then can the answer be `same_service` or `channel_credential`. A tenant on the previous release ignores these fields: it adds a credential and keeps no service with it, or keeps the row's earlier refresh settings until the next connect. It never replaces the credential of another service.",
+		changes: [
+			'TenantCredentialCreateResult may now be status="channel_credential"',
+			'TenantCredentialCreateResult may now be status="same_service"',
+			"TenantDO.createCredential argument 1.catalog is new and optional",
+			"TenantDO.createCredential argument 1.connect is new and optional",
+			"TenantDO.rotateCredential argument 1.auth_json is new and optional",
+			"TenantDO.rotateCredential argument 1.catalog is new and optional",
+		],
+	},
+	{
+		reason:
+			"It only picks the text of an ended sign-in. The previous release ignores it and names the API alone.",
+		changes: ["SuppliedOAuthGrant.connect_link is new and optional"],
+	},
+	{
 		reason: "A call without files sends none.",
 		changes: [
 			"ApiWorker.sessionChannelMessage.args[4] is new",
@@ -429,6 +446,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 		reason:
 			"A value the previous release's object leaves out. The reader takes a missing one as unset.",
 		changes: [
+			"McpListOutcome.reconnect is new and optional",
 			"SessionDO.getModelRequest answer.cache_read_tokens is new",
 			"SessionDO.getModelRequest answer.cache_write_1h_tokens is new",
 			"SessionDO.getModelRequest answer.cache_write_5m_tokens is new",
@@ -453,6 +471,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"The previous release answers nothing here, and the caller takes that as its old meaning.",
 		changes: [
 			"AutomationDO.releaseRun answer was void, is boolean",
+			'GrantCommand.type may now be "standing"',
 			"TenantDO.recordListingRows answer was void, is boolean",
 		],
 	},
@@ -639,5 +658,10 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.writeMemoryV2 argument 1.redaction is new and optional",
 			"TenantMemoryWriteInput.redaction is new and optional",
 		],
+	},
+	{
+		reason:
+			"The Connection object asks it after a service refused to refresh a sign-in. An API Worker of the previous release has no such method: the object then keeps the sign-in and refreshes it again later, as it did before.",
+		changes: ["ApiWorker.currentOAuthClientSecrets is new"],
 	},
 ]

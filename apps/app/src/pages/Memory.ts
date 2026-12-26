@@ -26,6 +26,7 @@ import { listOf } from "../effect-ui/query-result.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
 import { byteSize } from "../artifact-view.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
+import { archiveFailureNotice, archiveFailureOf } from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
@@ -252,6 +253,7 @@ const MemoryMessage = UiSchema.TaggedEnum({
 	FailedWriteMemory: {
 		operation: Schema.Literals(["Archive", "Add", "Save", "Delete"]),
 		error: CollectionError,
+		automationId: Schema.NullOr(Schema.String),
 	},
 })
 type MemoryMessage = typeof MemoryMessage.Type
@@ -295,6 +297,7 @@ class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory"
 				return MemoryMessage.FailedWriteMemory({
 					operation: mutation._tag,
 					error: collectionError(error),
+					automationId: archiveFailureOf(error).automationId,
 				})
 			}
 		}),
@@ -327,6 +330,7 @@ const MemoryModel = Schema.Struct({
 	pending: Schema.NullOr(Schema.Literals(["Archive", "Add", "Save", "Delete"])),
 	signInRequired: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
+	blockedBy: Schema.NullOr(Schema.String),
 	deleteError: Schema.NullOr(Schema.String),
 })
 
@@ -436,6 +440,7 @@ const Memory = Html.component({
 			pending: null,
 			signInRequired: false,
 			error: null,
+			blockedBy: null,
 			deleteError: null,
 		}),
 		subscriptions: ({ model: { edit, path, content, pending }, props: { id }, queries }) => [
@@ -517,11 +522,11 @@ const Memory = Html.component({
 			ClickedArchive: ($) =>
 				$.model.pending !== null || value($.queries.store)?.archived_at !== null
 					? $.model
-					: $.evolve({ archiveReview: true, error: null }),
+					: $.evolve({ archiveReview: true, error: null, blockedBy: null }),
 			CanceledArchive: ($) =>
 				$.model.pending !== null
 					? $.model
-					: $.evolve({ archiveReview: false, error: null }).run(
+					: $.evolve({ archiveReview: false, error: null, blockedBy: null }).run(
 							HtmlCommand.focus(ArchiveTrigger, silent),
 						),
 			ConfirmedArchive: ($) =>
@@ -529,7 +534,7 @@ const Memory = Html.component({
 				$.model.pending !== null ||
 				value($.queries.store)?.archived_at !== null
 					? $.model
-					: $.evolve({ pending: "Archive", error: null }).run(
+					: $.evolve({ pending: "Archive", error: null, blockedBy: null }).run(
 							WriteMemory.make({ store: $.props.store, mutation: Mutation.Archive() }),
 						),
 			SubmittedEdit: ($) => {
@@ -598,12 +603,13 @@ const Memory = Html.component({
 				const refreshed = next.run(RefreshMemory.make($.props))
 				return operation === "Save" ? refreshed.run(AfterSave.make({ key: draftKey })) : refreshed
 			},
-			FailedWriteMemory: ($, { operation, error }) => {
+			FailedWriteMemory: ($, { operation, error, automationId }) => {
 				if (error.signedOut) {
 					return $.evolve({ pending: null, signInRequired: true })
 				}
 				return $.evolve({
 					pending: null,
+					blockedBy: automationId,
 					...(operation === "Delete" ? { deleteError: error.message } : { error: error.message }),
 				}).run(RefreshMemory.make($.props))
 			},
@@ -724,11 +730,21 @@ const Memory = Html.component({
 								id: archiveConfirmationId,
 								label: blocked ? "Archiving…" : "Archive store",
 								description: `Archive ${store.name}? Its files become read-only, and new Sessions and Automations can’t use this store.`,
-								...(model.error === null ? {} : { status: model.error }),
+								...(model.error === null || model.blockedBy !== null
+									? {}
+									: { status: model.error }),
 								pending: blocked,
 								confirm: MemoryMessage.ConfirmedArchive(),
 								cancel: MemoryMessage.CanceledArchive(),
 							})
+						: null,
+					archiveOpen && model.error !== null && model.blockedBy !== null
+						? archiveFailureNotice(
+								h,
+								{ message: model.error, automationId: model.blockedBy },
+								"memory store",
+								(href) => MemoryMessage.ClickedLink({ href }),
+							)
 						: null,
 					writable
 						? null

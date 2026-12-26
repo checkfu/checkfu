@@ -658,7 +658,8 @@ export const EnvironmentPage = Html.component({
 					edit: edit === null ? null : { ...edit, conflicted },
 				})
 				if ($.model.archiveReview === null) {
-					return next
+					// Only a rebuild fails outside of a form: another one may be running.
+					return edit === null ? next.run(RefreshEnvironment.make({ id: $.props.id })) : next
 				}
 				return next.run(
 					...(error.automationId === null ? [focusWhenLost(ArchiveTrigger)] : []),
