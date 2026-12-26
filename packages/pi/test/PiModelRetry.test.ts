@@ -265,7 +265,7 @@ describe("retryTransientModelFailures", () => {
 		])
 	})
 
-	it.each([504, 524])(
+	it.each([504, 520, 522, 524, 527])(
 		"keeps the cost of a %i unknown: the model may have answered behind the gateway",
 		async (status) => {
 			const result = await run([
@@ -505,17 +505,49 @@ describe("retryTransientModelFailures", () => {
 		},
 	)
 
-	it("still retries a 503 under a spend cap", async () => {
-		const result = await run(
-			[
-				{ kind: "http", status: 503, message: "Service unavailable" },
-				{ kind: "reply", text: "Answered." },
-			],
-			{ begin: () => "capped" },
-		)
-		expect(result.requests).toHaveLength(2)
-		expect(result.message.content).toEqual([{ type: "text", text: "Answered." }])
-	})
+	it.each([504, 522])(
+		"sends nothing after a %i under a spend cap, not even to a backup, because its cost is unknown",
+		async (status) => {
+			const moved: Array<string> = []
+			const result = await run(
+				[
+					{ kind: "http", status, message: "Timed out" },
+					{ kind: "reply", text: "Answered." },
+				],
+				{
+					begin: () => "capped",
+					backups: {
+						current: (from) => from,
+						after: (from) => ({ ...from, id: "backup" }),
+						moved: (_from, to) => {
+							moved.push(to.id)
+						},
+					},
+				},
+			)
+			expect(result.requests).toHaveLength(1)
+			expect(moved).toEqual([])
+			expect(providerFailureOf(result.message)).toMatchObject({
+				error_type: "model_request_failed_error",
+				message: `OpenAI returned ${status}: Timed out`,
+			})
+		},
+	)
+
+	it.each([503, 521, 523, 525, 526, 530])(
+		"still retries a %i under a spend cap",
+		async (status) => {
+			const result = await run(
+				[
+					{ kind: "http", status, message: "Service unavailable" },
+					{ kind: "reply", text: "Answered." },
+				],
+				{ begin: () => "capped" },
+			)
+			expect(result.requests).toHaveLength(2)
+			expect(result.message.content).toEqual([{ type: "text", text: "Answered." }])
+		},
+	)
 
 	it("waits for a session it cannot reach, on the same model, and sends the request once", async () => {
 		const answers = ["lost", "lost", "lost", "admitted"] as const

@@ -7,6 +7,7 @@ import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry"
 import { logWarning } from "../Log.ts"
 import {
 	isUnderSpendCap,
+	isUnpricedUnderSpendCap,
 	providerFailureOf,
 	providerFailureStatus,
 	providerRetryAfterMs,
@@ -55,11 +56,15 @@ export interface BackupModels {
 	readonly moved: (from: Model<Api>, to: Model<Api>, failed: AssistantMessage) => void
 }
 
-/** A failure of the provider rather than of the request, which another model may not share. */
+/**
+ * A failure of the provider rather than of the request, which another model may not share. Under a spend cap, one of
+ * unknown cost is not: the cap refuses whatever would follow, and its refusal would hide what the provider said.
+ */
 const isProviderOutage = (message: AssistantMessage): boolean =>
 	message.stopReason === "error" &&
 	!isContextOverflow(message) &&
 	!isRefusalAssistantMessage(message) &&
+	!isUnpricedUnderSpendCap(message) &&
 	providerFailureOf(message).retryable &&
 	(providerFailureStatus(message) !== undefined || isRetryableAssistantError(message))
 
