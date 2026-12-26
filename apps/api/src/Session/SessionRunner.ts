@@ -3539,7 +3539,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 /** Live `SessionRunner` layer constructed from `makeSessionRunner`. */
 export const SessionRunnerLive = Layer.effect(SessionRunner, makeSessionRunner)
 
-// A turn that starts after the check still gets the change, placed at its next boundary.
+// A turn can start after the check: the session object then refuses a compact, and places a reset at the turn's next boundary.
 const executeChangeContext = (
 	deps: {
 		readonly sessions: SessionClientService
