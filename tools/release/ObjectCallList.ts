@@ -309,6 +309,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"OpenSessionInput.connect_link is new and optional",
 			"OpenSessionInput.ends is new and optional",
 			"OpenSessionInput.ends_run_id is new and optional",
+			"OpenSessionInput.parent_turn is new and optional",
 			"OpenSessionInput.workspace_model is new and optional",
 			"PendingInput.agent_updates is new and optional",
 			"RepoLineageDO.commitChanges argument 1.localSaveId is new and optional",
