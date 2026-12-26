@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -213,6 +214,7 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 				http.NotFound(w, r)
 				return
 			}
+			w.Header().Set("X-Checkfu-Archive-Size", strconv.Itoa(len(data)))
 			_, _ = w.Write(data)
 
 		case r.Method == http.MethodPost && r.URL.Path == "/repo/blobs/check":
@@ -286,6 +288,7 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 				http.NotFound(w, r)
 				return
 			}
+			w.Header().Set("X-Checkfu-Archive-Size", strconv.Itoa(len(data)))
 			_, _ = w.Write(data)
 
 		case r.Method == http.MethodPut && r.URL.Path == "/dep-cache/session":
@@ -460,6 +463,7 @@ func TestServerRejectsReverseSymlinkEscapeAndArchiveLimitsAndSkipsFIFO(t *testin
 				http.NotFound(w, r)
 				return
 			}
+			w.Header().Set("X-Checkfu-Archive-Size", strconv.Itoa(len(data)))
 			_, _ = w.Write(data)
 		case r.Method == http.MethodPut && r.URL.Path == "/dep-cache/session":
 			_, _ = io.ReadAll(r.Body)
@@ -559,6 +563,16 @@ func TestServerRejectsReverseSymlinkEscapeAndArchiveLimitsAndSkipsFIFO(t *testin
 	status = postJSON(t, client, "http://unix/dep-cache/restore", depcache.RestoreRequest{}, &limitErr)
 	if status != http.StatusRequestEntityTooLarge || limitErr.Code != "archive_limit_exceeded" {
 		t.Fatalf("expected 413 archive_limit_exceeded, got status=%d res=%+v", status, limitErr)
+	}
+
+	// Any other archive that cannot be unpacked returns 422 archive_unusable, which starts the machine without it.
+	mu.Lock()
+	depArchive = []byte("not an archive")
+	mu.Unlock()
+	var unusableErr ErrorResponse
+	status = postJSON(t, client, "http://unix/dep-cache/restore", depcache.RestoreRequest{}, &unusableErr)
+	if status != http.StatusUnprocessableEntity || unusableErr.Code != "archive_unusable" {
+		t.Fatalf("expected 422 archive_unusable, got status=%d res=%+v", status, unusableErr)
 	}
 
 	// 3. Commit and dep-cache save with FIFOs present complete promptly without deadlocking dirLocks.

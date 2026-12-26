@@ -1,7 +1,8 @@
-import { describe, expect, it } from "@effect/vitest"
+import { describe, expect, it, vi } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { createHash } from "node:crypto"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { MAX_CACHED_BLOB_BYTES } from "../src/Repo/RepoStore.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -215,7 +216,7 @@ describe("Session workspace files", () => {
 					const first = yield* Effect.promise(() =>
 						save(session.id, "first", [{ path: "workspace/notes.txt", bytes: text("one\n") }]),
 					)
-					yield* Effect.promise(() =>
+					const second = yield* Effect.promise(() =>
 						save(session.id, "second", [
 							{ path: "workspace/notes.txt", bytes: text("two\n") },
 							{ path: "workspace/big.bin", bytes: big },
@@ -251,6 +252,19 @@ describe("Session workspace files", () => {
 					expect(tooBig.status).toBe(400)
 					expect(tooBig.body.error?.message).toContain("/workspace/files/raw")
 
+					// An object cannot answer with a file of any size, so a large one never comes from it.
+					const store = world.repoClient.storeFor(
+						world.sessionClient.storeFor(session.id).getMeta().lineageId,
+					)
+					const readFileAtRef = store.readFileAtRef
+					vi.spyOn(store, "readFileAtRef").mockImplementation(async (...asked) => {
+						const file = await readFileAtRef(...asked)
+						if (file !== null && file.bytes.byteLength > MAX_CACHED_BLOB_BYTES) {
+							throw new Error("The answer is too large for one message.")
+						}
+						return file
+					})
+
 					const raw = `${base}/raw?path=/workspace/big.bin`
 					const whole = yield* get(apiFetch, raw)
 					expect(whole.status).toBe(200)
@@ -278,6 +292,22 @@ describe("Session workspace files", () => {
 						(yield* get(apiFetch, raw, { range: "bytes=0-9", "if-range": '"stale"' })).status,
 					).toBe(200)
 					expect((yield* get(apiFetch, raw, { "if-none-match": etag })).status).toBe(304)
+
+					// The bytes stay stored after a later save drops the file: only the commit shows them.
+					yield* Effect.promise(() =>
+						store.applyFileChanges({
+							refName: world.sessionClient.storeFor(session.id).getMeta().refName,
+							author: "test",
+							message: "third",
+							deletes: ["workspace/big.bin"],
+						}),
+					)
+					expect((yield* get(apiFetch, raw)).status).toBe(404)
+					expect((yield* get(apiFetch, `${raw}&at_commit=${first}`)).status).toBe(404)
+					expect((yield* get(apiFetch, `${raw}&at_commit=${foreign}`)).status).toBe(404)
+					const kept = yield* get(apiFetch, `${raw}&at_commit=${second}`, { range: "bytes=5-9" })
+					expect(kept.status).toBe(206)
+					expect(yield* bytesOf(kept)).toEqual(big.subarray(5, 10))
 
 					const earlier = yield* get(
 						apiFetch,

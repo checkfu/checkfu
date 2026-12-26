@@ -1,6 +1,6 @@
 import { byteSize } from "./artifact-view.ts"
 import { RESOURCE_LABELS } from "./session-resources.ts"
-import type { SessionResourceItem } from "./session-resources.ts"
+import type { SessionResourceItem } from "./session-resource-input.ts"
 
 export interface ResourceSummary {
 	readonly label: string

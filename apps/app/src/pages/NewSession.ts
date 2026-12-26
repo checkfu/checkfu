@@ -26,7 +26,13 @@ import {
 	findServers,
 	uncheckedCredentials,
 } from "../effect-ui/WorkspaceCredentials.ts"
-import { workspaceBindings } from "../effect-ui/workspace-bindings.ts"
+import {
+	LoadWorkspaceRules,
+	RetryWorkspaceRules,
+	checkWorkspace,
+	needsRules,
+} from "../effect-ui/WorkspaceRules.ts"
+import { checksFailed } from "../effect-ui/checksFailed.ts"
 import {
 	AddKind,
 	GetMountChecks,
@@ -53,13 +59,11 @@ import {
 	sessionOverrideInput,
 } from "../session-agent-settings.ts"
 import { parseModelSpendLimit, usd } from "../session-usage-format.ts"
-import { emptyDraft, resourceBody, resourceIdentity } from "../session-resources.ts"
+import { emptyDraft } from "../new-resource.ts"
 import { WorkspaceCredentialFields } from "./WorkspaceCredentialFields.ts"
-import { workspaceMachine } from "./workspace-machine.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { parseSessionTestAccounts, SessionTestAccounts } from "../agent-test-setup.ts"
 import { chosenItem, workspaceChoice } from "./WorkspaceSelections.ts"
-import { mountStatus } from "./workspace-mount-status.ts"
 import { SetupChoice, SetupDraft } from "./session-setup-choice.ts"
 import type { SessionStartIssue } from "./session-setup-choice.ts"
 import {
@@ -334,6 +338,7 @@ const Message = UiSchema.TaggedEnum({
 	DismissAttachmentSignIn: {},
 	RetryCredentials: {},
 	RetryVaults: {},
+	RetryRules: {},
 	MoreVaults: {},
 	Submit: {},
 	Authenticated: {},
@@ -524,6 +529,7 @@ const sessionState = (
 		readonly owner: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
 		readonly experiment: Component.QueryResultOf<Component.QueryOne<typeof GetRunningExperiment>>
 		readonly mounts: Component.QueryResultOf<Component.QueryOne<typeof GetMountChecks>>
+		readonly rules: Component.QueryResultOf<Component.QueryOne<typeof LoadWorkspaceRules>>
 		readonly environment: Component.QueryResultOf<
 			Component.QueryOne<typeof GetWorkspaceEnvironment>
 		>
@@ -549,8 +555,12 @@ const sessionState = (
 		(pinned && (queries.owner.waiting || owner === undefined))
 	const experiment = pinned ? null : (valueOf(queries.experiment) ?? null)
 	const resources = resourcesOf(model, props.search)
-	const mounts = mountStatus(resources, valueOf(queries.mounts) ?? [], queries.mounts.waiting)
 	const credentials = valueOf(queries.credentials) ?? uncheckedCredentials
+	const { rules, failed, waiting, mounts, machine } = checkWorkspace(
+		{ ...model.workspace, resources },
+		credentials.items,
+		queries,
+	)
 	const environments = environmentOptions(
 		props,
 		model,
@@ -582,7 +592,8 @@ const sessionState = (
 		title,
 		spendLimit,
 		overrides,
-		mounts: resources.map(resourceIdentity),
+		// Rows without their rules still differ from a start that had none.
+		mounts: resources.map((row) => (rules === undefined ? row.key : rules.resourceIdentity(row))),
 		vaultIds: workspace.vaultIds,
 		explicit: workspace.explicit,
 		forMachine: workspace.forMachine,
@@ -609,7 +620,6 @@ const sessionState = (
 		environmentId === "" &&
 		(isEmpty(props.environments) || (retry !== null && retry.body.environment_id === undefined))
 	const environmentReady = environment !== undefined || (usesDefault && !props.environments.waiting)
-	const machine = workspaceMachine(workspace, credentials.items)
 	const credentialProblem = credentialsProblem(credentials)
 	const availableServers = new Set(findServers(agent).map(({ name }) => name))
 	const unboundServers =
@@ -631,8 +641,8 @@ const sessionState = (
 		(!workspace.forMachine || (!machine.invalid && machine.gone.length === 0))
 	const ready = validAgent && environmentReady && mounts.valid && validCredentials
 	const resourceInputs =
-		resources.length > 0 && (ready || retry !== null)
-			? { resources: resources.map(resourceBody) }
+		rules !== undefined && resources.length > 0 && (ready || retry !== null)
+			? { resources: resources.map(rules.resourceBody) }
 			: {}
 	const request: typeof SessionRequest.Type | undefined =
 		!ready || agent === undefined || agentVersion === null
@@ -654,7 +664,7 @@ const sessionState = (
 						: { model_spend_limit_micro_usd: spendLimit }),
 					...(firstMessage === undefined ? {} : { initial_events: [firstMessage] }),
 					...resourceInputs,
-					...workspaceBindings(
+					...rules?.workspaceBindings(
 						findServers(agent),
 						workspace.vaultIds,
 						workspace.explicit,
@@ -689,9 +699,9 @@ const sessionState = (
 			return props.environments.waiting || queries.environment.waiting ? "checking" : "environment"
 		}
 		if (!mounts.valid) {
-			return queries.mounts.waiting ? "checking" : "resources"
+			return waiting ? "checking" : "resources"
 		}
-		return queries.credentials.waiting ? "checking" : "credentials"
+		return waiting || queries.credentials.waiting ? "checking" : "credentials"
 	}
 	const issue = startIssue()
 	return {
@@ -719,6 +729,7 @@ const sessionState = (
 		credentialProblem,
 		unboundServers,
 		issue,
+		rulesFailed: failed,
 		canStart: issue === null,
 	}
 }
@@ -787,6 +798,13 @@ const SessionForm = Html.component({
 				return args.refs.length > 0 ? args : undefined
 			},
 			dropPrevious: true,
+		},
+		rules: {
+			query: LoadWorkspaceRules,
+			args: ({ model, props }) =>
+				needsRules({ ...model.workspace, resources: resourcesOf(model, props.search) })
+					? {}
+					: undefined,
 		},
 		environment: {
 			query: GetWorkspaceEnvironment,
@@ -1084,6 +1102,7 @@ const SessionForm = Html.component({
 					attachmentRecovery: finishAttachmentSignIn($.model.attachmentRecovery, "dismissed"),
 				}),
 			MoreVaults: ($) => $.loadMore("vaults"),
+			RetryRules: ($) => $.run(RetryWorkspaceRules.make()),
 			RetryVaults: ($) =>
 				valueOf($.queries.vaults)?.more._tag === "Failed"
 					? $.loadMore("vaults")
@@ -1269,7 +1288,7 @@ const SessionForm = Html.component({
 			const selectedError = credentialErrorFor(model.error, model.errorCode, servers)
 			const workspaceError = selectedError === undefined ? model.error : null
 			const blocked = model.saving
-			const issue = blocked ? null : info.issue
+			const issue = blocked || info.rulesFailed ? null : info.issue
 			const contextOpen =
 				model.contextOpen ??
 				(resources.length > 0 ||
@@ -1582,6 +1601,9 @@ const SessionForm = Html.component({
 												onEmit: { Changed: Message.ReplaceWorkspace },
 											})
 										: null,
+									info.rulesFailed
+										? checksFailed(h, queries.rules.waiting, Message.RetryRules())
+										: null,
 									h.div.attrs({ "data-form-buttons": "", ...sx(styles.actions) }).children(
 										h.p
 											.attrs({
@@ -1633,6 +1655,8 @@ const SessionForm = Html.component({
 			RefreshAgent.layer,
 			GetRunningExperiment.layer,
 			GetMountChecks.layer,
+			LoadWorkspaceRules.layer,
+			RetryWorkspaceRules.layer,
 			ReloadMountChecks.layer,
 			ListWorkspaceItems.layer,
 			ReloadWorkspaceItems.layer,

@@ -3231,7 +3231,7 @@ const automationGraphFields = {
 	}),
 	nodes: AutomationNodes.annotate({
 		description:
-			"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}.",
+			"Workflow nodes keyed by name. Use agent to open a session: give it then to wait for its answer, or leave then out as the last step, and the run stays started once the session is open. Use model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve to wait for a person's decision, up to its timeout in seconds or 24 hours when left out, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}.",
 	}),
 }
 
@@ -11050,7 +11050,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Create an automation")
 			.annotate(
 				OpenApi.Description,
-				"Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
+				"Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. To keep a human in the loop, such as to ask a person for approval before a payment, put an approve node before that step. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -11112,7 +11112,10 @@ const Automations = HttpApiGroup.make("automations")
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Retrieve an automation")
-			.annotate(OpenApi.Description, "Retrieve an automation by ID")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve an automation by ID, with its steps, its schedule and when it runs next (upcoming_runs_at).",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "retrieve",
@@ -11397,7 +11400,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Run an automation now")
 			.annotate(
 				OpenApi.Description,
-				"Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run.",
+				"Start an automation or its workflow by hand, with no input, including while it is paused. To give it input, use the run-with-input operation. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. A run whose last step only opens a session stays started: its first_turn says how the agent's turn ended. Retrying with the same Idempotency-Key returns the same run.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -12439,12 +12442,12 @@ const Artifacts = HttpApiGroup.make("artifacts")
 		HttpApiEndpoint.delete("delete", "/v1/artifacts/:artifact_id", {
 			params: artifactParams,
 			success: ArtifactDeleted,
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete an artifact")
 			.annotate(
 				OpenApi.Description,
-				"Permanently delete an artifact and every version of its files, and send an artifact.deleted event.",
+				"Permanently delete an artifact and every version of its files, and send an artifact.deleted event. Answers 409 while it is a skill of an agent, of a version that a profile or a running experiment uses, or while an automation that is not archived uses it.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts",
@@ -13388,7 +13391,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 			.annotate(OpenApi.Summary, "Redact a memory")
 			.annotate(
 				OpenApi.Description,
-				"Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted.",
+				"Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. An archived store takes a redaction too, and no other change. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores.memories",

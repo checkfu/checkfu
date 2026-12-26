@@ -57,6 +57,8 @@ import type {
 	TenantAuditChainHeadRecord,
 	TenantAuditChainRow,
 	AutomationMemoryStoreRef,
+	TenantArtifactDeletion,
+	TenantSkillUser,
 	TenantAutomationResourceClaimResult,
 	TenantBudgetCreateResult,
 	TenantBudgetMutationResult,
@@ -1053,6 +1055,14 @@ export type TenantObjectShape = {
 		readonly total_bytes: number
 	}) => Effect.Effect<TenantArtifactMutationResult>
 	readonly deleteArtifactV2: (id: string) => Effect.Effect<TenantArtifactRecord | null>
+	readonly skillUsers: (
+		workspaceId: string,
+		artifactId: string,
+	) => Effect.Effect<ReadonlyArray<TenantSkillUser>>
+	readonly deleteUnusedArtifact: (
+		workspaceId: string,
+		id: string,
+	) => Effect.Effect<TenantArtifactDeletion>
 	readonly listArtifactsV2: (options: {
 		readonly workspace_id: string
 		readonly name_contains?: string
@@ -1125,6 +1135,7 @@ export type TenantObjectShape = {
 		readonly content_sha256: string
 		readonly content_size_bytes: number
 		readonly precondition: TenantMemoryWritePrecondition
+		readonly redaction?: true
 		readonly max_memories: number
 		readonly commit_id?: string | null
 		readonly session_id?: string | null
@@ -1162,6 +1173,9 @@ export type TenantObjectShape = {
 		readonly workspace_id: string
 		readonly agent_ids: ReadonlyArray<string>
 		readonly environment_ids: ReadonlyArray<string>
+		readonly agent_versions?: ReadonlyArray<string>
+		readonly artifact_ids?: ReadonlyArray<string>
+		readonly saved?: ReadonlyArray<string>
 		readonly memory_stores?: ReadonlyArray<AutomationMemoryStoreRef>
 		readonly epoch?: number
 		readonly reserve?: boolean
@@ -1449,6 +1463,8 @@ export const TenantDOLive = TenantDO.make(
 				addArtifactVersionV2: (input) =>
 					withStorageCount((nowMs) => store().addArtifactVersionV2({ ...input, now_ms: nowMs })),
 				deleteArtifactV2: (id) => withPurgeAlarm((nowMs) => store().deleteArtifactV2(id, nowMs)),
+				deleteUnusedArtifact: (workspaceId, id) =>
+					withPurgeAlarm((nowMs) => store().deleteUnusedArtifact(workspaceId, id, nowMs)),
 				createMemoryStoreV2: (input) =>
 					withRetentionAlarm(
 						(nowMs) => store().createMemoryStoreV2({ ...input, now_ms: nowMs }),

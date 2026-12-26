@@ -2,7 +2,7 @@ import { checkfu, isSignedOut } from "./api.ts"
 import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyWorkspace } from "./effect-ui/WorkspaceData.ts"
 import { savedAgentBindings } from "./session-connection-copy.ts"
-import { reusableResources, sessionResourceInput } from "./session-resources.ts"
+import { reusableResources, sessionResourceInput } from "./session-resource-input.ts"
 import { hasSessionToolOverrides, sessionLabel } from "./session-summary.ts"
 import { editModelSpendLimit } from "./session-usage-format.ts"
 

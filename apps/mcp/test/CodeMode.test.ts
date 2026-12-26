@@ -387,7 +387,7 @@ describe("Code Mode MCP", () => {
 		expect(refused.calls).toEqual([])
 		const empty = await send({})
 		expect(empty.result.isError).not.toBe(true)
-		expect(empty.calls).toHaveLength(1)
+		expect(empty.calls.map(({ body }) => body)).toEqual([undefined])
 	})
 
 	it("tells an endpoint left out of MCP from a path that MCP does not know", async () => {

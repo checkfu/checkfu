@@ -238,8 +238,10 @@ const withApi = <A>(
 								runSteeredCommand("CreateArtifact", () => inner.createArtifactV2(input)),
 							addArtifactVersionV2: (input) =>
 								runSteeredCommand("AddArtifactVersion", () => inner.addArtifactVersionV2(input)),
-							deleteArtifactV2: (id) =>
-								runSteeredCommand("DeleteArtifact", () => inner.deleteArtifactV2(id)),
+							deleteUnusedArtifact: (workspace, id) =>
+								runSteeredCommand("DeleteArtifact", () =>
+									inner.deleteUnusedArtifact(workspace, id),
+								),
 						}
 					},
 				}),

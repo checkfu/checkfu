@@ -1423,6 +1423,164 @@ describe("workspace machine", () => {
 		})
 	})
 
+	const agentThatRestores = (
+		restore: () => { readonly status: number; readonly body: string },
+		calls: Array<string> = [],
+		commitFails = () => false,
+	) =>
+		makeWorkspaceAgentClient({
+			request: async ({ path }) =>
+				calls.push(path) > 0 && path === "/dep-cache/restore"
+					? restore()
+					: path === "/commit" && commitFails()
+						? { status: 502, body: "storage unavailable" }
+						: {
+								status: 200,
+								body: JSON.stringify(
+									path === "/dep-cache/save"
+										? { saved: true, directories: [] }
+										: {
+												ref: "refs/heads/main",
+												commit_id: "c1",
+												target_dir: "/workspace",
+												total_files: 1,
+												downloaded_files: 1,
+												skipped_files: 0,
+												removed_files: 0,
+												bytes_downloaded: 3,
+												duration_ms: 1,
+												changed_files: 0,
+												deleted_files: 0,
+												uploaded_blobs: 0,
+												hashed_files: 0,
+												scan_ms: 1,
+												commit_ms: 1,
+											},
+								),
+							},
+		})
+	const refusal = (status: number, code: string) => ({
+		status,
+		body: JSON.stringify({ ok: false, code, error: code }),
+	})
+
+	it.each([
+		["cannot be unpacked", refusal(422, "archive_unusable"), true],
+		["is over the unpack limits", refusal(413, "archive_limit_exceeded"), true],
+		["meets a link where its folder was", refusal(400, "symlink_escape"), true],
+		["fails for a reason the agent does not know", refusal(500, "internal_error"), false],
+	])(
+		"starts the machine when the dependency archive %s, and tells the agent once",
+		async (_, answer, replaced) => {
+			const events: Array<WorkspaceMachineEvent> = []
+			let restored = answer
+			const calls: Array<string> = []
+			let commitFails = false
+			const client = agentThatRestores(
+				() => restored,
+				calls,
+				() => commitFails,
+			)
+			const { machine, state, kept, again } = makeMachine(undefined, {
+				workspaceAgent: () => ({ client: () => client, refName: "refs/heads/main", depCache: {} }),
+				onEvent: (event) => {
+					events.push(event)
+				},
+			})
+			kept.set("machine-agent-commit", "c1")
+			state.answer = () => Promise.resolve({ exitCode: 0, stdout: "built\n", stderr: "6 0" })
+			const ran = async (target: ReturnType<typeof makeWorkspaceMachine>, internal = false) => {
+				const result = await target.command(
+					["bash", "-c", "make"],
+					{ cwd: "/workspace", seconds: 5, ...(internal ? { internal: true } : {}) },
+					undefined,
+				)
+				return result.content.map((part) => (part.type === "text" ? part.text : "")).join("")
+			}
+			expect(await ran(machine, true)).toBe("built")
+			const told = await ran(machine)
+			expect(told).toMatch(/^Note: .*dependency folders.*install.*\nbuilt$/su)
+			expect(told.includes("stays on this machine only")).toBe(!replaced)
+			expect(await ran(machine)).toBe("built")
+			expect(state.opened).toHaveLength(1)
+			expect(events.filter(({ event }) => event === "workspace.machine.dependencies_lost")).toEqual(
+				[
+					expect.objectContaining({
+						level: "warning",
+						fields: expect.objectContaining({ session_id: "sess_1", incarnation: "1" }),
+					}),
+				],
+			)
+
+			// An archive that may be good is not replaced from a machine that lacks its folders.
+			await again().sleep()
+			expect(calls.includes("/dep-cache/save")).toBe(replaced)
+
+			// Nor from the next one, when that starts from a full archive of the files.
+			if (!replaced) {
+				commitFails = true
+				await ran(again())
+				await again().sleep()
+				commitFails = false
+				await ran(again())
+				await again().sleep()
+				expect(calls).not.toContain("/dep-cache/save")
+			}
+
+			// A later machine that restored them says nothing, and saves them.
+			calls.length = 0
+			restored = { status: 200, body: JSON.stringify({ source: "session", restored: true }) }
+			expect(await ran(again())).toBe("built")
+			await again().sleep()
+			expect(calls).toContain("/dep-cache/save")
+		},
+	)
+
+	it.each([
+		["cannot be unpacked", refusal(422, "archive_unusable"), true],
+		["may be good", refusal(500, "internal_error"), false],
+	])(
+		"after a restart, tells of folders lost at an earlier start only if they stay lost: the archive %s",
+		async (_, answer, stillLost) => {
+			let restored = answer
+			const client = agentThatRestores(() => restored)
+			const { machine, state, kept, again } = makeMachine(undefined, {
+				workspaceAgent: () => ({ client: () => client, refName: "refs/heads/main", depCache: {} }),
+			})
+			kept.set("machine-agent-commit", "c1")
+			state.answer = () => Promise.resolve({ exitCode: 0, stdout: "built\n", stderr: "6 0" })
+			const command = { cwd: "/workspace", seconds: 5 }
+			await machine.command(["bash", "-c", "make"], { ...command, internal: true }, undefined)
+			await again().sleep()
+			restored = { status: 200, body: JSON.stringify({ source: "session", restored: true }) }
+			const { content } = await again().command(["bash", "-c", "make"], command, undefined)
+			const text = content.map((part) => (part.type === "text" ? part.text : "")).join("")
+			expect(text.includes("dependency folders")).toBe(stillLost)
+			expect(text).not.toContain("stays on this machine only")
+		},
+	)
+
+	it.each([
+		["storage does not answer or breaks off", refusal(502, "upstream_error")],
+		["the agent does not answer", { status: 503, body: "no agent" }],
+	])(
+		"fails the start when %s, and restores the dependencies at the next one",
+		async (_, failure) => {
+			let restored = failure
+			const client = agentThatRestores(() => restored)
+			const { machine, state, kept } = makeMachine(undefined, {
+				workspaceAgent: () => ({ client: () => client, refName: "refs/heads/main", depCache: {} }),
+			})
+			kept.set("machine-agent-commit", "c1")
+			state.answer = () => Promise.resolve({ exitCode: 0, stdout: "built\n", stderr: "6 0" })
+			const ran = () =>
+				machine.command(["bash", "-c", "make"], { cwd: "/workspace", seconds: 5 }, undefined)
+			await expect(ran()).rejects.toThrow("/dep-cache/restore failed")
+			restored = { status: 200, body: JSON.stringify({ source: "session", restored: true }) }
+			expect((await ran()).content).toEqual([{ type: "text", text: "built" }])
+		},
+	)
+
 	it("commits each command's changes through the workspace agent and starts from its commit", async () => {
 		const calls: Array<string> = []
 		const bodies = new Map<string, unknown>()

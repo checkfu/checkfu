@@ -1800,7 +1800,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === "GET" && url.pathname === "/dep-cache/session") {
-    res.writeHead(200, { "content-type": "application/gzip" });
+    res.writeHead(200, { "content-type": "application/gzip", "x-checkfu-archive-size": depArchive.length });
     res.end(depArchive);
     return;
   }
