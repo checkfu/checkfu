@@ -192,9 +192,18 @@ describe("environment layers in containers of the machine's image", () => {
 			expect(built).toHaveLength(1)
 
 			const full = await machine("--tmpfs", "/home/agent:size=1m")
-			await expect(provisionFromLayer(full, plan, provisioner)).rejects.toThrow(
-				"No space left on device",
+			const spaceLeft = () => sh(full, "df --output=avail /home/agent | tail -n1")
+			expect(Number(await spaceLeft())).toBeGreaterThan(0)
+			const failure = await provisionFromLayer(full, plan, provisioner).then(
+				() => "restored",
+				String,
 			)
+			// tar words a full disk as ENOSPC or as a short write, so the disk itself is asked. A damaged
+			// layer would read "LayerDamaged: ...".
+			expect(failure).toMatch(
+				/^Error: Could not unpack the environment layer: tar: .*home\/agent\/(?:tool|state): /su,
+			)
+			expect(await spaceLeft()).toBe("0")
 			expect(built).toHaveLength(1)
 
 			const [key = "", part = new Uint8Array()] =
