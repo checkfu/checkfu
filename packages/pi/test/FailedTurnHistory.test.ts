@@ -76,6 +76,7 @@ const openStorage = async (state: State) => {
 		gone,
 		storage: Object.assign(storage, {
 			cancelledOps: new Set<string>(),
+			timingValues: state.kvStore,
 		}) as unknown as InMemoryStorage,
 	}
 }

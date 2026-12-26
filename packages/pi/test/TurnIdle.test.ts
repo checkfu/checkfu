@@ -57,6 +57,46 @@ it("settles a silent turn once with its idle reason, even when observed after re
 	}
 })
 
+it.each([1, 601_000])(
+	"recovers a silent request after %i ms offline without sending it again",
+	async (elapsed) => {
+		const started = Promise.withResolvers<void>()
+		const before = await createInMemoryPiDurableBackend(
+			silent(started.resolve),
+			1,
+			undefined,
+			undefined,
+			{ now: () => 0 },
+		)
+		void Effect.runPromise(runPiDurableTurn(before, turn)).catch(() => {})
+		await started.promise
+		before.retire()
+		let repeated = false
+		const reopened = await createInMemoryPiDurableBackend(
+			silent(() => {
+				repeated = true
+			}),
+			1,
+			undefined,
+			undefined,
+			{ storage: before.storage, now: () => elapsed },
+		)
+		try {
+			const outcome = await Effect.runPromise(recoverPiDurableTurn(reopened, turn.operationId, 1))
+			expect(outcome).toMatchObject({
+				ok: false,
+				error:
+					elapsed > 600_000
+						? { _tag: "TurnFailed", error_type: "turn_idle_timeout" }
+						: { _tag: "TurnInterrupted" },
+			})
+			expect(repeated).toBe(false)
+		} finally {
+			await reopened.close()
+		}
+	},
+)
+
 it("does not turn a user interrupt into an idle timeout", async () => {
 	const started = Promise.withResolvers<void>()
 	const backend = await createInMemoryPiDurableBackend(silent(started.resolve))

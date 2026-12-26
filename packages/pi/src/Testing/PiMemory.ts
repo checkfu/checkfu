@@ -163,6 +163,7 @@ export const createInMemoryPiDurableBackend = async (
 	hasApiKey: PiDurableBackend["hasApiKey"] = () => true,
 	object: {
 		readonly storage?: InMemoryStorage
+		readonly now?: () => number
 		readonly reset?: PiDurableBackend["reset"]
 		readonly env?: ExecutionEnv
 		readonly turnCalls?: PiDurableBackend["turnCalls"]
@@ -175,10 +176,13 @@ export const createInMemoryPiDurableBackend = async (
 	const shared = object.storage ?? new InstrumentedMemoryStorage()
 	const storage = new ObjectStorage(shared)
 	const { timingValues } = shared
-	const turnTiming = turnTimingLog({
-		get: (key) => timingValues.get(key),
-		put: (key, value) => void timingValues.set(key, value),
-	})
+	const turnTiming = turnTimingLog(
+		{
+			get: (key) => timingValues.get(key),
+			put: (key, value) => void timingValues.set(key, value),
+		},
+		object.now,
+	)
 	registry.install(toolTimingExtension(turnTiming))
 	const pi = await PiHarnessRuntime.open(
 		storage,
@@ -196,7 +200,9 @@ export const createInMemoryPiDurableBackend = async (
 		},
 		BACKGROUND_CONTEXT,
 	)
-	await interruptPiRequestsOnOpen(pi, BACKGROUND_CONTEXT, "sess_memory")
+	await interruptPiRequestsOnOpen(pi, BACKGROUND_CONTEXT, "sess_memory", () =>
+		turnTiming.interruptOnOpen((op) => storage.fence().has(op)),
+	)
 	pi.resume()
 
 	const backend = makePiHarnessBackend(

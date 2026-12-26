@@ -1,5 +1,6 @@
 import { turnCalls } from "../Protocol/ToolEventBounds.ts"
 import type { TurnTimingLog } from "../Harness/TurnTiming.ts"
+import { DEFAULT_TURN_IDLE_MS } from "../Harness/TurnTiming.ts"
 import type { McpToolOf, TurnCalls } from "../Protocol/ToolEventBounds.ts"
 import type { ModelUsage, ToolEvent } from "../Protocol/SessionFields.ts"
 import type { CredentialReference } from "../Providers/Credentials.ts"
@@ -613,7 +614,7 @@ const guardProgress = (backend: PiDurableBackend, operation: string, segment: nu
 
 /** Milliseconds of silence allowed between durable turn steps. */
 export const TurnIdleTimeoutMs = Context.Reference<number>("@checkfu/pi/TurnIdleTimeoutMs", {
-	defaultValue: () => 600_000,
+	defaultValue: () => DEFAULT_TURN_IDLE_MS,
 })
 
 const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(function* (

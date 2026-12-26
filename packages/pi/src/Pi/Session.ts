@@ -929,7 +929,9 @@ export const makePiSession = (
 					context,
 				)
 				try {
-					await interruptPiRequestsOnOpen(pi, context, sessionId)
+					await interruptPiRequestsOnOpen(pi, context, sessionId, () =>
+						turnTiming.interruptOnOpen((op) => fence.isCancelled(op)),
+					)
 					return pi
 				} catch (error) {
 					await pi.close(BACKGROUND_CONTEXT).catch(() => undefined)

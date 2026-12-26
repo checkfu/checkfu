@@ -20,6 +20,8 @@ const TurnTimingRecord = Schema.Struct({
 })
 type TurnTimingRecord = typeof TurnTimingRecord.Type
 
+export const DEFAULT_TURN_IDLE_MS = 600_000
+
 const decodeRecord = Schema.decodeUnknownOption(TurnTimingRecord)
 
 /**
@@ -89,6 +91,17 @@ export const turnTimingLog = (
 			return record?.operation === operation && (record.segment ?? 1) === segment
 				? Math.max(requestUntil, (record.progress_at ?? record.started_at) + limit) - now()
 				: undefined
+		},
+		interruptOnOpen: (cancelled: (operation: string) => boolean): void => {
+			const record = read()
+			if (
+				record !== undefined &&
+				!record.idled &&
+				!cancelled(record.operation) &&
+				now() - (record.progress_at ?? record.started_at) >= DEFAULT_TURN_IDLE_MS
+			) {
+				write({ ...record, idled: true })
+			}
 		},
 		expire: (operation: string, segment: number): void => {
 			const record = read()
