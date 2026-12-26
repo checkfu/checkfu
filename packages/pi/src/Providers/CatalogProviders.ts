@@ -8,7 +8,7 @@ import type { ProviderAuthSpec, ProviderSpec, WireFormat } from "./Types.ts"
  * Paths the wire clients append to a model's base URL. Messages requests go to the beta
  * path from the Pi runtime and to the plain path from a harness that owns its request.
  */
-export const WIRE_REQUEST_PATHS = {
+const WIRE_REQUEST_PATHS = {
 	"anthropic-messages": ["/v1/messages", "/v1/messages?beta=true"],
 	"openai-responses": ["/responses"],
 	"openai-completions": ["/chat/completions"],

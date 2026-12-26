@@ -1,9 +1,7 @@
 import {
 	AutomationCronSchedule,
-	AutomationNodeId,
 	AutomationSessionInputs,
 	NonNegativeInt,
-	PositiveInt,
 	ResourceId,
 } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -15,7 +13,6 @@ import { VaultId } from "../Vault/Vault.id.ts"
 import { WorkspaceId } from "../Workspaces/Workspace.id.ts"
 import { AutomationId } from "./Automation.id.ts"
 import { onceText, onceTime } from "./OnceTime.ts"
-import { nodeVisitKey } from "./WorkflowLoop.ts"
 
 export { AutomationSessionInputs }
 
@@ -88,35 +85,12 @@ export const PAUSED_MANUALLY = "manual"
 export const SCHEDULE_EXHAUSTED = "schedule_exhausted"
 
 export const MAX_LIVE_AUTOMATIONS = 100
-export const MAX_PENDING_CURSOR_SESSIONS = 64
-export const MAX_MCP_EVENT_RECONCILIATIONS = 3
-
+const MAX_PENDING_CURSOR_SESSIONS = 64
 export const AutomationSessionPosition = Schema.Struct({
 	after: Schema.NullOr(Schema.String.check(Schema.isMaxLength(512))),
 	pending: Schema.Array(ResourceId).check(Schema.isMaxLength(MAX_PENDING_CURSOR_SESSIONS)),
 })
 export type AutomationSessionPosition = typeof AutomationSessionPosition.Type
-
-const SessionCursorKey = Schema.String.check(Schema.isMaxLength(384))
-const positions = Schema.Record(SessionCursorKey, AutomationSessionPosition)
-const readPositions = Schema.decodeUnknownOption(Schema.fromJsonString(positions))
-const utf8 = new TextEncoder()
-
-export const sessionCursorPositions = (text: string) =>
-	Option.getOrThrowWith(
-		readPositions(text),
-		() => new Error("The Automation Session cursors could not be read."),
-	)
-
-export const fitsSessionCursorPositions = (text: string) =>
-	utf8.encode(text).byteLength <= 64 * 1024 &&
-	Option.exists(readPositions(text), (values) => Object.keys(values).length <= 128)
-
-export const mergeSessionCursorPosition = (
-	staged: string,
-	cursor: string,
-	position: AutomationSessionPosition,
-): string => JSON.stringify({ ...sessionCursorPositions(staged), [cursor]: position })
 
 export const McpEventSubscriptionConfiguration = Schema.Struct({
 	workspace_id: WorkspaceId,
@@ -136,16 +110,6 @@ export const workflowForkBranchId = (forkId: string, branch: number) => `${forkI
 
 export const workflowForkId = (runId: string, position: number) => `${runId}/parallel/${position}`
 
-export const AutomationWait = Schema.Struct({
-	node: AutomationNodeId,
-	kind: Schema.Literals(["delay", "approval", "signal"]),
-	message: Schema.NullOr(Schema.String),
-	deadline: NonNegativeInt,
-	token: Schema.optionalKey(ResourceId),
-	visit: Schema.optionalKey(PositiveInt),
-})
-export type AutomationWait = typeof AutomationWait.Type
-
 export const AutomationWaitResolution = Schema.Literals([
 	"elapsed",
 	"received",
@@ -156,9 +120,6 @@ export const AutomationWaitResolution = Schema.Literals([
 ])
 export type AutomationWaitResolution = typeof AutomationWaitResolution.Type
 
-export const automationWaitTimer = (node: string, visit = 1) =>
-	`workflow-wait:${nodeVisitKey(node, visit)}`
-
 export const AutomationStepStart = Schema.Struct({
 	at: NonNegativeInt,
 	stop: Schema.NullOr(Schema.Literals(["cancelled", "timed_out", "budget_exceeded"])),
@@ -167,12 +128,7 @@ export type AutomationStepStart = typeof AutomationStepStart.Type
 
 export const AGENT_UNAVAILABLE = "agent_unavailable"
 export const ENVIRONMENT_UNAVAILABLE = "environment_unavailable"
-export const SESSION_CONFLICT = "session_conflict"
 export const RESOURCE_UNAVAILABLE = "resource_unavailable"
 export const AGENT_UNAVAILABLE_MESSAGE =
 	"The automation's agent or pinned agent version is not available."
 export const ENVIRONMENT_UNAVAILABLE_MESSAGE = "The automation's environment is not available."
-export const RESOURCE_UNAVAILABLE_MESSAGE =
-	"A file, artifact, skill or memory store the automation mounts is not available."
-export const SESSION_CONFLICT_MESSAGE =
-	"A session this run did not create already has the run's session id."
