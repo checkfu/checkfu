@@ -25,7 +25,7 @@ import * as Fiber from "effect/Fiber"
 import * as Latch from "effect/Latch"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
-import { compactionTailBudgetTokens } from "./Compaction.ts"
+import { keptTailTokens } from "./Compaction.ts"
 import { PI_HARNESS_SETTINGS } from "./PiContextBudget.ts"
 import { deliverAnswer, mayHaveParkedActions, parkedActions } from "./PiActions.ts"
 import type { ActionAnswer, ParkedAction } from "./PiActions.ts"
@@ -394,7 +394,7 @@ const admitPiTurnUnderWay = (
 	const operationId = request.operationId
 	const system = request.systemContext
 	const resolvedModel = backend.model?.(request.provider, request.modelId)
-	const agent: AgentChange = {
+	const agentWith = (keepRecentTokens: number | undefined): AgentChange => ({
 		tools:
 			request.repliesOnly === true
 				? []
@@ -414,11 +414,9 @@ const admitPiTurnUnderWay = (
 		compaction: {
 			...PI_HARNESS_SETTINGS.compaction,
 			reserveTokens: DEFAULT_COMPACTION_POLICY.reserveTokens + estimateTextTokens(system ?? ""),
-			...(resolvedModel === undefined
-				? {}
-				: { keepRecentTokens: compactionTailBudgetTokens(resolvedModel.contextWindow) }),
+			...(keepRecentTokens === undefined ? {} : { keepRecentTokens }),
 		},
-	}
+	})
 	return Effect.gen(function* () {
 		const inheritedLimit = yield* InheritedContextLimit
 		const restoredLimit = yield* RestoredHistoryLimit
@@ -457,10 +455,17 @@ const admitPiTurnUnderWay = (
 					if (submitted) {
 						return true
 					}
+					const configureRoot = async () => {
+						const tail =
+							resolvedModel === undefined
+								? undefined
+								: await keptTailTokens(pi, resolvedModel.contextWindow)
+						await backend.ensureRoot(agentWith(tail))
+					}
 					const hasRoot =
 						(await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)) !== undefined
 					if (!hasRoot) {
-						await backend.ensureRoot(agent)
+						await configureRoot()
 					}
 					if (backend.isCancelled(operationId)) {
 						return false
@@ -490,7 +495,7 @@ const admitPiTurnUnderWay = (
 						break
 					}
 					if (hasRoot) {
-						await backend.ensureRoot(agent)
+						await configureRoot()
 					}
 					if (backend.isCancelled(operationId)) {
 						await settleTurnUsage(pi, operationId)

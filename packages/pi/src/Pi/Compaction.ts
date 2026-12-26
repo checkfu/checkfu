@@ -1,3 +1,4 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { compactionRequest } from "./CompactionRequest.ts"
 import type {
 	Api,
@@ -10,6 +11,7 @@ import type {
 } from "@earendil-works/pi-ai"
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/models"
 import type { Models } from "@earendil-works/pi-ai/models"
+import { estimateMessageTokens, estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
 import { isContextOverflow, isRecoverableLength } from "@earendil-works/pi-ai/utils/overflow"
 import {
 	AgentDoc,
@@ -17,8 +19,9 @@ import {
 	DEFAULT_COMPACTION_POLICY,
 	defineExtension,
 	hook,
+	ROOT_CONVERSATION_ID,
 } from "@earendil-works/pi-durable"
-import type { Extension, Registry } from "@earendil-works/pi-durable"
+import type { Extension, Harness, Registry } from "@earendil-works/pi-durable"
 import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
 import { truncateText } from "../Protocol/TextBounds.ts"
 import {
@@ -27,6 +30,7 @@ import {
 	providerFailureStatus,
 } from "../Providers/ProviderFailures.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
+import { SessionSystemContext } from "./PiDocRegistry.ts"
 import { withSummaryFailure } from "./SummaryFailure.ts"
 
 /** Maximum character length kept for a single transcript item during compaction. */
@@ -72,6 +76,47 @@ export const clipCompactionItem = (text: string, maxChars: number): string => {
  */
 export const compactionTailBudgetTokens = (contextWindowTokens: number): number =>
 	Math.min(Math.floor(contextWindowTokens * COMPACTION_TAIL_FRACTION), COMPACTION_MAX_TAIL_TOKENS)
+
+const requestTokens = (message: Message): number =>
+	message.role === "assistant"
+		? message.usage.input + message.usage.cacheRead + message.usage.cacheWrite
+		: 0
+
+/**
+ * The kept tail of the conversation in Pi's estimate, which counts 3.5 characters a token. Text that takes more tokens
+ * gets a smaller number, by what the provider counted for the newest request, so that the tail stays within
+ * `compactionTailBudgetTokens`. A request within that budget says little about the text: the last tail stays then.
+ */
+export const keptTailTokens = async (pi: Harness, contextWindowTokens: number): Promise<number> => {
+	const budget = compactionTailBudgetTokens(contextWindowTokens)
+	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+	if (conversation === undefined) {
+		return budget
+	}
+	const current = await conversation.context(BACKGROUND_CONTEXT)
+	const newest = current.entries.findLast((_, index) =>
+		current.contributions[index]?.some((message) => requestTokens(message) > 0),
+	)
+	if (newest !== undefined) {
+		// A summary changes what came before the answer, so the request is read as it was then.
+		const { messages } = await conversation.context(BACKGROUND_CONTEXT, { at: newest.id })
+		const answer = messages.findLastIndex((message) => requestTokens(message) > 0)
+		const answered = messages[answer]
+		const counted = answered === undefined ? 0 : requestTokens(answered)
+		if (counted > budget) {
+			const system = await pi.snapshot(SessionSystemContext, BACKGROUND_CONTEXT)
+			const estimated = messages
+				.slice(0, answer)
+				.reduce(
+					(tokens, message) => tokens + estimateMessageTokens(message),
+					estimateTextTokens(system?.text ?? ""),
+				)
+			return Math.max(1, Math.floor(budget * Math.min(1, estimated / counted)))
+		}
+	}
+	const last = (await conversation.agent(BACKGROUND_CONTEXT)).compaction?.keepRecentTokens
+	return Math.min(budget, last ?? budget)
+}
 
 /**
  * Computes the per-chunk character budget directly from the model's context window
