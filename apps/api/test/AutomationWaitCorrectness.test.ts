@@ -3079,6 +3079,8 @@ describe("Automation run recovery after its driver goes silent", () => {
 		["a batch item", "a piece", true],
 		["a batch item", "a background drive", false],
 		["a revision", "a background drive", false],
+		["an agent step that ends its run", "a piece", true],
+		["an agent step that ends its run", "a background drive", false],
 	] as const)(
 		"stops the turn of %s that %s was sending when the run is cancelled, and starts no other",
 		async (step, _, pieces) => {
@@ -3102,12 +3104,14 @@ describe("Automation run recovery after its driver goes silent", () => {
 									concurrency: 2,
 									then: { out: null, error: null },
 								}
-							: {
-									type: "agent",
-									...agent,
-									criteria: { checks: [{ name: "ready", ask: "Is it ready?" }], max_attempts: 2 },
-									then: { done: null, not_met: null, needs_action: null, error: null },
-								},
+							: step === "an agent step that ends its run"
+								? { type: "agent", ...agent }
+								: {
+										type: "agent",
+										...agent,
+										criteria: { checks: [{ name: "ready", ask: "Is it ready?" }], max_attempts: 2 },
+										then: { done: null, not_met: null, needs_action: null, error: null },
+									},
 				},
 			})
 			const last = step === "a revision" ? 2 : 1

@@ -45,7 +45,6 @@ import type { RunUsage } from "./AutomationRunUsage.ts"
 import {
 	RUNNING_SLOT_POLL,
 	runningLimitMessage,
-	stopStepTurn,
 	whenRunningSlotFrees,
 } from "./AutomationRunAgentSession.ts"
 import type { AgentSessions } from "./AutomationRunAgentSession.ts"
@@ -133,6 +132,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 	withRuntime,
 	openAgentSession,
 	readSettledAgentTurn,
+	stoppedByCancel,
 }: {
 	readonly withRuntime: <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) => Effect.Effect<A, E>
 } & AgentSessions) {
@@ -152,21 +152,8 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 		readonly drive: RunDrive
 		readonly judgment: RunUsage["judgment"]
 		readonly budgeted: boolean
-	}) => {
-		/**
-		 * Stops a turn the step has just stored if its run was cancelled. A cancel marks the run before it looks for
-		 * stored turns, so one of the two finds the turn.
-		 */
-		const stoppedByCancel = Effect.fnUntraced(function* (sessionId: SessionId, turn: number) {
-			const { cancel_requested } = yield* runStub.getDetails()
-			if (cancel_requested) {
-				yield* stopStepTurn(sessions, sessionRunner, params.workspaceId, sessionId, turn).pipe(
-					Effect.ignoreCause,
-				)
-			}
-			return cancel_requested
-		})
-		return {
+	}) =>
+		({
 			batch: (id, node, items, prompt, steps, visit) =>
 				Effect.gen(function* () {
 					yield* markInFlight
@@ -305,7 +292,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 											},
 										})
 										oldest = Math.min(oldest ?? since, since)
-										cancelled = yield* stoppedByCancel(sent.session_id, sent.turn)
+										cancelled = yield* stoppedByCancel(runStub, params.workspaceId, sent)
 									}),
 							})
 							if (cancelled) {
@@ -390,7 +377,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 								...(trace.length === 0 ? {} : { criteria: trace }),
 							},
 						}))
-						yield* stoppedByCancel(sent.session_id, sent.turn)
+						yield* stoppedByCancel(runStub, params.workspaceId, sent)
 					})
 					const opened =
 						resumed ??
@@ -664,6 +651,5 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 							: patchPosition((cur) => ({ ...cur, active_session: null })),
 					),
 				),
-		} satisfies Pick<AutomationEffects<never>, "batch" | "agent">
-	}
+		}) satisfies Pick<AutomationEffects<never>, "batch" | "agent">
 })

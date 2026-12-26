@@ -19,6 +19,7 @@ import {
 } from "@checkfu/domain/Automation"
 import type { MessageRefusal } from "../Session/SessionDoDef.ts"
 import type { AutomationId } from "@checkfu/domain/Automation"
+import type { AutomationClientService } from "./AutomationClient.ts"
 import { submittedSessionEventId } from "@checkfu/domain/Session"
 import type { SessionId } from "@checkfu/domain/Session"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -285,7 +286,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				turn,
 				agent: { id: agentId, version: agentVersion },
 			}
-			yield* keepTurn(kept)
+			yield* outliveInterrupt(keepTurn(kept))
 			return { opened: true as const, ...kept }
 		}
 		if (agentId === null || agentVersion === null) {
@@ -716,8 +717,26 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		}
 	})
 
-	return { openAgentSession, readSettledAgentTurn }
+	/**
+	 * Stops a turn that was just stored if its run was cancelled. A cancel marks the run before it looks for
+	 * stored turns, so one of the two finds the turn.
+	 */
+	const stoppedByCancel = Effect.fnUntraced(function* (
+		run: ReturnType<AutomationClientService["forRun"]>,
+		workspaceId: WorkspaceId,
+		sent: SentTurn,
+	) {
+		const { cancel_requested } = yield* run.getDetails()
+		if (cancel_requested) {
+			yield* stopStepTurn(sessions, sessionRunner, workspaceId, sent.session_id, sent.turn).pipe(
+				Effect.ignoreCause,
+			)
+		}
+		return cancel_requested
+	})
+
+	return { openAgentSession, readSettledAgentTurn, stoppedByCancel }
 })
 
-/** The two ways a step reaches the Session of an agent. */
+/** How a step reaches the Session of an agent. */
 export type AgentSessions = Effect.Success<ReturnType<typeof makeAgentSessions>>
