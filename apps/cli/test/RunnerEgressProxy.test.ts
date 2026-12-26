@@ -471,7 +471,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 			baseUrl: "https://api.checkfu.example",
 			environmentId: "env_self_1",
 			runnerKey: Redacted.make("ckr_secret"),
-			allowedHosts: () => [],
+			allowedHosts: () => ["github.com"],
 			requireSessionTokens: true,
 			fetch: async (input, init) => {
 				seen.push(new Request(input, init).url.split("/").at(-2) ?? "")
@@ -552,6 +552,40 @@ describe("self-hosted runner egress and relay proxy", () => {
 		}
 	})
 
+	it.each([
+		{ what: "an empty list", allowed: [], github: 403, api: 403 },
+		{ what: "github.com listed", allowed: ["github.com"], github: 200, api: 403 },
+		{ what: "api.github.com listed", allowed: ["api.github.com"], github: 403, api: 200 },
+		{ what: "no list", allowed: null, github: 200, api: 200 },
+	])(
+		"holds relayed requests to the allowed hosts with $what, and always reaches storage",
+		async ({ allowed, github, api }) => {
+			const proxy = await startRunnerEgressProxy({
+				baseUrl: "https://api.checkfu.example",
+				environmentId: "env_self_1",
+				runnerKey: Redacted.make("ckr_secret"),
+				allowedHosts: () => allowed,
+				requireSessionTokens: true,
+				fetch: async () => new Response("ok"),
+			})
+			try {
+				const token = proxy.registerSessionToken("sesn_A")
+				const headers = {
+					"proxy-authorization": `Basic ${Buffer.from(`sesn_A:${token}`).toString("base64")}`,
+				}
+				for (const [url, status] of [
+					[`${WORKSPACE_RELAY_ORIGIN}/github.com/acme/api/info/refs`, github],
+					[`${WORKSPACE_RELAY_ORIGIN}/api.github.com/user`, api],
+					["http://checkfu-storage.internal/repo/tree", 200],
+				] as const) {
+					expect((await proxyHttp(proxy.port, url, { headers })).status, url).toBe(status)
+				}
+			} finally {
+				await proxy.close()
+			}
+		},
+	)
+
 	it("relays a session's request for a host through that session's Checkfu workspace, with no credential of its own", async () => {
 		const seen: Array<{
 			readonly url: string
@@ -564,7 +598,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 			baseUrl: "https://api.checkfu.example/",
 			environmentId: "env_self_1",
 			runnerKey: Redacted.make("ckr_secret"),
-			allowedHosts: () => [],
+			allowedHosts: () => ["github.com:443"],
 			requireSessionTokens: true,
 			fetch: async (input, init) => {
 				const request = new Request(input, init)
@@ -644,6 +678,13 @@ describe("self-hosted runner egress and relay proxy", () => {
 			expect((await proxyHttp(proxy.port, refs, { method: "OPTIONS", headers: auth })).status).toBe(
 				405,
 			)
+			for (const host of ["api.github.com", "github.com:8443", "github.com.example"]) {
+				const refused = await proxyHttp(proxy.port, `${WORKSPACE_RELAY_ORIGIN}/${host}/acme`, {
+					headers: auth,
+				})
+				expect(refused.status, host).toBe(403)
+				expect(refused.body).toContain(`The workspace cannot reach ${host}`)
+			}
 			expect(seen).toHaveLength(1)
 
 			const storage = "http://checkfu-storage.internal"
@@ -795,7 +836,7 @@ describe("self-hosted runner egress and relay proxy", () => {
 			baseUrl: "https://api.checkfu.example",
 			environmentId: "env_self_1",
 			runnerKey: Redacted.make("ckr_secret"),
-			allowedHosts: () => [],
+			allowedHosts: () => ["github.com"],
 			proxyToken: "secret-proxy-token",
 			fetch: async (input, init) => {
 				const { body } = new Request(input, init)

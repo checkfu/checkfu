@@ -6,4 +6,6 @@ A machine that only background processes keep awake now sleeps 6 hours after the
 
 `GET /v1/capabilities` lists `session_processes` on servers that have this.
 
+Breaking: a background process that an Agent started with `process_start` ends when its machine has had no other work for 6 hours. On 0.0.9 it kept the machine awake for as long as it ran. To give it longer, set `config.machine.max_awake_seconds` on the Environment, at most 86400 (24 hours); an existing Session takes the setting with its next turn. Run a service that must stay up for longer outside the Session.
+
 Config changes: `config.machine.max_awake_seconds` on Environments is new and optional.

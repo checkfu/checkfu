@@ -6,6 +6,7 @@ import type { Machines, Ran, MachineCommand } from "./Machines.ts"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Redacted from "effect/Redacted"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import * as ChildProcess from "effect/process/ChildProcess"
@@ -153,6 +154,25 @@ const MISSING =
 	/^Error response from daemon: (?:No such container|Container [0-9a-f]+ is not running)/mu
 
 const missing = (ran: Ran) => ran.exitCode !== 0 && MISSING.test(text.decode(ran.stderr))
+
+const GONE = /^Error response from daemon: No such container/u
+const LEAVING = /^Error response from daemon: removal of container \S+ is already in progress/u
+
+/** What a refused `docker rm` says of its containers: all gone or on their way out, or anything else. */
+const removalOf = (ran: Ran) => {
+	const lines = text
+		.decode(ran.stderr)
+		.trim()
+		.split("\n")
+		.filter((line) => !line.startsWith("WARNING"))
+	return ran.exitCode === 0 ||
+		lines.length === 0 ||
+		!lines.every((line) => GONE.test(line) || LEAVING.test(line))
+		? "answered"
+		: lines.some((line) => LEAVING.test(line))
+			? "leaving"
+			: "gone"
+}
 
 /** What the docker command says when it cannot reach Docker. */
 const UNREACHABLE =
@@ -359,14 +379,26 @@ export const dockerMachines = (options: {
 				leaveNetwork(session),
 			)
 
+		/** Asks again while something else removes one of them, and is done once all are gone. */
+		const removeNamed = (containers: ReadonlyArray<string>) => {
+			const args = ["rm", "-f", ...containers]
+			return waitForDocker(waiting, args, (heard) =>
+				Effect.repeat(execute(args, heard), {
+					while: (ran) => removalOf(ran) === "leaving",
+					schedule: Schedule.spaced("200 millis"),
+				}),
+			).pipe(
+				Effect.map((ran) =>
+					removalOf(ran) === "gone" ? { exitCode: 0, stdout: empty, stderr: empty } : ran,
+				),
+			)
+		}
+
 		const remove = (session: string) =>
 			Effect.suspend(() => {
 				settled.add(session)
-				return docker(["rm", "-f", name(session)])
-			}).pipe(
-				Effect.map((ran) => (missing(ran) ? { exitCode: 0, stdout: empty, stderr: empty } : ran)),
-				Effect.ensuring(afterRemoval(session)),
-			)
+				return removeNamed([name(session)])
+			}).pipe(Effect.ensuring(afterRemoval(session)))
 
 		/**
 		 * Gives a container that outlived the run that started it its way out again: the proxy takes
@@ -634,7 +666,7 @@ export const dockerMachines = (options: {
 				if (ids.length === 0) {
 					return
 				}
-				const removed = yield* docker(["rm", "-f", ...ids])
+				const removed = yield* removeNamed(ids)
 				if (removed.exitCode !== 0) {
 					return yield* new MachineFailed({
 						message: `docker rm: ${text.decode(removed.stderr).trim() || "could not remove machines"}`,

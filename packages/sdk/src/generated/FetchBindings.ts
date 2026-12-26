@@ -9553,6 +9553,7 @@ export type JsonTurnCost = {
 	readonly unpriced_requests: number
 	readonly settled: boolean
 }
+export type JsonTurnContext = { readonly used_tokens: number; readonly compacted: boolean }
 export type JsonSessionRunToolCall = {
 	readonly id: string
 	readonly type: "agent.tool_use" | "agent.mcp_tool_use" | "agent.custom_tool_use"
@@ -14910,6 +14911,7 @@ export interface PromiseOperationTypes {
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
+			readonly context?: JsonTurnContext | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -15723,6 +15725,7 @@ export interface PromiseOperationTypes {
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
+			readonly context?: JsonTurnContext | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -17838,6 +17841,7 @@ export interface PromiseOperationTypes {
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
+			readonly context?: JsonTurnContext | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean
@@ -17901,6 +17905,7 @@ export interface PromiseOperationTypes {
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
 				readonly cost?: JsonTurnCost | null
+				readonly context?: JsonTurnContext | null
 				readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 				readonly tool_call_count: number
 				readonly handed_off: boolean
@@ -17954,6 +17959,7 @@ export interface PromiseOperationTypes {
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
 			readonly cost?: JsonTurnCost | null
+			readonly context?: JsonTurnContext | null
 			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
 			readonly tool_call_count: number
 			readonly handed_off: boolean

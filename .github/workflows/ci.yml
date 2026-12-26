@@ -135,14 +135,12 @@ jobs:
         leg:
           - name: api
             filter: --filter=@checkfu/api
-          - name: cli
-            filter: --filter=@checkfu/cli
           - name: release
             filter: --filter=@checkfu/release
           - name: app
             filter: --filter=@checkfu/app
           - name: rest
-            filter: --concurrency=1 --filter=!@checkfu/api --filter=!@checkfu/app --filter=!@checkfu/cli --filter=!@checkfu/release
+            filter: --concurrency=1 --filter=!@checkfu/api --filter=!@checkfu/app --filter=!@checkfu/release
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -186,7 +184,7 @@ jobs:
       - if: ${{ !cancelled() && github.event_name != 'push' && matrix.leg.name == 'release' }}
         name: Test the installed packages
         run: bun x turbo run test:package $TURBO_AFFECTED --filter=@checkfu/release
-      - if: ${{ !cancelled() && github.event_name != 'push' && matrix.leg.name == 'cli' }}
+      - if: ${{ !cancelled() && github.event_name != 'push' && matrix.leg.name == 'rest' }}
         name: Check executable documentation
         run: bun x turbo run test:docs --affected --filter=@checkfu/release
       - if: ${{ !cancelled() && matrix.leg.name == 'api' }}
@@ -416,10 +414,15 @@ jobs:
           done
           echo "CHECKFU_BASE_BUNDLE_MEASUREMENTS=$out" >> "$GITHUB_ENV"
       - shell: bash
-        run: bun run --cwd apps/api test:workerd "test/workerd/$FILE"
+        run: |
+          failed=0
+          for file in $FILES; do
+            bun run --cwd apps/api test:workerd "test/workerd/$file" || failed=1
+          done
+          exit "$failed"
         timeout-minutes: 8
         env:
-          FILE: ${{ matrix.lane.file }}
+          FILES: ${{ matrix.lane.files }}
           CHECKFU_LOG_DOCKER_READINESS: "1"
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file

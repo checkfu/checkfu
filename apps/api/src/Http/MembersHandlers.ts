@@ -7,7 +7,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, randomId, reject } from "./HttpHelpers.ts"
-import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { auditSavedChange } from "../Audit/AuditStore.ts"
 
 export const MembersLive = HttpApiBuilder.group(CheckfuApi, "workspace_members", (handlers) =>
 	Effect.gen(function* () {
@@ -42,7 +42,7 @@ export const MembersLive = HttpApiBuilder.group(CheckfuApi, "workspace_members",
 					)
 				}
 				if (change !== undefined) {
-					yield* appendWorkspaceAudit({
+					yield* auditSavedChange({
 						workspace_id: workspace,
 						action: `membership.${change.type}`,
 						resource_id:
@@ -51,6 +51,7 @@ export const MembersLive = HttpApiBuilder.group(CheckfuApi, "workspace_members",
 								: change.type === "create"
 									? change.member.id
 									: change.id,
+						change: String(result.revision),
 						detail: { revision: result.revision },
 					})
 				}

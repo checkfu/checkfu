@@ -244,6 +244,7 @@ export const SessionHostCalls = {
 			Schema.String,
 			Schema.Array(Schema.String),
 			Schema.optionalKey(Schema.Boolean),
+			Schema.optionalKey(Schema.Array(Schema.String)),
 		]),
 		result: Heartbeat,
 	},

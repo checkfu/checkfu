@@ -536,6 +536,7 @@ describe("Session runs", () => {
 						stop_reason: null,
 						text: null,
 						usage: null,
+						context: null,
 						completed_at: null,
 					})
 
