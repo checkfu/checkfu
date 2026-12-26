@@ -74,7 +74,7 @@ While the workspace is paused or archived, the run sends no case and asks no gra
 
 To finish a waiting run, fix what `waiting_reason` names and read the run with `sessions:write`. For a refused key, give the saved credential a working key, or replace the deployment's `TYPESAFE_API_KEY`. To give the run up, delete its eval set, which deletes all of the set's runs.
 
-A question the model refuses, such as one with an unknown `model`, fails its grader. An answer that cannot be used, because it does not fit the question or is too large, fails it too, with that `reason`: the question was billed and is not asked again, so one odd answer fails its case. Start a new run to ask again. A grader also fails on a saved credential that was deleted: name another in the grader and start a new run.
+A question the model refuses, such as one with an unknown `model`, fails its grader. An answer that cannot be used, because it does not fit the question or is too large, fails it too: the question was billed and is not asked again, so one odd answer fails its case. Start a new run to ask again. A grader also fails on a saved credential that was deleted: name another in the grader and start a new run.
 
 `GET /v1/eval_sets/{id}/runs` (`checkfu eval-sets:runs list`) lists a set's runs newest first, each completed one with its `summary`.
 
