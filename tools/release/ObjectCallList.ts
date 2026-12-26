@@ -21,6 +21,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionDO.settleModelRequest answer.pricing_json is gone",
 			"SessionDO.settleModelRequest answer.provider is gone",
 			"SessionDO.settleModelRequest answer.request_id is gone",
+			"SessionDO.settleModelRequest answer.runBudget is new and optional",
 			"SessionDO.settleModelRequest answer.settledAt is new",
 			"SessionDO.settleModelRequest answer.settled_at is gone",
 			"SessionDO.settleModelRequest answer.started_at is gone",
@@ -29,6 +30,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionDO.settleModelRequest answer.transition is new",
 			"SessionDO.settleModelRequest answer.turn is gone",
 			"SessionDO.settleModelRequest argument 1.cached is new and optional",
+			"SessionDO.settleModelRequest argument 1.run_budget is new and optional",
 			"SessionDO.steerPendingInput is new",
 			"SubmitUserInputRequest.automationId is new and optional",
 			"SubmitUserInputRequest.earlier is new and optional",
@@ -311,6 +313,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantAuditChainChronologicalOptions.to_ms is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.epoch is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.reserve is new and optional",
+			"TenantDO.completeWorkspaceErasure argument 2 (done) is new and optional",
 			"TenantDO.createEvalRun argument 2 (key) is new and optional",
 			"TenantDO.createFile argument 1.image_of_session is new and optional",
 			"TenantDO.createWorkspaceBudget argument 1.fingerprint is new and optional",
@@ -331,6 +334,14 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TurnToken.first is new and optional",
 			"WorkspacePreparation.host_folders is new and optional",
 			"WorkspaceToolResult.subagentSessionId is new and optional",
+		],
+	},
+	{
+		reason:
+			"The previous release ignores the details and does not answer `detailsStored`, so the caller stores them with `patchDetails`, as the previous release does.",
+		changes: [
+			"AutomationRunDO.initRun answer.detailsStored is new and optional",
+			"AutomationRunDO.initRun argument 1.details is new and optional",
 		],
 	},
 	{
@@ -394,6 +405,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.getAgentV2 answer.max_tool_calls_per_turn is new",
 			"TenantDO.getAgentV2 answer.model_fallbacks is new",
 			"TenantDO.getWorkspace answer.queue_when_full is new",
+			"TenantDO.getWorkspace answer.records_erased is new",
 			"TenantDO.updateEvalSet argument 1.body.expected_version is new",
 			"TenantTurnContextResult.agent_version.max_tool_calls_per_turn is new",
 			"TenantTurnContextResult.agent_version.model_fallbacks is new",
