@@ -23,6 +23,7 @@ import {
 } from "./PromiseTransport.ts"
 import type { PromiseSdkRuntime } from "./PromiseTransport.ts"
 import {
+	connectionFailureMessage,
 	idempotencyKeyRefusal,
 	invalidRequest,
 	lookupHeader,
@@ -576,7 +577,7 @@ export async function* streamSse<Event>(
 						streamFailure = {
 							kind: "body",
 							error: new APIConnectionError({
-								message: `Decode error (${response.status} GET ${url})`,
+								message: connectionFailureMessage(error, `GET ${url}`),
 								cause: error,
 							}),
 						}

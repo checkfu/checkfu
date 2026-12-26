@@ -23,9 +23,20 @@ export const decodeApiErrorEnvelope = (value: unknown): Option.Option<ApiErrorEn
 export const apiErrorStatus = (error: ApiErrorEnvelope): number =>
 	statusOfApiErrorType(error.error.type)
 
+/** A request that lost its connection: before an answer, or while the body of a good one was read. */
+export const isLostConnection = (
+	reason: HttpClientError.HttpClientErrorReason,
+): reason is HttpClientError.TransportError | HttpClientError.DecodeError =>
+	reason._tag === "TransportError" ||
+	(reason._tag === "DecodeError" &&
+		reason.cause !== undefined &&
+		!(reason.cause instanceof SyntaxError) &&
+		reason.response.status >= 200 &&
+		reason.response.status < 300)
+
 export const isTransientHttpError = (error: HttpClientError.HttpClientError): boolean => {
 	const reason = error.reason
-	if (reason._tag === "TransportError") {
+	if (isLostConnection(reason)) {
 		return true
 	}
 	if (
@@ -67,7 +78,7 @@ export const mapRawClientError = (
 				},
 			)
 		}
-		if (reason._tag === "TransportError") {
+		if (isLostConnection(reason)) {
 			return new APIConnectionError({
 				message: connectionFailureMessage(reason.cause, reason.methodAndUrl, safeToRepeat),
 				cause: error,
