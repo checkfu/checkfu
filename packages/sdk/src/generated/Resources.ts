@@ -2639,7 +2639,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Create a named profile for an agent version. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
+	/** Create a named profile for an agent version. Choose a fixed version or follow latest. A fixed version is refused with 400 if a skill, subagent or memory store of it is gone or archived. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
 	createProfile(
 		agentId: PathParam<"agents", "createProfile", "agent_id">,
 		params: RequestBody<"agents", "createProfile">,
@@ -2957,7 +2957,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
+	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. A fixed version is refused with 400 if a skill, subagent or memory store of it is gone or archived. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
 	moveProfile(
 		agentId: PathParam<"agents", "moveProfile", "agent_id">,
 		name: PathParam<"agents", "moveProfile", "name">,
@@ -3127,7 +3127,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, and 409 if the current version changed or an experiment is running. */
+	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, except a memory store the current version names too, and 409 if the current version changed or an experiment is running. */
 	rollback(
 		agentId: PathParam<"agents", "rollback", "agent_id">,
 		params: RequestBody<"agents", "rollback">,

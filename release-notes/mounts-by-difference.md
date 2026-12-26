@@ -7,5 +7,6 @@ Before a command, the session's Skills, Files, Artifacts and memory under `/mnt`
 - A memory deleted in the store stays deleted, also when an earlier update of the folders did not finish.
 - `process_start`, and a process started over the API, now get the newest mounts each time. When they cannot be put in place, the API's `503` says why.
 - A memory that lies more than 64 folders deep is left out of the folders and named once, as one with a name that is too long already is. The read and edit tools reach it.
+- A self-hosted image of your own needs Python at `/usr/bin/python3` to get these files.
 
 Config changes: none.

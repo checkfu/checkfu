@@ -47,6 +47,9 @@ const (
 	MaxBlobBytes = 512 << 20
 	// MaxCommitBytes is the largest commit body, the changes a commit makes, the storage proxy accepts.
 	MaxCommitBytes = 64 << 20
+	// maxTrackedFiles bounds the tracked files in dependency directories that a commit takes, since a
+	// save sends one request for each new file and a restore one for each file.
+	maxTrackedFiles = 2_000
 
 	stateSchemaVersion = 3
 	streamBufSize      = 32 * 1024
@@ -63,6 +66,7 @@ var (
 	// or a tree over the commit or tree limit. Nothing is uploaded; the host saves the workspace another way.
 	ErrTooLarge = errors.New("syncer: workspace exceeds storage limits")
 
+	errTooLargeWithTracked = errors.New("syncer: too large with the tracked files in dependency directories")
 	// errFileChanged indicates that a file no longer holds the bytes its scan hashed.
 	errFileChanged = errors.New("syncer: file changed while it was saved")
 )
@@ -186,6 +190,9 @@ type refState struct {
 	// IndexIsTree is set when Index lists exactly the tree of HeadCommitID, so that a commit can
 	// send only how the workspace differs from it.
 	IndexIsTree bool `json:"index_is_tree"`
+	// SkipTracked is set once a commit was over a limit with the tracked files in dependency
+	// directories. It stays for this machine, so that they are not hashed again for each commit.
+	SkipTracked bool `json:"skip_tracked,omitempty"`
 }
 
 // Syncer performs bounded-concurrency hydrate and incremental commit operations
@@ -590,16 +597,24 @@ func (s *Syncer) hydrateDir(
 // Commit performs an incremental mtime+size scan of req.TargetDir, hashes only dirty files,
 // uploads missing blobs in bounded batches (<=6 concurrent uploads), and records a new commit
 // against RepoLineageDO. Processes write while it runs: a file that grows is saved as it was hashed,
-// and one rewritten or removed before its upload has the workspace scanned once more.
+// and one rewritten or removed before its upload has the workspace scanned once more. When the
+// commit is over a limit with the tracked files in dependency directories, it is made without them.
 func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse, error) {
-	response, err := s.commitOnce(ctx, req)
-	if errors.Is(err, errFileChanged) {
-		return s.commitOnce(ctx, req)
+	skipTracked, rescanned := false, false
+	for {
+		response, err := s.commitOnce(ctx, req, skipTracked)
+		switch {
+		case errors.Is(err, errTooLargeWithTracked) && !skipTracked:
+			skipTracked = true
+		case errors.Is(err, errFileChanged) && !rescanned:
+			rescanned = true
+		default:
+			return response, err
+		}
 	}
-	return response, err
 }
 
-func (s *Syncer) commitOnce(ctx context.Context, req CommitRequest) (*CommitResponse, error) {
+func (s *Syncer) commitOnce(ctx context.Context, req CommitRequest, skipTracked bool) (*CommitResponse, error) {
 	baseURL, err := validateEndpoint(s.repoEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
@@ -619,12 +634,14 @@ func (s *Syncer) commitOnce(ctx context.Context, req CommitRequest) (*CommitResp
 	if err != nil {
 		return nil, err
 	}
+	skipTracked = skipTracked || prevState.SkipTracked
 
 	scanStart := time.Now()
 	nextIndex := scanner.NewIndex()
 	var changed []blobSource
 	var deleted []string
 	hashedFiles := 0
+	trackedFiles := 0
 	for i, root := range roots {
 		prev := scanner.NewIndex()
 		for p, entry := range prevState.Index.Entries {
@@ -638,13 +655,17 @@ func (s *Syncer) commitOnce(ctx context.Context, req CommitRequest) (*CommitResp
 			excluded = []string{}
 		}
 		scanRes, err := scanner.Scan(ctx, root.abs, prev, scanner.Options{
-			ExcludedDirs: excluded,
-			HashWorkers:  concurrency,
+			ExcludedDirs:    excluded,
+			SkipTracked:     skipTracked,
+			MaxTrackedFiles: maxTrackedFiles,
+			MaxTrackedBytes: s.maxBlobBytes,
+			HashWorkers:     concurrency,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("syncer: scan workspace: %w", err)
 		}
 		hashedFiles += scanRes.HashedFiles
+		trackedFiles += scanRes.TrackedFiles
 		for _, entry := range scanRes.NextIndex.Entries {
 			entry.Path = root.join(entry.Path)
 			nextIndex.Entries[entry.Path] = entry
@@ -688,6 +709,9 @@ func (s *Syncer) commitOnce(ctx context.Context, req CommitRequest) (*CommitResp
 		return nil, err
 	}
 	if len(payload) > s.maxCommitBytes {
+		if trackedFiles > 0 {
+			return nil, errTooLargeWithTracked
+		}
 		return nil, fmt.Errorf("%w: %d changes make a %d-byte commit, over the %d-byte limit", ErrTooLarge, changeCount, len(payload), s.maxCommitBytes)
 	}
 
@@ -743,6 +767,10 @@ func (s *Syncer) commitOnce(ctx context.Context, req CommitRequest) (*CommitResp
 		message: req.Message,
 		replace: replace,
 	}, payload)
+	var refused *UpstreamError
+	if trackedFiles > 0 && errors.As(err, &refused) && refused.StatusCode == http.StatusRequestEntityTooLarge {
+		return nil, errTooLargeWithTracked
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -754,6 +782,7 @@ func (s *Syncer) commitOnce(ctx context.Context, req CommitRequest) (*CommitResp
 		HeadCommitID: commitResult.CommitID,
 		Index:        nextIndex,
 		IndexIsTree:  true,
+		SkipTracked:  skipTracked,
 	}
 	if err := s.saveState(stateTarget, ref, nextState); err != nil {
 		return nil, err
@@ -1534,6 +1563,7 @@ func (s *Syncer) loadState(absTarget, ref string) (*refState, error) {
 				HeadCommitID: st.HeadCommitID,
 				Index:        st.Index.Clone(),
 				IndexIsTree:  st.IndexIsTree,
+				SkipTracked:  st.SkipTracked,
 			}, nil
 		}
 		return &refState{
@@ -1590,6 +1620,7 @@ func (s *Syncer) saveState(absTarget, ref string, st *refState) error {
 			HeadCommitID: st.HeadCommitID,
 			Index:        st.Index.Clone(),
 			IndexIsTree:  st.IndexIsTree,
+			SkipTracked:  st.SkipTracked,
 		}
 		return nil
 	}

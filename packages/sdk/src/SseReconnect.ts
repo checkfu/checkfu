@@ -1,6 +1,8 @@
 /** How both stream clients reconnect. No imports: the Promise client ships without Effect. */
 
-export const DEFAULT_MAX_SSE_RECONNECTS = 5
+const MAX_SSE_RECONNECTS_BEFORE_OPEN = 5
+/** With the default delay the waits add up to about a minute. */
+const MAX_SSE_RECONNECTS_ONCE_OPEN = 8
 export const DEFAULT_SSE_RECONNECT_DELAY_MS = 250
 export const DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS = 2000
 export const DEFAULT_SSE_HEALTHY_IDLE_DURATION_MS = 5000
@@ -8,6 +10,13 @@ export const DEFAULT_SSE_OPEN_TIMEOUT_MS = 60_000
 export const DEFAULT_SSE_IDLE_TIMEOUT_MS = 60_000
 const MAX_SSE_NO_PROGRESS_DELAY_MS = 5000
 const MAX_SSE_ID_LINE_LENGTH = 10 * 1024 * 1024
+
+/** How many reconnects in a row may fail. A stream that never opened has a wrong address more often than a bad network. */
+export const maxSseReconnects = (asked: number | undefined, hasOpened: boolean): number =>
+	Math.max(0, asked ?? (hasOpened ? MAX_SSE_RECONNECTS_ONCE_OPEN : MAX_SSE_RECONNECTS_BEFORE_OPEN))
+
+export const resumeCall = (sessionId: string, seq: string): string =>
+	`To go on after the last event, call client.sessions.events.stream(${JSON.stringify(sessionId)}, { after: ${seq} }).`
 
 export const noProgressBackoffMs = (baseDelayMs: number, streak: number): number =>
 	Math.min(Math.max(baseDelayMs, 1) * 2 ** Math.min(streak, 16), MAX_SSE_NO_PROGRESS_DELAY_MS)

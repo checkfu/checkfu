@@ -1173,6 +1173,28 @@ class Reconnects(BothClients):
             self.assertEqual((result.status, len(sent)), (404, 2))
         for result, sent, _ in await self.both([dict(status_code=503)] * 6, self.follow):
             self.assertEqual((result.status, len(sent)), (503, 6))
-        for result, sent, _ in await self.both([events()] * 6, self.follow):
-            self.assertIsInstance(result, httpx.TransportError)
-            self.assertEqual(len(sent), 6)
+
+    async def test_tries_for_about_a_minute_once_open_and_then_says_how_to_resume(self):
+        advice = "To go on after the last event, call client.sessions.events.stream('ses_1', params={'after': 7})."
+        for failure in (httpx.ReadError("gone"), dict(status_code=503), events()):
+            for result, sent, waits in await self.both([numbered(7)] + [failure] * 12, self.follow):
+                self.assertIsInstance(result, (APIError, httpx.TransportError))
+                self.assertEqual(result.__notes__, [advice])
+                self.assertEqual(len(sent), 13)
+                self.assertTrue(45 < sum(waits) <= 63.5, waits)
+        for result, sent, waits in await self.both([httpx.ReadError("gone")] * 6, self.follow):
+            self.assertEqual((getattr(result, "__notes__", []), len(sent)), ([], 6))
+            self.assertLess(sum(waits), 16)
+
+    async def test_fails_at_once_when_asked_to(self):
+        def once(api):
+            return api.sessions.events.stream("ses_1", max_reconnect_attempts=0)
+
+        for result, sent, _ in await self.both([numbered(7), httpx.ReadError("gone")], once):
+            self.assertIn("params={'after': 7}", result.__notes__[0])
+            self.assertEqual(len(sent), 2)
+        for result, sent, _ in await self.both([httpx.ConnectError("refused")], once):
+            self.assertIsInstance(result, httpx.ConnectError)
+            self.assertEqual(len(sent), 1)
+        for result, _, _ in await self.both([numbered(1), numbered(2), self.ended], once):
+            self.assertEqual(self.seqs(result), [1, 2])

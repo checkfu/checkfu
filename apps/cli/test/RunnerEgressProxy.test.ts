@@ -1050,6 +1050,35 @@ describe("self-hosted runner egress and relay proxy", () => {
 		}
 	})
 
+	it.each([
+		["with a Content-Length", { "content-length": "10" }],
+		["without a Content-Length", {}],
+	])(
+		"pinnedHttpFetch fails the read of a body %s that its upstream breaks off",
+		async (_, sized) => {
+			const upstream = createHttpServer((request, response) => {
+				response.writeHead(200, sized)
+				response.write("half-", () => setTimeout(() => request.socket.destroy(), 50))
+			})
+			await new Promise<void>((resolve) => {
+				upstream.listen(0, "127.0.0.1", resolve)
+			})
+			const address = upstream.address()
+			const port = address !== null && typeof address === "object" ? address.port : 0
+			try {
+				const response = await pinnedHttpFetch(
+					new URL(`http://nonexistent.invalid:${port}/file`),
+					{ address: "127.0.0.1", family: 4 },
+					{ method: "GET", headers: new Headers(), body: undefined, timeoutMs: 5000 },
+				)
+				expect(response.status).toBe(200)
+				await expect(response.text()).rejects.toThrow()
+			} finally {
+				upstream.close()
+			}
+		},
+	)
+
 	it("pinnedHttpFetch connects directly to the validated IP while preserving Host and Set-Cookie headers", async () => {
 		let seenHost: string | undefined
 		let seenPath: string | undefined

@@ -798,6 +798,26 @@ exec "$@"
 		expect(readFileSync(join(directory, "state", "output")).byteLength).toBeLessThanOrEqual(8000)
 	})
 
+	it.each([
+		{ value: "one-line-value", kept: "line-value" },
+		{ value: "first line\nsecond line\nthird line", kept: "nd line\nthird line" },
+		{ value: "schlüssel-wort", kept: "\u00FCssel-wort" },
+	])("hides the rest of $value when the machine's cut falls inside it", ({ value, kept }) => {
+		const { command, exec, driverOnly } = stubbed()
+		// The driver ends the output with an empty line and the line that names the failed step.
+		const ending = "\n\ncheckfu-setup-failed script 2\n"
+		const cutInCharacter = kept.startsWith("\u00FC") ? 1 : 0
+		const filler = 8000 - Buffer.byteLength(kept + ending) + cutInCharacter
+		const script = `printf '%s' "$VALUE"; printf "%0${filler}d\\n" 0; exit 2`
+		const result = exec(driverOnly(command({ script: "x" }, `VALUE='${value}'\n${script}`)))
+		expect(result.stdout).toContain(kept.slice(cutInCharacter))
+		expect(readSetupResult(result, 0, 60, 9000, { KEY: value })).toEqual({
+			ok: false,
+			step: "script",
+			tail: "0".repeat(filler),
+		})
+	})
+
 	it.runIf(hasWrapper)(
 		"lets a later run take the lock while the script's background job is still running",
 		() => {
