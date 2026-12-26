@@ -140,7 +140,7 @@ export const collectAutomationResourceRefs = (
 	}
 	for (const step of Object.values(graph.nodes)) {
 		const node = step.type === "each" ? step.do : step
-		if (node.type === "agent") {
+		if (node.type === "agent" || node.type === "batch") {
 			if (node.agent?.id !== undefined && node.agent.id !== "") {
 				agentIds.add(node.agent.id)
 				agentVersions.add(agentVersionRef(node.agent.id, node.agent.version))
@@ -148,9 +148,11 @@ export const collectAutomationResourceRefs = (
 			if (node.environment_id !== undefined && node.environment_id !== "") {
 				environmentIds.add(node.environment_id)
 			}
-			addMounts(node.resources ?? [])
-			if (node.criteria?.source !== undefined) {
-				addArtifact(node.criteria.source.artifact_id)
+			if (node.type === "agent") {
+				addMounts(node.resources ?? [])
+				if (node.criteria?.source !== undefined) {
+					addArtifact(node.criteria.source.artifact_id)
+				}
 			}
 		} else if (node.type === "artifact") {
 			addArtifact(node.artifact_id)
@@ -182,15 +184,12 @@ export const collectAutomationResourceRefs = (
 type AutomationResourceRefs = ReturnType<typeof collectAutomationResourceRefs>
 
 /** Marks what the saved Automation names too: it may be gone, and an edit of the rest still saves. */
-const claimOf = (
-	{ artifact_ids, ...refs }: AutomationResourceRefs,
-	before?: AutomationResourceRefs,
-) => ({
+const claimOf = (refs: AutomationResourceRefs, before?: AutomationResourceRefs) => ({
 	...refs,
-	artifacts: artifact_ids.map((id) => ({
-		id,
-		saved: before?.artifact_ids.includes(id) ?? false,
-	})),
+	saved:
+		before === undefined
+			? []
+			: [...before.agent_ids, ...before.environment_ids, ...before.artifact_ids],
 	memory_stores: refs.memory_stores.map((store) => ({
 		...store,
 		saved:

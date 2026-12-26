@@ -330,10 +330,11 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantAuditChainChronologicalOptions.to_ms is new and optional",
 			"TenantDO.archiveMemoryStoreV2 argument 1.for_deletion is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.agent_versions is new and optional",
-			"TenantDO.claimAutomationResourceRefs argument 1.artifacts is new and optional",
+			"TenantDO.claimAutomationResourceRefs argument 1.artifact_ids is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.epoch is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.memory_stores is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.reserve is new and optional",
+			"TenantDO.claimAutomationResourceRefs argument 1.saved is new and optional",
 			"TenantDO.completeWorkspaceErasure argument 2 (done) is new and optional",
 			"TenantDO.createEvalRun argument 2 (key) is new and optional",
 			"TenantDO.createFile argument 1.image_of_session is new and optional",
@@ -599,5 +600,14 @@ export const acceptedCallChanges: ReadonlyArray<{
 	{
 		reason: "The value is only a key.",
 		changes: ["WorkspaceTaskId is no longer `native-step:${string}`"],
+	},
+	{
+		reason:
+			"Only a redaction sends it. An object of the previous release leaves it out and answers that the store is archived, as it did before; the redaction works when sent again.",
+		changes: [
+			"TenantDO.commitConsolidation argument 1.write.redaction is new and optional",
+			"TenantDO.writeMemoryV2 argument 1.redaction is new and optional",
+			"TenantMemoryWriteInput.redaction is new and optional",
+		],
 	},
 ]

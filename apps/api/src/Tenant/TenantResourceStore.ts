@@ -267,12 +267,6 @@ export type TenantAutomationResourceClaimResult =
 	| { readonly status: "memory_store_archived"; readonly id: string }
 	| { readonly status: "artifact_not_found"; readonly id: string }
 
-/** An artifact that an Automation names. A `saved` one was named before, and may be gone. */
-export interface AutomationArtifactRef {
-	readonly id: string
-	readonly saved: boolean
-}
-
 /** Names one version of an Agent in the claims of an Automation. */
 export const agentVersionRef = (agentId: string, version: number): string => `${agentId}@${version}`
 
@@ -460,6 +454,8 @@ export interface TenantMemoryWriteInput {
 	readonly content_sha256: string
 	readonly content_size_bytes: number
 	readonly precondition: TenantMemoryWritePrecondition
+	/** The write puts a redaction marker in place of a memory's content, which an archived store takes too. */
+	readonly redaction?: true
 	readonly max_memories: number
 	readonly commit_id?: string | null
 	readonly session_id?: string | null
@@ -2412,7 +2408,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		if (store === null || store.status === "deleted") {
 			return { status: "store_not_found" as const }
 		}
-		if (store.status === "archived") {
+		if (store.status === "archived" && input.redaction !== true) {
 			return { status: "store_archived" as const }
 		}
 		const existingRow = sqlOne(
@@ -2639,7 +2635,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly agent_ids: ReadonlyArray<string>
 		readonly environment_ids: ReadonlyArray<string>
 		readonly agent_versions?: ReadonlyArray<string>
-		readonly artifacts?: ReadonlyArray<AutomationArtifactRef>
+		readonly artifact_ids?: ReadonlyArray<string>
+		/** Agents, Environments and artifacts the saved Automation names already, so their state is not checked again. */
+		readonly saved?: ReadonlyArray<string>
 		readonly memory_stores?: ReadonlyArray<AutomationMemoryStoreRef>
 		readonly epoch?: number
 		readonly reserve?: boolean
@@ -2660,7 +2658,11 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			}
 			const agentIds = Array.from(new Set(input.agent_ids.filter((id) => id !== "")))
 			const envIds = Array.from(new Set(input.environment_ids.filter((id) => id !== "")))
+			const saved = new Set(input.saved)
 			for (const agentId of agentIds) {
+				if (saved.has(agentId)) {
+					continue
+				}
 				const agent = getAgentV2(agentId)
 				if (agent === null || agent.workspace_id !== input.workspace_id) {
 					return { status: "agent_not_found" as const, id: agentId }
@@ -2670,6 +2672,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				}
 			}
 			for (const envId of envIds) {
+				if (saved.has(envId)) {
+					continue
+				}
 				const env = getEnvironmentV2(envId)
 				if (env === null || env.workspace_id !== input.workspace_id || env.status === "deleted") {
 					return { status: "environment_not_found" as const, id: envId }
@@ -2678,8 +2683,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 					return { status: "environment_archived" as const, id: envId }
 				}
 			}
-			for (const { id, saved } of input.artifacts ?? []) {
-				const artifact = saved ? undefined : getArtifactV2(id)
+			for (const id of input.artifact_ids ?? []) {
+				const artifact = saved.has(id) ? undefined : getArtifactV2(id)
 				if (
 					artifact !== undefined &&
 					(artifact?.workspace_id !== input.workspace_id || artifact.status !== "active")
@@ -2725,7 +2730,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			}
 			for (const [kind, ids] of [
 				["agent_version", input.agent_versions ?? []],
-				["artifact", (input.artifacts ?? []).map(({ id }) => id)],
+				["artifact", input.artifact_ids ?? []],
 			] as const) {
 				for (const id of ids) {
 					sql.exec(

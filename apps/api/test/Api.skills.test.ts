@@ -536,6 +536,21 @@ describe("Skills on an agent", () => {
 			}),
 		],
 		[
+			"runs that version for each item of a batch",
+			(_: string, agent: string) => ({
+				start: "worker",
+				nodes: {
+					worker: {
+						type: "batch",
+						items: "[1]",
+						prompt: "Go",
+						then: { out: null, error: null },
+						agent: { type: "agent", id: agent, version: 1 },
+					},
+				},
+			}),
+		],
+		[
 			"mounts it as a skill for every run",
 			(artifact_id: string) => ({ resources: [{ type: "skill", artifact_id }] }),
 		],
@@ -628,7 +643,8 @@ describe("Skills on an agent", () => {
 						workspace_id: DEFAULT_WORKSPACE_ID,
 						agent_ids: [],
 						environment_ids: [],
-						artifacts: [{ id: "art_gone", saved }],
+						artifact_ids: ["art_gone"],
+						saved: saved ? ["art_gone"] : [],
 					})
 				expect(yield* claim(false)).toEqual({ status: "artifact_not_found", id: "art_gone" })
 				expect(yield* claim(true)).toEqual({ status: "ok" })
