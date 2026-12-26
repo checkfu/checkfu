@@ -592,6 +592,21 @@ export const acceptedCallChanges: ReadonlyArray<{
 		changes: ["ContextChangeResult may now be ContextSummaryFailed"],
 	},
 	{
+		reason:
+			"The previous release ignores it and never sends it. A summary that fails then answers `unavailable` without its cause, as before.",
+		changes: ["ContextChange.explains is new and optional"],
+	},
+	{
+		reason:
+			"The previous release ignores it and never sends it. The API Worker filters each page again, so a page may hold fewer deliveries, and `next_page` still leads to the rest.",
+		changes: ["ListWebhookDeliveriesQuery.status is new and optional"],
+	},
+	{
+		reason:
+			"Only the session's own object reads it. A deletion that the previous release began has no turn: its event goes out without one, as that release sent it.",
+		changes: ["SessionDeletionMarkerPayload.terminated_webhook.turn is new and optional"],
+	},
+	{
 		reason: "The value is only a key.",
 		changes: ["WorkspaceTaskId is no longer `native-step:${string}`"],
 	},
