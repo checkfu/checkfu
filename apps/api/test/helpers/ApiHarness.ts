@@ -1982,7 +1982,10 @@ export const createIdleSession = (
 		HttpServerRequest.HttpServerRequest | RuntimeContext
 	>,
 	system?: string,
-	agentFields: { readonly tools?: ReadonlyArray<AgentToolInput> } = {},
+	agentFields: {
+		readonly tools?: ReadonlyArray<AgentToolInput>
+		readonly model?: string
+	} = {},
 ) =>
 	Effect.gen(function* () {
 		const agentRes = yield* sendRequest(apiFetch, {

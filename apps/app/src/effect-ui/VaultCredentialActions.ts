@@ -4,8 +4,13 @@ import { Command, Component, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Redacted, Schema } from "effect"
 import { ConfirmAction, Erasure } from "./ConfirmAction.ts"
+import { loadingPart } from "./loadingPart.ts"
 import { SecretField, styles } from "./VaultControls.ts"
 import { Credential, Custody, Outcome, WriteVault } from "./VaultData.ts"
+
+const VaultUses = Component.lazy("VaultUses", () =>
+	import("../pages/VaultUses.ts").then(({ VaultUses }) => VaultUses),
+)
 
 const tokenField = (id: string) => `vault-credential-${id}-token`
 const ArchiveTrigger = Html.ref("VaultCredentialActions.archiveTrigger", "button")
@@ -19,8 +24,10 @@ const Message = UiSchema.TaggedEnum({
 	Cancel: {},
 	Confirm: {},
 	Updated: { result: Outcome },
+	Open: { href: Schema.String },
 })
 const Events = UiSchema.TaggedEnum({
+	Open: { href: Schema.String },
 	ChangedVault: { custody: Schema.NullOr(Custody), before: Schema.String },
 })
 
@@ -67,6 +74,8 @@ export const VaultCredentialActions = Html.component({
 			const changed = (custody: typeof Custody.Type | null) =>
 				Events.ChangedVault({ custody, before })
 			switch (message._tag) {
+				case "Open":
+					return $.emit(Events.Open({ href: message.href }))
 				case "ToggledRotate":
 					return canReplaceToken && !busy
 						? $.evolve({ rotating: !rotating, filled: false })
@@ -162,8 +171,17 @@ export const VaultCredentialActions = Html.component({
 							label: confirming === "archive" ? "Archive credential" : "Delete credential",
 							description:
 								confirming === "archive"
-									? "Archive this credential? Its secret is erased and its record is kept. This cannot be undone."
-									: "Delete this credential? Its secret is erased. This cannot be undone.",
+									? "Archive this credential? Its secret is erased and cannot be brought back. Sessions that use it lose it too. Its record is kept."
+									: "Delete this credential? Its secret is erased and cannot be brought back. Sessions that use it lose it too.",
+							effects: active
+								? [
+										VaultUses(h, {
+											props: { vaultId: h.props.vaultId, credential: true },
+											onEmit: { Open: ({ href }) => Message.Open({ href }) },
+											fallback: (result) => loadingPart(h, result, "Automations that use it"),
+										}),
+									]
+								: [],
 							pending: busy,
 							confirm: Message.Confirm(),
 							cancel: Message.Cancel(),
