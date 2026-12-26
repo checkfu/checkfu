@@ -549,6 +549,88 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("answers one person's usage from whole days and partial days, and after the raw rows are gone", () => {
+		const { sql, close } = makeTestDoSql()
+		const DAY = 86_400_000
+		const today = Date.UTC(2026, 11, 11)
+		let nowMs = today + DAY / 2
+		try {
+			const store = makeTenantStore(sql, () => nowMs)
+			const spend = (
+				id: string,
+				at: number,
+				actor: string | null,
+				agent_id: string,
+				cost_micro_usd: number,
+			) =>
+				store.recordUsageSettlement({
+					id,
+					workspace_id: "ws_people",
+					session_id: "sesn_1",
+					agent_id,
+					actor,
+					model: "lab/small",
+					input_tokens: 10,
+					output_tokens: 5,
+					total_tokens: 15,
+					cost_micro_usd,
+					occurred_at_ms: at,
+				})
+			spend("r1", today - DAY + 1000, "alice", "agnt_a", 1)
+			spend("r2", today - DAY + 5000, "alice", "agnt_b", 10)
+			spend("r3", today - DAY + 5000, "bob", "agnt_a", 100)
+			spend("r4", today + 1000, "alice", "agnt_a", 1000)
+			spend("r5", today + 1000, null, "agnt_a", 10_000)
+			store.recordTimeUsage({
+				id: "t1",
+				workspace_id: "ws_people",
+				session_id: "sesn_1",
+				agent_id: "agnt_a",
+				meter: "agent",
+				duration_ms: 500,
+				occurred_at_ms: today + 1000,
+			})
+			const scope = { workspace_id: "ws_people" }
+			const alice = store.listActorUsageRows("alice", scope, { group_by: "agent", limit: 2 })
+			expect(alice.totals).toMatchObject({ requests: 3, cost_micro_usd: 1011 })
+			expect(alice.groups?.map(({ key, cost_micro_usd }) => [key, cost_micro_usd])).toEqual([
+				["agnt_a", 1001],
+				["agnt_b", 10],
+			])
+			expect(alice.entries.map(({ id }) => id)).toEqual(["r4", "r2"])
+			expect(alice.next_page).toBe(`${today - DAY + 5000}:r2`)
+			expect(alice).toMatchObject({ machine_ms: 0, agent_ms: 0, storage: null })
+			expect(
+				store.listActorUsageRows("alice", { ...scope, agent_id: "agnt_b" }).totals.cost_micro_usd,
+			).toBe(10)
+			// Starts inside the first day, so that day is read from its rows.
+			expect(
+				store.listActorUsageRows("alice", { ...scope, from_ms: today - DAY + 2000 }).totals
+					.cost_micro_usd,
+			).toBe(1010)
+			expect(store.listActorUsageRows("carol", scope).totals.requests).toBe(0)
+			// r5 names no person, as every row from before people were recorded: only the grouping shows it.
+			expect(
+				store
+					.listUsageLedgerRows(scope, { group_by: "actor" })
+					.groups?.map(({ key, cost_micro_usd }) => [key, cost_micro_usd]),
+			).toEqual([
+				["", 10_000],
+				["alice", 1011],
+				["bob", 100],
+			])
+
+			nowMs = today + (USAGE_LEDGER_RETENTION_DAYS + 1) * DAY
+			store.pruneExpiredRetentionData(nowMs)
+			const later = store.listActorUsageRows("alice", scope, { group_by: "agent" })
+			expect(later.entries).toEqual([])
+			expect(later.totals).toEqual(alice.totals)
+			expect(later.groups).toEqual(alice.groups)
+		} finally {
+			close()
+		}
+	})
+
 	it("answers the usage of the named sessions, however many dearer ones the workspace has", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11)

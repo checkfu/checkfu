@@ -546,6 +546,21 @@ class _LocalTurn:
         return LocalToolsResult(self._text, reason, pending, tuple(self._runs), self._interrupted)
 
 
+def _items(page):
+    if not isinstance(page, dict):
+        raise TypeError("The answer has no pages. Call the method itself")
+    if "data" not in page:
+        raise TypeError(f"The answer has no pages. Call the method itself: it answers {', '.join(page)}")
+    return page["data"]
+
+
+class _Group(SimpleNamespace):
+    def __getattr__(self, name):
+        known = vars(self)
+        methods = ", ".join(key for key in known if key != "_name")
+        raise AttributeError(f"{known.get('_name')} has no {name}. It has: {methods}")
+
+
 def _setting(name, value):
     variable = "CHECKFU_" + name.upper()
     if value is None:
@@ -619,9 +634,9 @@ class _Client:
         for name, route in _ROUTES.items():
             *groups, operation = name.split(".")
             resource = self
-            for group in groups:
+            for depth, group in enumerate(groups, 1):
                 if not hasattr(resource, group):
-                    setattr(resource, group, SimpleNamespace())
+                    setattr(resource, group, _Group(_name=".".join(groups[:depth])))
                 resource = getattr(resource, group)
             setattr(resource, operation, partial(calls.get(route[2], self._call), route))
         self.files.upload = self._upload
@@ -660,10 +675,10 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
     ) -> Generator[dict[str, Any], None, None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = method(*ids, params=params)
-        yield from page["data"]
+        yield from _items(page)
         while page.get("next_page") is not None:
             page = method(*ids, params={**(params or {}), "page": page["next_page"]})
-            yield from page["data"]
+            yield from _items(page)
 
     def run_with_local_tools(
         self, session_id: str, prompt: str, tools: Mapping[str, Callable[[Any], Any]]
@@ -770,11 +785,11 @@ class AsyncCheckfu(
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = await method(*ids, params=params)
-        for item in page["data"]:
+        for item in _items(page):
             yield item
         while page.get("next_page") is not None:
             page = await method(*ids, params={**(params or {}), "page": page["next_page"]})
-            for item in page["data"]:
+            for item in _items(page):
                 yield item
 
     async def run_with_local_tools(

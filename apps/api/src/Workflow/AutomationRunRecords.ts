@@ -13,7 +13,9 @@ import {
 	AutomationLastRunOutcome,
 	AutomationRunStep,
 	AutomationWorkflowUsage,
+	MAX_ERROR_MESSAGE_LENGTH,
 	NonNegativeInt,
+	truncateText,
 } from "@checkfu/sdk/Schemas"
 import type { AutomationSchedule } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -672,6 +674,26 @@ export const parseRunProgress = (raw: string): StoredRunProgress => {
 		...(parsed.inherited_steps === undefined ? {} : { inherited_steps: parsed.inherited_steps }),
 		...(parsed.next === undefined ? {} : { next: parsed.next }),
 	}
+}
+
+/** An error as a step's record can hold it: a longer or an empty text would make the record unreadable. */
+export const recordedError = ({ type, message }: NonNullable<AutomationRunStep["error"]>) => ({
+	type,
+	message: truncateText(message, MAX_ERROR_MESSAGE_LENGTH) || "The step failed.",
+})
+
+/**
+ * An agent step that ends its path is recorded before its Session opens, so an error after it is
+ * only in the outcome. It belongs to that step.
+ */
+export const withOpeningError = (
+	steps: ReadonlyArray<AutomationRunStep>,
+	error: StoredRunOutcome["error"],
+): ReadonlyArray<AutomationRunStep> => {
+	const last = steps.at(-1)
+	return last?.type === "agent" && last.exit === null && error !== undefined && error !== null
+		? [...steps.slice(0, -1), { ...last, exit: "error", error: recordedError(error) }]
+		: steps
 }
 
 export const ERASED_MESSAGE = "The message was deleted with the run's delivery."

@@ -153,7 +153,11 @@ const runEnding = (run: CommandRun): RunEnding => {
 			return run.error === null
 				? {
 						_tag: "Failed",
-						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.`,
+						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.${
+							run.stop_reason?.type === "budget_reached"
+								? ` To see which limit it was, read budget_stop in ${COMMAND} sessions:events list --session-id ${run.session_id} --type session.status_idle --order desc --limit 1.`
+								: ""
+						}`,
 						exitCode: FAILURE_EXIT_CODE,
 					}
 				: {

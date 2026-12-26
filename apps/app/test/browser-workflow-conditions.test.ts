@@ -257,7 +257,7 @@ it.skipIf(!required && !chrome)(
 							await sdk.automations.updateSample(automation.id, { revision: 0, run_id: first })
 							await withDashboard(apiFetch, (origin) =>
 								withChrome(chrome, async (browser) => {
-									const { click, choose } = connectionControls(browser)
+									const { click, choose, saveWorkflow } = connectionControls(browser)
 									await browser.send("Page.navigate", {
 										url: `${origin}/automations/${automation.id}`,
 									})
@@ -284,30 +284,28 @@ it.skipIf(!required && !chrome)(
 											`document.querySelector('#workflow-route-branch-1-comparison-1-field option[value="nodes.read.output.body.paid"]')?.textContent`,
 										),
 									).toBe("nodes.read.output.body.paid · boolean")
-									await click("Save workflow")
-									await expect
-										.poll(() => sdk.automations.retrieve(automation.id))
-										.toMatchObject({
-											revision: 2,
-											nodes: {
-												route: {
-													cases: [
-														{
-															when: {
-																all: [
-																	{
-																		value: "{{nodes.read.output.body.paid}}",
-																		op: "equals",
-																		to: true,
-																	},
-																],
-															},
-															then: "paid",
+									await saveWorkflow()
+									expect(await sdk.automations.retrieve(automation.id)).toMatchObject({
+										revision: 2,
+										nodes: {
+											route: {
+												cases: [
+													{
+														when: {
+															all: [
+																{
+																	value: "{{nodes.read.output.body.paid}}",
+																	op: "equals",
+																	to: true,
+																},
+															],
 														},
-													],
-												},
+														then: "paid",
+													},
+												],
 											},
-										})
+										},
+									})
 								}),
 							)
 							await run(true, "Review payment", "else")

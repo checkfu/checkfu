@@ -122,7 +122,7 @@ it
 								await withDashboard(apiFetch, (origin) =>
 									withChrome(chrome, async (browser) => {
 										const { send, evaluate } = browser
-										const { click, choose, fill, text } = connectionControls(browser)
+										const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 										await send("Emulation.setDeviceMetricsOverride", {
 											width: 390,
 											height: 850,
@@ -206,18 +206,16 @@ it
 										expect(judged).toHaveLength(1)
 										expect(judged[0]).toContain("May this catalog entry be sent?")
 										expect(dispatched).toBe(0)
-										await click("Save workflow")
-										await expect
-											.poll(() => sdk.automations.retrieve(automation.id))
-											.toMatchObject({
-												revision: automation.revision + 1,
-												nodes: {
-													review: {
-														guard: { ask: "May this catalog entry be sent?", sure_at: 0.8 },
-														then: { refused: "rejected" },
-													},
+										await saveWorkflow()
+										expect(await sdk.automations.retrieve(automation.id)).toMatchObject({
+											revision: automation.revision + 1,
+											nodes: {
+												review: {
+													guard: { ask: "May this catalog entry be sent?", sure_at: 0.8 },
+													then: { refused: "rejected" },
 												},
-											})
+											},
+										})
 									}),
 								)
 								const refused = await sdk.automations.runWithInput(automation.id, {

@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex"
-import { color, font } from "./tokens.stylex.ts"
+import { color, font, screen } from "./tokens.stylex.ts"
 
 export const ui = stylex.create({
 	icon: { width: 16, height: 16, flexShrink: 0, pointerEvents: "none" },
@@ -45,8 +45,8 @@ export const ui = stylex.create({
 	/** A long text in a table wraps in its own column and leaves the other columns in view. */
 	cellText: {
 		display: "inline-block",
-		minWidth: "8rem",
-		maxWidth: "24rem",
+		minWidth: { default: "8rem", [screen.compact]: 0 },
+		maxWidth: { default: "24rem", [screen.compact]: "none" },
 		whiteSpace: "normal",
 		overflowWrap: "anywhere",
 	},

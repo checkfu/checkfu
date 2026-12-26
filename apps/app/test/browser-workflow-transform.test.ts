@@ -51,7 +51,7 @@ it.skipIf(!required && !chrome)(
 						}
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { click, choose, fill, text } = connectionControls(browser)
+								const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 								await browser.send("Page.navigate", {
 									url: `${origin}/automations/${automation.id}`,
 								})
@@ -79,23 +79,21 @@ it.skipIf(!required && !chrome)(
 								await fill('input[id$="workflow-transform-add-map-1-value"]', "{{trigger.item.id}}")
 								await click("Insert step")
 								await text("No model calls")
-								await click("Save workflow")
+								await saveWorkflow()
 								await text("Transform items")
 							}),
 						)
-						await expect
-							.poll(() => client.automations.retrieve(automation.id))
-							.toMatchObject({
-								nodes: {
-									transform_1: {
-										operation: { type: "filter", where: { all: [{ op: "equals", to: true }] } },
-										then: { out: "transform_2" },
-									},
-									transform_2: {
-										operation: { type: "map", fields: { " Order.ID ": "{{trigger.item.id}}" } },
-									},
+						expect(await client.automations.retrieve(automation.id)).toMatchObject({
+							nodes: {
+								transform_1: {
+									operation: { type: "filter", where: { all: [{ op: "equals", to: true }] } },
+									then: { out: "transform_2" },
 								},
-							})
+								transform_2: {
+									operation: { type: "map", fields: { " Order.ID ": "{{trigger.item.id}}" } },
+								},
+							},
+						})
 						const queued = await client.automations.runWithInput(automation.id, { input })
 						await expect
 							.poll(() => client.automationRuns.retrieve(queued.id))

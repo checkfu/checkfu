@@ -15,6 +15,7 @@ import {
 	parseRunOutcome,
 	parseRunPosition,
 	parseRunProgress,
+	recordedError,
 	inlineWorkflowRunId,
 } from "./AutomationRunRecords.ts"
 import type { StoredRunPosition, StoredRunProgress } from "./AutomationRunRecords.ts"
@@ -291,6 +292,7 @@ export const makeStepRecording = ({
 					const nowMs = yield* Clock.currentTimeMillis
 					const completed: AutomationRunStep = {
 						...step,
+						...(step.error === undefined ? {} : { error: recordedError(step.error) }),
 						started_at: startedAt,
 						finished_at: Math.max(startedAt, nowMs),
 					}

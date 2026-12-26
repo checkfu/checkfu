@@ -214,22 +214,24 @@ export const TenantUsageStore = Layer.effect(
 					automation_id: entry.automation_id ?? "",
 					automation_run_id: entry.automation_run_id ?? "",
 				}),
-			list: (filter, options) =>
-				tenants
-					.forTenant(filter.workspace_id)
-					.listUsageLedgerRows(filter, options)
-					.pipe(
-						Effect.map((result) => ({
-							totals: result.totals,
-							machine_ms: result.machine_ms,
-							agent_ms: result.agent_ms,
-							storage: result.storage,
-							entries: result.entries.map(toUsageLedgerRow),
-							...(result.groups === undefined ? {} : { groups: result.groups }),
-							...(result.groups_truncated === undefined ? {} : { groups_truncated: true as const }),
-							next_page: result.next_page,
-						})),
-					),
+			list: ({ actor, ...filter }, options) => {
+				const tenant = tenants.forTenant(filter.workspace_id)
+				return Effect.map(
+					actor === undefined
+						? tenant.listUsageLedgerRows(filter, options)
+						: tenant.listActorUsageRows(actor, filter, options),
+					(result) => ({
+						totals: result.totals,
+						machine_ms: result.machine_ms,
+						agent_ms: result.agent_ms,
+						storage: result.storage,
+						entries: result.entries.map(toUsageLedgerRow),
+						...(result.groups === undefined ? {} : { groups: result.groups }),
+						...(result.groups_truncated === undefined ? {} : { groups_truncated: true as const }),
+						next_page: result.next_page,
+					}),
+				)
+			},
 			series: (filter, granularity) =>
 				tenants.forTenant(filter.workspace_id).aggregateUsageLedgerSeries(filter, granularity),
 		})

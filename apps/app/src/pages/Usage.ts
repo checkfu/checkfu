@@ -284,8 +284,11 @@ export const Usage = Html.component({
 												agent === null
 													? h.span.attrs(sx(ui.muted)).children("No agent")
 													: h.a
-															.attr("href", `/agents/${encodeURIComponent(agent)}`)
-															.attr("title", agent)
+															.attrs({
+																href: `/agents/${encodeURIComponent(agent)}`,
+																title: agent,
+																...sx(ui.cellText),
+															})
 															.children(
 																names?.[agent] ?? h.code.attrs(sx(ui.codeMuted)).children(agent),
 															),
