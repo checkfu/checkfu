@@ -623,7 +623,8 @@ const FixtureLive = FanoutFixture.make(
 								const appended = tenantStore.appendAuditChainRecord({
 									id: `aud_wd_${seq}`,
 									workspace_id: input.workspace_id,
-									expected_sequence: seq - 1,
+									// Every tenth caller read the head before the entry that came first.
+									expected_sequence: seq % 10 === 0 ? seq - 2 : seq - 1,
 									action,
 									actor_id: "key_workerd",
 									resource_id: `res_${seq}`,
@@ -639,7 +640,7 @@ const FixtureLive = FanoutFixture.make(
 								if (!appended.ok) {
 									return yield* Effect.die(new Error(`Failed to append audit record ${seq}`))
 								}
-								prevHead = headHash
+								prevHead = appended.head_hash
 							}
 
 							// Seed usage rows across 3 days for SQLite GROUP BY /usage/series verification.
