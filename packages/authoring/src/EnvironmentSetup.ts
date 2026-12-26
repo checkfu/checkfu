@@ -1,4 +1,8 @@
-import type { EnvironmentNetworking, EnvironmentPackages } from "@checkfu/sdk/Schemas"
+import type {
+	EnvironmentConfig,
+	EnvironmentNetworking,
+	EnvironmentPackages,
+} from "@checkfu/sdk/Schemas"
 
 const npmRegistryHost = "registry.npmjs.org"
 
@@ -53,4 +57,12 @@ export const blockedSetupRegistries = (
 		)
 		return hosts.length === 0 ? [] : [{ manager, hosts }]
 	})
+}
+
+/** Why a machine of this config could not install its packages. */
+export const setupNetworkingProblem = (config: EnvironmentConfig): string | undefined => {
+	const blocked = blockedSetupRegistries(config.networking, config.packages)
+	return blocked.length === 0
+		? undefined
+		: `The environment's setup installs ${blocked.map(({ manager }) => manager).join(", ")} packages, but its networking cannot reach ${blocked.flatMap(({ hosts }) => hosts).join(", ")}. Set networking.allow_package_managers to true, add those hosts to networking.allowed_hosts, or remove the packages.`
 }

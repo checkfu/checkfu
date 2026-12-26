@@ -156,6 +156,7 @@ describe("the fetch client", () => {
 		{ code: "automation_dependency_in_use", id: undefined, expected: undefined },
 		{ code: "automation_dependency_in_use", id: "auto_1/other", expected: undefined },
 		{ code: "idempotency_key_reused", id: "auto_1", expected: undefined },
+		{ code: "newer_code", id: undefined, expected: undefined },
 	])("exposes the blocking Automation when present and typed", async ({ code, id, expected }) => {
 		const { fetch } = recording(
 			409,
@@ -984,8 +985,9 @@ describe("the fetch client", () => {
 
 	it.each([
 		["idempotency_key_reused", "idempotency_key_reused"],
-		["other", undefined],
-	])("exposes registered response codes from fetch (%s)", async (code, expected) => {
+		["newer_code", "newer_code"],
+		["Not a code", undefined],
+	])("exposes well-formed response codes from fetch (%s)", async (code, expected) => {
 		const reply = recording(
 			409,
 			JSON.stringify({ error: { type: "conflict_error", message: "Conflict.", code } }),
