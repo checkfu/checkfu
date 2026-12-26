@@ -2609,3 +2609,22 @@ it("clears a pending create after replay definitively rejects its schedule", () 
 			}),
 		),
 	))
+
+it.each([
+	["fallbacks", "  fallbacks:\n    - id: fixture-model\n", "  fallbacks: []\n"],
+	["effort", "  effort: high\n", "  effort: null\n"],
+])("removes the model's %s when the file leaves it out or empties it", (_, setting, empty) =>
+	Effect.runPromise(
+		testProject(({ apply, write }) =>
+			Effect.gen(function* () {
+				const source = `name: Reporter\nmodel:\n  id: ${model}\n`
+				const actions: Array<string | undefined> = []
+				for (const next of [empty, setting, source, empty, setting, empty]) {
+					yield* write(reporter, source === next ? source : source + next)
+					actions.push(rows(yield* apply([reporter]))[0]?.action)
+				}
+				expect(actions).toEqual(["create", "update", "update", "unchanged", "update", "update"])
+			}),
+		),
+	),
+)

@@ -1,7 +1,7 @@
 import { setupNetworkingProblem } from "@checkfu/authoring/environment-setup"
 import { inputEnvelope } from "@checkfu/authoring/openapi"
 import type { ResourceKind } from "@checkfu/authoring/project"
-import { AGENT_FIELD_DEFAULTS } from "@checkfu/sdk/AgentInput"
+import { AGENT_FIELD_DEFAULTS, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import {
 	memoryStoreProjectDefinition,
 	vaultProjectDefinition,
@@ -333,7 +333,14 @@ export const configurationFields = (
 	body: Definition["body"] | ReturnType<typeof remoteBody>["body"],
 ) =>
 	kind === "agent"
-		? { ...AGENT_FIELD_DEFAULTS, metadata: {}, ...body }
+		? {
+				...AGENT_FIELD_DEFAULTS,
+				metadata: {},
+				...body,
+				...("model" in body
+					? { model: { effort: null, fallbacks: [], ...normalizeAgentModel(body.model) } }
+					: {}),
+			}
 		: kind === "automation"
 			? {
 					...automationSessionDefaults,
