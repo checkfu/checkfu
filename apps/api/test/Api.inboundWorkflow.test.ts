@@ -6319,6 +6319,7 @@ const approvalFixture =
 	}
 
 const acknowledged = (id: string) => ({ method: "answerCallbackQuery", callback_query_id: id })
+const asked = "Request to use publish\n\n"
 const confirmations = (events: ReadonlyArray<SessionEventView>) =>
 	events.flatMap(({ type, result }) => (type === "user.tool_confirmation" ? [result] : []))
 
@@ -6360,7 +6361,7 @@ it(
 				body: acknowledged("cbq-approve"),
 			})
 			yield* until(() => replies.some(({ text }) => text === "Reply to Report this"))
-			expect(updates).toEqual([{ space: "654321", message: "77", text: "Approved." }])
+			expect(updates).toEqual([{ space: "654321", message: "77", text: `${asked}Approved.` }])
 			expect(confirmations(yield* events(id))).toEqual(["allow"])
 			expect(replies.filter(({ text }) => text === "Reply to Report this")).toHaveLength(1)
 
@@ -6369,7 +6370,7 @@ it(
 			expect(updates[1]).toEqual({
 				space: "654321",
 				message: "77",
-				text: "This request was already answered.",
+				text: `${asked}Approved.`,
 			})
 			expect(confirmations(yield* events(id))).toEqual(["allow"])
 		}),
@@ -6393,7 +6394,7 @@ it(
 			yield* press(654_321, 654_321, "cbq-late", prompts[0]?.actions[0]?.id ?? "")
 			yield* until(() => updates.length === 1)
 			expect(updates).toMatchObject([
-				{ text: "This request ended before anyone answered it. The call did not run." },
+				{ text: `${asked}This request ended before anyone answered it. The call did not run.` },
 			])
 			expect(confirmations(yield* events(yield* session(654_321)))).toEqual([])
 		}),
@@ -6431,20 +6432,20 @@ it(
 
 			expect((yield* press(654_322, 654_322, "cbq-deny", deny ?? "")).status).toBe(200)
 			yield* until(() => replies.some(({ space }) => space === "654322"))
-			expect(updates).toEqual([{ space: "654322", message: "77", text: "Denied." }])
+			expect(updates).toEqual([{ space: "654322", message: "77", text: `${asked}Denied.` }])
 			expect(confirmations(yield* events(yield* session(654_322)))).toEqual(["deny"])
 
 			const elsewhere = yield* session(654_323)
-			const asked = (yield* events(elsewhere)).find((event) => event.type.endsWith("tool_use"))
-			expect(yield* confirm(elsewhere, asked?.tool_use_id ?? "")).toBe(200)
+			const waiting = (yield* events(elsewhere)).find((event) => event.type.endsWith("tool_use"))
+			expect(yield* confirm(elsewhere, waiting?.tool_use_id ?? "")).toBe(200)
 			// A press for another conversation's buttons answers nothing there.
 			expect((yield* press(654_322, 654_322, "cbq-crossed", approve ?? "")).status).toBe(200)
 			expect((yield* press(654_323, 654_323, "cbq-after", approve ?? "")).status).toBe(200)
 			yield* until(() => updates.length === 3)
 			expect(updates.slice(1)).toEqual(
 				expect.arrayContaining([
-					{ space: "654322", message: "77", text: "This request was already answered." },
-					{ space: "654323", message: "77", text: "This request was already answered." },
+					{ space: "654322", message: "77", text: "This request can no longer be answered." },
+					{ space: "654323", message: "77", text: `${asked}This request was already answered.` },
 				]),
 			)
 			expect(confirmations(yield* events(elsewhere))).toEqual(["allow"])
@@ -6583,7 +6584,7 @@ it(
 			yield* until(() => true)
 			yield* press(654_321, 654_321, "cbq-hours", prompts[0]?.actions[0]?.id ?? "")
 			yield* until(() => replies.length === 1)
-			expect(updates).toEqual([{ space: "654321", message: "77", text: "Approved." }])
+			expect(updates).toEqual([{ space: "654321", message: "77", text: `${asked}Approved.` }])
 			expect(replies).toEqual([{ space: "654321", text: "Reply to Report this" }])
 		}).pipe(Effect.scoped),
 	),
@@ -6606,7 +6607,7 @@ it(
 				{
 					space: "654321",
 					message: "77",
-					text: "This request ended before anyone answered it. The call did not run.",
+					text: `${asked}This request ended before anyone answered it. The call did not run.`,
 				},
 			])
 			expect(confirmations(yield* events(id))).toEqual([])

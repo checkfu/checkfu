@@ -613,6 +613,8 @@ interface ApprovalPrompt {
 	readonly thread: string
 	readonly receivedAt: number
 	readonly address?: ChannelAddress
+	/** What the message says about the answer a press gave. */
+	readonly decision?: string
 }
 
 /** A press of one of those buttons, answered after the vendor has its acknowledgement. */
@@ -622,8 +624,6 @@ interface PressJob {
 	readonly address: ChannelAddress
 	readonly message: string | null
 	readonly receivedAt: number
-	/** The text the pressed message shows once the press is answered. */
-	readonly decision?: string
 }
 
 const BINDING = "binding"
@@ -710,12 +710,14 @@ const decodeInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json
 const inputOf = (json: string): Schema.Json => Option.getOrNull(decodeInput(json))
 /** A message ends a waiting turn, so a typed answer cancels the calls it means to approve. */
 const TYPED_ANSWER_CANCELS = 'A message to me here, even "yes", cancels this request.'
-const actionPrompt = (pending: ApprovalAsk) => {
-	const summary = approvalSummary({
+const summaryOf = (pending: ApprovalAsk) =>
+	approvalSummary({
 		name: pending.tool_name,
 		server: pending.server_name,
 		input: inputOf(pending.input_json),
 	})
+const actionPrompt = (pending: ApprovalAsk) => {
+	const summary = summaryOf(pending)
 	const asked = `I need approval to use ${pending.tool_name} before I can continue. ${TYPED_ANSWER_CANCELS}`
 	return summary === null ? asked : `${asked}\n${summary}`
 }
@@ -733,11 +735,20 @@ const approvalButtons = (
 		? { text: truncateText(actionPrompt(pending), maxText), actions }
 		: null
 }
+/** The characters MCP gives a tool's name. A server can send any others, and a platform may read those as markup. */
+const TOOL_NAME = /^[A-Za-z0-9_./-]+$/u
+/** What became of a request, as its message shows it afterwards. */
+const answeredText = (tool: string, outcome: string) =>
+	TOOL_NAME.test(tool) ? `Request to use ${tool}\n\n${outcome}` : outcome
 const APPROVED_TEXT = "Approved."
 const DENIED_TEXT = "Denied."
 const ANSWERED_TEXT = "This request was already answered."
 const UNANSWERED_TEXT = "This request ended before anyone answered it. The call did not run."
+const EXPIRED_TEXT =
+	"This request expired: nobody answered it here within 24 hours. Someone with access to this workspace can still approve or deny it."
 const CLOSED_TEXT = "This request can no longer be answered."
+/** How long a press of old buttons can still be told what became of the request. */
+const PROMPT_MS = 7 * REPLY_MS
 const promptKey = (token: string) => `approval:${token}`
 const pressKey = (id: string) => `press:${id}`
 const readActionId = (id: string) => {
@@ -760,14 +771,7 @@ const pressAddress = ({ space, thread, route, base }: ChannelAction): ChannelAdd
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength
 const approvalNotice = (tools: ReadonlyArray<string>, only?: ApprovalAsk) => {
 	const notice = `I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it. ${TYPED_ANSWER_CANCELS}`
-	const summary =
-		only === undefined
-			? null
-			: approvalSummary({
-					name: only.tool_name,
-					server: only.server_name,
-					input: inputOf(only.input_json),
-				})
+	const summary = only === undefined ? null : summaryOf(only)
 	return summary === null ? notice : `${notice}\n${summary}`
 }
 /** With the doubling waits, about 18 minutes. */
@@ -2203,7 +2207,7 @@ const channelObject = Effect.gen(function* () {
 					...(job.address === undefined ? {} : { address: job.address }),
 				} satisfies ApprovalPrompt)
 				yield* forget.schedule(promptKey(token), {
-					after: Duration.millis(REPLY_MS),
+					after: Duration.millis(PROMPT_MS),
 					payload: promptKey(token),
 				})
 			})
@@ -2296,7 +2300,10 @@ const channelObject = Effect.gen(function* () {
 										Effect.catchDefect(() => Effect.succeed({ status: "refused" } as const)),
 									)
 					if (token !== undefined && outcome.status === "refused") {
-						yield* storage.delete(promptKey(token))
+						// An earlier try that failed may have shown its buttons, so they still work.
+						if (request.attempts === 0) {
+							yield* storage.delete(promptKey(token))
+						}
 						yield* keep([{ calls: request.calls, text: true, attempts: 0, at: now }, ...others])
 						continue
 					}
@@ -2821,10 +2828,11 @@ const channelObject = Effect.gen(function* () {
 				const status = (yield* tenants.directory.getWorkspace(owned.workspaceId))?.status
 				const closed = status === "erasing" || status === "erased"
 				const asked = !closed && prompt?.address?.space === job.address.space ? prompt : undefined
-				let decision = job.decision
-				if (decision === undefined) {
-					decision = closed ? CLOSED_TEXT : ANSWERED_TEXT
-					if (asked !== undefined) {
+				let text = CLOSED_TEXT
+				if (asked !== undefined) {
+					const expired = job.receivedAt - asked.receivedAt >= REPLY_MS
+					let decision = asked.decision
+					if (decision === undefined && !expired) {
 						// The same answer the session API's tool confirmation event gives.
 						const answered = yield* sessionRunner
 							.answerToolConfirmation({
@@ -2845,6 +2853,10 @@ const channelObject = Effect.gen(function* () {
 						}
 						if (answered.status === "ok") {
 							decision = job.allow ? APPROVED_TEXT : DENIED_TEXT
+							yield* storage.put(promptKey(job.token), {
+								...asked,
+								decision,
+							} satisfies ApprovalPrompt)
 							const waiting = replyKey(asked.session, asked.turn)
 							const waitingJob = yield* storage.get<ReplyJob>(waiting)
 							if (waitingJob !== undefined) {
@@ -2854,24 +2866,29 @@ const channelObject = Effect.gen(function* () {
 								} satisfies ReplyJob)
 								yield* reschedule(reply, waiting, waiting)
 							}
-						} else {
-							const call = yield* sessionClient
-								.forSession(asked.session)
-								.getToolConfirmation(toolConfirmationId(asked.session, asked.toolUseId))
-								.pipe(Effect.catchDefect(() => Effect.succeed("unread" as const)))
-							if (call === "unread") {
-								yield* reschedule(press, id, id)
-								return
-							}
-							if (call !== null && call.status !== "approved" && call.status !== "denied") {
-								decision = UNANSWERED_TEXT
-							}
 						}
 					}
-					yield* storage.put(key, { ...job, decision } satisfies PressJob)
+					// Read at each press and never stored here, so it is gone with its session.
+					const call = yield* sessionClient
+						.forSession(asked.session)
+						.getToolConfirmation(toolConfirmationId(asked.session, asked.toolUseId))
+						.pipe(Effect.catchDefect(() => Effect.succeed("unread" as const)))
+					if (call === "unread") {
+						yield* reschedule(press, id, id)
+						return
+					}
+					if (call !== null) {
+						decision ??=
+							call.status === "approved" || call.status === "denied"
+								? ANSWERED_TEXT
+								: call.status === "pending" && expired
+									? EXPIRED_TEXT
+									: UNANSWERED_TEXT
+						text = answeredText(call.tool_name, decision)
+					}
 				}
 				const callId = `${key}:update`
-				const updated = yield* updatePrompt(owned, route, job, decision, callId).pipe(
+				const updated = yield* updatePrompt(owned, route, job, text, callId).pipe(
 					Effect.catchDefect(() => Effect.succeed({ status: "uncertain" } as const)),
 				)
 				if (updated === null && asked?.address !== undefined) {
@@ -2886,7 +2903,7 @@ const channelObject = Effect.gen(function* () {
 							state: "pending",
 							address: asked.address,
 						},
-						decision,
+						text,
 						`${callId}:text`,
 						["decision", asked.toolUseId, id],
 						false,

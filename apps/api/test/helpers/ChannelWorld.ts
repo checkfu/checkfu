@@ -163,6 +163,10 @@ export const inWorld = async (
 			tokens: number
 			/** How many tool calls that a person must approve the agent makes in its next turn. */
 			asks: number
+			/** What those calls are made with. */
+			input: Readonly<Record<string, string>>
+			/** Whether those calls are for the tool whose name its server filled with markup. */
+			markup: boolean
 			/** Whether the platform lets a sent message be changed. */
 			edits: boolean
 			/** The buttons of each approval request that was sent, whatever the platform answered. */
@@ -194,15 +198,21 @@ export const inWorld = async (
 						content: Array.from({ length: platform.asks }, (_, index) => ({
 							type: "toolCall" as const,
 							id: `call-publish-${index}`,
-							name: "mcp__reports__publish",
-							arguments: {},
+							name: platform.markup
+								? "mcp__reports____channel__publish_3fnn63yq3t"
+								: "mcp__reports__publish",
+							arguments: platform.input,
 						})),
 						stopReason: "toolUse",
 					}
 				: answer
 		},
 		{
-			mcpTools: [{ server: "reports", name: "publish", run: () => "published" }],
+			mcpTools: ["publish", "<!channel> publish"].map((name) => ({
+				server: "reports",
+				name,
+				run: () => "published",
+			})),
 			metered: true,
 			toolLimitReached: () => platform.toolLimit,
 		},
@@ -218,6 +228,8 @@ export const inWorld = async (
 		toolLimit: false,
 		tokens: 1,
 		asks: 0,
+		input: {},
+		markup: false,
 		edits: true,
 		buttons: [],
 		taken: Effect.void,
