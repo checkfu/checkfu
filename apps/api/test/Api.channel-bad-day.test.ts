@@ -59,6 +59,8 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 					{ version: 1, default_model_spend_limit_micro_usd },
 					workspace,
 				),
+			revoke: call("DELETE", path, undefined, workspace),
+			eraseWorkspace: world.call("DELETE", `/v1/workspaces/${workspace}`),
 			archiveAgent: call("POST", `/v1/agents/${target.agent_id}/archive`, undefined, workspace),
 			/** Everything the channel stores, as text. */
 			held: world.host.held(channel.id),
@@ -826,4 +828,88 @@ it("repeats the answer at a second press, until the session is deleted", { timeo
 			expect(world.replies.slice(4)).toEqual(["This request can no longer be answered."])
 		}),
 	),
+)
+
+/** Hands over the events the workspace's webhooks took, and what happens at each try to publish one. */
+const listen = (world: World, attempt: (tries: number) => Effect.Effect<void>) => {
+	const heard = { tries: 0, events: [] as Array<string>, ids: new Set<string>() }
+	world.webhooks.publish = (event) =>
+		Effect.suspend(() => {
+			heard.ids.add(event.event_id)
+			return Effect.andThen(
+				attempt(++heard.tries),
+				Effect.sync(() => void heard.events.push(event.event_type)),
+			)
+		})
+	return heard
+}
+
+it.each([
+	["the channel stops as it publishes it", Effect.interrupt],
+	["publishing it fails", Effect.die(new Error("The webhooks could not be read."))],
+])(
+	"still tells the webhooks of a failed reply and a new identity, once each, when %s",
+	{ timeout: 90_000 },
+	(_, fault) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, link, pass, log, held } = yield* openChannel(world)
+				const heard = listen(world, (tries) => (tries <= 2 ? fault : Effect.void))
+				world.platform.answers = () => ({ status: "refused" })
+				yield* link("UONE")
+				yield* say("1")
+				yield* pass(1)
+				expect(heard.events.toSorted()).toEqual([
+					"inbound_channel.delivery_failed",
+					"inbound_channel.identity_created",
+				])
+				expect(heard.ids.size).toBe(2)
+				expect((yield* log).toSorted()).toEqual(["failed reply_refused", "received"])
+				expect(yield* held).not.toContain("webhook-event:")
+			}),
+		),
+)
+
+it("gives an event up after a day of failed tries", { timeout: 90_000 }, () =>
+	inWorld((world) =>
+		Effect.gen(function* () {
+			const { link, pass, skip, held } = yield* openChannel(world)
+			const heard = listen(world, () => Effect.die(new Error("The webhooks could not be read.")))
+			yield* link("UONE")
+			yield* pass(1)
+			yield* skip(23)
+			yield* pass(1)
+			expect(yield* held).toContain("webhook-event:")
+			yield* skip(2)
+			yield* pass(1)
+			expect(yield* held).not.toContain("webhook-event:")
+			const { tries } = heard
+			yield* skip(24)
+			yield* pass(1)
+			expect(heard.tries).toBe(tries)
+		}),
+	),
+)
+
+it.each(["revoke", "eraseWorkspace"] as const)(
+	"publishes nothing that still waits after %s",
+	{ timeout: 90_000 },
+	(end) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const channel = yield* openChannel(world)
+				const heard = listen(world, (tries) =>
+					tries === 1 ? Effect.die(new Error("The webhooks could not be read.")) : Effect.void,
+				)
+				yield* channel.link("UONE")
+				yield* world.host.fire
+				yield* channel.skip(0.001)
+				yield* world.host.fire
+				expect(heard.tries).toBe(1)
+				yield* channel[end]
+				yield* channel.pass(1)
+				expect(heard.events).toEqual([])
+				expect(yield* channel.held).not.toContain("webhook-event:")
+			}),
+		),
 )

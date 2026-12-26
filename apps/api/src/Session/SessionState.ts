@@ -540,52 +540,6 @@ export interface JournalStepSummary {
 	readonly compactionSummary: string | null
 }
 
-/** Bounded compaction summary, recent steps, and head commit used to rebuild a lost container. */
-export interface ContainerRebuildSeed {
-	readonly latestCompactionSummary: string | null
-	readonly compactionStepSeq: number | null
-	readonly recentSteps: ReadonlyArray<JournalStepSummary>
-	readonly headCommitId: string | null
-}
-
-/**
- * Rebuild fidelity contract (PR 1.4): if vendor harness home cache is lost on a 2,000-step session,
- * seed the replacement container with the latest compaction summary + bounded recent uncompacted
- * steps + pinned RepoLineageDO head commit ID.
- */
-export const buildContainerRebuildSeed = (
-	steps: ReadonlyArray<JournalStepSummary>,
-	maxRecentSteps = 40,
-): ContainerRebuildSeed => {
-	let latestCompactionIndex = -1
-	let headCommitId: string | null = null
-	for (let i = 0; i < steps.length; i += 1) {
-		const step = steps[i]
-		if (step === undefined) {
-			continue
-		}
-		if (step.commitId !== null) {
-			headCommitId = step.commitId
-		}
-		if (step.compactionSummary !== null && step.compactionSummary.length > 0) {
-			latestCompactionIndex = i
-		}
-	}
-	const compactionStep = latestCompactionIndex >= 0 ? steps[latestCompactionIndex] : undefined
-	const afterCompaction =
-		latestCompactionIndex >= 0 ? steps.slice(latestCompactionIndex + 1) : steps
-	const recentSteps =
-		afterCompaction.length > maxRecentSteps
-			? afterCompaction.slice(afterCompaction.length - maxRecentSteps)
-			: afterCompaction
-	return {
-		latestCompactionSummary: compactionStep?.compactionSummary ?? null,
-		compactionStepSeq: compactionStep?.stepSeq ?? null,
-		recentSteps,
-		headCommitId,
-	}
-}
-
 /** The agent, environment and model a new session shares with an existing one. */
 export const sameAgentAs = (meta: {
 	readonly agentId: string

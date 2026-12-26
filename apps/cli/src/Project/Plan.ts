@@ -10,8 +10,10 @@ import {
 	matchesConfiguration,
 	configurationFields,
 	desiredBody,
+	environmentProblem,
 	fingerprint,
 	invalidAutomationSkill,
+	keptSettings,
 	listLiveAutomations,
 	makeAutomationAgentPinResolver,
 	readRemote,
@@ -120,6 +122,13 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 	return fingerprint(resolved) === pending.hash ? resolved : undefined
 }
 
+const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
+	`--prune does not archive a ${kind === "vault" ? "vault" : "memory store"}. If it is no longer needed, run \`checkfu ${
+		kind === "vault"
+			? `vaults archive --vault-id ${id}`
+			: `memory-stores archive --memory-store-id ${id}`
+	}\`, then apply with --prune.`
+
 export const planProject = (
 	client: CheckfuClient,
 	project: Effect.Success<ReturnType<typeof loadProject>>,
@@ -130,7 +139,7 @@ export const planProject = (
 	Effect.gen(function* () {
 		const { api } = client
 		const applied = new Map<string, AppliedReference>()
-		const blockedFiles = new Set<string>()
+		const blockedFiles = new Map<string, string | undefined>()
 		const pinAutomationAgent = yield* makeAutomationAgentPinResolver(api, project.resources.length)
 		const resources: Array<PlannedResource> = []
 		for (const source of project.resources) {
@@ -146,9 +155,17 @@ export const planProject = (
 				pending !== undefined && current !== null && current.archived_at === null
 			const replay =
 				pending === undefined || activeOverlap ? undefined : pendingDefinition(source, pending)
-			const deferredReferences = source.references.filter(({ target }) => !applied.has(target))
+			// A budget and a webhook name an agent without a version, so a blocked one still resolves.
+			const byIdOnly = definition.kind === "budget" || definition.kind === "webhook"
+			const resolve = (target: string): AppliedReference | undefined => {
+				const id = byIdOnly ? blockedFiles.get(target) : undefined
+				return applied.get(target) ?? (id === undefined ? undefined : { id })
+			}
+			const deferredReferences = source.references.filter(
+				({ target }) => resolve(target) === undefined,
+			)
 			const requested = desiredBody(
-				withReferenceIds(source, (ref) => applied.get(ref.target)),
+				withReferenceIds(source, (ref) => resolve(ref.target)),
 				replacing || pending !== undefined ? null : current,
 			)
 			const desired =
@@ -218,6 +235,24 @@ export const planProject = (
 								}
 							: { file, action: "update", id: current.id, fields }
 			}
+			if (
+				pending === undefined &&
+				(row.action === "create" || (row.action === "update" && row.fields?.includes("config")))
+			) {
+				const reason = environmentProblem(desired, row.action === "update" ? current : null)
+				if (reason !== undefined) {
+					row = { ...row, action: "blocked", reason }
+				}
+			}
+			if (current !== null && (row.action === "unchanged" || row.action === "update")) {
+				const kept = keptSettings(source.definition, current)
+				if (kept.length > 0) {
+					row = {
+						...row,
+						reason: `The file leaves out ${kept.map((field) => `config.${field}`).join(", ")}, so the saved values stay. Set config.networking to replace the whole config.`,
+					}
+				}
+			}
 			const blockedTarget = deferredReferences.find(({ target }) => blockedFiles.has(target))
 			if (blockedTarget !== undefined && row.action !== "blocked" && row.action !== "unchanged") {
 				row = {
@@ -247,15 +282,13 @@ export const planProject = (
 			}
 			// A blocked resource keeps its id, so a reference to it is not compared as a path.
 			if (row.action === "blocked") {
-				blockedFiles.add(file)
-				if (
-					current !== null &&
-					!replacing &&
-					pending === undefined &&
-					current.type !== "agent" &&
-					entry?.kind === definition.kind
-				) {
-					applied.set(file, { id: current.id })
+				const kept =
+					current !== null && !replacing && pending === undefined && entry?.kind === definition.kind
+						? current
+						: undefined
+				blockedFiles.set(file, kept?.id)
+				if (kept !== undefined && kept.type !== "agent") {
+					applied.set(file, { id: kept.id })
 				}
 			}
 			if (current !== null && (row.action === "unchanged" || row.action === "update")) {
@@ -300,7 +333,7 @@ export const planProject = (
 						id: entry.id,
 						reason:
 							entry.kind === "memory_store" || entry.kind === "vault"
-								? "Source file is missing. Archive the resource explicitly if it is no longer needed."
+								? `Source file is missing. ${archiveFirst(entry.kind, entry.id)}`
 								: `Source file is missing. Use --prune to ${entry.kind === "webhook" ? "delete" : "archive"} it.`,
 					},
 					remote: null,
@@ -315,7 +348,7 @@ export const planProject = (
 							file,
 							action: "blocked",
 							id: entry.id,
-							reason: "Archive the resource explicitly if it is no longer needed.",
+							reason: `Source file is missing. ${archiveFirst(remote.type, entry.id)}`,
 						},
 						remote,
 					})
@@ -427,7 +460,7 @@ export const planProject = (
 			project.channels,
 			project.missing,
 			state,
-			(path) => applied.get(path)?.id,
+			(path) => applied.get(path)?.id ?? blockedFiles.get(path),
 			options,
 		)
 		const channelUsers = yield* channelDependents(

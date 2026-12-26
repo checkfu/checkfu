@@ -67,7 +67,12 @@ export const SessionHostCalls = {
 			text: Schema.String,
 			outcome_unconfirmed: Schema.optionalKey(Schema.Literal(true)),
 			listed_price: Schema.optionalKey(
-				Schema.Struct({ input: Schema.Finite, output: Schema.Finite }),
+				Schema.Struct({
+					input: Schema.Finite,
+					output: Schema.Finite,
+					cache_read: Schema.optionalKey(Schema.Finite),
+					cache_write: Schema.optionalKey(Schema.Finite),
+				}),
 			),
 		}),
 	},

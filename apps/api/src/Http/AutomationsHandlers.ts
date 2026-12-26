@@ -178,7 +178,7 @@ import {
 } from "./HttpHelpers.ts"
 import { byResourceName, creationTimeRange, hydratePage, listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
-import { requireMountScopes } from "./ApiKeyAuth.ts"
+import { requireMountScopes, requireScope } from "./ApiKeyAuth.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { settledVersion } from "../Session/UnpinnedVersion.ts"
@@ -193,6 +193,8 @@ const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 const MAX_LIVE_AUTOMATIONS = 100
 const MAX_DECISION_LABELS = 500
 const CALIBRATION_GROUP = 20
+const ASKING_AGAIN_NEEDS_WRITE =
+	"Asking the decision model again needs automations:write; saved answers can be read with automations:read. A workspace member, admin or owner, or an API key with automations:write, can ask."
 const CREATE_CMD_KEY = "$internal:create_cmd"
 const BATCH_NODE = "batch"
 const DONE_ITEMS_PAGE = 200
@@ -317,6 +319,8 @@ const IdleTurnPayload = Schema.fromJsonString(
 	}),
 )
 const decodeIdleTurnPayload = Schema.decodeUnknownOption(IdleTurnPayload)
+const pausedTurn = (payloadJson: string): boolean =>
+	Option.getOrUndefined(decodeIdleTurnPayload(payloadJson))?.stop_reason.type === "requires_action"
 
 const decisionFeedbackKey = (id: AutomationId, node: string): string => `${id}:${node}`
 
@@ -572,7 +576,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				.listEvents({
 					turn: 1,
 					order: "desc",
-					limit: 1,
+					limit: 2,
 					types: ["session.status_running", "session.status_idle", "session.status_terminated"],
 				})
 				.pipe(
@@ -580,7 +584,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						Effect.succeed({ data: [], nextAfterSeq: null, hasMore: false }),
 					),
 				)
-			const latest = page.data.find((ev) => ev.turn === 1)
+			const [last, before] = page.data.filter((ev) => ev.turn === 1)
+			// Archiving a session adds a termination to its latest turn, also when that turn had ended.
+			const latest =
+				last?.type === "session.status_terminated" &&
+				before?.type === "session.status_idle" &&
+				!pausedTurn(before.payloadJson)
+					? before
+					: last
 			if (latest === undefined) {
 				return undefined
 			}
@@ -1201,6 +1212,21 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const labels = parseDecisionLabels(yield* stub.getDecisionFeedback(key))
 			const exits = new Set(questionExits(decision.question))
 			const judge = budgeted(yield* Judgment, workspaceId)
+			const mayAsk = yield* Effect.cached(
+				Effect.gen(function* () {
+					yield* requireScope("automations:write", ASKING_AGAIN_NEEDS_WRITE)
+					const workspace = yield* tenants.directory.getWorkspace(workspaceId)
+					if (workspace?.status === "archived") {
+						return yield* rejectArchived(
+							`Workspace ${workspaceId} is archived, so the decision model is not asked again until it is restored.`,
+							workspaceId,
+						)
+					}
+					if (yield* tenants.workspacePaused(workspaceId)) {
+						return yield* rejectWorkspacePaused(workspaceId)
+					}
+				}),
+			)
 			const identity = (item: typeof decision) => {
 				const { sure_at: _threshold, ...question } = item.question
 				return canonicalJson({
@@ -1229,6 +1255,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (known !== null) {
 					return { run, expected_exit, probabilities: known, asked: false }
 				}
+				yield* mayAsk
 				const result = yield* judge
 					.ask({
 						automation_id: id,

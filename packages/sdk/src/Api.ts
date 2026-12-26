@@ -1301,6 +1301,9 @@ export const PublishAgentBody = Schema.Struct({
 /** Decoded request body type for publishing an agent's draft. */
 export type PublishAgentBody = typeof PublishAgentBody.Type
 
+const ENVIRONMENT_SECRETS =
+	"Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead."
+
 /** Request body schema for creating a new execution environment. */
 export const CreateEnvironmentBody = Schema.Struct({
 	name: EnvironmentName.check(isNotBlank("Environment name"), hasNoControlCharacters).annotate({
@@ -1316,7 +1319,7 @@ export const CreateEnvironmentBody = Schema.Struct({
 	),
 	config: Schema.optionalKey(
 		EnvironmentConfigInput.annotate({
-			description: "Environment configuration. Omitted networking uses the default policy.",
+			description: `Environment configuration. Omitted networking uses the default policy. ${ENVIRONMENT_SECRETS}`,
 		}),
 	),
 })
@@ -1347,8 +1350,7 @@ export const UpdateEnvironmentBody = Schema.Struct({
 	),
 	config: Schema.optionalKey(
 		EnvironmentConfigUpdateInput.annotate({
-			description:
-				"The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
+			description: `The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. ${ENVIRONMENT_SECRETS}`,
 		}),
 	),
 })
@@ -2089,7 +2091,7 @@ export const SessionRunResource = Schema.Struct({
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	stop_reason: Schema.NullOr(Schema.Union([RequiresActionStopReason, StopReason])).annotate({
 		description:
-			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated.",
+			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated. For a failed run, error holds the reason.",
 	}),
 	held_by: Schema.optionalKey(
 		Schema.NullOr(StopReason).annotate({
@@ -7330,6 +7332,10 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Bind an agent to an incoming channel")
+			.annotate(
+				OpenApi.Description,
+				"Connect an agent to a bot in Slack, Discord, Telegram, WhatsApp, Microsoft Teams or another chat app, so that it answers the messages people send there. The integration catalog lists every channel type.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "create",
@@ -7466,7 +7472,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Summary, "List a channel's events")
 			.annotate(
 				OpenApi.Description,
-				"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
+				"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. When the agent did not answer in Slack, Telegram or another chat app, the event's reason says why; for turn_failed, read the error at GET /v1/sessions/{session_id}/runs.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
@@ -8636,7 +8642,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Update an agent")
 			.annotate(
 				OpenApi.Description,
-				"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
+				"Change an agent's name, model, system prompt, tools, attached memory stores or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -8725,7 +8731,7 @@ const Environments = HttpApiGroup.make("environments")
 			.annotate(OpenApi.Summary, "Create an environment")
 			.annotate(
 				OpenApi.Description,
-				"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size.",
+				"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "environments",
@@ -9771,7 +9777,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Change an eval set")
 			.annotate(
 				OpenApi.Description,
-				"Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran.",
+				"Rename an eval set, or give it new cases or graders, which makes its next version. To add a case, send it with the cases the set has. Runs keep the version they ran.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalSets",
@@ -9809,7 +9815,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run an eval set")
 			.annotate(
 				OpenApi.Description,
-				"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
+				"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -10004,7 +10010,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "List runs across sessions")
 			.annotate(
 				OpenApi.Description,
-				"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group.",
+				"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "runs",
@@ -10163,7 +10169,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Retrieve a session run")
 			.annotate(
 				OpenApi.Description,
-				"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
+				"Retrieve one run of a session: its status, the agent's last message, why it stopped, the error that made it fail, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.runs",
@@ -10560,7 +10566,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Compact a session's context")
 			.annotate(
 				OpenApi.Description,
-				"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
+				"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. When the model cannot write the summary, the answer is 409 and says why, or 503 when its provider may answer later. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -11003,7 +11009,7 @@ const Automations = HttpApiGroup.make("automations")
 					groupDescription: "Create, test, edit, publish, run and pause automations",
 				},
 				"x-checkfu-endpoint": { group: "automations", endpoint: "testAutomation" },
-				"x-checkfu-mcp": { name: "automations_testAutomation", readOnly: true },
+				"x-checkfu-mcp": { name: "automations_testAutomation", destructive: false },
 			}),
 	)
 	.add(
@@ -11779,7 +11785,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Compare thresholds for a workflow decision")
 			.annotate(
 				OpenApi.Description,
-				"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one.",
+				"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations",
@@ -12332,7 +12338,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			.annotate(OpenApi.Summary, "Create an artifact")
 			.annotate(
 				OpenApi.Description,
-				`Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. ${ARTIFACT_UPLOAD_LIMIT}`,
+				`Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. ${ARTIFACT_UPLOAD_LIMIT}`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts",
@@ -12447,7 +12453,7 @@ const Artifacts = HttpApiGroup.make("artifacts")
 			.annotate(OpenApi.Summary, "Create an artifact version")
 			.annotate(
 				OpenApi.Description,
-				`Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. ${ARTIFACT_UPLOAD_LIMIT}`,
+				`Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. ${ARTIFACT_UPLOAD_LIMIT}`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "artifacts.versions",
@@ -13206,7 +13212,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 			.annotate(OpenApi.Summary, "Archive a memory store")
 			.annotate(
 				OpenApi.Description,
-				"Make a memory store read-only and stop new sessions from attaching it",
+				"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores",
@@ -13388,7 +13394,7 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 			.annotate(OpenApi.Summary, "Update a memory")
 			.annotate(
 				OpenApi.Description,
-				"Correct or replace a memory's content, optionally only if it is unchanged since it was read",
+				"Change a memory: correct or replace its content, optionally only if it is unchanged since it was read",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores.memories",
@@ -14834,7 +14840,7 @@ const Audit = HttpApiGroup.make("audit")
 			.annotate(OpenApi.Summary, "List audit records")
 			.annotate(
 				OpenApi.Description,
-				"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first.",
+				"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "audit",

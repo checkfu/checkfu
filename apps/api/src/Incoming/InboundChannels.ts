@@ -13,7 +13,7 @@ import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
 import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { MAX_MESSAGE_TEXT_LENGTH, SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
-import type { MessageImage } from "@checkfu/domain/Session"
+import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
 import {
 	channelActionLimits,
 	channelActionRequest,
@@ -74,8 +74,9 @@ import {
 import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { canonicalJson } from "@checkfu/sdk/Security"
 import * as Callback from "alchemy/Callback"
-import type { RuntimeContext } from "alchemy/RuntimeContext"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
+import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
@@ -97,7 +98,6 @@ import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { openCounted, unpinnedVersion } from "../Session/UnpinnedVersion.ts"
 import { AuditStore, appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { publishVaultEvent } from "../Connection/VaultEvents.ts"
-import type { ChannelDocumentRequest, ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { placedObjectCalls } from "../Placement.ts"
 import { approvalSummary } from "../Session/ApprovalSummary.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
@@ -152,9 +152,9 @@ import {
 	channelImage,
 	channelDocuments,
 	makeInboundChannelImages,
-	unreadAttachment,
 	undeliveredAttachments,
 } from "./InboundChannelImages.ts"
+import type { ChannelAttachments } from "./InboundChannelImages.ts"
 import { channelSendFailure, InboundChannelVault } from "./InboundChannelVault.ts"
 import type { ChannelSendOutcome } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
@@ -309,7 +309,9 @@ interface Service {
 		workspace: WorkspaceId,
 		sender: string,
 		vaultIds: ReadonlyArray<VaultId>,
-	) => Effect.Effect<ChannelIdentity | "conflict" | { readonly inactive_vault: string } | null>
+	) => Effect.Effect<
+		ChannelIdentity | "conflict" | "pending" | { readonly inactive_vault: string } | null
+	>
 	/** A code that links the sender who types it, or why the channel offers none. */
 	readonly createPairingCode: (
 		id: string,
@@ -414,23 +416,10 @@ interface Binding {
 	readonly apiOrigin?: string
 }
 
-interface DeliveryJob {
-	readonly deliveryId: string
+interface DeliveryJob extends ChannelAttachments {
 	readonly position: number
 	readonly thread: string
 	readonly text: string
-	readonly receivedAt: number
-	readonly file?: ChannelImageRequest
-	readonly image?: MessageImage | null
-	/** Says why `file` is not delivered, when `image` is null for that. */
-	readonly imageLine?: string
-	readonly documents?: ReadonlyArray<ChannelDocumentRequest>
-	/** One line for each of `documents`, kept once they are mounted so a retry sends the same text. */
-	readonly documentLines?: ReadonlyArray<string>
-	/** When an attachment first could not be read for now. */
-	readonly unreadSince?: number
-	/** A defect while an attachment was prepared is in the log, which later tries do not repeat. */
-	readonly defectLogged?: true
 	readonly address?: ChannelAddress
 	readonly kind?: "direct" | "shared"
 	readonly sender?: string
@@ -520,6 +509,7 @@ type CreatedPairingCode =
 	| "unvouched"
 	| "sender_vaults"
 	| "too_many"
+	| "pending"
 	| null
 
 interface IdentityPage {
@@ -608,12 +598,6 @@ const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 /** How long a message waits for its session to take it. */
 const ADMIT_MS = 10 * 60 * 1000
-/** How long after its arrival a message waits for an attachment that cannot be read for now. The messages behind it wait too, so the time is not counted from its turn; one whose turn comes later still gets a second try, unless the first was slow. */
-const ATTACHMENT_MS = 2 * 60 * 1000
-const SLOW_READ_MS = 5000
-/** A message this close to its own limit waits for no attachment, so that at least its text arrives. */
-const ADMIT_MARGIN_MS = 60 * 1000
-const LATE_ATTACHMENT = "It could not be prepared in time."
 /** Why a message from the chat was dropped or a reply to it was not sent, as the webhook event names it. */
 type DeliveryFailure =
 	| ReplyFailure
@@ -719,6 +703,10 @@ const pairingReplyKey = (deliveryId: string) => `pairing-reply:${deliveryId}`
 const EVENT = "event:"
 const EVENT_COUNT = "event-count"
 const EVENT_SEQUENCE = "event-sequence"
+/** An event the workspace's webhooks have not taken yet. */
+const WEBHOOK_EVENT = "webhook-event:"
+/** How long an event is offered to them before it is given up. */
+const WEBHOOK_EVENT_MS = 24 * 60 * 60 * 1000
 const EVENT_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const MAX_EVENTS = 1000
 const EVENT_SWEEP = 8
@@ -1295,6 +1283,7 @@ const channelObject = Effect.gen(function* () {
 				sessionClient,
 			} = services
 			const { storage: stored } = yield* ObjectState
+			const runtime = yield* RuntimeContext
 			// A delivery or a send can still be at work when the channel is erased, so every write asks first.
 			const storage = {
 				...stored,
@@ -1339,7 +1328,56 @@ const channelObject = Effect.gen(function* () {
 				yield* storage.put(EVENT_COUNT, count - stale.length)
 			})
 
-			// Tells the workspace's webhooks; the same failure of the same job is one event however often it is reported.
+			const publishEvent: Callback.Callback<string> = yield* Callback.makeCallback(
+				"publishChannelEvent",
+				(key: string) =>
+					Effect.orDie(
+						Effect.gen(function* () {
+							const event = yield* storage.get<WebhookEventPublication>(key)
+							if (event === undefined || webhookEvents === undefined) {
+								return
+							}
+							const late = (yield* Clock.currentTimeMillis) - event.occurred_at >= WEBHOOK_EVENT_MS
+							yield* webhookEvents.publish(event).pipe(
+								Effect.catchCauseIf(
+									(cause) => late && !Cause.hasInterrupts(cause),
+									(cause) => Effect.logWarning("Webhook event given up", event.event_id, cause),
+								),
+							)
+							yield* storage.delete(key)
+						}),
+					),
+			)
+
+			/** Queues an event for the workspace's webhooks. The same `occasion` is the same event, however often it is queued. */
+			const queueEvent = Effect.fnUntraced(function* (
+				workspaceId: WorkspaceId,
+				channelId: string,
+				event_type: WebhookEventPublication["event_type"],
+				occasion: ReadonlyArray<string | number>,
+				data: NonNullable<WebhookEventPublication["data"]>,
+			) {
+				if (webhookEvents === undefined) {
+					return
+				}
+				const id = yield* sha256Json(digest, [channelId, ...occasion])
+				const event: WebhookEventPublication = {
+					event_id: `evt_inbound_channel_${id.slice(0, 32)}`,
+					event_type,
+					resource_type: "inbound_channel",
+					resource_id: channelId,
+					workspace_id: workspaceId,
+					occurred_at: yield* Clock.currentTimeMillis,
+					data,
+				}
+				const key = `${WEBHOOK_EVENT}${event.event_id}`
+				yield* storage.put(key, event)
+				yield* publishEvent
+					.schedule(key, { after: "1 second", payload: key })
+					.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+			})
+
+			// Logs a failure and queues its event; the same failure of the same job is one event however often it is reported.
 			const reportFailure = Effect.fnUntraced(function* (
 				{ channel, workspaceId }: Pick<Binding, "channel" | "workspaceId">,
 				thread: string,
@@ -1348,66 +1386,45 @@ const channelObject = Effect.gen(function* () {
 				about: {
 					readonly sender?: string | undefined
 					readonly session?: SessionId
-					/** Stores that what failed is over, together with the log line, so a stop leaves both or neither. */
+					/** Stores that what failed is over, together with the log line and the event, so a stop leaves all or none. */
 					readonly ended?: Effect.Effect<unknown>
 				} = {},
 			) {
 				const { sender, session, ended = Effect.void } = about
 				yield* storage.transaction(
-					Effect.andThen(
-						ended,
-						record(channel.id, "failed", thread, {
+					Effect.gen(function* () {
+						yield* ended
+						yield* record(channel.id, "failed", thread, {
 							reason,
 							...senderOf(sender),
 							...(session === undefined ? {} : { session_id: session }),
-						}),
-					),
+						})
+						const conversation = yield* conversationIdOf(digest, channel.id, thread)
+						const stored = yield* storage.get<Conversation>(conversationKey(conversation))
+						yield* queueEvent(
+							workspaceId,
+							channel.id,
+							"inbound_channel.delivery_failed",
+							[job, reason],
+							{ reason, ...(stored === undefined ? {} : { conversation_id: conversation }) },
+						)
+					}),
 				)
-				if (webhookEvents === undefined) {
-					return
-				}
-				const conversation = yield* conversationIdOf(digest, channel.id, thread)
-				const stored = yield* storage.get<Conversation>(conversationKey(conversation))
-				const id = yield* sha256Json(digest, [channel.id, job, reason])
-				yield* webhookEvents
-					.publish({
-						event_id: `evt_inbound_channel_${id.slice(0, 32)}`,
-						event_type: "inbound_channel.delivery_failed",
-						resource_type: "inbound_channel",
-						resource_id: channel.id,
-						workspace_id: workspaceId,
-						occurred_at: yield* Clock.currentTimeMillis,
-						data: { reason, ...(stored === undefined ? {} : { conversation_id: conversation }) },
-					})
-					.pipe(
-						Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
-					)
 			})
 			/** Tells the workspace's webhooks that a sender got an identity; `occasion` tells one link of a sender from the next. */
-			const reportIdentity = Effect.fnUntraced(function* (
+			const reportIdentity = (
 				workspaceId: WorkspaceId,
 				channelId: string,
 				identityId: string,
 				occasion: string | number,
-			) {
-				if (webhookEvents === undefined) {
-					return
-				}
-				const id = yield* sha256Json(digest, [channelId, identityId, occasion])
-				yield* webhookEvents
-					.publish({
-						event_id: `evt_inbound_channel_${id.slice(0, 32)}`,
-						event_type: "inbound_channel.identity_created",
-						resource_type: "inbound_channel",
-						resource_id: channelId,
-						workspace_id: workspaceId,
-						occurred_at: yield* Clock.currentTimeMillis,
-						data: { identity_id: identityId },
-					})
-					.pipe(
-						Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
-					)
-			})
+			) =>
+				queueEvent(
+					workspaceId,
+					channelId,
+					"inbound_channel.identity_created",
+					[identityId, occasion],
+					{ identity_id: identityId },
+				)
 			let bearer: (Bearer & { readonly authorization: string }) | undefined
 
 			const keysFor = Effect.fnUntraced(function* (
@@ -2784,111 +2801,25 @@ const channelObject = Effect.gen(function* () {
 						),
 					)
 				}
-				let defectLogged = job.defectLogged === true
-				const orRetry = Effect.catchDefect((defect) => {
-					if (defectLogged) {
-						return Effect.succeed("retry" as const)
-					}
-					defectLogged = true
-					return Effect.as(
-						Effect.logWarning("An attachment could not be prepared", {
-							channel: owned.channel.id,
-							delivery: job.deliveryId,
-							defect,
-						}),
-						"retry" as const,
-					)
-				})
-				const triedAt = yield* Clock.currentTimeMillis
-				/** Set once this try gave a slow file up: the channel waits meanwhile, so its other files get less time. */
-				let readMs: number | undefined
-				const waitsForAttachment = Effect.fnUntraced(function* (latest: DeliveryJob) {
-					const now = yield* Clock.currentTimeMillis
-					const waited = now - job.receivedAt
-					if (
-						(waited >= ATTACHMENT_MS &&
-							(job.unreadSince !== undefined || now - triedAt >= SLOW_READ_MS)) ||
-						waited >= ADMIT_MS - ADMIT_MARGIN_MS
-					) {
-						if (now - triedAt >= SLOW_READ_MS) {
-							readMs = SLOW_READ_MS
-						}
-						return false
-					}
-					if (job.unreadSince === undefined || defectLogged !== (job.defectLogged === true)) {
-						yield* storage.put(jobKey(job.deliveryId), {
-							...latest,
-							unreadSince: job.unreadSince ?? now,
-							...(defectLogged ? { defectLogged } : {}),
-						})
-					}
-					return true
-				})
-				let image = job.image ?? null
-				let imageLine = job.imageLine
-				if (job.file !== undefined && job.image === undefined) {
-					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
-					if (view === null) {
-						return "retry"
-					}
-					const prepared = yield* images
-						.prepare(owned, owned.channel.type, job.file, view, job.deliveryId)
-						.pipe(orRetry)
-					if (prepared === "retry" && (yield* waitsForAttachment(job))) {
-						return "retry"
-					}
-					if (prepared !== "retry" && "image" in prepared) {
-						image = prepared.image
-					} else {
-						imageLine =
-							prepared === "retry" ? unreadAttachment(job.file, LATE_ATTACHMENT) : prepared.line
-					}
-				}
-				const withImage: DeliveryJob = {
-					...job,
-					...(job.file === undefined ? {} : { image }),
-					...(imageLine === undefined ? {} : { imageLine }),
-				}
-				if (job.file !== undefined && job.image === undefined) {
+				const prepared = yield* images.attachments(
+					owned,
+					owned.channel.type,
+					job,
+					sessionRunner.getSession(session, owned.workspaceId),
+					job.receivedAt + ADMIT_MS,
+				)
+				if (prepared.job !== job) {
 					// Fence the message content before a command whose receipt could be lost.
-					yield* storage.put(jobKey(job.deliveryId), withImage)
+					yield* storage.put(jobKey(job.deliveryId), {
+						...job,
+						...prepared.job,
+					} satisfies DeliveryJob)
 				}
-				let documentLines = job.documentLines ?? []
-				if (job.documents !== undefined && job.documentLines === undefined) {
-					const view = yield* sessionRunner.getSession(session, owned.workspaceId)
-					if (view === null) {
-						return "retry"
-					}
-					const resources = [...view.resources]
-					const lines: Array<string> = []
-					for (const [index, document] of job.documents.entries()) {
-						const prepared = yield* images
-							.prepareDocument(
-								owned,
-								owned.channel.type,
-								document,
-								{ ...view, resources },
-								job.deliveryId,
-								index,
-								readMs,
-							)
-							.pipe(orRetry)
-						if (prepared === "retry") {
-							if (yield* waitsForAttachment(withImage)) {
-								return "retry"
-							}
-							lines.push(unreadAttachment(document, LATE_ATTACHMENT))
-							continue
-						}
-						lines.push(prepared.line)
-						if (prepared.mount !== undefined) {
-							resources.push(prepared.mount)
-						}
-					}
-					documentLines = lines
-					yield* storage.put(jobKey(job.deliveryId), { ...withImage, documentLines })
+				if (prepared.status === "wait") {
+					return "retry"
 				}
-				const written = [job.text, imageLine ?? "", ...documentLines]
+				const { image = null, imageLine = "", documentLines = [] } = prepared.job
+				const written = [job.text, imageLine, ...documentLines]
 					.filter((line) => line !== "")
 					.join("\n")
 				if (written === "" && image === null) {
@@ -4708,14 +4639,23 @@ const channelObject = Effect.gen(function* () {
 				return queued ? accepted : ignored
 			})
 
+			/** The binding the workspace owns, "pending" while its channel waits for one, or null. */
+			const ownedBy = Effect.fnUntraced(function* (workspace: WorkspaceId) {
+				const owned = yield* binding
+				if (owned === undefined) {
+					const pending = yield* storage.get<PendingChannel>(SETUP)
+					return pending?.workspaceId === workspace ? ("pending" as const) : null
+				}
+				return owned.workspaceId === workspace ? owned : null
+			})
+
 			const conversations = Effect.fnUntraced(function* (
 				workspace: WorkspaceId,
 				after: string | undefined,
 				limit: number,
 				sender: string | undefined,
 			) {
-				const owned = yield* binding
-				if (owned?.workspaceId !== workspace) {
+				if ((yield* ownedBy(workspace)) === null) {
 					return null
 				}
 				const rows: Array<Conversation> = []
@@ -4753,9 +4693,9 @@ const channelObject = Effect.gen(function* () {
 				sender: string,
 				vaultIds: ReadonlyArray<VaultId>,
 			) {
-				const owned = yield* binding
-				if (owned?.workspaceId !== workspace) {
-					return null
+				const owned = yield* ownedBy(workspace)
+				if (owned === null || owned === "pending") {
+					return owned
 				}
 				const inactive = yield* inactiveVault(workspace, vaultIds)
 				if (inactive !== null) {
@@ -4767,7 +4707,7 @@ const channelObject = Effect.gen(function* () {
 					vaultIds: [...new Set(vaultIds)],
 					createdAt: yield* Clock.currentTimeMillis,
 				}
-				const outcome = yield* storage.transaction(
+				return yield* storage.transaction(
 					Effect.gen(function* () {
 						const key = identityKey(identity.id)
 						if ((yield* binding) === undefined) {
@@ -4777,13 +4717,10 @@ const channelObject = Effect.gen(function* () {
 							return "conflict" as const
 						}
 						yield* storage.put(key, identity)
+						yield* reportIdentity(workspace, owned.channel.id, identity.id, identity.createdAt)
 						return identity
 					}),
 				)
-				if (outcome === identity) {
-					yield* reportIdentity(workspace, owned.channel.id, identity.id, identity.createdAt)
-				}
-				return outcome
 			})
 
 			const createPairingCode = Effect.fnUntraced(function* (
@@ -4792,9 +4729,9 @@ const channelObject = Effect.gen(function* () {
 				createdBy: string,
 				expiresInSeconds: number = DEFAULT_PAIRING_SECONDS,
 			) {
-				const owned = yield* binding
-				if (owned?.workspaceId !== workspace) {
-					return null
+				const owned = yield* ownedBy(workspace)
+				if (owned === null || owned === "pending") {
+					return owned
 				}
 				if (!vouchesForSender(owned.channel.type)) {
 					return "unvouched" as const
@@ -4838,7 +4775,7 @@ const channelObject = Effect.gen(function* () {
 				after: string | undefined,
 				limit: number,
 			) {
-				if ((yield* binding)?.workspaceId !== workspace) {
+				if ((yield* ownedBy(workspace)) === null) {
 					return null
 				}
 				const listed = yield* storage.list<ChannelIdentity>({
@@ -5093,9 +5030,7 @@ const channelObject = Effect.gen(function* () {
 				before: string | undefined,
 				limit: number,
 			) {
-				const owner =
-					(yield* binding)?.workspaceId ?? (yield* storage.get<PendingChannel>(SETUP))?.workspaceId
-				if (owner !== workspace) {
+				if ((yield* ownedBy(workspace)) === null) {
 					return null
 				}
 				const cutoff = (yield* Clock.currentTimeMillis) - EVENT_RETENTION_MS
@@ -5463,7 +5398,12 @@ const channelObject = Effect.gen(function* () {
 											}
 											yield* storage.put(REVOKED, workspace)
 											yield* storage.delete(BINDING)
-											for (const prefix of [IDENTITY, PAIRING_OFFER, PAIRING_TRIES]) {
+											for (const prefix of [
+												IDENTITY,
+												PAIRING_OFFER,
+												PAIRING_TRIES,
+												WEBHOOK_EVENT,
+											]) {
 												const linked = yield* storage.list({ prefix })
 												for (const key of linked.keys()) {
 													yield* storage.delete(key)
@@ -5503,13 +5443,9 @@ const channelObject = Effect.gen(function* () {
 					reportDefects(
 						Effect.orDie(
 							Effect.gen(function* () {
-								const owned = yield* binding
-								if (owned === undefined) {
-									const pending = yield* storage.get<PendingChannel>(SETUP)
-									return pending?.workspaceId === workspace ? ("pending" as const) : null
-								}
-								if (owned.workspaceId !== workspace) {
-									return null
+								const owned = yield* ownedBy(workspace)
+								if (owned === null || owned === "pending") {
+									return owned
 								}
 								const session = yield* sessionFor(
 									owned,

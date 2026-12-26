@@ -62,6 +62,7 @@ A `503` carrying `x-should-retry: true` is safe to retry with the same `Idempote
 | `session_queue_full`               | `429`        | The session already has the most messages that may wait behind its running turn; the message says how many. Wait for the turn to end or cancel a queued message.                                                                                                           |
 | `model_retired`                    | `400`        | The model was retired by its provider. The message names the model to use instead, and `GET /v1/models/{model_id}` answers it as `replaced_by`. A session pinned to it logs a `session.error` of this type when it runs.                                                   |
 | `admission_timeout`                | `409`        | A message that asked to wait for a running slot (`admission: "queue"`) waited an hour and was dropped. Send it again with a new event ID: the old one keeps getting this answer. It also appears as the `type` of a `session.error` event.                                 |
+| `message_cancelled`                | `409`        | The message of a run request was taken back before its run started, so there is no run. To run it after all, send it again as a new message.                                                                                                                               |
 | `agent_model_unavailable`          | `400`        | Agent creation references a model ID unsupported by this deployment.                                                                                                                                                                                                       |
 | `automation_reference_unavailable` | `404`, `409` | Automation references a missing or archived Agent, Agent version, or Environment.                                                                                                                                                                                          |
 | `automation_memory_store_archived` | `409`        | Automation references an archived Memory Store.                                                                                                                                                                                                                            |
@@ -103,13 +104,13 @@ Every SDK error extends `CheckfuError` and carries a `_tag` for Effect `catchTag
 | `InternalServerError`        | `500` and other `5xx`                                                | Yes                   |
 | `ServiceUnavailableError`    | `503`                                                                | Yes                   |
 | `UnexpectedStatusError`      | Any other HTTP status                                                | Only `408`            |
-| `APIConnectionError`         | Network failure or undecodable response                              | Network failures only |
+| `APIConnectionError`         | Network failure or undecodable response                              | Mostly; read the flag |
 | `APIConnectionTimeoutError`  | Request or stream timed out (subclass of `APIConnectionError`)       | Yes                   |
 | `APIUserAbortError`          | Caller aborted via `AbortSignal`                                     | No                    |
 | `PaginationCursorCycleError` | Pagination repeated a previously visited cursor                      | No                    |
 | `CheckfuConfigError`         | Invalid client configuration (missing key, unsupported option, etc.) | No                    |
 | `WebhookVerificationError`   | Invalid signature, expired timestamp, or malformed webhook payload   | No                    |
 
-- **HTTP status error properties:** `status`, `errorType`, `message`, `requestId` (alias `requestID`), `headers`, `body` (alias `error`), plus `accepted`, `failedIndex`, and `unconfirmedIndex` on partial event batches.
+- **HTTP status error properties:** `status`, `errorType`, `code`, `message`, `requestId` (alias `requestID`), `headers`, `body` (alias `error`), plus `accepted`, `failedIndex`, and `unconfirmedIndex` on partial event batches. `code` can be one that the API added after your SDK version, so give a `switch` over it a `default`.
 - **`@checkfu/sdk/fetch`:** Throws `CheckfuFetchError` with `status`, `type`, `code`, `requestId`, `automationId`, `accepted`, `failedIndex`, and `unconfirmedIndex`.
 - **MCP & CLI:** Failed [MCP](/reference/mcp) calls return `isError: true` containing the error envelope; the [CLI](/reference/cli#exit-codes) maps status classes to structured exit codes.

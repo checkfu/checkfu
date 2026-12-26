@@ -450,7 +450,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target "draft" save a draft to publish later or to try in an experiment. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
+	/** Change an agent's name, model, system prompt, tools, attached memory stores or other configuration. Changes create a new version for future sessions, or with target "draft" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
 	update(
 		agentId: PromiseOperationTypes["agents.update"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.update"]["body"],
@@ -556,7 +556,7 @@ export class ArtifactsVersionsResource {
 		this.#runtime = runtime
 	}
 
-	/** Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
+	/** Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		artifactId: PromiseOperationTypes["artifacts.versions.create"]["path"]["artifact_id"],
 		params: PromiseOperationTypes["artifacts.versions.create"]["body"],
@@ -648,7 +648,7 @@ export class ArtifactsResource {
 		this.versions = new ArtifactsVersionsResource(runtime)
 	}
 
-	/** Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
+	/** Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		params: PromiseOperationTypes["artifacts.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -791,7 +791,7 @@ export class AuditResource {
 		)
 	}
 
-	/** See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. */
+	/** See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed. */
 	list(
 		params?: PromiseOperationTypes["audit.list"]["query"],
 		options?: PromiseRequestOptions<never>,
@@ -1188,7 +1188,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. */
+	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`. */
 	calibration(
 		automationId: PromiseOperationTypes["automations.calibration"]["path"]["automation_id"],
 		node: PromiseOperationTypes["automations.calibration"]["path"]["node"],
@@ -1987,7 +1987,7 @@ export class EnvironmentsResource {
 		)
 	}
 
-	/** Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size. */
+	/** Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list. */
 	create(
 		params: PromiseOperationTypes["environments.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -2183,7 +2183,7 @@ export class EvalRunsResource {
 		)
 	}
 
-	/** Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
+	/** Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
 	create(
 		params: PromiseOperationTypes["evalRuns.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -2334,7 +2334,7 @@ export class EvalSetsResource {
 		)
 	}
 
-	/** Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran. */
+	/** Rename an eval set, or give it new cases or graders, which makes its next version. To add a case, send it with the cases the set has. Runs keep the version they ran. */
 	update(
 		evalSetId: PromiseOperationTypes["evalSets.update"]["path"]["eval_set_id"],
 		params: PromiseOperationTypes["evalSets.update"]["body"],
@@ -3091,7 +3091,7 @@ export class InboundChannelsResource {
 		this.pairingCodes = new InboundChannelsPairingCodesResource(runtime)
 	}
 
-	/** Bind an agent to an incoming channel */
+	/** Connect an agent to a bot in Slack, Discord, Telegram, WhatsApp, Microsoft Teams or another chat app, so that it answers the messages people send there. The integration catalog lists every channel type. */
 	create(
 		params: PromiseOperationTypes["inboundChannels.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -3155,7 +3155,7 @@ export class InboundChannelsResource {
 		)
 	}
 
-	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
+	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. When the agent did not answer in Slack, Telegram or another chat app, the event's reason says why; for turn_failed, read the error at GET /v1/sessions/{session_id}/runs. */
 	listEvents(
 		channelId: PromiseOperationTypes["inboundChannels.listEvents"]["path"]["channel_id"],
 		params?: PromiseOperationTypes["inboundChannels.listEvents"]["query"],
@@ -3509,7 +3509,7 @@ export class MemoryStoresMemoriesResource {
 		)
 	}
 
-	/** Correct or replace a memory's content, optionally only if it is unchanged since it was read */
+	/** Change a memory: correct or replace its content, optionally only if it is unchanged since it was read */
 	update(
 		memoryId: PromiseOperationTypes["memoryStores.memories.update"]["path"]["memory_id"],
 		params: {
@@ -3545,7 +3545,7 @@ export class MemoryStoresResource {
 		this.memories = new MemoryStoresMemoriesResource(runtime)
 	}
 
-	/** Make a memory store read-only and stop new sessions from attaching it */
+	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. */
 	archive(
 		memoryStoreId: PromiseOperationTypes["memoryStores.archive"]["path"]["memory_store_id"],
 		params?: PromiseOperationTypes["memoryStores.archive"]["query"],
@@ -4080,7 +4080,7 @@ export class RunsResource {
 		)
 	}
 
-	/** List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group. */
+	/** List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group. */
 	list(
 		params?: PromiseOperationTypes["runs.list"]["query"],
 		options?: PromiseRequestOptions<never>,
@@ -4610,7 +4610,7 @@ export class SessionsRunsResource {
 		)
 	}
 
-	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message. */
+	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the error that made it fail, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message. */
 	retrieve(
 		sessionId: PromiseOperationTypes["sessions.runs.retrieve"]["path"]["session_id"],
 		runId: PromiseOperationTypes["sessions.runs.retrieve"]["path"]["run_id"],
@@ -4932,7 +4932,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
+	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. When the model cannot write the summary, the answer is 409 and says why, or 503 when its provider may answer later. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
 	compact(
 		sessionId: PromiseOperationTypes["sessions.compact"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.compact"]["body"],
@@ -7333,6 +7333,7 @@ export type JsonAutomationRunStep = {
 	readonly item_exits?: ReadonlyArray<"out" | "missing" | "conflict" | "none" | "error">
 	readonly branch_exits?: { readonly [key: string]: "out" | "error" }
 	readonly branch_runs?: { readonly [key: string]: string }
+	readonly child_run_id?: string
 	readonly reused_branches?: ReadonlyArray<string>
 	readonly tool_calls?: number
 	readonly session_id?: string
@@ -9143,7 +9144,7 @@ export type JsonEnvironmentSetupStepInput = {
 	readonly cwd?: string | undefined
 	readonly env?: { readonly [key: string]: string } | undefined
 }
-export type JsonEnvironmentServiceInput = {
+export type JsonEnvironmentServiceInputInput = {
 	readonly command: string
 	readonly cwd?: string | undefined
 	readonly env?: { readonly [key: string]: string } | undefined
@@ -9151,9 +9152,9 @@ export type JsonEnvironmentServiceInput = {
 	readonly ready: {
 		readonly command?: string | undefined
 		readonly tcp_port?: number | undefined
-		readonly timeout_seconds: number
+		readonly timeout_seconds?: number | undefined
 	}
-	readonly restart: "never" | "on_failure" | "always"
+	readonly restart?: "never" | "on_failure" | "always" | undefined
 }
 export type JsonCreateEnvironmentBodyInput = {
 	readonly name: string
@@ -9188,7 +9189,7 @@ export type JsonCreateEnvironmentBodyInput = {
 							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
 					  }
 					| undefined
-				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
+				readonly services?: ReadonlyArray<JsonEnvironmentServiceInputInput> | undefined
 				readonly browser?:
 					| { readonly type: "cloud" }
 					| { readonly type: "cdp"; readonly url: string }
@@ -9213,6 +9214,18 @@ export type JsonImportDockerfileBodyInput = {
 	readonly dockerfile: string
 	readonly strict?: boolean | undefined
 	readonly context_files?: { readonly [key: string]: string } | undefined
+}
+export type JsonEnvironmentServiceInput = {
+	readonly command: string
+	readonly cwd?: string
+	readonly env?: { readonly [key: string]: string }
+	readonly name: string
+	readonly ready: {
+		readonly command?: string
+		readonly tcp_port?: number
+		readonly timeout_seconds?: number
+	}
+	readonly restart?: "never" | "on_failure" | "always"
 }
 export type JsonDockerfileUnmappedLine = {
 	readonly line: number
@@ -9244,7 +9257,7 @@ export type JsonDockerfileImportResult = {
 			readonly script?: string
 			readonly steps?: ReadonlyArray<JsonEnvironmentSetupStep>
 		}
-		readonly services?: ReadonlyArray<JsonEnvironmentService>
+		readonly services?: ReadonlyArray<JsonEnvironmentServiceInput>
 		readonly browser?: { readonly type: "cloud" } | { readonly type: "cdp"; readonly url: string }
 		readonly machine?: {
 			readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
@@ -9300,7 +9313,7 @@ export type JsonUpdateEnvironmentBodyInput = {
 							readonly steps?: ReadonlyArray<JsonEnvironmentSetupStepInput> | undefined
 					  }
 					| undefined
-				readonly services?: ReadonlyArray<JsonEnvironmentServiceInput> | undefined
+				readonly services?: ReadonlyArray<JsonEnvironmentServiceInputInput> | undefined
 				readonly browser?:
 					| { readonly type: "cloud" }
 					| { readonly type: "cdp"; readonly url: string }

@@ -603,13 +603,17 @@ export const makeSessionInputs = Effect.gen(function* () {
 			})
 		}
 		if (store.status !== "active") {
-			return yield* refuseInput("archived", `Memory store ${storeId} is archived.`, {
-				code:
-					purpose === "automation-create"
-						? ERROR_CODES.automationMemoryStoreArchived
-						: ERROR_CODES.resourceArchived,
-				resource_id: storeId,
-			})
+			return yield* refuseInput(
+				"archived",
+				`Memory store ${storeId} is archived. Remove it from resources, or from the agent's memory_stores if the agent names it.`,
+				{
+					code:
+						purpose === "automation-create"
+							? ERROR_CODES.automationMemoryStoreArchived
+							: ERROR_CODES.resourceArchived,
+					resource_id: storeId,
+				},
+			)
 		}
 		return {
 			type: resource.type,

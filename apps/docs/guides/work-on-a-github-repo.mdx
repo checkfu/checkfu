@@ -113,7 +113,7 @@ Scope matching is case-sensitive—match the resource's exact `url`. An inline `
 
 ## Rotate the token
 
-GitHub App installation tokens expire quickly. When GitHub refuses a mounted token, the clone or fetch fails with `GitHub refused the repository token for acme/api (401)`. Look up the mounted resource on the live Session and update its token in place:
+GitHub App installation tokens expire quickly. When GitHub refuses a mounted token, the clone or fetch fails with `GitHub refused the repository token for acme/api (401)`. With the `client` from the first example, look up the mounted resource on the live Session and update its token in place:
 
 ```ts
 const sessionId = process.env.SESSION_ID

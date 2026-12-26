@@ -871,3 +871,57 @@ it("shows no runner on an environment whose machines are managed", async () => {
 		await page.unmount()
 	}
 })
+
+it.each([
+	[
+		"Runner",
+		{
+			config: { type: "self_hosted", networking: { type: "unrestricted" } },
+			runner: { mounts: [], seen_at: at },
+		},
+		/^Connectedlast call /u,
+	],
+	[
+		"Setup build",
+		{
+			config: {
+				type: "cloud",
+				networking: { type: "unrestricted" },
+				setup: { script: "bun install" },
+			},
+			build: { state: "ready", started_at: at, finished_at: at },
+		},
+		/^Ready.*Rebuild$/u,
+	],
+] satisfies ReadonlyArray<readonly [string, Partial<JsonEnvironment>, RegExp]>)(
+	"keeps the last known %s after a save until the environment is read again",
+	async (label, reported, shown) => {
+		let saved: JsonEnvironment | undefined
+		stubApi(({ method, path, body }) => {
+			if (path !== endpoint) {
+				return { body: { data: [], next_page: null } }
+			}
+			if (method === "GET") {
+				return saved === undefined
+					? { body: { ...environment, ...reported } }
+					: new Promise(() => {})
+			}
+			saved = { ...environment, config: reported.config, name: "Renamed", version: 2 }
+			expect(body).toEqual({ version: 1, name: "Renamed" })
+			return { body: saved }
+		})
+		const page = await showEnvironment()
+		try {
+			await click(button(page.container, "Edit"))
+			await type(text(page.container, "Name"), "Renamed")
+			await submit(page.container.querySelector("form"))
+			await page.findByRole("heading", { name: "Renamed" })
+			expect(
+				[...page.container.querySelectorAll("dt")].find(({ textContent }) => textContent === label)
+					?.nextElementSibling?.textContent,
+			).toMatch(shown)
+		} finally {
+			await page.unmount()
+		}
+	},
+)

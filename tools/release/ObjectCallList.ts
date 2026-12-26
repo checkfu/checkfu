@@ -108,9 +108,15 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason: "No code of the previous release sends it.",
+		changes: ["RepoLineageDO.grepRef argument 1.maxScanBytes is gone"],
+	},
+	{
 		reason: "No code of the previous release calls it from outside the object.",
 		changes: [
 			"AutomationRunDO.erase is gone",
+			"SessionDO.rebuildSeedForContainer is gone",
+			"AutomationRunDO.listSteps is gone",
 			"TenantDO.deleteAgentDirectory is gone",
 			"TenantDO.deleteArtifactDirectory is gone",
 			"TenantDO.deleteEnvironmentDirectory is gone",
@@ -121,6 +127,9 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.listPendingCredentialErasures is gone",
 			"TenantDO.publishArtifactV2 is gone",
 			"TenantDO.unpublishArtifactV2 is gone",
+			"WebhookDeliverer.activateRetained is gone",
+			"WebhookDeliverer.importRetained is gone",
+			"WebhookDeliverer.verifyRetainedImport is gone",
 		],
 	},
 	{
@@ -185,7 +194,9 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"FileObjects.announceExpired is new",
 			"InboundChannels.apiOrigin is new",
 			"InboundChannels.close is new",
+			"InboundChannels.createOnce is new",
 			"InboundChannels.createPairingCode is new",
+			"InboundChannels.createPendingOnce is new",
 			"InboundChannels.drop is new",
 			"InboundChannels.erase is new",
 			"RepoLineageDO.mergeBounds is new",
@@ -297,6 +308,8 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionEventFields.agent.thinking.content is new and optional",
 			"SessionEventFields.agent.tool_result.subagent_session_id is new and optional",
 			"SessionEventFields.user.interrupt.actor is new and optional",
+			"SessionHostWorker.dispatchWorkflowModel.result.listed_price.cache_read is new and optional",
+			"SessionHostWorker.dispatchWorkflowModel.result.listed_price.cache_write is new and optional",
 			"SessionHostWorker.heartbeatWork.args[3] is new and optional",
 			"SessionHostWorker.leaseWork.args[4] is new and optional",
 			"SessionHostWorker.prepareWorkspace.args[6] is new and optional",
@@ -442,6 +455,13 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason: "No release set it. The previous release takes a missing one as none.",
+		changes: [
+			"AutomationConfigRecord.reuseKey is gone",
+			"AutomationDO.upsertConfig argument 1.reuseKey is gone",
+		],
+	},
+	{
 		reason: "No longer answered. A caller of the previous release only loses a case.",
 		changes: [
 			'RunnerSendUserInterruptResult is no longer status="not_running"',
@@ -550,12 +570,18 @@ export const acceptedCallChanges: ReadonlyArray<{
 		changes: [
 			'ContextChangeResult may now be "budget_reached"',
 			'ContextChangeResult may now be "budget_unavailable"',
+			'ContextChangeResult may now be "running"',
 			'ScheduleUserMessageResult may now be status="conflict"',
 			'ScheduleUserMessageResult may now be status="dropped"',
 			"TenantDO.deleteEnvironmentV2 answer may now be Extract<TenantEnvironmentMutationResult, { readonly statu...",
 			'WorkspaceRestore.status may now be "no_commits"',
 			'WorkspaceRestore.status may now be "not_committed"',
 		],
+	},
+	{
+		reason:
+			"Answered only to a compact that asks for it with `explains`, which the previous release never sends.",
+		changes: ["ContextChangeResult may now be ContextSummaryFailed"],
 	},
 	{
 		reason: "The value is only a key.",

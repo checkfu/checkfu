@@ -46,6 +46,25 @@ interface ProviderDispatch {
 export interface ListedTokenPrice {
 	readonly input: number
 	readonly output: number
+	readonly cache_read?: number
+	readonly cache_write?: number
+}
+
+const listedPrice = async (
+	spec: CatalogProvider["spec"],
+	model: string,
+): Promise<ListedTokenPrice | undefined> => {
+	const { listedCost, loadModelTables } = await import("@checkfu/pi/provider-runtime")
+	await loadModelTables([spec.id])
+	const cost = listedCost(spec, model)
+	return cost === undefined
+		? undefined
+		: {
+				input: cost.input,
+				output: cost.output,
+				cache_read: cost.cacheRead,
+				cache_write: cost.cacheWrite,
+			}
 }
 
 const decodeChatRequest = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
@@ -622,6 +641,11 @@ export const makeProviderCredentials = (
 			) {
 				return { response: new Response(null, { status: 403 }) }
 			}
+			// A router states each reply's cost. Any other reply is priced from its model's listed price.
+			// A listed zero is booked as 0, unlike in a session: as unpriced, one step would stop all work
+			// under a blocking budget.
+			const listed =
+				provider === "openrouter" ? undefined : await listedPrice(saved.spec, sent.model)
 			const request = new Request(route.url, {
 				method: "POST",
 				redirect: "manual",
@@ -630,16 +654,9 @@ export const makeProviderCredentials = (
 				signal: AbortSignal.timeout(90_000),
 			})
 			const dispatched = await dispatchWithCredential(id, provider, request, route)
-			// A router states each reply's cost. Any other reply is priced from its model's listed price.
-			if (!dispatched.response.ok || provider === "openrouter") {
-				return dispatched
-			}
-			const { findListedModel, loadModelTables } = await import("@checkfu/pi/provider-runtime")
-			await loadModelTables([provider])
-			const listed = findListedModel(saved.spec, sent.model)?.cost
-			return listed === undefined
+			return !dispatched.response.ok || listed === undefined
 				? dispatched
-				: { ...dispatched, listed_price: { input: listed.input, output: listed.output } }
+				: { ...dispatched, listed_price: listed }
 		},
 		dispatchJudgment: (id: ProviderCredentialId, body: string): Promise<Response> => {
 			const provider = get(id)?.provider

@@ -145,7 +145,15 @@ beforeAll(async () => {
 	}
 }, 120_000)
 
-afterAll(() => rmSync(outDir, { recursive: true, force: true }))
+const bytesLeft = new Map<string, number>()
+
+afterAll(() => {
+	rmSync(outDir, { recursive: true, force: true })
+	const pages = [...bytesLeft].toSorted(([, one], [, other]) => one - other)
+	process.stdout.write(
+		`Cold JavaScript left of ${COLD_ENTRY_JS} Brotli bytes:\n${pages.map(([name, left]) => `${left} ${name}\n`).join("")}`,
+	)
+})
 
 const closure = (keys: ReadonlyArray<string>): ReadonlySet<string> => {
 	const seen = new Set<string>()
@@ -231,8 +239,10 @@ function expectWithinBudget(
 	}
 	const cold = closure([...entry, page, ...initialDynamic])
 	const specific = [...cold].filter((key) => !entry.has(key))
+	const coldBytes = brotli(jsOf(cold))
+	bytesLeft.set(name, COLD_ENTRY_JS - coldBytes)
 	expect
-		.soft(brotli(jsOf(cold)), `${name} cold JavaScript (Brotli bytes)`)
+		.soft(coldBytes, `${name} cold JavaScript (Brotli bytes)`)
 		.toBeLessThanOrEqual(COLD_ENTRY_JS)
 	expect
 		.soft(brotli(jsOf(specific)), `${name} route JavaScript (Brotli bytes)`)

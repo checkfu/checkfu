@@ -79,7 +79,7 @@ token_env: TELEGRAM_BOT_TOKEN
 ```
 
 ```sh
-TELEGRAM_BOT_TOKEN=... checkfu apply
+TELEGRAM_BOT_TOKEN=... checkfu apply .
 ```
 
 | Field                                                                        | Value                                                                                                                                                                                                                 |
@@ -200,7 +200,7 @@ Let the Agent the channel is bound to take replies, and let it post without an a
 }
 ```
 
-Mention the bot once in the room, then read the room's conversation ID from `checkfu inbound-channels list-conversations`. Apply an Automation with a schedule that names it:
+Mention the bot once in the room, then read the room's conversation ID from `checkfu inbound-channels list-conversations --channel-id "$CHANNEL_ID"`. Apply an Automation with a schedule that names it:
 
 ```yaml
 name: Post a daily report

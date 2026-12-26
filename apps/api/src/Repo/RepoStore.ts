@@ -1763,11 +1763,9 @@ export const makeRepoStore = (
 		readonly query: string
 		readonly pathPrefix?: string
 		readonly maxR2Fetches?: number
-		readonly maxScanBytes?: number
 		readonly maxMatches?: number
 	}): Promise<GrepResult> => {
 		const maxR2Fetches = input.maxR2Fetches ?? DEFAULT_GREP_MAX_R2_FETCHES
-		const maxScanBytes = input.maxScanBytes ?? DEFAULT_GREP_MAX_SCAN_BYTES
 		const maxMatches = input.maxMatches ?? DEFAULT_GREP_MAX_MATCHES
 		const prefix = input.pathPrefix === undefined ? "" : normalizeTreePath(input.pathPrefix)
 		const entries = entriesOfRef(input.refName).filter(
@@ -1785,7 +1783,7 @@ export const makeRepoStore = (
 		const decoder = new TextDecoder()
 
 		for (const entry of entries) {
-			if (matches.length >= maxMatches || scannedBytes + entry.size > maxScanBytes) {
+			if (matches.length >= maxMatches || scannedBytes + entry.size > DEFAULT_GREP_MAX_SCAN_BYTES) {
 				truncated = true
 				break
 			}

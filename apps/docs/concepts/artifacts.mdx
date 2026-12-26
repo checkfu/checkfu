@@ -32,6 +32,29 @@ const updated = await client.artifacts.versions.create(artifact.id, {
 console.log({ id: updated.artifact_id, version: updated.version })
 ```
 
+```python publish.py
+from checkfu import Checkfu
+
+with Checkfu() as client:
+    artifact = client.artifacts.create(body={
+        "name": "Status page",
+        "files": [
+            {"path": "index.html", "content": '<link rel="stylesheet" href="style.css"><h1>All good</h1>'},
+            {"path": "style.css", "content": "h1 { font-family: sans-serif; }"},
+        ],
+    })
+    style = next(file for file in artifact["files"] if file["path"] == "style.css")
+    updated = client.artifacts.versions.create(artifact["id"], body={
+        "version": artifact["version"],
+        "files": [
+            {"path": "index.html", "content": '<link rel="stylesheet" href="style.css"><h1>Degraded</h1>'},
+            {"path": "style.css", "sha256": style["sha256"]},
+        ],
+    })
+    page = client.artifacts.versions.download(artifact["id"], updated["version"], params={"file": "index.html"})
+    print(updated["version"], page.decode())
+```
+
 ```sh CLI
 checkfu artifacts:versions retrieve --artifact-id "$ARTIFACT_ID" --at-version 2
 checkfu artifacts download --artifact-id "$ARTIFACT_ID" --file index.html --at-version 2 -o ./index.html
@@ -39,7 +62,7 @@ checkfu artifacts download --artifact-id "$ARTIFACT_ID" --file index.html --at-v
 
 </CodeGroup>
 
-Run the TypeScript example with `npx tsx publish.mts`. Supply files inline via `content`, reference uploaded [Files](/concepts/files) via `file_id`, or carry forward unchanged files on new versions via `sha256`.
+Run the TypeScript example with `npx tsx publish.mts`. Supply files inline via `content`, reference uploaded [Files](/concepts/files) via `file_id`, or carry forward unchanged files on new versions via `sha256`. `version` is the version you read: if another one was saved since, the call is refused with `409`.
 
 ## Versions and downloads
 
