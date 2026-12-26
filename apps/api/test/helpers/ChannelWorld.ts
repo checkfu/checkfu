@@ -203,7 +203,12 @@ export const inWorld = async (
 			payload?: unknown,
 			workspace?: string,
 			key?: string,
-		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
+		) => Effect.Effect<{
+			readonly status: number
+			readonly body: unknown
+			/** What the answer says about sending the request again. */
+			readonly repeat: string | null
+		}>
 		readonly deliver: (path: string, secret: string, raw: string) => Effect.Effect<number>
 	}) => Effect.Effect<void, never, Digest.Digest | SessionClient | WorkspaceDeletionServices>,
 	/** The model keys and provider addresses that workspaces save. */
@@ -369,7 +374,11 @@ export const inWorld = async (
 								},
 							})
 							const answer: unknown = yield* Effect.promise(() => response.json())
-							return { status: response.status, body: answer }
+							return {
+								status: response.status,
+								body: answer,
+								repeat: response.headers.get("x-should-retry"),
+							}
 						}).pipe(Effect.scoped),
 					deliver: (path, secret, raw) => {
 						const timestamp = String(Math.floor(Date.now() / 1000))
