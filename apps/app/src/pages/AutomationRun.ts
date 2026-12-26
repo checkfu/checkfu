@@ -11,7 +11,12 @@ import { AsyncResult } from "effect/reactivity"
 import { automationZone, firingLabel } from "../automation-firing-label.ts"
 import { automationLinks } from "../automation-catalog-navigation.ts"
 import { readRunHistoryFilter } from "../automation-run-filter.ts"
-import { missingValues, runResult, runSourceLabel } from "../automation-run-label.ts"
+import {
+	runSessionStopIssue,
+	missingValues,
+	runResult,
+	runSourceLabel,
+} from "../automation-run-label.ts"
 import {
 	automationRunHistoryAnchor,
 	automationRunPath,
@@ -32,7 +37,6 @@ import {
 	ReloadRunToolOutcome,
 	RunSessionActivity,
 	runSessionActivityOf,
-	runSessionStopIssue,
 } from "../effect-ui/AutomationRunSessionReads.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate, vaultCredentialPath, withAnchor } from "../effect-ui/Navigation.ts"
@@ -107,6 +111,7 @@ const Model = Schema.Struct({
 	approval: Schema.NullOr(
 		Schema.Struct({
 			answer: ApprovalAnswer,
+			branch: Schema.NullOr(Schema.String),
 			response: Schema.NullOr(ApprovalResponse),
 		}),
 	),
@@ -442,7 +447,8 @@ export const AutomationRun = Html.component({
 				) {
 					return $.model
 				}
-				return $.evolve({ approval: { answer, response: null } }).run(
+				const branch = branchId === undefined ? null : (wait.message ?? node)
+				return $.evolve({ approval: { answer, branch, response: null } }).run(
 					AnswerRunApproval.make(answer),
 				)
 			},
@@ -622,9 +628,9 @@ export const AutomationRun = Html.component({
 									.attrs({ role: "status", tabindex: "-1" })
 									.onMount(FocusApprovalReceipt({}))
 									.children(
-										answer.answer.resolution === "approved"
-											? "Approval recorded."
-											: "Approval declined.",
+										`Approval ${answer.answer.resolution === "approved" ? "recorded" : "declined"}${
+											answer.branch === null ? "." : `: ${answer.branch}`
+										}`,
 									)
 							: null,
 						error === null || error === undefined

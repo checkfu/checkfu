@@ -332,13 +332,13 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 					)
 				}
 				if (isRuntimeUnreachable(error)) {
-					retryHint.retry = true
+					retryHint.retry ??= true
 					return errorResponse(
 						apiError(503, "The agent runtime could not be reached. Retry shortly.", requestId),
 					)
 				}
 				if (isObjectUpdating(error)) {
-					retryHint.retry = true
+					retryHint.retry ??= true
 					retryHint.after = OBJECT_UPDATING_RETRY_AFTER_SECONDS
 					return errorResponse(
 						apiError(503, "The service is updating to a new release. Retry shortly.", requestId),
@@ -354,7 +354,7 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 				) {
 					const overloaded = isOverloadedRpcFailure(error)
 					if (overloaded || isRetryableRpcFailure(error)) {
-						retryHint.retry = !overloaded
+						retryHint.retry = retryHint.retry !== false && !overloaded
 						return Effect.andThen(
 							Effect.logWarning("Read lost its object", cause).pipe(Effect.annotateLogs(logged)),
 							errorResponse(
@@ -376,7 +376,8 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 			}),
 			Effect.map((response) => {
 				const withRequestId = HttpServerResponse.setHeader(
-					retryHint.retry !== undefined && response.status === 503
+					(response.status === 503 && retryHint.retry !== undefined) ||
+						(response.status >= 500 && retryHint.retry === false)
 						? HttpServerResponse.setHeader(
 								withCachePolicy(path, response),
 								"x-should-retry",

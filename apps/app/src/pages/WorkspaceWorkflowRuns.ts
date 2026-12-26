@@ -8,7 +8,12 @@ import * as stylex from "@stylexjs/stylex"
 import { Component, Head, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Schema } from "effect"
-import { runResult, runSourceLabel, workspaceRunLabels } from "../automation-run-label.ts"
+import {
+	runFailure,
+	runResult,
+	runSourceLabel,
+	workspaceRunLabels,
+} from "../automation-run-label.ts"
 import { automationRunPath, workspaceRunHistoryPath } from "../automation-run-path.ts"
 import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
@@ -157,7 +162,10 @@ export const WorkspaceWorkflowRuns = Html.component({
 									heading: "Status",
 									cell: (row) => {
 										const [label, tone] = runResult(row)
-										return Chip(h, label, tone)
+										const failure = runFailure(row)
+										return failure === null
+											? Chip(h, label, tone)
+											: [Chip(h, label, tone), h.p.attrs(sx(ui.hint)).children(failure)]
 									},
 								},
 								{

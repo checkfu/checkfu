@@ -5023,7 +5023,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, at most 16 exchanges and 32,768 characters; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. */
+	/** Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, about 80,000 characters with the summary, and fewer in a script that takes several bytes a character; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. */
 	importHistory(
 		sessionId: PromiseOperationTypes["sessions.importHistory"]["path"]["session_id"],
 		params: PromiseOperationTypes["sessions.importHistory"]["body"],
@@ -7017,12 +7017,36 @@ export type JsonSessionRunStatus =
 	| "completed"
 	| "stopped"
 	| "failed"
+export type JsonRequiresActionStopReason = {
+	readonly type: "requires_action"
+	readonly event_ids: ReadonlyArray<string>
+}
+export type JsonStopReason = {
+	readonly type:
+		| "end_turn"
+		| "interrupted"
+		| "retries_exhausted"
+		| "budget_reached"
+		| "budget_unavailable"
+		| "refusal"
+		| "tool_limit"
+}
+export type JsonBudgetScopeKind = "workspace" | "agent" | "session"
 export type JsonAgentMessageResource = {
 	readonly type: "agent_message"
 	readonly session_id: string
 	readonly run_id: string
 	readonly status: JsonSessionRunStatus
 	readonly text: string | null
+	readonly stop_reason?: JsonRequiresActionStopReason | JsonStopReason | null
+	readonly budget_stop?: {
+		readonly reason: "limit_reached" | "unpriced_request"
+		readonly budget: {
+			readonly id: string
+			readonly name: string
+			readonly scope_kind: JsonBudgetScopeKind
+		} | null
+	}
 	readonly error?: { readonly type: string; readonly message: string } | null
 	readonly warning?: {
 		readonly type: string
@@ -8962,7 +8986,6 @@ export type JsonUpdateAutomationBodyInput = {
 		| null
 		| undefined
 }
-export type JsonBudgetScopeKind = "workspace" | "agent" | "session"
 export type JsonBudgetMetric =
 	| "total_spend_micro_usd"
 	| "total_tokens"
@@ -9531,20 +9554,6 @@ export type JsonTestInboundChannelInput = {
 	readonly text: string
 	readonly timeout_ms?: number | undefined
 }
-export type JsonRequiresActionStopReason = {
-	readonly type: "requires_action"
-	readonly event_ids: ReadonlyArray<string>
-}
-export type JsonStopReason = {
-	readonly type:
-		| "end_turn"
-		| "interrupted"
-		| "retries_exhausted"
-		| "budget_reached"
-		| "budget_unavailable"
-		| "refusal"
-		| "tool_limit"
-}
 export type JsonTurnCost = {
 	readonly micro_usd: number | null
 	readonly unpriced_requests: number
@@ -9726,6 +9735,7 @@ export type JsonMachineCredential = {
 	readonly vault_id: string
 	readonly env: string | null
 }
+export type JsonSessionMetadata = { readonly [key: string]: string }
 export type JsonRepositoryAccess = "read_write" | "read_only"
 export type JsonSessionFileStatus = "available" | "deleted"
 export type JsonCompactSessionBodyInput = { readonly instructions?: string | undefined }
@@ -11956,6 +11966,7 @@ export interface PromiseOperationTypes {
 					readonly limit_micro_usd: number
 					readonly spent_micro_usd: number
 					readonly unpriced_requests: number
+					readonly unpriced_micro_usd: number | null
 				}
 				readonly rerun_of?: string
 				readonly parent_run_id?: string
@@ -12105,6 +12116,7 @@ export interface PromiseOperationTypes {
 				readonly limit_micro_usd: number
 				readonly spent_micro_usd: number
 				readonly unpriced_requests: number
+				readonly unpriced_micro_usd: number | null
 			}
 			readonly rerun_of?: string
 			readonly parent_run_id?: string
@@ -13064,6 +13076,7 @@ export interface PromiseOperationTypes {
 					readonly limit_micro_usd: number
 					readonly spent_micro_usd: number
 					readonly unpriced_requests: number
+					readonly unpriced_micro_usd: number | null
 				}
 				readonly rerun_of?: string
 				readonly parent_run_id?: string
@@ -13179,6 +13192,7 @@ export interface PromiseOperationTypes {
 				readonly limit_micro_usd: number
 				readonly spent_micro_usd: number
 				readonly unpriced_requests: number
+				readonly unpriced_micro_usd: number | null
 			}
 			readonly rerun_of?: string
 			readonly parent_run_id?: string
@@ -14888,6 +14902,14 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
+			readonly budget_stop?: {
+				readonly reason: "limit_reached" | "unpriced_request"
+				readonly budget: {
+					readonly id: string
+					readonly name: string
+					readonly scope_kind: JsonBudgetScopeKind
+				} | null
+			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -15693,6 +15715,14 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
+			readonly budget_stop?: {
+				readonly reason: "limit_reached" | "unpriced_request"
+				readonly budget: {
+					readonly id: string
+					readonly name: string
+					readonly scope_kind: JsonBudgetScopeKind
+				} | null
+			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -15828,7 +15858,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -15966,7 +15996,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -16116,7 +16146,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -16286,7 +16316,7 @@ export interface PromiseOperationTypes {
 				readonly vault_ids: ReadonlyArray<string>
 				readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 				readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-				readonly metadata: JsonResourceMetadata
+				readonly metadata: JsonSessionMetadata
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
@@ -16421,7 +16451,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -16559,7 +16589,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -16697,7 +16727,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -16829,7 +16859,7 @@ export interface PromiseOperationTypes {
 			readonly vault_ids: ReadonlyArray<string>
 			readonly mcp_server_credentials: ReadonlyArray<JsonMcpServerCredential>
 			readonly machine_credentials: ReadonlyArray<JsonMachineCredential>
-			readonly metadata: JsonResourceMetadata
+			readonly metadata: JsonSessionMetadata
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -17800,6 +17830,14 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
+			readonly budget_stop?: {
+				readonly reason: "limit_reached" | "unpriced_request"
+				readonly budget: {
+					readonly id: string
+					readonly name: string
+					readonly scope_kind: JsonBudgetScopeKind
+				} | null
+			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null
@@ -17855,6 +17893,14 @@ export interface PromiseOperationTypes {
 				readonly status: JsonSessionRunStatus
 				readonly actor: string | null
 				readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
+				readonly budget_stop?: {
+					readonly reason: "limit_reached" | "unpriced_request"
+					readonly budget: {
+						readonly id: string
+						readonly name: string
+						readonly scope_kind: JsonBudgetScopeKind
+					} | null
+				}
 				readonly held_by?: JsonStopReason | null
 				readonly text: string | null
 				readonly usage: JsonModelUsage | null
@@ -17900,6 +17946,14 @@ export interface PromiseOperationTypes {
 			readonly status: JsonSessionRunStatus
 			readonly actor: string | null
 			readonly stop_reason: JsonRequiresActionStopReason | JsonStopReason | null
+			readonly budget_stop?: {
+				readonly reason: "limit_reached" | "unpriced_request"
+				readonly budget: {
+					readonly id: string
+					readonly name: string
+					readonly scope_kind: JsonBudgetScopeKind
+				} | null
+			}
 			readonly held_by?: JsonStopReason | null
 			readonly text: string | null
 			readonly usage: JsonModelUsage | null

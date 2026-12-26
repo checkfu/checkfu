@@ -11,8 +11,18 @@ import {
 } from "@checkfu/sdk/fetch"
 import type { FetchInput } from "@checkfu/sdk/fetch"
 import { ApiError, apiRequest, withSignal } from "./api.ts"
+import { firingLabel, localTimezone } from "./automation-firing-label.ts"
 
 const requestError = (cause: unknown) => ({ cause })
+/** The API writes a time in its message as an ISO instant; people read it as on the rest of the page. */
+const answerError = (cause: unknown) => {
+	if (cause instanceof ApiError) {
+		cause.message = cause.message.replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z/gu, (at) =>
+			firingLabel(at, localTimezone()),
+		)
+	}
+	return { cause }
+}
 const isClientError = ({ cause }: ReturnType<typeof requestError>) =>
 	cause instanceof ApiError && cause.status < 500
 
@@ -32,7 +42,7 @@ const resolveApproval = (
 	}
 	const submit = Effect.tryPromise({
 		try: (signal) => apiRequest(automationRunsResolveApproval, { path, body, signal }),
-		catch: requestError,
+		catch: answerError,
 	}).pipe(Effect.asVoid)
 	return submit.pipe(
 		Effect.catchIf(

@@ -20,7 +20,7 @@ from functools import partial
 from importlib.resources import files
 from itertools import count
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, NamedTuple, Self
 from urllib.parse import quote
 
 import httpx
@@ -34,7 +34,20 @@ else:
             return cls
 
 
-_ROUTES = json.loads(files(__package__).joinpath("routes.json").read_text("utf-8"))
+class _Route(NamedTuple):
+    name: str
+    method: str
+    path: str
+    kind: str
+    keyed: bool
+    repeatable: bool
+    query: Sequence[str]
+
+
+_ROUTES = [
+    _Route(name, *route)
+    for name, route in json.loads(files(__package__).joinpath("routes.json").read_text("utf-8")).items()
+]
 
 
 # Only schema diagnostics with no submitted values are safe in tracebacks.
@@ -186,20 +199,32 @@ def _check(response):
     if not response.is_success:
         errors = {401: AuthenticationError, 403: PermissionDeniedError, 404: NotFoundError,
                   409: ConflictError, 429: RateLimitError}
-        raise errors.get(response.status_code, APIError)(response)
+        error = errors.get(response.status_code, APIError)(response)
+        if error.message is not None and " ".join(error.message.split()) not in str(error):
+            error.add_note("This error's message attribute has the server's explanation. It may quote what you sent.")
+        raise error
 
 
 def _decode(response):
     return response.json() if response.content else None
 
 
-def _query(params):
-    """Leave out what is None, which httpx would send as an empty value."""
-    return {k: v for k, v in params.items() if v is not None} if isinstance(params, Mapping) else params
+def _query(route, params):
+    """The query to send. What is None is left out, which httpx would send as an empty value."""
+    if isinstance(params, Mapping):
+        params = {k: v for k, v in params.items() if v is not None}
+    query = httpx.QueryParams(params)
+    if unknown := [name for name in query if name not in route.query]:
+        takes = ", ".join(route.query) or "none"
+        raise TypeError(
+            f"{route.name} takes no query parameter {', '.join(unknown)}. It takes {takes}. "
+            "For a parameter this SDK version does not know, install a newer version."
+        )
+    return query
 
 
 def _request(route, *ids, body=None, params=None, idempotency_key=None, **fields):
-    method, path, kind, supports_key, _ = route
+    path, kind = route.path, route.kind
     if fields:
         place, name = "body" if kind == "body" else "params", next(iter(fields))
         raise TypeError(f'Pass {", ".join(fields)} in {place}={{"{name}": ...}}')
@@ -214,17 +239,17 @@ def _request(route, *ids, body=None, params=None, idempotency_key=None, **fields
             raise ValueError(f"Invalid {name}: {value!r}")
         path = path.replace("{" + name + "}", quote(str(value), safe=""))
     headers = {}
-    if idempotency_key is not None and not supports_key:
+    if idempotency_key is not None and not route.keyed:
         raise TypeError("This operation does not accept idempotency_key")
-    if supports_key:
+    if route.keyed:
         headers["Idempotency-Key"] = str(uuid.uuid4()) if idempotency_key is None else idempotency_key
     if kind == "stream":
         headers["Accept"] = "text/event-stream"
-    return dict(method=method, url=path, params=_query(params), json=body, headers=headers)
+    return dict(method=route.method, url=path, params=_query(route, params), json=body, headers=headers)
 
 
 def _repeatable(route):
-    return route[3] or route[4]
+    return route.keyed or route.repeatable
 
 
 def _retry_after(response):
@@ -312,7 +337,15 @@ def _upload_source(data):
     start = data.tell()
     size = data.seek(0, os.SEEK_END) - start
     data.seek(start)
+    if size <= 0 < start:
+        raise ValueError("The file has nothing left to read, it stands at its end. Call seek(0) on it to upload all of it")
     return data, start, size
+
+
+def _empty_upload(fields):
+    """The request for a file without bytes. An upload in parts has at least one."""
+    headers = {"Content-Type": "application/octet-stream", "Idempotency-Key": str(uuid.uuid4())}
+    return dict(method="POST", url="/v1/files", params=fields, headers=headers, content=b"")
 
 
 def _put_back(file, start, error):
@@ -429,10 +462,10 @@ class _Follower:
     """
 
     def __init__(self, route, *ids, params=None, max_reconnect_attempts=None, **kwargs):
-        self._request = _request(route, *ids, **kwargs)
+        self._request = _request(route, *ids, params=params, **kwargs)
         self._session_id = ids[0]
         self._max_reconnects = max_reconnect_attempts
-        self._params = httpx.QueryParams(_query(params))
+        self._params = self._request["params"]
         after = self._params.get("after", "")
         self._seq = int(after) if after.isdecimal() else None
         self._failures = 0
@@ -731,14 +764,14 @@ class _Client:
         base = url.copy_with(raw_path=url.raw_path.rstrip(b"/").removesuffix(b"/v1"))
         self._http = self._transport(base_url=base, headers=headers, timeout=timeout, **changing)
         calls = {"stream": self._stream, "bytes": self._download}
-        for name, route in _ROUTES.items():
-            *groups, operation = name.split(".")
+        for route in _ROUTES:
+            *groups, operation = route.name.split(".")
             resource = self
             for depth, group in enumerate(groups, 1):
                 if not hasattr(resource, group):
                     setattr(resource, group, _Group(_name=".".join(groups[:depth])))
                 resource = getattr(resource, group)
-            setattr(resource, operation, partial(calls.get(route[2], self._call), route))
+            setattr(resource, operation, partial(calls.get(route.kind, self._call), route))
         self.files.upload = self._upload
 
     if not TYPE_CHECKING:
@@ -844,6 +877,8 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         time, and stands where it stood before when the upload fails.
         """
         file, start, size = _upload_source(data)
+        if size == 0:
+            return _decode(self._send(_empty_upload(fields)))
         digest = hashlib.sha256()
         try:
             upload = self.files.create_upload(body={**fields, "size": size})
@@ -969,6 +1004,8 @@ class AsyncCheckfu(
         time, and stands where it stood before when the upload fails.
         """
         file, start, size = _upload_source(data)
+        if size == 0:
+            return _decode(await self._send(_empty_upload(fields)))
         digest = hashlib.sha256()
         try:
             upload = await self.files.create_upload(body={**fields, "size": size})

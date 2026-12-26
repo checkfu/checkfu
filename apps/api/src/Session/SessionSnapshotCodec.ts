@@ -56,6 +56,8 @@ export interface SessionExtendedContext {
 	}
 	/** The Automation run whose budget holds this Session, a subagent's too. */
 	readonly budget_run_id?: string
+	/** The turn of the parent that started this Session as its subagent. */
+	readonly parent_turn?: number
 	/** The Automation run that ends as this Session's first turn does. */
 	readonly ends_run_id?: string
 	readonly key?: string
@@ -166,6 +168,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	vault_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	automation_run: Schema.optionalKey(StoredAutomationRunSchema),
 	budget_run_id: Schema.optionalKey(Schema.String),
+	parent_turn: Schema.optionalKey(Schema.Int),
 	ends_run_id: Schema.optionalKey(Schema.String),
 	key: Schema.optionalKey(Schema.String),
 	channel_conversation: Schema.optionalKey(Schema.String),
@@ -235,6 +238,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		vault_ids: record.vault_ids ?? [],
 		...(automationRun === undefined ? {} : { automation_run: automationRun }),
 		...(record.budget_run_id === undefined ? {} : { budget_run_id: record.budget_run_id }),
+		...(record.parent_turn === undefined ? {} : { parent_turn: record.parent_turn }),
 		...(record.ends_run_id === undefined ? {} : { ends_run_id: record.ends_run_id }),
 		...(record.key === undefined ? {} : { key: record.key }),
 		...(record.channel_conversation === undefined
@@ -275,6 +279,8 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		...(record.replay_calls === undefined ? {} : { replay_calls: record.replay_calls }),
 	}
 }
+
+const textEncoder = new TextEncoder()
 
 const MAX_RETAINED_TURNS = 16
 const MAX_RETAINED_CHARACTERS = 32_768
@@ -344,6 +350,12 @@ export const contextAfterReply = (
 	}
 }
 
+/**
+ * What a session's first turn reads of an import: about 20,000 tokens, the tail an automatic summary keeps. Bytes, because a
+ * character of Chinese or Japanese is about a token, and a summary cannot shorten a tail the model has no room for.
+ */
+const MAX_IMPORTED_BYTES = 80_000
+
 /** The user side of an exchange whose imported conversation opened with the assistant. */
 const IMPORTED_OPENING = "(The conversation continues from before this point.)"
 /** The assistant side of an imported exchange the conversation never answered. */
@@ -406,14 +418,18 @@ export const importedPublished = (input: {
 						assistant: truncateText(input.summary, MAX_MESSAGE_TEXT_LENGTH),
 					},
 				]
-	let characters = summary.reduce((sum, e) => sum + e.user.length + e.assistant.length, 0)
+	let characters = 0
+	let bytes = 0
+	const count = (exchange: PublishedTurn) => {
+		const stored = JSON.stringify(exchange)
+		characters += stored.length
+		bytes += textEncoder.encode(stored).byteLength
+	}
+	summary.forEach(count)
 	const newest: Array<PublishedTurn> = []
 	for (const exchange of exchanges.toReversed()) {
-		characters += exchange.user.length + exchange.assistant.length
-		if (
-			newest.length + summary.length >= MAX_RETAINED_TURNS ||
-			characters > MAX_RETAINED_CHARACTERS
-		) {
+		count(exchange)
+		if (characters > MAX_RETAINED_CHARACTERS && bytes > MAX_IMPORTED_BYTES) {
 			break
 		}
 		newest.push(exchange)

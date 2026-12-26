@@ -31,7 +31,7 @@ with Checkfu() as client:
                 break
 ```
 
-Methods use snake case. Pass path values in URL order, a JSON request as `body=`, query parameters as `params=` (one that is `None` is left out) and an optional `idempotency_key=` on supported writes. If the operation does not declare an `Idempotency-Key` header, passing a key raises `TypeError` before any request is sent. A list call returns one page; `client.pages(client.agents.list, params={"limit": 100})` yields every item, reading pages as they are needed. Path values follow the method: `client.pages(client.sessions.events.list, session_id)`. The generated [route table](https://github.com/checkfu/checkfu/blob/main/packages/sdk-python/checkfu/routes.json) maps methods to paths.
+Methods use snake case. Pass path values in URL order, a JSON request as `body=`, query parameters as `params=` (one that is `None` is left out) and an optional `idempotency_key=` on supported writes. If the operation does not declare an `Idempotency-Key` header, passing a key raises `TypeError` before any request is sent. A list call returns one page; `client.pages(client.agents.list, params={"limit": 100})` yields every item, reading pages as they are needed. Path values follow the method: `client.pages(client.sessions.events.list, session_id)`. The generated [route table](https://github.com/checkfu/checkfu/blob/main/packages/sdk-python/checkfu/routes.json) maps methods to paths. A query parameter the operation does not take raises `TypeError` before anything is sent, and the error lists those it takes. One that is newer than your SDK needs a newer SDK.
 
 ## Async calls
 
@@ -206,7 +206,7 @@ def remind(session_id, text, delay):
 
 ## Files
 
-`client.files.upload(data, filename="report.pdf")` returns the File. It also takes `content_type` and `expires_in_seconds`. `data` is `bytes`, another buffer or a file opened with `"rb"`. An open file is read from where it stands, 8 MiB at a time, so a large one does not fill the memory. When the upload fails, the file stands there again, and you can pass it a second time. A pipe or another file that cannot seek raises `TypeError`: read it and pass its bytes. `client.files.download(file_id)` returns the bytes and keeps the whole file in memory.
+`client.files.upload(data, filename="report.pdf")` returns the File. It also takes `content_type` and `expires_in_seconds`. `data` is `bytes`, another buffer or a file opened with `"rb"`. An open file is read from where it stands, 8 MiB at a time, so a large one does not fill the memory. A file that was already read to its end raises `ValueError`: call `seek(0)` on it first. When the upload fails, the file stands there again, and you can pass it a second time. A pipe or another file that cannot seek raises `TypeError`: read it and pass its bytes. `client.files.download(file_id)` returns the bytes and keeps the whole file in memory.
 
 To give an agent a file, name it when you create the Session. The agent reads it at `/mnt/session/uploads/orders.csv`:
 
@@ -223,6 +223,33 @@ def session_with_file(agent_id, path):
 ```
 
 `client.sessions.resources.add(session_id, body={...})` takes the same entry for a Session that exists.
+
+Tell the agent to write its results to `/mnt/session/outputs`. When its turn has ended, Checkfu saves them as [Files](/concepts/files#files-from-session-outputs). The save can end after `session.status_idle`, so wait until the outputs are of that turn:
+
+```python
+import time
+from checkfu import Checkfu
+
+def output_files(client, session_id, turn, seconds=240):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        outputs = client.sessions.outputs.retrieve(session_id)
+        if outputs["turn"] == turn and outputs["status"] == "saved":
+            return outputs["files"]
+        if outputs["turn"] >= turn:
+            raise RuntimeError(outputs["reason"] or f"Turn {outputs['turn']} has replaced the outputs of turn {turn}")
+        time.sleep(1)
+    raise TimeoutError(f"No outputs were saved for turn {turn}")
+
+def download_outputs(session_id, turn):
+    with Checkfu() as client:
+        return {
+            file["origin"]["path"]: client.files.download(file["id"])
+            for file in output_files(client, session_id, turn)
+        }
+```
+
+`turn` is in the `session.status_idle` event and in the run that `client.sessions.runs.create` returns. The answer holds every file in the directory, also those of earlier turns; `file["origin"]["turn"]` says when each was made. A turn that failed or was interrupted saves nothing, so check how it ended before you wait. The stop reason alone does not tell: after an interrupt it is `end_turn` too, and the event has `"interrupted": true`.
 
 Two more calls return the bytes of what an agent made:
 
@@ -287,6 +314,6 @@ A call that is safe to repeat is sent up to two more times when the connection f
 
 ## Errors and webhooks
 
-HTTP failures raise `checkfu.APIError` with `status`, `type`, `code`, `message`, `retry_after`, `request_id` and `body`. Its text names the `code`, such as `session_queue_full`, or else the `type`, unless that is `invalid_request_error`. `error.message` is the server's explanation, or `None` when the answer has none. It may quote what you sent, so do not log it blindly; the error's own text leaves it out unless it only says which field is wrong and what it takes. A connection that fails raises an `httpx.TransportError`, such as `httpx.ConnectError` or `httpx.ReadTimeout`. One that could not connect names the server it tried. Catch `AuthenticationError`, `NotFoundError`, `ConflictError` or `RateLimitError` for specific failures. `PermissionDeniedError` is the `AuthenticationError` for a key that is valid but may not make the call.
+HTTP failures raise `checkfu.APIError` with `status`, `type`, `code`, `message`, `retry_after`, `request_id` and `body`. Its text names the `code`, such as `session_queue_full`, or else the `type`, unless that is `invalid_request_error`. `error.message` is the server's explanation, or `None` when the answer has none. It may quote what you sent, so do not log it blindly; the error's own text leaves it out unless it only says which field is wrong and what it takes. A traceback then says that `error.message` has it. A connection that fails raises an `httpx.TransportError`, such as `httpx.ConnectError` or `httpx.ReadTimeout`. One that could not connect names the server it tried. Catch `AuthenticationError`, `NotFoundError`, `ConflictError` or `RateLimitError` for specific failures. `PermissionDeniedError` is the `AuthenticationError` for a key that is valid but may not make the call.
 
 Call `checkfu.verify_webhook(raw_bytes, headers, signing_secret)` before processing a delivery. Pass the original body bytes. The function checks the signature and a five-minute timestamp window, then returns the decoded event. An invalid signature or timestamp raises `WebhookVerificationError`. Deduplicate by event ID before taking action.

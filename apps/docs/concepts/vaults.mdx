@@ -217,6 +217,8 @@ const oauthClient = await client.oauthClients.create({
 
 When you supply `return_url`, a saved Credential sends the browser back with `status=connected`. **Back to the app** and a verified denial use `cancelled`. An expired link offers a return with `expired`, and other connection errors use `failed`. Only `connected` includes a Credential ID. An OAuth sign-in finishes only in the browser that started it, within 10 minutes; several can be open there at once. Invalid links and callbacks without a matching sign-in attempt cannot redirect.
 
+When the Vault already holds one Credential that a connect link or the integration catalog saved for the same service and the same kind of key or sign-in, finishing the link replaces its key or tokens, even if they still work, and keeps its ID. A Credential that a chat channel replies with is not replaced.
+
 See [Build on your users' accounts](/guides/build-on-your-users-accounts) for the full multi-user walkthrough.
 
 ### Let a user sign in with OAuth
