@@ -8,7 +8,7 @@ Skip what does not concern you:
 
 - No self-hosted runner: step 2 after the deploy, and the sentence about a runner at the deploy.
 - No Automations: step 11 before the deploy, the line about `batch` runs in step 13, and steps 5 and 6 after the deploy.
-- No TypeScript SDK: step 5 before the deploy, step 3 after it, and at the deploy what is said about the Effect client and `runWithLocalTools`. The points there about `/runtime` and `actor` hold for plain HTTP too.
+- No TypeScript SDK: step 5 before the deploy, step 3 after it, and at the deploy what is said about the Effect client, `runWithLocalTools` and the type check. The points there about `/runtime` and `actor` hold for plain HTTP too.
 - No Python client: step 4 after the deploy.
 - `CHECKFU_API_DOMAIN` is not set: step 10 before the deploy and step 1 after it.
 - No Slack Channel: step 14 before the deploy.
@@ -23,7 +23,7 @@ Before you deploy:
    - A `model` or `consolidate` step of a workflow on an OpenAI provider credential counts at the model's listed price, toward budgets and `run_budget_micro_usd` (note "Model steps on OpenAI count at the listed price").
 3. Check the settings. `CHECKFU_API_KEY` needs at least 16 characters, and `CHECKFU_PROVIDERS` cannot use `workspace-default` or `workspace-fast` as the ID of a provider or model: the deploy stops on either. `DEEPSEEK_API_KEY` is no longer read, so save that key as a provider credential in each workspace that runs DeepSeek models and set `model.provider_credential_id` on their agents. 0.0.9 accepts both, so do it now. Hosts that end in `.localdomain` are now refused; the note "Private `.localdomain` hosts are refused everywhere" says how an environment can still reach one.
 4. Export again every setting that `checkfu deploy` does not save, such as `CHECKFU_API_DOMAIN`, `CHECKFU_JURISDICTION` and `CHECKFU_VAULT_ENCRYPTION_KEYS`. The [configuration page](https://docs.checkfu.com/self-hosting/configuration) lists them.
-5. In apps that call `sessions.events.stream` on the Promise client of 0.0.9 or older, pass `allowUnknownEventTypes: true` to it.
+5. In apps that call `sessions.events.stream` on the Promise client of 0.0.9 or older, pass `allowUnknownEventTypes: true` to it. TypeScript then wants you to skip events whose `type` is `unknown_event` before you read a field such as `created_at`.
 6. Remove `harness` from agent files and from the requests that create or update an agent. Release 0.0.9 does not need it there. Also remove code that reads `harness` from an answer (note "The app and CLI no longer use the agent harness").
 7. Give the times in time filters a time zone, such as `2026-12-01T00:00:00Z`. This release answers 400 without one (note "Names refuse control characters, and time filters take only documented times").
 8. Give apps that send `user.interrupt` and then wait for `session.status_idle` a time limit: an idle session now accepts the interrupt, and no such event follows (note "Let a bash call hand a long command over to the background").
@@ -67,6 +67,7 @@ As soon as the new server answers, and not before:
 - Upgrade every app that calls `runWithLocalTools`. The one of 0.0.9 stops at an event type it does not know, and takes no option against it: your tool then does not run, and the session stays at `requires_action`. The new one returns with `stopReason: "requires_action"` when a call waits for somebody else: pass `onRequiresAction` if the script is to wait for an approval, and list in `tools` every custom tool it answers.
 - In an app that changes a session's model with `POST /v1/sessions/{session_id}/runtime`, drop `harness` from that request: 0.0.9 requires it and this release refuses it. The types of the 0.0.9 Promise client do not allow this: send it with `client.request({ method, path, body })` until you upgrade the client.
 - In an app that uses session tokens and names an `actor` anywhere, in a token's requests or when its server starts a turn, mint a new token for each person with that `actor`. 0.0.9 refuses the field when a token is minted. This release refuses an `actor` that the token was not minted for, and a token without one cannot answer an approval or a question in a turn started for a person. On the 0.0.9 Promise client, mint the token with `client.request` too.
+- When you upgrade an app on the TypeScript SDK, with either client, run its type check. The types of answers have new values, such as new event types, the `pull_request` checkout of a repository, the `session.outputs_recorded` trigger and the `otlp_http_protobuf` protocol of a trace destination, so a `switch` or `Record` that must name every value can stop compiling. Give a `switch` over values from the API a default branch.
 
 After the deploy:
 
