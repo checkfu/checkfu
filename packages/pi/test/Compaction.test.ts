@@ -12,7 +12,11 @@ import {
 } from "../src/Pi/Compaction.ts"
 import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import { changePiContext } from "../src/Pi/PiTurnHistory.ts"
-import { withProviderFailure, withSpendCap } from "../src/Providers/ProviderFailures.ts"
+import {
+	withProviderFailure,
+	withProviderStatus,
+	withSpendCap,
+} from "../src/Providers/ProviderFailures.ts"
 import type { ProviderSpec } from "../src/Providers/Types.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import {
@@ -88,7 +92,7 @@ type ScriptedSummary =
 	| { readonly error: string }
 	| { readonly refuses: true }
 	| { readonly spendRefused: true }
-	| { readonly silent: true; readonly capped: boolean }
+	| { readonly silent: true; readonly capped: boolean; readonly gateway: boolean }
 	| { readonly thinks: number }
 	| { readonly cutOff: true }
 	/** Stops for length after `output` tokens, `text` written so far. */
@@ -177,8 +181,11 @@ const runCompactingTurns = async (
 						retryable: false,
 						message: "The model sent nothing.",
 					})
+					if (summary.gateway) {
+						withProviderStatus(silent, 524)
+					}
 					if (summary.capped) {
-						withSpendCap(silent)
+						withSpendCap(silent, true)
 					}
 					return silent
 				}
@@ -379,17 +386,18 @@ describe("boundedCompactionExtension live Pi wiring", () => {
 		})
 
 		it.each([
-			["ends", true, false, 2],
-			["splits", false, true, 4],
+			["ends", true, false, false, 2],
+			["ends", true, true, false, 2],
+			["splits", false, false, true, 4],
 		])(
-			"%s when the second request gets no answer, under a spend cap: %s",
-			async (_, capped, ok, requests) => {
+			"%s when the second request gets no answer, under a spend cap: %s, gateway timeout: %s",
+			async (_, capped, gateway, ok, requests) => {
 				const { last, compactionCalls } = await runCompactingTurns(
 					(call, _prompt, limit) =>
 						call === 1
 							? { cutAfter: limit, text: "The user asked" }
 							: call === 2
-								? { silent: true, capped }
+								? { silent: true, capped, gateway }
 								: `Folded chunk #${call}.`,
 					own,
 				)

@@ -74,11 +74,14 @@ const countsOf = (message: AssistantMessage | null) => {
 }
 
 /**
- * Whether a provider answered a request with an error status, for which it charges nothing. A 504 or a 524 comes from a
- * gateway that stopped waiting: the model may have answered behind it, so what that request cost stays unknown.
+ * Statuses of a gateway behind which the model may have answered: it stopped waiting (504, 522, 524), or it cannot say
+ * what the origin did (520, 527). A 521, 523, 525, 526 or 530 says that no connection to the origin was made.
  */
+const MAY_HIDE_AN_ANSWER: ReadonlySet<number> = new Set([504, 520, 522, 524, 527])
+
+/** Whether a provider answered a request with an error status, for which it charges nothing. */
 export const isRefusedUncharged = (status: number): boolean =>
-	status >= 400 && status !== 504 && status !== 524
+	status >= 400 && !MAY_HIDE_AN_ANSWER.has(status)
 
 const failed = (
 	model: Model<Api>,
@@ -259,15 +262,9 @@ export const recordModelRequests = (
 							}
 							withProviderStatus(event.error, status, retryAfter, failure?.errorType)
 						}
-						if (event.type === "error" && capped) {
-							withSpendCap(event.error)
-						}
 						const counts = countsOf(message)
-						settling = true
-						await recorder.settle({
-							session_id,
-							request_id,
-							...(event.type === "error" && !counts.usage_known && costsNothing()
+						const receipt =
+							event.type === "error" && !counts.usage_known && costsNothing()
 								? cancelledRequest
 								: {
 										...counts,
@@ -277,8 +274,12 @@ export const recordModelRequests = (
 												? message.usage
 												: null,
 										),
-									}),
-						})
+									}
+						if (event.type === "error" && capped) {
+							withSpendCap(event.error, receipt.cost.type === "unknown")
+						}
+						settling = true
+						await recorder.settle({ session_id, request_id, ...receipt })
 						terminal = true
 					}
 					output.push(

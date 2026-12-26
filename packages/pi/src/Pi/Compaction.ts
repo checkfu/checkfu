@@ -26,6 +26,7 @@ import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
 import { truncateText } from "../Protocol/TextBounds.ts"
 import {
 	isUnderSpendCap,
+	isUnpricedUnderSpendCap,
 	providerFailureOf,
 	providerFailureStatus,
 } from "../Providers/ProviderFailures.ts"
@@ -469,6 +470,7 @@ const isLevelRefused = (message: AssistantMessage, contextWindow: number): boole
 		message.stopReason !== "error" ||
 		isContextOverflow(message, contextWindow) ||
 		isRefusalAssistantMessage(message) ||
+		isUnpricedUnderSpendCap(message) ||
 		(isUnderSpendCap(message) && providerFailureStatus(message) === undefined)
 	) {
 		return false

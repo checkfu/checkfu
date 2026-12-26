@@ -1793,45 +1793,92 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 	const EXHAUSTED = "retries_exhausted + error"
 	const TERMINATED = "terminated + error"
 	// What each ending of an open segment becomes: after nothing, an interrupt, a spend stop, both, a limit
-	// lowered below what is spent, and that with an interrupt.
+	// lowered below what is spent, that with an interrupt, that limit having refused a request, and both.
 	const ENDINGS: ReadonlyArray<
 		readonly [EndTurnSegmentInput["ending"], boolean, ReadonlyArray<string>]
 	> = [
-		[replied("end_turn"), false, ["end_turn", BY_USER, SPENT, SPENT, "end_turn", BY_USER]],
-		[replied("refusal"), false, ["refusal", BY_USER, SPENT, SPENT, "refusal", BY_USER]],
-		[replied("tool_limit"), false, ["tool_limit", BY_USER, SPENT, SPENT, "tool_limit", BY_USER]],
-		[{ type: "parked" }, false, ["continues", BY_USER, SPENT, SPENT, "continues", BY_USER]],
+		[
+			replied("end_turn"),
+			false,
+			["end_turn", BY_USER, SPENT, SPENT, "end_turn", BY_USER, "end_turn", BY_USER],
+		],
+		[
+			replied("refusal"),
+			false,
+			["refusal", BY_USER, SPENT, SPENT, "refusal", BY_USER, "refusal", BY_USER],
+		],
+		[
+			replied("tool_limit"),
+			false,
+			["tool_limit", BY_USER, SPENT, SPENT, "tool_limit", BY_USER, "tool_limit", BY_USER],
+		],
+		[
+			{ type: "parked" },
+			false,
+			["continues", BY_USER, SPENT, SPENT, "continues", BY_USER, "continues", BY_USER],
+		],
 		[
 			{ type: "parked" },
 			true,
-			["requires_action", BY_USER, SPENT, SPENT, "requires_action", BY_USER],
+			[
+				"requires_action",
+				BY_USER,
+				SPENT,
+				SPENT,
+				"requires_action",
+				BY_USER,
+				"requires_action",
+				BY_USER,
+			],
 		],
-		[{ type: "aborted" }, true, ["interrupted", BY_USER, SPENT, SPENT, "interrupted", BY_USER]],
+		[
+			{ type: "aborted" },
+			true,
+			["interrupted", BY_USER, SPENT, SPENT, "interrupted", BY_USER, "interrupted", BY_USER],
+		],
 		[
 			{ type: "failed", error: FAILED, terminal: false },
 			true,
-			[EXHAUSTED, EXHAUSTED, SPENT, SPENT, EXHAUSTED, EXHAUSTED],
+			[EXHAUSTED, EXHAUSTED, SPENT, SPENT, EXHAUSTED, EXHAUSTED, EXHAUSTED, EXHAUSTED],
 		],
 		[
 			{ type: "failed", error: BILLING, terminal: false },
 			true,
-			[EXHAUSTED, EXHAUSTED, SPENT, SPENT, SPENT, SPENT],
+			[EXHAUSTED, EXHAUSTED, SPENT, SPENT, EXHAUSTED, EXHAUSTED, SPENT, SPENT],
 		],
 		[
 			{ type: "failed", error: FAILED, terminal: true },
 			true,
-			[TERMINATED, TERMINATED, "terminated", "terminated", TERMINATED, TERMINATED],
+			[
+				TERMINATED,
+				TERMINATED,
+				"terminated",
+				"terminated",
+				TERMINATED,
+				TERMINATED,
+				TERMINATED,
+				TERMINATED,
+			],
 		],
 		[
 			{ type: "failed", error: BILLING, terminal: true },
 			true,
-			[TERMINATED, TERMINATED, "terminated", "terminated", "terminated", "terminated"],
+			[
+				TERMINATED,
+				TERMINATED,
+				"terminated",
+				"terminated",
+				TERMINATED,
+				TERMINATED,
+				"terminated",
+				"terminated",
+			],
 		],
 	]
 	it.each(ENDINGS)(
 		"ends a segment by what happened in it: %j, a call waits: %s",
 		(ending, callWaits, outcomes) => {
-			const outcome = (interrupted: boolean, spend: "none" | "stop" | "limit") => {
+			const outcome = (interrupted: boolean, spend: "none" | "stop" | "limit" | "refused") => {
 				const db = new DatabaseSync(":memory:")
 				const { store } = makeSessionObjectController({
 					sql: makeNodeDoSql(db),
@@ -1870,6 +1917,9 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						store.applyAction({ type: "model_settled", costMicroUsd: spend === "stop" ? 500 : 50 })
 						store.applyAction({ type: "set_spend_limit", limitMicroUsd: 10 })
 					}
+					if (spend === "refused") {
+						store.applyAction({ type: "spend_refused", reason: "budget_reached" })
+					}
 					const input = {
 						turn: 1,
 						segment: 1,
@@ -1905,7 +1955,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 				}
 			}
 			expect(
-				(["none", "stop", "limit"] as const).flatMap((spend) => [
+				(["none", "stop", "limit", "refused"] as const).flatMap((spend) => [
 					outcome(false, spend),
 					outcome(true, spend),
 				]),

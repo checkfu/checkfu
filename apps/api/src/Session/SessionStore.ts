@@ -4302,11 +4302,14 @@ FROM session_meta WHERE id=1`,
 			}
 
 			const admission = checkSpendAdmission(state.spend)
+			const refusal = state.spend.turnSpendStop ?? null
+			// Every refusal by a limit is recorded in the turn; a billing error without one is the provider's own.
 			const refusedBy =
-				ending.type === "refused" ||
-				(ending.type === "failed" && ending.error.type === "billing_error")
-					? (state.spend.turnSpendStop ?? (admission.ok ? null : admission.stopReason))
-					: null
+				ending.type === "refused"
+					? (refusal ?? (admission.ok ? null : admission.stopReason))
+					: ending.type === "failed" && ending.error.type === "billing_error"
+						? refusal
+						: null
 			const spendStop = stopped ? ("budget_reached" as const) : refusedBy
 			if (ending.type === "refused" && spendStop === null) {
 				return null

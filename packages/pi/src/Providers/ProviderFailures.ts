@@ -295,12 +295,12 @@ export const withProviderFailure = (message: AssistantMessage, failure: Provider
 	})
 }
 
-/** Marks a failed request of a turn that a spend cap holds. */
-export const withSpendCap = (message: AssistantMessage): void => {
+/** Marks a failed request of a turn that a spend cap holds. `unpriced`: what the request cost is unknown. */
+export const withSpendCap = (message: AssistantMessage, unpriced = false): void => {
 	appendAssistantMessageDiagnostic(message, {
 		type: SPEND_CAP_DIAGNOSTIC,
 		timestamp: Date.now(),
-		details: {},
+		details: { unpriced },
 	})
 }
 
@@ -310,6 +310,10 @@ export const isUnderSpendCap = (message: AssistantMessage): boolean =>
 
 const diagnosticDetails = (message: AssistantMessage, type: string) =>
 	message.diagnostics?.findLast((diagnostic) => diagnostic.type === type)?.details
+
+/** Tests whether a request may have cost something unknown under a spend cap, which another one could then pass. */
+export const isUnpricedUnderSpendCap = (message: AssistantMessage): boolean =>
+	diagnosticDetails(message, SPEND_CAP_DIAGNOSTIC)?.unpriced === true
 
 /** The wait a failed provider response asked for with `Retry-After`. */
 export const providerRetryAfterMs = (message: AssistantMessage): number | undefined => {
