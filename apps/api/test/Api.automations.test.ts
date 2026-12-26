@@ -1757,8 +1757,73 @@ it(
 	},
 )
 
+it("lists only ids in a run whose session matches two credentials", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { environmentId } = yield* prerequisites(apiFetch)
+			const url = "https://tracker.example.com/v1"
+			const agent = yield* call<{ id: string }>(apiFetch, "POST", "/v1/agents", {
+				name: "Tracker",
+				model: "gpt-4o-mini",
+				tools: [
+					{
+						type: "openapi_toolset",
+						name: "tracker",
+						document: {
+							openapi: "3.1.0",
+							info: { title: "Tracker", version: "1" },
+							servers: [{ url }],
+							paths: {
+								"/issues": {
+									get: { operationId: "listIssues", responses: { "200": { description: "ok" } } },
+								},
+							},
+						},
+					},
+				],
+			})
+			expect(agent.status, JSON.stringify(agent.body)).toBe(201)
+			const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+				display_name: "Tracker",
+			})
+			const save = (display_name: string) =>
+				call<{ id: string }>(apiFetch, "POST", `/v1/vaults/${vault.body.id}/credentials`, {
+					display_name,
+					auth: {
+						type: "static_secret",
+						scope: { match: "prefix", targets: [url] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: "tracker-fixture",
+					},
+				})
+			const first = yield* save("Private account")
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Read the tracker",
+				agent: agent.body.id,
+				environment_id: environmentId,
+				initial_events: message("Read the open issues."),
+				vault_ids: [vault.body.id],
+			})
+			expect(created.status, JSON.stringify(created.body)).toBe(201)
+			const second = yield* save("Work account")
+			const fired = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${created.body.id}/run`)
+			const settled = yield* readSettledRun(
+				call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${fired.body.id}`),
+			)
+			expect(settled.body).toMatchObject({
+				status: "failed",
+				error: { type: "mcp_server_credentials_ambiguous" },
+			})
+			const told = settled.body.error?.message ?? ""
+			expect(told).toContain(first.body.id)
+			expect(told).toContain(second.body.id)
+			expect(told).not.toContain("account")
+		}),
+	))
+
 it("says in a step why its credential was refused before anything was sent", async () => {
-	const reconnect = "needs to be reconnected: its sign-in no longer works. Sign in again"
+	const reconnect =
+		"needs to be reconnected: its sign-in no longer works. Replace its tokens, or sign in again and choose the credential you get in this step."
 	const busy = "The connection could not be refreshed. Try again."
 	const refusal = (type: string, message: string) => ({
 		type,

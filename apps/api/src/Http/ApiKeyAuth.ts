@@ -1,4 +1,5 @@
 import { dashboardSessionData } from "./DashboardSessionData.ts"
+import { CallerReadsVaults } from "../Connection/VaultReader.ts"
 import type { ApiCalls } from "../ApiCalls.ts"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Base64Url from "effect/encoding/Base64Url"
@@ -452,12 +453,6 @@ export const callerRole = Effect.map(CallerScopes, ({ role }) => role)
 export const callerMay = (scope: string) =>
 	Effect.map(CallerScopes, ({ scopes }) => scopes === null || scopes.includes(scope))
 
-/** Whether an API key or a Dashboard sign-in with the scope reads the answer. Work without a caller and a session's own token read no more than the session. */
-export const keyMay = (scope: string) =>
-	Effect.flatMap(Effect.serviceOption(ApiCaller), (caller) =>
-		Option.isSome(caller) && caller.value !== "session" ? callerMay(scope) : Effect.succeed(false),
-	)
-
 /** Refuses a caller whose key lacks a scope that only part of an operation needs. `need` says which part. */
 export const requireScope = (scope: string, need?: string) =>
 	Effect.flatMap(CallerScopes, (limits) => requireWithin(scope, limits, need))
@@ -565,6 +560,7 @@ const authenticationLayer = <R>(
 						yield* admit(endpoint, group, "root_key")
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "root"),
+							Effect.provideService(CallerReadsVaults, true),
 							Effect.provideService(AuthenticatedApiKeyWorkspace, null),
 							Effect.provideService(AuditActor, grant?.session.id ?? ROOT_ACTOR),
 							Effect.provideService(CallerSignIn, grant?.signIn ?? null),
@@ -601,6 +597,10 @@ const authenticationLayer = <R>(
 						Effect.provideService(ApiCaller, named.caller),
 						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
 						Effect.provideService(CallerScopes, named),
+						Effect.provideService(
+							CallerReadsVaults,
+							named.scopes === null || named.scopes.includes("vaults:read"),
+						),
 						Effect.provideService(ActingMember, named.memberId ?? null),
 						Effect.provideService(CallerSignIn, grant?.signIn ?? null),
 						Effect.provideService(AuditActor, named.memberId ?? named.keyId),

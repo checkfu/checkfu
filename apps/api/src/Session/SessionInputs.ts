@@ -64,8 +64,8 @@ import type { AgentTool, CredentialRequest, McpServer } from "@checkfu/domain/Mc
 import { MemoryStoreId } from "@checkfu/domain/Memory"
 import { decodeCredentialAuth, decodeStoredCredentialAuth } from "@checkfu/domain/Vault"
 import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
-import { keyMay } from "../Http/ApiKeyAuth.ts"
 import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
+import { CallerReadsVaults } from "../Connection/VaultReader.ts"
 import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
 import { ProducingRun } from "../ResourceEvents.ts"
 import { SessionRunner } from "./SessionRunner.ts"
@@ -185,6 +185,7 @@ const removedMount = (resource: SessionResource): ReadonlyArray<SessionRemovedRe
 }
 
 const MAX_NAMED_MATCHES = 10
+const SIGN_IN_STATE_WAIT = "3 seconds"
 
 /** Resolves resources and credentials in the session workspace. */
 export const makeSessionInputs = Effect.gen(function* () {
@@ -278,10 +279,11 @@ export const makeSessionInputs = Effect.gen(function* () {
 
 	const needsSignIn = (vaultId: string, credentialId: string, authJson: string) => {
 		const type = Option.getOrUndefined(decodeStoredCredentialAuth(authJson))?.type
-		return connections === undefined || (type !== "mcp_oauth" && type !== "api_oauth")
+		return connections?.oauthStatus === undefined || (type !== "mcp_oauth" && type !== "api_oauth")
 			? Effect.succeed(false)
 			: connections.oauthStatus(vaultId, credentialId).pipe(
-					Effect.map(({ state }) => state === "reconnect"),
+					Effect.timeoutOption(SIGN_IN_STATE_WAIT),
+					Effect.map((status) => Option.isSome(status) && status.value.state === "reconnect"),
 					Effect.catchTag("ConnectionCallFailed", () => Effect.succeed(false)),
 				)
 	}
@@ -292,7 +294,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 		workspaceId: WorkspaceId,
 	) {
 		const shown = matches.slice(0, MAX_NAMED_MATCHES)
-		const readsVaults = yield* keyMay("vaults:read")
+		const readsVaults = yield* CallerReadsVaults
 		const found = yield* Effect.forEach(
 			shown,
 			({ credential_id, vault_id }) =>
@@ -936,6 +938,8 @@ export const SessionInputsLive = SessionInputs.toLayer(
 				}).pipe(
 					Effect.catch(refusalOf),
 					Effect.provideService(ProducingRun, args.automation_run),
+					// A run's stored failure is read by people who may not read vaults, whoever started the run.
+					Effect.provideService(CallerReadsVaults, false),
 					Effect.annotateLogs("request_id", `automation_run_${args.session_id}`),
 				),
 		}

@@ -223,7 +223,7 @@ describe("Session credentials", () => {
 	})
 
 	it("names the credentials that match, the one whose sign-in ended, and both ways out", async () => {
-		await world((call, { loseGrant, unreachable }) =>
+		await world((call, { loseGrant, silent, unreachable }) =>
 			Effect.gen(function* () {
 				const url = "https://billing.example.com/v1"
 				const agent = yield* call("POST", "/v1/agents", {
@@ -292,6 +292,9 @@ describe("Session credentials", () => {
 				unreachable.add(vault.body.id)
 				expect(yield* refusal()).toBe(both)
 				unreachable.delete(vault.body.id)
+				silent.add(vault.body.id)
+				expect(yield* refusal()).toBe(both)
+				silent.delete(vault.body.id)
 
 				expect(
 					(yield* call("POST", `/v1/vaults/${vault.body.id}/credentials/${older}/archive`)).status,
