@@ -69,6 +69,7 @@ asyncio.run(replay())
 			await run(`
 import asyncio
 import base64
+import tempfile
 from checkfu import AsyncCheckfu, Checkfu
 
 content = bytes(range(256)) * 40_000
@@ -77,6 +78,10 @@ with Checkfu() as api:
     saved = api.files.upload(content, filename="bytes.bin", content_type="application/octet-stream")
     assert saved["size"] == len(content)
     assert api.files.download(saved["id"]) == content
+    with tempfile.TemporaryFile() as opened:
+        opened.write(b"skipped" + content)
+        opened.seek(len(b"skipped"))
+        assert api.files.upload(opened, filename="opened.bin")["sha256"] == saved["sha256"]
     made = api.artifacts.create(body={
         "name": "Bytes",
         "files": [{"path": "bytes.bin", "content": base64.b64encode(content[:999]).decode(), "encoding": "base64"}],
@@ -251,6 +256,7 @@ it.runIf(python)(
 import builtins
 import os
 import tempfile
+from pathlib import Path
 from checkfu import ConflictError
 
 asked = []

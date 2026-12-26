@@ -203,7 +203,7 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			project.missing.size === 0
 		) {
 			return yield* usageError(
-				`No resource definitions found in ${options.paths.join(", ")}. Add a file such as agents/assistant.md, or run \`checkfu export <folder>\` to write this workspace's resources as files.`,
+				`No resource definitions found in ${options.paths.map((name) => JSON.stringify(name)).join(", ")}. Add a file such as agents/assistant.md, or run \`checkfu export <folder>\` to write this workspace's resources as files.`,
 			)
 		}
 		const client = yield* getClient

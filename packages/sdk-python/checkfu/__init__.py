@@ -6,6 +6,7 @@ import binascii
 import hashlib
 import hmac
 import inspect
+import io
 import json
 import os
 import random
@@ -300,12 +301,33 @@ def _settle(outcome, request, repeatable, unknown):
         raise
 
 
-def _upload_parts(upload, data):
-    size = upload["part_size"]
-    for number, at in enumerate(range(0, len(data), size), 1):
+def _upload_source(data):
+    """What to upload as a file, where it starts and how many bytes it has from there."""
+    if not hasattr(data, "read") or isinstance(data, io.TextIOBase):
+        data = io.BytesIO(_buffer(data, 'Pass the file\'s content as bytes or a file opened with "rb"'))
+    if not data.seekable():
+        raise TypeError("The file cannot seek, so its size is not known. Read it and pass its content as bytes")
+    start = data.tell()
+    size = data.seek(0, os.SEEK_END) - start
+    data.seek(start)
+    return data, start, size
+
+
+def _upload_parts(upload, file, size, digest):
+    """The request for each part. A part is in memory until it has arrived, so it can be sent again."""
+    for number, at in enumerate(range(0, size, upload["part_size"]), 1):
+        pieces, left = [], min(upload["part_size"], size - at)
+        while left:
+            piece = file.read(left)
+            if not piece:
+                raise ValueError("The file became shorter while it was uploaded")
+            pieces.append(piece)
+            left -= len(piece)
+        content = b"".join(pieces)
+        digest.update(content)
         path = f"/v1/files/{upload['id']}/parts/{number}"
         headers = {"Content-Type": "application/octet-stream"}
-        yield dict(method="PUT", url=path, headers=headers, content=data[at:at + size])
+        yield dict(method="PUT", url=path, headers=headers, content=content)
 
 
 def _buffer(data, wanted):
@@ -315,10 +337,6 @@ def _buffer(data, wanted):
         return bytes(memoryview(data))
     except TypeError:
         raise TypeError(f"{wanted}, not {type(data).__name__}") from None
-
-
-def _upload_end(data):
-    return {"sha256": hashlib.sha256(data).hexdigest()}
 
 
 def _check_stream(response):
@@ -755,12 +773,22 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
         raise RuntimeError("The session's events ended before the turn did")
 
     def _upload(self, data, **fields):
-        """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
-        data = _buffer(data, "Pass the file's content as bytes")
-        upload = self.files.create_upload(body={**fields, "size": len(data)})
-        for part in _upload_parts(upload, data):
-            self._send(part)
-        return self.files.complete_upload(upload["id"], body=_upload_end(data))
+        """Upload bytes, or an open binary file from where it stands.
+
+        `filename` is required; `content_type` and `expires_in_seconds` are not. A file is read a part at a
+        time, and stands where it stood before when the upload fails.
+        """
+        file, start, size = _upload_source(data)
+        digest = hashlib.sha256()
+        try:
+            upload = self.files.create_upload(body={**fields, "size": size})
+            for part in _upload_parts(upload, file, size, digest):
+                # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
+                self._send(part).stream = None
+            return self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
+        except BaseException:
+            file.seek(start)
+            raise
 
     def _download(self, *args, **kwargs):
         return self._send(_request(*args, **kwargs)).content
@@ -858,12 +886,22 @@ class AsyncCheckfu(
         raise RuntimeError("The session's events ended before the turn did")
 
     async def _upload(self, data, **fields):
-        """Upload bytes. `filename` is required; `content_type` and `expires_in_seconds` are not."""
-        data = _buffer(data, "Pass the file's content as bytes")
-        upload = await self.files.create_upload(body={**fields, "size": len(data)})
-        for part in _upload_parts(upload, data):
-            await self._send(part)
-        return await self.files.complete_upload(upload["id"], body=_upload_end(data))
+        """Upload bytes, or an open binary file from where it stands.
+
+        `filename` is required; `content_type` and `expires_in_seconds` are not. A file is read a part at a
+        time, and stands where it stood before when the upload fails.
+        """
+        file, start, size = _upload_source(data)
+        digest = hashlib.sha256()
+        try:
+            upload = await self.files.create_upload(body={**fields, "size": size})
+            for part in _upload_parts(upload, file, size, digest):
+                # The answer and its stream hold each other, and with them the sent part, until a garbage collection.
+                (await self._send(part)).stream = None
+            return await self.files.complete_upload(upload["id"], body={"sha256": digest.hexdigest()})
+        except BaseException:
+            file.seek(start)
+            raise
 
     async def _download(self, *args, **kwargs):
         return (await self._send(_request(*args, **kwargs))).content
