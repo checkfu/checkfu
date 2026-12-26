@@ -9561,6 +9561,11 @@ export type JsonSessionRunToolCall = {
 	readonly mcp_server_name?: string
 	readonly is_error: boolean | null
 }
+export type JsonOutputGrade = {
+	readonly status: "valid" | "invalid"
+	readonly attempts: number
+	readonly errors: ReadonlyArray<string>
+}
 export type JsonCreateChannelIdentityInput = {
 	readonly sender: string
 	readonly vault_ids: ReadonlyArray<string>
@@ -10591,6 +10596,11 @@ export type JsonSessionStatusIdleEvent = {
 			readonly name: string
 			readonly scope_kind: JsonBudgetScopeKind
 		} | null
+	}
+	readonly output_grade?: {
+		readonly status: "valid" | "invalid"
+		readonly attempts: number
+		readonly errors: ReadonlyArray<string>
 	}
 	readonly cancelled_event_ids?: ReadonlyArray<string>
 	readonly usage?: {
@@ -14926,11 +14936,7 @@ export interface PromiseOperationTypes {
 			readonly started_at: string | null
 			readonly completed_at: string | null
 			readonly output: JsonValue | null
-			readonly output_grade: {
-				readonly status: "valid" | "invalid"
-				readonly attempts: number
-				readonly errors: ReadonlyArray<string>
-			} | null
+			readonly output_grade: JsonOutputGrade | null
 			readonly verification: {
 				readonly status: "passed" | "failed" | "timed_out" | "error"
 				readonly exit_code: number | null
@@ -15740,11 +15746,7 @@ export interface PromiseOperationTypes {
 			readonly started_at: string | null
 			readonly completed_at: string | null
 			readonly output: JsonValue | null
-			readonly output_grade: {
-				readonly status: "valid" | "invalid"
-				readonly attempts: number
-				readonly errors: ReadonlyArray<string>
-			} | null
+			readonly output_grade: JsonOutputGrade | null
 			readonly verification: {
 				readonly status: "passed" | "failed" | "timed_out" | "error"
 				readonly exit_code: number | null
@@ -17233,6 +17235,11 @@ export interface PromiseOperationTypes {
 								readonly scope_kind: JsonBudgetScopeKind
 							} | null
 						}
+						readonly output_grade?: {
+							readonly status: "valid" | "invalid"
+							readonly attempts: number
+							readonly errors: ReadonlyArray<string>
+						}
 						readonly cancelled_event_ids?: ReadonlyArray<string>
 						readonly usage?: {
 							readonly input_tokens: number
@@ -17856,11 +17863,7 @@ export interface PromiseOperationTypes {
 			readonly started_at: string | null
 			readonly completed_at: string | null
 			readonly output: JsonValue | null
-			readonly output_grade: {
-				readonly status: "valid" | "invalid"
-				readonly attempts: number
-				readonly errors: ReadonlyArray<string>
-			} | null
+			readonly output_grade: JsonOutputGrade | null
 			readonly verification: {
 				readonly status: "passed" | "failed" | "timed_out" | "error"
 				readonly exit_code: number | null
@@ -17920,11 +17923,7 @@ export interface PromiseOperationTypes {
 				readonly started_at: string | null
 				readonly completed_at: string | null
 				readonly output: JsonValue | null
-				readonly output_grade: {
-					readonly status: "valid" | "invalid"
-					readonly attempts: number
-					readonly errors: ReadonlyArray<string>
-				} | null
+				readonly output_grade: JsonOutputGrade | null
 				readonly verification: {
 					readonly status: "passed" | "failed" | "timed_out" | "error"
 					readonly exit_code: number | null
@@ -17974,11 +17973,7 @@ export interface PromiseOperationTypes {
 			readonly started_at: string | null
 			readonly completed_at: string | null
 			readonly output: JsonValue | null
-			readonly output_grade: {
-				readonly status: "valid" | "invalid"
-				readonly attempts: number
-				readonly errors: ReadonlyArray<string>
-			} | null
+			readonly output_grade: JsonOutputGrade | null
 			readonly verification: {
 				readonly status: "passed" | "failed" | "timed_out" | "error"
 				readonly exit_code: number | null

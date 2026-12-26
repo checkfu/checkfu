@@ -9,7 +9,12 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { upcomingOccurrences } from "@checkfu/domain/Automation"
-import { isContextChangeRequest, RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
+import {
+	isContextChangeRequest,
+	outputGrade,
+	RunVerification,
+	TurnOutput,
+} from "@checkfu/pi/session-protocol"
 import type {
 	RunVerifyStep,
 	TurnOutputContract,
@@ -4362,6 +4367,9 @@ FROM session_meta WHERE id=1`,
 									input.budgetStop === null
 										? {}
 										: { budget_stop: input.budgetStop }),
+									...(replied?.output === undefined
+										? {}
+										: { output_grade: outputGrade(replied.output) }),
 									...cancelled,
 								},
 								...(replied === undefined
