@@ -24,7 +24,6 @@ import type { WebhookId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import type * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
-import * as Hex from "effect/encoding/Hex"
 import * as Option from "effect/Option"
 import type { ObjectStorage } from "alchemy/Workers/ObjectHost"
 import type { RetainedWebhookRows } from "./RetainedWebhookSql.ts"
@@ -33,7 +32,6 @@ import type {
 	EnqueueWebhookDeliveryInput,
 	ListWebhookDeliveriesPage,
 	ListWebhookDeliveriesQuery,
-	RetainedWebhookImportReceipt,
 	WebhookDeliveryRecord,
 } from "./WebhookDeliveryStore.ts"
 import {
@@ -368,8 +366,6 @@ export const WEBHOOK_DELIVERY_KEY_PREFIX = "wd/"
 // Keep the completion marker when purging a deleted endpoint's delivery keys.
 const RETAINED_QUEUE_RESTORED = "webhook/retained-sql-restored"
 export const RetainedWebhookQueueRestored = Schema.Literal(true)
-export const RetainedWebhookQueuePhase = Schema.Literals(["held", "active"])
-const decodeRetainedPhase = Schema.decodeUnknownEffect(RetainedWebhookQueuePhase)
 const isRetainedQueueRestored = Schema.is(RetainedWebhookQueueRestored)
 
 const DELETE_CHUNK = 128
@@ -379,7 +375,6 @@ const pad = (value: number) => String(value).padStart(16, "0")
 const keys = {
 	retainedQueuePhase: `${WEBHOOK_DELIVERY_KEY_PREFIX}retained/phase`,
 	row: (id: string) => `${WEBHOOK_DELIVERY_KEY_PREFIX}d/${id}`,
-	retainedReceipt: (id: string) => `webhook/retained-delivery/${id}`,
 	dedupe: (key: string) => `${WEBHOOK_DELIVERY_KEY_PREFIX}k/${key}`,
 	pendingPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}p/`,
 	pending: (row: StoredRow) =>
@@ -441,17 +436,6 @@ export interface WebhookDeliveryEngine {
 		read: () => RetainedWebhookRows,
 		arm: (nextAlarmAt: number | null) => Effect.Effect<void, never, R>,
 	) => Effect.Effect<void, WebhookDeliveryStoreError, R>
-	readonly importRetained: <R>(
-		rows: ReadonlyArray<unknown>,
-		arm: (nextAlarmAt: number | null) => Effect.Effect<void, never, R>,
-		hold?: boolean,
-	) => Effect.Effect<number, WebhookDeliveryStoreError, R>
-	readonly activateRetained: <R>(
-		arm: (nextAlarmAt: number | null) => Effect.Effect<void, never, R>,
-	) => Effect.Effect<void, WebhookDeliveryStoreError, R>
-	readonly verifyRetainedImport: (
-		rows: ReadonlyArray<unknown>,
-	) => Effect.Effect<ReadonlyArray<RetainedWebhookImportReceipt>, WebhookDeliveryStoreError>
 	readonly nextAlarmAt: Effect.Effect<number | null, WebhookDeliveryStoreError>
 	readonly enqueue: (
 		input: EnqueueWebhookDeliveryInput,
@@ -487,22 +471,6 @@ const decodeRetained = (raw: unknown) =>
 			return yield* malformed("Retained retry schedule does not match the attempt budget")
 		}
 		return row
-	})
-
-const retainedPage = (rawRows: ReadonlyArray<unknown>) =>
-	Effect.gen(function* () {
-		if (rawRows.length > 32) {
-			return yield* malformed("Retained webhook import exceeds one page")
-		}
-		return yield* Effect.forEach(rawRows, (raw) =>
-			Effect.gen(function* () {
-				const row = yield* decodeRetained(raw)
-				const encoded = new TextEncoder().encode(JSON.stringify(row))
-				const hash = yield* Effect.promise(() => crypto.subtle.digest("SHA-256", encoded))
-				const receipt = Hex.encode(new Uint8Array(hash))
-				return { row, receipt }
-			}),
-		)
 	})
 
 export const makeWebhookDeliveryEngine = (
@@ -627,16 +595,14 @@ export const makeWebhookDeliveryEngine = (
 			yield* bump(countKeyOf(bucket), -1)
 		})
 
-	const retainedQueuePhase = Effect.flatMap(storage.get(keys.retainedQueuePhase), (raw) =>
-		raw === undefined
-			? Effect.undefined
-			: decodeRetainedPhase(raw).pipe(
-					Effect.mapError(() => malformed("Invalid retained webhook queue phase")),
-				),
+	/** An import before v0.0.7 could leave a queue held; its old deliveries must never send by themselves. */
+	const retainedQueueHeld = Effect.map(
+		storage.get(keys.retainedQueuePhase),
+		(phase) => phase === "held",
 	)
 
 	const nextAlarmAt = Effect.gen(function* () {
-		if ((yield* retainedQueuePhase) === "held") {
+		if (yield* retainedQueueHeld) {
 			return null
 		}
 		const nextHealthAt = timeOf(yield* firstKey(keys.healthPrefix), keys.healthPrefix)
@@ -831,64 +797,6 @@ export const makeWebhookDeliveryEngine = (
 			}
 		})
 
-	const verifyRetainedImport: WebhookDeliveryEngine["verifyRetainedImport"] = (rawRows) =>
-		Effect.gen(function* () {
-			const rows = yield* retainedPage(rawRows)
-			return yield* storage.transaction(
-				Effect.forEach(rows, ({ row, receipt }) =>
-					Effect.gen(function* () {
-						const stored = yield* storage.get<string>(keys.retainedReceipt(row.delivery_id))
-						if (stored !== receipt) {
-							return yield* malformed("Retained webhook delivery receipt does not match the import")
-						}
-						return { deliveryId: WebhookDeliveryId.make(row.delivery_id), digest: stored }
-					}),
-				),
-			)
-		})
-
-	const importRetained: WebhookDeliveryEngine["importRetained"] = (rawRows, arm, hold = false) =>
-		Effect.gen(function* () {
-			const rows = yield* retainedPage(rawRows)
-			return yield* storage.transaction(
-				Effect.gen(function* () {
-					if (hold && (yield* retainedQueuePhase) === undefined) {
-						yield* storage.put(keys.retainedQueuePhase, "held")
-					}
-					let imported = 0
-					for (const { row, receipt } of rows) {
-						const key = keys.retainedReceipt(row.delivery_id)
-						const retained = yield* storage.get<string>(key)
-						if (retained !== undefined) {
-							if (retained !== receipt) {
-								return yield* malformed("Retained webhook delivery import was changed on replay")
-							}
-							continue
-						}
-						yield* restoreDelivery(row)
-						yield* storage.put(key, receipt)
-						imported += 1
-					}
-					yield* arm(yield* nextAlarmAt)
-					return imported
-				}),
-			)
-		})
-
-	const activateRetained: WebhookDeliveryEngine["activateRetained"] = (arm) =>
-		storage.transaction(
-			Effect.gen(function* () {
-				const phase = yield* retainedQueuePhase
-				if (phase === undefined) {
-					return yield* malformed("Retained webhook queue was not prepared")
-				}
-				if (phase === "held") {
-					yield* storage.put(keys.retainedQueuePhase, "active")
-				}
-				yield* arm(yield* nextAlarmAt)
-			}),
-		)
-
 	const restoreRetained: WebhookDeliveryEngine["restoreRetained"] = (read, arm) =>
 		storage.transaction(
 			Effect.gen(function* () {
@@ -1016,7 +924,7 @@ export const makeWebhookDeliveryEngine = (
 
 	const drainDue = (deps: DrainWebhookDeliveriesDeps) =>
 		Effect.gen(function* () {
-			if ((yield* retainedQueuePhase) === "held") {
+			if (yield* retainedQueueHeld) {
 				return { processed: 0, purged: false, nextAlarmAt: null }
 			}
 			const nowMillis = yield* Clock.currentTimeMillis
@@ -1266,9 +1174,6 @@ export const makeWebhookDeliveryEngine = (
 
 	return {
 		restoreRetained,
-		importRetained,
-		activateRetained,
-		verifyRetainedImport,
 		nextAlarmAt,
 		enqueue,
 		getDelivery,
