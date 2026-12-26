@@ -265,6 +265,20 @@ describe("retryTransientModelFailures", () => {
 		])
 	})
 
+	it.each([504, 524])(
+		"keeps the cost of a %i unknown: the model may have answered behind the gateway",
+		async (status) => {
+			const result = await run([
+				{ kind: "http", status, message: "Timed out" },
+				{ kind: "reply", text: "Recovered." },
+			])
+			expect(result.settled).toMatchObject([
+				{ usage_known: false, cost: { type: "unknown", micro_usd: null } },
+				{ usage_known: true },
+			])
+		},
+	)
+
 	it("retries a 503 and records the answer's usage once", async () => {
 		const result = await run([
 			{ kind: "http", status: 503, message: "Service unavailable" },
@@ -281,7 +295,7 @@ describe("retryTransientModelFailures", () => {
 				output_tokens,
 			})),
 		).toEqual([
-			{ usage_known: false, input_tokens: 0, output_tokens: 0 },
+			{ usage_known: true, input_tokens: 0, output_tokens: 0 },
 			{ usage_known: true, input_tokens: 20, output_tokens: 5 },
 		])
 	})
@@ -713,7 +727,9 @@ describe("retryTransientModelFailures", () => {
 			error_type: "model_request_failed_error",
 			message: "OpenAI returned 503: Service unavailable (9 attempts)",
 		})
-		expect(result.settled.every(({ usage_known }) => !usage_known)).toBe(true)
+		expect(
+			result.settled.every(({ usage_known, cost }) => usage_known && cost.micro_usd === 0),
+		).toBe(true)
 	})
 
 	it("settles with an error AssistantMessage without unhandled rejections when start throws synchronously", async () => {
