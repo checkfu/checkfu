@@ -158,7 +158,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Create a named profile for an agent version. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
+	/** Create a named profile for an agent version. Choose a fixed version or follow latest. A fixed version is refused with 400 if a skill, subagent or memory store of it is gone or archived. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
 	createProfile(
 		agentId: PromiseOperationTypes["agents.createProfile"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.createProfile"]["body"],
@@ -294,7 +294,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
+	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. A fixed version is refused with 400 if a skill, subagent or memory store of it is gone or archived. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
 	moveProfile(
 		agentId: PromiseOperationTypes["agents.moveProfile"]["path"]["agent_id"],
 		name: PromiseOperationTypes["agents.moveProfile"]["path"]["name"],
@@ -372,7 +372,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, and 409 if the current version changed or an experiment is running. */
+	/** Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, except a memory store the current version names too, and 409 if the current version changed or an experiment is running. */
 	rollback(
 		agentId: PromiseOperationTypes["agents.rollback"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.rollback"]["body"],
@@ -1009,7 +1009,7 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. A response from an earlier approval cannot affect a later step. */
+	/** Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. Answer before the wait's expires_at: after it the run goes on without an answer. The first answer counts. Sending the same answer again succeeds until the run waits again; any other or later answer gets a 409 that says how the wait ended. A response from an earlier approval cannot affect a later step. */
 	resolveApproval(
 		automationRunId: PromiseOperationTypes["automationRuns.resolveApproval"]["path"]["automation_run_id"],
 		params: PromiseOperationTypes["automationRuns.resolveApproval"]["body"],
@@ -5028,7 +5028,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and the agent's next turn continues from them. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. */
+	/** Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, at most 16 exchanges and 32,768 characters; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. */
 	importHistory(
 		sessionId: PromiseOperationTypes["sessions.importHistory"]["path"]["session_id"],
 		params: PromiseOperationTypes["sessions.importHistory"]["body"],
@@ -9601,6 +9601,14 @@ export type JsonUpdateMemoryBodyInput = {
 		| undefined
 }
 export type JsonAgentEffort = "low" | "medium" | "high" | "xhigh" | "max"
+export type JsonOAuthSignInFailure = {
+	readonly reason:
+		| "authorization_refused"
+		| "token_refused"
+		| "service_unavailable"
+		| "unusable_answer"
+	readonly at: string
+}
 export type JsonOAuthClientDeleted = { readonly id: string; readonly type: "oauth_client_deleted" }
 export type JsonOAuthClient = {
 	readonly id: string
@@ -9614,6 +9622,7 @@ export type JsonOAuthClient = {
 	readonly metadata: JsonResourceMetadata
 	readonly created_at: string
 	readonly updated_at: string
+	readonly last_sign_in_failure: JsonOAuthSignInFailure | null
 }
 export type JsonListOAuthClientsResponse = {
 	readonly data: ReadonlyArray<JsonOAuthClient>
@@ -15472,6 +15481,7 @@ export interface PromiseOperationTypes {
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
+			readonly last_sign_in_failure: JsonOAuthSignInFailure | null
 		}
 	}
 	"oauthClients.delete": {

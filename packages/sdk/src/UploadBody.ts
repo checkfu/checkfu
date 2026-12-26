@@ -58,13 +58,23 @@ const notBytes = (value: unknown) =>
 		? new CheckfuConfigError({
 				message: "The upload body is text, not bytes. For text, pass new Blob([text]).",
 			})
-		: unreadable()
+		: value === undefined || value === null
+			? new CheckfuConfigError({
+					message:
+						"The upload body is missing. Pass a File, a Blob, a Response, a stream, a Uint8Array or an ArrayBuffer as body.",
+				})
+			: unreadable()
 
-export const missingFilename = () =>
-	new CheckfuConfigError({
-		message:
-			"Pass a filename: it could not be inferred from the upload body (a File name, a read stream path or a Response URL).",
-	})
+const isObject = (value: unknown): boolean => typeof value === "object" && value !== null
+
+/** Why no filename was found for a body: it has none to infer, or is no body at all. */
+export const missingFilename = (body: unknown) =>
+	isObject(body)
+		? new CheckfuConfigError({
+				message:
+					"Pass a filename: it could not be inferred from the upload body (a File name, a read stream path or a Response URL).",
+			})
+		: notBytes(body)
 
 const tagOf = (value: unknown): string => Object.prototype.toString.call(value)
 
@@ -100,7 +110,9 @@ export const inferFilename = (body: Uploadable): string | undefined => {
 			return undefined
 		}
 	}
-	return "path" in body && typeof body.path === "string" ? lastSegment(body.path) : undefined
+	return isObject(body) && "path" in body && typeof body.path === "string"
+		? lastSegment(body.path)
+		: undefined
 }
 
 const CONTENT_TYPE =
@@ -259,7 +271,10 @@ export const snapshotUploadBytes = async (
 	if (isResponse(body)) {
 		return snapshotResponse(body, signal)
 	}
-	if (isReadableStream(body) || typeof body[Symbol.asyncIterator] === "function") {
+	if (
+		isObject(body) &&
+		(isReadableStream(body) || typeof body[Symbol.asyncIterator] === "function")
+	) {
 		return collectCapped(readChunks(body, signal))
 	}
 	throw notBytes(body)
@@ -276,7 +291,7 @@ export const toFile = async (
 ): Promise<File> => {
 	const filename = name ?? inferFilename(value)
 	if (filename === undefined) {
-		throw missingFilename()
+		throw missingFilename(value)
 	}
 	const bytes = await snapshotUploadBytes(value)
 	const type = options?.type ?? (isBlob(value) ? value.type : "")

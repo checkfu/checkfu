@@ -44,11 +44,10 @@ const registry = Effect.gen(function* () {
 })
 
 const loadSignIn = Effect.promise(async () => {
-	const [{ apiSignIn }, { connectService, connectSettingProblem }] = await Promise.all([
-		import("../Connection/ApiOAuthSignIn.ts"),
-		import("../Connection/Catalog.ts"),
-	])
-	return { apiSignIn, connectService, connectSettingProblem }
+	const [{ apiSignIn, signInNeeds }, { connectService, connectSettingProblem }] = await Promise.all(
+		[import("../Connection/ApiOAuthSignIn.ts"), import("../Connection/Catalog.ts")],
+	)
+	return { apiSignIn, signInNeeds, connectService, connectSettingProblem }
 })
 
 /** The authorization endpoint of each sign-in the workspace's OAuth clients can run, by service. */
@@ -98,7 +97,7 @@ const signInFor = (
 	clientSecret: string | null | undefined,
 ) =>
 	Effect.gen(function* () {
-		const { apiSignIn, connectService, connectSettingProblem } = yield* loadSignIn
+		const { apiSignIn, signInNeeds, connectService, connectSettingProblem } = yield* loadSignIn
 		const entry = connectService(service)
 		if (entry === null) {
 			return yield* reject(
@@ -118,9 +117,12 @@ const signInFor = (
 		}
 		const signIn = apiSignIn(service, settings)
 		if (signIn === null) {
+			const needs = signInNeeds(service, settings)
 			return yield* reject(
 				400,
-				`${entry.name} has no OAuth sign-in Checkfu can run with these settings.`,
+				needs.length > 0
+					? `${entry.name} needs these settings for its OAuth sign-in: ${needs.join(", ")}.`
+					: `${entry.name} has no OAuth sign-in Checkfu can run${Object.keys(settings).length > 0 ? " with these settings" : ""}.`,
 			)
 		}
 		if (clientSecret !== undefined) {
@@ -147,7 +149,11 @@ const exposed = (client: StoredOAuthClient) =>
 			origin === undefined || signIn === null
 				? ""
 				: yield* connectCallbackUrl(origin, signIn.api.authorization_endpoint)
-		return { ...client, redirect_uri } satisfies OAuthClient
+		return {
+			...client,
+			redirect_uri,
+			last_sign_in_failure: client.last_sign_in_failure ?? null,
+		} satisfies OAuthClient
 	})
 
 export const OAuthClientsLive = HttpApiBuilder.group(CheckfuApi, "oauth_clients", (handlers) =>

@@ -1136,7 +1136,9 @@ const setupPackages = (pattern: RegExp, expected: string, maxLength: number, arc
 					notAnArchive,
 				)
 			: Schema.String.check(Schema.isMaxLength(maxLength), Schema.isPattern(pattern, { expected })),
-	).check(Schema.isMaxLength(MAX_SETUP_PACKAGES))
+	)
+		.annotate({ message: "Expected a list of package names" })
+		.check(Schema.isMaxLength(MAX_SETUP_PACKAGES))
 
 export const AptPackage = /^[a-z0-9][a-z0-9+.-]*[a-z0-9+](?:=[0-9][A-Za-z0-9.+~:-]*)?$/u
 export const CargoPackage =
@@ -1197,6 +1199,7 @@ export const EnvironmentPackages = Schema.Struct({
 }).annotate({
 	description:
 		"Packages installed each time the session's machine starts, before the agent's first command and before the setup script: apt as root, then npm, pip, cargo and go as the agent.",
+	message: 'Expected an object with a list for each package manager, such as {"apt": ["ripgrep"]}',
 })
 export type EnvironmentPackages = typeof EnvironmentPackages.Type
 
@@ -1218,13 +1221,16 @@ export const EnvironmentVariables = Schema.Record(
 				`${name} starts with ${RESERVED_ENVIRONMENT_VARIABLE_PREFIX}, which Checkfu keeps for itself`,
 		),
 	),
-	Schema.String.check(
+	Schema.String.annotate({
+		message: 'Expected text, in quotes when it is a number, such as "8080"',
+	}).check(
 		Schema.isMaxLength(MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH),
 		Schema.makeFilter(
 			(value: string) => !value.includes("\0") || "A variable's value cannot hold a NUL character",
 		),
 	),
 )
+	.annotate({ message: 'Expected an object of names and values, such as {"PORT": "8080"}' })
 	.check(Schema.isMaxProperties(MAX_ENVIRONMENT_VARIABLES))
 	.annotate({
 		description:
@@ -3637,6 +3643,21 @@ export const OAuthClientScopes = Schema.Array(
 	.check(Schema.isMaxLength(100))
 	.annotate({ description: "Scopes to request. Null requests the service's default scopes." })
 
+/** Why the last connect page sign-in with an OAuth client did not finish. */
+export const OAuthSignInFailure = Schema.Struct({
+	reason: Schema.Literals([
+		"authorization_refused",
+		"token_refused",
+		"service_unavailable",
+		"unusable_answer",
+	]).annotate({
+		description:
+			"authorization_refused: the service sent the person back with an error, such as for a scope it does not know. token_refused: the service answered the code exchange with an error, most often for a wrong client secret. service_unavailable: no answer, or status 408, 429 or 5xx. unusable_answer: an answer without tokens Checkfu can use.",
+	}),
+	at: Schema.String.annotate({ format: "date-time" }),
+})
+export type OAuthSignInFailure = typeof OAuthSignInFailure.Type
+
 export const OAuthClient = Schema.Struct({
 	id: OAuthClientId,
 	type: Schema.Literal("oauth_client"),
@@ -3652,6 +3673,12 @@ export const OAuthClient = Schema.Struct({
 	metadata: ResourceMetadata,
 	created_at: Schema.String.annotate({ format: "date-time" }),
 	updated_at: Schema.String.annotate({ format: "date-time" }),
+	last_sign_in_failure: Schema.NullOr(OAuthSignInFailure)
+		.annotate({
+			description:
+				"Why the last sign-in with this client failed. Null after a sign-in succeeds or after its client ID, client secret, settings or scopes are updated. A person who denies access is not a failure.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 }).annotate({ identifier: "OAuthClient" })
 export type OAuthClient = typeof OAuthClient.Type
 

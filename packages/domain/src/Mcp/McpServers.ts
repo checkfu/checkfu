@@ -141,10 +141,22 @@ export interface CredentialRequest {
 	}>
 }
 
-interface CredentialRefusal {
-	readonly kind: "invalid_request" | "invalid_credential" | "ambiguous_credentials"
-	readonly message: string
-}
+type CredentialRefusal =
+	| {
+			readonly kind: "invalid_request" | "invalid_credential"
+			readonly message: string
+	  }
+	| {
+			readonly kind: "ambiguous_credentials"
+			readonly message: string
+			readonly matches: ReadonlyArray<{ readonly credential_id: string; readonly vault_id: string }>
+	  }
+
+const ambiguous = (declared: string, matches: ReadonlyMap<string, string>): CredentialRefusal => ({
+	kind: "ambiguous_credentials",
+	message: `More than one credential matches ${declared}`,
+	matches: Array.from(matches, ([credential_id, vault_id]) => ({ credential_id, vault_id })),
+})
 
 export const resolveMcpServerCredentials = ({
 	servers,
@@ -200,10 +212,7 @@ export const resolveMcpServerCredentials = ({
 				? new Map([[pair.credential_id, pair.vault_id]])
 				: matchVaultCredentials(held, server.url)
 		if (matches.size > 1) {
-			return Result.fail({
-				kind: "ambiguous_credentials",
-				message: `More than one credential matches MCP server "${server.name}". Name one in mcp_server_credentials.`,
-			})
+			return Result.fail(ambiguous(`MCP server "${server.name}"`, matches))
 		}
 		for (const [credential_id, vault_id] of matches) {
 			resolved.push({ mcp_server_name: server.name, credential_id, vault_id })
@@ -213,20 +222,18 @@ export const resolveMcpServerCredentials = ({
 		if (named.has(api.name)) {
 			continue
 		}
-		const matches = vaults.flatMap((vault) =>
-			(vault.scoped ?? [])
-				.filter((scope) => scope.match === "prefix" && matchesBinding(scope, api.url))
-				.map((scope) => [scope.credential_id, vault.id] as const),
+		const matches = new Map(
+			vaults.flatMap((vault) =>
+				(vault.scoped ?? [])
+					.filter((scope) => scope.match === "prefix" && matchesBinding(scope, api.url))
+					.map((scope) => [scope.credential_id, vault.id] as const),
+			),
 		)
-		const [match] = matches
-		if (new Set(matches.map(([credential_id]) => credential_id)).size > 1) {
-			return Result.fail({
-				kind: "ambiguous_credentials",
-				message: `More than one credential matches openapi_toolset "${api.name}". Name one in mcp_server_credentials.`,
-			})
+		if (matches.size > 1) {
+			return Result.fail(ambiguous(`openapi_toolset "${api.name}"`, matches))
 		}
-		if (match !== undefined) {
-			resolved.push({ mcp_server_name: api.name, credential_id: match[0], vault_id: match[1] })
+		for (const [credential_id, vault_id] of matches) {
+			resolved.push({ mcp_server_name: api.name, credential_id, vault_id })
 		}
 	}
 	return Result.succeed(resolved)

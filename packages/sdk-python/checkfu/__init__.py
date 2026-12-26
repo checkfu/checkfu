@@ -406,7 +406,10 @@ class _Events:
 
 # The server sends a comment every 15 seconds, so a longer silence is a lost connection.
 _STREAM_SILENCE_SECONDS = 60
-_MAX_RECONNECTS = 5
+# A stream that never opened has a wrong address more often than a bad network.
+_MAX_RECONNECTS_BEFORE_OPEN = 5
+# The waits add up to about a minute.
+_MAX_RECONNECTS_ONCE_OPEN = 11
 _HEALTHY_SECONDS = 5
 
 
@@ -417,12 +420,15 @@ class _Follower:
     `session.archived` is, and so is an answer of 204.
     """
 
-    def __init__(self, *args, params=None, **kwargs):
-        self._request = _request(*args, **kwargs)
+    def __init__(self, route, *ids, params=None, max_reconnect_attempts=None, **kwargs):
+        self._request = _request(route, *ids, **kwargs)
+        self._session_id = ids[0]
+        self._max_reconnects = max_reconnect_attempts
         self._params = httpx.QueryParams(_query(params))
         after = self._params.get("after", "")
         self._seq = int(after) if after.isdecimal() else None
         self._failures = 0
+        self.has_opened = False
         self.ended = False
 
     def open(self):
@@ -454,14 +460,23 @@ class _Follower:
             if outcome is None:
                 return 0
         wait = _retry_wait(self._failures, outcome)
-        if wait is None or self._failures == _MAX_RECONNECTS:
+        limit = self._max_reconnects
+        if limit is None:
+            limit = _MAX_RECONNECTS_ONCE_OPEN if self.has_opened else _MAX_RECONNECTS_BEFORE_OPEN
+        if wait is not None and self._failures < limit:
+            self._failures += 1
+            return wait
+        try:
             if isinstance(outcome, httpx.Response):
                 _check(outcome)
             if outcome is None:
                 raise httpx.RemoteProtocolError("The event stream kept closing without new events")
             raise _named(outcome)
-        self._failures += 1
-        return wait
+        except (APIError, httpx.TransportError) as error:
+            if wait is not None and self.has_opened and self._seq is not None:
+                call = f"client.sessions.events.stream({self._session_id!r}, params={{'after': {self._seq}}})"
+                error.add_note(f"To go on after the last event, call {call}.")
+            raise
 
 
 @dataclass(frozen=True)
@@ -845,6 +860,7 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
                         return
                     if response.is_success:
                         _check_stream(response)
+                        follower.has_opened = True
                         _hurry(response, _STREAM_SILENCE_SECONDS)
                         for chunk in response.iter_bytes():
                             yield from follower.feed(chunk)
@@ -970,6 +986,7 @@ class AsyncCheckfu(
                         return
                     if response.is_success:
                         _check_stream(response)
+                        follower.has_opened = True
                         _hurry(response, _STREAM_SILENCE_SECONDS)
                         async for chunk in response.aiter_bytes():
                             for event in follower.feed(chunk):

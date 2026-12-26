@@ -159,6 +159,13 @@ it("allows a refused visit to be retried while the list reloads", async () => {
 		const approve = await page.findByRole("button", { name: /Approve .*Inventory/u })
 		fireEvent.click(approve)
 		await page.findByText("Refused")
+		expect(
+			page
+				.getByRole("link", { name: /^View .*Orders · Run #1 · Inventory$/u })
+				.getAttribute("href"),
+		).toBe("/automations/automation1/runs/1")
+		page.getByText("Refresh").click()
+		await waitFor(() => expect(page.queryByText("Refused")).toBeNull())
 		fireEvent.click(page.getByRole("button", { name: /Approve .*Inventory/u }))
 		await waitFor(() => expect(submits).toBe(2))
 		held.resolve(inbox())

@@ -434,6 +434,92 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	})
 
+	it.each([
+		{
+			label: "no connection",
+			answer: (): Response => {
+				throw new TypeError("network gone")
+			},
+		},
+		{
+			label: "an error answer",
+			answer: () =>
+				Response.json(
+					{ type: "error", error: { type: "service_unavailable", message: "Try later." } },
+					{ status: 503 },
+				),
+		},
+	])(
+		"says on stderr that a stream reconnects and how to resume it, with $label",
+		async ({ answer }) => {
+			await Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const cli = yield* makeTestServer()
+						const live = Clock.Clock.defaultValue()
+						const waits: Array<number> = []
+						let requests = 0
+						const event = {
+							id: "evt_7",
+							seq: 7,
+							type: "later.event",
+							created_at: "2026-01-01T00:00:00Z",
+							processed_at: null,
+						}
+						const followed = yield* cli.run(
+							[
+								"sessions:events",
+								"stream",
+								"--session-id",
+								"sess_follow",
+								"--transform",
+								"seq",
+								"-r",
+							],
+							{
+								clock: {
+									currentTimeMillisUnsafe: () => live.currentTimeMillisUnsafe(),
+									currentTimeMillis: live.currentTimeMillis,
+									currentTimeNanosUnsafe: () => live.currentTimeNanosUnsafe(),
+									currentTimeNanos: live.currentTimeNanos,
+									monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+									monotonicTimeNanos: live.monotonicTimeNanos,
+									sleep: (duration) => {
+										const ms = Duration.toMillis(duration)
+										return ms > 32_000
+											? live.sleep(duration)
+											: Effect.sync(() => void waits.push(ms))
+									},
+								},
+								interceptFetch: async (next, request) => {
+									if (!request.url.includes("/events/stream")) {
+										return next(request)
+									}
+									requests++
+									return requests === 1
+										? new Response(`id: 7\ndata: ${JSON.stringify(event)}\n\n`, {
+												headers: { "content-type": "text/event-stream" },
+											})
+										: answer()
+								},
+							},
+						)
+						expect(followed.exitCode).not.toBe(0)
+						expect(followed.stdout.trim()).toBe("7")
+						// The clean close after an event costs no attempt.
+						expect(requests).toBe(10)
+						expect(waits.reduce((sum, wait) => sum + wait, 0)).toBeGreaterThan(30_000)
+						expect(followed.stderr.split("Trying again.")).toHaveLength(2)
+						expect(followed.stderr).toContain(
+							"To go on after the last event, run checkfu sessions:events stream --session-id sess_follow --after 7.",
+						)
+						expect(followed.stderr).not.toContain("client.sessions")
+					}),
+				),
+			)
+		},
+	)
+
 	it("reconnects SSE streams losslessly with Last-Event-ID on transient disconnect", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

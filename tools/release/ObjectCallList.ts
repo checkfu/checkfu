@@ -83,6 +83,14 @@ export const acceptedCallChanges: ReadonlyArray<{
 		changes: ["SuppliedOAuthGrant.connect_link is new and optional"],
 	},
 	{
+		reason:
+			"It only says why the last connect page sign-in failed. The caller ignores a call that the previous release cannot answer, and reads a missing field as null.",
+		changes: [
+			"Connection.recordConnectSignIn is new",
+			"StoredOAuthClient.last_sign_in_failure is new and optional",
+		],
+	},
+	{
 		reason: "A call without files sends none.",
 		changes: [
 			"ApiWorker.sessionChannelMessage.args[4] is new",
@@ -173,6 +181,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionHostWorker.editWorkspaceFile is new",
 			"SessionHostWorker.environmentRunner is new",
 			"SessionHostWorker.machineStatus is new",
+			"SessionHostWorker.recordConnectSignIn is new",
 			"SessionHostWorker.rewrapTraceHeaders is new",
 			"SessionHostWorker.workspaceProcess is new",
 		],
@@ -644,5 +653,10 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.writeMemoryV2 argument 1.redaction is new and optional",
 			"TenantMemoryWriteInput.redaction is new and optional",
 		],
+	},
+	{
+		reason:
+			"The Connection object asks it after a service refused to refresh a sign-in. An API Worker of the previous release has no such method: the object then keeps the sign-in and refreshes it again later, as it did before.",
+		changes: ["ApiWorker.currentOAuthClientSecrets is new"],
 	},
 ]

@@ -11,6 +11,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -213,12 +214,10 @@ func TestRestoreOfAnUnusableArchiveSaysSoAndLeavesNothingBehind(t *testing.T) {
 	})
 	for name, tc := range map[string]struct {
 		archive []byte
-		file    string
 	}{
-		"over the unpack limit":       {archive: whole},
-		"cut short in storage":        {archive: whole[:len(whole)/2]},
-		"not an archive":              {archive: []byte("not gzip")},
-		"a folder that is now a file": {archive: whole, file: "app/node_modules/b"},
+		"over the unpack limit": {archive: whole},
+		"cut short in storage":  {archive: whole[:len(whole)/2]},
+		"not an archive":        {archive: []byte("not gzip")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			proxy := newMockStorageProxy(t)
@@ -230,9 +229,6 @@ func TestRestoreOfAnUnusableArchiveSaysSoAndLeavesNothingBehind(t *testing.T) {
 			client := NewWithConfig(Config{StorageBaseURL: proxy.server.URL, MaxUnpackBytes: limit})
 			ws := t.TempDir()
 			mustWriteFile(t, filepath.Join(ws, "app/kept.txt"), "kept", 0o644)
-			if tc.file != "" {
-				mustWriteFile(t, filepath.Join(ws, tc.file), "a file", 0o644)
-			}
 			_, err := client.Restore(ctx, RestoreRequest{TargetDir: ws})
 			if !errors.Is(err, ErrArchiveUnusable) {
 				t.Fatalf("Restore error = %v, want ErrArchiveUnusable", err)
@@ -580,49 +576,110 @@ func TestUnpackRejectsReverseOrderChainedSymlinkEscape(t *testing.T) {
 	}
 }
 
-func TestUnpackOverwritesReadOnlyFile(t *testing.T) {
-	ctx := context.Background()
+func TestUnpackReplacesAReadOnlyFileOfItsOwn(t *testing.T) {
 	ws := t.TempDir()
-
-	// Pre-populate a 0444 read-only regular file inside the workspace.
-	target := filepath.Join(ws, "node_modules/pkg/readonly.js")
-	mustWriteFile(t, target, "old-content", 0o644)
-	if err := os.Chmod(target, 0o444); err != nil {
-		t.Fatalf("chmod 0444: %v", err)
-	}
-
-	// First unpack replaces existing 0444 file with a new 0444 file.
-	archive1 := makeTestArchive(t, []testTarEntry{
+	archive := makeTestArchive(t, []testTarEntry{
 		{hdr: tar.Header{Typeflag: tar.TypeDir, Name: "node_modules/pkg/", Mode: 0o755}},
-		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/pkg/readonly.js", Mode: 0o444}, body: "new-content-v2"},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/pkg/readonly.js", Mode: 0o444}, body: "first"},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/pkg/readonly.js", Mode: 0o644}, body: "second"},
 	})
-	if _, err := UnpackStream(ctx, bytes.NewReader(archive1), ws); err != nil {
-		t.Fatalf("UnpackStream over 0444 file failed: %v", err)
+	if _, err := UnpackStream(context.Background(), bytes.NewReader(archive), ws); err != nil {
+		t.Fatalf("UnpackStream over its own 0444 file failed: %v", err)
 	}
-	got, err := os.ReadFile(target)
-	if err != nil || string(got) != "new-content-v2" {
-		t.Fatalf("readonly.js after 1st unpack = %q (err=%v), want new-content-v2", got, err)
+	target := filepath.Join(ws, "node_modules/pkg/readonly.js")
+	if got, err := os.ReadFile(target); err != nil || string(got) != "second" {
+		t.Fatalf("readonly.js = %q (err=%v), want second", got, err)
 	}
-	info, err := os.Lstat(target)
-	if err != nil || info.Mode().Perm() != 0o444 {
-		t.Fatalf("readonly.js mode after 1st unpack = %04o (err=%v), want 0444", info.Mode().Perm(), err)
+	if info, err := os.Lstat(target); err != nil || info.Mode().Perm() != 0o664 {
+		t.Fatalf("readonly.js mode = %04o (err=%v), want 0664", info.Mode().Perm(), err)
+	}
+}
+
+func TestUnpackKeepsWhatIsThere(t *testing.T) {
+	entries := []testTarEntry{
+		{hdr: tar.Header{Typeflag: tar.TypeDir, Name: "target/", Mode: 0o700}},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "target/linux.rs", Mode: 0o444}, body: "old"},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "target/debug/app", Mode: 0o755}, body: "built"},
+		{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "target/link", Linkname: "debug/app"}},
+		{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "target/made", Linkname: "debug/app"}},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "target/.lock", Mode: 0o644}, body: ""},
+	}
+	workspace := func(t *testing.T) string {
+		ws := t.TempDir()
+		mustWriteFile(t, filepath.Join(ws, "target/linux.rs"), "newer", 0o600)
+		mustWriteFile(t, filepath.Join(ws, "target/link"), "a file now", 0o644)
+		return ws
+	}
+	check := func(t *testing.T, ws string, want map[string]string) {
+		t.Helper()
+		got := make(map[string]string)
+		for _, rel := range []string{"linux.rs", "link", "debug/app", "made", ".lock"} {
+			if data, err := os.ReadFile(filepath.Join(ws, "target", rel)); err == nil {
+				got[rel] = string(data)
+			}
+		}
+		if !maps.Equal(got, want) {
+			t.Fatalf("target holds %q, want %q", got, want)
+		}
+		for rel, mode := range map[string]os.FileMode{"target": 0o755, "target/linux.rs": 0o600} {
+			if info, err := os.Lstat(filepath.Join(ws, rel)); err != nil || info.Mode().Perm() != mode {
+				t.Fatalf("%s mode = %v (err=%v), want %v", rel, info.Mode().Perm(), err, mode)
+			}
+		}
 	}
 
-	// Second unpack replaces the newly extracted 0444 file again with 0644 content.
-	archive2 := makeTestArchive(t, []testTarEntry{
-		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "node_modules/pkg/readonly.js", Mode: 0o644}, body: "new-content-v3"},
+	ws := workspace(t)
+	if _, err := UnpackStream(context.Background(), bytes.NewReader(makeTestArchive(t, entries)), ws); err != nil {
+		t.Fatalf("UnpackStream: %v", err)
+	}
+	check(t, ws, map[string]string{"linux.rs": "newer", "link": "a file now", "debug/app": "built", "made": "built", ".lock": ""})
+
+	failing := append(entries, testTarEntry{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "../out"}, body: "x"})
+	ws = workspace(t)
+	if _, err := UnpackStream(context.Background(), bytes.NewReader(makeTestArchive(t, failing)), ws); err == nil {
+		t.Fatal("UnpackStream took an entry outside the workspace")
+	}
+	check(t, ws, map[string]string{"linux.rs": "newer", "link": "a file now"})
+}
+
+func TestUnpackLeavesOutWhatLiesBelowAFileOrLinkOfTheWorkspace(t *testing.T) {
+	archive := makeTestArchive(t, []testTarEntry{
+		{hdr: tar.Header{Typeflag: tar.TypeDir, Name: "target/x/", Mode: 0o755}},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "target/x/a", Mode: 0o644}, body: "old"},
+		{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "target/x/b/link", Linkname: "../a"}},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "target/new.rs", Mode: 0o644}, body: "new"},
 	})
-	if _, err := UnpackStream(ctx, bytes.NewReader(archive2), ws); err != nil {
-		t.Fatalf("second UnpackStream over 0444 file failed: %v", err)
+	unpack := func(t *testing.T, ws string) {
+		t.Helper()
+		if _, err := UnpackStream(context.Background(), bytes.NewReader(archive), ws); err != nil {
+			t.Fatalf("UnpackStream: %v", err)
+		}
+		if got, err := os.ReadFile(filepath.Join(ws, "target/new.rs")); err != nil || string(got) != "new" {
+			t.Fatalf("new.rs = %q, %v; want it restored", got, err)
+		}
 	}
-	got, err = os.ReadFile(target)
-	if err != nil || string(got) != "new-content-v3" {
-		t.Fatalf("readonly.js after 2nd unpack = %q (err=%v), want new-content-v3", got, err)
-	}
-	info, err = os.Lstat(target)
-	if err != nil || info.Mode().Perm() != 0o664 {
-		t.Fatalf("readonly.js mode after 2nd unpack = %04o (err=%v), want 0664", info.Mode().Perm(), err)
-	}
+	t.Run("a file", func(t *testing.T) {
+		ws := t.TempDir()
+		mustWriteFile(t, filepath.Join(ws, "target/x"), "a file now", 0o644)
+		unpack(t, ws)
+		if got, err := os.ReadFile(filepath.Join(ws, "target/x")); err != nil || string(got) != "a file now" {
+			t.Fatalf("x = %q, %v; want the workspace's file", got, err)
+		}
+	})
+	t.Run("a link", func(t *testing.T) {
+		ws, outside := t.TempDir(), t.TempDir()
+		mustWriteFile(t, filepath.Join(ws, "target/kept"), "", 0o644)
+		if err := os.Symlink(outside, filepath.Join(ws, "target/x")); err != nil {
+			t.Fatal(err)
+		}
+		unpack(t, ws)
+		if got, err := os.Readlink(filepath.Join(ws, "target/x")); err != nil || got != outside {
+			t.Fatalf("x links to %q, %v; want the workspace's link", got, err)
+		}
+		if made, err := os.ReadDir(outside); err != nil || len(made) != 0 {
+			t.Fatalf("the archive wrote through the link: %v, %v", made, err)
+		}
+	})
 }
 
 func TestPackStreamSkipsFIFOAndDoesNotBlockOnSwap(t *testing.T) {
