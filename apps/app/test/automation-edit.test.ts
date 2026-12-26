@@ -1117,7 +1117,7 @@ it("refuses to archive a changed automation until the operator sees its new revi
 	}
 })
 
-it("names each history action by run and replays the selected run", async () => {
+it("names each history action by run and replays the selected run, but not for a viewer", async () => {
 	const rows = [2, 1].map(
 		(run) =>
 			({
@@ -1134,9 +1134,15 @@ it("names each history action by run and replays the selected run", async () => 
 				created_at: automation.created_at,
 			}) satisfies JsonAutomationRun,
 	)
+	let role = "member"
+	let roleReads = 0
 	const sent = stubApi(({ method, path }) => {
 		if (path === "/auth/session") {
 			return scopeFixture
+		}
+		if (path === "/v1/auth/verify") {
+			roleReads += 1
+			return { body: { role } }
 		}
 		if (method === "POST") {
 			return { status: 202, body: { id: "arun_auto_1_3", automation_id: automation.id, run: 3 } }
@@ -1152,7 +1158,7 @@ it("names each history action by run and replays the selected run", async () => 
 		for (const { run, session_id } of rows) {
 			const link = page.getByRole("link", { name: "Open session for run #" + run })
 			expect(link.getAttribute("href")).toContain("/sessions/" + session_id)
-			expect(page.getByRole("button", { name: "Rerun #" + run })).toBeDefined()
+			expect(await page.findByRole("button", { name: "Rerun #" + run })).toBeDefined()
 		}
 		await click(page.getByRole("button", { name: "Rerun #1" }))
 		await waitFor(() =>
@@ -1162,6 +1168,19 @@ it("names each history action by run and replays the selected run", async () => 
 		)
 	} finally {
 		await page.unmount()
+	}
+	role = "viewer"
+	const readsAsMember = roleReads
+	const viewed = await openAutomation()
+	try {
+		await viewed.findByRole("link", { name: "Open session for run #2" })
+		await waitFor(() => expect(roleReads).toBeGreaterThan(readsAsMember))
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50)
+		})
+		expect(viewed.queryByRole("button", { name: "Rerun #2" })).toBeNull()
+	} finally {
+		await viewed.unmount()
 	}
 })
 

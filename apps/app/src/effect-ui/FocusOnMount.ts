@@ -21,9 +21,10 @@ export const FocusOnMount = Mount.make(
 			preserveFormFocus: Schema.optionalKey(Schema.Boolean),
 			onlyWhenUnfocused: Schema.optionalKey(Schema.Boolean),
 			fromId: Schema.optionalKey(Schema.String),
+			onlyFromId: Schema.optionalKey(Schema.String),
 		},
 	},
-	(element: HTMLElement, { enabled, preserveFormFocus, onlyWhenUnfocused, fromId }) =>
+	(element: HTMLElement, { enabled, preserveFormFocus, onlyWhenUnfocused, fromId, onlyFromId }) =>
 		Effect.sync(() => {
 			if (enabled) {
 				element.ownerDocument.defaultView?.requestAnimationFrame(() => {
@@ -35,9 +36,11 @@ export const FocusOnMount = Mount.make(
 					// A page puts the focus on its title when it opens.
 					const onTitle = focused?.matches("main h1") === true
 					const canFocus =
-						!onlyWhenUnfocused ||
-						(free && !onTitle) ||
-						(fromId !== undefined && focused?.id === fromId)
+						onlyFromId === undefined
+							? !onlyWhenUnfocused ||
+								(free && !onTitle) ||
+								(fromId !== undefined && focused?.id === fromId)
+							: focused?.id === onlyFromId
 					if (element.isConnected && canFocus && !formHasFocus) {
 						element.focus()
 					}

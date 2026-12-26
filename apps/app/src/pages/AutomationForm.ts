@@ -1260,7 +1260,7 @@ export const AutomationForm = Html.component({
 								),
 							),
 							model.error === null ? null : Callout(h, "error", [model.error]),
-							h.div.attrs(sx(styles.buttonBar)).children(
+							h.div.attrs({ "data-form-buttons": "", ...sx(styles.buttonBar) }).children(
 								h.span
 									.attr("role", "status")
 									.children(

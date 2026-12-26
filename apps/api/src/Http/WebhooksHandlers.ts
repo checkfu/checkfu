@@ -579,9 +579,14 @@ export const WebhooksLive = HttpApiBuilder.group(CheckfuApi, "webhooks", (handle
 							deliveries.listDeliveries(params.webhook_id, {
 								page: query.page,
 								limit: query.limit,
+								status: query.status,
 							}),
 						)
-						return { data: page.data.map(deliveryResource), next_page: page.next_page }
+						// A webhook object of an earlier release ignores the filter.
+						const asked = page.data.filter(
+							({ status }) => query.status === undefined || status === query.status,
+						)
+						return { data: asked.map(deliveryResource), next_page: page.next_page }
 					}),
 				),
 			)

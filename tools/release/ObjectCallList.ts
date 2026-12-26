@@ -326,7 +326,9 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantAuditChainChronologicalOptions.from_ms is new and optional",
 			"TenantAuditChainChronologicalOptions.resource_id is new and optional",
 			"TenantAuditChainChronologicalOptions.to_ms is new and optional",
+			"TenantDO.archiveMemoryStoreV2 argument 1.for_deletion is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.epoch is new and optional",
+			"TenantDO.claimAutomationResourceRefs argument 1.memory_stores is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.reserve is new and optional",
 			"TenantDO.completeWorkspaceErasure argument 2 (done) is new and optional",
 			"TenantDO.createEvalRun argument 2 (key) is new and optional",
@@ -489,12 +491,18 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason: "The previous release then answers with the memory store as it is, still active.",
+		changes: ["TenantDO.archiveMemoryStoreV2 answer may now be TenantInUse"],
+	},
+	{
 		reason: "An answer to a request or setting that only this release sends.",
 		changes: [
 			'ApiWorker.dashboardSession.result may now be type="limited"',
 			'AutomationDO.releaseRun argument 2 may now be "unstarted"',
 			'ModelStopReason.type may now be "tool_limit"',
 			'RunnerSendUserMessageInput.admission may now be "workspace_default"',
+			'TenantAutomationResourceClaimResult may now be status="memory_store_archived"',
+			'TenantAutomationResourceClaimResult may now be status="memory_store_not_found"',
 			'TenantAutomationResourceClaimResult may now be status="stale"',
 			'TenantDO.createWorkspaceBudget answer.error may now be "idempotency_reused"',
 			'TenantWorkspaceMutationError may now be "metadata_changed"',

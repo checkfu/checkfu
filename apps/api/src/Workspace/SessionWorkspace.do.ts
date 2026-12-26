@@ -1755,20 +1755,26 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (call.name.startsWith("process_")) {
 						const { isProcessTool, runProcessTool } = await import("./ProcessTools.ts")
 						if (isProcessTool(call.name)) {
-							const result = await runProcessTool(
-								call.name,
-								call.arguments,
-								machineScript,
-								{
-									workingDirectory: WORKING_DIRECTORY,
-									newId: newProcessId,
-									sleep: pause,
-									wake: (id, command) => holdWake({ id, command, turn }, signal),
-									sawEnd: dropWake,
-								},
-								signal,
-							).catch((error: unknown) => failed(messageOf(error)))
-							if (call.name === "process_start") {
+							const { name } = call
+							const starts = name === "process_start"
+							const result = await (starts ? machineMounts.ensure(signal) : Promise.resolve())
+								.then(() =>
+									runProcessTool(
+										name,
+										call.arguments,
+										machineScript,
+										{
+											workingDirectory: WORKING_DIRECTORY,
+											newId: newProcessId,
+											sleep: pause,
+											wake: (id, command) => holdWake({ id, command, turn }, signal),
+											sawEnd: dropWake,
+										},
+										signal,
+									),
+								)
+								.catch((error: unknown) => failed(messageOf(error)))
+							if (starts) {
 								processStarted()
 							}
 							if (call.name !== "process_list" || result.isError) {
@@ -2483,6 +2489,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										const starts = call.type === "start"
 										if (starts) {
 											await initializeWorkspace((await workspace()).fs)
+											await machineMounts.ensure(signal)
 										} else {
 											await runPromise(checkLater)
 										}
