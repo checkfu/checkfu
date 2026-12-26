@@ -41,7 +41,7 @@ The Agent sees each mounted store's `name` and `description` in its prompt, so m
 
 Two paths are refused with `409`: one that would be both a memory and a folder of memories, such as `/users` beside `/users/ada.md`, and `/.checkfu` or anything under it, which the store keeps for itself.
 
-Commands in the machine do not see a memory whose path has a file or folder name longer than 255 bytes. The Agent's `read` and `edit` tools and the API still reach it.
+Commands in the machine do not see a memory whose path has a file or folder name longer than 255 bytes, or that lies more than 64 folders deep. The Agent's `read` and `edit` tools and the API still reach it.
 
 ## Optimistic updates (compare-and-swap)
 
