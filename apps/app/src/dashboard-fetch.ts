@@ -17,16 +17,20 @@ const send: typeof globalThis.fetch = async (input, init) => {
 	}
 }
 
+/** A calibration is not repeated, because it may ask a model, which costs money. */
+const CALIBRATION = /^[^?]*\/calibration(\?|$)/u
+
 /** Whether a read that failed is worth one more try. */
-const isWorthRepeating = ({ status, headers }: Response): boolean =>
+const isWorthRepeating = ({ status, headers }: Response, url: string): boolean =>
 	status >= 500 &&
 	headers.get("x-should-retry") !== "false" &&
-	Number(headers.get("retry-after")) <= 2
+	Number(headers.get("retry-after")) <= 2 &&
+	!CALIBRATION.test(url)
 
 /** Sends a request, and a read that met a server error once more after half a second. */
 export const dashboardFetch: typeof globalThis.fetch = async (input, init) => {
 	const answer = await send(input, init)
-	if ((init?.method ?? "GET") !== "GET" || !isWorthRepeating(answer)) {
+	if ((init?.method ?? "GET") !== "GET" || !isWorthRepeating(answer, String(input))) {
 		return answer
 	}
 	void answer.body?.cancel()

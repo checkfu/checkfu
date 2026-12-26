@@ -1,3 +1,4 @@
+import { automationsCalibration, operationUrl } from "@checkfu/sdk/fetch"
 import { afterEach, expect, it, vi } from "vitest"
 import { dashboardFetch } from "../src/dashboard-fetch.ts"
 import { deploymentApiUrl } from "../src/deployment-api-url.ts"
@@ -17,14 +18,14 @@ it.each([
 })
 
 /** The status the page gets when the first answer is `first` and every later one is good, and the requests sent. */
-const readAfter = async (first: Response, init?: RequestInit) => {
+const readAfter = async (first: Response, init?: RequestInit, url = "/v1/agents") => {
 	vi.useFakeTimers()
 	let sent = 0
 	vi.stubGlobal("fetch", async () => {
 		sent += 1
 		return sent === 1 ? first : Response.json({})
 	})
-	const answer = dashboardFetch("/v1/agents", init)
+	const answer = dashboardFetch(url, init)
 	await vi.advanceTimersByTimeAsync(499)
 	const early = sent
 	await vi.advanceTimersByTimeAsync(1)
@@ -56,6 +57,21 @@ it.each<{ why: string; first: Response; init?: RequestInit }>([
 ])("does not ask again when $why", async ({ first, init }) => {
 	expect(await readAfter(first, init)).toEqual({ status: first.status, early: 1, sent: 1 })
 })
+
+const calibration = operationUrl(automationsCalibration, {
+	path: { automation_id: "auto_1", node: "judge" },
+})
+
+it.each([calibration, `${calibration}?limit=20`])("does not ask again for %s", async (url) => {
+	expect(await readAfter(failed(503), undefined, url)).toEqual({ status: 503, early: 1, sent: 1 })
+})
+
+it.each(["/v1/eval_runs/evrun_1", "/v1/activity?actor=/calibration"])(
+	"reads %s once more",
+	async (url) => {
+		expect(await readAfter(failed(503), undefined, url)).toEqual({ status: 200, early: 1, sent: 2 })
+	},
+)
 
 it("returns the second failure without a third request", async () => {
 	vi.useFakeTimers()
