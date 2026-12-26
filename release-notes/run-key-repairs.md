@@ -4,6 +4,6 @@
 
 When two `POST /v1/runs` with one key run at the same time and the second finishes first, both get the same answer.
 
-Breaking: a repeat that changes only `verify` or `model_spend_limit_micro_usd` answers 409 where it answered 200. Send it with a new key.
+Breaking: `POST /v1/sessions/{session_id}/runs` sent again with a used `Idempotency-Key` that changes only `verify` or `model_spend_limit_micro_usd` answers 409 where it answered 200. Send it with a new key.
 
 Config changes: none.

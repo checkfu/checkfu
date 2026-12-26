@@ -8,4 +8,6 @@ Slack Channels now also answer when the bot is mentioned in a room their app is 
 
 When a Channel does not answer a send, the Agent and `POST /v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages` now say that the message may have been posted.
 
+Breaking: a Slack Channel now also answers when its bot is mentioned in a room, and each answer is a turn that can cost money. This concerns Slack apps that are subscribed to `app_mention` events. If the Channel is not to answer there, remove that subscription, or set `senders` to limit who can start a turn.
+
 Config changes: an entry for `send_channel_message` in the `configs` of `agent_toolset` takes `take_replies`, off by default.
