@@ -4,7 +4,7 @@ import { HOST_CREDENTIAL_PROVIDER } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
-import { Command, Component, Mount, Query, Router, Subscription, UiSchema } from "effect/ui"
+import { Command, Component, Mount, Query, Subscription, UiSchema } from "effect/ui"
 import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
@@ -36,8 +36,8 @@ import {
 	RefreshModels,
 } from "../effect-ui/AgentData.ts"
 import { ReasoningEffort } from "../effect-ui/AgentReads.ts"
-import { blockDraftNavigation } from "../effect-ui/DraftNavigation.ts"
-import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
+import { hrefWith } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { agentEffortLabels } from "../effort-labels.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"
@@ -123,13 +123,13 @@ const Message = UiSchema.TaggedEnum({
 	RetryModels: {},
 	RefreshModelKeys: {},
 	ChangedEdit: EditState,
-	ReviewNavigation: { attempt: Router.Attempt },
 	Submit: { action: SaveAction },
 	Authenticated: {},
 	Cancel: {},
 	Rebase: {},
 	CheckLatest: {},
 	Saved: { id: Schema.String, version: Schema.Finite, committed: Schema.optionalKey(Agent) },
+	Finished: {},
 	Failed: {
 		error: Schema.String,
 		stale: Schema.Boolean,
@@ -143,11 +143,11 @@ type Message = typeof Message.Type
 export type AgentWriteResult = Extract<Message, { _tag: "Saved" | "Failed" }>
 
 export const AgentEditorEventFields = {
-	Saved: { id: Schema.String, testHref: Schema.optionalKey(Schema.String) },
+	/** The edit was saved, or discarded to leave the page. */
+	Finished: {},
 	Cancelled: {},
 	ChangedCreate: { pending: Schema.Boolean },
 	ChangedEdit: EditState,
-	ReviewNavigation: { attempt: Router.Attempt },
 }
 export const AgentEditorEvents = UiSchema.TaggedEnum(AgentEditorEventFields)
 
@@ -393,6 +393,8 @@ export const AgentForm = Html.component({
 		create: Schema.optionalKey(Schema.Boolean),
 		server: Schema.optional(Schema.String),
 		api: Schema.optional(Schema.String),
+		/** Where a saved edit goes. Without it the edit only closes. */
+		returnTo: Schema.optionalKey(Schema.String),
 	}),
 	model: FormModel,
 	message: Message,
@@ -472,8 +474,8 @@ export const AgentForm = Html.component({
 			return [
 				!saved &&
 					(dirty || pending) &&
-					blockDraftNavigation(base?.id ?? "new-agent", (attempt) =>
-						Message.ReviewNavigation({ attempt }),
+					holdDraft(base?.id ?? "new-agent", { resource: "agent", saving: pending }, () =>
+						Message.Finished(),
 					),
 				Subscription.make(
 					"agent-editor-changes",
@@ -634,7 +636,6 @@ export const AgentForm = Html.component({
 			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
 			ChangedEdit: ($, { dirty, pending, signedOut }) =>
 				$.emit(AgentEditorEvents.ChangedEdit({ dirty, pending, signedOut })),
-			ReviewNavigation: ($, { attempt }) => $.emit(AgentEditorEvents.ReviewNavigation({ attempt })),
 			Cancel: ($) => $.emit(AgentEditorEvents.Cancelled()),
 			ChangedTestAccount: ($, { row, account }) => {
 				const entries = Object.entries($.model.testAccounts).filter(([key]) => key !== row)
@@ -682,17 +683,22 @@ export const AgentForm = Html.component({
 			},
 			Saved: ($, { id, version }) => {
 				const { base, testRun } = $.model
-				const saved = $.evolve({ pending: false, testRun: null, saved: true }).run(
+				const next =
+					testRun !== null
+						? { href: testSessionPath(id, version, testRun) }
+						: base === null
+							? { href: `/agents/${encodeURIComponent(id)}` }
+							: $.props.returnTo === undefined
+								? {}
+								: { href: $.props.returnTo, replace: true }
+				return $.evolve({ pending: false, testRun: null, saved: true }).run(
 					GetLatest.make({ id, saved: true }),
+					AfterSave.make({ key: base?.id ?? "new-agent", ...next }).pipe(
+						Command.map(() => Message.Finished()),
+					),
 				)
-				if (testRun === null) {
-					return saved.emit(AgentEditorEvents.Saved({ id }))
-				}
-				const testHref = testSessionPath(id, version, testRun)
-				return base === null
-					? saved.run(Navigate.make({ href: testHref }))
-					: saved.emit(AgentEditorEvents.Saved({ id, testHref }))
 			},
+			Finished: ($) => $.emit(AgentEditorEvents.Finished()),
 			Authenticated: ($) => {
 				const button = $.model.testRun === null ? SaveButton : TestButton
 				return $.evolve({ signInRequired: false }).run(
@@ -1121,6 +1127,7 @@ export const AgentForm = Html.component({
 			ParseYaml.layer,
 			WriteAgent.layer,
 
+			AfterSave.layer,
 			GetLatest.layer,
 			ReviewAgentDraft.layer,
 		]),

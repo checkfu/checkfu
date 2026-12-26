@@ -27,6 +27,12 @@
 		}
 	}
 
+	/* The reply form stays in view at the bottom; a control that takes the focus stops above it. */
+	main:has([data-reply-form])
+		:is(a, button, input, select, textarea, summary):not([data-reply-form] *) {
+		scroll-margin-block-end: 10rem;
+	}
+
 	body,
 	h1,
 	h2,

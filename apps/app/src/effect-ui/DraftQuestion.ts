@@ -69,3 +69,24 @@ export const DraftQuestion = Html.component({
 			}),
 	})
 	.pipe(Component.provide(Answer.layer))
+
+/** The same question for an edit that closes and stays on its page. */
+export const CloseQuestion = Html.component({
+	name: "CloseQuestion",
+	props: Question,
+	model: Schema.Null,
+	message: Message,
+	events: Message,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($, message) => $.emit(message),
+	view: (h) =>
+		draftDiscardDialog(h, {
+			resource: h.props.resource,
+			closing: true,
+			pending: h.props.saving,
+			keepEditing: Message.KeepEditing(),
+			confirm: Message.Discard(),
+		}),
+})

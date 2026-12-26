@@ -1,15 +1,29 @@
 // @vitest-environment happy-dom
 import { waitFor, within } from "@testing-library/dom"
 import { afterEach, expect, it, onTestFinished, vi } from "vitest"
-import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
+import {
+	DASHBOARD_SCOPE_CHANGED,
+	DASHBOARD_SCOPE_HEADER,
+	OTHER_KEY,
+	OTHER_KEY_STATUS,
+} from "../session-scope.ts"
 import { choose, click, mountRoute, settle, stubApi, type } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
 
 type Page = Awaited<ReturnType<typeof mountRoute>>
 const wait = { timeout: 10_000 }
+/** The field with this label, or with this `#id` where a page has the label twice. */
 const field = (page: Page, name: string) =>
-	page.findByLabelText<HTMLInputElement>(name, { selector: "input, textarea" }, wait)
+	name.startsWith("#")
+		? waitFor(() => {
+				const found = page.container.querySelector<HTMLInputElement>(name)
+				if (found === null) {
+					throw new Error(`${name} is not shown.`)
+				}
+				return found
+			}, wait)
+		: page.findByLabelText<HTMLInputElement>(name, { selector: "input, textarea" }, wait)
 const press = async (page: Page, name: string) =>
 	click(await page.findByRole("button", { name }, wait))
 const pick = async (page: Page, label: string, name: RegExp) => {
@@ -36,6 +50,30 @@ const agent = {
 	skills: [],
 	subagents: null,
 	tools: [],
+}
+const session = {
+	...dated,
+	id: "sesn_1",
+	type: "session",
+	title: "Weekly report",
+	status: "idle",
+	turn: 1,
+	agent: {
+		type: "agent",
+		id: "agent_1",
+		version: 1,
+		name: "Reporter",
+		model: { id: "model" },
+		system: null,
+		description: null,
+		mcp_servers: [],
+		tools: [],
+	},
+	environment_id: "env_1",
+	mcp_server_credentials: [],
+	machine_credentials: [],
+	resources: [],
+	usage: { input_tokens: 1, output_tokens: 1 },
 }
 const environment = {
 	...dated,
@@ -95,6 +133,7 @@ const workspace = { default_model: null, default_fast_model: null }
 const reads = new Map<string, object | Promise<unknown>>([
 	["/v1/agents/agent_1", agent],
 	["/v1/environments/env_1", environment],
+	["/v1/sessions/sesn_1", session],
 	["/v1/automations/auto_1", automation],
 	["/v1/automations/auto_2", workflow],
 	["/v1/memory_stores/mstore_1", store],
@@ -156,6 +195,36 @@ const forms: readonly [Form, ...ReadonlyArray<Form>] = [
 		saved: { id: "sess_1" },
 	},
 	{
+		form: "new agent",
+		path: "/agents/new?server=https%3A%2F%2Fmcp.example.com%2Fmcp",
+		save: "Create agent",
+		fill: async (page) => {
+			await type(await field(page, "#agent-name"), "Researcher")
+			await type(await field(page, "#agent-model"), "openai/gpt-6")
+		},
+		kept: ["#agent-name", "Researcher"],
+		saved: { ...agent, id: "agent_2", name: "Researcher" },
+	},
+	{
+		form: "agent edit",
+		path: "/agents/agent_1",
+		save: "Save new version",
+		fill: async (page) => {
+			await press(page, "Edit")
+			await type(await field(page, "#agent-name"), "Researcher")
+		},
+		kept: ["#agent-name", "Researcher"],
+		saved: { ...agent, name: "Researcher", version: 2 },
+	},
+	{
+		form: "session reply",
+		path: "/sessions/sesn_1",
+		save: "Send",
+		fill: async (page) => type(await field(page, "Message"), "Add a summary."),
+		kept: ["Message", "Add a summary."],
+		saved: {},
+	},
+	{
 		form: "new automation",
 		path: "/automations/new",
 		save: "Create automation",
@@ -188,7 +257,13 @@ const forms: readonly [Form, ...ReadonlyArray<Form>] = [
 			await type(await field(page, "Starting message"), "Count the tables.")
 		},
 		kept: ["Starting message", "Count the tables."],
-		saved: { ...workflow, revision: 2 },
+		saved: {
+			...workflow,
+			revision: 2,
+			initial_events: [
+				{ type: "user.message", content: [{ type: "text", text: "Count the tables." }] },
+			],
+		},
 	},
 	{
 		form: "new memory",
@@ -219,10 +294,16 @@ const forms: readonly [Form, ...ReadonlyArray<Form>] = [
 	},
 ]
 
-type Answer = "saved" | "failed" | "signed out" | "not found"
+type Answer = "saved" | "failed" | "signed out" | "not found" | "other key"
 
 /** Opens a form after the Agents page, with every write waiting for `answer`. */
+class QuietEventSource extends EventTarget {
+	readyState = 1
+	close(): void {}
+}
+
 const open = async ({ path: start, saved }: Pick<Form, "path" | "saved">) => {
+	vi.stubGlobal("EventSource", QuietEventSource)
 	const answer = Promise.withResolvers<Answer>()
 	let signedOut = false
 	const sent = stubApi(async ({ path, method }) => {
@@ -236,6 +317,12 @@ const open = async ({ path: start, saved }: Pick<Form, "path" | "saved">) => {
 			const outcome = await answer.promise
 			if (outcome === "saved") {
 				return { status: 200, body: saved }
+			}
+			if (outcome === "other key") {
+				return {
+					status: OTHER_KEY_STATUS,
+					body: { error: { type: DASHBOARD_SCOPE_CHANGED, message: OTHER_KEY } },
+				}
 			}
 			if (outcome === "not found") {
 				return { status: 404, body: { error: { type: "not_found_error", message: "Not saved." } } }
@@ -354,32 +441,46 @@ it("stays with the error when a save with nothing unsaved fails, and asks nothin
 })
 
 it.each([
-	["environment edit", "/v1/environments/env_1"],
-	["memory edit", "/v1/memory_stores/mstore_1/memories/mem_1"],
-])("shows the saved version on coming back at once after an %s", async (name, read) => {
-	const edit = forms.find(({ form }) => form === name)
-	if (edit === undefined) {
-		throw new Error(`${name} is not a form.`)
-	}
-	const { page, answer, writes } = await open(edit)
-	const before = reads.get(read) ?? {}
-	onTestFinished(() => {
-		reads.set(read, before)
-	})
-	await edit.fill(page)
-	await savePressed(page, edit.save, writes)
-	follow(page, "/agents")
-	await page.findByText("Leave without saving?", undefined, wait)
-	reads.set(read, new Promise(() => {}))
-	answer("saved")
-	await waitFor(() => expect(page.location().url).toBe("/agents"), wait)
-	await page.navigate(edit.path)
-	if (name === "environment edit") {
-		await press(page, "Edit")
-	}
-	expect(await field(page, edit.kept[0])).toHaveProperty("value", edit.kept[1])
-	expect(writes()).toBe(1)
-})
+	{ form: "environment edit", read: "/v1/environments/env_1", reopen: "Edit" },
+	{ form: "memory edit", read: "/v1/memory_stores/mstore_1/memories/mem_1" },
+	{ form: "agent edit", read: "/v1/agents/agent_1", reopen: "Edit" },
+	// The answer to these saves lacks a part of the read, so the page leaves once it has read again.
+	{ form: "automation edit", read: "/v1/automations/auto_1", reopen: "Edit", rereads: true },
+	{ form: "workflow edit", read: "/v1/automations/auto_2", reopen: "Edit workflow", rereads: true },
+])(
+	"shows the saved version on coming back at once after: $form",
+	async ({ form, read, reopen, rereads }) => {
+		const edit = forms.find((entry) => entry.form === form)
+		if (edit === undefined) {
+			throw new Error(`${form} is not a form.`)
+		}
+		const { page, answer, writes } = await open(edit)
+		const before = reads.get(read) ?? {}
+		onTestFinished(() => {
+			reads.set(read, before)
+		})
+		await edit.fill(page)
+		await savePressed(page, edit.save, writes)
+		follow(page, "/agents")
+		await page.findByText("Leave without saving?", undefined, wait)
+		reads.set(
+			read,
+			new Promise((resolve) => {
+				if (rereads === true) {
+					setTimeout(() => resolve(edit.saved), 1000)
+				}
+			}),
+		)
+		answer("saved")
+		await waitFor(() => expect(page.location().url).toBe("/agents"), wait)
+		await page.navigate(edit.path)
+		if (reopen !== undefined) {
+			await press(page, reopen)
+		}
+		expect(await field(page, edit.kept[0])).toHaveProperty("value", edit.kept[1])
+		expect(writes()).toBe(1)
+	},
+)
 
 it("never goes on later to a place that was held for another draft", async () => {
 	const { page, answer, writes } = await open({
@@ -464,4 +565,54 @@ it("opens what was saved when the person chose to keep editing", async () => {
 	await press(page, "Keep editing")
 	answer("saved")
 	await waitFor(() => expect(page.location().url).toMatch(/^\/artifacts\/art_1/u), wait)
+})
+
+const reply = { path: "/sessions/sesn_1", saved: {} }
+
+it("asks for the text written after a reply was sent", async () => {
+	const { page, answer, writes } = await open(reply)
+	const message = await field(page, "Message")
+	await type(message, "Add a summary.")
+	await savePressed(page, "Send", writes)
+	await type(message, "And a chart.")
+	follow(page, "/agents")
+	await page.findByText("Leave without saving?", undefined, wait)
+	answer("saved")
+	const discard = page.getByRole<HTMLButtonElement>("button", { name: "Discard and leave" })
+	await waitFor(() => expect(discard.disabled).toBe(false), wait)
+	await settle()
+	page.getByText("Leave without saving?")
+	expect(page.location().url).toBe(reply.path)
+	expect(message.value).toBe("And a chart.")
+	expect(writes()).toBe(1)
+})
+
+it("stays with a reply refused because the tab was opened with another key", async () => {
+	const { page, answer, writes } = await open(reply)
+	const message = await field(page, "Message")
+	await type(message, "Add a summary.")
+	await savePressed(page, "Send", writes)
+	follow(page, "/agents")
+	await page.findByText("Leave without saving?", undefined, wait)
+	answer("other key")
+	await page.findByText(OTHER_KEY, undefined, wait)
+	await settle()
+	page.getByText("Leave without saving?")
+	expect(page.location().url).toBe(reply.path)
+	expect(message.value).toBe("Add a summary.")
+	expect(writes()).toBe(1)
+})
+
+it("still guards a reply discarded for a move within its page", async () => {
+	const { page } = await open(reply)
+	const message = await field(page, "Message")
+	await type(message, "Add a summary.")
+	await page.navigate(`${reply.path}?details=events`)
+	await press(page, "Discard and leave")
+	await waitFor(() => expect(page.location().url).toBe(`${reply.path}?details=events`), wait)
+	await settle()
+	follow(page, "/agents")
+	await page.findByText("Leave without saving?", undefined, wait)
+	expect(page.location().url).toBe(`${reply.path}?details=events`)
+	expect(message.value).toBe("Add a summary.")
 })

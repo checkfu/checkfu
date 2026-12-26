@@ -26,7 +26,7 @@ import { denialLengthError, lengthError, MAX_RESULT_LENGTH } from "../text-limit
 import { sessionCallsOf } from "../tool-calls.ts"
 import { routeLink } from "../effect-ui/Collection.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
-import { blockDraftNavigation, RetryDiscardedNavigation } from "../effect-ui/DraftNavigation.ts"
+import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
@@ -92,9 +92,6 @@ const SessionOutput = Component.lazy("SessionOutput", () =>
 )
 const SessionImagePicker = Component.lazy("SessionImagePicker", () =>
 	import("./SessionImagePicker.ts").then((module) => module.SessionImagePicker),
-)
-const DraftDiscardDialog = Component.lazy("DraftDiscardDialog", () =>
-	import("../effect-ui/DraftDiscardDialog.ts").then((module) => module.DraftDiscardDialog),
 )
 const SignIn = Component.lazy("SignIn", () => import("./SignIn.ts").then((module) => module.SignIn))
 const ResourcesPanel = Html.ref("SessionDetail.resources", "section")
@@ -305,9 +302,6 @@ const draftedAnswer = (answers: Readonly<Record<string, Answer>>) =>
 
 const Message = UiSchema.TaggedEnum({
 	Navigate: { href: Schema.String },
-	ReviewNavigation: { attempt: Router.Attempt },
-	KeepEditing: {},
-	DiscardDraft: {},
 	ToggleDetails: { mode: Schema.optionalKey(Schema.Literals(["true", "events"])) },
 	SessionObserved: {},
 	HistoryObserved: {},
@@ -371,7 +365,6 @@ const Model = Schema.Struct({
 	selectedMatch: Schema.NullOr(Schema.Int),
 	resourcesOpen: Schema.Boolean,
 	inspectedTurn: Schema.optionalKey(Schema.NullOr(Schema.Int)),
-	navigation: Schema.NullOr(Schema.Union([Router.Attempt, Schema.Literal("leaving")])),
 	draft: Schema.String,
 	images: Schema.Array(SessionImageDraft),
 	readingImages: Schema.Boolean,
@@ -396,6 +389,8 @@ const Model = Schema.Struct({
 	interruptError: Schema.NullOr(Schema.String),
 	archiveError: Schema.NullOr(Schema.String),
 })
+
+const draftKey = "session-reply"
 
 const acceptsReply = (session: { readonly archived_at: string | null; readonly status: string }) =>
 	session.archived_at === null && session.status !== "terminated"
@@ -473,7 +468,6 @@ export const SessionDetail = Html.component({
 			search: "",
 			selectedMatch: null,
 			resourcesOpen: false,
-			navigation: null,
 			draft: "",
 			images: [],
 			readingImages: false,
@@ -499,9 +493,8 @@ export const SessionDetail = Html.component({
 			return [
 				(session === undefined || acceptsReply(session)) &&
 					!endedIn(model.tail) &&
-					model.navigation !== "leaving" &&
 					hasReply(model) &&
-					blockDraftNavigation("session-reply", (attempt) => Message.ReviewNavigation({ attempt })),
+					holdDraft(draftKey, { resource: "session", saving: model.sending }),
 				!model.signInRequired &&
 					history !== undefined &&
 					!archived &&
@@ -586,22 +579,6 @@ export const SessionDetail = Html.component({
 					{ details: mode },
 				).pipe(Command.asNoop)
 			switch (message._tag) {
-				case "ReviewNavigation":
-					return $.evolve({ navigation: message.attempt })
-				case "KeepEditing":
-					return $.evolve({ navigation: null })
-				case "DiscardDraft": {
-					const attempt = model.navigation
-					return attempt === null || attempt === "leaving" || model.sending
-						? model
-						: $.evolve({ navigation: "leaving" as const }).run(
-								RetryDiscardedNavigation.make({ attempt }).pipe(
-									Command.map((outcome) =>
-										outcome === "navigated" ? Component.noop : Message.KeepEditing(),
-									),
-								),
-							)
-				}
 				case "Navigate":
 					return $.run(Navigate.make({ href: message.href }))
 				case "ToggleDetails": {
@@ -809,6 +786,8 @@ export const SessionDetail = Html.component({
 					)
 					return $.evolve({ sendKey, sending: true, sendError: null }).run(
 						write(SessionWrite.Send({ text, images, key: sendKey.key })),
+						// The Send button is disabled while it sends, and would drop the focus.
+						HtmlCommand.focus(Composer, () => Component.noop),
 					)
 				}
 				case "Interrupt": {
@@ -949,8 +928,8 @@ export const SessionDetail = Html.component({
 					const error = refused && !signedOut ? outcome.error : null
 					const signInRequired = model.signInRequired || signedOut
 					switch (action._tag) {
-						case "Send":
-							return $.evolve({
+						case "Send": {
+							const sent = $.evolve({
 								signInRequired,
 								sending: false,
 								sendError: error,
@@ -962,6 +941,11 @@ export const SessionDetail = Html.component({
 								images: refused ? model.images : [],
 								showImages: refused && model.showImages,
 							})
+							// Text written after this one was sent still holds the page.
+							return refused || hasReply(sent.model)
+								? sent
+								: sent.run(AfterSave.make({ key: draftKey }))
+						}
 						case "Interrupt":
 							return $.evolve({
 								signInRequired,
@@ -1005,22 +989,6 @@ export const SessionDetail = Html.component({
 			}
 		},
 		view: (h, model) => {
-			const discard =
-				model.navigation === null || model.navigation === "leaving"
-					? null
-					: DraftDiscardDialog(h, {
-							props: { resource: "session", closing: false, pending: model.sending },
-							onEmit: {
-								KeepEditing: () => Message.KeepEditing(),
-								Discard: () => Message.DiscardDraft(),
-							},
-							fallback: (result) =>
-								result._tag === "Failure"
-									? Button(h, { variant: "outline" })
-											.on("click", Message.KeepEditing())
-											.children("Draft warning unavailable. Keep editing")
-									: h.p.attr("role", "status").children("Loading draft review…"),
-						})
 			if (model.signInRequired) {
 				return h.div.children(
 					SignIn(h, {
@@ -1034,7 +1002,6 @@ export const SessionDetail = Html.component({
 						onEmit: { Authenticated: () => Message.Authenticated() },
 						fallback: (result) => loadingPart(h, result, "sign-in"),
 					}),
-					discard,
 				)
 			}
 			const session = valueOf(h.queries.session)
@@ -1211,7 +1178,6 @@ export const SessionDetail = Html.component({
 				}
 			}
 			return h.div.attrs(sx(styles.stack)).children(
-				discard,
 				h.div.attrs(sx(styles.sessionHeader)).children(
 					PageHeader(h, {
 						title: title || "Untitled session",
@@ -1452,7 +1418,7 @@ export const SessionDetail = Html.component({
 							: null,
 						open
 							? h.form
-									.attrs(sx(styles.composer))
+									.attrs({ "data-reply-form": "", ...sx(styles.composer) })
 									.on("submit", send)
 									.children(
 										Textarea(h, { invalid: draftError !== undefined, style: styles.composerInput })
@@ -1614,7 +1580,7 @@ export const SessionDetail = Html.component({
 			RefreshSessionOutputs.layer,
 			RestartSessionHistory.layer,
 			WriteSession.layer,
-			RetryDiscardedNavigation.layer,
+			AfterSave.layer,
 			Router.PatchSearch.layer,
 		]),
 	)
