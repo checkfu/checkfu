@@ -172,7 +172,20 @@ const causes = (
 		({ _tag }) => _tag === "UnknownSubcommand" || _tag === "UnrecognizedOption",
 	)
 	if (first?._tag === "UnknownSubcommand") {
-		return errors.filter(({ _tag }) => _tag === "UnknownSubcommand")
+		return errors.flatMap((error) =>
+			error._tag !== "UnknownSubcommand"
+				? []
+				: usualCommand(error) === undefined
+					? [error]
+					: // The commands spelled alike would stand beside the right one.
+						[
+							new CliError.UnknownSubcommand({
+								subcommand: error.subcommand,
+								parent: error.parent,
+								suggestions: [],
+							}),
+						],
+		)
 	}
 	return [
 		...unknownFlags(
@@ -328,16 +341,38 @@ const nestedGroupHint = (errors: ReadonlyArray<CliError.CliError>): string | und
 	return match === undefined ? undefined : `Did you mean ${root} ${match}?`
 }
 
-/** What to type instead of `agents delete`: a resource whose history stays is archived. */
-const archiveHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined =>
-	only?._tag === "UnknownSubcommand" &&
-	only.subcommand === "delete" &&
-	CheckfuCli.subcommands
+/** Verbs of other tools, with the commands that do the same here, the closest first. */
+const USUAL_VERBS = new Map([
+	["add", ["create"]],
+	["delete", ["archive"]],
+	["describe", ["retrieve"]],
+	["edit", ["update"]],
+	["get", ["retrieve"]],
+	["ls", ["list"]],
+	["new", ["create"]],
+	["remove", ["delete", "archive"]],
+	["rm", ["delete", "archive"]],
+	["show", ["retrieve"]],
+	["view", ["retrieve"]],
+])
+
+/** The command to type instead of `agents get` or `agents delete`. */
+const usualCommand = (error: CliError.CliError | undefined): string | undefined => {
+	if (error?._tag !== "UnknownSubcommand") {
+		return undefined
+	}
+	const known = CheckfuCli.subcommands
 		.flatMap(({ commands }) => commands)
-		.find(({ name }) => name === only.parent?.[1])
-		?.subcommands.some(({ commands }) => commands.some(({ name }) => name === "archive")) === true
-		? `Did you mean ${only.parent?.join(" ")} archive?`
-		: undefined
+		.find(({ name }) => name === error.parent?.[1])
+		?.subcommands.flatMap(({ commands }) => commands.map(({ name }) => name))
+	const verb = USUAL_VERBS.get(error.subcommand)?.find((name) => known?.includes(name))
+	return verb === undefined ? undefined : `${error.parent?.join(" ")} ${verb}`
+}
+
+const usualCommandHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined => {
+	const command = usualCommand(only)
+	return command === undefined ? undefined : `Did you mean ${command}?`
+}
 
 /** What to type instead of `login https://...`. */
 const loginUrlHint = (
@@ -462,7 +497,7 @@ export const runCli = (
 							skillsHint(error.errors) ??
 							nestedGroupHint(error.errors) ??
 							groupHint(error.errors) ??
-							archiveHint(error.errors) ??
+							usualCommandHint(error.errors) ??
 							loginUrlHint(error.errors, given) ??
 							secretFlagHint(error.errors) ??
 							timeRangeHint(error.errors) ??

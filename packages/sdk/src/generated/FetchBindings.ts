@@ -857,7 +857,7 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait. */
+	/** Cancel a queued, running, or waiting workflow. A run that is already cancelled gets the same answer again; one that succeeded or failed answers 409. Pass node when the cancellation should apply only to a specific active wait. */
 	cancel(
 		automationRunId: PromiseOperationTypes["automationRuns.cancel"]["path"]["automation_run_id"],
 		params?: PromiseOperationTypes["automationRuns.cancel"]["query"],
@@ -2183,7 +2183,7 @@ export class EvalRunsResource {
 		)
 	}
 
-	/** Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
+	/** Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. These sessions get no vault, so a tool that needs a credential from one fails. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
 	create(
 		params: PromiseOperationTypes["evalRuns.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -4947,7 +4947,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** Create an agent instance in an environment. Include initial user messages to start work immediately, and resources to give the agent GitHub repositories, files or memory stores. The whole request body can contain up to 2097152 UTF-8 bytes. */
+	/** Create an agent instance in an environment. Include initial user messages to start work immediately, resources to give the agent GitHub repositories, files or memory stores, and vault_ids to let it use the credentials of a vault with its tools. The whole request body can contain up to 2097152 UTF-8 bytes. */
 	create(
 		params: PromiseOperationTypes["sessions.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -5203,7 +5203,7 @@ export class UsageResource {
 		this.#runtime = runtime
 	}
 
-	/** List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. */
+	/** List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. They do not depend on limit: send limit=1 when you need only them. automation_id counts what an automation's own model and decide steps spent; for what a Session it opened spent, use session_id. */
 	list(
 		params?: PromiseOperationTypes["usage.list"]["query"],
 		options?: PromiseRequestOptions<never>,
@@ -5292,7 +5292,7 @@ export class VaultsConnectSessionsResource {
 		this.#runtime = runtime
 	}
 
-	/** Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser. */
+	/** Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it lists services of the catalog, asks for the chosen one's key or sign-in, checks it with the service and saves it into this vault. For a server that is not in the catalog, a person adds the credential in the Dashboard, the CLI or over the HTTP API. Your API key never reaches the browser. */
 	create(
 		vaultId: PromiseOperationTypes["vaults.connectSessions.create"]["path"]["vault_id"],
 		params?: PromiseOperationTypes["vaults.connectSessions.create"]["body"],
@@ -6463,163 +6463,6 @@ export type JsonAgentMemoryStore =
 export type JsonResourceMetadata = { readonly [key: string]: string }
 export type JsonResourceWarning = { readonly type: "browser_disabled"; readonly message: string }
 export type JsonResourceMetadataPatch = { readonly [key: string]: string | null }
-export type JsonAgentToolInput =
-	| {
-			readonly type: "mcp_toolset"
-			readonly mcp_server_name: string
-			readonly default_config?: {
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
-				readonly idempotent?: boolean
-			}
-			readonly configs?: ReadonlyArray<{
-				readonly name: string
-				readonly match?: "prefix" | "exclude"
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
-				readonly idempotent?: boolean
-			}>
-	  }
-	| {
-			readonly type: "custom"
-			readonly name: string
-			readonly description: string
-			readonly input_schema: { readonly [key: string]: JsonValue }
-			readonly url?: string
-			readonly deferred?: boolean
-	  }
-	| {
-			readonly operations: ReadonlyArray<{
-				readonly name: string
-				readonly description: string
-				readonly method: JsonOpenApiMethod
-				readonly path: string
-				readonly parameters: ReadonlyArray<JsonOpenApiParameter>
-				readonly body?: { readonly content_type: string; readonly required: boolean }
-				readonly input_schema?: { readonly [key: string]: JsonValue }
-				readonly output_schema?: { readonly [key: string]: JsonValue }
-				readonly effect?: "read" | "write" | "destructive"
-			}>
-			readonly type: "openapi_toolset"
-			readonly name: string
-			readonly base_url: string
-			readonly source?:
-				| {
-						readonly document_url: string
-						readonly include?: {
-							readonly path_item?: { readonly path: string; readonly openapi: string }
-							readonly omit_query_parameters?: ReadonlyArray<string>
-							readonly response_schemas?: boolean
-							readonly operations?: ReadonlyArray<string>
-							readonly tags?: ReadonlyArray<string>
-						}
-						readonly base_url?: string
-				  }
-				| {
-						readonly document_sha256: string
-						readonly include?: {
-							readonly path_item?: { readonly path: string; readonly openapi: string }
-							readonly omit_query_parameters?: ReadonlyArray<string>
-							readonly response_schemas?: boolean
-							readonly operations?: ReadonlyArray<string>
-							readonly tags?: ReadonlyArray<string>
-						}
-						readonly base_url?: string
-				  }
-			readonly sign_in?: {
-				readonly base_url: string
-				readonly credentials: ReadonlyArray<JsonOpenApiSignInCredential>
-			}
-			readonly send_caller_token?: boolean
-			readonly default_config?: {
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
-				readonly idempotent?: boolean
-			}
-			readonly configs?: ReadonlyArray<{
-				readonly name: string
-				readonly match?: "prefix" | "exclude"
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
-				readonly idempotent?: boolean
-			}>
-	  }
-	| {
-			readonly document: { readonly [key: string]: JsonValue }
-			readonly type: "openapi_toolset"
-			readonly name: string
-			readonly base_url?: string
-			readonly include?: {
-				readonly path_item?: { readonly path: string; readonly openapi: string }
-				readonly omit_query_parameters?: ReadonlyArray<string>
-				readonly response_schemas?: boolean
-				readonly operations?: ReadonlyArray<string>
-				readonly tags?: ReadonlyArray<string>
-			}
-			readonly default_config?: {
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
-				readonly idempotent?: boolean
-			}
-			readonly configs?: ReadonlyArray<{
-				readonly name: string
-				readonly match?: "prefix" | "exclude"
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
-				readonly idempotent?: boolean
-			}>
-	  }
-	| {
-			readonly document_url: string
-			readonly type: "openapi_toolset"
-			readonly name: string
-			readonly base_url?: string
-			readonly include?: {
-				readonly path_item?: { readonly path: string; readonly openapi: string }
-				readonly omit_query_parameters?: ReadonlyArray<string>
-				readonly response_schemas?: boolean
-				readonly operations?: ReadonlyArray<string>
-				readonly tags?: ReadonlyArray<string>
-			}
-			readonly default_config?: {
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
-				readonly idempotent?: boolean
-			}
-			readonly configs?: ReadonlyArray<{
-				readonly name: string
-				readonly match?: "prefix" | "exclude"
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
-				readonly idempotent?: boolean
-			}>
-	  }
-	| {
-			readonly type: "agent_toolset"
-			readonly prewarm?: "never" | "on_tool_call" | "at_turn_start"
-			readonly default_config?: {
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
-			}
-			readonly configs?: ReadonlyArray<{
-				readonly name: JsonBuiltinToolName
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
-				readonly take_replies?: boolean
-			}>
-	  }
-	| {
-			readonly type: "browser_toolset"
-			readonly default_config?: {
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
-			}
-			readonly configs?: ReadonlyArray<{
-				readonly name: JsonBrowserToolName
-				readonly enabled?: boolean
-				readonly permission_policy?: { readonly type: JsonPermissionPolicy }
-			}>
-	  }
 export type JsonAgentGitIdentity = { readonly name: string; readonly email: string }
 export type JsonAgentDraft = {
 	readonly base_version: number
@@ -6644,7 +6487,164 @@ export type JsonAgentDraft = {
 			readonly url: string
 			readonly send_caller_token?: boolean
 		}>
-		readonly tools?: ReadonlyArray<JsonAgentToolInput>
+		readonly tools?: ReadonlyArray<
+			| {
+					readonly type: "mcp_toolset"
+					readonly mcp_server_name: string
+					readonly default_config?: {
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+						readonly idempotent?: boolean
+					}
+					readonly configs?: ReadonlyArray<{
+						readonly name: string
+						readonly match?: "prefix" | "exclude"
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+						readonly idempotent?: boolean
+					}>
+			  }
+			| {
+					readonly type: "custom"
+					readonly name: string
+					readonly description: string
+					readonly input_schema: { readonly [key: string]: JsonValue }
+					readonly url?: string
+					readonly deferred?: boolean
+			  }
+			| {
+					readonly operations: ReadonlyArray<{
+						readonly name: string
+						readonly description: string
+						readonly method: JsonOpenApiMethod
+						readonly path: string
+						readonly parameters: ReadonlyArray<JsonOpenApiParameter>
+						readonly body?: { readonly content_type: string; readonly required: boolean }
+						readonly input_schema?: { readonly [key: string]: JsonValue }
+						readonly output_schema?: { readonly [key: string]: JsonValue }
+						readonly effect?: "read" | "write" | "destructive"
+					}>
+					readonly type: "openapi_toolset"
+					readonly name: string
+					readonly base_url: string
+					readonly source?:
+						| {
+								readonly document_url: string
+								readonly include?: {
+									readonly path_item?: { readonly path: string; readonly openapi: string }
+									readonly omit_query_parameters?: ReadonlyArray<string>
+									readonly response_schemas?: boolean
+									readonly operations?: ReadonlyArray<string>
+									readonly tags?: ReadonlyArray<string>
+								}
+								readonly base_url?: string
+						  }
+						| {
+								readonly document_sha256: string
+								readonly include?: {
+									readonly path_item?: { readonly path: string; readonly openapi: string }
+									readonly omit_query_parameters?: ReadonlyArray<string>
+									readonly response_schemas?: boolean
+									readonly operations?: ReadonlyArray<string>
+									readonly tags?: ReadonlyArray<string>
+								}
+								readonly base_url?: string
+						  }
+					readonly sign_in?: {
+						readonly base_url: string
+						readonly credentials: ReadonlyArray<JsonOpenApiSignInCredential>
+					}
+					readonly send_caller_token?: boolean
+					readonly default_config?: {
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+						readonly idempotent?: boolean
+					}
+					readonly configs?: ReadonlyArray<{
+						readonly name: string
+						readonly match?: "prefix" | "exclude"
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+						readonly idempotent?: boolean
+					}>
+			  }
+			| {
+					readonly document: { readonly [key: string]: JsonValue }
+					readonly type: "openapi_toolset"
+					readonly name: string
+					readonly base_url?: string
+					readonly include?: {
+						readonly path_item?: { readonly path: string; readonly openapi: string }
+						readonly omit_query_parameters?: ReadonlyArray<string>
+						readonly response_schemas?: boolean
+						readonly operations?: ReadonlyArray<string>
+						readonly tags?: ReadonlyArray<string>
+					}
+					readonly default_config?: {
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+						readonly idempotent?: boolean
+					}
+					readonly configs?: ReadonlyArray<{
+						readonly name: string
+						readonly match?: "prefix" | "exclude"
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+						readonly idempotent?: boolean
+					}>
+			  }
+			| {
+					readonly document_url: string
+					readonly type: "openapi_toolset"
+					readonly name: string
+					readonly base_url?: string
+					readonly include?: {
+						readonly path_item?: { readonly path: string; readonly openapi: string }
+						readonly omit_query_parameters?: ReadonlyArray<string>
+						readonly response_schemas?: boolean
+						readonly operations?: ReadonlyArray<string>
+						readonly tags?: ReadonlyArray<string>
+					}
+					readonly default_config?: {
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+						readonly idempotent?: boolean
+					}
+					readonly configs?: ReadonlyArray<{
+						readonly name: string
+						readonly match?: "prefix" | "exclude"
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+						readonly idempotent?: boolean
+					}>
+			  }
+			| {
+					readonly type: "agent_toolset"
+					readonly prewarm?: "never" | "on_tool_call" | "at_turn_start"
+					readonly default_config?: {
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+					}
+					readonly configs?: ReadonlyArray<{
+						readonly name: JsonBuiltinToolName
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+						readonly take_replies?: boolean
+					}>
+			  }
+			| {
+					readonly type: "browser_toolset"
+					readonly default_config?: {
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+					}
+					readonly configs?: ReadonlyArray<{
+						readonly name: JsonBrowserToolName
+						readonly enabled?: boolean
+						readonly permission_policy?: { readonly type: JsonPermissionPolicy }
+					}>
+			  }
+		>
 		readonly skills?: ReadonlyArray<JsonSkillMountParams>
 		readonly subagents?: JsonAgentSubagents | null
 		readonly requires_action_timeout_seconds?: number | null
@@ -7519,14 +7519,9 @@ export type JsonAutomationHttpNode = {
 		readonly refused?: string | null
 	}
 }
-export type JsonWorkflowToolUrl = string
 export type JsonAutomationToolTarget =
-	| { readonly type: "mcp"; readonly url: JsonWorkflowToolUrl; readonly name: string }
-	| {
-			readonly type: "openapi"
-			readonly url: JsonWorkflowToolUrl
-			readonly operation: JsonOpenApiOperation
-	  }
+	| { readonly type: "mcp"; readonly url: string; readonly name: string }
+	| { readonly type: "openapi"; readonly url: string; readonly operation: JsonOpenApiOperation }
 export type JsonAutomationArgumentType =
 	| "array"
 	| "boolean"
@@ -8131,7 +8126,6 @@ export type JsonAutomationHttpNodeInput = {
 		readonly refused?: string | null | undefined
 	}
 }
-export type JsonWorkflowToolUrlInput = string
 export type JsonOpenApiOperationInput = {
 	readonly name: string
 	readonly description: string
@@ -8144,10 +8138,10 @@ export type JsonOpenApiOperationInput = {
 	readonly effect?: "read" | "write" | "destructive" | undefined
 }
 export type JsonAutomationToolTargetInput =
-	| { readonly type: "mcp"; readonly url: JsonWorkflowToolUrlInput; readonly name: string }
+	| { readonly type: "mcp"; readonly url: string; readonly name: string }
 	| {
 			readonly type: "openapi"
-			readonly url: JsonWorkflowToolUrlInput
+			readonly url: string
 			readonly operation: JsonOpenApiOperationInput
 	  }
 export type JsonAutomationArgumentTypeInput =
@@ -10291,6 +10285,7 @@ export type JsonWebhookEventSubscriptionInput =
 	| "file.deleted"
 	| "inbound_channel.delivery_failed"
 	| "inbound_channel.identity_created"
+	| "webhook.disabled"
 	| "budget.threshold_reached"
 	| "budget.exceeded"
 	| "webhook.test"
@@ -10902,6 +10897,7 @@ export type JsonWebhookEventType =
 	| "file.deleted"
 	| "inbound_channel.delivery_failed"
 	| "inbound_channel.identity_created"
+	| "webhook.disabled"
 	| "budget.threshold_reached"
 	| "budget.exceeded"
 	| "webhook.test"

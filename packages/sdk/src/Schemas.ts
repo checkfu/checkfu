@@ -11,7 +11,7 @@ import { WEBHOOK_EVENT_TYPES } from "./WebhookEventTypes.ts"
 import {
 	AgentId,
 	SessionId,
-	Actor,
+	RecordedActor,
 	SinglePathSegmentCheck,
 	MAX_IDENTIFIER_LENGTH,
 	NonNegativeInt,
@@ -85,7 +85,7 @@ import {
 	isReservedMachineEnv,
 } from "./MachineCredentialEnv.ts"
 import { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
-import { isLocalOrPrivateHost } from "./WebhookUrl.ts"
+import { hasPublicHost, isHttpsServerAndPath } from "./WebhookUrl.ts"
 
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 export { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "./MemoryPath.ts"
@@ -144,6 +144,8 @@ import {
 	REPOSITORY_MOUNT_PATH,
 	REPOSITORY_MOUNT_ROOT as repositoryMountRoot,
 	REPOSITORY_URL,
+	REPOSITORY_URL_INPUT,
+	canonicalRepositoryUrl,
 	isBranchName,
 	isRepositoryName,
 } from "./Repository.ts"
@@ -396,7 +398,9 @@ export const McpToolset = Schema.Struct({
 })
 export type McpToolset = typeof McpToolset.Type
 
-export const CustomToolUrl = Schema.String.check(
+const CUSTOM_TOOL_URL_REFUSAL = "A custom tool's url is a public HTTPS address without a fragment."
+
+const StoredCustomToolUrl = Schema.String.check(
 	Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
 	Schema.makeFilter((url: string) => {
 		const parsed = URL.canParse(url) ? new URL(url) : undefined
@@ -406,15 +410,18 @@ export const CustomToolUrl = Schema.String.check(
 				parsed.username === "" &&
 				parsed.password === "" &&
 				parsed.hash === "" &&
-				!isLocalOrPrivateHost(parsed.hostname) &&
 				!url.includes("#")) ||
-			"A custom tool's url is a public HTTPS address without a fragment."
+			CUSTOM_TOOL_URL_REFUSAL
 		)
 	}),
 ).annotate({
 	description:
 		"A public HTTPS address the platform calls for each call of this tool: a POST with the call as JSON, signed with a caller token, and with the credential from the session's vaults that covers this address. A 2xx answer becomes the tool's result; a 202 leaves the call waiting until the url posts the result to /v1/sessions/{session_id}/tool_callbacks/{custom_tool_use_id} with the callback_token it was sent. Without a url, your application returns the result with user.custom_tool_result.",
 })
+
+export const CustomToolUrl = StoredCustomToolUrl.check(
+	Schema.makeFilter((url: string) => hasPublicHost(url) || CUSTOM_TOOL_URL_REFUSAL),
+)
 
 export const CustomToolName = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u, {
@@ -427,7 +434,7 @@ export const CustomTool = Schema.Struct({
 	name: CustomToolName,
 	description: NonEmptyString.check(Schema.isMaxLength(MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH)),
 	input_schema: Schema.JsonObject,
-	url: Schema.optionalKey(CustomToolUrl),
+	url: Schema.optionalKey(StoredCustomToolUrl),
 	deferred: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description:
@@ -443,35 +450,29 @@ export const MAX_OPENAPI_DESCRIPTION_LENGTH = 1024
 export const MAX_OPENAPI_PATH_LENGTH = 2048
 export const MAX_OPENAPI_PARAMETERS = 64
 
-const publicHttpsUrl = (refusal: string) =>
+const httpsUrl = (refusal: string) =>
 	Schema.String.check(
 		Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
-		Schema.makeFilter((url: string) => {
-			const parsed = URL.canParse(url) ? new URL(url) : undefined
-			return (
-				(parsed !== undefined &&
-					parsed.protocol === "https:" &&
-					parsed.username === "" &&
-					parsed.password === "" &&
-					parsed.search === "" &&
-					parsed.hash === "" &&
-					!isLocalOrPrivateHost(parsed.hostname) &&
-					!url.includes("?") &&
-					!url.includes("#")) ||
-				refusal
-			)
-		}),
+		Schema.makeFilter((url: string) => isHttpsServerAndPath(url) || refusal),
 	)
 
-export const OpenApiBaseUrl = publicHttpsUrl(
-	"A base_url uses a public HTTPS address with only a server and optional path.",
-).annotate({
+const BASE_URL_REFUSAL =
+	"A base_url uses a public HTTPS address with only a server and optional path."
+
+const StoredBaseUrl = httpsUrl(BASE_URL_REFUSAL).annotate({
 	description:
 		"The public HTTPS origin and path where the API is served. All calls use this origin and stay under this path.",
 })
 
-export const OpenApiDocumentUrl = publicHttpsUrl(
-	"A document_url is a public HTTPS address with a server and path, without a query or fragment.",
+export const OpenApiBaseUrl = StoredBaseUrl.check(
+	Schema.makeFilter((url: string) => hasPublicHost(url) || BASE_URL_REFUSAL),
+)
+
+const DOCUMENT_URL_REFUSAL =
+	"A document_url is a public HTTPS address with a server and path, without a query or fragment."
+
+export const OpenApiDocumentUrl = httpsUrl(DOCUMENT_URL_REFUSAL).check(
+	Schema.makeFilter((url: string) => hasPublicHost(url) || DOCUMENT_URL_REFUSAL),
 )
 
 export const OpenApiOperationName = Schema.String.check(
@@ -581,11 +582,11 @@ export const OpenApiDocumentSha256 = Schema.String.check(
 
 const OpenApiSourceFields = {
 	include: Schema.optionalKey(OpenApiSelection),
-	base_url: Schema.optionalKey(OpenApiBaseUrl),
+	base_url: Schema.optionalKey(StoredBaseUrl),
 }
 
 export const OpenApiSource = Schema.Union([
-	Schema.Struct({ document_url: OpenApiBaseUrl, ...OpenApiSourceFields }),
+	Schema.Struct({ document_url: StoredBaseUrl, ...OpenApiSourceFields }),
 	Schema.Struct({ document_sha256: OpenApiDocumentSha256, ...OpenApiSourceFields }),
 ]).annotate({
 	description:
@@ -622,7 +623,7 @@ export const OpenApiSignInCredential = Schema.Struct({
 })
 
 export const OpenApiSignIn = Schema.Struct({
-	base_url: OpenApiBaseUrl.annotate({
+	base_url: StoredBaseUrl.annotate({
 		description: "The address a saved credential is scoped to: the toolset's base_url.",
 	}),
 	credentials: Schema.Array(OpenApiSignInCredential).check(
@@ -637,7 +638,7 @@ export type OpenApiSignIn = typeof OpenApiSignIn.Type
 export const OpenApiToolset = Schema.Struct({
 	type: Schema.Literal("openapi_toolset"),
 	name: McpServerName,
-	base_url: OpenApiBaseUrl,
+	base_url: StoredBaseUrl,
 	source: Schema.optionalKey(OpenApiSource),
 	sign_in: Schema.optionalKey(OpenApiSignIn),
 	send_caller_token: Schema.optionalKey(
@@ -1305,6 +1306,9 @@ export const EnvironmentType = Schema.Literals(["cloud", "self_hosted"]).annotat
 })
 export type EnvironmentType = typeof EnvironmentType.Type
 
+const BROWSER_URL_REFUSAL =
+	"Use a public wss browser endpoint without credentials, query or fragment."
+
 export const EnvironmentBrowser = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("cloud") }),
 	Schema.Struct({
@@ -1318,9 +1322,8 @@ export const EnvironmentBrowser = Schema.Union([
 						target.protocol === "wss:" &&
 						!target.username &&
 						!target.password &&
-						!/[?#]/u.test(url) &&
-						!isLocalOrPrivateHost(target.hostname)) ||
-					"Use a public wss browser endpoint without credentials, query or fragment."
+						!/[?#]/u.test(url)) ||
+					BROWSER_URL_REFUSAL
 				)
 			}),
 		),
@@ -1330,6 +1333,14 @@ export const EnvironmentBrowser = Schema.Union([
 		"Attach a cloud browser or a dedicated CDP endpoint on an unrestricted self_hosted environment. The agent needs a browser_toolset. Only cloud supports handoff.",
 })
 export type EnvironmentBrowser = typeof EnvironmentBrowser.Type
+
+const EnvironmentBrowserInput = EnvironmentBrowser.check(
+	Schema.makeFilter((browser: EnvironmentBrowser) =>
+		browser.type !== "cdp" || hasPublicHost(browser.url)
+			? undefined
+			: { path: ["url"], issue: BROWSER_URL_REFUSAL },
+	),
+)
 
 export const EnvironmentInstanceType = Schema.Literals([
 	"standard-1",
@@ -1516,7 +1527,7 @@ export const EnvironmentConfigInput = Schema.Struct({
 	files: Schema.optionalKey(EnvironmentFiles),
 	setup: Schema.optionalKey(EnvironmentSetup),
 	services: Schema.optionalKey(EnvironmentServicesInput),
-	browser: Schema.optionalKey(EnvironmentBrowser),
+	browser: Schema.optionalKey(EnvironmentBrowserInput),
 	machine: Schema.optionalKey(EnvironmentMachine),
 })
 export type EnvironmentConfigInput = typeof EnvironmentConfigInput.Type
@@ -2062,7 +2073,7 @@ export const SessionEventFields = {
 	"system.message": { content: SystemMessageContent },
 	"user.message": {
 		content: Schema.Array(ContentBlock).check(Schema.isMinLength(1)),
-		actor: Schema.optionalKey(Actor),
+		actor: Schema.optionalKey(RecordedActor),
 		traceparent: Schema.optionalKey(TraceParent),
 		imported: Schema.optionalKey(
 			Schema.Literal(true).annotate({
@@ -2070,7 +2081,7 @@ export const SessionEventFields = {
 			}),
 		),
 	},
-	"user.interrupt": { actor: Schema.optionalKey(Actor) },
+	"user.interrupt": { actor: Schema.optionalKey(RecordedActor) },
 	"user.message_cancelled": {
 		cancelled_event_id: ResourceId.annotate({
 			description: "The id of the queued user.message that was taken back.",
@@ -2089,7 +2100,7 @@ export const SessionEventFields = {
 		turn: PositiveInt.annotate({ description: "The later turn the message waits for." }),
 	},
 	"user.tool_confirmation": {
-		actor: Schema.optionalKey(Actor),
+		actor: Schema.optionalKey(RecordedActor),
 		tool_use_id: ResourceId,
 		result: ToolConfirmationResult,
 		deny_message: Schema.optionalKey(DenyMessage),
@@ -2333,6 +2344,26 @@ export const RepositoryUrl = Schema.String.check(
 	}),
 )
 
+const RepositoryUrlInput = Schema.String.annotate({
+	description:
+		"Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
+})
+	.check(
+		Schema.isMaxLength(MAX_MOUNT_PATH_LENGTH),
+		Schema.isPattern(REPOSITORY_URL_INPUT, {
+			expected: "a repository URL of the form https://github.com/<owner>/<repository>",
+		}),
+		Schema.makeFilter((url) => isRepositoryName(canonicalRepositoryUrl(url)), {
+			expected: "a repository name, optionally followed by .git",
+		}),
+	)
+	.pipe(
+		Schema.decodeTo(RepositoryUrl, {
+			decode: SchemaGetter.transform(canonicalRepositoryUrl),
+			encode: SchemaGetter.passthrough(),
+		}),
+	)
+
 export const MAX_REPOSITORY_TOKEN_LENGTH = 4096
 
 export const RepositoryTokenText = Schema.String.annotate({ format: "password" }).check(
@@ -2377,6 +2408,14 @@ export const RepositoryCheckout = Schema.Union([
 	}),
 ])
 export type RepositoryCheckout = typeof RepositoryCheckout.Type
+
+/** Git adds refs/heads/ to a branch's name itself, so a name that has it is never found. */
+export const namesBranchByRef = (checkout: RepositoryCheckout | null | undefined): boolean =>
+	checkout?.type === "branch" && checkout.name.startsWith("refs/heads/")
+
+const RepositoryCheckoutParam = Schema.NullOr(RepositoryCheckout).annotate({
+	description: "Branch, commit or pull request to check out. Defaults to the default branch.",
+})
 
 export const RepositoryAccess = Schema.Literals(["read_write", "read_only"])
 
@@ -2553,6 +2592,8 @@ export type SkillMount = typeof SkillMount.Type
 const GitHubRepositoryMount = GitHubRepositoryResource.mapFields((fields) => ({
 	...fields,
 	requires_token: Schema.optionalKey(Schema.Literal(true)),
+	/** The session was copied from another one, whose token it does not have. */
+	token_not_copied: Schema.optionalKey(Schema.Literal(true)),
 }))
 const StoredArtifactMount = ArtifactMount.mapFields((fields) => ({
 	...fields,
@@ -3082,12 +3123,12 @@ export type AutomationHttpNode = typeof AutomationHttpNode.Type
 
 const McpWorkflowTarget = Schema.Struct({
 	type: Schema.Literal("mcp"),
-	url: OpenApiBaseUrl,
+	url: StoredBaseUrl,
 	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 })
 const OpenApiWorkflowTarget = Schema.Struct({
 	type: Schema.Literal("openapi"),
-	url: OpenApiBaseUrl,
+	url: StoredBaseUrl,
 	operation: OpenApiOperation,
 })
 
@@ -3095,18 +3136,17 @@ export const ResolvedAutomationToolTarget = Schema.Union([
 	McpWorkflowTarget,
 	OpenApiWorkflowTarget,
 ]).annotate({ identifier: "AutomationToolTarget" })
-export const WorkflowToolUrl = Schema.Union([
-	OpenApiBaseUrl,
-	Schema.String.check(
-		Schema.isPattern(/^connection:[a-z][a-z0-9_]{0,39}$/u, { expected: "connection:<name>" }),
-	).annotate({
-		description:
-			"Reference to a server declared in the workflow's connections, such as connection:tracker.",
-	}),
-])
+const WorkflowConnectionReference = Schema.String.check(
+	Schema.isPattern(/^connection:[a-z][a-z0-9_]{0,39}$/u, { expected: "connection:<name>" }),
+).annotate({
+	description:
+		"Reference to a server declared in the workflow's connections, such as connection:tracker.",
+})
+export const WorkflowToolUrl = Schema.Union([OpenApiBaseUrl, WorkflowConnectionReference])
+const StoredWorkflowToolUrl = Schema.Union([StoredBaseUrl, WorkflowConnectionReference])
 export const AutomationToolTarget = Schema.Union([
-	Schema.Struct({ ...McpWorkflowTarget.fields, url: WorkflowToolUrl }),
-	Schema.Struct({ ...OpenApiWorkflowTarget.fields, url: WorkflowToolUrl }),
+	Schema.Struct({ ...McpWorkflowTarget.fields, url: StoredWorkflowToolUrl }),
+	Schema.Struct({ ...OpenApiWorkflowTarget.fields, url: StoredWorkflowToolUrl }),
 ]).annotate({ identifier: "AutomationToolTarget" })
 
 export const AutomationArgumentType = Schema.Literals([
@@ -3842,9 +3882,7 @@ export type MemoryIndexEntry = typeof MemoryIndexEntry.Type
 
 export const GitHubRepositoryParams = Schema.Struct({
 	type: Schema.Literal("github_repository"),
-	url: RepositoryUrl.annotate({
-		description: "Repository URL, https://github.com/<owner>/<repository>",
-	}),
+	url: RepositoryUrlInput,
 	authorization_token: Schema.optionalKey(
 		RepositoryTokenText.annotate({
 			description:
@@ -3858,9 +3896,11 @@ export const GitHubRepositoryParams = Schema.Struct({
 		}),
 	),
 	checkout: Schema.optionalKey(
-		Schema.NullOr(RepositoryCheckout).annotate({
-			description: "Branch, commit or pull request to check out. Defaults to the default branch.",
-		}),
+		RepositoryCheckoutParam.check(
+			Schema.makeFilter((checkout) => !namesBranchByRef(checkout), {
+				expected: "a branch name without refs/heads/, such as main",
+			}),
+		),
 	),
 	depth: Schema.optionalKey(RepositoryCloneDepth),
 	sparse_paths: Schema.optionalKey(RepositorySparsePaths),
@@ -3946,6 +3986,9 @@ export const FileMountParams = Schema.Struct({
 			description: `Path under ${FILE_MOUNT_ROOT}, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.`,
 		}),
 	),
+}).annotate({
+	otherKind:
+		"Only files can be added to a session that exists. Repositories and other resources are given when it is created.",
 })
 
 export const McpServerCredentialBindings = Schema.Array(
@@ -3964,9 +4007,10 @@ export const MachineCredentialRequests = Schema.Array(
 	}),
 ).check(Schema.isMaxLength(MAX_MACHINE_CREDENTIALS))
 
-export const AutomationRepositoryParams = Schema.Struct(
-	Struct.omit(GitHubRepositoryParams.fields, ["authorization_token"]),
-)
+export const AutomationRepositoryParams = Schema.Struct({
+	...Struct.omit(GitHubRepositoryParams.fields, ["authorization_token"]),
+	checkout: Schema.optionalKey(RepositoryCheckoutParam),
+})
 
 const automationSessionMounts = [
 	AutomationRepositoryParams,
@@ -4454,7 +4498,7 @@ export type AutomationNode = typeof AutomationNode.Type
 export const AutomationNodes = Schema.Record(AutomationNodeId, AutomationNode)
 export type AutomationNodes = typeof AutomationNodes.Type
 
-export const AutomationConnections = Schema.Record(AutomationNodeId, OpenApiBaseUrl)
+export const AutomationConnections = Schema.Record(AutomationNodeId, StoredBaseUrl)
 	.check(Schema.isMaxProperties(MAX_AUTOMATION_CONNECTIONS))
 	.annotate({
 		identifier: "AutomationConnections",
@@ -4858,7 +4902,7 @@ export const BudgetStop = Schema.Struct({
 	}),
 }).annotate({
 	description:
-		"What lets the next turn run depends on limit. workspace: raise the budget's hard_limit, pause it or wait for its window to end. session and parent_session: raise that session's limit. run: start another run. automation_run: raise the automation's run_budget_micro_usd and rerun it, because a run keeps the limit it started with.",
+		"What lets the work go on depends on limit and reason. workspace: a workspace admin raises the budget's hard_limit or pauses it, or its window ends. session: raise the session's limit after limit_reached, remove it after unpriced_request. automation_run: after limit_reached raise run_budget_micro_usd on the automation whose run is spent, after unpriced_request use a model with a known price or remove the field; then rerun, because a run keeps the limit it started with. run: start another run, after unpriced_request without the limit or with a model that has a known price. parent_session: the same as session or run, for the session that started this one: its own limit can be changed, the limit of its run cannot.",
 })
 export type BudgetStop = typeof BudgetStop.Type
 

@@ -1,4 +1,5 @@
 import { AgentTools as piAgentTools } from "../../../packages/pi/src/Protocol/ProtocolSchemas.ts"
+import { CreateAgentBody } from "@checkfu/sdk/Api"
 import { AgentTools } from "@checkfu/sdk/Schemas"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -78,6 +79,8 @@ const workspace = {
 const CUSTOM_URL = "A custom tool's url is a public HTTPS address without a fragment."
 const BASE_URL = "A base_url uses a public HTTPS address with only a server and optional path."
 
+const ADDRESS = "Use a public HTTPS address."
+
 const notPublicHttps = [
 	"not a url",
 	"http://api.example.com",
@@ -85,8 +88,12 @@ const notPublicHttps = [
 	"https://:secret@api.example.com",
 	"https://api.example.com/#part",
 	"https://api.example.com/#",
+]
+
+const privateHosts = [
 	"https://localhost",
 	"https://metadata.internal",
+	"https://host.localdomain",
 	"https://10.0.0.1",
 	"https://169.254.169.254",
 	"https://[::1]",
@@ -124,5 +131,37 @@ it.each([
 	for (const [reason, tool] of refused) {
 		const decoded = decode([tool])
 		expect(Result.isFailure(decoded) ? String(decoded.failure) : "accepted").toContain(reason)
+	}
+	// A saved agent is read whatever its hosts; the request that saves one and the call itself refuse them.
+	for (const url of privateHosts) {
+		expect(Result.isSuccess(decode([{ ...custom, url }])), url).toBe(true)
+		expect(Result.isSuccess(decode([{ ...openApi, base_url: url }])), url).toBe(true)
+	}
+})
+
+it("refuses a private host in a request that saves an agent", () => {
+	const decode = Schema.decodeUnknownResult(CreateAgentBody)
+	const agent = { name: "Caller", model: "gpt-4o-mini" }
+	expect(Result.isSuccess(decode({ ...agent, tools: [custom, openApi] }))).toBe(true)
+	for (const url of privateHosts) {
+		for (const [reason, tool] of [
+			[CUSTOM_URL, { ...custom, url }],
+			[BASE_URL, { ...openApi, base_url: url }],
+			[ADDRESS, { ...openApi, source: { document_url: url } }],
+			[
+				ADDRESS,
+				{
+					...openApi,
+					source: { document_url: "https://api.example.com/openapi.json", base_url: url },
+				},
+			],
+			[ADDRESS, { ...openApi, sign_in: { base_url: url, credentials: [] } }],
+		] as const) {
+			const decoded = decode({ ...agent, tools: [tool] })
+			expect(
+				Result.isFailure(decoded) ? String(decoded.failure) : "accepted",
+				JSON.stringify(tool),
+			).toContain(reason)
+		}
 	}
 })

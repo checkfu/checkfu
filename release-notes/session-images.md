@@ -4,6 +4,6 @@ An image sent as base64 inside a message is stored as a File. Deleting the sessi
 
 Creating a channel whose `resources` name a File that does not exist now answers 404, instead of making a channel that cannot open a session.
 
-Breaking: an app that kept the `file_id` of such an image, without naming it in one of those requests, gets 404 for it after the session is deleted. To keep an image for longer, upload it with `POST /v1/files` and send its `file_id`.
+Breaking: when a session is deleted, the images sent as base64 inside its messages are deleted with it. An app that kept the `file_id` of such an image gets 404 for it, unless a fork, a message, a mount, an automation, a channel or a download link uses that `file_id`. To keep an image for longer, upload it with `POST /v1/files` and send its `file_id`.
 
 Config changes: none.

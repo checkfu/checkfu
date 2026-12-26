@@ -37,6 +37,7 @@ import type {
 import {
 	WEBHOOK_TEST_EVENT_TYPE,
 	WebhookDeliveryStoreError,
+	webhookQueueFull,
 	signingIdForDelivery,
 } from "./WebhookDeliveryStore.ts"
 import type { WebhookSigningSecretResolver } from "./WebhookSigning.ts"
@@ -645,9 +646,7 @@ export const makeWebhookDeliveryEngine = (
 				})
 			}
 			if ((yield* count(PENDING.count)) >= WEBHOOK_MAX_PENDING_DELIVERIES) {
-				return yield* new WebhookDeliveryStoreError({
-					cause: `Webhook ${webhookId} pending delivery queue is full (${WEBHOOK_MAX_PENDING_DELIVERIES}).`,
-				})
+				return yield* webhookQueueFull(webhookId, WEBHOOK_MAX_PENDING_DELIVERIES)
 			}
 			const delivery = queueDelivery(WEBHOOK_MAX_ATTEMPTS, nowMillis)
 			const row = {

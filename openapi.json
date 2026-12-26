@@ -3369,7 +3369,7 @@
 							"type": "string",
 							"minLength": 1,
 							"maxLength": 128,
-							"description": "Filter to one automation ID."
+							"description": "Filter to one automation ID: its own model and decide steps, and the machine and agent time of its Sessions. What those Sessions spent on models is not in it: read that by session_id, which the run's agent steps name."
 						},
 						"required": false
 					},
@@ -3456,7 +3456,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day.",
+				"description": "List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. They do not depend on limit: send limit=1 when you need only them. automation_id counts what an automation's own model and decide steps spent; for what a Session it opened spent, use session_id.",
 				"summary": "List workspace usage",
 				"x-forge-group-name": "usage",
 				"x-forge-method-name": "list",
@@ -3529,7 +3529,7 @@
 							"type": "string",
 							"minLength": 1,
 							"maxLength": 128,
-							"description": "Filter to one automation ID."
+							"description": "Filter to one automation ID: its own model and decide steps, and the machine and agent time of its Sessions. What those Sessions spent on models is not in it: read that by session_id, which the run's agent steps name."
 						},
 						"required": false
 					},
@@ -18155,7 +18155,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create an agent instance in an environment. Include initial user messages to start work immediately, and resources to give the agent GitHub repositories, files or memory stores. The whole request body can contain up to 2097152 UTF-8 bytes.",
+				"description": "Create an agent instance in an environment. Include initial user messages to start work immediately, resources to give the agent GitHub repositories, files or memory stores, and vault_ids to let it use the credentials of a vault with its tools. The whole request body can contain up to 2097152 UTF-8 bytes.",
 				"summary": "Create a session",
 				"requestBody": {
 					"content": {
@@ -20785,7 +20785,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
+				"description": "Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. These sessions get no vault, so a tool that needs a credential from one fails. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 				"summary": "Run an eval set",
 				"requestBody": {
 					"content": {
@@ -21152,9 +21152,7 @@
 												"properties": {
 													"actor": {
 														"type": "string",
-														"minLength": 1,
-														"maxLength": 200,
-														"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+														"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 													},
 													"runs": {
 														"type": "integer",
@@ -26854,7 +26852,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 256,
-										"description": "Default Environment for agent nodes"
+										"description": "Default Environment for agent nodes. An agent or batch node needs one, here or of its own: an automation does not use the workspace's default Environment."
 									},
 									"initial_events": {
 										"type": "array",
@@ -34778,7 +34776,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
+				"description": "Cancel a queued, running, or waiting workflow. A run that is already cancelled gets the same answer again; one that succeeded or failed answers 409. Pass node when the cancellation should apply only to a specific active wait.",
 				"summary": "Cancel an automation run",
 				"x-forge-group-name": "automationRuns",
 				"x-forge-method-name": "cancel",
@@ -39678,7 +39676,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser.",
+				"description": "Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it lists services of the catalog, asks for the chosen one's key or sign-in, checks it with the service and saves it into this vault. For a server that is not in the catalog, a person adds the credential in the Dashboard, the CLI or over the HTTP API. Your API key never reaches the browser.",
 				"summary": "Create a vault connect session",
 				"requestBody": {
 					"content": {
@@ -50627,7 +50625,7 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 256,
-						"description": "Default Environment for agent nodes"
+						"description": "Default Environment for agent nodes. An agent or batch node needs one, here or of its own: an automation does not use the workspace's default Environment."
 					},
 					"initial_events": {
 						"type": "array",
@@ -54118,9 +54116,7 @@
 						"anyOf": [
 							{
 								"type": "string",
-								"minLength": 1,
-								"maxLength": 200,
-								"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+								"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 							},
 							{
 								"type": "null"
@@ -56310,6 +56306,10 @@
 							},
 							"replaced_by": {
 								"type": "string"
+							},
+							"reason": {
+								"type": "string",
+								"description": "Why the Webhook was turned off, on webhook.disabled events: redirect or sustained_failure"
 							},
 							"identity_id": {
 								"type": "string",
@@ -58820,8 +58820,9 @@
 					},
 					"url": {
 						"type": "string",
+						"description": "Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
 						"maxLength": 1024,
-						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$"
+						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+\\/?$"
 					},
 					"access": {
 						"type": "string",
@@ -60113,10 +60114,9 @@
 					},
 					"repository": {
 						"type": "string",
+						"description": "Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
 						"maxLength": 1024,
-						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$",
-						"minLength": 1,
-						"description": "HTTPS repository URL to clone"
+						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+\\/?$"
 					},
 					"checkout": {
 						"anyOf": [
@@ -63394,8 +63394,9 @@
 					},
 					"url": {
 						"type": "string",
+						"description": "Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
 						"maxLength": 1024,
-						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$"
+						"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+\\/?$"
 					},
 					"authorization_token": {
 						"type": "string",
@@ -71730,9 +71731,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					}
 				},
 				"required": ["id", "seq", "type", "created_at", "processed_at"],
@@ -71971,9 +71970,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					},
 					"traceparent": {
 						"type": "string",
@@ -72108,9 +72105,7 @@
 					},
 					"actor": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 200,
-						"description": "The person this is for, in your own words: a user ID, an email or a name, up to 200 characters."
+						"description": "The person this is for, as the message named them, or the sender's ID in a channel."
 					},
 					"tool_use_id": {
 						"type": "string",
@@ -72475,6 +72470,7 @@
 					"file.deleted",
 					"inbound_channel.delivery_failed",
 					"inbound_channel.identity_created",
+					"webhook.disabled",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test",
@@ -72538,6 +72534,7 @@
 					"file.deleted",
 					"inbound_channel.delivery_failed",
 					"inbound_channel.identity_created",
+					"webhook.disabled",
 					"budget.threshold_reached",
 					"budget.exceeded",
 					"webhook.test"

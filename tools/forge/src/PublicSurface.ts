@@ -709,7 +709,7 @@ const extractMcpSurface = (): PublicSurfaceSnapshot["mcp"] => {
 					path: tool.path,
 					readOnly: tool.readOnly,
 					idempotent: tool.idempotent,
-					destructive: tool.destructive,
+					destructive: tool.destructive === true,
 				},
 			] as const,
 	)

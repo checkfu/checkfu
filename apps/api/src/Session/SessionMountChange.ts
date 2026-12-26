@@ -62,14 +62,18 @@ export const changeMounts = (
 /**
  * A session's mounts for a copy of it whose files are those of its last ended turn. An artifact the
  * session saved after that turn is newer than the files, so a save from the copy would put back
- * what the session has replaced: the copy mounts it read-only.
+ * what the session has replaced: the copy mounts it read-only. The token of a repository stays with
+ * the session it was given to, so the copy does not wait for one.
  */
 export const mountsForCopy = (
 	mounts: ReadonlyArray<SessionResource>,
 	endedTurn: number,
 ): ReadonlyArray<SessionResource> =>
-	mounts.map((mount) =>
-		mount.type === "artifact" && (mount.saved_in_turn ?? 0) > endedTurn
+	mounts.map((mount) => {
+		if (mount.type === "github_repository" && mount.requires_token) {
+			return { ...mount, token_not_copied: true as const }
+		}
+		return mount.type === "artifact" && (mount.saved_in_turn ?? 0) > endedTurn
 			? Struct.omit(mount, ["access", "older_copies", "saved_in_turn"])
-			: mount,
-	)
+			: mount
+	})

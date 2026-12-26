@@ -239,7 +239,7 @@ it.each([
 									error: {
 										type: "budget_reached",
 										message: expect.stringContaining(
-											"Raise `run_budget_micro_usd` on the Automation, then rerun.",
+											"Raise `run_budget_micro_usd` on the Automation whose run is spent, then rerun.",
 										),
 									},
 								},
@@ -355,7 +355,9 @@ it.each([
 								exit: "error",
 								error: {
 									type: "budget_reached",
-									message: expect.stringContaining("Raise its `hard_limit`, pause it or wait"),
+									message: expect.stringContaining(
+										"A workspace admin can raise its `hard_limit` or pause it",
+									),
 								},
 							},
 							{},
@@ -430,7 +432,7 @@ it.each([
 						error: {
 							type: "budget_exceeded",
 							message:
-								"One of the run's requests took a budget of the workspace to twice its limit, so the run was stopped. Raise the budget's `hard_limit`, pause it or wait for its window to end, then rerun.",
+								"One of the run's requests took a budget of the workspace to twice its limit, so the run was stopped. A workspace admin can raise the budget's `hard_limit` or pause it; or wait for its window to end, then rerun.",
 						},
 						steps: [{ node: "costly", exit: "out" }],
 					})
@@ -954,6 +956,87 @@ it(
 		}
 	},
 )
+
+it("keeps why an agent's turn stopped when the limit it names is not known here", async () => {
+	const world = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		{
+			wrapSessionClient: (client) => ({
+				forSession: (id) => {
+					const object = client.forSession(id)
+					return {
+						...object,
+						listEvents: (query) =>
+							Effect.map(object.listEvents(query), (page) => ({
+								...page,
+								data: page.data.map((event) =>
+									event.type === "session.status_idle"
+										? {
+												...event,
+												payloadJson: JSON.stringify({
+													stop_reason: { type: "budget_unavailable" },
+													budget_stop: { reason: "unpriced_request", budget: null, limit: "later" },
+												}),
+											}
+										: event,
+								),
+							})),
+					}
+				},
+			}),
+		},
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, { method, path, headers: AUTH_HEADERS, body }),
+						(response) => Effect.promise(async () => (await response.json()) as A),
+					)
+				type Created = { readonly id: string }
+				const agent = yield* call<Created>("POST", "/v1/agents", {
+					name: "Planner",
+					model: "gpt-4o-mini",
+				})
+				const environment = yield* call<Created>("POST", "/v1/environments", { name: "Plan" })
+				const automation = yield* call<Created>("POST", "/v1/automations", {
+					name: "Plan",
+					agent: agent.id,
+					environment_id: environment.id,
+					start: "plan",
+					nodes: {
+						plan: {
+							type: "agent",
+							prompt: "Plan.",
+							then: { done: null, needs_action: null, error: null },
+						},
+					},
+				})
+				const queued = yield* call<Created>("POST", `/v1/automations/${automation.id}/run`)
+				const run = yield* call<RunBody>("GET", `/v1/automation_runs/${queued.id}`).pipe(
+					Effect.repeat({
+						until: ({ status }) => status !== "queued" && status !== "running",
+						schedule: Schedule.spaced("50 millis"),
+						times: 200,
+					}),
+				)
+				expect(run.steps).toMatchObject([
+					{
+						exit: "error",
+						error: {
+							type: "budget_unavailable",
+							message: "A spend limit stopped the agent's turn. Open its Session to see which.",
+						},
+					},
+				])
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
 
 it("holds the Sessions of a run to one budget, and opens no further one once it is spent", async () => {
 	const first = Promise.withResolvers<void>()

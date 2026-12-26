@@ -18,15 +18,17 @@ import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import { runBudgetStanding } from "./AutomationClient.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
 
+/** Workspace members cannot change a budget. */
+export const FREE_WORKSPACE_BUDGET =
+	"A workspace admin can raise its `hard_limit` or pause it; or wait for its window to end, then rerun."
 export const RAISE_RUN_BUDGET =
-	"Raise `run_budget_micro_usd` on the Automation, then rerun. A run keeps the limit it started with."
+	"Raise `run_budget_micro_usd` on the Automation whose run is spent, then rerun. A run keeps the limit it started with."
 export const PRICE_RUN_MODELS =
 	"Use a model with a known price, or remove `run_budget_micro_usd` from the Automation, then rerun."
 
 const MODEL_BUDGET_REACHED = {
 	error_type: "budget_reached",
-	message:
-		"A budget of the workspace that covers the run is spent, so the model call was refused. Raise its `hard_limit`, pause it or wait for its window to end, then rerun.",
+	message: `A budget of the workspace that covers the run is spent, so the model call was refused. ${FREE_WORKSPACE_BUDGET}`,
 }
 const MODEL_BUDGETS_UNREADABLE = {
 	error_type: "budget_unavailable",
@@ -42,8 +44,7 @@ const RUN_BUDGET_REACHED = {
 }
 const BUDGET_PRICE_UNKNOWN = {
 	error_type: "budget_unavailable",
-	message:
-		"A model call that a blocking budget covers has no known price, so the budget refused this one. The earlier call may be from another run or a Session. Raise the budget's `hard_limit` or pause it, then rerun.",
+	message: `A model call that a budget of the workspace covers has no known price, so the budget refused this one. The earlier call may be from another run or a Session. ${FREE_WORKSPACE_BUDGET}`,
 }
 const RUN_PRICE_UNKNOWN = {
 	error_type: "budget_unavailable",

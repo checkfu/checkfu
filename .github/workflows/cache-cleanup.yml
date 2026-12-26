@@ -1,24 +1,40 @@
-name: Delete a closed pull request's caches
+name: Delete closed pull requests' caches
 
+# A pull request that closes starts a run in its CI's concurrency group, which cancels the CI run.
+# No job of that run needs a runner. Once an hour, one job deletes the caches of all closed ones.
 on:
   pull_request:
     types: [closed]
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
 
 permissions:
   actions: write
+  pull-requests: read
 
 concurrency:
-  group: ci-refs/pull/${{ github.event.pull_request.number }}/merge
+  group: ${{ github.event_name == 'pull_request' && format('ci-refs/pull/{0}/merge', github.event.pull_request.number) || 'cache-cleanup' }}
   cancel-in-progress: true
 
 jobs:
   delete:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - run: gh cache delete --all --ref "$REF" --succeed-on-no-caches
+      # Caches first: a pull request that opens in between has none in the list.
+      - shell: bash
+        run: |
+          refs=$(gh api --paginate "repos/$GH_REPO/actions/caches?per_page=100" --jq '.actions_caches[].ref')
+          open=$(gh api --paginate "repos/$GH_REPO/pulls?state=open&per_page=100" --jq '.[] | "refs/pull/\(.number)/merge"')
+          closed=$(comm -23 <(grep -xE 'refs/pull/[0-9]+/merge' <<< "$refs" | sort -u) <(sort -u <<< "$open"))
+          failed=0
+          for ref in $closed; do
+            echo "$ref"
+            gh cache delete --all --ref "$ref" --succeed-on-no-caches || failed=1
+          done
+          exit "$failed"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          REF: refs/pull/${{ github.event.pull_request.number }}/merge

@@ -160,19 +160,17 @@ export const webhookFanoutObject = Effect.gen(function* () {
 			return {
 				startWorkspaceDeletion,
 				startWorkspaceStop: (step: WorkspaceStopStep) =>
-					reportDefects(scheduleStop(step, step.not_before).pipe(Effect.orDie)),
+					reportDefects(scheduleStop(step, step.not_before)),
 				enqueue: (event: AnyWebhookEventPublication, work: WebhookFanoutWork) =>
 					reportDefects(
-						state.storage
-							.transaction(
-								Effect.gen(function* () {
-									yield* scheduleRetries(event, work.retryWebhookIds)
-									if (work.afterCursor !== null) {
-										yield* schedulePage(event, work.afterCursor, 1)
-									}
-								}),
-							)
-							.pipe(Effect.orDie),
+						state.storage.transaction(
+							Effect.gen(function* () {
+								yield* scheduleRetries(event, work.retryWebhookIds)
+								if (work.afterCursor !== null) {
+									yield* schedulePage(event, work.afterCursor, 1)
+								}
+							}),
+						),
 					),
 			}
 		}),

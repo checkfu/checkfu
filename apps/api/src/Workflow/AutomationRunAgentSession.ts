@@ -38,7 +38,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AutomationDetailsRecord } from "./AutomationStore.ts"
 import { storedTriggerContext } from "./AutomationRunRecords.ts"
 import type { StoredRunTrigger } from "./AutomationRunRecords.ts"
-import { PRICE_RUN_MODELS, RAISE_RUN_BUDGET } from "./AutomationRunUsage.ts"
+import { FREE_WORKSPACE_BUDGET, PRICE_RUN_MODELS, RAISE_RUN_BUDGET } from "./AutomationRunUsage.ts"
 import type { makeRunUsage } from "./AutomationRunUsage.ts"
 
 /** How often a turn the running-session limit refused is tried again. */
@@ -132,17 +132,20 @@ const stoppedTurns = new Map([
 const RAISE_SESSION_LIMIT =
 	"Raise the limit its Session starts with: `item_spend_limit_micro_usd` on a `batch` step, or else `default_model_spend_limit_micro_usd` on the Agent. Then rerun."
 
-/** Which limit stopped the agent's turn, and the step that lets the workflow go on. */
+/**
+ * Which limit stopped the agent's turn, and the step that lets the workflow go on. The stop is null when a Session
+ * object on another release names a limit this one does not know.
+ */
 const spendStopMessage = (
 	type: "budget_reached" | "budget_unavailable",
-	stop: BudgetStop | undefined,
+	stop: BudgetStop | null | undefined,
 ): string => {
 	const spent = type === "budget_reached"
 	switch (stop?.limit) {
 		case "workspace":
 			return spent
-				? "A budget of the workspace that covers the agent's turn is spent, so the turn was stopped. Raise its `hard_limit`, pause it or wait for its window to end, then rerun."
-				: "A budget of the workspace covers a model request of unknown price, so the agent's turn was stopped. Raise its `hard_limit`, pause it or wait for its window to end, then rerun."
+				? `A budget of the workspace that covers the agent's turn is spent, so the turn was stopped. ${FREE_WORKSPACE_BUDGET}`
+				: `A budget of the workspace covers a model request of unknown price, so the agent's turn was stopped. ${FREE_WORKSPACE_BUDGET}`
 		case "automation_run":
 			return spent
 				? `The run, or a run above it, has reached its budget, so the agent's turn was stopped. ${RAISE_RUN_BUDGET}`
@@ -208,9 +211,10 @@ const StatusIdlePayload = Schema.fromJsonString(
 	Schema.Struct({
 		stop_reason: Schema.optionalKey(Schema.Struct({ type: Schema.String })),
 		interrupted_by_user: Schema.optionalKey(Schema.Boolean),
-		budget_stop: Schema.optionalKey(BudgetStop),
+		budget_stop: Schema.optionalKey(Schema.Unknown),
 	}),
 )
+const decodeBudgetStop = Schema.decodeUnknownOption(BudgetStop)
 const decodeStatusIdlePayload = Schema.decodeUnknownOption(StatusIdlePayload)
 
 const SessionErrorPayload = Schema.fromJsonString(
@@ -733,7 +737,12 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 					type: stopType ?? "workflow_agent_error",
 					message:
 						stopType === "budget_reached" || stopType === "budget_unavailable"
-							? spendStopMessage(stopType, idlePayload?.budget_stop)
+							? spendStopMessage(
+									stopType,
+									idlePayload?.budget_stop === undefined
+										? undefined
+										: Option.getOrNull(decodeBudgetStop(idlePayload.budget_stop)),
+								)
 							: (stoppedTurns.get(stopType ?? "") ?? "The agent did not finish the turn."),
 				},
 			}

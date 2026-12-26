@@ -13,6 +13,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/agents/{agent_id}/archive",
 		readOnly: false,
 		query: "{ version?: string }",
+		queryFields:
+			"version: Expected version. The archive is refused if the resource changed or a live automation uses it.",
 		idempotent: true,
 		destructive: true,
 	},
@@ -41,7 +43,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"name: Human-readable agent name\nreplies_only: Run turns without advertising or executing Checkfu Session tools. Defaults to false.\nmodel: Model ID string or an object with an ID and optional provider credential\nsystem: System prompt text\ndescription: Agent description\nmetadata: Up to 16 string key/value pairs\nmcp_servers: MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only.\ntools: Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom).\nskills: Skills mounted into every session of this agent, up to 16. A session's own skill resource for the same artifact replaces the agent's.\nsubagents: Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off).\nrequires_action_timeout_seconds: How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.\ngit_identity: The git identity the agent's sessions commit as. Without one they commit as Checkfu <agent@checkfu.com>.\ndefault_model_spend_limit_micro_usd: The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with.\nmemory_stores: Memory stores mounted into every session of this agent, up to 8. {\"type\":\"default\"} is the agent's own store, made the first time a session needs it. A session's own mount of the same store replaces the agent's.\nturn_timeout_seconds: How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version.\nstream_idle_timeout_seconds: A model request that sends nothing for this many seconds (5 to 600) is ended. If its answer had not started, the turn moves to the next model in model.fallbacks, or asks the same model once more when none is left. The turn fails with model_stream_idle when the last request stays silent too, when the answer had already started, or at once under a spend cap. 600 when left out. Pinned into each agent version.\nmax_identical_tool_calls: A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version.\nmax_tool_calls_per_turn: How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version.\nhandoff_tools: Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "agents_createProfile",
@@ -66,8 +67,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/agents/{agent_id}/experiment",
 		readOnly: true,
 		query: "{ experiment_id?: string }",
+		queryFields: "experiment_id: Experiment ID, defaults to the latest",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "agents_getAgent",
@@ -77,8 +78,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/agents/{agent_id}",
 		readOnly: true,
 		query: "{ version?: string }",
+		queryFields: "version: Agent version. Omit to retrieve the latest version.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "agents_getAgentByKey",
@@ -88,7 +89,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/agents/by-key/{key}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "agents_getProfile",
@@ -99,7 +99,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/agents/{agent_id}/profiles/{name}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "agents_listAgents",
@@ -111,8 +110,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, order?: "asc" | "desc", include_archived?: "true" | "false", name?: string }',
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort order by creation: desc (newest first, the default) or asc\ninclude_archived: Include archived results: true or false (default false)\nname: Match a literal part of the agent name, ignoring case and surrounding whitespace.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "agents_listProfiles",
@@ -123,7 +123,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/agents/{agent_id}/profiles",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "agents_listVersions",
@@ -133,8 +132,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/agents/{agent_id}/versions",
 		readOnly: true,
 		query: "{ page?: string, limit?: string }",
+		queryFields:
+			"page: Opaque cursor returned by the previous page.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "agents_message",
@@ -149,7 +149,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"input: The message to send.\nkey: Your own name for the conversation. The first message with a key starts its session; a later one with the same key continues it. Without a key each message starts a new session.\nactor: The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.\nwait: When true (the default), holds the request until the run settles, asks for an answer, or timeout_ms passes.\ntimeout_ms: Maximum wait time in milliseconds (default 60000).",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "agents_moveProfile",
@@ -190,7 +189,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"name: Human-readable agent name\nreplies_only: Run turns without advertising or executing Checkfu Session tools. Defaults to false.\nmodel: Model ID string or an object with an ID and optional provider credential\nsystem: System prompt text\ndescription: Agent description\nmetadata: Up to 16 string key/value pairs\nmcp_servers: MCP servers whose tools the agent may use. Each tool is offered as mcp__<server>__<tool>. Without an mcp_toolset for a server, its calls ask for approval first, except those a catalog server marks as read-only.\ntools: Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom).\nskills: Skills mounted into every session of this agent, up to 16. A session's own skill resource for the same artifact replaces the agent's.\nsubagents: Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Defaults to null (off).\nrequires_action_timeout_seconds: How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.\ngit_identity: The git identity the agent's sessions commit as. Without one they commit as Checkfu <agent@checkfu.com>.\ndefault_model_spend_limit_micro_usd: The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with.\nmemory_stores: Memory stores mounted into every session of this agent, up to 8. {\"type\":\"default\"} is the agent's own store, made the first time a session needs it. A session's own mount of the same store replaces the agent's.\nturn_timeout_seconds: How long each turn of the agent's sessions may run, in seconds (30 to 43200). Without it a turn takes the deployment's limit, an hour. Pinned into each agent version.\nstream_idle_timeout_seconds: A model request that sends nothing for this many seconds (5 to 600) is ended. If its answer had not started, the turn moves to the next model in model.fallbacks, or asks the same model once more when none is left. The turn fails with model_stream_idle when the last request stays silent too, when the answer had already started, or at once under a spend cap. 600 when left out. Pinned into each agent version.\nmax_identical_tool_calls: A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version.\nmax_tool_calls_per_turn: How many tool calls one turn may make (1 to 1000). A turn that reaches it ends idle with stop reason tool_limit, and the next message continues the work. 500 when left out. Pinned into each agent version.\nhandoff_tools: Tool names, custom tools included, that hand the work to a person. A run whose last successful tool call is one of them is marked handed_off. A name that is no platform, browser or custom tool of the agent is refused, unless the agent has MCP servers or OpenAPI toolsets, whose tool names are not known ahead. Up to 32. Defaults to none.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "agents_rollbackAgent",
@@ -215,7 +213,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/agents/{agent_id}/eval_suggestions",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "agents_suggestInstructions",
@@ -226,8 +223,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/agents/{agent_id}/instruction_suggestions",
 		readOnly: true,
 		query: "{ eval_set_id?: string }",
+		queryFields: "eval_set_id: Show how each change did on this eval set.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "agents_testInstructionSuggestions",
@@ -241,7 +238,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"eval_set_id: Eval set ID\nenvironment_id: Environment ID for the session. Defaults to the workspace's default environment when omitted.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "agents_updateAgent",
@@ -270,7 +266,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"name: Human-readable artifact name\nfiles: Every file of version 1, or with made_from the files to add to the source's. Send a small file's content inline, or name a file by its id. Required unless made_from is given\nmade_from: Start from another artifact version, such as a type. The source supplies its files and any capability declaration. Add files at new paths and leave out artifact.json. The copy survives changes to or deletion of the source",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "artifacts_createArtifactVersion",
@@ -284,7 +279,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"version: Current artifact version for optimistic concurrency\nfiles: Every file of the version, or with made_from the files to add to the source's; a new version replaces the whole set. Send a small file's content inline, name a file by its id, or keep a file of the current version by its sha256. Required unless made_from is given\nmade_from: Start from another artifact version, such as a type. The source supplies its files and any capability declaration. Add files at new paths and leave out artifact.json. The copy survives changes to or deletion of the source",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "artifacts_deleteArtifact",
@@ -305,7 +299,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/artifacts/{artifact_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "artifacts_getArtifactFile",
@@ -316,8 +309,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/artifacts/{artifact_id}/versions/{version}/file",
 		readOnly: true,
 		query: "{ file: string }",
+		queryFields: "file: Path of the file inside the version, for example index.html",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "artifacts_getArtifactVersion",
@@ -327,7 +320,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/artifacts/{artifact_id}/versions/{version}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "artifacts_inspectSkill",
@@ -338,8 +330,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/artifacts/{artifact_id}/skill",
 		readOnly: true,
 		query: "{ version?: string }",
+		queryFields: "version: Artifact version number",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "artifacts_listArtifactVersions",
@@ -350,8 +342,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/artifacts/{artifact_id}/versions",
 		readOnly: true,
 		query: "{ page?: string, limit?: string }",
+		queryFields:
+			"page: Opaque cursor returned by the previous page.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "artifacts_listArtifacts",
@@ -362,8 +355,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/artifacts",
 		readOnly: true,
 		query: '{ page?: string, limit?: string, order?: "asc" | "desc", name?: string }',
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort order by creation: desc (newest first, the default) or asc\nname: Case-insensitive, literal substring of the artifact name",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "audit_listAuditRecords",
@@ -375,8 +369,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			"{ action?: string, actor_id?: string, resource_id?: string, from?: string, to?: string, limit?: string, page?: string }",
+		queryFields:
+			"action: Only this action.\nactor_id: Only changes made by this actor: an API key ID, `root` or a session ID.\nresource_id: Only changes to this resource.\nfrom: Only records from this RFC 3339 UTC time or date (its start in UTC) on.\nto: Only records before this RFC 3339 UTC time or date (its start in UTC).\nlimit: Maximum number of results to return (1-100, default 50)\npage: The next_page value of the previous page, to read the page after it.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "audit_verifyAuditChain",
@@ -387,7 +382,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/audit/verify",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automationRuns_batchItems",
@@ -399,18 +393,21 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ visit?: string, status?: "running" | "done" | "failed", page?: string, limit?: string }',
+		queryFields:
+			"visit: The step's visit; its newest when absent.\nstatus: Only the items in this state.\npage: The next_page of the page before, for the items after it.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automationRuns_cancel",
 		title: "Cancel an automation run",
 		description:
-			"Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
+			"Cancel a queued, running, or waiting workflow. A run that is already cancelled gets the same answer again; one that succeeded or failed answers 409. Pass node when the cancellation should apply only to a specific active wait.",
 		method: "POST",
 		path: "/v1/automation_runs/{automation_run_id}/cancel",
 		readOnly: false,
 		query: "{ node?: string, visit?: string, branch_id?: string }",
+		queryFields:
+			"node: Cancel only this node's active wait, not the whole run.\nvisit: Workflow step visit\nbranch_id: An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself.",
 		idempotent: false,
 		destructive: true,
 	},
@@ -434,7 +431,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automation_runs/{automation_run_id}/delivery",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automationRuns_labelDecision",
@@ -459,8 +455,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ status?: "queued" | "running" | "started" | "failed" | "skipped" | "succeeded" | "cancelled" | "waiting", wait_kind?: "delay" | "approval" | "signal", automation_id?: string, page?: string, limit?: string, created_at[gt]?: string, created_at[gte]?: string, created_at[lt]?: string, created_at[lte]?: string, has_error?: "true" | "false", trigger_type?: "manual" | "schedule" | "platform" | "poll", outcome?: "queued" | "session_opened" | "running" | "waiting" | "completed" | "failed" | "skipped" | "cancelled" | "interrupted" | "terminated" | "succeeded", order?: "asc" | "desc" }',
+		queryFields:
+			"status: Only runs with this status. A run that only opens a session stays started when its turn fails: find it with outcome=failed.\nwait_kind: Only runs waiting on this kind of step: delay, approval or signal.\nautomation_id: Automation ID\npage: Opaque page token from the previous response's next_page.\nlimit: Automation run page size\ncreated_at[gt]: Only runs created after this RFC 3339 UTC time or date (its start in UTC).\ncreated_at[gte]: Only runs created at or after this RFC 3339 UTC time or date (its start in UTC).\ncreated_at[lt]: Only runs created before this RFC 3339 UTC time or date (its start in UTC).\ncreated_at[lte]: Only runs created at or before this RFC 3339 UTC time or date (its start in UTC).\nhas_error: Only failed runs when true, or runs without errors when false.\ntrigger_type: Only runs started this way: manual, schedule, platform or poll. manual also returns runs started by an incoming webhook, an MCP event or a rerun.\noutcome: Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks; succeeded, the status such a run reports, means the same.\norder: Sort order: desc (newest first, the default) or asc",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automationRuns_recover",
@@ -483,6 +480,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automation_runs/{automation_run_id}/rerun",
 		readOnly: false,
 		query: '{ start?: string, items?: "failed" }',
+		queryFields:
+			"start: The step to run from; left out, the workflow's entry. References to steps before it render empty.\nitems: Runs a batch step for only the items that failed or never started in this run, once it has ended. start names the step; left out, the workflow's one batch step. Items keep their index, so it is refused when the step's items changed since. The new run starts with its full run_budget_micro_usd.",
 		idempotencyKey: "optional",
 		idempotent: false,
 		destructive: true,
@@ -510,8 +509,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automation_runs/{automation_run_id}",
 		readOnly: true,
 		query: "{ branch_id?: string }",
+		queryFields:
+			"branch_id: An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automationRuns_stepOutput",
@@ -521,8 +521,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automation_runs/{automation_run_id}/steps/{position}/output",
 		readOnly: true,
 		query: "{ branch_id?: string }",
+		queryFields:
+			"branch_id: An inline branch of the run, as its branch_waits or branches report it. Omit it for the run itself.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automations_archiveAutomation",
@@ -532,6 +533,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automations/{automation_id}/archive",
 		readOnly: false,
 		query: "{ revision?: string }",
+		queryFields: "revision: Expected revision. The archive is refused if the automation changed.",
 		idempotent: true,
 		destructive: true,
 	},
@@ -544,7 +546,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automations/{automation_id}/nodes/{node}/calibration",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automations_clearDecisionLabels",
@@ -566,10 +567,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: false,
 		body: '{ name: string, description?: string | null, agent?: string | { profile?: string, type: "agent", id: string, version?: integer }, environment_id?: string, initial_events?: { type: "user.message", content: { type: "text", text: string }[] }[], schedule?: { type: "cron", expression: string, timezone: string } | { type: "once", at: string } | null, resources?: ({ type: "github_repository", url: string, access?: "read_write" | "read_only", checkout?: { type: "branch", name: string } | { type: "commit", sha: string } | { type: "pull_request", number: integer } | null, depth?: integer, sparse_paths?: string[], mount_path?: string } | { type: "memory_store", memory_store_id: string, access?: "read_write" | "read_only", instructions?: string | null } | { type: "artifact", artifact_id: string, version?: integer, access?: "read_only" | "read_write", mount_path?: string } | { type: "skill", artifact_id: string, version?: integer } | { type: "file", file_id: string, mount_path?: string | null })[], vault_ids?: string[], mcp_server_credentials?: { mcp_server_name: string, credential_id: string }[], machine_credentials?: { credential_id: string, env?: string }[], custom_tools?: "refuse" | "wait", approvals?: "refuse" | "wait", metadata?: Record<string, string>, start?: string, nodes?: Record<string, { type: "model", model: string, provider_credential_id: string, prompt: string, output_schema?: Record<string, unknown>, then: { out: string | null, error: string | null } } | { type: "consolidate", agent_id: string, memory_store_id: string, path: string, model: string, provider_credential_id: string, max_cost_micro_usd?: integer, then: { out: string | null, none: string | null, conflict: string | null, error: string | null } } | { type: "agent", agent?: { type: "agent", id: string, version: integer }, environment_id?: string, resources?: ({ type: "github_repository", url: string, access?: "read_write" | "read_only", checkout?: { type: "branch", name: string } | { type: "commit", sha: string } | { type: "pull_request", number: integer } | null, depth?: integer, sparse_paths?: string[], mount_path?: string } | { type: "memory_store", memory_store_id: string, access?: "read_write" | "read_only", instructions?: string | null } | { type: "artifact", artifact_id: string, version?: integer, access?: "read_only" | "read_write", mount_path?: string } | { type: "skill", artifact_id: string, version?: integer } | { type: "file", file_id: string, mount_path?: string })[], vault_ids?: string[], mcp_server_credentials?: { mcp_server_name: string, credential_id: string }[], machine_credentials?: { credential_id: string, env?: string }[], custom_tools?: "refuse" | "wait", approvals?: "refuse" | "wait", prompt?: string, criteria?: { checks: { name: string, ask: string }[], max_attempts?: integer, on_unsure?: "accept" | "revise", sure_at?: number, provider_credential_id?: string, source?: { type: "artifact", artifact_id: string, path: string, revision_prompt: string } }, timeout?: integer, then?: { done: string | null, needs_action: string | null, error: string | null, not_met?: string | null } } | { type: "http", method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, headers?: Record<string, unknown>, body?: string, credential?: { vault_id: string, credential_id: string }, retry?: { max_attempts: integer, backoff_seconds: integer }, guard?: { ask: string, sure_at?: number, provider_credential_id?: string }, then: { out: string | null, error: string | null, refused?: string | null } } | { type: "tool", target: { type: "mcp", url: string, name: string } | { type: "openapi", url: string, operation: { name: string, description: string, method: "get" | "put" | "post" | "delete" | "options" | "head" | "patch", path: string, parameters: ({ name: string, in: "path" | "query" | "header", required: boolean, style: "simple" | "form" | "spaceDelimited" | "pipeDelimited" | "deepObject" | "json", explode: boolean })[], body?: { content_type: string, required: boolean }, input_schema: Record<string, unknown>, output_schema?: Record<string, unknown>, effect?: "read" | "write" | "destructive" } }, vault_id: string, credential_id: string, arguments: Record<string, unknown>, argument_fields?: Record<string, ("array" | "boolean" | "integer" | "null" | "number" | "object" | "string")[]>, idempotent?: boolean, retry?: { max_attempts: integer, backoff_seconds: integer }, guard?: { ask: string, sure_at?: number, provider_credential_id?: string }, then: { out: string | null, error: string | null, refused?: string | null } } | { type: "code", script: string, timeout?: integer, tools?: Record<string, unknown>, max_calls?: integer, guard?: { ask: string, sure_at?: number, provider_credential_id?: string }, then: { out: string | null, error: string | null, refused?: string | null } } | { type: "each", items: string, max_items?: integer, concurrency?: integer, do: { type: "http", method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, headers?: Record<string, unknown>, body?: string, credential?: { vault_id: string, credential_id: string }, retry?: { max_attempts: integer, backoff_seconds: integer } } | { type: "tool", target: { type: "mcp", url: string, name: string } | { type: "openapi", url: string, operation: { name: string, description: string, method: "get" | "put" | "post" | "delete" | "options" | "head" | "patch", path: string, parameters: ({ name: string, in: "path" | "query" | "header", required: boolean, style: "simple" | "form" | "spaceDelimited" | "pipeDelimited" | "deepObject" | "json", explode: boolean })[], body?: { content_type: string, required: boolean }, input_schema: Record<string, unknown>, output_schema?: Record<string, unknown>, effect?: "read" | "write" | "destructive" } }, vault_id: string, credential_id: string, arguments: Record<string, unknown>, argument_fields?: Record<string, ("array" | "boolean" | "integer" | "null" | "number" | "object" | "string")[]>, idempotent?: boolean, retry?: { max_attempts: integer, backoff_seconds: integer } } | { type: "code", script: string, timeout?: integer, tools?: Record<string, unknown>, max_calls?: integer } | { type: "run", automation_id: string, input?: unknown, timeout?: integer } | { type: "memory", memory_store_id: string, path: string, action: "read" } | { type: "memory", memory_store_id: string, path: string, action: "write", content: string, precondition: { type: "absent" } | { type: "content_sha256", content_sha256: string } } | { type: "memory", memory_store_id: string, path: string, action: "delete", expected_content_sha256: string } | { type: "file", action: "read", file_id: string } | { type: "file", action: "write", name: string, mime_type: string, content: string } | { type: "artifact", artifact_id: string, action: "read", version?: integer, path: string } | { type: "artifact", artifact_id: string, action: "save", expected_version: integer | string, files: { path: string, content: string }[] } | { type: "sessions", agent_id: string, limit: integer, status?: "idle" | "running" | "terminated" } | { type: "message", session_id: string, text: string }, then: { out: string | null, error: string | null } } | { type: "batch", items: string, max_items?: integer, agent?: { type: "agent", id: string, version: integer }, environment_id?: string, prompt: string, concurrency?: integer, timeout?: integer, item_spend_limit_micro_usd?: integer, output_schema?: Record<string, unknown>, then: { out: string | null, error: string | null } } | { type: "transform", items: string, operation: { type: "map", fields: Record<string, string | number | boolean | null> } | { type: "filter", where: { all: ({ value: string, op: "equals" | "not_equals" | "contains" | "exists" | "gt" | "gte" | "lt" | "lte", to?: string | number | boolean })[] } | { any: ({ value: string, op: "equals" | "not_equals" | "contains" | "exists" | "gt" | "gte" | "lt" | "lte", to?: string | number | boolean })[] } }, then: { out: string | null, error: string | null } } | { type: "memory", memory_store_id: string, path: string, action: "read", then: { out: string | null, error: string | null, missing: string | null } } | { type: "memory", memory_store_id: string, path: string, action: "write", content: string, precondition: { type: "absent" } | { type: "content_sha256", content_sha256: string }, then: { out: string | null, error: string | null, conflict: string | null } } | { type: "memory", memory_store_id: string, path: string, action: "delete", expected_content_sha256: string, then: { out: string | null, error: string | null, conflict: string | null } } | { type: "file", action: "read", file_id: string, then: { out: string | null, error: string | null } } | { type: "file", action: "write", name: string, mime_type: string, content: string, then: { out: string | null, error: string | null } } | { type: "artifact", artifact_id: string, action: "read", version?: integer, path: string, then: { out: string | null, error: string | null, missing: string | null } } | { type: "artifact", artifact_id: string, action: "save", expected_version: integer | string, files: { path: string, content: string }[], then: { out: string | null, error: string | null, conflict: string | null } } | { type: "sessions", agent_id: string, limit: integer, status?: "idle" | "running" | "terminated", then: { out: string | null, error: string | null, none: string | null } } | { type: "message", session_id: string, text: string, then: { out: string | null, error: string | null } } | { type: "run", automation_id: string, input?: unknown, timeout?: integer, then: { out: string | null, error: string | null } } | { type: "parallel", branches: Record<string, { type: "inline", start: string } | { automation_id: string, input?: unknown, timeout?: integer }>, then: { out: string | null, error: string | null } } | { type: "end", result?: string } | { type: "wait", for: integer, then: { out: string | null } } | { type: "wait", until: { signal: string, timeout: integer }, then: { out: string | null, timed_out: string | null } } | { type: "approve", message: string, timeout?: integer, then: { approved: string | null, declined: string | null, timed_out: string | null } } | { type: "if", cases: ({ when: { all: ({ value: string, op: "equals" | "not_equals" | "contains" | "exists" | "gt" | "gte" | "lt" | "lte", to?: string | number | boolean })[] } | { any: ({ value: string, op: "equals" | "not_equals" | "contains" | "exists" | "gt" | "gte" | "lt" | "lte", to?: string | number | boolean })[] }, then: string | null })[], else: string | null, repeat?: { exit: string, max_attempts: integer, exhausted: string | null } } | { type: "decide", input: string, question: { type: "yes_no", ask: string, yes?: string, no?: string, sure_at?: number } | { type: "choose", ask: string, options: Record<string, string>, sure_at?: number } | { type: "score", ask: string, levels: string[], pass_at: integer, sure_at?: number }, provider_credential_id?: string, model?: string, then: Record<string, string | null>, repeat?: { exit: string, max_attempts: integer, exhausted: string | null } }>, connections?: Record<string, string>, run_budget_micro_usd?: integer, platform_triggers?: ({ event: "session.status_idled" | "session.status_terminated" | "session.outputs_recorded" | "automation_run.succeeded" | "automation_run.failed" | "automation_run.skipped" | "automation_run.cancelled" | "artifact.created" | "artifact.version_added" | "artifact.published" | "artifact.unpublished" | "artifact.deleted" | "memory_store.created" | "memory_store.archived" | "memory_store.deleted" | "file.created" | "file.deleted" | "session.status_idle", dedupe?: string })[], polling?: { kind: "catalog", source: string, poll: string, every_seconds: integer, settings?: Record<string, unknown>, inputs?: Record<string, unknown>, credential: { vault_id: string, credential_id: string } } | { url: string, every_seconds: integer, cursor_parameter?: string, credential?: { vault_id: string, credential_id: string } } | null }',
 		bodyFields:
-			"name: Human-readable automation name\ndescription: What the automation is for, up to 2048 characters\nagent: Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run.\nenvironment_id: Default Environment for agent nodes\ninitial_events: Default prompt for agent nodes. Supply one text user.message event of up to 16384 UTF-16 code units after its text blocks are joined with newlines.\nschedule: Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled.\nresources: Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token: to mount a private repository, bind a prefix credential for its URL in machine_credentials. An artifact or skill without a version mounts the version that is current when the run starts.\nvault_ids: Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers and openapi_toolsets when each run starts, so a rotated or added credential applies to the next run.\nmcp_server_credentials: Explicit credentials for named servers. An explicit binding wins over vault matching.\nmachine_credentials: Credentials from the automation's vaults for each run's machine, as on session create. A prefix credential for https://github.com/<owner>/<repository> that sends Basic auth with username x-access-token clones and pushes a mounted private repository. Each is checked when a run starts, so an archived credential refuses the run.\ncustom_tools: What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself.\napprovals: What a run's session does when the agent calls an always_ask tool (MCP, OpenAPI or built-in). refuse (default) tells the agent nobody will approve it. wait pauses the session with stop_reason requires_action until your application sends user.tool_confirmation, as in a session you start yourself.\nmetadata: Key-value metadata for the automation.\nstart: Name of the first workflow node. Supply start and nodes together.\nnodes: Workflow nodes keyed by name. Use agent to open a session: give it then to wait for its answer, or leave then out as the last step, and the run stays started once the session is open. Use model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve to wait for a person's decision, up to its timeout in seconds or 24 hours when left out, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}.\nconnections: Named public HTTPS servers used by workflow tools.\nrun_budget_micro_usd: The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.\nplatform_triggers: Platform events that start this automation. The run reads the ID of what changed at {{trigger.body.resource.id}}. file.created starts one run for each file. session.outputs_recorded starts one for each turn that saved files: it reads up to 50 of them, each with id and path, at {{trigger.body.files}} and their number at {{trigger.body.file_count}}. Send an empty list to clear them.\npolling: Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling.",
+			"name: Human-readable automation name\ndescription: What the automation is for, up to 2048 characters\nagent: Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version (the baseline while an experiment runs), or pass an object with type \"agent\", id, and either version for a fixed pin or profile to resolve once per run.\nenvironment_id: Default Environment for agent nodes. An agent or batch node needs one, here or of its own: an automation does not use the workspace's default Environment.\ninitial_events: Default prompt for agent nodes. Supply one text user.message event of up to 16384 UTF-16 code units after its text blocks are joined with newlines.\nschedule: Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled.\nresources: Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token: to mount a private repository, bind a prefix credential for its URL in machine_credentials. An artifact or skill without a version mounts the version that is current when the run starts.\nvault_ids: Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers and openapi_toolsets when each run starts, so a rotated or added credential applies to the next run.\nmcp_server_credentials: Explicit credentials for named servers. An explicit binding wins over vault matching.\nmachine_credentials: Credentials from the automation's vaults for each run's machine, as on session create. A prefix credential for https://github.com/<owner>/<repository> that sends Basic auth with username x-access-token clones and pushes a mounted private repository. Each is checked when a run starts, so an archived credential refuses the run.\ncustom_tools: What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself.\napprovals: What a run's session does when the agent calls an always_ask tool (MCP, OpenAPI or built-in). refuse (default) tells the agent nobody will approve it. wait pauses the session with stop_reason requires_action until your application sends user.tool_confirmation, as in a session you start yourself.\nmetadata: Key-value metadata for the automation.\nstart: Name of the first workflow node. Supply start and nodes together.\nnodes: Workflow nodes keyed by name. Use agent to open a session: give it then to wait for its answer, or leave then out as the last step, and the run stays started once the session is open. Use model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve to wait for a person's decision, up to its timeout in seconds or 24 hours when left out, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}.\nconnections: Named public HTTPS servers used by workflow tools.\nrun_budget_micro_usd: The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.\nplatform_triggers: Platform events that start this automation. The run reads the ID of what changed at {{trigger.body.resource.id}}. file.created starts one run for each file. session.outputs_recorded starts one for each turn that saved files: it reads up to 50 of them, each with id and path, at {{trigger.body.files}} and their number at {{trigger.body.file_count}}. Send an empty list to clear them.\npolling: Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "automations_discardDraft",
@@ -593,7 +593,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automations/{automation_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automations_getAutomationVersion",
@@ -603,7 +602,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automations/{automation_id}/versions/{revision}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automations_getRun",
@@ -614,7 +612,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automations/{automation_id}/runs/{run}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automations_listAutomations",
@@ -626,8 +623,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, order?: "asc" | "desc", include_archived?: "true" | "false", agent_id?: string, name?: string }',
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort order by creation: desc (newest first, the default) or asc\ninclude_archived: Include archived results: true or false (default false)\nagent_id: Only automations that use this agent\nname: Match a literal part of the automation name, ignoring case and surrounding whitespace.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automations_listRuns",
@@ -639,8 +637,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ status?: "queued" | "running" | "started" | "failed" | "skipped" | "succeeded" | "cancelled" | "waiting", outcome?: "queued" | "session_opened" | "running" | "waiting" | "completed" | "failed" | "skipped" | "cancelled" | "interrupted" | "terminated" | "succeeded", page?: string, limit?: string, order?: "asc" | "desc" }',
+		queryFields:
+			"status: Only runs with this status. A run that only opens a session stays started when its turn fails: find it with outcome=failed.\noutcome: Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks; succeeded, the status such a run reports, means the same.\npage: Opaque pagination cursor from the previous response's next_page.\nlimit: Maximum number of events to return (1-100)\norder: Sort order: desc (newest first, the default) or asc",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automations_pauseAutomation",
@@ -689,7 +688,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"revision: The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.\nbase_revision: Current published revision.\nsource_revision: Earlier published revision to restore.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "automations_retrieveDraft",
@@ -699,7 +697,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automations/{automation_id}/draft",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automations_retrieveSample",
@@ -709,7 +706,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automations/{automation_id}/sample",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automations_retrieveState",
@@ -719,7 +715,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/automations/{automation_id}/state",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "automations_runAutomation",
@@ -759,7 +754,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"revision: The draft's current revision, as reading the draft returns it. Zero before the first save; a publish or a discard leaves an empty draft that counts on, so read it before the next save.\nbase_revision: Published revision this draft was made from.\ndefinition: A complete workflow document: the fields of create without metadata.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "automations_testAutomation",
@@ -773,7 +767,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"connections: Named public HTTPS servers used by workflow tools.\nrun_budget_micro_usd: The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.\nstart: Name of the first workflow node. Supply start and nodes together.\nnodes: Workflow nodes keyed by name. Use agent to open a session: give it then to wait for its answer, or leave then out as the last step, and the run stays started once the session is open. Use model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve to wait for a person's decision, up to its timeout in seconds or 24 hours when left out, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}.\nautomation_id: Saved Automation whose stored state scripts without declared tools may read.\nstep: Preview one step with supplied sample outputs. This mode never calls a model or a workflow tool.\ntext: Default prompt for agent nodes without one. When the test reaches an agent node, the response shows it rendered against the sample.\ntrigger: Sample delivery to evaluate against: body is the trigger data, with optional type, source, event and scheduled_at.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "automations_testTools",
@@ -787,7 +780,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"connections: Named public HTTPS servers used by workflow tools.\nrun_budget_micro_usd: The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.\nstart: Name of the first workflow node. Supply start and nodes together.\nnodes: Workflow nodes keyed by name. Use agent to open a session: give it then to wait for its answer, or leave then out as the last step, and the run stays started once the session is open. Use model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve to wait for a person's decision, up to its timeout in seconds or 24 hours when left out, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "automations_unpauseAutomation",
@@ -839,7 +831,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/budgets/{budget_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "budgets_listBudgets",
@@ -851,8 +842,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, order?: "asc" | "desc", include_archived?: "true" | "false" }',
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort order by creation: desc (newest first, the default) or asc\ninclude_archived: Include archived results: true or false (default false)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "catalogEntries_getCatalogEntry",
@@ -863,7 +855,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/catalog_entries/{catalog_entry_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "catalogEntries_getOpenApiDocument",
@@ -874,8 +865,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/catalog_entries/{catalog_entry_id}/openapi_document",
 		readOnly: true,
 		query: "{ action?: string, settings?: string }",
+		queryFields:
+			"action: One of the entry's named actions. Without it the document holds the entry's read actions, or the response points at the service's own OpenAPI document.\nsettings: Values for the entry's API settings by setting ID, as one JSON object, such as {\"subdomain\":\"acme\"}",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "catalogEntries_listCatalogEntries",
@@ -887,8 +879,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ query?: string, kind?: "api" | "mcp" | "provider" | "channel", tier?: "curated" | "indexed", page?: string, limit?: string }',
+		queryFields:
+			"query: Case-insensitive text matched in the ID, name, and domain\nkind: Only entries of this kind: api, mcp, provider or channel.\ntier: Only curated entries, or only MCP servers indexed from a registry.\npage: Page token returned by a previous list request with the same query, kind, and tier.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "decisions_createDecisions",
@@ -914,7 +907,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: false,
 		body: '{ source_task?: string, agent: string, environment_id?: string, repository: string, checkout?: { type: "branch", name: string } | { type: "commit", sha: string } | { type: "pull_request", number: integer } | null, task: string, mode: "patch" | "pr", budget_micro_usd: integer }',
 		bodyFields:
-			"source_task: Start from a prior task's saved checkout before its first turn, including environment setup. Use the same workspace, agent, cloud environment, repository and checkout. Supply credentials again.\nagent: Agent ID for the coding task\nenvironment_id: Environment ID for the session. Defaults to the workspace's default environment when omitted.\nrepository: HTTPS repository URL to clone\ncheckout: Branch, commit or pull request to check out. Defaults to the default branch.\ntask: Change to make and how to check it\nmode: Use patch for read-only repository access or pr to authorize the agent to push its branch and open a pull request\nbudget_micro_usd: Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
+			"source_task: Start from a prior task's saved checkout before its first turn, including environment setup. Use the same workspace, agent, cloud environment, repository and checkout. Supply credentials again.\nagent: Agent ID for the coding task\nenvironment_id: Environment ID for the session. Defaults to the workspace's default environment when omitted.\nrepository: Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.\ncheckout: Branch, commit or pull request to check out. Defaults to the default branch.\ntask: Change to make and how to check it\nmode: Use patch for read-only repository access or pr to authorize the agent to push its branch and open a pull request\nbudget_micro_usd: Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
 		idempotencyKey: "optional",
 		idempotent: false,
 		destructive: true,
@@ -927,6 +920,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/environments/{environment_id}/archive",
 		readOnly: false,
 		query: "{ version?: string }",
+		queryFields:
+			"version: Expected version. The archive is refused if the resource changed or a live automation uses it.",
 		idempotent: true,
 		destructive: true,
 	},
@@ -943,7 +938,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"name: Human-readable environment name\ndescription: Environment description\nmetadata: Up to 16 string key/value pairs\nconfig: Environment configuration. Omitted networking uses the default policy. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "environments_createRunnerKey",
@@ -985,7 +979,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/environments/{environment_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "environments_importDockerfile",
@@ -999,7 +992,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"dockerfile: The Dockerfile's text\nstrict: Refuse the Dockerfile, naming the lines, when any line does not map. Defaults to false, which answers the config and lists those lines.\ncontext_files: Text of build-context files by their path in the context, so a COPY of one becomes one of the config's files",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "environments_listEnvironments",
@@ -1011,8 +1003,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, order?: "asc" | "desc", include_archived?: "true" | "false", name?: string }',
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort order by creation: desc (newest first, the default) or asc\ninclude_archived: Include archived results: true or false (default false)\nname: Match a literal part of the environment name, ignoring case and surrounding whitespace.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "environments_updateEnvironment",
@@ -1037,14 +1030,14 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/eval_runs/{eval_run_id}/compare",
 		readOnly: true,
 		query: "{ with: string }",
+		queryFields: "with: The other run of the same eval set.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "evalRuns_create",
 		title: "Run an eval set",
 		description:
-			"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
+			"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. These sessions get no vault, so a tool that needs a credential from one fails. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 		method: "POST",
 		path: "/v1/eval_runs",
 		readOnly: false,
@@ -1053,7 +1046,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"eval_set_id: Eval set ID\neval_set_version: The version of the set to run (default its latest).\nagent_id: The agent to run the cases against.\nagent_version: The agent version to run (default its latest).\nenvironment_id: Environment ID for the session. Defaults to the workspace's default environment when omitted.\nsystem: Instructions each case runs with in place of the agent version's, to try a change before saving it as a version.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "evalRuns_retrieve",
@@ -1064,7 +1056,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/eval_runs/{eval_run_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "evalSets_create",
@@ -1078,7 +1069,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"name: The set's name.\ncases: The set's cases, 1 to 100, each id used once.\ngraders: How each reply is graded, 1 to 5 graders; a case passes when all do.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "evalSets_delete",
@@ -1100,8 +1090,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/eval_sets",
 		readOnly: true,
 		query: "{ page?: string, limit?: string }",
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "evalSets_listRuns",
@@ -1112,8 +1103,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/eval_sets/{eval_set_id}/runs",
 		readOnly: true,
 		query: "{ page?: string, limit?: string }",
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "evalSets_retrieve",
@@ -1123,8 +1115,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/eval_sets/{eval_set_id}",
 		readOnly: true,
 		query: "{ version?: string }",
+		queryFields: "version: The version to read (default the latest).",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "evalSets_update",
@@ -1138,7 +1130,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"name: A new name; the version stays.\ncases: The set's cases, 1 to 100, each id used once.\ngraders: How each reply is graded, 1 to 5 graders; a case passes when all do.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "files_completeUpload",
@@ -1186,7 +1177,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/files/{file_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "files_getUpload",
@@ -1197,7 +1187,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/files/{file_id}/upload",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "files_listFiles",
@@ -1209,8 +1198,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, order?: "asc" | "desc", filename?: string, session_id?: string }',
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort order by creation: desc (newest first, the default) or asc\nfilename: Case-insensitive, literal substring of the filename\nsession_id: Only files this session saved from its outputs directory, across every turn",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inboundChannels_getIdentity",
@@ -1220,7 +1210,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/inbound_channels/{channel_id}/identities/{identity_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inboundChannels_getInboundChannel",
@@ -1230,7 +1219,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/inbound_channels/{channel_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inboundChannels_listConversations",
@@ -1241,8 +1229,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/inbound_channels/{channel_id}/conversations",
 		readOnly: true,
 		query: "{ page?: string, limit?: string, sender?: string }",
+		queryFields:
+			"page: The next_page value of the previous page, to read the page after it.\nlimit: Maximum number of results to return (1-100, default 50)\nsender: Only conversations whose latest admitted message this sender wrote.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inboundChannels_listEvents",
@@ -1253,8 +1242,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/inbound_channels/{channel_id}/events",
 		readOnly: true,
 		query: "{ page?: string, limit?: string }",
+		queryFields:
+			"page: The next_page value of the previous page, to read the page after it.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inboundChannels_listIdentities",
@@ -1264,8 +1254,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/inbound_channels/{channel_id}/identities",
 		readOnly: true,
 		query: "{ page?: string, limit?: string }",
+		queryFields:
+			"page: The next_page value of the previous page, to read the page after it.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inboundChannels_listInboundChannels",
@@ -1276,8 +1267,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/inbound_channels",
 		readOnly: true,
 		query: "{ page?: string, limit?: string }",
+		queryFields:
+			"page: The next_page value of the previous page, to read the page after it.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inbound_bindings_createMcpEventSubscription",
@@ -1292,7 +1284,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"automation_id: Active automation the events start.\nmcp_server_url: URL of the webhook-capable MCP server.\ncredential: Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`.\nevent: Event to subscribe to, as discovering the server's events lists it.\narguments: Arguments for the event subscription.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "inbound_bindings_discoverMcpEvents",
@@ -1305,7 +1296,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"mcp_server_url: URL of the webhook-capable MCP server.\ncredential: Workspace Vault credential scoped to the MCP server: `{vault_id, credential_id}`.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "inbound_bindings_getBinding",
@@ -1315,7 +1305,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/inbound_bindings/{binding_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inbound_bindings_getMcpEventSubscription",
@@ -1325,7 +1314,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inbound_bindings_listBindings",
@@ -1335,8 +1323,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/inbound_bindings",
 		readOnly: true,
 		query: "{ page?: string }",
+		queryFields: "page: The next_page value of the previous page, to read the page after it.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inbound_bindings_listMcpEventProfiles",
@@ -1347,7 +1335,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/inbound_bindings/mcp_events/profiles",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inbound_bindings_listMcpEventSubscriptions",
@@ -1358,8 +1345,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/inbound_bindings/mcp_events/subscriptions",
 		readOnly: true,
 		query: "{ automation_id?: string }",
+		queryFields: "automation_id: Only the subscriptions of this automation.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "inbound_bindings_revokeMcpEventSubscription",
@@ -1381,8 +1368,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ agent_id?: string, agent_version?: string, status?: "open" | "resolved" | "ignored", limit?: string, page?: string }',
+		queryFields:
+			"agent_id: Only the issues of this agent.\nagent_version: Agent version as a positive integer\nstatus: open: being looked at. resolved: fixed; the next failure reopens it. ignored: set aside; failures still count but never reopen it.\nlimit: Maximum number of results to return (1-100, default 50)\npage: The next_page value of the previous page, to read the page after it.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "issues_retrieve",
@@ -1393,7 +1381,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/issues/{issue_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "issues_update",
@@ -1407,7 +1394,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"status: open: being looked at. resolved: fixed; the next failure reopens it. ignored: set aside; failures still count but never reopen it.\nresolution_note: What was done, up to 2000 characters. Left out, the note is kept; null clears it.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "memoryStores_archiveMemoryStore",
@@ -1418,6 +1404,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/memory_stores/{memory_store_id}/archive",
 		readOnly: false,
 		query: "{ configuration_sha256?: string }",
+		queryFields:
+			"configuration_sha256: Archive only if the current configuration has this SHA-256.",
 		idempotent: true,
 		destructive: true,
 	},
@@ -1433,7 +1421,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"path: Path inside the store, such as /notes/todo.md\ncontent: Text of the memory, up to 100 kB",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "memoryStores_createMemoryStore",
@@ -1448,7 +1435,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"name: Name shown to the agent\ndescription: What the store holds. Shown to the agent.\nmetadata: Key-value metadata for the store.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "memoryStores_deleteMemory",
@@ -1458,6 +1444,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
 		readOnly: false,
 		query: "{ expected_content_sha256?: string }",
+		queryFields:
+			"expected_content_sha256: Delete only if the stored content still has this SHA-256",
 		idempotent: false,
 		destructive: true,
 	},
@@ -1480,7 +1468,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "memoryStores_getMemoryStore",
@@ -1490,7 +1477,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/memory_stores/{memory_store_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "memoryStores_getMemoryVersion",
@@ -1501,7 +1487,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions/{version_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "memoryStores_listMemories",
@@ -1511,8 +1496,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/memory_stores/{memory_store_id}/memories",
 		readOnly: true,
 		query: '{ page?: string, limit?: string, path_prefix?: string, depth?: "0" | "1" }',
+		queryFields:
+			"page: Token from the previous response's next_page. Keep the same path filters.\nlimit: Maximum number of results to return (1-100, default 50)\ndepth: 1 lists only the directory's own memories; 0 lists the whole subtree",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "memoryStores_listMemoryStores",
@@ -1524,8 +1510,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, order?: "asc" | "desc", include_archived?: "true" | "false" }',
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort order by creation: desc (newest first, the default) or asc\ninclude_archived: Include archived results: true or false (default false)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "memoryStores_listMemoryVersions",
@@ -1536,8 +1523,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}/versions",
 		readOnly: true,
 		query: "{ page?: string, limit?: string }",
+		queryFields:
+			"page: Token from the previous response's next_page. Keep the same path filters.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "memoryStores_redactMemory",
@@ -1589,7 +1577,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/models/{model_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "models_listModels",
@@ -1601,8 +1588,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, search?: string, include_unusable?: "true" | "false" }',
+		queryFields:
+			"page: Page token returned by a previous list request with the same model search and available providers.\nlimit: Maximum number of results to return (1-100, default 50)\nsearch: Case-insensitive text matched in the model ID, with or without its provider.\ninclude_unusable: Also list suggested models the workspace cannot run yet, each with usable false and the reason: true or false (default false)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "oauthClients_deleteOAuthClient",
@@ -1623,7 +1611,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/oauth_clients/{oauth_client_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "oauthClients_listOAuthClients",
@@ -1633,8 +1620,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/oauth_clients",
 		readOnly: true,
 		query: "{ service?: string, page?: string, limit?: string }",
+		queryFields:
+			"service: Only the client for this service\npage: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "people_list",
@@ -1645,8 +1633,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/people",
 		readOnly: true,
 		query: "{ limit?: string, page?: string }",
+		queryFields:
+			"limit: Maximum number of results to return (1-100, default 50)\npage: The next_page value of the previous page, to read the page after it.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "providerCredentials_deleteProviderCredential",
@@ -1667,7 +1656,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/provider_credentials/{credential_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "providerCredentials_listProviderCredentials",
@@ -1677,8 +1665,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/provider_credentials",
 		readOnly: true,
 		query: "{ page?: string, limit?: string }",
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "runs_batch",
@@ -1693,7 +1682,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"name: Name of the automation that keeps the batch, \"Batch run\" when left out.\nagent: The Agent that answers each item. Pass an ID for its latest version (the baseline while an experiment runs), or an object with type \"agent\", id, and a version or profile.\nenvironment_id: The Environment of each item's Session.\nprompt: The message each item's Session starts with. {{trigger.item}} and {{trigger.index}} name the item, as in an each step.\nitems: The items, each a JSON value. Together they take up to 64 KiB as JSON.\noutput_schema: A JSON Schema each item's reply must match. A reply that does not match is sent back once with the errors, and an item whose reply still does not match fails. The item's output is then the JSON value as text, up to 16,384 characters.\nconcurrency: How many items' Sessions run at once; 10 when absent. The next item starts as one finishes.\ntimeout: How many seconds an item's Session may take, 3600 when left out.\nitem_spend_limit_micro_usd: The model_spend_limit_micro_usd each item's Session starts with, in place of the Agent's default. Each item is held to it as a Session is to its own limit, so the batch's spend is bounded by about this times its items.\nrun_budget_micro_usd: The most one run may spend on models, in millionths of a US dollar, counting its model and decide steps, the Sessions its agent and batch steps start, those Sessions' subagents, and the runs its run and parallel steps start. A Session the run did not start is not counted, also when a message step writes to it, nor is a turn that starts after the run has ended. Once what the run has spent reaches it, each further model request is refused: a step fails and a Session's turn ends with budget_reached. Requests already sent finish and count, so the spend can pass the budget by the requests in flight. A request with no known price stops the next one with budget_unavailable. A run started by another run is also held to the budget of its own Automation.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "runs_create",
@@ -1708,7 +1696,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"agent: Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type \"agent\", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session.\nenvironment_id: Environment ID for the session. Defaults to the workspace's default environment when omitted.\nmodel_spend_limit_micro_usd: The most this run may spend on models, in millionths of a US dollar, beside any limit of its session. Before each model request Checkfu adds what the run has spent, its requests in flight at their most, and this request at its most (its input plus its largest output at the saved price). When that would pass the limit, the request is not sent and the run ends with stop reason budget_reached. A request with no known price is not sent under a run limit (budget_unavailable). The limit holds for this run only; the next run on the session starts afresh.\nprompt: User prompt to submit to the session.\noutput_schema: A JSON Schema the agent's final reply must match. The agent is told to end with only a JSON value of this shape, the reply is checked, and the parsed value is returned as the run's output.\noutput_schema_retries: How many times a reply that does not match output_schema is sent back to the agent with the errors, in the same run (default 0, at most 5).\ntimeout_ms: How long to wait for the run to settle, in milliseconds (default 30000). A run still going then is stopped.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "runs_list",
@@ -1720,8 +1707,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ from?: string, to?: string, session_id?: string, agent_id?: string, agent_version?: string, status?: "queued" | "running" | "requires_action" | "completed" | "stopped" | "failed", stop_reason?: string, error_type?: string, actor?: string, handed_off?: "true" | "false", group_by?: "agent" | "version" | "status" | "error_type" | "actor" | "day", limit?: string, page?: string }',
+		queryFields:
+			'from: Runs that finished at or after this RFC 3339 UTC time or date (its start in UTC).\nto: Runs that finished before this RFC 3339 UTC time or date (its start in UTC).\nsession_id: Only the runs of this session.\nagent_id: Only the runs of this agent.\nagent_version: Agent version as a positive integer\nstatus: Only runs with this status: completed, stopped or failed. A run that is queued, running or waiting for an answer (requires_action) is not in this list; list the runs of its session to see it.\nstop_reason: Only runs whose session.status_idle stop reason has this type, such as end_turn.\nerror_type: Only failed runs whose session.error has this type.\nactor: Only the runs this person started: the actor their opening message named. The runs of subagents name no person; what they used is in GET /v1/usage with actor.\nhanded_off: true lists only the runs handed to a person through one of their agent version\'s handoff_tools; false only the others.\ngroup_by: Also return runs per "agent", "version", "status", "error_type", "actor" or "day". Grouped by actor, the groups are each person\'s runs and model cost.\nlimit: Maximum number of results to return (1-100, default 50)\npage: The next_page value of the previous page, to read the page after it.',
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_addResource",
@@ -1735,7 +1723,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"type: Resource kind: always `file`\nfile_id: File to place in the session's uploads directory, read-only\nmount_path: Path under /mnt/session/uploads, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "sessions_archiveSession",
@@ -1770,7 +1757,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields: "instructions: What the summary should keep, for the model that writes it.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "sessions_createBrowserLiveView",
@@ -1781,7 +1767,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/browser/live_view",
 		readOnly: false,
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "sessions_createRun",
@@ -1796,13 +1781,12 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"prompt: User prompt to submit to the session.\nactor: The person this is for, in your own words: a user ID, an email or a name, up to 200 characters.\ntraceparent: Your own trace this belongs to, as a W3C traceparent header value. The turn it starts reads, in its trace, as a child of that span in that trace.\nwait: When true, holds the request until the run settles or timeout_ms passes, then returns the run as it stands. A run still running or queued when the time is up is returned with that status: retrieve it by ID to follow it.\ntimeout_ms: Maximum wait time in milliseconds when wait is true (default 30000).\nwhile_running: What the message does when a turn is running. queue (default) holds it for the next turn. steer shows it to the running turn before its next model call. A message with images, or one the running turn can no longer read, queues.\nadmission: What the message does when it would start a turn while the workspace already runs max_running_sessions sessions. Left out, the workspace's limits.when_full decides, which is reject unless changed. reject answers 429 workspace_concurrency_limited. queue accepts it and starts its turn when a slot frees, in the order sessions joined the line. A message that waits an hour is dropped with a session.error of type admission_timeout.\noutput_schema: A JSON Schema the agent's final reply must match. The agent is told to end with only a JSON value of this shape, the reply is checked, and the parsed value is returned as the run's output.\noutput_schema_retries: How many times a reply that does not match output_schema is sent back to the agent with the errors, in the same run (default 0, at most 5).\nverify: A command run in the session's machine after the agent's final reply, in the workspace it left, before the run completes. Its result is the run's verification; it never changes how the run ended. Cannot be combined with while_running: steer.\nmodel_spend_limit_micro_usd: The most this run may spend on models, in millionths of a US dollar, beside any limit of its session. Before each model request Checkfu adds what the run has spent, its requests in flight at their most, and this request at its most (its input plus its largest output at the saved price). When that would pass the limit, the request is not sent and the run ends with stop reason budget_reached. A request with no known price is not sent under a run limit (budget_unavailable). The limit holds for this run only; the next run on the session starts afresh.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "sessions_createSession",
 		title: "Create a session",
 		description:
-			"Create an agent instance in an environment. Include initial user messages to start work immediately, and resources to give the agent GitHub repositories, files or memory stores. The whole request body can contain up to 2097152 UTF-8 bytes.",
+			"Create an agent instance in an environment. Include initial user messages to start work immediately, resources to give the agent GitHub repositories, files or memory stores, and vault_ids to let it use the credentials of a vault with its tools. The whole request body can contain up to 2097152 UTF-8 bytes.",
 		method: "POST",
 		path: "/v1/sessions",
 		readOnly: false,
@@ -1811,7 +1795,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"agent: Agent to run in the session. Pass an ID for the latest version or the active experiment split, or pass an object with type \"agent\", id, and either version or profile to select a published version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session.\nkey: Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that, before the session's first turn, a repository's authorization_token is stored if it has none yet and initial_events start that turn. Once the key's session is archived or deleted, the next create with the key makes a new session with a new ID. Set if_exists to fail to refuse instead. With a key, an Idempotency-Key header is not read.\nif_exists: What a create with a key does when a session already holds the key: return it (the default), or fail with 409 and change nothing.\nmodel_spend_limit_micro_usd: Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.\ninitial_events: User messages to send in order when the session is created. Each message keeps its text blocks in order. The agent reads them joined with newlines, as one turn. Each combined message can contain up to 16384 UTF-16 code units. The JSON array of text block arrays can contain up to 1048576 UTF-8 bytes. The whole request body can contain up to 2097152 UTF-8 bytes. Images in all initial messages together count against the 1500000-byte limit of one message.\nenvironment_id: Environment ID for the session. Defaults to the workspace's default environment when omitted.\ntitle: Optional session title\nvault_ids: Vaults whose credentials the session may use. An MCP server with exactly one matching credential across them is bound to it, and so is an openapi_toolset with exactly one prefix-scope credential covering its base_url. More than one match refuses the request until mcp_server_credentials names one.\nconnect: Let the agent offer to connect an account. An API key needs the vaults:write scope for this. The agent's request_connection tool returns a link that works for 15 minutes; the agent gives it to the person, and the tool's result event carries it. The account is saved in vault_id, and the next turn can use it. Everyone who talks to the session can get the link, so use a vault that belongs to that person.\nmcp_server_credentials: Explicit credentials for named servers. An explicit binding wins over vault matching.\nmachine_credentials: Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. Every active environment_variable credential in vault_ids is added with its name as env, unless a credential here sets that variable. A mounted repository given its own token keeps that token; a request to a mounted repository without one is sent with the credential whose scope covers it.\nresources: Repositories, memory stores, artifacts, skills and files to mount in the session's workspace\nmetadata: Key-value metadata for the session.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "sessions_createToken",
@@ -1825,7 +1808,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"scopes: Scoped capabilities granted to the browser-safe session token, at least one. Left out, all session event scopes.\nttl_seconds: Token lifetime in seconds (60 to 86400, default 3600).\nactor: The person the token speaks for. Its messages, runs and answers are recorded for that person, and naming anyone else is refused with 403. Left out, the token can name no one, and cannot answer for a turn that was started for a person.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "sessions_deleteResource",
@@ -1858,6 +1840,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/workspace/files",
 		readOnly: false,
 		query: "{ path: string, expected_commit?: string, expected_sha256?: string }",
+		queryFields:
+			"path: Absolute path of the file, under /workspace\nexpected_commit: The workspace commit the caller last read. Refused with 409 when the workspace has moved on.\nexpected_sha256: The sha256 the caller last read the file with. Refused with 409 when the file has changed, whatever else has.",
 		idempotent: true,
 		destructive: true,
 	},
@@ -1874,7 +1858,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"at_seq: Optional event sequence number at which to branch the forked session. An artifact the source saved with read_write after the turn that had ended by then is read_only in the fork.\ntitle: Optional title for the forked session.\noverrides: What the fork runs instead of its source: model, reasoning effort, system prompt, MCP servers or tools, as on session create. Anything left out stays as the source has it. The source does not change.\nmodel_spend_limit_micro_usd: The fork's own model spend limit in micro-USD. Defaults to the source's; null for none.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "sessions_getOutputs",
@@ -1885,7 +1868,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/outputs",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_getResource",
@@ -1895,7 +1877,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/resources/{resource_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_getRun",
@@ -1906,7 +1887,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/runs/{run_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_getRunDiff",
@@ -1917,7 +1897,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/runs/{run_id}/diff",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_getSession",
@@ -1927,7 +1906,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_getTurnTrace",
@@ -1938,7 +1916,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/turns/{turn}/trace",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_getUsage",
@@ -1949,7 +1926,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/usage",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_getWorkspaceFile",
@@ -1960,8 +1936,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/workspace/files/content",
 		readOnly: true,
 		query: "{ path: string, at_commit?: string }",
+		queryFields:
+			"path: Absolute path of the file to read\nat_commit: A commit ID from the workspace's commits: read the file as it was at that commit. Defaults to the latest save.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_importHistory",
@@ -1975,7 +1952,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"messages: The conversation, oldest first, up to 1000 messages a call.\nappend: false starts the import: the messages become the start of a session that has no turn yet. true adds them after the previous call's, and needs that call's cursor.\nsummary: With append false: what the conversation was about, given to the agent before the newest imported messages it keeps in context.\ncursor: With append true: the cursor the previous call answered.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "sessions_listEvents",
@@ -1987,8 +1963,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, types?: ("system.message" | "user.message" | "user.interrupt" | "user.message_cancelled" | "user.message_steered" | "user.message_requeued" | "user.tool_confirmation" | "user.custom_tool_result" | "session.status_running" | "span.model_request_start" | "agent.tool_use" | "agent.tool_result" | "agent.mcp_tool_use" | "agent.mcp_tool_result" | "agent.custom_tool_use" | "agent.thinking" | "agent.message" | "span.model_request_end" | "session.status_idle" | "session.error" | "session.model_fallback" | "session.agent_updated" | "session.status_queued" | "session.status_terminated" | "session.archived" | "session.subagent_idle" | "session.machine_used")[], include?: "thinking", created_at[gt]?: string, created_at[gte]?: string, created_at[lt]?: string, created_at[lte]?: string, order?: "asc" | "desc" }',
+		queryFields:
+			"page: Opaque pagination cursor from the previous response's next_page.\nlimit: Maximum number of events to return (1-100)\ntypes: Return events with one of these types.\ninclude: More to return with the events. thinking: the text of each finished agent.thinking event, in its content.\ncreated_at[gt]: An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.\ncreated_at[gte]: An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.\ncreated_at[lt]: An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.\ncreated_at[lte]: An RFC 3339 UTC time or a date (its start in UTC), compared against the event's processed_at timestamp.\norder: Order of the persisted event sequence: asc or desc",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_listInputs",
@@ -1999,7 +1976,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/inputs",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_listOutputHistory",
@@ -2010,8 +1986,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/outputs/history",
 		readOnly: true,
 		query: '{ page?: string, limit?: string, order?: "asc" | "desc" }',
+		queryFields:
+			"page: Opaque pagination cursor from the previous response's next_page.\nlimit: Maximum number of captures to return (1-10, default 10)\norder: Sort order: asc (oldest first) or desc (newest first)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_listProcesses",
@@ -2022,7 +1999,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/processes",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_listResources",
@@ -2033,8 +2009,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/resources",
 		readOnly: true,
 		query: "{ limit?: string, page?: string }",
+		queryFields:
+			"limit: Maximum resources to return (1–1000). Omit to return all remaining resources.\npage: Opaque cursor from the previous response's next_page.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_listRuns",
@@ -2046,8 +2023,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, order?: "asc" | "desc", handed_off?: "true" | "false" }',
+		queryFields:
+			"page: Opaque pagination cursor from the previous response's next_page.\nlimit: Maximum number of runs to return (1-100, default 20)\norder: Sort order: asc (oldest first) or desc (newest first)\nhanded_off: true lists only the runs handed to a person through one of the agent's handoff_tools; false only the others.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_listSessions",
@@ -2059,8 +2037,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, order?: "asc" | "desc", include_archived?: "true" | "false", agent_id?: string, agent_version?: string, key?: string, title?: string, automation_id?: string, memory_store_id?: string, vault_id?: string, statuses?: ("idle" | "running" | "terminated")[], requires_action?: "true" | "false", metadata?: string[], created_at[gt]?: string, created_at[gte]?: string, created_at[lt]?: string, created_at[lte]?: string }',
+		queryFields:
+			"page: Opaque cursor from a previous response's next_page or prev_page. Omit order or keep the cursor's order. Date filters must still include the cursor position.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort by creation time, asc for oldest first or desc for newest first (default).\ninclude_archived: Include archived results: true or false (default false)\nagent_id: Only sessions created with this agent\nagent_version: Only sessions on this agent version when agent_id is set.\nkey: Only the session created with this key. Cannot be combined with another filter except include_archived.\ntitle: Match a literal part of the session title, ignoring case and surrounding whitespace.\nautomation_id: Only sessions created by this automation.\nmemory_store_id: Only sessions that mount this memory store.\nvault_id: Only sessions created with this vault in vault_ids.\nstatuses: Only sessions in any of these statuses. Repeat to include more than one status.\nrequires_action: Filter by whether a turn is waiting for a tool approval or result.\nmetadata: Only sessions whose metadata holds this pair, written key=value and split at the first =. Repeat to require more than one pair.\ncreated_at[gt]: Only sessions created after this time.\ncreated_at[gte]: Only sessions created at or after this time.\ncreated_at[lt]: Only sessions created before this time.\ncreated_at[lte]: Only sessions created at or before this time.",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_listUsageRequests",
@@ -2071,8 +2050,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/usage/requests",
 		readOnly: true,
 		query: '{ page?: string, limit?: string, order?: "asc" | "desc" }',
+		queryFields:
+			"page: Opaque pagination cursor from the previous response's next_page.\nlimit: Maximum number of model requests to return (1-100, default 10)\norder: Sort order: asc (oldest first) or desc (newest first)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_listWorkspaceCommits",
@@ -2083,8 +2063,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/workspace/commits",
 		readOnly: true,
 		query: "{ page?: string, limit?: string }",
+		queryFields:
+			"page: Opaque pagination cursor from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_listWorkspaceFiles",
@@ -2095,8 +2076,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/workspace/files",
 		readOnly: true,
 		query: "{ path?: string, page?: string, limit?: string }",
+		queryFields:
+			"path: Absolute path of the directory to list. Defaults to /.\npage: Opaque pagination cursor from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_moveWorkspaceFile",
@@ -2121,8 +2103,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/processes/{process_id}/output",
 		readOnly: true,
 		query: "{ after?: string }",
+		queryFields: "after: Read output from this byte on, 0 when omitted",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_replayTurn",
@@ -2135,7 +2117,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		body: "{ turn: integer }",
 		bodyFields: "turn: The turn to replay. It must have ended.",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "sessions_resetContext",
@@ -2184,8 +2165,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/workspace/search",
 		readOnly: true,
 		query: "{ query: string, path?: string, limit?: string }",
+		queryFields:
+			"query: Text to find, matched exactly and case-sensitively within a line\npath: Absolute path of a directory or file to search. Defaults to /.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "sessions_selectRuntime",
@@ -2237,7 +2219,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/sessions/{session_id}/inputs/{input_id}/steer",
 		readOnly: false,
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "sessions_stopProcess",
@@ -2287,8 +2268,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/coding_tasks/{session_id}/artifacts",
 		readOnly: true,
 		query: '{ kind: "diff" | "patch" }',
+		queryFields: "kind: Choose diff for git apply or patch for git am",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "task_status",
@@ -2299,7 +2280,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/coding_tasks/{session_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "usage_getUsageSeries",
@@ -2311,21 +2291,23 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ from?: string, to?: string, agent_id?: string, session_id?: string, automation_id?: string, granularity?: "hour" | "day" }',
+		queryFields:
+			'from: Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.\nto: Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.\nagent_id: Filter to one agent ID.\nsession_id: Filter to one session ID.\nautomation_id: Filter to one automation ID: its own model and decide steps, and the machine and agent time of its Sessions. What those Sessions spent on models is not in it: read that by session_id, which the run\'s agent steps name.\ngranularity: Bucket granularity: "hour" or "day" (default).',
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "usage_listUsage",
 		title: "List workspace usage",
 		description:
-			"List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day.",
+			"List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. They do not depend on limit: send limit=1 when you need only them. automation_id counts what an automation's own model and decide steps spent; for what a Session it opened spent, use session_id.",
 		method: "GET",
 		path: "/v1/usage",
 		readOnly: true,
 		query:
 			'{ from?: string, to?: string, agent_id?: string, session_id?: string, automation_id?: string, actor?: string, limit?: string, page?: string, group_by?: "agent" | "model" | "session" | "actor" }',
+		queryFields:
+			'from: Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.\nto: Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.\nagent_id: Filter to one agent ID.\nsession_id: Filter to one session ID.\nautomation_id: Filter to one automation ID: its own model and decide steps, and the machine and agent time of its Sessions. What those Sessions spent on models is not in it: read that by session_id, which the run\'s agent steps name.\nactor: Only the usage of the turns this person opened: the actor their opening message named, and what subagents used on messages from those turns. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".\nlimit: Maximum number of results to return (1-100, default 50)\npage: The next_page value of the previous page, to read the page after it.\ngroup_by: Also return totals per "agent", "model", "session" or "actor". Actor is the person named by the opening message of the turn, or for a subagent by that of the turn that sent it the message. Requests without a recorded actor share the null group.',
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "vaults_archiveCredential",
@@ -2347,6 +2329,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/vaults/{vault_id}/archive",
 		readOnly: false,
 		query: "{ configuration_sha256?: string }",
+		queryFields:
+			"configuration_sha256: Archive only if the current configuration has this SHA-256.",
 		idempotent: true,
 		destructive: true,
 	},
@@ -2368,7 +2352,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "vaults_createConnectSession",
 		title: "Create a vault connect session",
 		description:
-			"Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser.",
+			"Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it lists services of the catalog, asks for the chosen one's key or sign-in, checks it with the service and saves it into this vault. For a server that is not in the catalog, a person adds the credential in the Dashboard, the CLI or over the HTTP API. Your API key never reaches the browser.",
 		method: "POST",
 		path: "/v1/vaults/{vault_id}/connect_sessions",
 		readOnly: false,
@@ -2376,7 +2360,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		bodyFields:
 			"services: Catalog entry IDs the end user may connect. Each needs a checkable API credential or a registered OAuth client that can sign in to it. Defaults to every such curated entry.\nreturn_url: Public HTTPS URL the browser is sent to after a credential is saved, with status=connected, service, vault_id and credential_id added to its query.\nexpires_in_seconds: Lifetime of the link in seconds (60 to 3600, default 900).",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "vaults_createVault",
@@ -2391,7 +2374,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"display_name: Human-readable vault name\nmetadata: Key-value metadata for the vault.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "vaults_deleteCredential",
@@ -2423,7 +2405,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/vaults/{vault_id}/credentials/{credential_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "vaults_getVault",
@@ -2433,7 +2414,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/vaults/{vault_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "vaults_listCredentials",
@@ -2445,8 +2425,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, order?: "asc" | "desc", include_archived?: "true" | "false" }',
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort order by creation: desc (newest first, the default) or asc\ninclude_archived: Include archived results: true or false (default false)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "vaults_listVaults",
@@ -2458,8 +2439,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, order?: "asc" | "desc", include_archived?: "true" | "false" }',
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort order by creation: desc (newest first, the default) or asc\ninclude_archived: Include archived results: true or false (default false)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "vaults_updateVault",
@@ -2482,12 +2464,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "POST",
 		path: "/v1/webhooks",
 		readOnly: false,
-		body: '{ url: string, description?: string, event_types: ("*" | "agent.created" | "agent.updated" | "agent.archived" | "model.retiring" | "environment.created" | "environment.updated" | "environment.archived" | "environment.deleted" | "session.status_run_started" | "session.status_idled" | "session.status_terminated" | "session.outputs_recorded" | "session.forked" | "workspace.checkpoint" | "workspace.restored" | "automation.created" | "automation.updated" | "automation.paused" | "automation.unpaused" | "automation.archived" | "automation_run.started" | "automation_run.succeeded" | "automation_run.failed" | "automation_run.skipped" | "automation_run.waiting" | "automation_run.cancelled" | "eval_run.completed" | "artifact.created" | "artifact.version_added" | "artifact.deleted" | "vault.created" | "vault.archived" | "vault.deleted" | "vault_credential.created" | "vault_credential.archived" | "vault_credential.deleted" | "vault_credential.reconnect_required" | "memory_store.created" | "memory_store.archived" | "memory_store.deleted" | "file.created" | "file.deleted" | "inbound_channel.delivery_failed" | "inbound_channel.identity_created" | "budget.threshold_reached" | "budget.exceeded" | "webhook.test" | "session.status_idle" | "session.status_running")[], filters?: { agent_ids?: string[], session_ids?: string[], automation_ids?: string[] } }',
+		body: '{ url: string, description?: string, event_types: ("*" | "agent.created" | "agent.updated" | "agent.archived" | "model.retiring" | "environment.created" | "environment.updated" | "environment.archived" | "environment.deleted" | "session.status_run_started" | "session.status_idled" | "session.status_terminated" | "session.outputs_recorded" | "session.forked" | "workspace.checkpoint" | "workspace.restored" | "automation.created" | "automation.updated" | "automation.paused" | "automation.unpaused" | "automation.archived" | "automation_run.started" | "automation_run.succeeded" | "automation_run.failed" | "automation_run.skipped" | "automation_run.waiting" | "automation_run.cancelled" | "eval_run.completed" | "artifact.created" | "artifact.version_added" | "artifact.deleted" | "vault.created" | "vault.archived" | "vault.deleted" | "vault_credential.created" | "vault_credential.archived" | "vault_credential.deleted" | "vault_credential.reconnect_required" | "memory_store.created" | "memory_store.archived" | "memory_store.deleted" | "file.created" | "file.deleted" | "inbound_channel.delivery_failed" | "inbound_channel.identity_created" | "webhook.disabled" | "budget.threshold_reached" | "budget.exceeded" | "webhook.test" | "session.status_idle" | "session.status_running")[], filters?: { agent_ids?: string[], session_ids?: string[], automation_ids?: string[] } }',
 		bodyFields:
 			'url: Public HTTPS destination URL that receives signed webhook POST requests\ndescription: Optional human-readable description for this webhook endpoint\nevent_types: Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, automation_run.waiting each time the run or one of its parallel branches starts to wait for an approval, a signal or a delay, and automation_run.succeeded, skipped, failed or cancelled when it ends. After automation_run.waiting, read the run: wait and branch_waits say what it waits for and until when. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval.\nfilters: Limit the endpoint to the events of some agents, sessions and automations. An event must match every list that is set.',
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "webhooks_deleteWebhook",
@@ -2508,7 +2489,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/webhooks/{webhook_id}/deliveries/{delivery_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "webhooks_getWebhook",
@@ -2518,7 +2498,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/webhooks/{webhook_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "webhooks_listDeliveries",
@@ -2529,8 +2508,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ status?: "pending" | "succeeded" | "failed" | "skipped", page?: string, limit?: string }',
+		queryFields:
+			"status: Only deliveries with this status: pending, succeeded, failed or skipped. After an outage, list the failed and the skipped ones to redeliver them.\npage: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "webhooks_listWebhooks",
@@ -2541,8 +2521,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/webhooks",
 		readOnly: true,
 		query: '{ page?: string, limit?: string, order?: "asc" | "desc", id?: string }',
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort order by creation: desc (newest first, the default) or asc\nid: Filter to a single webhook endpoint ID to check listing readiness in O(1).",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "webhooks_pauseWebhook",
@@ -2595,7 +2576,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "POST",
 		path: "/v1/webhooks/{webhook_id}",
 		readOnly: false,
-		body: '{ url?: string, description?: string, event_types?: ("*" | "agent.created" | "agent.updated" | "agent.archived" | "model.retiring" | "environment.created" | "environment.updated" | "environment.archived" | "environment.deleted" | "session.status_run_started" | "session.status_idled" | "session.status_terminated" | "session.outputs_recorded" | "session.forked" | "workspace.checkpoint" | "workspace.restored" | "automation.created" | "automation.updated" | "automation.paused" | "automation.unpaused" | "automation.archived" | "automation_run.started" | "automation_run.succeeded" | "automation_run.failed" | "automation_run.skipped" | "automation_run.waiting" | "automation_run.cancelled" | "eval_run.completed" | "artifact.created" | "artifact.version_added" | "artifact.deleted" | "vault.created" | "vault.archived" | "vault.deleted" | "vault_credential.created" | "vault_credential.archived" | "vault_credential.deleted" | "vault_credential.reconnect_required" | "memory_store.created" | "memory_store.archived" | "memory_store.deleted" | "file.created" | "file.deleted" | "inbound_channel.delivery_failed" | "inbound_channel.identity_created" | "budget.threshold_reached" | "budget.exceeded" | "webhook.test" | "session.status_idle" | "session.status_running")[], filters?: { agent_ids?: string[], session_ids?: string[], automation_ids?: string[] }, reactivate?: boolean }',
+		body: '{ url?: string, description?: string, event_types?: ("*" | "agent.created" | "agent.updated" | "agent.archived" | "model.retiring" | "environment.created" | "environment.updated" | "environment.archived" | "environment.deleted" | "session.status_run_started" | "session.status_idled" | "session.status_terminated" | "session.outputs_recorded" | "session.forked" | "workspace.checkpoint" | "workspace.restored" | "automation.created" | "automation.updated" | "automation.paused" | "automation.unpaused" | "automation.archived" | "automation_run.started" | "automation_run.succeeded" | "automation_run.failed" | "automation_run.skipped" | "automation_run.waiting" | "automation_run.cancelled" | "eval_run.completed" | "artifact.created" | "artifact.version_added" | "artifact.deleted" | "vault.created" | "vault.archived" | "vault.deleted" | "vault_credential.created" | "vault_credential.archived" | "vault_credential.deleted" | "vault_credential.reconnect_required" | "memory_store.created" | "memory_store.archived" | "memory_store.deleted" | "file.created" | "file.deleted" | "inbound_channel.delivery_failed" | "inbound_channel.identity_created" | "webhook.disabled" | "budget.threshold_reached" | "budget.exceeded" | "webhook.test" | "session.status_idle" | "session.status_running")[], filters?: { agent_ids?: string[], session_ids?: string[], automation_ids?: string[] }, reactivate?: boolean }',
 		bodyFields:
 			'url: New public HTTPS destination URL\ndescription: Updated description for this webhook endpoint\nevent_types: Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, automation_run.waiting each time the run or one of its parallel branches starts to wait for an approval, a signal or a delay, and automation_run.succeeded, skipped, failed or cancelled when it ends. After automation_run.waiting, read the run: wait and branch_waits say what it waits for and until when. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval.\nfilters: Replace the limits on the endpoint (an empty object clears them) to the events of some agents, sessions and automations. An event must match every list that is set.\nreactivate: Set to true to reactivate a paused or auto-disabled endpoint',
 		idempotent: false,
@@ -2624,7 +2605,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"name: Human-readable workspace name.\ndescription: Optional description of the workspace.\nmetadata: Key-value metadata for the workspace.",
 		idempotencyKey: "optional",
 		idempotent: false,
-		destructive: false,
 	},
 	{
 		name: "workspaces_deleteWorkspace",
@@ -2645,7 +2625,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/workspaces/{workspace_id}",
 		readOnly: true,
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "workspaces_listWorkspaces",
@@ -2657,8 +2636,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		query:
 			'{ page?: string, limit?: string, order?: "asc" | "desc", include_archived?: "true" | "false", name?: string }',
+		queryFields:
+			"page: Opaque page token from the previous response's next_page.\nlimit: Maximum number of results to return (1-100, default 50)\norder: Sort order by creation: desc (newest first, the default) or asc\ninclude_archived: Include archived results: true or false (default false)\nname: Filter workspaces whose name contains this substring (case-insensitive).",
 		idempotent: true,
-		destructive: false,
 	},
 	{
 		name: "workspaces_restoreWorkspace",

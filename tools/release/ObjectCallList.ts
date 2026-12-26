@@ -48,6 +48,13 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason: "The previous release leaves it out and waits 30 seconds for the token, as it did.",
+		changes: [
+			"RepositoryMount.token_not_copied is new and optional",
+			"SessionMount.token_not_copied is new and optional",
+		],
+	},
+	{
 		reason: "A session is opened by its own object, or in an object that no release has used yet.",
 		changes: [
 			"SessionDO.init answer.opened is new",
@@ -418,6 +425,12 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason: "Both releases send the URL in its stored form, which each of them accepts.",
+		changes: [
+			'AutomationRepositoryParams.url was Schema.String.check( Schema.isMaxLength(MAX_MOUNT_PATH_LE..., is Schema.String.annotate({ description: "Repository URL, ht...',
+		],
+	},
+	{
 		reason: "A row without it is read as a message that does not repeat.",
 		changes: ["ScheduledInputRow.repeat is new"],
 	},
@@ -574,6 +587,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			'PROJECT_WEBHOOK_EVENT_TYPES may now be "eval_run.completed"',
 			'PROJECT_WEBHOOK_EVENT_TYPES may now be "inbound_channel.identity_created"',
 			'PROJECT_WEBHOOK_EVENT_TYPES may now be "model.retiring"',
+			'PROJECT_WEBHOOK_EVENT_TYPES may now be "webhook.disabled"',
 			"SessionEventFields.session.agent_updated is new",
 			"SessionEventFields.session.machine_used is new",
 			"SessionEventFields.session.model_fallback is new",
@@ -690,5 +704,13 @@ export const acceptedCallChanges: ReadonlyArray<{
 		reason:
 			"The Connection object asks it after a service refused to refresh a sign-in. An API Worker of the previous release has no such method: the object then keeps the sign-in and refreshes it again later, as it did before.",
 		changes: ["ApiWorker.currentOAuthClientSecrets is new"],
+	},
+	{
+		reason:
+			"The same rule in other words: provider credentials, OAuth clients and inbound integrations still hold at most 16 pairs. A session's metadata, which a fork or replay may take past 16, crosses these calls as JSON text, stored as it came. The session's own object decodes it when a turn starts, and a fork made by this release has an object of this release.",
+		changes: [
+			"ResourceMetadata was Schema.Record(Schema.String, MetadataValue), is Schema.Record(Schema.String, MetadataValue).check(Metadat...",
+			"ResourceMetadata was Schema.Record(Schema.String, MetadataValue).check( Metada..., is MetadataPairs.check(Schema.isMaxProperties(MAX_METADATA_P...",
+		],
 	},
 ]

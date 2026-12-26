@@ -90,6 +90,10 @@ const decodeEvent = (json: unknown): WebhookEvent | undefined => {
 			? { ...envelope, data: { type, id, model, retires_on, replaced_by } }
 			: undefined
 	}
+	if (type === "webhook.disabled") {
+		const { reason } = data
+		return isNonEmptyText(reason) ? { ...envelope, data: { type, id, reason } } : undefined
+	}
 	if (type === "inbound_channel.identity_created") {
 		const { identity_id } = data
 		return isNonEmptyText(identity_id)
@@ -235,6 +239,12 @@ type EventDataWithFields =
 			readonly type: "workspace.restored"
 			readonly commit_id: string
 			readonly restored_from: string
+	  }
+	| {
+			/** A Webhook, named by `id`, was turned off because its deliveries failed. */
+			readonly type: "webhook.disabled"
+			/** `redirect` or `sustained_failure`; a newer server may send another. */
+			readonly reason: string
 	  }
 	| {
 			readonly type: "inbound_channel.identity_created"

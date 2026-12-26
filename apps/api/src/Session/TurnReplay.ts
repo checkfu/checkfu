@@ -18,6 +18,7 @@ const ToolResult = Schema.Struct({
 	custom_tool_use_id: Schema.optionalKey(Schema.String),
 	content: Schema.optionalKey(TextContent),
 	is_error: Schema.optionalKey(Schema.Boolean),
+	spilled: Schema.optionalKey(Schema.Boolean),
 })
 const UserMessage = Schema.Struct({ content: TextContent })
 
@@ -35,6 +36,8 @@ const textOf = (content: typeof TextContent.Type | undefined): string =>
 export interface RecordedTurn {
 	readonly message: { readonly seq: number; readonly text: string } | null
 	readonly calls: ReadonlyArray<TurnReplayCall>
+	/** Whether a result came without its content, which is stored apart from its event. */
+	readonly missing_result: boolean
 }
 
 /**
@@ -43,6 +46,7 @@ export interface RecordedTurn {
  */
 export const recordedTurn = (events: ReadonlyArray<SessionEventRow>): RecordedTurn => {
 	let message: RecordedTurn["message"] = null
+	let missing_result = false
 	const uses: Array<typeof ToolUse.Type> = []
 	const results = new Map<string, { readonly content: string; readonly is_error: boolean }>()
 	for (const event of events) {
@@ -59,6 +63,7 @@ export const recordedTurn = (events: ReadonlyArray<SessionEventRow>): RecordedTu
 		} else if (RESULTS.has(event.type)) {
 			const result = Option.getOrUndefined(decodeResult(event.payloadJson))
 			const id = result?.tool_use_id ?? result?.custom_tool_use_id
+			missing_result ||= result?.spilled === true
 			if (result !== undefined && id !== undefined) {
 				results.set(id, { content: textOf(result.content), is_error: result.is_error === true })
 			}
@@ -66,6 +71,7 @@ export const recordedTurn = (events: ReadonlyArray<SessionEventRow>): RecordedTu
 	}
 	return {
 		message,
+		missing_result,
 		calls: uses.flatMap((use) => {
 			const result = results.get(use.tool_use_id)
 			return result === undefined

@@ -1,6 +1,7 @@
 import { formatIssue } from "./RequestFields.ts"
 import { RELEASE_VERSION } from "./ServerVersion.ts"
-import { MemberRole } from "./SchemaPrimitives.ts"
+import { hasPublicHost, isHttpsServerAndPath } from "./WebhookUrl.ts"
+import { MemberRole, RecordedActor } from "./SchemaPrimitives.ts"
 import { RunGoalConfig } from "./RunGoal.ts"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -306,6 +307,7 @@ import {
 	SUBAGENT_TOOL_NAMES,
 	CustomTool,
 	CustomToolName,
+	CustomToolUrl,
 	McpToolset,
 	MAX_CUSTOM_TOOLS,
 	MAX_OPENAPI_TOOLSETS,
@@ -814,26 +816,53 @@ const McpToolsetInput = Schema.Struct({
 	configs: connectorConfigs("mcp_toolset"),
 })
 
-const CustomToolInput = Schema.Struct({
-	...CustomTool.fields,
-	name: CustomToolName.check(
-		Schema.makeFilter(
-			(name) =>
-				(!RESERVED_TOOL_NAMES.includes(name) && !name.startsWith("mcp__")) ||
-				`The custom tool name "${name}" is taken by a built-in tool.`,
-		),
+/** The addresses a tool declaration may name: a request's name public hosts, a saved draft's are read whatever their host. */
+interface ToolAddresses {
+	readonly custom: typeof CustomToolUrl
+	readonly base: typeof OpenApiBaseUrl
+	readonly document: typeof OpenApiDocumentUrl
+	readonly accepts: (url: string) => boolean
+}
+
+const requestAddresses: ToolAddresses = {
+	custom: CustomToolUrl,
+	base: OpenApiBaseUrl,
+	document: OpenApiDocumentUrl,
+	accepts: hasPublicHost,
+}
+
+const draftAddresses: ToolAddresses = {
+	custom: CustomTool.fields.url.schema,
+	base: OpenApiToolset.fields.base_url,
+	document: Schema.String.check(
+		Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
+		Schema.makeFilter(isHttpsServerAndPath),
 	),
-	input_schema: Schema.JsonObject.check(
-		Schema.makeFilter(
-			(schema) => schema["type"] === "object" || 'An input_schema must have type "object".',
+	accepts: () => true,
+}
+
+const customToolInput = ({ custom }: ToolAddresses) =>
+	Schema.Struct({
+		...CustomTool.fields,
+		url: Schema.optionalKey(custom),
+		name: CustomToolName.check(
+			Schema.makeFilter(
+				(name) =>
+					(!RESERVED_TOOL_NAMES.includes(name) && !name.startsWith("mcp__")) ||
+					`The custom tool name "${name}" is taken by a built-in tool.`,
+			),
 		),
-		Schema.makeFilter(
-			(schema) =>
-				JSON.stringify(schema).length <= MAX_CUSTOM_TOOL_INPUT_SCHEMA_LENGTH ||
-				`An input_schema is at most ${MAX_CUSTOM_TOOL_INPUT_SCHEMA_LENGTH} characters of JSON.`,
+		input_schema: Schema.JsonObject.check(
+			Schema.makeFilter(
+				(schema) => schema["type"] === "object" || 'An input_schema must have type "object".',
+			),
+			Schema.makeFilter(
+				(schema) =>
+					JSON.stringify(schema).length <= MAX_CUSTOM_TOOL_INPUT_SCHEMA_LENGTH ||
+					`An input_schema is at most ${MAX_CUSTOM_TOOL_INPUT_SCHEMA_LENGTH} characters of JSON.`,
+			),
 		),
-	),
-})
+	})
 
 /** Maximum byte size allowed for an unfiltered OpenAPI document import (4 MiB). */
 export const MAX_OPENAPI_DOCUMENT_BYTES = 4 * 1024 * 1024
@@ -844,11 +873,11 @@ const openApiConfigs = connectorConfigs("openapi_toolset")
 
 const OpenApiName = McpServerName.check(notBuiltinServer("openapi_toolset"))
 
-const OpenApiImportFields = {
+const openApiImportFields = ({ base }: ToolAddresses) => ({
 	type: Schema.Literal("openapi_toolset"),
 	name: OpenApiName,
 	base_url: Schema.optionalKey(
-		OpenApiBaseUrl.annotate({
+		base.annotate({
 			description:
 				"Where the API is served. Defaults to the document's first https server without variables.",
 		}),
@@ -856,7 +885,7 @@ const OpenApiImportFields = {
 	include: Schema.optionalKey(OpenApiSelection),
 	default_config: OpenApiToolset.fields.default_config,
 	configs: openApiConfigs,
-}
+})
 
 const routingKey = (issue: SchemaIssue.Issue): readonly [PropertyKey, string] | undefined => {
 	switch (issue._tag) {
@@ -909,44 +938,59 @@ const routeToolIssue = (issue: SchemaIssue.Issue): SchemaIssue.Issue => {
 		: issue
 }
 
-const OpenApiToolsetInputs = [
-	Schema.Struct({
-		operations: Schema.Array(
-			Schema.Struct({
-				...OpenApiOperation.fields,
-				input_schema: Schema.optionalKey(
-					Schema.JsonObject.annotate({
-						description:
-							"Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here.",
-					}),
+const openApiToolsetInputs = (urls: ToolAddresses) =>
+	[
+		Schema.Struct({
+			operations: Schema.Array(
+				Schema.Struct({
+					...OpenApiOperation.fields,
+					input_schema: Schema.optionalKey(
+						Schema.JsonObject.annotate({
+							description:
+								"Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here.",
+						}),
+					),
+				}),
+			).check(
+				Schema.isMinLength(1),
+				Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),
+				distinct(
+					(operation: { readonly name: string }) => operation.name,
+					(name) => `An openapi_toolset has two operations named "${name}".`,
 				),
-			}),
-		).check(
-			Schema.isMinLength(1),
-			Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),
-			distinct(
-				(operation: { readonly name: string }) => operation.name,
-				(name) => `An openapi_toolset has two operations named "${name}".`,
 			),
+			...Struct.omit(OpenApiToolset.fields, ["operations"]),
+			base_url: urls.base,
+			name: OpenApiName,
+			configs: openApiConfigs,
+		}).check(
+			Schema.makeFilter(({ source, sign_in }) => {
+				const addresses = [
+					[["source", "base_url"], source?.base_url],
+					[
+						["source", "document_url"],
+						source !== undefined && "document_url" in source ? source.document_url : undefined,
+					],
+					[["sign_in", "base_url"], sign_in?.base_url],
+				] as const
+				const found = addresses.find(([, url]) => url !== undefined && !urls.accepts(url))
+				return found && { path: found[0], issue: "Use a public HTTPS address." }
+			}),
 		),
-		...Struct.omit(OpenApiToolset.fields, ["operations"]),
-		name: OpenApiName,
-		configs: openApiConfigs,
-	}),
-	Schema.Struct({
-		document: Schema.JsonObject.annotate({
-			description:
-				"The API's Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document, read once when the version is created.",
+		Schema.Struct({
+			document: Schema.JsonObject.annotate({
+				description:
+					"The API's Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document, read once when the version is created.",
+			}),
+			...openApiImportFields(urls),
 		}),
-		...OpenApiImportFields,
-	}),
-	Schema.Struct({
-		document_url: OpenApiDocumentUrl.annotate({
-			description: `A public HTTPS URL serving an Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document. The limit is ${MAX_OPENAPI_DOCUMENT_BYTES} bytes, or ${MAX_SELECTED_OPENAPI_DOCUMENT_BYTES} bytes with a nonempty include operation or tag selection. It is read once when the version is created.`,
+		Schema.Struct({
+			document_url: urls.document.annotate({
+				description: `A public HTTPS URL serving an Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document. The limit is ${MAX_OPENAPI_DOCUMENT_BYTES} bytes, or ${MAX_SELECTED_OPENAPI_DOCUMENT_BYTES} bytes with a nonempty include operation or tag selection. It is read once when the version is created.`,
+			}),
+			...openApiImportFields(urls),
 		}),
-		...OpenApiImportFields,
-	}),
-] as const
+	] as const
 
 const AgentToolsetInput = Schema.Struct({
 	...AgentToolset.fields,
@@ -972,77 +1016,80 @@ const BrowserToolsetInput = Schema.Struct({
 	),
 })
 
-const TOOL_TYPES = [
-	McpToolsetInput,
-	CustomToolInput,
-	OpenApiToolsetInputs[0],
-	AgentToolsetInput,
-	BrowserToolsetInput,
-].map((member) => member.fields.type.literal)
+const TOOL_TYPES = [McpToolset, CustomTool, OpenApiToolset, AgentToolset, BrowserToolset].map(
+	(member) => member.fields.type.literal,
+)
+
+const agentToolInput = (urls: ToolAddresses) =>
+	Schema.Union([
+		McpToolsetInput,
+		customToolInput(urls),
+		...openApiToolsetInputs(urls),
+		AgentToolsetInput,
+		BrowserToolsetInput,
+	]).pipe(
+		Schema.middlewareDecoding((decoded) => Effect.mapError(decoded, routeToolIssue)),
+		Schema.middlewareEncoding((encoded) => Effect.mapError(encoded, routeToolIssue)),
+	)
 
 /** Schema for a single tool or toolset declaration accepted when creating or updating an agent. */
-export const AgentToolInput = Schema.Union([
-	McpToolsetInput,
-	CustomToolInput,
-	...OpenApiToolsetInputs,
-	AgentToolsetInput,
-	BrowserToolsetInput,
-]).pipe(
-	Schema.middlewareDecoding((decoded) => Effect.mapError(decoded, routeToolIssue)),
-	Schema.middlewareEncoding((encoded) => Effect.mapError(encoded, routeToolIssue)),
-)
+export const AgentToolInput = agentToolInput(requestAddresses)
 /** Decoded type for a single agent tool or toolset input declaration. */
 export type AgentToolInput = typeof AgentToolInput.Type
 
-const AgentToolsInput = Schema.Array(AgentToolInput).check(
-	distinct(
-		(tool: AgentToolInput) => (tool.type === "mcp_toolset" ? tool.mcp_server_name : undefined),
-		(name) => `Two mcp_toolset entries name "${name}".`,
-	),
-	distinct(
-		(tool: AgentToolInput) => (tool.type === "custom" ? tool.name : undefined),
-		(name) => `Two custom tools are named "${name}".`,
-	),
-	distinct(
-		(tool: AgentToolInput) => (tool.type === "openapi_toolset" ? tool.name : undefined),
-		(name) => `Two openapi_toolset entries are named "${name}".`,
-	),
-	Schema.makeFilter(
-		(tools: ReadonlyArray<AgentToolInput>) =>
-			tools.filter((tool) => tool.type === "custom").length <= MAX_CUSTOM_TOOLS ||
-			`An agent has at most ${MAX_CUSTOM_TOOLS} custom tools.`,
-	),
-	Schema.makeFilter(
-		(tools: ReadonlyArray<AgentToolInput>) =>
-			tools.filter((tool) => tool.type === "openapi_toolset").length <= MAX_OPENAPI_TOOLSETS ||
-			`An agent has at most ${MAX_OPENAPI_TOOLSETS} openapi_toolset entries.`,
-	),
-	Schema.makeFilter(
-		(tools: ReadonlyArray<AgentToolInput>) =>
-			tools.filter((tool) => tool.type === "agent_toolset").length <= 1 ||
-			"An agent has at most one agent_toolset entry.",
-	),
-	Schema.makeFilter(
-		(tools: ReadonlyArray<AgentToolInput>) =>
-			tools.filter((tool) => tool.type === "browser_toolset").length <= 1 ||
-			"An agent has at most one browser_toolset entry.",
-	),
-	Schema.makeFilter((tools: ReadonlyArray<AgentToolInput>) => {
-		if (!tools.some((tool) => tool.type === "browser_toolset")) {
-			return true
-		}
-		const taken = tools.find(
-			(tool) =>
-				tool.type === "custom" && (BROWSER_TOOL_NAMES as ReadonlyArray<string>).includes(tool.name),
-		)
-		return (
-			taken === undefined ||
-			taken.type !== "custom" ||
-			`A custom tool cannot be named "${taken.name}" on an agent with a browser_toolset.`
-		)
-	}),
-	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 2),
-)
+const agentToolsInput = (tool: typeof AgentToolInput) =>
+	Schema.Array(tool).check(
+		distinct(
+			(tool: AgentToolInput) => (tool.type === "mcp_toolset" ? tool.mcp_server_name : undefined),
+			(name) => `Two mcp_toolset entries name "${name}".`,
+		),
+		distinct(
+			(tool: AgentToolInput) => (tool.type === "custom" ? tool.name : undefined),
+			(name) => `Two custom tools are named "${name}".`,
+		),
+		distinct(
+			(tool: AgentToolInput) => (tool.type === "openapi_toolset" ? tool.name : undefined),
+			(name) => `Two openapi_toolset entries are named "${name}".`,
+		),
+		Schema.makeFilter(
+			(tools: ReadonlyArray<AgentToolInput>) =>
+				tools.filter((tool) => tool.type === "custom").length <= MAX_CUSTOM_TOOLS ||
+				`An agent has at most ${MAX_CUSTOM_TOOLS} custom tools.`,
+		),
+		Schema.makeFilter(
+			(tools: ReadonlyArray<AgentToolInput>) =>
+				tools.filter((tool) => tool.type === "openapi_toolset").length <= MAX_OPENAPI_TOOLSETS ||
+				`An agent has at most ${MAX_OPENAPI_TOOLSETS} openapi_toolset entries.`,
+		),
+		Schema.makeFilter(
+			(tools: ReadonlyArray<AgentToolInput>) =>
+				tools.filter((tool) => tool.type === "agent_toolset").length <= 1 ||
+				"An agent has at most one agent_toolset entry.",
+		),
+		Schema.makeFilter(
+			(tools: ReadonlyArray<AgentToolInput>) =>
+				tools.filter((tool) => tool.type === "browser_toolset").length <= 1 ||
+				"An agent has at most one browser_toolset entry.",
+		),
+		Schema.makeFilter((tools: ReadonlyArray<AgentToolInput>) => {
+			if (!tools.some((tool) => tool.type === "browser_toolset")) {
+				return true
+			}
+			const taken = tools.find(
+				(tool) =>
+					tool.type === "custom" &&
+					(BROWSER_TOOL_NAMES as ReadonlyArray<string>).includes(tool.name),
+			)
+			return (
+				taken === undefined ||
+				taken.type !== "custom" ||
+				`A custom tool cannot be named "${taken.name}" on an agent with a browser_toolset.`
+			)
+		}),
+		Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 2),
+	)
+
+const AgentToolsInput = agentToolsInput(AgentToolInput)
 
 /** HTTP API middleware enforcing payload size limits on memory endpoints. */
 export class MemoryBodyLimit extends HttpApiMiddleware.Service<MemoryBodyLimit>()(
@@ -1262,6 +1309,11 @@ export type UpdateAgentBody = typeof UpdateAgentBody.Type
 export const AgentDraftChanges = Schema.Struct({
 	...Struct.omit(UpdateAgentBody.fields, ["version", "target"]),
 	name: Schema.optionalKey(AgentName.annotate({ description: "Updated agent name" })),
+	tools: Schema.optionalKey(
+		agentToolsInput(agentToolInput(draftAddresses)).annotate({
+			description: "Replacement list of the agent's tool declarations",
+		}),
+	),
 	subagents: Schema.optionalKey(
 		Schema.NullOr(AgentSubagents).annotate({ description: REPLACEMENT_SUBAGENTS_DESCRIPTION }),
 	),
@@ -2090,7 +2142,7 @@ export const SessionRunResource = Schema.Struct({
 	session_id: SessionId,
 	turn: PositiveInt,
 	status: mayGrow(SessionRunStatus),
-	actor: Schema.NullOr(Actor)
+	actor: Schema.NullOr(RecordedActor)
 		.annotate({
 			description:
 				"The person the run is for: the actor of the message that started it. Null when that message named no one.",
@@ -3238,6 +3290,66 @@ const AutomationInitialEvents = Schema.Array(AutomationInitialEvent).check(
 	Schema.isMaxLength(1),
 )
 
+const toolTargetsOf = (
+	node: AutomationNodes[string],
+): ReadonlyArray<readonly [path: ReadonlyArray<string>, url: string]> => {
+	const [action, at] = node.type === "each" ? [node.do, ["do"]] : [node, []]
+	switch (action.type) {
+		case "tool":
+			return [[[...at, "target", "url"], action.target.url]]
+		case "code":
+			return Object.entries(action.tools ?? {}).map(([name, { target }]) => [
+				[...at, "tools", name, "target", "url"],
+				target.url,
+			])
+		default:
+			return []
+	}
+}
+
+const PUBLIC_SERVER = "Use a public HTTPS address for the tool's server."
+const PUBLIC_FEED = "Use a public HTTPS address for the polled feed."
+
+const connectionHostProblem = (connections: Readonly<Record<string, string>>) => {
+	const found = Object.entries(connections).find(([, url]) => !hasPublicHost(url))
+	return found === undefined ? undefined : { path: [found[0]], issue: PUBLIC_SERVER }
+}
+
+const nodeHostProblem = (nodes: AutomationNodes) => {
+	for (const [name, node] of Object.entries(nodes)) {
+		for (const [path, url] of toolTargetsOf(node)) {
+			if (!url.startsWith("connection:") && !hasPublicHost(url)) {
+				return { path: [name, ...path], issue: PUBLIC_SERVER }
+			}
+		}
+	}
+	return undefined
+}
+
+const pollingHostProblem = (polling: AutomationPolling | null) =>
+	polling === null || !("url" in polling) || hasPublicHost(polling.url)
+		? undefined
+		: { path: ["url"], issue: PUBLIC_FEED }
+
+/** The addresses a definition sends. One already stored is read whatever its host, so only requests ask this. */
+const definitionHostProblem = (definition: {
+	readonly connections?: Readonly<Record<string, string>>
+	readonly nodes?: AutomationNodes
+	readonly polling?: AutomationPolling | null
+}) => {
+	const problems = [
+		["connections", connectionHostProblem(definition.connections ?? {})],
+		["nodes", nodeHostProblem(definition.nodes ?? {})],
+		["polling", pollingHostProblem(definition.polling ?? null)],
+	] as const
+	for (const [field, problem] of problems) {
+		if (problem !== undefined) {
+			return { path: [field, ...problem.path], issue: problem.issue }
+		}
+	}
+	return undefined
+}
+
 const automationGraphFields = {
 	connections: Schema.optionalKey(AutomationConnections),
 	run_budget_micro_usd: Schema.optionalKey(AutomationRunBudget),
@@ -3277,7 +3389,10 @@ export const CreateAutomationBody = Schema.Struct({
 	),
 	agent: Schema.optionalKey(AutomationAgentReference),
 	environment_id: Schema.optionalKey(
-		ResourceId.annotate({ description: "Default Environment for agent nodes" }),
+		ResourceId.annotate({
+			description:
+				"Default Environment for agent nodes. An agent or batch node needs one, here or of its own: an automation does not use the workspace's default Environment.",
+		}),
 	),
 	initial_events: Schema.optionalKey(
 		AutomationInitialEvents.annotate({
@@ -3305,7 +3420,7 @@ export const CreateAutomationBody = Schema.Struct({
 	run_budget_micro_usd: automationGraphFields.run_budget_micro_usd,
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
-})
+}).check(Schema.makeFilter(definitionHostProblem))
 /** Decoded request body type for creating a new automation workflow. */
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
 
@@ -3380,6 +3495,10 @@ export const SaveAutomationDraftBody = Schema.Struct({
 					issue: "Expected a name without line breaks or other control characters",
 				},
 	),
+	Schema.makeFilter(({ definition }) => {
+		const problem = definitionHostProblem(definition)
+		return problem && { path: ["definition", ...problem.path], issue: problem.issue }
+	}),
 )
 /** Decoded request body type for saving an automation draft revision. */
 export type SaveAutomationDraftBody = typeof SaveAutomationDraftBody.Type
@@ -3504,7 +3623,7 @@ export const UpdateAutomationBody = Schema.Struct({
 	),
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
-})
+}).check(Schema.makeFilter(definitionHostProblem))
 /** Decoded request body type for updating an automation. */
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
@@ -4650,7 +4769,7 @@ export const TestAutomationBody = Schema.Struct({
 		description:
 			"Sample delivery to evaluate against: body is the trigger data, with optional type, source, event and scheduled_at.",
 	}),
-})
+}).check(Schema.makeFilter(definitionHostProblem))
 /** Decoded request body type for dry-running or previewing an automation. */
 export type TestAutomationBody = typeof TestAutomationBody.Type
 
@@ -9238,9 +9357,7 @@ export const CodingTaskInput = Schema.Struct({
 	),
 	agent: ResourceId.annotate({ description: "Agent ID for the coding task" }),
 	environment_id: CreateSessionBody.fields.environment_id,
-	repository: GitHubRepositoryParams.fields.url
-		.check(Schema.isMinLength(1))
-		.annotate({ description: "HTTPS repository URL to clone" }),
+	repository: GitHubRepositoryParams.fields.url,
 	checkout: GitHubRepositoryParams.fields.checkout,
 	task: Schema.String.check(
 		Schema.isMinLength(1),
@@ -9350,7 +9467,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Create a session")
 			.annotate(
 				OpenApi.Description,
-				`Create an agent instance in an environment. Include initial user messages to start work immediately, and resources to give the agent GitHub repositories, files or memory stores. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes.`,
+				`Create an agent instance in an environment. Include initial user messages to start work immediately, resources to give the agent GitHub repositories, files or memory stores, and vault_ids to let it use the credentials of a vault with its tools. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -9857,7 +9974,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Run an eval set")
 			.annotate(
 				OpenApi.Description,
-				"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
+				"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. These sessions get no vault, so a tool that needs a credential from one fails. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "evalRuns",
@@ -9967,7 +10084,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			query: { limit: Schema.optionalKey(ListLimitFromString), page: Schema.optionalKey(NextPage) },
 			success: listResponse(
 				Schema.Struct({
-					actor: Actor,
+					actor: RecordedActor,
 					runs: NonNegativeInt,
 					first_seen_at: Schema.DateTimeUtc,
 					last_seen_at: Schema.DateTimeUtc,
@@ -11057,7 +11174,7 @@ const Automations = HttpApiGroup.make("automations")
 	)
 	.add(
 		HttpApiEndpoint.post("testTools", "/v1/automations/test_tools", {
-			payload: Schema.Struct(automationGraphFields),
+			payload: Schema.Struct(automationGraphFields).check(Schema.makeFilter(definitionHostProblem)),
 			success: AutomationToolReadiness,
 			error: BodyErrors,
 		})
@@ -11956,7 +12073,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Cancel an automation run")
 			.annotate(
 				OpenApi.Description,
-				"Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
+				"Cancel a queued, running, or waiting workflow. A run that is already cancelled gets the same answer again; one that succeeded or failed answers 409. Pass node when the cancellation should apply only to a specific active wait.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",
@@ -12794,7 +12911,7 @@ const Vaults = HttpApiGroup.make("vaults")
 			.annotate(OpenApi.Summary, "Create a vault connect session")
 			.annotate(
 				OpenApi.Description,
-				"Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser.",
+				"Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it lists services of the catalog, asks for the chosen one's key or sign-in, checks it with the service and saves it into this vault. For a server that is not in the catalog, a person adds the credential in the Dashboard, the CLI or over the HTTP API. Your API key never reaches the browser.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "vaults.connectSessions",
@@ -14736,7 +14853,10 @@ const usageRangeQuery = {
 	agent_id: Schema.optionalKey(AgentId.annotate({ description: "Filter to one agent ID." })),
 	session_id: Schema.optionalKey(SessionId.annotate({ description: "Filter to one session ID." })),
 	automation_id: Schema.optionalKey(
-		AutomationId.annotate({ description: "Filter to one automation ID." }),
+		AutomationId.annotate({
+			description:
+				"Filter to one automation ID: its own model and decide steps, and the machine and agent time of its Sessions. What those Sessions spent on models is not in it: read that by session_id, which the run's agent steps name.",
+		}),
 	),
 }
 
@@ -14766,7 +14886,7 @@ const Usage = HttpApiGroup.make("usage")
 			.annotate(OpenApi.Summary, "List workspace usage")
 			.annotate(
 				OpenApi.Description,
-				"List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day.",
+				"List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. They do not depend on limit: send limit=1 when you need only them. automation_id counts what an automation's own model and decide steps spent; for what a Session it opened spent, use session_id.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "usage",

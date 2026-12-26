@@ -274,6 +274,18 @@ describe("Code Mode MCP", () => {
 		expect(await bodyFields("agents_archiveAgent", "agents_archiveAgent")).toBeUndefined()
 	})
 
+	it("says what each query parameter means when an endpoint is searched by name, and not in a list", async () => {
+		const queryFields = async (query: string) => {
+			const { result } = await callServedTool("search", { query, limit: 25 })
+			const { endpoints } = result.structuredContent as {
+				endpoints: Array<{ name: string; queryFields?: string }>
+			}
+			return endpoints.find((endpoint) => endpoint.name === "usage_listUsage")?.queryFields
+		}
+		expect(await queryFields("usage_listUsage")).toMatch(/^from: Inclusive start/mu)
+		expect(await queryFields("list workspace usage")).toBeUndefined()
+	})
+
 	it("finds endpoints under a prefix that names a resource or leaves out /v1", async () => {
 		const names = async (path_prefix: string) => {
 			const { result } = await callServedTool("search", { path_prefix, limit: 25 })
@@ -381,6 +393,9 @@ describe("Code Mode MCP", () => {
 		["why is my webhook not sending", "webhooks_listWebhooks"],
 		["turn a webhook back on", "webhooks_resumeWebhook"],
 		["which credential was refused", "sessions_listEvents"],
+		["a/b test", "agents_changeExperiment"],
+		["ab test two prompts of an agent", "agents_changeExperiment"],
+		["split traffic between two versions", "agents_changeExperiment"],
 		["make room in a memory store", "memoryStores_createMemory"],
 	])("lists the endpoint for %s among the first three", async (query, name) => {
 		const { result } = await callServedTool("search", { query, limit: 3 })
