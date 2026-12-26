@@ -1078,7 +1078,7 @@ export const AgentForm = Html.component({
 										},
 									})
 								: null,
-							h.div.attrs(sx(styles.formActions)).children(
+							h.div.attrs({ "data-form-buttons": "", ...sx(styles.formActions) }).children(
 								base === null && hasDraft && model.submission === null
 									? Button(h, { variant: "ghost" })
 											.on("click", Message.DiscardCreateDraft())

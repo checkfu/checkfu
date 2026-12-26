@@ -52,6 +52,7 @@ import { workflowApi } from "../workflow-api.ts"
 import { WorkflowDraftEditorContext } from "../workflow-draft.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import {
 	blockDraftNavigation,
 	DraftDiscard,
@@ -3472,16 +3473,19 @@ const AutomationWorkflow = Html.component({
 			return h.section
 				.attrs({ "aria-labelledby": "automation-workflow-heading", ...sx(styles.stack) })
 				.children(
-					h.div
-						.attrs(sx(styles.row))
-						.children(
-							h.h2
-								.attrs({ id: "automation-workflow-heading", ...sx(ui.label, ui.fill) })
-								.children("Workflow"),
-							order === null || defaultGraph || model.source !== null
-								? null
-								: button(showMap ? "Show list" : "Show map", Message.ToggleMap()),
-						),
+					h.div.attrs(sx(styles.row)).children(
+						h.h2
+							.attrs({
+								id: "automation-workflow-heading",
+								tabindex: "-1",
+								...sx(ui.label, ui.fill),
+							})
+							.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
+							.children("Workflow"),
+						order === null || defaultGraph || model.source !== null
+							? null
+							: button(showMap ? "Show list" : "Show map", Message.ToggleMap()),
+					),
 					model.saveRecovery === "signed-out"
 						? Callout(h, "error", [
 								h.p.children("Your session expired. Sign in again, then retry the workflow save."),
