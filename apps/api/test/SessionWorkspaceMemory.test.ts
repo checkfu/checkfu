@@ -77,7 +77,9 @@ const sessionWithMemory = async (sessionId: string) => {
 	const folder = makeFolder(host)
 	/** How many of the next changes the store is too busy to take. */
 	const busy = { changes: 0 }
-	const mounts = [{ name: "notes", id: "memstore_notes", access: "read_write" }]
+	const mounts: Array<{ name: string; id?: string; access: string }> = [
+		{ name: "notes", id: "memstore_notes", access: "read_write" },
+	]
 	const machine = {
 		/** Whether the machine fails the next write of mounted files. */
 		failsWrite: false,
@@ -164,7 +166,7 @@ const sessionWithMemory = async (sessionId: string) => {
 		admitted: boolean,
 		storeId: string | undefined,
 	): MemoryOutcome => {
-		if (storeId !== undefined && !mounts.some(({ id }) => id === storeId)) {
+		if (storeId !== undefined && !mounts.some(({ id }) => id === undefined || id === storeId)) {
 			return { ok: false, code: "EROFS", message: "The session no longer has that store." }
 		}
 		if (busy.changes > 0) {
@@ -337,6 +339,19 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		session.folder.set(`/mnt/memory/${name}/b.md`, "later")
 		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("unsaved-memory")
 		expect(Object.fromEntries(session.store)).toEqual({ "/a.md": "a", "/b.md": "later" })
+	})
+
+	it("keep unsaved text aside when the API no longer says which store it is", async () => {
+		using session = await sessionWithMemory("sess_memory_store_unnamed")
+		await session.bash("true")
+		session.folder.set(`${FOLDER}a.md`, "mine")
+		session.store.set("/a.md", "theirs")
+		session.mounts.splice(0, 1, { name: "notes", access: "read_write" })
+		const said = JSON.stringify((await session.bash("true")).content)
+		expect(said).toContain("could not be matched to the memory store attached now")
+		expect(session.folder.get("/mnt/unsaved-memory/notes/a.md")).toBe("mine")
+		expect(session.folder.get(`${FOLDER}a.md`)).toBe("theirs")
+		expect(session.store.get("/a.md")).toBe("theirs")
 	})
 
 	it("keep unsaved text aside when writing the other store's folder stops half way", async () => {
