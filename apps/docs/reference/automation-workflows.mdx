@@ -189,6 +189,8 @@ Every resource step also has an `error` exit. In YAML projects, `memory_store_id
 | Read Sessions         | `type: sessions`                 | `agent_id`, `limit` (≤50), `status?`                                                                                                                                                                                     | `{ sessions, count }` on `out`, or `none` when no new Session matches. Each Session has its ID, title, creation time and recent transcript. |
 | Message Session       | `type: message`                  | `session_id`, `text`                                                                                                                                                                                                     | `{ session_id }` on `out`. The message can start another model turn in that Session.                                                        |
 
+When a Message Session step writes to the Session of a chat conversation, the Agent's answer is [not posted in the chat by itself](/concepts/channels#conversations-proactive-sends-typing-and-approvals).
+
 ## Testing, step preview, and calibration
 
 - **Check MCP tools**: Run `checkfu automations test-tools` or `client.automations.testTools(graph)` to verify every MCP catalog tool and credential without invoking them.

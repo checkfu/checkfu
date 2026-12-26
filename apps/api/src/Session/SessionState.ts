@@ -7,7 +7,7 @@ import type {
 	SessionRuntime,
 } from "@checkfu/domain/Session"
 import type { PublishedTurn, Unattended } from "@checkfu/pi/session-protocol"
-import type { WorkspaceId, WorkspaceModel } from "@checkfu/sdk/Schemas"
+import type { BudgetStop, WorkspaceId, WorkspaceModel } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import {
 	MAX_RECOVERY_STRIKES,
@@ -56,6 +56,9 @@ export const isAutoDrainableStopReason = (
 	reason === "error" ||
 	reason === "recovery_exhausted"
 
+/** The limit that stopped a turn's spend; `unread` when one could not be asked. */
+export type SpendStopLimit = NonNullable<BudgetStop["limit"]> | "unread"
+
 /** Actual-spend counters and limits tracked inside `SessionCoreState`. */
 export interface SessionSpendState {
 	readonly limitMicroUsd: number | undefined
@@ -70,6 +73,8 @@ export interface SessionSpendState {
 	readonly tenantBudgetBlocked: boolean
 	/** Why a spend guard refused a model request in the current turn; cleared by the next turn. */
 	readonly turnSpendStop?: "budget_reached" | "budget_unavailable"
+	/** Which limit that was, or which one stopped the turn at twice its amount; cleared by the next turn. */
+	readonly turnSpendLimit?: SpendStopLimit
 }
 
 /** In-flight tool invocation tracked on the active session turn. */
@@ -246,6 +251,8 @@ export type SessionAction =
 	| {
 			readonly type: "spend_refused"
 			readonly reason: "budget_reached" | "budget_unavailable"
+			/** Left out by a caller on the previous release. */
+			readonly limit?: SpendStopLimit
 	  }
 	| { readonly type: "recovery_strike"; readonly atMs: number }
 	| {
@@ -279,8 +286,18 @@ export const reduceSession = (
 		failedByRecoveryExhaustion: false,
 	})
 
-	const stopForSpend = (next: SessionCoreState): SessionTransitionResult => ({
-		...unchanged({ ...next, spend: { ...next.spend, tenantBudgetBlocked: true } }),
+	const stopForSpend = (
+		next: SessionCoreState,
+		limit: "session" | "workspace",
+	): SessionTransitionResult => ({
+		...unchanged({
+			...next,
+			spend: {
+				...next.spend,
+				tenantBudgetBlocked: true,
+				...(next.spend.tenantBudgetBlocked ? {} : { turnSpendLimit: limit }),
+			},
+		}),
 		abortedForRunawaySpend: state.status === "running" && !isStoppedBySpend(state),
 	})
 
@@ -420,7 +437,7 @@ export const reduceSession = (
 			}
 			const settled = { ...state, spend: nextSpend }
 			return state.status === "running" && shouldAbortSessionSpend(nextSpend)
-				? stopForSpend(settled)
+				? stopForSpend(settled, "session")
 				: unchanged(settled)
 		}
 
@@ -438,13 +455,16 @@ export const reduceSession = (
 							spend: {
 								...state.spend,
 								turnSpendStop: action.reason,
+								...(action.limit === undefined || isStoppedBySpend(state)
+									? {}
+									: { turnSpendLimit: action.limit }),
 							},
 						}
 					: state,
 			)
 
 		case "tenant_budget_stop":
-			return stopForSpend(state)
+			return stopForSpend(state, "workspace")
 
 		case "recovery_strike": {
 			if (state.status !== "running") {

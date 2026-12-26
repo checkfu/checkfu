@@ -320,7 +320,7 @@ def _settle(outcome, request, repeatable, unknown):
         return outcome
     except (APIError, httpx.TransportError) as error:
         # `upload` takes no key: a call without bytes makes its own, for its own tries.
-        upload = request["url"] == _FILES
+        upload = request["method"] == "POST" and request["url"] == _FILES
         key = None if upload else request.get("headers", {}).get("Idempotency-Key")
         # Only the body says that a refused batch of events was taken in part.
         lost = isinstance(outcome, httpx.Response) and _BODY_LOST in outcome.extensions

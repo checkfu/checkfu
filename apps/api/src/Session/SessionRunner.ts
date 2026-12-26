@@ -124,7 +124,7 @@ import {
 	isStoppedBySpend,
 	isAutoDrainableStopReason,
 } from "./SessionState.ts"
-import type { OpenSessionInput } from "./SessionState.ts"
+import type { OpenSessionInput, SpendStopLimit } from "./SessionState.ts"
 import {
 	admitUnderLimits,
 	admitWithParent,
@@ -646,18 +646,18 @@ const noopEnsureTurnActive: SessionRunnerService["ensureTurnActive"] = () => Eff
 /** Tells the Automation run whose budget holds a Session what it has spent, and asks whether it may go on. */
 export const reportToRun = (
 	held: SessionRunBudgetReport | null,
-): Effect.Effect<RunBudgetStanding> =>
+): Effect.Effect<RunBudgetStanding | "unread"> =>
 	held === null
 		? Effect.succeed("open")
 		: Effect.gen(function* () {
 				const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
 				return automations === undefined
-					? "budget_unavailable"
+					? "unread"
 					: yield* runBudgetStanding(automations, held.runId, held.report)
-			}).pipe(Effect.catchDefect(() => Effect.succeed("budget_unavailable" as const)))
+			}).pipe(Effect.catchDefect(() => Effect.succeed("unread" as const)))
 
-// Names the budget a budget stop came from, read when the stop is written. None blocking means the
-// session's own spend limit stopped the turn; a workspace that cannot answer names none.
+// The workspace budget that blocks the session now. A null budget means none does; null, that the workspace
+// could not answer.
 const budgetStopOf = (
 	tenants: Pick<TenantClientService, "forTenant">,
 	workspaceId: string,
@@ -1590,12 +1590,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 				first?.type === "needs_budget_stop"
 					? yield* stub.endTurnSegment({
 							...input,
-							budgetStop: yield* budgetStopOf(
-								tenants,
-								workspaceId,
-								first.agentId,
-								sessionId,
-								first.reason,
+							budgetStop: yield* Effect.map(
+								budgetStopOf(tenants, workspaceId, first.agentId, sessionId, first.reason),
+								(stop) =>
+									stop === null || (stop.budget === null && first.limit === undefined)
+										? null
+										: { ...stop, limit: "workspace" as const },
 							),
 						})
 					: first
@@ -3384,15 +3384,18 @@ export const makeSessionRunner = Effect.gen(function* () {
 				nowMs,
 			})
 			// Refusing a turn's call ends the turn through its failure; calls already sent finish.
-			const refuse = (reason: "budget_reached" | "budget_unavailable") =>
+			const refuse = (reason: "budget_reached" | "budget_unavailable", limit: SpendStopLimit) =>
 				Effect.as(
 					isContextChangeRequest(input.request_id)
 						? Effect.void
-						: stub.applyAction({ type: "spend_refused", reason }),
+						: stub.applyAction({ type: "spend_refused", reason, limit }),
 					{ allowed: false as const, reason },
 				)
 			if (budget === "blocked" || budget === "unavailable" || budget === "unpriced") {
-				return yield* refuse(budget === "blocked" ? "budget_reached" : "budget_unavailable")
+				return yield* refuse(
+					budget === "blocked" ? "budget_reached" : "budget_unavailable",
+					budget === "unavailable" ? "unread" : "workspace",
+				)
 			}
 			const run = yield* reportToRun(
 				decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id ===
@@ -3400,8 +3403,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 					? null
 					: yield* stub.getRunBudgetReport(input.request_id, input.turn),
 			)
+			if (run === "unread") {
+				return yield* refuse("budget_unavailable", run)
+			}
 			if (run === "budget_reached" || run === "budget_unavailable") {
-				return yield* refuse(run)
+				return yield* refuse(run, "automation_run")
 			}
 			const parent = subagentParentOf(snapshot)
 			const held =
@@ -3416,7 +3422,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 								: { max_cost_micro_usd: input.max_cost_micro_usd }),
 						})
 			if (held?.allowed === false) {
-				return held.reason === "turn_ended" ? held : yield* refuse(held.reason)
+				return held.reason === "turn_ended" ? held : yield* refuse(held.reason, "parent_session")
 			}
 			// Admission is checked again with the request recorded in one step, after the await above.
 			const request = {
@@ -3441,8 +3447,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					request_id: input.request_id,
 				})
 			}
+			// The session kept its own refusal, and which limit it was, with the answer.
 			if (!own.allowed) {
-				return own.reason === "turn_ended" ? own : yield* refuse(own.reason)
+				return own
 			}
 			return held?.capped === true || run === "within" ? { ...own, capped: true as const } : own
 		})

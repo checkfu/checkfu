@@ -169,6 +169,12 @@ const Message = UiSchema.TaggedEnum({
 })
 type Message = typeof Message.Type
 
+/** A turn can save 500 files and skip more; the library pages through the rest. */
+const FILES_SHOWN = 20
+const SKIPPED_SHOWN = 5
+
+const savedInTurn = ({ origin }: File) => (origin.type === "session" ? origin.turn : 0)
+
 const canRecheck = (outputs: JsonSessionOutputs | undefined, turn: number) =>
 	outputs !== undefined && outputs.turn < turn
 
@@ -273,109 +279,130 @@ export const SessionOutput = Html.component({
 			const showing = model.file?.id
 			const preview = valueOf(h.queries.preview)
 			const previewError = errorOf(h.queries.preview)
+			const library = hrefWith("/files", { session_id: h.props.sessionId, from: h.props.from })
 			const list = (files: ReadonlyArray<File>, group: string): View.Content<Message> | null =>
 				files.length === 0
 					? null
-					: h.ul.attrs(sx(styles.files)).children(
-							files.map((file) => {
-								const sessionHref = hrefWith("/sessions/new", { file: file.id, from: h.props.from })
-								const automationHref = hrefWith("/automations/new", { file: file.id })
-								const open = showing === file.id && model.fileGroup === group
-								return h.li
-									.key(file.id)
-									.attrs(sx(styles.file))
-									.children(
-										h.div.attrs(sx(styles.fileRow)).children(
-											h.div
-												.attrs(sx(ui.shrinkable))
-												.children(
-													h.p.attrs(sx(styles.filename)).children(file.filename),
-													h.p
-														.attrs(sx(ui.caption))
-														.children(
-															byteSize(file.size),
-															file.origin.type === "session"
-																? ` · Turn ${file.origin.turn} · ${file.origin.path}`
-																: "",
-														),
-												),
-											h.div.attrs(sx(styles.row)).children(
-												previewKind(file) === undefined
-													? null
-													: Button(h, { variant: "ghost", size: "sm" })
-															.attrs({
-																"aria-label": `Preview ${file.filename}`,
-																"aria-expanded": open ? "true" : "false",
-															})
-															.on("click", Message.Preview({ file, group }))
-															.children(open ? "Hide preview" : "Preview"),
-												actionLink(
-													h,
-													sessionHref,
-													Message.Navigate({ href: sessionHref }),
-													"outline",
-												)
-													.attr("aria-label", `Use in new session: ${file.filename}`)
-													.children("Use in new session"),
-												actionLink(
-													h,
-													automationHref,
-													Message.Navigate({ href: automationHref }),
-													"outline",
-												)
-													.attr("aria-label", `Use in new automation: ${file.filename}`)
-													.children("Use in new automation"),
-												Button(h, { variant: "outline", size: "sm" })
-													.attr("aria-label", `Download ${file.filename}`)
-													.disabled(model.downloading)
-													.on("click", Message.Download({ file }))
-													.children("Download"),
-											),
+					: h.div.attrs(sx(styles.stack)).children(
+							files.length <= FILES_SHOWN
+								? null
+								: h.p
+										.attrs(sx(ui.hint))
+										.children(
+											`The newest ${FILES_SHOWN} of ${files.length} files. `,
+											actionLink(
+												h,
+												library,
+												Message.Navigate({ href: library }),
+												"outline",
+											).children("See all files of this session"),
 										),
-										!open
-											? null
-											: h.div
-													.attrs({
-														"aria-label": `Preview of ${file.filename}`,
-														...sx(styles.stack),
-													})
-													.children(
-														previewError === undefined
+							h.ul.attrs(sx(styles.files)).children(
+								files
+									.toSorted((left, right) => savedInTurn(right) - savedInTurn(left))
+									.slice(0, FILES_SHOWN)
+									.map((file) => {
+										const sessionHref = hrefWith("/sessions/new", {
+											file: file.id,
+											from: h.props.from,
+										})
+										const automationHref = hrefWith("/automations/new", { file: file.id })
+										const open = showing === file.id && model.fileGroup === group
+										return h.li
+											.key(file.id)
+											.attrs(sx(styles.file))
+											.children(
+												h.div.attrs(sx(styles.fileRow)).children(
+													h.div
+														.attrs(sx(ui.shrinkable))
+														.children(
+															h.p.attrs(sx(styles.filename)).children(file.filename),
+															h.p
+																.attrs(sx(ui.caption))
+																.children(
+																	byteSize(file.size),
+																	file.origin.type === "session"
+																		? ` · Turn ${file.origin.turn} · ${file.origin.path}`
+																		: "",
+																),
+														),
+													h.div.attrs(sx(styles.row)).children(
+														previewKind(file) === undefined
 															? null
-															: Callout(h, "error", [
-																	previewError.message,
-																	" ",
-																	Button(h, { variant: "ghost", size: "sm" })
-																		.on("click", Message.RetryPreview())
-																		.children("Retry preview"),
-																]),
-														preview === undefined
-															? previewError === undefined
-																? h.p.attr("role", "status").children("Loading preview…")
-																: null
-															: preview.kind === "image"
-																? h.img.attrs({
-																		src: preview.source,
-																		alt: file.filename,
-																		...sx(styles.image),
+															: Button(h, { variant: "ghost", size: "sm" })
+																	.attrs({
+																		"aria-label": `Preview ${file.filename}`,
+																		"aria-expanded": open ? "true" : "false",
 																	})
-																: h.div.children(
-																		h.pre
-																			.attrs(sx(styles.preview))
-																			.children(h.code.children(preview.text)),
-																		preview.truncated
-																			? h.p
-																					.attrs(sx(ui.caption))
-																					.children(
-																						"Showing the first 64 KiB. Download the file for the complete contents.",
-																					)
-																			: null,
-																	),
+																	.on("click", Message.Preview({ file, group }))
+																	.children(open ? "Hide preview" : "Preview"),
+														actionLink(
+															h,
+															sessionHref,
+															Message.Navigate({ href: sessionHref }),
+															"outline",
+														)
+															.attr("aria-label", `Use in new session: ${file.filename}`)
+															.children("Use in new session"),
+														actionLink(
+															h,
+															automationHref,
+															Message.Navigate({ href: automationHref }),
+															"outline",
+														)
+															.attr("aria-label", `Use in new automation: ${file.filename}`)
+															.children("Use in new automation"),
+														Button(h, { variant: "outline", size: "sm" })
+															.attr("aria-label", `Download ${file.filename}`)
+															.disabled(model.downloading)
+															.on("click", Message.Download({ file }))
+															.children("Download"),
 													),
-									)
-							}),
+												),
+												!open
+													? null
+													: h.div
+															.attrs({
+																"aria-label": `Preview of ${file.filename}`,
+																...sx(styles.stack),
+															})
+															.children(
+																previewError === undefined
+																	? null
+																	: Callout(h, "error", [
+																			previewError.message,
+																			" ",
+																			Button(h, { variant: "ghost", size: "sm" })
+																				.on("click", Message.RetryPreview())
+																				.children("Retry preview"),
+																		]),
+																preview === undefined
+																	? previewError === undefined
+																		? h.p.attr("role", "status").children("Loading preview…")
+																		: null
+																	: preview.kind === "image"
+																		? h.img.attrs({
+																				src: preview.source,
+																				alt: file.filename,
+																				...sx(styles.image),
+																			})
+																		: h.div.children(
+																				h.pre
+																					.attrs(sx(styles.preview))
+																					.children(h.code.children(preview.text)),
+																				preview.truncated
+																					? h.p
+																							.attrs(sx(ui.caption))
+																							.children(
+																								"Showing the first 64 KiB. Download the file for the complete contents.",
+																							)
+																					: null,
+																			),
+															),
+											)
+									}),
+							),
 						)
-			const library = hrefWith("/files", { session_id: h.props.sessionId, from: h.props.from })
 			return h.div.attrs(sx(styles.stack)).children(
 				h.props.heading === null &&
 					h.props.showHistory === false &&
@@ -507,6 +534,15 @@ function captureSummary(
 	const summary = history
 		? `Turn ${output.turn} · ${label}`
 		: `${label} ${emptyCapture ? "from" : "in"} turn ${output.turn}`
+	const skipped = () =>
+		h.ul
+			.attrs({
+				"aria-label": history ? `Skipped files from turn ${output.turn}` : "Skipped files",
+				...sx(ui.hint),
+			})
+			.children(
+				output.skipped.map(({ path, reason }) => h.li.key(path).children(`${path} · ${reason}`)),
+			)
 	return h.div.attrs(sx(styles.stack)).children(
 		h.p
 			.attrs(sx(ui.hint))
@@ -533,15 +569,12 @@ function captureSummary(
 			: null,
 		output.skipped.length === 0
 			? null
-			: h.ul
-					.attrs({
-						"aria-label": history ? `Skipped files from turn ${output.turn}` : "Skipped files",
-						...sx(ui.hint),
-					})
-					.children(
-						output.skipped.map(({ path, reason }) =>
-							h.li.key(path).children(`${path} · ${reason}`),
-						),
+			: output.skipped.length <= SKIPPED_SHOWN
+				? skipped()
+				: // One entry can stand for a folder, or for every file past the cap, so this counts no files.
+					h.details.children(
+						h.summary.children(`Not everything was saved (${output.skipped.length} reasons)`),
+						skipped(),
 					),
 	)
 }

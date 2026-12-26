@@ -702,6 +702,14 @@ export const acceptedCallChanges: ReadonlyArray<{
 	},
 	{
 		reason:
+			"The previous release ignores it and never sends it. A turn's end then names the workspace budget that holds, or leaves `budget_stop` out.",
+		changes: [
+			"SessionAction.limit is new and optional",
+			"SessionSpendState.turnSpendLimit is new and optional",
+		],
+	},
+	{
+		reason:
 			"The Connection object asks it after a service refused to refresh a sign-in. An API Worker of the previous release has no such method: the object then keeps the sign-in and refreshes it again later, as it did before.",
 		changes: ["ApiWorker.currentOAuthClientSecrets is new"],
 	},

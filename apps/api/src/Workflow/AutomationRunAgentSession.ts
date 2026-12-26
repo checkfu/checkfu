@@ -23,6 +23,7 @@ import type { AutomationClientService } from "./AutomationClient.ts"
 import { submittedSessionEventId } from "@checkfu/domain/Session"
 import type { SessionId } from "@checkfu/domain/Session"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import { BudgetStop } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId, AutomationRunStep, AutomationNode } from "@checkfu/sdk/Schemas"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -37,6 +38,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AutomationDetailsRecord } from "./AutomationStore.ts"
 import { storedTriggerContext } from "./AutomationRunRecords.ts"
 import type { StoredRunTrigger } from "./AutomationRunRecords.ts"
+import { FREE_WORKSPACE_BUDGET, PRICE_RUN_MODELS, RAISE_RUN_BUDGET } from "./AutomationRunUsage.ts"
 import type { makeRunUsage } from "./AutomationRunUsage.ts"
 
 /** How often a turn the running-session limit refused is tried again. */
@@ -118,14 +120,6 @@ const stoppedTurns = new Map([
 	],
 	["retries_exhausted", "The agent's turn failed. Open its Session for the error."],
 	[
-		"budget_reached",
-		"A budget that applies to the agent's turn is spent, so the turn was stopped. Raise the budget or wait for its next period.",
-	],
-	[
-		"budget_unavailable",
-		"The spend of the agent's turn could not be checked against its budget, so the turn was stopped. Try again later.",
-	],
-	[
 		"refusal",
 		"The model refused the request, or the agent repeated one tool call too often. Open its Session to see which.",
 	],
@@ -134,6 +128,40 @@ const stoppedTurns = new Map([
 		"The agent's turn made as many tool calls as the agent allows, so it was stopped.",
 	],
 ])
+
+const RAISE_SESSION_LIMIT =
+	"Raise the limit its Session starts with: `item_spend_limit_micro_usd` on a `batch` step, or else `default_model_spend_limit_micro_usd` on the Agent. Then rerun."
+
+/**
+ * Which limit stopped the agent's turn, and the step that lets the workflow go on. The stop is null when a Session
+ * object on another release names a limit this one does not know.
+ */
+const spendStopMessage = (
+	type: "budget_reached" | "budget_unavailable",
+	stop: BudgetStop | null | undefined,
+): string => {
+	const spent = type === "budget_reached"
+	switch (stop?.limit) {
+		case "workspace":
+			return spent
+				? `A budget of the workspace that covers the agent's turn is spent, so the turn was stopped. ${FREE_WORKSPACE_BUDGET}`
+				: `A budget of the workspace covers a model request of unknown price, so the agent's turn was stopped. ${FREE_WORKSPACE_BUDGET}`
+		case "automation_run":
+			return spent
+				? `The run, or a run above it, has reached its budget, so the agent's turn was stopped. ${RAISE_RUN_BUDGET}`
+				: `A model request that the run's budget covers has no known cost and no known maximum, so the agent's turn was stopped. ${PRICE_RUN_MODELS}`
+		case "session":
+			return spent
+				? `The Session of the agent's turn has reached its model spend limit, so the turn was stopped. ${RAISE_SESSION_LIMIT}`
+				: "The Session of the agent's turn has a model spend limit and a request of unknown price, so the turn was stopped. Use a model with a known price or remove the limit, then rerun."
+		case "run":
+		case "parent_session":
+		case undefined:
+			return spent || stop !== undefined
+				? "A spend limit stopped the agent's turn. Open its Session to see which."
+				: "A spend limit of the agent's turn could not be read, so the turn was stopped. Rerun later."
+	}
+}
 
 /** What a step says that found no free slot in time. */
 export const runningLimitMessage = (limit: number) =>
@@ -183,8 +211,10 @@ const StatusIdlePayload = Schema.fromJsonString(
 	Schema.Struct({
 		stop_reason: Schema.optionalKey(Schema.Struct({ type: Schema.String })),
 		interrupted_by_user: Schema.optionalKey(Schema.Boolean),
+		budget_stop: Schema.optionalKey(Schema.Unknown),
 	}),
 )
+const decodeBudgetStop = Schema.decodeUnknownOption(BudgetStop)
 const decodeStatusIdlePayload = Schema.decodeUnknownOption(StatusIdlePayload)
 
 const SessionErrorPayload = Schema.fromJsonString(
@@ -705,7 +735,15 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				...(output === undefined ? {} : { output }),
 				error: errorPayload ?? {
 					type: stopType ?? "workflow_agent_error",
-					message: stoppedTurns.get(stopType ?? "") ?? "The agent did not finish the turn.",
+					message:
+						stopType === "budget_reached" || stopType === "budget_unavailable"
+							? spendStopMessage(
+									stopType,
+									idlePayload?.budget_stop === undefined
+										? undefined
+										: Option.getOrNull(decodeBudgetStop(idlePayload.budget_stop)),
+								)
+							: (stoppedTurns.get(stopType ?? "") ?? "The agent did not finish the turn."),
 				},
 			}
 		}

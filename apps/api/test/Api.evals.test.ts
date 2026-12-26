@@ -1,3 +1,4 @@
+import type { AssistantMessage } from "@earendil-works/pi-ai"
 import * as Deferred from "effect/Deferred"
 import * as Fiber from "effect/Fiber"
 import { MAX_EVAL_SET_BYTES } from "@checkfu/sdk/Limits"
@@ -316,6 +317,78 @@ describe("Evals", () => {
 			await closeAll()
 		}
 	})
+
+	it("fails a case whose agent asks a question, and says what to change", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model, context) =>
+				Promise.resolve<AssistantMessage>(
+					extractLastUserText(context).includes("Europe")
+						? makeAssistantReply(model, null, "Released to Europe", 10, 1)
+						: {
+								...makeAssistantReply(model, null, "", 10, 1),
+								content: [
+									{
+										type: "toolCall",
+										id: "ask-1",
+										name: "ask_user",
+										arguments: { question: "Which region?" },
+									},
+								],
+								stopReason: "toolUse",
+							},
+				),
+			{ mcpTools: [] },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Releaser",
+						model: "gpt-4o-mini",
+						tools: [{ type: "agent_toolset", configs: [{ name: "ask_user", enabled: true }] }],
+					})
+					const environment = yield* call<{ readonly id: string }>(
+						apiFetch,
+						"POST",
+						"/v1/environments",
+						{ name: "Env" },
+					)
+					const set = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/eval_sets", {
+						name: "Releases",
+						cases: [
+							{ id: "asks", input: "Ship it", expected: "Europe" },
+							{ id: "told", input: "Ship it to Europe", expected: "Europe" },
+						],
+						graders: [{ type: "contains" }],
+					})
+					const run = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+						environment_id: environment.body.id,
+					})
+					expect((yield* settledRun(apiFetch, run.body.id)).results).toMatchObject([
+						{
+							case_id: "asks",
+							passed: false,
+							grades: [
+								{
+									type: "run",
+									passed: false,
+									reason:
+										"The run stopped to wait for an answer to a question, a tool confirmation or a custom tool result, and an eval run gives none. Put what the agent asks for in the case's input, or evaluate an agent version that does not wait.",
+								},
+							],
+						},
+						{ case_id: "told", passed: true },
+					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("deletes a set with its versions and results, and still knows its cases' sessions", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer((model) =>
 			Promise.resolve(makeAssistantReply(model, null, "a private reply", 10, 1)),
