@@ -30919,7 +30919,7 @@
 				{
 					"name": "file",
 					"aliases": [],
-					"required": true,
+					"required": false,
 					"type": "PATH"
 				},
 				{

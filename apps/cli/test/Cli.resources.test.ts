@@ -321,7 +321,7 @@ describe("CLI help, errors, and resource commands", () => {
 					],
 					[["agents", "delete", "--agent-id", "agent_1"], "Did you mean checkfu agents archive?"],
 					[["automations", "delete"], "Did you mean checkfu automations archive?"],
-					[schedule, "--schedule takes JSON, YAML or @file, not plain text."],
+					[schedule, "--schedule takes JSON or YAML, inline or from @file, not plain text."],
 					[schedule, "checkfu automations create --help shows its shape."],
 				] as const) {
 					const result = yield* cli.run([...args])
@@ -2274,6 +2274,30 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(badItem.exitCode).toBe(USAGE_EXIT_CODE)
 					expect(badItem.stdout).toBe("")
 					expect(badItem.stderr).toContain("Invalid artifacts create payload")
+					const plain = yield* cli.run([
+						"artifacts",
+						"create",
+						"--name",
+						"Report",
+						"--file",
+						"a.txt",
+					])
+					expect(plain.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(plain.stderr).toContain(
+						"--file takes JSON or YAML, inline or from @file, not plain text.",
+					)
+					const unversioned = yield* cli.run([
+						"artifacts:versions",
+						"create",
+						"--artifact-id",
+						"art_1",
+						"--file",
+						'{"path":"a.txt","content":"new"}',
+					])
+					expect(unversioned.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(unversioned.stderr).toContain(
+						'Missing field "version".\n"version" is --current-version.',
+					)
 					expect(requests).toBe(0)
 				}),
 			),
