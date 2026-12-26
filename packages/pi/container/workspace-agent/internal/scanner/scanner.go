@@ -152,6 +152,10 @@ type Options struct {
 	// When nil, DefaultExcludedDirs() is used. Pass an explicit empty slice
 	// ([]string{}) to disable all exclusions.
 	ExcludedDirs []string
+	// SkipTracked leaves out the files in ExcludedDirs that Git tracks too.
+	SkipTracked bool
+	// MaxTrackedBytes, unless it is 0, leaves out a larger file in ExcludedDirs that Git tracks.
+	MaxTrackedBytes int64
 	// HashWorkers controls how many dirty files are hashed concurrently.
 	// Defaults to min(runtime.NumCPU(), 6), at least 1.
 	HashWorkers int
@@ -165,7 +169,9 @@ type ScanResult struct {
 	TotalFiles  int
 	HashedFiles int
 	SkippedDirs int
-	Duration    time.Duration
+	// TrackedFiles counts the recorded files in ExcludedDirs.
+	TrackedFiles int
+	Duration     time.Duration
 }
 
 type dirtyCandidate struct {
@@ -212,6 +218,8 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 		excludedList = DefaultExcludedDirs()
 	}
 	excluded := newExclusion(root, excludedList)
+	excluded.skipTracked = opts.SkipTracked
+	trackedFiles := 0
 
 	var prevEntries map[string]IndexEntry
 	if prev != nil {
@@ -319,8 +327,14 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 			return nil
 		}
 
-		markHeld(relSlash)
 		size := info.Size()
+		if excluded.isInside(relSlash) {
+			if opts.MaxTrackedBytes > 0 && size > opts.MaxTrackedBytes {
+				return nil
+			}
+			trackedFiles++
+		}
+		markHeld(relSlash)
 		mtimeNs := info.ModTime().UnixNano()
 		mode := FileMode(info.Mode())
 
@@ -431,13 +445,14 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 	sort.Strings(deleted)
 
 	return &ScanResult{
-		NextIndex:   nextIndex,
-		Changed:     changed,
-		Deleted:     deleted,
-		TotalFiles:  len(nextIndex.Entries),
-		HashedFiles: hashedFiles,
-		SkippedDirs: skippedDirs,
-		Duration:    time.Since(start),
+		NextIndex:    nextIndex,
+		Changed:      changed,
+		Deleted:      deleted,
+		TotalFiles:   len(nextIndex.Entries),
+		HashedFiles:  hashedFiles,
+		SkippedDirs:  skippedDirs,
+		TrackedFiles: trackedFiles,
+		Duration:     time.Since(start),
 	}, nil
 }
 

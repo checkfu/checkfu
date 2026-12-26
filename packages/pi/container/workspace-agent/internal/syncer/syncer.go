@@ -62,6 +62,8 @@ var (
 	// ErrTooLarge indicates a workspace the storage proxy would refuse: a file over the blob limit,
 	// or a tree over the commit or tree limit. Nothing is uploaded; the host saves the workspace another way.
 	ErrTooLarge = errors.New("syncer: workspace exceeds storage limits")
+
+	errTooLargeWithTracked = errors.New("syncer: too large with the tracked files in dependency directories")
 )
 
 // UpstreamError wraps an HTTP status failure from the workspace storage proxy.
@@ -183,6 +185,9 @@ type refState struct {
 	// IndexIsTree is set when Index lists exactly the tree of HeadCommitID, so that a commit can
 	// send only how the workspace differs from it.
 	IndexIsTree bool `json:"index_is_tree"`
+	// SkipTracked is set once a commit was over a limit with the tracked files in dependency
+	// directories. It stays for this machine, so that they are not hashed again for each commit.
+	SkipTracked bool `json:"skip_tracked,omitempty"`
 }
 
 // Syncer performs bounded-concurrency hydrate and incremental commit operations
@@ -586,8 +591,17 @@ func (s *Syncer) hydrateDir(
 
 // Commit performs an incremental mtime+size scan of req.TargetDir, hashes only dirty files,
 // uploads missing blobs in bounded batches (<=6 concurrent uploads), and records a new commit
-// against RepoLineageDO.
+// against RepoLineageDO. When the commit is over a limit with the tracked files in dependency
+// directories, which the dependency archive holds too, it is made without them.
 func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse, error) {
+	resp, err := s.commit(ctx, req, false)
+	if errors.Is(err, errTooLargeWithTracked) {
+		return s.commit(ctx, req, true)
+	}
+	return resp, err
+}
+
+func (s *Syncer) commit(ctx context.Context, req CommitRequest, skipTracked bool) (*CommitResponse, error) {
 	baseURL, err := validateEndpoint(s.repoEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
@@ -607,12 +621,14 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 	if err != nil {
 		return nil, err
 	}
+	skipTracked = skipTracked || prevState.SkipTracked
 
 	scanStart := time.Now()
 	nextIndex := scanner.NewIndex()
 	var changed []blobSource
 	var deleted []string
 	hashedFiles := 0
+	trackedFiles := 0
 	for i, root := range roots {
 		prev := scanner.NewIndex()
 		for p, entry := range prevState.Index.Entries {
@@ -626,13 +642,16 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 			excluded = []string{}
 		}
 		scanRes, err := scanner.Scan(ctx, root.abs, prev, scanner.Options{
-			ExcludedDirs: excluded,
-			HashWorkers:  concurrency,
+			ExcludedDirs:    excluded,
+			SkipTracked:     skipTracked,
+			MaxTrackedBytes: s.maxBlobBytes,
+			HashWorkers:     concurrency,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("syncer: scan workspace: %w", err)
 		}
 		hashedFiles += scanRes.HashedFiles
+		trackedFiles += scanRes.TrackedFiles
 		for _, entry := range scanRes.NextIndex.Entries {
 			entry.Path = root.join(entry.Path)
 			nextIndex.Entries[entry.Path] = entry
@@ -676,6 +695,9 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 		return nil, err
 	}
 	if len(payload) > s.maxCommitBytes {
+		if trackedFiles > 0 {
+			return nil, errTooLargeWithTracked
+		}
 		return nil, fmt.Errorf("%w: %d changes make a %d-byte commit, over the %d-byte limit", ErrTooLarge, changeCount, len(payload), s.maxCommitBytes)
 	}
 
@@ -731,6 +753,10 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 		message: req.Message,
 		replace: replace,
 	}, payload)
+	var refused *UpstreamError
+	if trackedFiles > 0 && errors.As(err, &refused) && refused.StatusCode == http.StatusRequestEntityTooLarge {
+		return nil, errTooLargeWithTracked
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -742,6 +768,7 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 		HeadCommitID: commitResult.CommitID,
 		Index:        nextIndex,
 		IndexIsTree:  true,
+		SkipTracked:  skipTracked,
 	}
 	if err := s.saveState(stateTarget, ref, nextState); err != nil {
 		return nil, err
@@ -1503,6 +1530,7 @@ func (s *Syncer) loadState(absTarget, ref string) (*refState, error) {
 				HeadCommitID: st.HeadCommitID,
 				Index:        st.Index.Clone(),
 				IndexIsTree:  st.IndexIsTree,
+				SkipTracked:  st.SkipTracked,
 			}, nil
 		}
 		return &refState{
@@ -1559,6 +1587,7 @@ func (s *Syncer) saveState(absTarget, ref string, st *refState) error {
 			HeadCommitID: st.HeadCommitID,
 			Index:        st.Index.Clone(),
 			IndexIsTree:  st.IndexIsTree,
+			SkipTracked:  st.SkipTracked,
 		}
 		return nil
 	}

@@ -21,6 +21,8 @@ type exclusion struct {
 	// inside is the excluded directory the walk is in, for the tracked files below it.
 	inside  string
 	tracked *trackedFiles
+	// skipTracked leaves the tracked files out too.
+	skipTracked bool
 }
 
 // trackedFiles are the tracked files below excluded directories, and the directories above them.
@@ -41,7 +43,7 @@ func newExclusion(root *os.Root, names []string) *exclusion {
 
 // leavesOut reports whether the save leaves out the entry d at rel, slash-separated below the root.
 func (e *exclusion) leavesOut(rel string, d fs.DirEntry) bool {
-	if e.inside != "" && strings.HasPrefix(rel, e.inside+"/") {
+	if e.isInside(rel) {
 		paths := e.tracked.files
 		if d.IsDir() {
 			paths = e.tracked.dirs
@@ -52,12 +54,20 @@ func (e *exclusion) leavesOut(rel string, d fs.DirEntry) bool {
 	if !d.IsDir() || !e.excludes(rel) {
 		return false
 	}
+	if e.skipTracked {
+		return true
+	}
 	tracked := e.trackedAround(path.Dir(rel))
 	if _, holds := tracked.dirs[rel]; !holds {
 		return true
 	}
 	e.inside, e.tracked = rel, tracked
 	return false
+}
+
+// isInside reports whether rel lies in the excluded directory the walk is in.
+func (e *exclusion) isInside(rel string) bool {
+	return e.inside != "" && strings.HasPrefix(rel, e.inside+"/")
 }
 
 // excludes reports whether the directory rel has an excluded name. Below a .git directory none has: a

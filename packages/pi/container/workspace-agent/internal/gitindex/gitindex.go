@@ -138,6 +138,9 @@ func parse(r *bufio.Reader, hashBytes int, keep func(name []byte) bool) ([]strin
 			return nil, err
 		}
 		name = append(name[:shared], rest[:len(rest)-1]...)
+		if len(name) > maxPathBytes {
+			return nil, errMalformed
+		}
 		if int(flags&flagNameLength) != min(len(name), flagNameLength) {
 			return nil, errMalformed
 		}

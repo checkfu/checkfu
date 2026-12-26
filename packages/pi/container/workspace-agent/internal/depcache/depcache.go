@@ -645,13 +645,24 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 		}
 		return false
 	}
-	// What was here before is from a commit, which can be newer than the archive, so it stays.
-	wasHere := func(rel string) bool {
-		if isCreated(rel) {
-			return false
+	// What was here before is from a commit, which can be newer than the archive, so it stays. An entry
+	// at its path, or below one that is not a folder, is left out.
+	inTheWay := func(rel string) bool {
+		cur := ""
+		for part := range strings.SplitSeq(rel, "/") {
+			cur = path.Join(cur, part)
+			if _, ok := created[cur]; ok {
+				return false
+			}
+			info, err := root.Lstat(cur)
+			if err != nil {
+				return false
+			}
+			if !info.IsDir() {
+				return true
+			}
 		}
-		_, err := root.Lstat(rel)
-		return err == nil
+		return true
 	}
 	ensureDirs := func(relDir string, pendingSymlinks map[string]string) error {
 		first, err := ensureSafeDirsInRoot(root, relDir, pendingSymlinks)
@@ -714,7 +725,7 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 		if err != nil {
 			return stats, err
 		}
-		if isRootDir {
+		if isRootDir || inTheWay(relPath) {
 			continue
 		}
 
@@ -722,9 +733,6 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 		case tar.TypeDir:
 			if err := ensureDirs(relPath, pendingSymlinks); err != nil {
 				return stats, err
-			}
-			if wasHere(relPath) {
-				continue
 			}
 			mode := fs.FileMode(hdr.Mode & 0o777)
 			if mode == 0 {
@@ -747,10 +755,6 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 				if err := ensureDirs(parent, pendingSymlinks); err != nil {
 					return stats, err
 				}
-			}
-
-			if wasHere(relPath) {
-				continue
 			}
 
 			// A later regular file replaces any earlier deferred symlink at the exact same path.
@@ -826,9 +830,6 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 					return stats, err
 				}
 			}
-			if wasHere(relPath) {
-				continue
-			}
 			// Fail fast on absolute, lexical, or forward-order chained escapes before reading further.
 			if err := validateSymlinkInRoot(root, pendingSymlinks, relPath, hdr.Linkname); err != nil {
 				return stats, err
@@ -845,9 +846,6 @@ func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string,
 				if err := ensureDirs(parent, pendingSymlinks); err != nil {
 					return stats, err
 				}
-			}
-			if wasHere(relPath) {
-				continue
 			}
 			linkRel, isRoot, err := sanitizeTarPath(hdr.Linkname)
 			if err != nil || isRoot {

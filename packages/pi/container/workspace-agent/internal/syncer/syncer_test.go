@@ -1,6 +1,7 @@
 package syncer
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,7 +16,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1382,6 +1385,99 @@ func TestCommitRefusesWorkspaceOverStorageLimitsBeforeUploading(t *testing.T) {
 	roomy := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
 	if _, err := roomy.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
 		t.Fatalf("Commit within limits failed: %v", err)
+	}
+}
+
+func TestCommitLeavesTrackedDependenciesOutWhenTheyDoNotFit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		limits  Config
+		refuses bool
+		want    []string
+	}{
+		"within the limits": {want: []string{"main.js", "node_modules/a.js", "node_modules/big.js", "node_modules/b/c.js"}},
+		"a file over the file limit": {
+			limits: Config{MaxBlobBytes: 200},
+			want:   []string{"main.js", "node_modules/a.js", "node_modules/b/c.js"},
+		},
+		"a commit over the limit":         {limits: Config{MaxCommitBytes: 400}, want: []string{"main.js"}},
+		"a tree that the storage refuses": {refuses: true, want: []string{"main.js"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := newMockRepoLineageServer(t)
+			storage := mock.server.URL
+			if tc.refuses {
+				refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == "/commits" {
+						body, _ := io.ReadAll(r.Body)
+						if bytes.Contains(body, []byte("node_modules")) {
+							http.Error(w, "Tree too large", http.StatusRequestEntityTooLarge)
+							return
+						}
+						r.Body = io.NopCloser(bytes.NewReader(body))
+					}
+					mock.handle(w, r)
+				}))
+				t.Cleanup(refusing.Close)
+				storage = refusing.URL
+			}
+			ws := t.TempDir()
+			write := func(rel, data string) {
+				t.Helper()
+				full := filepath.Join(ws, rel)
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte(data), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("main.js", "one")
+			write("node_modules/a.js", "a")
+			write("node_modules/b/c.js", "c")
+			write("node_modules/big.js", strings.Repeat("x", 300))
+			for _, args := range [][]string{{"init", "-q"}, {"add", "node_modules"}} {
+				if out, err := exec.Command("git", append([]string{"-C", ws}, args...)...).CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v %s", args, err, out)
+				}
+			}
+			// Only the files above count, not those of Git itself.
+			index, err := os.ReadFile(filepath.Join(ws, ".git/index"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(filepath.Join(ws, ".git")); err != nil {
+				t.Fatal(err)
+			}
+			write(".git/index", string(index))
+			if tc.limits.MaxBlobBytes > 0 {
+				tc.limits.MaxBlobBytes = int64(len(index))
+				write("node_modules/big.js", strings.Repeat("x", len(index)+1))
+			}
+			tc.limits.RepoEndpoint = storage
+			tc.limits.StateDir = filepath.Join(t.TempDir(), "state")
+			s := New(tc.limits)
+			for _, data := range []string{"one", "two, which is longer"} {
+				write("main.js", data)
+				if _, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+					t.Fatalf("Commit with main.js = %q: %v", data, err)
+				}
+				var saved []string
+				for _, entry := range mock.refs[DefaultRef].Entries {
+					if entry.Path != ".git/index" && scanner.EntryType(entry.Mode) == scanner.ModeRegular {
+						saved = append(saved, entry.Path)
+					}
+				}
+				slices.Sort(saved)
+				slices.Sort(tc.want)
+				if !slices.Equal(saved, tc.want) {
+					t.Fatalf("saved %q, want %q", saved, tc.want)
+				}
+			}
+		})
 	}
 }
 

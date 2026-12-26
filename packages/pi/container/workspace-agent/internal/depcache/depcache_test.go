@@ -214,12 +214,10 @@ func TestRestoreOfAnUnusableArchiveSaysSoAndLeavesNothingBehind(t *testing.T) {
 	})
 	for name, tc := range map[string]struct {
 		archive []byte
-		file    string
 	}{
-		"over the unpack limit":       {archive: whole},
-		"cut short in storage":        {archive: whole[:len(whole)/2]},
-		"not an archive":              {archive: []byte("not gzip")},
-		"a folder that is now a file": {archive: whole, file: "app/node_modules/b"},
+		"over the unpack limit": {archive: whole},
+		"cut short in storage":  {archive: whole[:len(whole)/2]},
+		"not an archive":        {archive: []byte("not gzip")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			proxy := newMockStorageProxy(t)
@@ -231,9 +229,6 @@ func TestRestoreOfAnUnusableArchiveSaysSoAndLeavesNothingBehind(t *testing.T) {
 			client := NewWithConfig(Config{StorageBaseURL: proxy.server.URL, MaxUnpackBytes: limit})
 			ws := t.TempDir()
 			mustWriteFile(t, filepath.Join(ws, "app/kept.txt"), "kept", 0o644)
-			if tc.file != "" {
-				mustWriteFile(t, filepath.Join(ws, tc.file), "a file", 0o644)
-			}
 			_, err := client.Restore(ctx, RestoreRequest{TargetDir: ws})
 			if !errors.Is(err, ErrArchiveUnusable) {
 				t.Fatalf("Restore error = %v, want ErrArchiveUnusable", err)
@@ -645,6 +640,46 @@ func TestUnpackKeepsWhatIsThere(t *testing.T) {
 		t.Fatal("UnpackStream took an entry outside the workspace")
 	}
 	check(t, ws, map[string]string{"linux.rs": "newer", "link": "a file now"})
+}
+
+func TestUnpackLeavesOutWhatLiesBelowAFileOrLinkOfTheWorkspace(t *testing.T) {
+	archive := makeTestArchive(t, []testTarEntry{
+		{hdr: tar.Header{Typeflag: tar.TypeDir, Name: "target/x/", Mode: 0o755}},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "target/x/a", Mode: 0o644}, body: "old"},
+		{hdr: tar.Header{Typeflag: tar.TypeSymlink, Name: "target/x/b/link", Linkname: "../a"}},
+		{hdr: tar.Header{Typeflag: tar.TypeReg, Name: "target/new.rs", Mode: 0o644}, body: "new"},
+	})
+	unpack := func(t *testing.T, ws string) {
+		t.Helper()
+		if _, err := UnpackStream(context.Background(), bytes.NewReader(archive), ws); err != nil {
+			t.Fatalf("UnpackStream: %v", err)
+		}
+		if got, err := os.ReadFile(filepath.Join(ws, "target/new.rs")); err != nil || string(got) != "new" {
+			t.Fatalf("new.rs = %q, %v; want it restored", got, err)
+		}
+	}
+	t.Run("a file", func(t *testing.T) {
+		ws := t.TempDir()
+		mustWriteFile(t, filepath.Join(ws, "target/x"), "a file now", 0o644)
+		unpack(t, ws)
+		if got, err := os.ReadFile(filepath.Join(ws, "target/x")); err != nil || string(got) != "a file now" {
+			t.Fatalf("x = %q, %v; want the workspace's file", got, err)
+		}
+	})
+	t.Run("a link", func(t *testing.T) {
+		ws, outside := t.TempDir(), t.TempDir()
+		mustWriteFile(t, filepath.Join(ws, "target/kept"), "", 0o644)
+		if err := os.Symlink(outside, filepath.Join(ws, "target/x")); err != nil {
+			t.Fatal(err)
+		}
+		unpack(t, ws)
+		if got, err := os.Readlink(filepath.Join(ws, "target/x")); err != nil || got != outside {
+			t.Fatalf("x links to %q, %v; want the workspace's link", got, err)
+		}
+		if made, err := os.ReadDir(outside); err != nil || len(made) != 0 {
+			t.Fatalf("the archive wrote through the link: %v, %v", made, err)
+		}
+	})
 }
 
 func TestPackStreamSkipsFIFOAndDoesNotBlockOnSwap(t *testing.T) {
