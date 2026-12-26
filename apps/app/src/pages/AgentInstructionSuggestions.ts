@@ -23,7 +23,7 @@ import {
 } from "../effect-ui/AgentSuggestionReads.ts"
 import type { InstructionChange, RunTotals } from "../effect-ui/AgentSuggestionReads.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
 
 const styles = stylex.create({
 	page: { display: "grid", gap: space.lg },
@@ -224,7 +224,7 @@ export const AgentInstructionSuggestions = Html.component({
 			Failed: ($, { message }) => $.evolve({ step: Step.Failed({ message }) }),
 		},
 		view: (h, { evalSet, step }) => {
-			const result = valueOf(h.queries.suggestions)
+			const result = listOf(h.queries.suggestions, ({ data }) => data)
 			const error = errorOf(h.queries.suggestions)
 			const sets = valueOf(h.queries.sets) ?? []
 			const pending = busy(step)
@@ -291,7 +291,7 @@ export const AgentInstructionSuggestions = Html.component({
 								confirm: Message.ConfirmApply(),
 								cancel: Message.CancelApply(),
 							}),
-					result === undefined || (error !== undefined && result.data.length === 0)
+					result === undefined
 						? error === undefined
 							? h.p.attr("role", "status").children("Loading suggestions…")
 							: Callout(h, "error", [error.message])

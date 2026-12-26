@@ -22,6 +22,7 @@ import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { apiRequest, checkfu, withSignal } from "../api.ts"
 import { actionLink, collectionError, CollectionError, routeLink } from "../effect-ui/Collection.ts"
+import { listOf } from "../effect-ui/query-result.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
 import { byteSize } from "../artifact-view.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
@@ -704,7 +705,7 @@ const Memory = Html.component({
 				)
 			}
 			if (memory === undefined) {
-				const list = value(h.queries.rows)
+				const list = listOf(h.queries.rows, ({ items }) => items)
 				const cursor = list?.pages.at(-1)?.next
 				const sessionHref = hrefWith("/sessions/new", { memory_store: store.id })
 				const automationHref = hrefWith("/automations/new", { memory_store: store.id })
@@ -802,7 +803,7 @@ const Memory = Html.component({
 									.on("click", MemoryMessage.ClearedFolder())
 									.children("Show all folders"),
 					),
-					list === undefined || (list.items.length === 0 && errorOf(h.queries.rows) !== undefined)
+					list === undefined
 						? null
 						: DataTable(h, {
 								label: "Memory entries",

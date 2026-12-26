@@ -13,7 +13,7 @@ import { automationRunPath, workspaceRunHistoryPath } from "../automation-run-pa
 import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf } from "../effect-ui/query-result.ts"
 import { WorkspaceRunHistorySearch } from "../effect-ui/routes.ts"
 import {
 	ListWorkspaceWorkflowRuns,
@@ -63,7 +63,7 @@ export const WorkspaceWorkflowRuns = Html.component({
 		},
 		view: (h) => {
 			const { status, automation_id: automationId } = h.props
-			const result = valueOf(h.queries.runs)
+			const result = listOf(h.queries.runs, ({ items }) => items)
 			const error = errorOf(h.queries.runs)
 			const link = (href: string) => Message.Navigate({ href })
 			const history = workspaceRunHistoryPath(status, automationId)
@@ -114,7 +114,7 @@ export const WorkspaceWorkflowRuns = Html.component({
 								),
 							),
 				error === undefined ? null : Callout(h, "error", [error.message]),
-				result === undefined || (error !== undefined && result.items.length === 0)
+				result === undefined
 					? error === undefined
 						? h.p.attr("role", "status").children("Loading workflow runs…")
 						: null

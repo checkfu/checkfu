@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect"
 import { errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf } from "../effect-ui/query-result.ts"
 import { dashboardFetch } from "../dashboard-fetch.ts"
 import { refuseOtherKey } from "../other-key.ts"
 
@@ -105,7 +105,7 @@ export const SignIns = Html.component({
 			Failed: ($, { message }) => $.evolve({ state: State.Failed({ message }) }),
 		},
 		view: (h, { state }) => {
-			const data = valueOf(h.queries.active)
+			const data = listOf(h.queries.active, ({ sessions }) => sessions)
 			const error = errorOf(h.queries.active)
 			return h.div.children(
 				PageHeader(h, { title: "Sign-ins", focus: true }),
@@ -114,7 +114,7 @@ export const SignIns = Html.component({
 					? null
 					: Callout(h, "error", [error.message, " ", retryButton(h, error, Message.Retry())]),
 				state._tag === "Failed" ? Callout(h, "error", [state.message]) : null,
-				data === undefined || (error !== undefined && data.sessions.length === 0)
+				data === undefined
 					? error === undefined
 						? h.p.attr("role", "status").children("Loading sign-ins…")
 						: null
