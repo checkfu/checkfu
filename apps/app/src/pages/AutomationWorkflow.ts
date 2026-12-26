@@ -123,7 +123,7 @@ import {
 	removeEmptyParallelPath,
 	replaceWorkflowExit,
 } from "./WorkflowInsertion.ts"
-import { WorkflowStepSetup } from "./WorkflowStepSetup.ts"
+import { AgentLookup, FindAgentVersion, WorkflowStepSetup } from "./WorkflowStepSetup.ts"
 import { automationTrace } from "./AutomationWorkflowTrace.ts"
 import { workflowRecipeIds, workflowRecipes } from "./AutomationWorkflowRecipes.ts"
 import {
@@ -410,6 +410,10 @@ const Message = UiSchema.TaggedEnum({
 	StepTimeout: { id: Schema.String, value: Schema.String },
 	FocusStepTimeout: { id: Schema.String },
 	FocusStepConfiguration: { id: Schema.String },
+	ChooseAgent: { step: Schema.String, id: Schema.String },
+	AgentFound: { step: Schema.String, id: Schema.String, version: Schema.Finite },
+	AgentNotFound: { step: Schema.String, id: Schema.String, error: Schema.String },
+	OpenAgentStep: { id: Schema.String },
 	FocusActionGuard: { id: Schema.String },
 	ScriptSource: { id: Schema.String, value: Schema.String },
 	FocusScriptSource: { id: Schema.String },
@@ -1662,6 +1666,7 @@ function agentFields(
 	node: AgentStep,
 	defaultAgent: typeof WorkflowAgentIdentity.Type | null,
 	defaultEnvironment: string | null,
+	lookup: typeof AgentLookup.Type | null,
 	targets: ReadonlyArray<string>,
 	invalidTimeout: string | undefined,
 	busy: boolean,
@@ -1681,10 +1686,15 @@ function agentFields(
 	const setup = (kind: "agent" | "environment", selected: string, version?: number) =>
 		WorkflowStepSetup(h, {
 			key: `${id}:${kind}`,
-			props: { kind, selected, ...(version === undefined ? {} : { version }) },
+			props: {
+				kind,
+				selected,
+				busy,
+				lookup: kind === "agent" ? lookup : null,
+				...(version === undefined ? {} : { version }),
+			},
 			onEmit: {
-				Agent: ({ id: chosen, version }) =>
-					update({ ...node, agent: { type: "agent", id: chosen, version } }),
+				Agent: ({ id: chosen }) => Message.ChooseAgent({ step: id, id: chosen }),
 				Environment: ({ id: chosen }) => update({ ...node, environment_id: chosen }),
 			},
 		})
@@ -1717,6 +1727,9 @@ function agentFields(
 			: null,
 		defaultEnvironment !== null && ownEnvironment !== undefined
 			? backToDefault("Use the Automation's Environment", withoutEnvironment)
+			: null,
+		defaultEnvironment !== null && ownEnvironment === undefined
+			? h.p.attrs(sx(ui.controlHint)).children("Runs in the Automation's Environment.")
 			: null,
 		Field(
 			h,
@@ -1868,6 +1881,7 @@ const WorkflowEditorModel = Schema.Struct({
 	invalidScripts: Schema.Record(Schema.String, Schema.String),
 	httpDrafts: Schema.Record(Schema.String, HttpDraft),
 	configuredDrafts: Schema.Record(Schema.String, ConfiguredStepDraft),
+	agentLookups: Schema.Record(Schema.String, AgentLookup),
 	newStep: Schema.NullOr(ConfiguredStepDraft),
 	guardDrafts: Schema.Record(Schema.String, ActionGuardDraft),
 	decisionConfidenceDrafts: Schema.Record(Schema.String, Schema.String),
@@ -1909,6 +1923,7 @@ const hasWorkflowChanges = (model: typeof WorkflowEditorModel.Type, automationId
 	invalidHttpStep(model.graph, model.httpDrafts) !== undefined ||
 	incompleteStepId(model.configuredDrafts, automationId) !== undefined ||
 	model.newStep !== null ||
+	Object.keys(model.agentLookups).length > 0 ||
 	invalidActionGuard(model.guardDrafts) !== undefined ||
 	Object.values(model.criterionDrafts).some(hasCriterionDraft) ||
 	invalidDecisionConfidence(model.graph, model.decisionConfidenceDrafts) !== undefined
@@ -1962,6 +1977,7 @@ const AutomationWorkflow = Html.component({
 				invalidScripts: {},
 				httpDrafts: {},
 				configuredDrafts: {},
+				agentLookups: {},
 				newStep: null,
 				guardDrafts: {},
 				decisionConfidenceDrafts: {},
@@ -2028,6 +2044,7 @@ const AutomationWorkflow = Html.component({
 					invalidScripts: {},
 					httpDrafts: {},
 					configuredDrafts: {},
+					agentLookups: {},
 					newStep: null,
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
@@ -2259,8 +2276,12 @@ const AutomationWorkflow = Html.component({
 				if ($.model.busy) {
 					return $.model
 				}
+				const before = $.model.graph.nodes[id]
+				const sameAgent =
+					before?.type === "agent" && node.type === "agent" && before.agent === node.agent
 				const updated = $.evolve({
 					graph: { ...$.model.graph, nodes: { ...$.model.graph.nodes, [id]: node } },
+					agentLookups: sameAgent ? $.model.agentLookups : withoutStep($.model.agentLookups, id),
 					map: $.model.map || focus !== undefined,
 					preview: null,
 					toolCheck: null,
@@ -2283,6 +2304,45 @@ const AutomationWorkflow = Html.component({
 			FocusStepTimeout: ($, { id }) =>
 				$.evolve({ selected: id }).run(
 					HtmlCommand.focus(StepTimeoutInput.at(id), () => Component.noop),
+				),
+			ChooseAgent: ($, { step, id }) =>
+				$.model.busy
+					? $.model
+					: $.evolve({
+							agentLookups: { ...$.model.agentLookups, [step]: { id, error: null } },
+						}).run(
+							FindAgentVersion.make({ id }).pipe(
+								Command.map((answer) =>
+									answer._tag === "Found"
+										? Message.AgentFound({ step, id, version: answer.version })
+										: Message.AgentNotFound({ step, id, error: answer.error }),
+								),
+							),
+						),
+			AgentFound: ($, { step, id, version }) => {
+				const node = $.model.graph.nodes[step]
+				if ($.model.agentLookups[step]?.id !== id || node?.type !== "agent") {
+					return $.model
+				}
+				const agent = { type: "agent" as const, id, version }
+				return $.evolve({
+					agentLookups: withoutStep($.model.agentLookups, step),
+					graph: {
+						...$.model.graph,
+						nodes: { ...$.model.graph.nodes, [step]: { ...node, agent } },
+					},
+					preview: null,
+					toolCheck: null,
+				})
+			},
+			AgentNotFound: ($, { step, id, error }) =>
+				$.model.agentLookups[step]?.id === id
+					? $.evolve({ agentLookups: { ...$.model.agentLookups, [step]: { id, error } } })
+					: $.model,
+			OpenAgentStep: ($, { id }) =>
+				$.evolve({ selected: id, map: true, removalReview: null }).run(
+					revealWorkflowCard(id),
+					FocusRefusedField.make({ field: "workspace-agent" }),
 				),
 			FocusStepConfiguration: ($, { id }) =>
 				$.evolve({ selected: id, removalReview: null }).run(
@@ -2627,6 +2687,7 @@ const AutomationWorkflow = Html.component({
 					invalidScripts: withoutStep(invalidScripts, id),
 					httpDrafts: withoutStep($.model.httpDrafts, id),
 					configuredDrafts: withoutStep($.model.configuredDrafts, id),
+					agentLookups: withoutStep($.model.agentLookups, id),
 					guardDrafts: withoutStep($.model.guardDrafts, id),
 					decisionConfidenceDrafts: withoutStep(decisionConfidenceDrafts, id),
 					criterionDrafts: withoutStep(criterionDrafts, id),
@@ -2654,6 +2715,7 @@ const AutomationWorkflow = Html.component({
 			Submit: ($, { action, item }) => {
 				if (
 					$.model.busy ||
+					Object.keys($.model.agentLookups).length > 0 ||
 					Object.keys($.model.invalidTimeouts).length > 0 ||
 					Object.keys($.model.invalidWaitSignals).length > 0 ||
 					Object.keys($.model.invalidScripts).length > 0 ||
@@ -2762,6 +2824,7 @@ const AutomationWorkflow = Html.component({
 					invalidScripts: {},
 					httpDrafts: {},
 					configuredDrafts: {},
+					agentLookups: {},
 					newStep: null,
 					guardDrafts: {},
 					decisionConfidenceDrafts: {},
@@ -2800,7 +2863,7 @@ const AutomationWorkflow = Html.component({
 				})
 				return refused === undefined
 					? $.evolve(failed)
-					: $.evolve({ ...failed, selected: refused.id, removalReview: null }).run(
+					: $.evolve({ ...failed, selected: refused.id, map: true, removalReview: null }).run(
 							revealWorkflowCard(refused.id),
 							FocusRefusedField.make({ field: refused.field }),
 						)
@@ -2904,8 +2967,10 @@ const AutomationWorkflow = Html.component({
 			const newStep =
 				model.newStep === null ? undefined : configuredNodeOf(model.newStep, h.props.id)
 			const invalidConfidence = invalidDecisionConfidence(graph, model.decisionConfidenceDrafts)
+			const agentLookup = Object.entries(model.agentLookups)[0]
 			const submitDisabled =
 				model.busy ||
+				agentLookup !== undefined ||
 				invalidTimeout !== undefined ||
 				invalidWaitSignal !== undefined ||
 				invalidScript !== undefined ||
@@ -3263,6 +3328,7 @@ const AutomationWorkflow = Html.component({
 						node,
 						h.props.agent,
 						h.props.environment,
+						model.agentLookups[id] ?? null,
 						forwardDestinations(graph, id),
 						model.invalidTimeouts[id],
 						model.busy,
@@ -3624,6 +3690,14 @@ const AutomationWorkflow = Html.component({
 									Message.FocusStepConfiguration({ id: incompleteStep }),
 								),
 							]),
+					agentLookup === undefined ||
+						agentLookup[1].error === null ||
+						(showMap && agentLookup[0] === selected)
+						? null
+						: Callout(h, "error", [
+								"The chosen Agent could not be read. Try again or choose another before saving or testing. ",
+								button(`Open ${agentLookup[0]}`, Message.OpenAgentStep({ id: agentLookup[0] })),
+							]),
 					invalidGuard === undefined || invalidGuard === selected
 						? null
 						: Callout(h, "error", [
@@ -3975,7 +4049,11 @@ const AutomationWorkflow = Html.component({
 									keepEditing: Message.KeepEditing(),
 									confirm: Message.Discard(),
 								}),
-						model.busy ? h.p.attr("role", "status").children("Working…") : null,
+						model.busy
+							? h.p.attr("role", "status").children("Working…")
+							: agentLookup?.[1].error === null
+								? h.p.attr("role", "status").children("Checking the chosen Agent…")
+								: null,
 						model.toolCheck === null
 							? null
 							: model.toolCheck.problems.length === 0
@@ -4072,6 +4150,7 @@ const AutomationWorkflow = Html.component({
 		Component.provide([
 			Submit.layer,
 			FocusRefusedField.layer,
+			FindAgentVersion.layer,
 			Load.layer,
 			PlanRemoval.layer,
 			AgentCredentials.layer,

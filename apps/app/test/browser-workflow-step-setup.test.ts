@@ -33,6 +33,7 @@ it.skipIf(!required && !chrome)(
 						version: created.version,
 						system: "Greet by name.",
 					})
+					const helper = await owner.agents.create({ name: "Helper", model: "fixture" })
 					const desk = await owner.environments.create({ name: "Desk" })
 					const lab = await owner.environments.create({ name: "Lab" })
 					const automation = await owner.automations.create({
@@ -42,9 +43,17 @@ it.skipIf(!required && !chrome)(
 					})
 					// The API refuses to archive what a published Automation names; a draft can still name one.
 					let archived: string | null = null
+					// Each entry answers one look for the version of Helper, once it settles.
+					const lookups: Array<Promise<Response | null>> = []
 					const answer: typeof globalThis.fetch = async (input, init) => {
 						const request = new Request(input, init)
-						const { pathname } = new URL(request.url)
+						const { pathname, searchParams } = new URL(request.url)
+						if (pathname === `/v1/agents/${helper.id}` && !searchParams.has("version")) {
+							const refusal = await lookups.shift()
+							if (refusal) {
+								return refusal
+							}
+						}
 						const response = await apiFetch(request)
 						return archived !== null && pathname === `/v1/environments/${archived}`
 							? Response.json({
@@ -133,6 +142,45 @@ it.skipIf(!required && !chrome)(
 								agent_1: { ...step, environment_id: lab.id },
 							})
 
+							// The step has Greeter. Helper is chosen, and its version takes a while.
+							const refusal = Promise.withResolvers<Response | null>()
+							const found = Promise.withResolvers<Response | null>()
+							lookups.push(refusal.promise, found.promise)
+							const saveHeld = () =>
+								evaluate<boolean>(
+									`[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Save workflow")?.disabled === true`,
+								)
+							await click("Edit workflow")
+							await until(
+								async () => (await shown("workspace-environment")) === "Lab",
+								"the saved environment",
+							)
+							await choose("workspace-agent", helper.id)
+							await text("Checking the chosen Agent…")
+							expect(await saveHeld()).toBe(true)
+							await open("pause")
+							refusal.resolve(
+								Response.json(
+									{ type: "error", error: { type: "not_found_error", message: "Not now." } },
+									{ status: 404 },
+								),
+							)
+							await text("The chosen Agent could not be read.")
+							expect(await saveHeld()).toBe(true)
+							await click("Open agent_1")
+							await focused("workspace-agent")
+							await click("Retry selected agent")
+							await text("Checking the chosen Agent…")
+							await open("pause")
+							found.resolve(null)
+							await saveWorkflow()
+							expect((await owner.automations.retrieve(automation.id)).nodes).toMatchObject({
+								agent_1: {
+									agent: { type: "agent", id: helper.id, version: helper.version },
+									environment_id: lab.id,
+								},
+							})
+
 							// Defaults that are set later leave the step's own choices in place, and can replace them.
 							const current = await owner.automations.retrieve(automation.id)
 							await owner.automations.update(automation.id, {
@@ -148,7 +196,7 @@ it.skipIf(!required && !chrome)(
 								async () => (await shown("workspace-environment")) === "Lab (archived)",
 								"the archived environment of the step",
 							)
-							expect(await shown("workspace-agent")).toContain(`Greeter v${agent.version}`)
+							expect(await shown("workspace-agent")).toContain(`Helper v${helper.version}`)
 							await send("Emulation.setDeviceMetricsOverride", {
 								width: 390,
 								height: 844,
@@ -172,6 +220,24 @@ it.skipIf(!required && !chrome)(
 							expect(restored).toMatchObject({ type: "agent", prompt: "Say hello." })
 							expect(restored).not.toHaveProperty("agent")
 							expect(restored).not.toHaveProperty("environment_id")
+
+							// The list has no field for the step's task, so a refusal opens the map.
+							await click("Edit workflow")
+							await click("Show map")
+							await open("agent_1")
+							await text("Runs in the Automation's Environment.")
+							await fill("#workflow-agent_1-prompt", " ")
+							const erase = { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }
+							await send("Input.dispatchKeyEvent", { type: "keyDown", ...erase })
+							await send("Input.dispatchKeyEvent", { type: "keyUp", ...erase })
+							await click("Show list")
+							await until(
+								() =>
+									evaluate<boolean>(`document.getElementById("workflow-agent_1-prompt") === null`),
+								"the list",
+							)
+							await pressSave()
+							await focused("workflow-agent_1-prompt")
 						}),
 					)
 				})

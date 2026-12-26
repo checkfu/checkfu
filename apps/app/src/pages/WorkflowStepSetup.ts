@@ -26,22 +26,32 @@ const styles = stylex.create({
 
 const Message = UiSchema.TaggedEnum({
 	Choose: { id: Schema.String },
-	Found: { id: Schema.String, version: Schema.Finite },
-	NotFound: { id: Schema.String, message: Schema.String },
 	More: {},
 	Retry: {},
 	RetrySelected: {},
 })
 const Events = UiSchema.TaggedEnum({
-	Agent: { id: Schema.String, version: Schema.Finite },
+	Agent: { id: Schema.String },
 	Environment: { id: Schema.String },
 })
 
+/** An Agent chosen for a step whose version is not known yet, or could not be read. */
+export const AgentLookup = Schema.Struct({
+	id: Schema.String,
+	error: Schema.NullOr(Schema.String),
+})
+
 /** A step names one exact version: the newest, or the baseline while an experiment runs. */
-class FindVersion extends Command.Service<FindVersion>()("dashboard/FindStepAgentVersion", {
-	args: { id: Schema.String },
-	success: Message,
-}) {
+export class FindAgentVersion extends Command.Service<FindAgentVersion>()(
+	"dashboard/FindStepAgentVersion",
+	{
+		args: { id: Schema.String },
+		success: UiSchema.TaggedEnum({
+			Found: { version: Schema.Finite },
+			NotFound: { error: Schema.String },
+		}),
+	},
+) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.promise(async (signal) => {
 			try {
@@ -52,12 +62,12 @@ class FindVersion extends Command.Service<FindVersion>()("dashboard/FindStepAgen
 						: await apiRequest(agentsExperiment, { path: { agent_id: id }, signal }).catch(
 								() => undefined,
 							)
-				return Message.Found({
-					id,
+				return {
+					_tag: "Found" as const,
 					version: experiment?.state === "running" ? experiment.baseline.version : version,
-				})
+				}
 			} catch (error) {
-				return Message.NotFound({ id, message: errorMessage(error) })
+				return { _tag: "NotFound" as const, error: errorMessage(error) }
 			}
 		}),
 	)
@@ -70,11 +80,10 @@ export const WorkflowStepSetup = Html.component({
 		kind: Schema.Literals(["agent", "environment"]),
 		selected: Schema.String,
 		version: Schema.optionalKey(Schema.Finite),
+		lookup: Schema.NullOr(AgentLookup),
+		busy: Schema.Boolean,
 	}),
-	model: Schema.Struct({
-		finding: Schema.NullOr(Schema.String),
-		error: Schema.NullOr(Schema.String),
-	}),
+	model: Schema.Null,
 	message: Message,
 	events: Events,
 	restore: false,
@@ -96,25 +105,16 @@ export const WorkflowStepSetup = Html.component({
 	},
 })
 	.make({
-		init: () => ({ finding: null, error: null }),
+		init: () => null,
 		update: {
 			Choose: ($, { id }) =>
-				$.props.kind === "environment"
-					? $.emit(Events.Environment({ id }))
-					: $.evolve({ finding: id, error: null }).run(FindVersion.make({ id })),
-			Found: ($, { id, version }) =>
-				$.model.finding === id
-					? $.evolve({ finding: null }).emit(Events.Agent({ id, version }))
-					: $.model,
-			NotFound: ($, { id, message }) =>
-				$.model.finding === id ? $.evolve({ error: message }) : $.model,
+				$.emit($.props.kind === "environment" ? Events.Environment({ id }) : Events.Agent({ id })),
 			More: ($) => $.loadMore("list"),
 			Retry: ($) => $.run(ReloadWorkspaceItems.make({ kind: `${$.props.kind}s` })),
 			RetrySelected: ($) => {
-				const { finding } = $.model
-				const { kind, selected, version } = $.props
-				return finding !== null
-					? $.evolve({ error: null }).run(FindVersion.make({ id: finding }))
+				const { kind, selected, version, lookup } = $.props
+				return lookup !== null
+					? $.emit(Events.Agent({ id: lookup.id }))
 					: kind === "environment"
 						? $.run(ReloadWorkspaceItems.make({ kind: "environments", environmentId: selected }))
 						: version === undefined
@@ -122,14 +122,14 @@ export const WorkflowStepSetup = Html.component({
 							: $.run(RefreshAgent.make({ id: selected, version }))
 			},
 		},
-		view: (h, { finding, error }) => {
-			const { kind, version } = h.props
+		view: (h) => {
+			const { kind, version, lookup, busy } = h.props
 			const { list, agent, environment } = h.queries
 			const page = valueOf(list)
-			const selected = finding ?? h.props.selected
+			const selected = lookup?.id ?? h.props.selected
 			const named = valueOf(agent)
 			const saved =
-				finding !== null
+				lookup !== null
 					? undefined
 					: kind === "agent"
 						? named && agentItem(named)
@@ -146,7 +146,7 @@ export const WorkflowStepSetup = Html.component({
 				)
 			}
 			const more = page?.more
-			return h.div.attrs(sx(styles.stack)).children(
+			return h.fieldset.attrs({ disabled: busy ? "" : undefined, ...sx(styles.stack) }).children(
 				workspaceChoice(
 					h,
 					FindWorkspace,
@@ -165,10 +165,11 @@ export const WorkflowStepSetup = Html.component({
 						retry: more?._tag === "Failed" ? Message.More() : Message.Retry(),
 					},
 					{
-						checking: finding === null ? read.waiting : error === null,
-						error: error ?? (readError?.unavailable === false ? readError.message : undefined),
+						checking: lookup === null ? read.waiting : lookup.error === null,
+						error:
+							lookup?.error ?? (readError?.unavailable === false ? readError.message : undefined),
 						retry: Message.RetrySelected(),
-						...(finding === null && version !== undefined ? { pinnedVersion: version } : {}),
+						...(lookup === null && version !== undefined ? { pinnedVersion: version } : {}),
 					},
 				),
 				more?._tag === "End" && items.every(({ archived }) => archived)
@@ -186,6 +187,5 @@ export const WorkflowStepSetup = Html.component({
 			GetWorkspaceEnvironment.layer,
 			GetAgent.layer,
 			RefreshAgent.layer,
-			FindVersion.layer,
 		]),
 	)
