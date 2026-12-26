@@ -6,6 +6,7 @@ import { AutomationComparison, WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { PACKAGE_REGISTRY_HOSTS } from "../../packages/authoring/src/EnvironmentSetup.ts"
+import { knownValues } from "./KnownValues.ts"
 
 // Each list below is written out by hand on a page and owned by code. A name the code gains without
 // its place on the page, or a name the page keeps after the code dropped it, fails here.
@@ -135,7 +136,7 @@ it("gives every reason a channel event can carry a row on the Channels page", ()
 	)
 	expect(listed.size).toBeGreaterThan(0)
 	expect(
-		ChannelEvent.fields.reason.schema.literals.filter((reason) => !listed.has(reason)),
+		knownValues(ChannelEvent.fields.reason.schema).filter((reason) => !listed.has(reason)),
 	).toEqual([])
 })
 
