@@ -4,4 +4,6 @@ When the deployment has no key for a model's provider, the API gives a new Agent
 
 A changed credential no longer stops an apply whose file does not name one. A file that names one, or says `null`, still stops with `Remote configuration changed`.
 
+For an Agent on a saved key that its file does not name, the entry in `checkfu-lock.json` changes once, at the next apply. Commit it. An older CLI that reads the new entry stops with `Remote configuration changed`, so upgrade the CLI everywhere the project is applied.
+
 Config changes: none
