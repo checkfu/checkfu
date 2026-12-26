@@ -2395,10 +2395,12 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				const owned = yield* binding
+				const reportReply = (to: Binding, reason: DeliveryFailure) =>
+					reportFailure(to, job.thread, key, reason, undefined, job.session)
 				if (job.state === "sending") {
 					// The channel stopped during this send. It may have arrived, so it is not repeated.
 					if (owned !== undefined) {
-						yield* reportFailure(owned, job.thread, key, REPLY_FAILURES.uncertain)
+						yield* reportReply(owned, REPLY_FAILURES.uncertain)
 					}
 					yield* storage.put(key, { ...job, state: "uncertain" } satisfies ReplyJob)
 					return
@@ -2406,7 +2408,7 @@ const channelObject = Effect.gen(function* () {
 				const now = yield* Clock.currentTimeMillis
 				const resource = owned?.resource
 				if (owned !== undefined && now - job.receivedAt >= REPLY_MS) {
-					yield* reportFailure(owned, job.thread, key, "message_expired")
+					yield* reportReply(owned, "message_expired")
 					yield* storage.delete(key)
 					return
 				}
@@ -2429,7 +2431,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				const access = yield* vault.active(owned)
 				if (access === "ended") {
-					yield* reportFailure(owned, job.thread, key, "credential_unavailable")
+					yield* reportReply(owned, "credential_unavailable")
 					yield* storage.delete(key)
 					return
 				}
@@ -2526,12 +2528,12 @@ const channelObject = Effect.gen(function* () {
 						attempts,
 						state: outcome.status === "uncertain" ? "uncertain" : "failed",
 					} satisfies ReplyJob)
-					yield* reportFailure(owned, job.thread, key, REPLY_FAILURES[outcome.status])
+					yield* reportReply(owned, REPLY_FAILURES[outcome.status])
 					return
 				}
 				yield* storage.put(key, { ...job, state: "sent" } satisfies ReplyJob)
 				if (turn.failed) {
-					yield* reportFailure(owned, job.thread, key, "turn_failed", undefined, job.session)
+					yield* reportReply(owned, "turn_failed")
 				} else {
 					yield* record(owned.channel.id, "replied", job.thread, { session_id: job.session })
 				}
