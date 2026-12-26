@@ -22,8 +22,9 @@ import {
 	makeSessionObjectController,
 } from "../src/Session/Session.do.ts"
 import type { SessionRecoveryDriverService } from "../src/Session/Session.do.ts"
-import { SessionClient, makeSessionClientFromStores } from "../src/Session/SessionClient.ts"
-import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
+import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
 import {
@@ -85,7 +86,7 @@ const makeIsolatedRunner = (
 			Layer.provide([
 				sessionClientLayer,
 				tenantClientLayer,
-				SessionEventBusLive,
+				SessionEventBusRemoteLive.pipe(Layer.provide(sessionClientLayer)),
 				Layer.succeed(Harness, harness),
 			]),
 		)
@@ -129,12 +130,12 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 		expect(nonStart.turnStarted).toBe(false)
 
 		// 2. Two separate SessionRunner isolates sharing one SQLite SessionDO database.
-		const db = new DatabaseSync(":memory:")
-		const sql = makeNodeDoSql(db)
 		const fixedClock = 1_700_000_000_000
-		const store: SessionStore = makeSessionStore(sql, { now: () => fixedClock })
-		const sharedClient = makeSessionClientFromStores(() => store)
-		const sessionClientLayer = Layer.succeed(SessionClient, sharedClient)
+		const sessionId = SessionId.make("sesn_race_01")
+		const sessions = makeSessionClientMemory(() => fixedClock)
+		const sessionClientLayer = sessions.layer
+		const store = sessions.storeFor(sessionId)
+		const db = sessions.dbFor(sessionId)
 		const tenantMem = makeTenantClientMemory(() => fixedClock)
 
 		const turn1Started = Latch.makeUnsafe(false)
@@ -155,7 +156,6 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 			}),
 		)
 
-		const sessionId = SessionId.make("sesn_race_01")
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -243,7 +243,7 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 				}),
 			)
 		} finally {
-			db.close()
+			sessions.close()
 			tenantMem.close()
 		}
 	})
@@ -301,10 +301,10 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 	})
 
 	it("compares the sender of the handed-over message itself when a waiting turn holds two senders", async () => {
-		const db = new DatabaseSync(":memory:")
-		const store: SessionStore = makeSessionStore(makeNodeDoSql(db), {
-			now: () => 1_700_000_000_000,
-		})
+		const sessionId = SessionId.make("sesn_two_senders_01")
+		const sessions = makeSessionClientMemory(() => 1_700_000_000_000)
+		const store = sessions.storeFor(sessionId)
+		const db = sessions.dbFor(sessionId)
 		const tenantMem = makeTenantClientMemory(() => 1_700_000_000_000)
 		const entered = Latch.makeUnsafe(false)
 		const release = Latch.makeUnsafe(false)
@@ -315,15 +315,11 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 				return makeReply("Done")
 			}),
 		)
-		const sessionId = SessionId.make("sesn_two_senders_01")
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { runner, scope } = yield* makeIsolatedRunner(
-						Layer.succeed(
-							SessionClient,
-							makeSessionClientFromStores(() => store),
-						),
+						sessions.layer,
 						tenantMem.layer,
 						harness,
 					)
@@ -361,18 +357,18 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 				}),
 			)
 		} finally {
-			db.close()
+			sessions.close()
 			tenantMem.close()
 		}
 	})
 
 	it("persists cross-isolate queued messages in SQLite, drains on completion, and records zero false strikes on ensureTurnActive", async () => {
-		const db = new DatabaseSync(":memory:")
-		const sql = makeNodeDoSql(db)
 		const nowMs = 1_700_000_100_000
-		const store: SessionStore = makeSessionStore(sql, { now: () => nowMs })
-		const sharedClient = makeSessionClientFromStores(() => store)
-		const sessionClientLayer = Layer.succeed(SessionClient, sharedClient)
+		const sessionId = SessionId.make("sesn_queue_strikes_01")
+		const sessions = makeSessionClientMemory(() => nowMs)
+		const sessionClientLayer = sessions.layer
+		const store = sessions.storeFor(sessionId)
+		const db = sessions.dbFor(sessionId)
 		const tenantMem = makeTenantClientMemory(() => nowMs)
 
 		const turn1Started = Latch.makeUnsafe(false)
@@ -393,7 +389,6 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 			}),
 		)
 
-		const sessionId = SessionId.make("sesn_queue_strikes_01")
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -467,7 +462,7 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 				}),
 			)
 		} finally {
-			db.close()
+			sessions.close()
 			tenantMem.close()
 		}
 	})
@@ -689,8 +684,10 @@ describe("Session correctness (cross-isolate lock, SQLite queue, autonomous reco
 
 describe("a session's context", () => {
 	/** Follows each read and each stored event with a write to the context, due as soon as the runner pauses. */
-	const writesAlongside = (store: ReturnType<typeof makeSessionStore>) => {
-		const client = makeSessionClientFromStores(() => store)
+	const writesAlongside = (sessionId: SessionId) => {
+		const sessions = makeSessionClientMemory()
+		const client = sessions.service
+		const store = sessions.storeFor(sessionId)
 		const written: Record<string, number> = {}
 		/** Whether each write found the system message in the context. */
 		const foundMessage: Array<boolean> = []
@@ -720,16 +717,13 @@ describe("a session's context", () => {
 				}
 			},
 		})
-		return { layer, written, foundMessage, contextNow }
+		return { layer, written, foundMessage, contextNow, close: sessions.close }
 	}
 
 	it("keeps what another fiber writes to it while a system message is added", async () => {
-		using db = new DatabaseSync(":memory:")
-		const { layer, written, foundMessage, contextNow } = writesAlongside(
-			makeSessionStore(makeNodeDoSql(db)),
-		)
-		const tenants = makeTenantClientMemory()
 		const sessionId = SessionId.make("sesn_context_write")
+		const { layer, written, foundMessage, contextNow, close } = writesAlongside(sessionId)
+		const tenants = makeTenantClientMemory()
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { runner, scope } = yield* makeIsolatedRunner(
@@ -759,13 +753,13 @@ describe("a session's context", () => {
 			system_messages: ["Answer in French."],
 			turn_completed_at: written,
 		})
+		close()
 	})
 
 	it("keeps what another fiber writes to it while a turn asks the model", async () => {
-		using db = new DatabaseSync(":memory:")
-		const { layer, written, contextNow } = writesAlongside(makeSessionStore(makeNodeDoSql(db)))
-		const tenants = makeTenantClientMemory()
 		const sessionId = SessionId.make("sesn_context_turn")
+		const { layer, written, contextNow, close } = writesAlongside(sessionId)
+		const tenants = makeTenantClientMemory()
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const asked = yield* Latch.make()
@@ -787,6 +781,7 @@ describe("a session's context", () => {
 			}),
 		).finally(() => tenants.close())
 		expect(Object.keys(written).length).toBeGreaterThan(0)
+		close()
 	})
 })
 

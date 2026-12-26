@@ -40,12 +40,12 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as Schema from "effect/Schema"
 import { forkBackground } from "../CloudflareWaitUntil.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
+import { isRetryableRpcFailure } from "../Placement.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "./AutomationClient.ts"
@@ -115,12 +115,6 @@ const INTERNAL_ERROR_MESSAGE =
 	"The run stopped because of an error inside Checkfu. Check what its last step did, then rerun it."
 const INTERRUPTED_MESSAGE =
 	"The run was interrupted three times within 15 minutes, so it was stopped. Check what its last step did, then rerun it."
-
-const isRetryableRpcFailure = Schema.is(
-	Schema.TaggedStruct("RpcCallError", {
-		cause: Schema.Struct({ retryable: Schema.Literal(true) }),
-	}),
-)
 
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const remoteAutomations = yield* AutomationClient

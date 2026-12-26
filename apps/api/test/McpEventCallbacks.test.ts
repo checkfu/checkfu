@@ -24,7 +24,7 @@ import { makeMcpEventCallbacks } from "../src/Incoming/McpEventCallbacks.ts"
 import { verifyBoundMcpEventCallback } from "../src/Incoming/VerifyMcpEventCallback.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
-import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
@@ -56,7 +56,7 @@ const makeCallbackTestLayer = (
 			sessionClient.layer,
 			tenantClient.layer,
 			repoClient.layer,
-			SessionEventBusLive,
+			SessionEventBusRemoteLive.pipe(Layer.provide(sessionClient.layer)),
 			usageStore.layer,
 			WebhookEventsNoop,
 			OutputsUnsaved,

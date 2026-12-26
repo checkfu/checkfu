@@ -4,13 +4,13 @@ import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import type { ConversationCut } from "../src/Harness/TurnContract.ts"
 import { PI_HARNESS_SETTINGS } from "../src/Pi/PiContextBudget.ts"
+import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import {
 	InheritedContextLimit,
 	changePiContext,
 	exportPiContext,
 	importPiContext,
-	runPiDurableTurn,
-} from "../src/Pi/PiDurableEngine.ts"
+} from "../src/Pi/PiTurnHistory.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import type { InMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
@@ -347,14 +347,16 @@ it.each(["fork", "reset", "compact"] as const)(
 					text: `Question ${turn} ${"x".repeat(15_000)}`,
 				}),
 			)
-		const instructions = (content: string) => [
-			{ role: "system", content, timestamp: expect.any(Number) },
-		]
+		const instructions = (content: string) => ({
+			role: "system",
+			content,
+			timestamp: expect.any(Number),
+		})
 		try {
 			for (let turn = 1; turn <= 8; turn++) {
 				await send(source, turn, "Answer in French")
 			}
-			expect(leading.at(-1)).toEqual(instructions("Answer in French"))
+			expect(leading.at(-1)).toEqual([instructions("Answer in French")])
 			if (change === "fork") {
 				expect(await fork(source, target, { turn: 8, unpublishedOperationIds: [] })).toBe(true)
 			} else {
@@ -369,9 +371,11 @@ it.each(["fork", "reset", "compact"] as const)(
 			}
 			const changed = change === "fork" ? target : source
 			await send(changed, 9, "Answer in French")
-			expect(leading.at(-1)).toEqual(instructions("Answer in French"))
+			expect(leading.at(-1)).toEqual([{ ...instructions("Answer in French"), sections: {} }])
 			await send(changed, 10, "Answer in French\n\nAnswer briefly")
-			expect(leading.at(-1)).toEqual(instructions("Answer in French\n\nAnswer briefly"))
+			expect(leading.at(-1)).toEqual([
+				{ ...instructions("Answer in French\n\nAnswer briefly"), sections: {} },
+			])
 		} finally {
 			await Promise.all([source.close(), target.close()])
 		}

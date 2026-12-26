@@ -274,14 +274,7 @@ type ChannelEventReason = NonNullable<
 	FetchResult<"inboundChannels.listEvents">["data"][number]["reason"]
 >
 
-export const channelEventReasons: Record<
-	| ChannelEventReason
-	| "agent_archived"
-	| "workspace_paused"
-	| "turn_failed"
-	| "not_in_conversation",
-	string
-> = {
+export const channelEventReasons: Record<ChannelEventReason, string> = {
 	sender_not_admitted: "the sender is not admitted",
 	not_covered: "no rule covers the message",
 	queue_full: "too many messages were waiting",
@@ -296,5 +289,4 @@ export const channelEventReasons: Record<
 	agent_archived: "the agent is archived",
 	workspace_paused: "the workspace is paused",
 	turn_failed: "the agent's turn failed or was stopped before it finished",
-	not_in_conversation: "the bot is not in the chat",
 }

@@ -15,7 +15,7 @@ import type { SessionObjectController, SessionTeardownService } from "../src/Ses
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { sessionSubagent } from "../src/Session/SessionSubagents.ts"
-import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
 import { sessionDepCacheArchiveKey, sessionDepCachePrefix } from "../src/Session/SessionDepCache.ts"
@@ -172,7 +172,7 @@ const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }
 						Layer.succeed(SessionClient, sessions),
 						tenants.layer,
 						repos.layer,
-						SessionEventBusLive,
+						SessionEventBusRemoteLive.pipe(Layer.provide(Layer.succeed(SessionClient, sessions))),
 						Layer.succeed(WebhookEvents, requestFanout),
 						Layer.succeed(Harness, {
 							runTurn: () => Effect.never,

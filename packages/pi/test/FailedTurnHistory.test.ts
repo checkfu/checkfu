@@ -3,7 +3,8 @@ import { CompactionEntry, LiveDoc, ROOT_CONVERSATION_ID } from "@earendil-works/
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
 import * as Effect from "effect/Effect"
 import { describe, expect, it, vi } from "vitest"
-import { changePiContext, exportPiContext, steerPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { steerPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
+import { changePiContext, exportPiContext } from "../src/Pi/PiTurnHistory.ts"
 import type { InMemoryStorage } from "../src/Testing/PiMemory.ts"
 import { makeTestObjectState } from "./helpers/DurableObjectState.ts"
 import { HISTORY, count, makeProvider, openSession, setUp } from "./helpers/FailingTurns.ts"
@@ -708,6 +709,88 @@ describe("the history before a failed turn", () => {
 		expect(cut).toBeGreaterThan(10)
 		expect(leaked).toEqual([])
 	}, 60_000)
+
+	it.each(["fork", "next turn"] as const)(
+		"leaves a failed turn out of the %s when an earlier version's omission still waits",
+		async (reader) => {
+			const state = makeTestObjectState("session")
+			const opened = await openStorage(state)
+			const first = makeProvider()
+			const lost = await openSession(first, opened.storage)
+			expect(await lost.send("published-1.")).toBe(true)
+			const turn = "turn:2"
+			const omission = `omit:${turn}`
+			first.provider.script.push("reads", "empty", "empty", "empty", "ok")
+			first.provider.onScripted = async (left) => {
+				if (left === 1) {
+					const steer = `${turn}:steer:0`
+					await Effect.runPromise(steerPiDurableTurn(lost.backend, turn, steer, "late."))
+					// The turn ends its late messages under this lock: Pi answers them first.
+					void Effect.runPromise(
+						lost.backend.withLock(Effect.promise(() => lost.backend.wait(steer))),
+					).catch(() => {})
+				}
+				if (left === 0) {
+					const pi = await lost.backend.pi()
+					const target = await pi.commit(async (tx) => {
+						const record = await tx.submissionByRequest(ROOT_CONVERSATION_ID, turn)
+						return record?.type === "input" ? record.entry : undefined
+					}, BACKGROUND_CONTEXT)
+					if (target === undefined) {
+						throw new Error("The turn must have its message")
+					}
+					await (
+						await pi.root(BACKGROUND_CONTEXT)
+					).submit(
+						{
+							type: "write",
+							requestId: omission,
+							entry: { kind: "checkfu.omit_unanswered", edits: [{ target, action: "omit" }] },
+						},
+						BACKGROUND_CONTEXT,
+					)
+					opened.seen.cut = opened.seen.statements
+				}
+			}
+			await Promise.race([lost.send("failed-1.").catch(() => opened.gone), opened.gone])
+			await rolledBack()
+
+			const again = makeProvider()
+			const session = await openSession(
+				again,
+				(await openStorage(stateFrom(readTables(state)))).storage,
+				{ turn: 2, unpublished: [turn] },
+			)
+			try {
+				const status = async () =>
+					(
+						await (
+							await session.backend.pi()
+						).commit(
+							(tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, omission),
+							BACKGROUND_CONTEXT,
+						)
+					)?.status
+				expect(await status()).toBe("queued")
+				let context: string | undefined
+				if (reader === "fork") {
+					context = JSON.stringify(
+						await Effect.runPromise(
+							exportPiContext(session.backend, { turn: 2, unpublishedOperationIds: [turn] }),
+						),
+					)
+				} else {
+					expect(await session.send("again.")).toBe(true)
+					context = again.answered.at(-1)
+				}
+				expect(await status()).toBe("done")
+				expect(count(context, "published-1.")).toBe(1)
+				expect(count(context, "failed-1.")).toBe(0)
+			} finally {
+				await session.close()
+			}
+		},
+	)
 
 	it("keeps a reset placed in a turn, when a message that waited in it made a summary of its own", async () => {
 		const session = await setUp()

@@ -32,7 +32,7 @@ import { McpEventRunner, McpEventRunnerLive } from "../src/Incoming/McpEventRunn
 import { McpEventSigning } from "../src/Incoming/McpEventSigning.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
-import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
@@ -395,7 +395,7 @@ it.effect(
 				sessionClient.layer,
 				tenantClient.layer,
 				repoClient.layer,
-				SessionEventBusLive,
+				SessionEventBusRemoteLive.pipe(Layer.provide(sessionClient.layer)),
 				usageStore.layer,
 				WebhookEventsNoop,
 				OutputsUnsaved,
