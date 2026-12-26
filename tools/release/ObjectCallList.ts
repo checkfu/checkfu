@@ -371,6 +371,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionHostWorker.dispatchWorkflowModel.result.listed_price.cache_read is new and optional",
 			"SessionHostWorker.dispatchWorkflowModel.result.listed_price.cache_write is new and optional",
 			"SessionHostWorker.heartbeatWork.args[3] is new and optional",
+			"SessionHostWorker.heartbeatWork.args[4] is new and optional",
 			"SessionHostWorker.leaseWork.args[4] is new and optional",
 			"SessionHostWorker.prepareWorkspace.args[6] is new and optional",
 			"SessionMount.access is new and optional",
