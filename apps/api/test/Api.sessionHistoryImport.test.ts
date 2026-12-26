@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
+	TEST_API_KEY,
 	createIdleSession,
 	makeAssistantReply,
 	makePiDurableTestLayer,
@@ -230,6 +231,103 @@ describe("Importing a conversation into a session", () => {
 							messages: [say("user", "third", "2026-12-01T10:00:05Z")],
 						})).status,
 					).toBe(200)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	const exchanges = (count: number, letter: string, length: number) =>
+		Array.from({ length: count }, (_, index) => [
+			say("user", `Question ${index + 1}. `.padEnd(length / 2, letter)),
+			say("assistant", letter.repeat(length / 2)),
+		]).flat()
+
+	it("continues from the newest 80,000 bytes of a long import, however many messages they are", async () => {
+		const seen: Array<ReadonlyArray<string>> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			seen.push(textsOf(context))
+			return makeAssistantReply(model, null, "ok", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					for (const [letter, summary, kept] of [
+						["x", undefined, 39],
+						["x", "s".repeat(9900), 34],
+						// Three bytes a character: here the newest 32,768 characters are more.
+						["\u6f22", undefined, 16],
+					] as const) {
+						const session = yield* createIdleSession(apiFetch)
+						const imported = yield* importHistory(apiFetch, session.id, {
+							append: false,
+							...(summary === undefined ? {} : { summary }),
+							messages: exchanges(60, letter, 2000),
+						})
+						expect(imported.status).toBe(200)
+						const run = yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/runs`,
+							headers: AUTH_HEADERS,
+							body: { prompt: "Go on.", wait: true },
+						})
+						expect(yield* Effect.promise(() => run.json())).toMatchObject({ status: "completed" })
+						const questions = (seen.at(-1) ?? []).flatMap(
+							(text) => /^Question (\d+)\./.exec(text)?.[1] ?? [],
+						)
+						expect(questions).toEqual(
+							Array.from({ length: kept }, (_, index) => String(60 - kept + index + 1)),
+						)
+						if (summary !== undefined) {
+							expect(seen.at(-1)).toContain(summary)
+						}
+					}
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("summarizes a long import by itself when it nears the smallest window a model may have", async () => {
+		const requests: Array<{ readonly tokens: number; readonly summary: boolean }> = []
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model, context) => {
+				expect(model.contextWindow).toBe(65_536)
+				const text = textsOf(context).join("")
+				const summary = text.includes("You summarize prior conversation history")
+				const tokens = Math.ceil(text.length / 2)
+				requests.push({ tokens, summary })
+				return makeAssistantReply(model, null, summary ? "What came before." : "ok", tokens, 1)
+			},
+			{ env: { CHECKFU_API_KEY: TEST_API_KEY, OPENROUTER_API_KEY: "sk-or-test" } },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch, undefined, {
+						model: "openrouter/z-ai/glm-4.5v",
+					})
+					const imported = yield* importHistory(apiFetch, session.id, {
+						append: false,
+						messages: exchanges(60, "x", 2000),
+					})
+					expect(imported.status).toBe(200)
+					for (let turn = 1; turn <= 5; turn += 1) {
+						const run = yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/runs`,
+							headers: AUTH_HEADERS,
+							body: { prompt: "p".repeat(12_000), wait: true },
+						})
+						expect(yield* Effect.promise(() => run.json())).toMatchObject({ status: "completed" })
+					}
+					expect(requests[0]?.summary).toBe(false)
+					expect(requests.some(({ summary }) => summary)).toBe(true)
+					expect(Math.max(...requests.map(({ tokens }) => tokens))).toBeLessThan(65_536)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

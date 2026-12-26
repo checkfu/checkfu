@@ -276,6 +276,8 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 	}
 }
 
+const textEncoder = new TextEncoder()
+
 const MAX_RETAINED_TURNS = 16
 const MAX_RETAINED_CHARACTERS = 32_768
 
@@ -344,6 +346,12 @@ export const contextAfterReply = (
 	}
 }
 
+/**
+ * What a session's first turn reads of an import: about 20,000 tokens, the tail an automatic summary keeps. Bytes, because a
+ * character of Chinese or Japanese is about a token, and a summary cannot shorten a tail the model has no room for.
+ */
+const MAX_IMPORTED_BYTES = 80_000
+
 /** The user side of an exchange whose imported conversation opened with the assistant. */
 const IMPORTED_OPENING = "(The conversation continues from before this point.)"
 /** The assistant side of an imported exchange the conversation never answered. */
@@ -406,14 +414,17 @@ export const importedPublished = (input: {
 						assistant: truncateText(input.summary, MAX_MESSAGE_TEXT_LENGTH),
 					},
 				]
-	let characters = summary.reduce((sum, e) => sum + e.user.length + e.assistant.length, 0)
+	let characters = 0
+	let bytes = 0
+	const count = (exchange: PublishedTurn) => {
+		characters += exchange.user.length + exchange.assistant.length
+		bytes += textEncoder.encode(JSON.stringify(exchange)).byteLength
+	}
+	summary.forEach(count)
 	const newest: Array<PublishedTurn> = []
 	for (const exchange of exchanges.toReversed()) {
-		characters += exchange.user.length + exchange.assistant.length
-		if (
-			newest.length + summary.length >= MAX_RETAINED_TURNS ||
-			characters > MAX_RETAINED_CHARACTERS
-		) {
+		count(exchange)
+		if (characters > MAX_RETAINED_CHARACTERS && bytes > MAX_IMPORTED_BYTES) {
 			break
 		}
 		newest.push(exchange)
