@@ -326,6 +326,7 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"url","name":"<name>","url":"<url>"}]',
 		},
 		{
 			propName: "tools",
@@ -334,6 +335,7 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"mcp_toolset","mcp_server_name":"<mcp_server_name>"}]',
 		},
 		{
 			propName: "skills",
@@ -342,6 +344,7 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"skill","artifact_id":"<artifact_id>"}]',
 		},
 		{
 			propName: "subagents",
@@ -382,6 +385,7 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"memory_store","memory_store_id":"<memory_store_id>"}]',
 		},
 		{
 			propName: "turnTimeoutSeconds",
@@ -648,7 +652,7 @@ const agentsCreateProfileCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsCreateProfileCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a named profile for an agent version. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a named profile for an agent version. Choose a fixed version or follow latest. A fixed version is refused with 400 if a skill, subagent or memory store of it is gone or archived. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -1076,7 +1080,7 @@ const agentsMoveProfileCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsMoveProfileCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Move a profile if its generation is still current. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. (accepts flags and/or JSON/YAML on stdin)",
+		"Move a profile if its generation is still current. Choose a fixed version or follow latest. A fixed version is refused with 400 if a skill, subagent or memory store of it is gone or archived. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -1194,6 +1198,7 @@ const agentsPutByKeyCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"url","name":"<name>","url":"<url>"}]',
 		},
 		{
 			propName: "tools",
@@ -1202,6 +1207,7 @@ const agentsPutByKeyCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"mcp_toolset","mcp_server_name":"<mcp_server_name>"}]',
 		},
 		{
 			propName: "skills",
@@ -1210,6 +1216,7 @@ const agentsPutByKeyCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"skill","artifact_id":"<artifact_id>"}]',
 		},
 		{
 			propName: "subagents",
@@ -1250,6 +1257,7 @@ const agentsPutByKeyCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"memory_store","memory_store_id":"<memory_store_id>"}]',
 		},
 		{
 			propName: "turnTimeoutSeconds",
@@ -1528,7 +1536,7 @@ const agentsRollbackCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsRollbackCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 409 if the current version changed or an experiment is running. (accepts flags and/or JSON/YAML on stdin)",
+		"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, except a memory store the current version names too, and 409 if the current version changed or an experiment is running. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -1605,7 +1613,7 @@ const agentsSuggestInstructionsCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(agentsSuggestInstructionsCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first.",
+		"Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 	),
 )
 
@@ -1754,6 +1762,7 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"url","name":"<name>","url":"<url>"}]',
 		},
 		{
 			propName: "tools",
@@ -1762,6 +1771,7 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"mcp_toolset","mcp_server_name":"<mcp_server_name>"}]',
 		},
 		{
 			propName: "skills",
@@ -1770,6 +1780,7 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"skill","artifact_id":"<artifact_id>"}]',
 		},
 		{
 			propName: "subagents",
@@ -1810,6 +1821,7 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"memory_store","memory_store_id":"<memory_store_id>"}]',
 		},
 		{
 			propName: "turnTimeoutSeconds",
@@ -3745,7 +3757,7 @@ const automationRunsResolveApprovalCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsResolveApprovalCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. A response from an earlier approval cannot affect a later step. (accepts flags and/or JSON/YAML on stdin)",
+		"Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. Answer before the wait's expires_at: after it the run goes on without an answer. The first answer counts. Sending the same answer again succeeds until the run waits again; any other or later answer gets a 409 that says how the wait ended. A response from an earlier approval cannot affect a later step. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -4062,7 +4074,7 @@ const automationsCalibrationCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsCalibrationCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`.",
+		"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model needs `automations:write`; saved answers can be read with `automations:read`.",
 	),
 )
 
@@ -4166,6 +4178,7 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"github_repository","url":"<url>"}]',
 		},
 		{
 			propName: "vaultIds",
@@ -4182,6 +4195,7 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"mcp_server_name":"<mcp_server_name>","credential_id":"<credential_id>"}]',
 		},
 		{
 			propName: "machineCredentials",
@@ -4190,6 +4204,7 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"credential_id":"<credential_id>"}]',
 		},
 		{
 			propName: "customTools",
@@ -4254,6 +4269,7 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"event":"session.status_idled"}]',
 		},
 		{
 			propName: "polling",
@@ -5430,6 +5446,7 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"github_repository","url":"<url>"}]',
 		},
 		{
 			propName: "vaultIds",
@@ -5446,6 +5463,7 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"mcp_server_name":"<mcp_server_name>","credential_id":"<credential_id>"}]',
 		},
 		{
 			propName: "machineCredentials",
@@ -5454,6 +5472,7 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"credential_id":"<credential_id>"}]',
 		},
 		{
 			propName: "customTools",
@@ -5518,6 +5537,7 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"event":"session.status_idled"}]',
 		},
 		{
 			propName: "polling",
@@ -6810,6 +6830,7 @@ const decisionsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"input":"<input>","question":{"type":"yes_no","ask":"<ask>"}}]',
 		},
 		{
 			propName: "model",
@@ -7439,7 +7460,7 @@ const evalRunsCompareCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalRunsCompareCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
+		"See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 	),
 )
 
@@ -7585,7 +7606,7 @@ const evalRunsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalRunsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops.",
+		"Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 	),
 )
 
@@ -7610,6 +7631,7 @@ const evalSetsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"id":"<id>","input":"<input>"}]',
 		},
 		{
 			propName: "graders",
@@ -7618,6 +7640,7 @@ const evalSetsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"exact_match"}]',
 		},
 	],
 }
@@ -7800,6 +7823,7 @@ const evalSetsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"id":"<id>","input":"<input>"}]',
 		},
 		{
 			propName: "graders",
@@ -7808,6 +7832,7 @@ const evalSetsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"exact_match"}]',
 		},
 	],
 }
@@ -7900,7 +7925,7 @@ const evalSetsRunsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalSetsRunsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null.",
+		"List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`.",
 	),
 )
 
@@ -8592,6 +8617,7 @@ const historyStoresSetCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"session","id":"<id>"}]',
 		},
 	],
 }
@@ -9512,6 +9538,7 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"mcp_server_name":"<mcp_server_name>","credential_id":"<credential_id>"}]',
 		},
 		{
 			propName: "resources",
@@ -9520,6 +9547,7 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"github_repository","url":"<url>"}]',
 		},
 		{
 			propName: "resourceSubscription",
@@ -9971,6 +9999,7 @@ const inboundChannelsSendMessageCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"file_id":"<file_id>"}]',
 		},
 	],
 }
@@ -13177,6 +13206,7 @@ const sessionsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"mcp_server_name":"<mcp_server_name>","credential_id":"<credential_id>"}]',
 		},
 		{
 			propName: "machineCredentials",
@@ -13185,6 +13215,7 @@ const sessionsCreateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"credential_id":"<credential_id>"}]',
 		},
 		{
 			propName: "metadata",
@@ -13540,6 +13571,7 @@ const sessionsImportHistoryCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"role":"user","content":[{"type":"text","text":"<text>"}]}]',
 		},
 		{
 			propName: "append",
@@ -13602,7 +13634,7 @@ const sessionsImportHistoryCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsImportHistoryCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and the agent's next turn continues from them. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. (accepts flags and/or JSON/YAML on stdin)",
+		"Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, at most 16 exchanges and 32,768 characters; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -14108,6 +14140,7 @@ const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"url","name":"<name>","url":"<url>"}]',
 		},
 		{
 			propName: "tools",
@@ -14116,6 +14149,7 @@ const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"type":"mcp_toolset","mcp_server_name":"<mcp_server_name>"}]',
 		},
 		{
 			propName: "mcpServerCredentials",
@@ -14124,6 +14158,7 @@ const sessionsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"mcp_server_name":"<mcp_server_name>","credential_id":"<credential_id>"}]',
 		},
 		{
 			propName: "modelSpendLimitMicroUsd",
@@ -17592,7 +17627,7 @@ const webhooksCreateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Required. Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
+				'Required. Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, automation_run.waiting each time the run or one of its parallel branches starts to wait for an approval, a signal or a delay, and automation_run.succeeded, skipped, failed or cancelled when it ends. After automation_run.waiting, read the run: wait and branch_waits say what it waits for and until when. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
 			),
 			FlagOptional,
 		),
@@ -17970,7 +18005,7 @@ const webhooksUpdateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
+				'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, automation_run.waiting each time the run or one of its parallel branches starts to wait for an approval, a signal or a delay, and automation_run.succeeded, skipped, failed or cancelled when it ends. After automation_run.waiting, read the run: wait and branch_waits say what it waits for and until when. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file). A list, for example ["*"]',
 			),
 			FlagOptional,
 		),
@@ -18891,6 +18926,7 @@ const workspacesMembersSyncCommandSpec: GeneratedOperationDescriptor = {
 			location: "body",
 			kind: "structured",
 			required: false,
+			listExample: '[{"identifier":"<identifier>","display_name":"<display_name>","role":"owner"}]',
 		},
 	],
 }

@@ -10,7 +10,7 @@ import "../src/pages/SessionResourceSetup.ts"
 import "../src/pages/WorkspaceResources.ts"
 import { button, click, mountRoute, settle, stubApi, submit, type } from "./native-dom.ts"
 
-// The first load of each part waits for the test and then fails; the next one succeeds.
+// The first load of each part waits for the test and then fails, the second fails, the third succeeds.
 const late = vi.hoisted(() => {
 	const part = () => {
 		const first = Promise.withResolvers<void>()
@@ -19,7 +19,7 @@ const late = vi.hoisted(() => {
 			fail: () => first.reject(new TypeError("Failed to fetch dynamically imported module")),
 			load: async () => {
 				loads += 1
-				await (loads === 1 ? first.promise : undefined)
+				await (loads < 3 ? first.promise : undefined)
 			},
 		}
 	}
@@ -113,6 +113,11 @@ it("shows an attached File at once, and starts nothing until its rules have load
 	expect(task?.isConnected).toBe(true)
 	expect(task?.value).toBe("Read the attached file.")
 
+	expect(view.queryByText(/reload the page/i)).toBeNull()
+	await click(button(view.container, "Try again"))
+	await view.findByText(/Copy what you need and reload the page/)
+	expect(task?.value).toBe("Read the attached file.")
+
 	await click(button(view.container, "Try again"))
 	await waitFor(() => expect(button(view.container, "Start session").disabled).toBe(false))
 	await submit(view.container.querySelector("form"))
@@ -154,6 +159,9 @@ it("creates no agent with a custom tool until the check of its schema has loaded
 	expect((await field("#agent-custom-tool-0-schema"))?.value).toBe(
 		'{"type":"object","type":"object"}',
 	)
+
+	await click(button(view.container, "Try again"))
+	await view.findByText(/Copy what you need and reload the page/)
 
 	await click(button(view.container, "Try again"))
 	await view.findByText(/Duplicate object member/)

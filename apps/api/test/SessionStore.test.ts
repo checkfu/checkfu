@@ -1433,10 +1433,25 @@ it("takes a message an earlier release dropped out of the next turn, and leaves 
 		sql.exec("UPDATE events SET turn = 1")
 		sql.exec("UPDATE pending_inputs SET payload_json = json_set(payload_json, '$.turn', 1)")
 		sql.exec("ALTER TABLE scheduled_inputs DROP COLUMN repeat_json")
+		sql.exec("DROP TABLE subagent_model_requests")
+		sql.exec("ALTER TABLE session_meta DROP COLUMN unreported_micro_usd")
+		for (const column of [
+			"spend_turn",
+			"run_limit_micro_usd",
+			"unreported_micro_usd",
+			"unreported_final",
+		]) {
+			sql.exec(`ALTER TABLE subagent_sessions DROP COLUMN ${column}`)
+		}
+		sql.exec(
+			"UPDATE session_meta SET state_json = json_set(state_json, '$.spend.settledMicroUsd', 700)",
+		)
 		sql.exec("UPDATE schema_meta SET schema_version = 26")
 
 		const after = makeSessionStore(sql, { now: () => 2000 })
 		expect(after.getTurnActor(1)).toBe("carol")
+		// Its parent was never told of this.
+		expect(after.getUnreportedSpend()).toBe(700)
 		expect(after.listEvents().data.map(({ eventId, turn }) => [eventId, turn])).toEqual([
 			["alice", 0],
 			["carol", 1],
@@ -1817,6 +1832,16 @@ it("leaves the turns of a fork that is still being copied where they are", async
 			await store.appendEvent({ eventId, turn, type, payload: { type, ...payload } })
 		}
 		sql.exec("ALTER TABLE scheduled_inputs DROP COLUMN repeat_json")
+		sql.exec("DROP TABLE subagent_model_requests")
+		sql.exec("ALTER TABLE session_meta DROP COLUMN unreported_micro_usd")
+		for (const column of [
+			"spend_turn",
+			"run_limit_micro_usd",
+			"unreported_micro_usd",
+			"unreported_final",
+		]) {
+			sql.exec(`ALTER TABLE subagent_sessions DROP COLUMN ${column}`)
+		}
 		sql.exec("UPDATE schema_meta SET schema_version = 26")
 
 		const after = makeSessionStore(sql, { now: () => 2000 })

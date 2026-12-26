@@ -118,6 +118,9 @@ export const makeParkingSteps =
 					kind: request.kind,
 					...(visit === 1 ? {} : { visit }),
 					message: request.message,
+					...(request.absent_references === undefined
+						? {}
+						: { absent_references: request.absent_references }),
 					deadline_at: deadlineAt,
 					...(token === undefined ? {} : { token }),
 					started_at: waitCtx?.startedAt ?? nowMs,
@@ -134,11 +137,9 @@ export const makeParkingSteps =
 					nodeId: id,
 					kind: request.kind,
 					deadlineAt,
-					announce: !params.isInlineBranch,
+					announce: true,
 				})
-				if (!params.isInlineBranch) {
-					yield* tellWait(params, waitId)
-				}
+				yield* tellWait(params, waitId)
 				progress.parkedForWait = true
 				return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
 			}),

@@ -119,7 +119,7 @@ export default defineConfig({
 							groups: [
 								{
 									name: "automation-form",
-									test: /[/\\](?:AutomationForm|NewAutomation|effect-ui[/\\]SessionSchedule|automation-form-draft|automation-form-messages|session-schedule)\.ts$/u,
+									test: /[/\\](?:AutomationForm|NewAutomation|effect-ui[/\\]SessionSchedule|effect-ui[/\\]AutomationDraftData|automation-form-draft|automation-form-messages|session-schedule)\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{
@@ -148,8 +148,13 @@ export default defineConfig({
 									includeDependenciesRecursively: false,
 								},
 								{
+									name: "agent-reads",
+									test: /[/\\]effect-ui[/\\](?:AgentReads|mount-schemas)\.ts$/u,
+									includeDependenciesRecursively: false,
+								},
+								{
 									name: "workspace-reads",
-									test: /[/\\]effect-ui[/\\](?:AgentReads|WorkspaceData)\.ts$/u,
+									test: /[/\\]effect-ui[/\\]WorkspaceData\.ts$/u,
 									includeDependenciesRecursively: false,
 								},
 								{

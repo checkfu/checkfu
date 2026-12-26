@@ -23,6 +23,7 @@ import {
 	isApiErrorEnvelope,
 	isLostConnection,
 	isGatewayError,
+	isUnreadWrite,
 	networkFailure,
 	notFound,
 	unansweredMessage,
@@ -417,12 +418,14 @@ const executeRun = (
 				Effect.mapError((error) => {
 					const failure = failed(error)
 					const atGateway = isGatewayError(error)
-					if (!isNewSession || !(atGateway || isApiErrorEnvelope(error))) {
+					const unread = isUnreadWrite(error)
+					if (!isNewSession || !(atGateway || unread || isApiErrorEnvelope(error))) {
 						return failure
 					}
 					// Without the ID, running the command again would leave this session behind and open another.
 					const unsure =
 						atGateway ||
+						unread ||
 						(isApiErrorEnvelope(error) &&
 							(error.error.type === "internal_error" || error.error.type === "service_unavailable"))
 					const next = unsure
@@ -441,7 +444,15 @@ const executeRun = (
 				.getRun({ params: { session_id: sessionId, run_id: run.id } })
 				.pipe(
 					Effect.catchIf(isGatewayError, () => Effect.succeed(null)),
-					Effect.mapError(failed),
+					Effect.mapError((error) =>
+						isApiErrorEnvelope(error) &&
+						"resource_id" in error.error &&
+						error.error.resource_id === run.id
+							? failure(
+									`The message was taken back or dropped from the queue of session ${sessionId} before its run started, so there is no run. To run it, send the prompt again.`,
+								)
+							: failed(error),
+					),
 				)
 			if (polled !== null) {
 				run = polled

@@ -331,6 +331,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 						node: "a",
 						kind: "approval",
 						message: "private",
+						absent_references: ["trigger.body.private"],
 						deadline_at: 1,
 					},
 					pending_join: {
@@ -772,7 +773,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 
 		const sessionSource = readFileSync(join(workflowDir, "AutomationRunAgentSession.ts"), "utf8")
 		expect(sessionSource).toMatch(/sessionRunner\s*\.openSession\(/u)
-		expect(sessionSource).toContain("sessionRunner.sendInitialMessages")
+		expect(sessionSource).toMatch(/sessionRunner\s*\.sendInitialMessages\(/u)
 		expect(violations).toEqual([])
 	})
 })

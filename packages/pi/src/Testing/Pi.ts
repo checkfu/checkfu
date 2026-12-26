@@ -30,7 +30,7 @@ export {
 } from "../Workspace/CodeModeLimits.ts"
 export type { ScriptDeadline, ScriptLimits } from "../Workspace/CodeModeLimits.ts"
 export { createInMemoryPiDurableBackend, storedWrites } from "./PiMemory.ts"
-export type { InMemoryPiDurableBackend, InMemoryStorage, StoredWrite } from "./PiMemory.ts"
+export type { InMemoryPiDurableBackend } from "./PiMemory.ts"
 export {
 	extractConversationMessageCount,
 	extractLastUserText,
@@ -39,10 +39,6 @@ export {
 	answeringWithStatus,
 	makeScriptedPiModels,
 } from "./PiModels.ts"
-export {
-	makeScriptedDirectiveModels,
-	parseScriptedDirectives,
-	scriptedDirectiveHandler,
-} from "./ScriptedModel.ts"
-export type { ScriptedDirectives, ScriptedToolInvocation } from "./ScriptedModel.ts"
+export { parseScriptedDirectives } from "./ScriptedModel.ts"
+
 export { withMachineTime } from "../Workspace/PiWorkspace.ts"

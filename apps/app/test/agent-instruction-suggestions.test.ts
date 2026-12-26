@@ -255,3 +255,60 @@ it("runs a test again when no case finished, and says what it costs", async () =
 	expect(page.getAllByText("Not compared")).toHaveLength(2)
 	expect(page.queryByText("Better")).toBeNull()
 })
+
+it("says why a running test waits, for the current instructions and for a change", async () => {
+	const reason =
+		"A budget that applies to the workspace is spent, so the decision model was not asked."
+	stubApi(({ path, method }) => {
+		const url = new URL(path, "https://dashboard.test")
+		const running = (id: string) => ({ eval_run_id: id, ...totals(0, "running") })
+		switch (url.pathname) {
+			case "/auth/session":
+				return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture" } }
+			case "/v1/agents/agent_1":
+				return { body: agentAt(1, "Help the person.") }
+			case "/v1/eval_sets":
+				return { body: { data: [{ id: SET, name: "Questions" }], next_page: null } }
+			case "/v1/eval_runs/evrun_waits":
+				return {
+					body: {
+						results: [
+							{ run_status: "running" },
+							{ run_status: "completed", waiting_reason: reason },
+						],
+					},
+				}
+			case "/v1/eval_runs/evrun_runs":
+				return { body: { results: [{ run_status: "running" }] } }
+			case "/v1/agents/agent_1/instruction_suggestions": {
+				const chosen = url.searchParams.has("eval_set_id")
+				return {
+					body: {
+						agent_version: 1,
+						baseline: chosen ? running("evrun_waits") : null,
+						data: ["evrun_waits", "evrun_runs"].map((id) => ({
+							issue_id: `iss_${id}`,
+							error_type: id,
+							change: CHANGE,
+							system: id,
+							test: chosen ? { ...running(id), better: "undecided" } : null,
+						})),
+					},
+				}
+			}
+			default:
+				throw new Error(`Unexpected request ${method} ${path}`)
+		}
+	})
+	const page = await mountRoute("/agents/agent_1?view=suggestions")
+	const picker = await page.findByRole<HTMLSelectElement>("combobox", { name: "Eval set" })
+	await within(picker).findByRole("option", { name: "Questions" })
+	picker.value = SET
+	picker.dispatchEvent(new Event("change", { bubbles: true }))
+
+	await page.findByText(`Current instructions: 2/2 done. ${reason}`)
+	const rowOf = (error: string) => page.getByText(error).closest("tr")?.textContent ?? ""
+	expect(rowOf("evrun_waits")).toContain(`Waiting 2/2 done. ${reason}`)
+	expect(rowOf("evrun_runs")).toContain("Running 2/2 done")
+	expect(rowOf("evrun_runs")).not.toContain("Waiting")
+})

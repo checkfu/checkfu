@@ -233,6 +233,7 @@ export const makeStoredOutputFiles = (
 const refused = (reason: string): OutputsListing => ({ ok: false, reason })
 
 const SHOWN_PATH_LENGTH = 128
+const BAD_PATH_REASON = `Its path is longer than ${MAX_ARTIFACT_PATH_LENGTH} characters, or has a \\, a control character or invalid Unicode. Rename it to save it.`
 
 const printable = (character: string): boolean => {
 	const code = character.codePointAt(0) ?? 0
@@ -298,7 +299,7 @@ export const makeSessionOutputs = (
 						reason: "Directory path too long. Its contents were skipped.",
 					})
 				} else if (!isArtifactPath(entry.path)) {
-					skipped.push({ path: shownPath(entry.path), reason: "This path is not allowed." })
+					skipped.push({ path: shownPath(entry.path), reason: BAD_PATH_REASON })
 				} else if (entry.type === "file") {
 					paths.push(entry.path)
 				} else {

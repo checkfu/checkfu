@@ -162,7 +162,12 @@ describe("web tools over the bindings", () => {
 			extractName: extractTool.name,
 			fetch: (url: string) => run(fetchTool, { url }),
 			extract: (url: string) => run(extractTool, { url }),
-			screenshot: (url: string) => run(shot, { url }),
+			screenshot: (url: string) => {
+				if (shot === undefined) {
+					throw new Error("Expected the screenshot tool.")
+				}
+				return run(shot, { url })
+			},
 			search: (query: string) => run(searchTool, { query }),
 		}
 	}

@@ -19,6 +19,7 @@ import { durationMillis, formatMillis } from "./TimeoutInput.ts"
 import type { DurationInput } from "./TimeoutInput.ts"
 import {
 	afterUncertainAttempt,
+	afterUnreadAnswer,
 	attemptMayBeDone,
 	computeRetryDelayMs,
 	connectionFailureMessage,
@@ -34,7 +35,7 @@ import {
 	parseRetryAfterMs,
 	shouldRetryError,
 	timeoutMessage,
-	toHeaderMap,
+	makeHeaders,
 } from "./TransportCore.ts"
 import type {
 	FetchRequestOptions,
@@ -401,20 +402,6 @@ const resolveBearer = async (apiKey: () => Promise<string>, describe: string): P
 	return trimmed
 }
 
-const applyHeaders = (target: Headers, headers: HeadersLike | undefined): void => {
-	const map = toHeaderMap(headers)
-	if (map === undefined) {
-		return
-	}
-	for (const [key, value] of Object.entries(map)) {
-		if (value === null) {
-			target.delete(key)
-		} else if (value !== undefined) {
-			target.set(key, value)
-		}
-	}
-}
-
 const urlOf = (config: TransportConfig, request: PreparedRequest): string => {
 	const base = `${config.baseURL}${request.path}`
 	if (request.query === undefined || request.query.length === 0) {
@@ -514,16 +501,17 @@ export const fetchOnce = async (
 	const send = config.fetch ?? ((input, init) => globalThis.fetch(input, init))
 	const url = urlOf(config, request)
 	const describe = `${request.method} ${config.baseURL}${request.path}`
-	const headers = new Headers()
-	applyHeaders(headers, config.platformHeaders)
-	applyHeaders(headers, config.defaultHeaders)
-	applyHeaders(headers, request.headers)
 	signal.throwIfAborted()
 	const bearer =
 		typeof config.apiKey === "function"
 			? await settleOnAbort(resolveBearer(config.apiKey, describe), signal)
 			: config.apiKey
-	headers.set("authorization", `Bearer ${bearer}`)
+	const headers = makeHeaders(config.platformHeaders, config.defaultHeaders, request.headers, {
+		authorization: `Bearer ${bearer}`,
+	})
+	if (headers instanceof CheckfuConfigError) {
+		throw headers
+	}
 	if (request.accept !== undefined && !headers.has("accept")) {
 		headers.set("accept", request.accept)
 	}
@@ -651,7 +639,7 @@ export const sendRequest = async <A>(
 				throw error.error
 			}
 			throw isCheckfuError(error)
-				? error
+				? afterUnreadAnswer(error, uncertainMethod)
 				: new APIConnectionError({
 						message: connectionFailureMessage(error, describe, callerKeyed),
 						cause: error,

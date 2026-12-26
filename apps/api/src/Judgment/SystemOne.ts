@@ -56,9 +56,10 @@ const SystemOneAnswer = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("score"), probabilities: Distribution }),
 ])
 
+const ReportedUsage = Schema.Struct({ usage: Schema.Struct({ input_tokens: NonNegativeInt }) })
 const DecisionResponse = Schema.Struct({
 	answers: Schema.Record(Schema.String, SystemOneAnswer),
-	usage: Schema.Struct({ input_tokens: NonNegativeInt }),
+	...ReportedUsage.fields,
 })
 const decodeResponse = Schema.decodeOption(Schema.fromJsonString(DecisionResponse))
 const CloudflareDecisionResult = Schema.Union([
@@ -73,6 +74,26 @@ const decodeCloudflareResponse = Schema.decodeOption(
 		]),
 	),
 )
+// Read alone, so that an answer that does not decode still counts by its tokens.
+const decodeReportedUsage = Schema.decodeOption(
+	Schema.fromJsonString(
+		Schema.Union([
+			ReportedUsage,
+			Schema.Struct({ result: ReportedUsage }),
+			Schema.Struct({ result: Schema.Struct({ result: ReportedUsage }) }),
+		]),
+	),
+)
+const reportedUsage = (text: string) => {
+	const reply = Option.getOrUndefined(decodeReportedUsage(text))
+	if (reply === undefined) {
+		return {}
+	}
+	if ("usage" in reply) {
+		return reply.usage
+	}
+	return "usage" in reply.result ? reply.result.usage : reply.result.result.usage
+}
 
 const criteriaOf = (question: AutomationQuestion) => {
 	if (question.type === "choose") {
@@ -290,11 +311,14 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 			const payload = Option.getOrUndefined(decoded)
 			const result = payload !== undefined && "result" in payload ? payload.result : payload
 			const response = result !== undefined && "result" in result ? result.result : result
-			const invalid = refused(
-				JUDGMENT_FAILED,
-				"The decision model returned an answer that does not fit the question.",
-				false,
-			)
+			const invalid = JudgmentRefused.make({
+				...refused(
+					JUDGMENT_FAILED,
+					"The decision model returned an answer that does not fit the question.",
+					false,
+				),
+				usage: response?.usage ?? reportedUsage(text),
+			})
 			if (response === undefined) {
 				return yield* Effect.fail(invalid)
 			}

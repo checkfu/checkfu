@@ -187,13 +187,27 @@ describe("CLI help, errors, and resource commands", () => {
 			}),
 		),
 	)
-	it.live("suggests the flag for an ID given on its own, and only for an ID", () =>
+	it.live("says that a value has no flag, and the flag it probably belongs to", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const cli = yield* makeTestServer()
-				const bare = yield* cli.run(["sessions", "retrieve", "sess_1"])
-				expect(bare.exitCode).toBe(USAGE_EXIT_CODE)
-				expect(bare.stderr).toContain("Did you mean --session-id sess_1?")
+				for (const [args, flag] of [
+					[["sessions", "retrieve", "sess_1"], "--session-id ID"],
+					[["sessions", "retrieve", "sess_1", "--format", "json"], "--session-id ID"],
+					[["--format=json", "sessions", "retrieve", "sess_1"], "--session-id ID"],
+					[["agents", "update", "agent_1", "--name", "x"], "--agent-id ID"],
+					[["sessions:runs", "retrieve", "sess_1", "run_1"], "--session-id ID"],
+					[["sessions:runs", "retrieve", "--session-id", "sess_1", "run_1"], "--run-id ID"],
+					[["agents", "retrieve", "My agent"], "--agent-id ID"],
+				] as const) {
+					const bare = yield* cli.run([...args])
+					expect(bare.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(bare.stderr).toContain("Missing required flag")
+					expect(bare.stderr).toContain(`A value has no flag before it. Did you mean ${flag}?`)
+				}
+				const ownArgument = yield* cli.run(["mcp", "add", "./client.json"])
+				expect(ownArgument.stderr).toContain("Missing required flag: --dashboard")
+				expect(ownArgument.stderr).not.toContain("Did you mean")
 				for (const args of [
 					["sessions", "retrieve"],
 					["sessions", "retrieve", "--format", "json"],
@@ -201,6 +215,83 @@ describe("CLI help, errors, and resource commands", () => {
 					const missing = yield* cli.run(args)
 					expect(missing.stderr).toContain("Missing required flag: --session-id")
 					expect(missing.stderr).not.toContain("Did you mean")
+				}
+			}),
+		),
+	)
+	const unexpected = "ghp_NotForTheLog1234"
+	const pem = `-----BEGIN PRIVATE KEY-----\n${unexpected}\n-----END PRIVATE KEY-----`
+	const unknownFlag = "does not know a flag that was given"
+	it.live.each([
+		{ args: ["channels", "add", "slack", unexpected], says: "does not take the last word" },
+		{ args: ["login", unexpected], says: "`checkfu login --help`" },
+		{ args: ["login", `user:${unexpected}`], says: "`checkfu login --help`" },
+		{ args: ["agents", "list", "one", unexpected], says: "does not take the last 2 words" },
+		{ args: ["agents", "list", "--limit", unexpected], says: "for flag --limit. Expected" },
+		{ args: ["vaults:credentials", "create", unexpected], says: "Did you mean --vault-id ID?" },
+		{ args: ["--api-key", unexpected, "agents", "list"], says: "Unrecognized flag: --api-key" },
+		{ args: ["--api-key", unexpected, "agents", "list", "--help"], says: undefined },
+		{ args: ["agents", "list", pem], says: unknownFlag },
+		{ args: ["agents", "create", "--private-key", pem], says: unknownFlag },
+		{ args: ["agents", "list", `--${unexpected}`], says: unknownFlag },
+		{ args: ["agents", "list", "-pS3CRET"], says: unknownFlag },
+		{ args: ["channels", "add", "slack", "--setting", unexpected], says: "Expected: key=value" },
+		{
+			args: ["channels", "add", "slack", "--setting", `=${unexpected}`],
+			says: "Expected: key=value",
+		},
+		{
+			args: ["channels", "add", "slack", `--no-wait=${unexpected}`],
+			says: "for flag --wait. Expected",
+		},
+	])("does not repeat a value it did not expect: $args", ({ args, says }) =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const refused = yield* cli.run(args)
+				if (says !== undefined) {
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain(says)
+				}
+				const shown = refused.stderr + refused.stdout + (refused.errorMessage ?? "")
+				expect(shown).not.toContain(unexpected)
+				expect(shown).not.toContain("BEGIN")
+				expect(shown).not.toContain("flag: -S")
+			}),
+		),
+	)
+	it.live("still names a mistyped flag or command and suggests the right one", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				for (const [args, shown] of [
+					[
+						["agents", "list", "--limt", "3"],
+						["--limt", "--limit"],
+					],
+					[["agents", "list", "-x"], ["Unrecognized flag: -x"]],
+					[
+						["agnets", "list"],
+						['"agnets"', "agents"],
+					],
+					[
+						["agnets", "list", "--help"],
+						['"agnets"', "agents"],
+					],
+					[
+						["--help", "agnets"],
+						['"agnets"', "agents"],
+					],
+					[
+						["agents", "lst", "--limit", "3"],
+						['"lst"', "list"],
+					],
+				] as const) {
+					const refused = yield* cli.run([...args])
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					for (const text of shown) {
+						expect(refused.stderr).toContain(text)
+					}
 				}
 			}),
 		),
@@ -317,10 +408,7 @@ describe("CLI help, errors, and resource commands", () => {
 				const cli = yield* makeTestServer()
 				const schedule = ["automations", "create", "--name", "Morning", "--schedule", "0 9 * * *"]
 				for (const [args, hint] of [
-					[
-						["login", "https://api.example.com"],
-						"checkfu --base-url https://api.example.com login?",
-					],
+					[["login", "https://api.example.com"], "checkfu --base-url URL login?"],
 					[["agents", "delete", "--agent-id", "agent_1"], "Did you mean checkfu agents archive?"],
 					[["automations", "delete"], "Did you mean checkfu automations archive?"],
 					[schedule, "--schedule takes JSON or YAML, inline or from @file, not plain text."],
@@ -2349,6 +2437,22 @@ describe("CLI help, errors, and resource commands", () => {
 					expect(object.exitCode).toBe(USAGE_EXIT_CODE)
 					expect(object.stderr).toContain(
 						"--mcp-server-credentials takes a list. Put the value in square brackets: [ ... ].",
+					)
+					const members = yield* cli.run([
+						"history-stores",
+						"set",
+						"--history-store-id",
+						"sess_1",
+						"--name",
+						"Orders",
+						"--actor",
+						"user_42",
+						"--members",
+						"agent_1",
+					])
+					expect(members.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(members.stderr).toContain(
+						`--members takes a list of objects. Write it like --members '[{"type":"session","id":"<id>"}]'.`,
 					)
 					const other = yield* create("--metadata", "docs")
 					expect(other.stderr).toContain("Expected object\n  at metadata")

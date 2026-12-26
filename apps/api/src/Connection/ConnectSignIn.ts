@@ -1,6 +1,9 @@
 import { VaultId } from "@checkfu/domain/Vault"
+import type { OAuthSignInFailure } from "@checkfu/sdk/Schemas"
+import * as Data from "effect/Data"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { signToken, verifyToken } from "../Session/SessionToken.ts"
 import type { ApiSignIn } from "./ApiOAuthSignIn.ts"
@@ -96,6 +99,14 @@ export interface ConnectTokens {
 	readonly expires_at: number | null
 }
 
+/** A code exchange that gave no tokens. The service's own words stay out of it. */
+export class ConnectExchangeFailed extends Data.TaggedError("ConnectExchangeFailed")<{
+	readonly reason: Exclude<OAuthSignInFailure["reason"], "authorization_refused">
+}> {}
+
+export const isExchangeFailed = (error: unknown): error is ConnectExchangeFailed =>
+	Predicate.isTagged(error, "ConnectExchangeFailed")
+
 /** Exchanges a connect page authorization code at the service's token endpoint. */
 export const exchangeConnectCode = async (
 	signIn: ApiSignIn,
@@ -130,19 +141,25 @@ export const exchangeConnectCode = async (
 	const response = await oauthFetch(options.fetch)(
 		oauthEndpoint(signIn.api.token_endpoint).href,
 		acceptJson({ method: "POST", headers, body: form.toString() }),
-	)
+	).catch(() => {
+		throw new ConnectExchangeFailed({ reason: "service_unavailable" })
+	})
+	const { status } = response
+	if (status === 408 || status === 429 || status >= 500) {
+		throw new ConnectExchangeFailed({ reason: "service_unavailable" })
+	}
 	const body: unknown = await response.json().catch(() => null)
-	const tokens =
-		response.ok && !(typeof body === "object" && body !== null && "error" in body)
-			? tokenAnswer(body)
-			: null
+	if (!response.ok || (typeof body === "object" && body !== null && "error" in body)) {
+		throw new ConnectExchangeFailed({ reason: "token_refused" })
+	}
+	const tokens = tokenAnswer(body)
 	if (tokens === null || tokens.token_type.toLowerCase() !== "bearer") {
-		throw new Error("The service did not issue tokens for this sign-in.")
+		throw new ConnectExchangeFailed({ reason: "unusable_answer" })
 	}
 	const lifetime = tokens.expires_in ?? signIn.lifetime
 	const expires = lifetime === null ? null : Math.floor(sentAt + lifetime * 1000)
 	if (expires !== null && (!Number.isSafeInteger(expires) || expires <= sentAt)) {
-		throw new Error("The service returned an unusable expiry.")
+		throw new ConnectExchangeFailed({ reason: "unusable_answer" })
 	}
 	return {
 		access_token: tokens.access_token,

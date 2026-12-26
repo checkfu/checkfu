@@ -32,7 +32,7 @@ type StreamQuery = Shape<"sessions.events.stream">["query"]
 type QueryOf<Op extends OperationId> = Op extends "sessions.events.stream"
 	? {
 			readonly after?: number | undefined
-			readonly event_deltas?: StreamQuery["event_deltas[]"]
+			readonly "event_deltas[]"?: StreamQuery["event_deltas[]"]
 			readonly include?: StreamQuery["include"]
 		}
 	: Shape<Op>["query"]
@@ -131,7 +131,7 @@ export class CheckfuFetchError extends Error {
 
 export interface FetchClientOptions {
 	readonly fetch?: typeof globalThis.fetch
-	readonly headers?: HeadersInit
+	readonly headers?: NonNullable<RequestInit["headers"]>
 }
 
 type QueryValue =

@@ -10,10 +10,10 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { hash } from "fast-sha256"
 
-export const CredentialUrlClaimId = NonEmptyString.pipe(Schema.brand("CredentialUrlClaimId"))
-export type CredentialUrlClaimId = typeof CredentialUrlClaimId.Type
+const CredentialUrlClaimId = NonEmptyString.pipe(Schema.brand("CredentialUrlClaimId"))
+type CredentialUrlClaimId = typeof CredentialUrlClaimId.Type
 
-export const credentialUrlClaimIdSync = (vaultId: string, mcpServerUrl: string) =>
+const credentialUrlClaimIdSync = (vaultId: string, mcpServerUrl: string) =>
 	CredentialUrlClaimId.make(
 		`${vaultId}/${Hex.encode(hash(new TextEncoder().encode(mcpServerUrl)))}`,
 	)
@@ -35,7 +35,7 @@ export {
 
 const MAX_CREDENTIAL_AUTH_TEXT_LENGTH = 32_768
 
-export const CredentialAuthText = Schema.String.check(
+const CredentialAuthText = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(MAX_CREDENTIAL_AUTH_TEXT_LENGTH),
 ).pipe(Schema.brand("CredentialAuthText"))
@@ -117,3 +117,9 @@ const bindingOf = (auth: StoredCredentialAuth): CredentialAuth => {
 }
 export const decodeCredentialAuth = (text: string): Option.Option<CredentialAuth> =>
 	Option.map(decodeStoredCredentialAuth(text), bindingOf)
+
+/** Whether two credentials are sent to the same targets, matched the same way. */
+export const sameCredentialScope = (one: CredentialAuth, other: CredentialAuth) =>
+	one.scope.match === other.scope.match &&
+	one.scope.targets.length === other.scope.targets.length &&
+	one.scope.targets.every((target, index) => target === other.scope.targets[index])

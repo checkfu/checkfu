@@ -1651,6 +1651,16 @@ export const makeSessionObjectController = (
 					),
 				)
 			}
+			if (typeof payload.subagentOf === "string" && options.sessionClient !== undefined) {
+				await runEffect(
+					options.sessionClient.forSession(payload.subagentOf).recordSubagentSpend({
+						session_id: payload.sessionId,
+						type: "settled",
+						request_id: payload.requestId,
+						cost_micro_usd: payload.costMicroUsd,
+					}),
+				)
+			}
 			return
 		}
 		const payload = decodeSessionStatusSyncOutboxPayload(item.payloadJson)
@@ -2126,7 +2136,7 @@ export const makeSessionObjectController = (
 		getMeta: () => Effect.sync(() => store().getMeta()),
 		getState: () => Effect.sync(() => store().getState()),
 		getSnapshot: () => Effect.sync(getSnapshot),
-		getSettledSpend: () => Effect.sync(() => store().getSettledSpend()),
+		getUnreportedSpend: () => Effect.sync(() => store().getUnreportedSpend()),
 		slot: () => Effect.sync(() => store().slot()),
 		failInterruptedTurn: (fence) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -2415,6 +2425,7 @@ export const makeSessionObjectController = (
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
 		findInput: (inputId) => Effect.sync(() => store().findInput(inputId)),
 		getTurnActor: (turn) => Effect.sync(() => store().getTurnActor(turn)),
+		getTurnOpener: (turn) => Effect.sync(() => store().getTurnOpener(turn)),
 		getFirstTurn: () => Effect.sync(() => store().getFirstTurn()),
 		readTurnEvents: (turn, payloadTypes) =>
 			Effect.promise(() => store().readTurnEvents(turn, payloadTypes)),
@@ -2534,6 +2545,9 @@ export const makeSessionObjectController = (
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.sync(() => store().admitModelRequest(input, nowMs)),
 			),
+		admitSubagentRequest: (input) => Effect.sync(() => store().admitSubagentRequest(input)),
+		recordSubagentSpend: (report) => Effect.sync(() => store().recordSubagentSpend(report)),
+		spentLimit: (turn) => Effect.sync(() => store().spentLimit(turn)),
 		settleModelRequest: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -2988,7 +3002,7 @@ export const SessionDOLive = SessionDO.make(
 					getMeta: controller.getMeta,
 					getState: controller.getState,
 					getSnapshot: controller.getSnapshot,
-					getSettledSpend: controller.getSettledSpend,
+					getUnreportedSpend: controller.getUnreportedSpend,
 					slot: controller.slot,
 					applyAction: controller.applyAction,
 					failInterruptedTurn: controller.failInterruptedTurn,
@@ -3022,6 +3036,7 @@ export const SessionDOLive = SessionDO.make(
 					getRunForEvent: controller.getRunForEvent,
 					findInput: controller.findInput,
 					getTurnActor: controller.getTurnActor,
+					getTurnOpener: controller.getTurnOpener,
 					getFirstTurn: controller.getFirstTurn,
 					readTurnEvents: controller.readTurnEvents,
 					getRunCommits: controller.getRunCommits,
@@ -3047,6 +3062,9 @@ export const SessionDOLive = SessionDO.make(
 					getSessionOutputs: controller.getSessionOutputs,
 					listSessionOutputs: controller.listSessionOutputs,
 					admitModelRequest: controller.admitModelRequest,
+					admitSubagentRequest: controller.admitSubagentRequest,
+					recordSubagentSpend: controller.recordSubagentSpend,
+					spentLimit: controller.spentLimit,
 					settleModelRequest: controller.settleModelRequest,
 					getModelRequest: controller.getModelRequest,
 					listModelRequests: controller.listModelRequests,

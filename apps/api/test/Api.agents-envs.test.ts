@@ -20,6 +20,9 @@ import {
 	DEFAULT_WORKSPACE_ID,
 	MAX_CUSTOM_TOOLS,
 	MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH,
+	MAX_DOCKERFILE_BYTES,
+	MAX_ENVIRONMENT_FILE_BYTES,
+	MAX_ENVIRONMENT_FILES_BYTES,
 	MAX_MCP_SERVERS,
 	MAX_MCP_SERVER_NAME_LENGTH,
 	MAX_MCP_SERVER_URL_LENGTH,
@@ -565,6 +568,82 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
+	it("takes files and a Dockerfile as large as their own limits, and lists such environments in pages", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		const largest = "x".repeat(MAX_ENVIRONMENT_FILE_BYTES)
+		const filesOf = (count: number) =>
+			Array.from({ length: count }, (_, index) => ({ path: `/etc/${index}`, content: largest }))
+		const full = MAX_ENVIRONMENT_FILES_BYTES / MAX_ENVIRONMENT_FILE_BYTES
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const request = <Body>(method: "GET" | "POST", path: string, body?: Schema.JsonObject) =>
+						Effect.flatMap(
+							sendRequest(fetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							}),
+							(response) =>
+								Effect.promise(async () => ({
+									status: response.status,
+									body: (await response.json()) as Body,
+								})),
+						)
+					const create = (count: number) =>
+						request<{ readonly id: string; readonly error?: { readonly message: string } }>(
+							"POST",
+							"/v1/environments",
+							{ name: "Large", config: { type: "cloud", files: filesOf(count) } },
+						)
+					type EnvironmentPage = {
+						readonly data: ReadonlyArray<{ readonly id: string }>
+						readonly next_page: string | null
+					}
+					const ids: Array<string> = []
+					for (let index = 0; index < 9; index++) {
+						const created = yield* create(full)
+						expect(created.status).toBe(201)
+						ids.push(created.body.id)
+					}
+					const updated = yield* request<{ readonly version: number }>(
+						"POST",
+						`/v1/environments/${ids[0] ?? ""}`,
+						{ config: { type: "cloud", files: filesOf(full), env: { STAGE: "test" } } },
+					)
+					expect(updated.status).toBe(200)
+
+					const listed: Array<string> = []
+					let page: string | null = ""
+					while (page !== null) {
+						const { body }: { readonly body: EnvironmentPage } = yield* request<EnvironmentPage>(
+							"GET",
+							`/v1/environments${page === "" ? "" : `?page=${page}`}`,
+						)
+						listed.push(...body.data.map(({ id }) => id))
+						page = body.next_page
+					}
+					expect(listed).toEqual(ids.toReversed())
+
+					const imported = yield* request("POST", "/v1/environments/import-dockerfile", {
+						dockerfile: `FROM node:22\n# ${"x".repeat(MAX_DOCKERFILE_BYTES - 16)}\n`,
+					})
+					expect(imported.status).toBe(200)
+
+					const tooMany = yield* create(full + 1)
+					expect(tooMany.status).toBe(400)
+					expect(tooMany.body.error?.message).toContain(String(MAX_ENVIRONMENT_FILES_BYTES))
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("keeps a self_hosted environment's type fixed, refuses machine credentials and takes a repository token", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
@@ -994,6 +1073,12 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					const config = { type: "cloud", networking: { type: "unrestricted" } }
 					const empty = yield* create(config)
 					expect((yield* post(empty + "/rebuild", {})).status).toBe(400)
+					const busy = yield* create({ ...config, setup: { script: "sleep 60" } })
+					const second = yield* post(busy + "/rebuild", {})
+					expect(second.status).toBe(409)
+					expect(yield* Effect.promise(() => second.text())).toContain(
+						"running since 2026-01-01T00:00:00.000Z",
+					)
 					const path = yield* create({ ...config, setup: { script: "exit 1" } })
 					const read = Effect.gen(function* () {
 						const response = yield* sendRequest(fetch, {

@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import type { WebhookEventSubjects } from "./WebhookTypes.ts"
 
-export const WebhookResourceType = Schema.Literals([
+const WebhookResourceType = Schema.Literals([
 	"agent",
 	"environment",
 	"session",
@@ -22,7 +22,7 @@ export const WebhookResourceType = Schema.Literals([
 	"budget",
 	"webhook",
 ])
-export type WebhookResourceType = typeof WebhookResourceType.Type
+type WebhookResourceType = typeof WebhookResourceType.Type
 
 export const WebhookPublicationEventType = Schema.Literals(WEBHOOK_EVENT_TYPES)
 export type WebhookPublicationEventType = typeof WebhookPublicationEventType.Type

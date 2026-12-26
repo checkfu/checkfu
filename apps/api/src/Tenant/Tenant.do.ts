@@ -62,6 +62,8 @@ import type {
 	TenantAutomationResourceClaimResult,
 	TenantBudgetCreateResult,
 	TenantBudgetMutationResult,
+	ConnectMatch,
+	CredentialCatalogSource,
 	TenantCredentialCreateResult,
 	TenantCredentialMutationResult,
 	TenantCredentialPage,
@@ -144,7 +146,10 @@ import { TenantDO } from "./TenantWorkerDef.ts"
 const webhookExpireSecretJobId = (webhookId: string): string =>
 	`tenant:webhook-expire-secret:${webhookId}`
 
-/** RPC surface exposed by a per-tenant `TenantDO` Durable Object. */
+/**
+ * RPC surface exposed by a per-tenant `TenantDO` Durable Object. `tools/release/CheckObjectCalls.ts`
+ * reads it as text to compare releases, so it is written out and not derived from the store.
+ */
 export type TenantObjectShape = {
 	readonly verifyApiKey: (rawKey: string) => Effect.Effect<ApiKeyRecord | null>
 	/** Refuses every token of the session issued before `notBefore` (seconds); answers the cutoff now kept. */
@@ -677,6 +682,8 @@ export type TenantObjectShape = {
 		readonly url_claim: string
 		readonly metadata_json: string
 		readonly max_credentials: number
+		readonly catalog?: CredentialCatalogSource
+		readonly connect?: ConnectMatch
 		readonly idempotency_key_hash?: string
 		readonly idempotency_fingerprint?: string
 	}) => Effect.Effect<TenantCredentialCreateResult>
@@ -687,6 +694,8 @@ export type TenantObjectShape = {
 	readonly rotateCredential: (input: {
 		readonly vault_id: string
 		readonly credential_id: string
+		readonly auth_json?: string
+		readonly catalog?: CredentialCatalogSource
 	}) => Effect.Effect<TenantCredentialMutationResult>
 	readonly updateCredential: (input: {
 		readonly vault_id: string

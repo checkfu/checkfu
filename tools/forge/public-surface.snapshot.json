@@ -3466,7 +3466,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "b1811921868fc8db8b74040a363d2af85ef0eb60a1747d1dd32b925b7f3e8e67"
+						"schemaHash": "970ad4e2d2a96e2936c839a764f07a8bce627bff2ebb61b4601219af1dc7a771"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3560,7 +3560,7 @@
 							"trigger",
 							"type"
 						],
-						"schemaHash": "22f900bfd25b89f3be6ac6a69a3cbdeac526eec3a33245267a4a9279b40e625e"
+						"schemaHash": "23a87fb3a8ef74edb360e52b4c484d07872c2251e40a520fbb79cc802563e9f1"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4196,7 +4196,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "b1811921868fc8db8b74040a363d2af85ef0eb60a1747d1dd32b925b7f3e8e67"
+						"schemaHash": "970ad4e2d2a96e2936c839a764f07a8bce627bff2ebb61b4601219af1dc7a771"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4290,7 +4290,7 @@
 							"trigger",
 							"type"
 						],
-						"schemaHash": "22f900bfd25b89f3be6ac6a69a3cbdeac526eec3a33245267a4a9279b40e625e"
+						"schemaHash": "23a87fb3a8ef74edb360e52b4c484d07872c2251e40a520fbb79cc802563e9f1"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -23178,6 +23178,7 @@
 					"created_at",
 					"display_name",
 					"id",
+					"last_sign_in_failure",
 					"metadata",
 					"redirect_uri",
 					"scopes",
@@ -23199,7 +23200,7 @@
 					"type",
 					"updated_at"
 				],
-				"schemaHash": "c2144e08d994ee4ef82bafe106b9c73f14465c030bb25ab01a91f688ce8400da"
+				"schemaHash": "dbe421466a788c2448d1a9cf7b0c37e43e16a4b7b7c198e4410d7b2f01647a32"
 			},
 			"OAuthVaultCredential": {
 				"fields": [
@@ -26244,6 +26245,7 @@
 					"OAuthClientScopes",
 					"OAuthClientService",
 					"OAuthClientSettings",
+					"OAuthSignInFailure",
 					"OpenApiBaseUrl",
 					"OpenApiDocumentSha256",
 					"OpenApiDocumentUrl",
@@ -26728,6 +26730,7 @@
 					"OAuthClientId",
 					"OauthClientListParams",
 					"OauthClientUpdateParams",
+					"OAuthSignInFailure",
 					"Op",
 					"OpenApiEffect",
 					"OpenApiMethod",
@@ -27912,6 +27915,7 @@
 					"OAuthClientScopes",
 					"OAuthClientService",
 					"OAuthClientSettings",
+					"OAuthSignInFailure",
 					"OpenApiBaseUrl",
 					"OpenApiDocumentSha256",
 					"OpenApiDocumentUrl",
@@ -28200,6 +28204,7 @@
 					"OAuthClient",
 					"OAuthClientDeleted",
 					"OAuthClientId",
+					"OAuthSignInFailure",
 					"OpenApiEffect",
 					"OpenApiMethod",
 					"OpenApiOperation",
@@ -39313,7 +39318,7 @@
 				"method": "POST",
 				"path": "/v1/files/uploads",
 				"readOnly": false,
-				"idempotent": false,
+				"idempotent": true,
 				"destructive": true
 			},
 			"files_deleteFile": {

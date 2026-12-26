@@ -1,6 +1,7 @@
 import type { AutomationGraph, GraphOutcome } from "@checkfu/domain/Automation"
 import { SessionId } from "@checkfu/domain/Session"
 import type { AutomationRunStep } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import { branchesOf, parseRunProgress } from "./AutomationRunRecords.ts"
@@ -12,10 +13,12 @@ import type { makeRunSettlement } from "./AutomationRunSettlement.ts"
 export const makeGraphOutcome = ({
 	automations,
 	openAgentSession,
+	stoppedByCancel,
 	settleRunOutcome,
 }: {
 	readonly automations: AutomationClientService
 	readonly openAgentSession: AgentSessions["openAgentSession"]
+	readonly stoppedByCancel: AgentSessions["stoppedByCancel"]
 	readonly settleRunOutcome: ReturnType<typeof makeRunSettlement>["settleRunOutcome"]
 }) => {
 	const readInlineBranchSteps = (
@@ -53,7 +56,14 @@ export const makeGraphOutcome = ({
 		graph,
 		outcome,
 		budgeted,
-		drive: { recordedSteps, recordedBranchSteps, hydrateSteps, hydratedInheritedSteps, progress },
+		drive: {
+			recordedSteps,
+			recordedBranchSteps,
+			hydrateSteps,
+			hydratedInheritedSteps,
+			patchPosition,
+			progress,
+		},
 	}: {
 		readonly params: ExecuteGraphRunParams
 		readonly runStub: ReturnType<AutomationClientService["forRun"]>
@@ -87,6 +97,7 @@ export const makeGraphOutcome = ({
 			const lastNodeId = recordedSteps.at(-1)?.node ?? graph.start
 			const rawNode = graph.nodes[lastNodeId]
 			const agentNode = rawNode?.type === "agent" ? rawNode : undefined
+			let cancelled = false
 			const opened = yield* openAgentSession({
 				workspaceId: params.workspaceId,
 				automationId: params.automationId,
@@ -102,7 +113,27 @@ export const makeGraphOutcome = ({
 				candidateSessionId: SessionId.make(params.trigger.session_id),
 				budgeted,
 				endsRun: !params.isInlineBranch,
+				keepTurn: (sent) =>
+					Effect.gen(function* () {
+						const since = yield* Clock.currentTimeMillis
+						yield* patchPosition((cur) => ({ ...cur, active_session: { ...sent, since } }))
+						cancelled = yield* stoppedByCancel(runStub, params.workspaceId, sent)
+					}),
 			})
+			if (cancelled) {
+				yield* settleRunOutcome(
+					params,
+					"cancelled",
+					"cancelled",
+					{
+						public_status: "cancelled",
+						...(progress.anyStoredOutputs ? { stored_outputs: true } : {}),
+					},
+					null,
+					{ steps: meteredSteps },
+				)
+				return
+			}
 			if (!opened.opened) {
 				yield* settleRunOutcome(
 					params,

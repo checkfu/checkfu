@@ -403,10 +403,9 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 		if (channel === undefined) {
 			const given: Readonly<Record<string, string>> = Option.getOrElse(input.setting, () => ({}))
 			const known = (entry.api?.settings ?? []).map(({ id }) => id)
-			const unknown = Object.keys(given).filter((id) => !known.includes(id))
-			if (unknown.length > 0) {
+			if (Object.keys(given).some((id) => !known.includes(id))) {
 				return yield* usageError(
-					`${name} has no setting ${unknown.join(", ")}. ${
+					`${name} has no setting of that name. ${
 						known.length === 0
 							? "It takes no --setting."
 							: `Pass --setting with one of: ${known.join(", ")}.`
@@ -485,7 +484,9 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 				}
 
 				let signingSecret =
-					signingSecretEnv === undefined ? undefined : yield* secretFromEnv(signingSecretEnv)
+					signingSecretEnv === undefined
+						? undefined
+						: yield* secretFromEnv(signingSecretEnv, "--signing-secret-env")
 				if (signingSecret === undefined && needs?.inputs.includes("signing_secret") === true) {
 					if (!interactive) {
 						return yield* usageError(
@@ -497,7 +498,7 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 
 				let token: Redacted.Redacted<string>
 				if (tokenEnv !== undefined) {
-					token = yield* secretFromEnv(tokenEnv)
+					token = yield* secretFromEnv(tokenEnv, "--token-env")
 				} else if (interactive) {
 					token = yield* askSecret(`${name} bot token`)
 				} else {
@@ -569,11 +570,11 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 			const token =
 				tokenEnv === undefined
 					? yield* askSecret(`${name} bot token`)
-					: yield* secretFromEnv(tokenEnv)
+					: yield* secretFromEnv(tokenEnv, "--token-env")
 			const signingSecret =
 				signingSecretEnv === undefined
 					? yield* askSecret(`${name} signing secret`)
-					: yield* secretFromEnv(signingSecretEnv)
+					: yield* secretFromEnv(signingSecretEnv, "--signing-secret-env")
 			const offeredManifest = channel.setup?.manifest !== undefined
 			channel = yield* finishPendingChannel(client, {
 				name,
@@ -725,11 +726,11 @@ const channelsFinishCommand = Command.make("finish", finishFlags, (input) =>
 		const token =
 			tokenEnv === undefined
 				? yield* askSecret(`${name} bot token`)
-				: yield* secretFromEnv(tokenEnv)
+				: yield* secretFromEnv(tokenEnv, "--token-env")
 		const signingSecret =
 			signingSecretEnv === undefined
 				? yield* askSecret(`${name} signing secret`)
-				: yield* secretFromEnv(signingSecretEnv)
+				: yield* secretFromEnv(signingSecretEnv, "--signing-secret-env")
 		const finished = yield* finishPendingChannel(client, {
 			name,
 			channel,

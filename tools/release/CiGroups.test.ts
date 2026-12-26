@@ -208,32 +208,60 @@ it("asks for the machine images in the candidate groups that use them", () => {
 	)
 })
 
-it("gives every candidate Workerd group more time than it gets on main", () => {
+/** Runs the candidate workflow's own choice of groups. */
+const selectGroups = (group: string, more = "") => {
 	const directory = mkdtempSync(join(tmpdir(), "checkfu-candidate-groups-"))
 	try {
 		const select = workflow("verify-candidate.yml", Candidate).jobs.packages.steps.find(
 			({ id }) => id === "selection",
 		)
 		const output = join(directory, "output")
-		const ran = spawnSync("bash", ["-e", "-c", select?.run ?? "exit 1"], {
+		const { status, stderr } = spawnSync("bash", ["-e", "-c", select?.run ?? "exit 1"], {
 			cwd: root,
 			encoding: "utf8",
-			env: { ...process.env, VERIFY_GROUP: "all", GITHUB_OUTPUT: output },
+			env: { ...process.env, VERIFY_GROUP: group, MORE_GROUPS: more, GITHUB_OUTPUT: output },
 		})
-		expect(ran.status, ran.stderr).toBe(0)
-		const selected = Schema.decodeSync(Selected)(
-			readFileSync(output, "utf8").trim().slice("groups=".length),
-		)
-		expect(selected.map(({ group }) => group)).toEqual(groupNames)
-		const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")
-		for (const { name, timeout, jobTimeout } of legLimits(ci)) {
-			const candidate = selected.find(({ group }) => group === name)
-			expect(candidate?.journeyTimeout, name).toBeGreaterThan(timeout)
-			expect(candidate?.jobTimeout, name).toBeGreaterThan(jobTimeout)
+		return {
+			status,
+			stderr,
+			selected:
+				status === 0
+					? Schema.decodeSync(Selected)(readFileSync(output, "utf8").trim().slice("groups=".length))
+					: [],
 		}
 	} finally {
 		rmSync(directory, { recursive: true, force: true })
 	}
+}
+
+it("gives every candidate Workerd group more time than it gets on main", () => {
+	const { status, stderr, selected } = selectGroups("all")
+	expect(status, stderr).toBe(0)
+	expect(selected.map(({ group }) => group)).toEqual(groupNames)
+	const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")
+	for (const { name, timeout, jobTimeout } of legLimits(ci)) {
+		const candidate = selected.find(({ group }) => group === name)
+		expect(candidate?.journeyTimeout, name).toBeGreaterThan(timeout)
+		expect(candidate?.jobTimeout, name).toBeGreaterThan(jobTimeout)
+	}
+})
+
+it("verifies the chosen candidate groups, each once", () => {
+	const names = (group: string, more?: string) =>
+		selectGroups(group, more).selected.map((selected) => selected.group)
+	expect(names("machines")).toEqual(["machines"])
+	expect(names("sandboxes", " machines  self-hosted machines sandboxes ").toSorted()).toEqual([
+		"machines",
+		"sandboxes",
+		"self-hosted",
+	])
+})
+
+it("refuses an unknown candidate group, and more groups beside all", () => {
+	const unknown = selectGroups("machines", "sandboxes no-such-group")
+	expect(unknown.status).not.toBe(0)
+	expect(unknown.stderr).toContain("No verification group is named no-such-group")
+	expect(selectGroups("all", "machines").status).not.toBe(0)
 })
 
 const isCoding = (name: string) => name === "coding-sdk-mcp" || name === "coding-cli-yaml"
