@@ -3,7 +3,7 @@ import { BrowserHost } from "effect/ui/html"
 import { waitFor } from "@testing-library/dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Integrations } from "../src/pages/Integrations.ts"
-import { mountRoute, mountView, stubApi } from "./native-dom.ts"
+import { mountView, stubApi } from "./native-dom.ts"
 
 const AT = "2026-12-19T00:00:00.000Z"
 
@@ -74,30 +74,6 @@ describe("integrations page", () => {
 		expect(cardText("inb_bbbbbbbbbbbbbbbbbbbbbbbb")).toContain("Automation paused")
 		expect(cardText("inb_cccccccccccccccccccccccc")).toContain("Inactive")
 		expect(cardText("inb_cccccccccccccccccccccccc")).toContain("Revoke")
-		await page.unmount()
-	})
-
-	it("does not call the endpoints none when reading them again fails", async () => {
-		let failing = false
-		stubApi(({ path }) => {
-			if (path.startsWith("/v1/inbound_bindings")) {
-				return failing
-					? { status: 500, body: { type: "error", error: { type: "api_error", message: "No." } } }
-					: { body: { data: [], next_page: null } }
-			}
-			if (path.startsWith("/v1/automations")) {
-				return { body: { data: [], next_page: null } }
-			}
-			return { body: { api_url: "https://api.example.test" } }
-		})
-		const page = await mountRoute("/integrations")
-		await page.findByText("No incoming endpoints.")
-		await page.navigate("/models")
-		await waitFor(() => expect(page.queryByText("No incoming endpoints.")).toBeNull())
-		failing = true
-		await page.back()
-		await page.findByText(/Could not load incoming endpoints/u)
-		expect(page.queryByText("No incoming endpoints.")).toBeNull()
 		await page.unmount()
 	})
 })

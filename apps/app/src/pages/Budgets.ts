@@ -27,7 +27,7 @@ import {
 } from "../budget-format.ts"
 import { AgentNames } from "../effect-ui/AgentNames.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 
 const styles = stylex.create({
@@ -593,7 +593,7 @@ export const Budgets = Html.component({
 		},
 		view: (h, { task, saving, error }) => {
 			const result = h.queries.budgets
-			const budgets = valueOf(result)
+			const budgets = listOf(result, ({ items }) => items)
 			const names = valueOf(h.queries.names)
 			const agents = valueOf(h.queries.agents)
 			const listError = errorOf(result)

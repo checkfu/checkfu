@@ -6,7 +6,7 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { apiRequest, errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf } from "../effect-ui/query-result.ts"
 
 const Updated = Query.Tag("dashboard/TraceExporters")
 const Destination = Schema.Struct({
@@ -102,7 +102,7 @@ export const Traces = Html.component({
 			Failed: ($, { message }) => $.evolve({ test: TestState.Failed({ message }) }),
 		},
 		view: (h, { test }) => {
-			const rows = valueOf(h.queries.exporters)
+			const rows = listOf(h.queries.exporters, (rows) => rows)
 			const error = errorOf(h.queries.exporters)
 			return h.div.children(
 				PageHeader(h, {
