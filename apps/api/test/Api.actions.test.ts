@@ -1850,6 +1850,9 @@ describe("tool calls that wait on an answer", () => {
 					event_ids: [uses[1]!.id],
 				})
 				expect(between.at(-2)?.type).toBe("user.tool_confirmation")
+				const second = yield* send(call, id, [confirm(uses[0]!.id, "deny")])
+				expect(second.status).toBe(409)
+				expect(second.body.error.message).toContain(`Call ${uses[0]!.id} was already approved.`)
 				const resumed = yield* sendRequest(apiFetch, {
 					method: "GET",
 					path: `/v1/sessions/${id}/events/stream`,
