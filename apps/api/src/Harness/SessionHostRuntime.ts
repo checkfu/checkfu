@@ -92,6 +92,8 @@ export const sessionHostRoutes = (
 				Effect.orDie(providerCredentials().listProviderModels(...args)),
 			deleteProviderCredential: (...args) =>
 				Effect.orDie(providerCredentials().deleteProviderCredential(...args)),
+			eraseProviderCredentials: (...args) =>
+				Effect.orDie(providerCredentials().eraseProviderCredentials(...args)),
 			dispatchJudgment: (id, body) =>
 				Effect.orDie(providerCredentials().dispatchJudgment(id, body)),
 		}
@@ -111,6 +113,8 @@ export const sessionHostRoutes = (
 				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).updateOAuthClient(...args)),
 			deleteOAuthClient: (...args) =>
 				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).deleteOAuthClient(...args)),
+			eraseOAuthClients: (...args) =>
+				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).eraseOAuthClients(...args)),
 			oauthClientForService: (...args) =>
 				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).oauthClientForService(...args)),
 			recordConnectSignIn: (...args) =>

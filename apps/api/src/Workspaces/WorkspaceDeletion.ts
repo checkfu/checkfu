@@ -12,7 +12,9 @@ import type { RepoClient } from "../Repo/RepoClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { EnvironmentLayerObjects } from "../Workspace/EnvironmentLayerObjects.ts"
+import type { WebhookDeliveryStore } from "../Webhooks/WebhookDeliveryStore.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import { SHARED_PHASES, SHARED_STORES } from "./SharedStoreErasure.ts"
 
 const DELETION_PAGE_SIZE = 25
 const PHASE_KIND = {
@@ -27,6 +29,7 @@ const AFTER = {
 	automations: "run_records",
 	run_records: "memories",
 } as const
+const isSharedPhase = Schema.is(Schema.Literals(SHARED_PHASES))
 const UNSETTLED_RUNS = ["queued", "running", "waiting"]
 
 /** One page of a workspace deletion: what it purges and where the last page ended. */
@@ -39,13 +42,14 @@ export const WorkspaceDeletionStep = Schema.Struct({
 		"run_records",
 		"memories",
 		"channels",
+		...SHARED_PHASES,
 		"vaults",
 		"records",
 	]),
 	after: Schema.NullOr(Schema.Struct({ id: Schema.String, created_at: Schema.Int })),
 	step: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-	/** 3 since the walk erases channels. A page saved with 2 or without one comes from a walk with fewer phases. */
-	walk: Schema.optionalKey(Schema.Literals([2, 3])),
+	/** 4 since the walk erases shared stores. A page saved with less or without one comes from a walk with fewer phases. */
+	walk: Schema.optionalKey(Schema.Literals([2, 3, 4])),
 })
 export type WorkspaceDeletionStep = typeof WorkspaceDeletionStep.Type
 
@@ -54,7 +58,7 @@ export const firstWorkspaceDeletionStep = (workspaceId: WorkspaceId): WorkspaceD
 	phase: "runs",
 	after: null,
 	step: 0,
-	walk: 3,
+	walk: 4,
 })
 
 export type WorkspaceDeletionServices =
@@ -66,14 +70,15 @@ export type WorkspaceDeletionServices =
 	| AutomationRunExecutor
 	| RepoClient
 	| VaultCustodySettler
+	| WebhookDeliveryStore
 
 /**
  * One workspace callback owns progress. A page handles up to 25 sessions, runs or vaults.
  * Session and run work has four concurrent calls. The workspace first takes no new session, file,
  * artifact or memory store, so none appears behind the walk. Every run is cancelled before the
  * sessions it could open are walked, and an automation's stored step outputs are sealed as they are
- * erased, so no late step writes one back. Channels go before the vaults, whose credentials end their
- * registrations at the vendor, and the vaults wait until every channel has confirmed.
+ * erased, so no late step writes one back. Channels and shared stores go before the vaults, whose
+ * credentials end their registrations at the vendor, and the vaults wait until every channel has confirmed.
  * Seals must settle before record erasure.
  * The records phase waits for all File and Artifact owners, including pending purges, and erases the
  * setup layers of the workspace's Environments, before deleting usage, audit and every other record of the workspace. A null result means no more work is needed. Every page is safe to repeat, and each deletes only what the listing still holds, so a
@@ -85,8 +90,8 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 	const workspaceId = step.workspace_id
 	const workspace = yield* tenants.directory.getWorkspace(workspaceId)
 	const erasing = workspace?.status === "erasing"
-	// A page of walk 3 is one that a new delete asked for: v0.0.9's own pages have none.
-	const again = workspace?.status === "erased" && !workspace.records_erased && step.walk === 3
+	// A page of walk 3 or later is one that a new delete asked for: v0.0.9's own pages have none.
+	const again = workspace?.status === "erased" && !workspace.records_erased && (step.walk ?? 0) >= 3
 	if (!erasing && !again) {
 		return null
 	}
@@ -98,7 +103,7 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 	})
 	yield* lifecycleBoundary(`workspace_delete.${step.phase}`, workspaceId)
 	yield* tenant.beginRecordErasure(workspaceId)
-	if (step.walk !== 3) {
+	if (step.walk !== 4) {
 		// Starts over with a later step: the scheduler drops one that is behind the page it runs.
 		return next("runs")
 	}
@@ -120,7 +125,13 @@ export const runWorkspaceDeletionStep = Effect.fnUntraced(function* (step: Works
 		const channels = yield* InboundChannels
 		const erased =
 			channels === null ? 0 : yield* channels.erasePage(workspaceId, DELETION_PAGE_SIZE)
-		return erased > 0 ? { ...step, step: step.step + 1 } : next("vaults")
+		return erased > 0 ? { ...step, step: step.step + 1 } : next(SHARED_PHASES[0] ?? "vaults")
+	}
+	if (isSharedPhase(step.phase)) {
+		const page = yield* SHARED_STORES[step.phase](workspaceId, step.after)
+		return page === null
+			? next(SHARED_PHASES[SHARED_PHASES.indexOf(step.phase) + 1] ?? "vaults")
+			: { ...step, after: page.after, step: step.step + 1 }
 	}
 	if (step.phase !== "vaults" && step.phase !== "records") {
 		const rows = yield* tenant.pageListingRows(

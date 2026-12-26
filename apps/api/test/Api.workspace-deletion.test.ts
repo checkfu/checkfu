@@ -4,7 +4,11 @@ import { vi } from "vitest"
 import { DELETED } from "@checkfu/domain/Listing"
 import { SessionId } from "@checkfu/domain/Session"
 import { ArtifactStore, artifactPrefix } from "../src/Artifacts/ArtifactStore.ts"
+import { OAuthClientRegistry } from "../src/Connection/OAuthClientRegistry.ts"
+import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
+import { Inbound } from "../src/Incoming/Inbound.ts"
 import { InboundChannels } from "../src/Incoming/InboundChannels.ts"
+import { McpEventIngress } from "../src/Incoming/McpEventIngress.ts"
 import { fileContentKey } from "../src/Files/FileStore.ts"
 import { DEFAULT_STORAGE_SCOPE, ObjectUpdating } from "../src/Placement.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
@@ -403,6 +407,11 @@ it(
 						"run_records",
 						"memories",
 						"channels",
+						"endpoints",
+						"subscriptions",
+						"oauth_clients",
+						"provider_keys",
+						"webhook_deliveries",
 						"vaults",
 						"records",
 					]),
@@ -468,6 +477,19 @@ it(
 								Effect.provideService(InboundChannels, {
 									erasePage: () => cut(Effect.succeed(0)),
 								} as never),
+								Effect.provideService(Inbound, {
+									list: () => Effect.succeed({ data: [{ id: "inb_cut" }], next_page: null }),
+									revoke: () => cut(Effect.succeed({ revoked: "now" })),
+								} as never),
+								Effect.provideService(McpEventIngress, {
+									end: () => Effect.succeed(true),
+								} as never),
+								Effect.provideService(OAuthClientRegistry, {
+									eraseOAuthClients: () => cut(Effect.succeed(0)),
+								} as never),
+								Effect.provideService(ProviderCredentialRegistry, {
+									eraseProviderCredentials: () => cut(Effect.succeed(0)),
+								} as never),
 								Effect.provideService(RepoClient, {
 									forLineage: (id) => {
 										const versions = repos.forLineage(id)
@@ -482,6 +504,9 @@ it(
 									forTenant: () => ({
 										...tenant,
 										deleteVault: (input) => cut(tenant.deleteVault(input)),
+										listMcpEventSubscriptions: (input) =>
+											cut(tenant.listMcpEventSubscriptions(input)),
+										listWebhookEndpoints: (input) => cut(tenant.listWebhookEndpoints(input)),
 										eraseWorkspaceRecords: (id) => cut(tenant.eraseWorkspaceRecords(id)),
 									}),
 								}),
@@ -512,7 +537,7 @@ it(
 				}
 				expect(resumedCursor).toBe(true)
 				expect(blockedSeal).toBe(true)
-				expect(tested.size).toBe(8)
+				expect(tested.size).toBe(13)
 				expect(yield* remaining(workspace)).toEqual(PURGED)
 			}),
 		)
@@ -775,7 +800,7 @@ it.each(["refused", "committed", "unlisted"])(
 					owner.beginRecordErasure(workspace)
 					page = { ...page, phase: "records" }
 				}
-				for (let n = 0; n < 10 && page.phase !== "records"; n++) {
+				for (let n = 0; n < 20 && page.phase !== "records"; n++) {
 					const next = yield* runWorkspaceDeletionStep(page)
 					if (!next) {
 						throw new Error("workspace finished before records")

@@ -619,6 +619,15 @@ export const makeProviderCredentials = (
 				)
 				return true
 			}),
+		eraseWorkspace: (workspaceId: WorkspaceId, limit: number): number =>
+			Array.from(
+				sql.exec(
+					`DELETE FROM provider_credentials WHERE id IN
+					 (SELECT id FROM provider_credentials WHERE workspace_id = ? LIMIT ?) RETURNING id`,
+					workspaceId,
+					limit,
+				),
+			).length,
 		rewrap: (direction: CustodyRewrapDirection): CustodyRewrapResult =>
 			rewrapRows(sql, cipher, aad, direction, {
 				name: "provider_credentials",

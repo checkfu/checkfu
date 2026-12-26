@@ -107,6 +107,11 @@ export const OAuthClientCalls = {
 		args: Schema.Tuple([WorkspaceId, OAuthClientId]),
 		result: Schema.Boolean,
 	},
+	/** Erases up to so many of a workspace's clients, deleted ones too, and answers how many went. */
+	eraseOAuthClients: {
+		args: Schema.Tuple([WorkspaceId, Schema.Int]),
+		result: Schema.Int,
+	},
 	oauthClientForService: {
 		args: Schema.Tuple([WorkspaceId, Schema.String]),
 		result: Schema.NullOr(

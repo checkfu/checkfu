@@ -3530,6 +3530,7 @@ describe("custom tools", () => {
 						updateProviderCredential: unused,
 						listProviderModels: unused,
 						deleteProviderCredential: unused,
+						eraseProviderCredentials: unused,
 						dispatchJudgment: unused,
 					}),
 				),
