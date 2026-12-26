@@ -233,7 +233,7 @@ it.skipIf(!required && !chrome)(
 						}
 						await withDashboard(dashboardFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { send, evaluate } = browser
+								const { send, evaluate, reload } = browser
 								await send("Page.addScriptToEvaluateOnNewDocument", {
 									source: `Date.now = () => ${now}`,
 								})
@@ -819,7 +819,7 @@ it.skipIf(!required && !chrome)(
 								).toBe(false)
 								holdRevision = { id: selectedAgent.id, version: selectedAgent.version }
 								try {
-									await send("Page.reload")
+									await reload()
 									await click("Edit")
 									await until(
 										() => revisionRequested,

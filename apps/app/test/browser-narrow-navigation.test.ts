@@ -43,7 +43,7 @@ it.skipIf(!required && !chrome)(
 				yield* Effect.promise(() =>
 					withDashboard(apiFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
-							const { evaluate, send } = browser
+							const { evaluate, send, reload } = browser
 							await send("Emulation.setDeviceMetricsOverride", {
 								width: 1200,
 								height: 360,
@@ -147,12 +147,10 @@ it.skipIf(!required && !chrome)(
 								"New agent",
 							)
 
-							const previousDocument = await evaluate<number>("performance.timeOrigin")
-							await send("Page.reload")
+							await reload()
 							await until(
 								() =>
-									evaluate<boolean>(`performance.timeOrigin !== ${previousDocument} &&
-										document.querySelector("main h1")?.textContent === "Agents"`),
+									evaluate<boolean>(`document.querySelector("main h1")?.textContent === "Agents"`),
 								"a fresh Agents page with keyboard focus at the start",
 							)
 							const historyLength = await evaluate<number>("history.length")

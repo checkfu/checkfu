@@ -108,7 +108,7 @@ it.skipIf(!required && !chrome)(
 					await withChrome(
 						chrome,
 						async (browser) => {
-							const { send, evaluate } = browser
+							const { send, evaluate, reload } = browser
 							const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 							await send("Emulation.setDeviceMetricsOverride", {
 								width: 390,
@@ -218,12 +218,7 @@ it.skipIf(!required && !chrome)(
 								argument_fields: { text: ["string"] },
 								arguments: { text: "{{trigger.body.order}}" },
 							})
-							const savedDocument = await evaluate<number>("performance.timeOrigin")
-							await send("Page.reload")
-							await until(
-								() => evaluate<boolean>(`performance.timeOrigin !== ${savedDocument}`),
-								"the reloaded Automation page",
-							)
+							await reload()
 							await click("Edit workflow")
 							await selectStep("tool_1")
 							await fill("#workflow-sample", '{"order":"A-19","order.id":"A-20","sequence":20}')

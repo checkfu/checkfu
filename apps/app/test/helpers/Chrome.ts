@@ -71,6 +71,17 @@ const redactSigningSecrets = (text: string) =>
 const PAGE_LETS_GO = `!navigator.userActivation.hasBeenActive ||
 	window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`
 
+const isMainFrame = (value: unknown) =>
+	typeof value === "object" &&
+	value !== null &&
+	"frame" in value &&
+	typeof value.frame === "object" &&
+	value.frame !== null &&
+	!("parentId" in value.frame)
+
+const isRefusal = (value: unknown) =>
+	typeof value === "object" && value !== null && "result" in value && value.result === false
+
 const requestOf = (value: unknown) =>
 	typeof value === "object" &&
 	value !== null &&
@@ -141,6 +152,9 @@ export const openDevtools = async (url: string) => {
 	const errors: Array<string> = []
 	const unanswered = new Map<string, { readonly url: string; readonly at: number }>()
 	let dialog: string | undefined
+	let documents = 0
+	let loaded = false
+	let refusedDialogs = 0
 
 	socket.addEventListener("message", (event) => {
 		const frame = JSON.parse(String(event.data)) as ProtocolReply
@@ -160,8 +174,18 @@ export const openDevtools = async (url: string) => {
 			if (frame.method === "Page.javascriptDialogOpening") {
 				dialog = JSON.stringify(frame.params).slice(0, 500)
 			}
+			if (frame.method === "Page.frameNavigated" && isMainFrame(frame.params)) {
+				documents++
+				loaded = false
+			}
+			if (frame.method === "Page.loadEventFired") {
+				loaded = true
+			}
 			if (frame.method === "Page.javascriptDialogClosed") {
 				dialog = undefined
+				if (isRefusal(frame.params)) {
+					refusedDialogs++
+				}
 			}
 			if (frame.method === "Runtime.exceptionThrown" || frame.method === "Log.entryAdded") {
 				errors.push(JSON.stringify(frame.params).slice(0, 2000))
@@ -222,14 +246,31 @@ export const openDevtools = async (url: string) => {
 	}
 	// The API has a save before the page hears about it, and leaving in between opens a dialog that
 	// blocks every later command. A test that listens for the dialog answers it itself.
-	const send = async (method: string, params: JsonObject = {}) => {
-		if (
-			(method === "Page.navigate" || method === "Page.reload") &&
-			!eventListeners.has("Page.javascriptDialogOpening")
-		) {
+	const pageLetsGo = async () => {
+		if (!eventListeners.has("Page.javascriptDialogOpening")) {
 			await until(() => evaluate<boolean>(PAGE_LETS_GO), "the page to have no unsaved changes")
 		}
+	}
+	const send = async (method: string, params: JsonObject = {}) => {
+		if (method === "Page.reload") {
+			throw new Error("Call reload(), which waits for the new page.")
+		}
+		if (method === "Page.navigate") {
+			await pageLetsGo()
+		}
 		return request(method, params)
+	}
+	// Chrome answers `Page.navigate` once the new page has replaced the old one, but `Page.reload` at
+	// once, and the old page can still answer the next read. A person who stays ends the wait too.
+	const reload = async (params: JsonObject = {}) => {
+		await pageLetsGo()
+		const before = documents
+		const refused = refusedDialogs
+		await request("Page.reload", params)
+		await until(
+			() => (documents > before && loaded) || refusedDialogs > refused,
+			"the reloaded page",
+		)
 	}
 	return {
 		errors,
@@ -243,6 +284,7 @@ export const openDevtools = async (url: string) => {
 			eventListeners.set(method, handlers)
 		},
 		send,
+		reload,
 		evaluate,
 		// Where the page stopped: its URL and text, the requests it is still waiting on, and its errors.
 		pageState: async () => {

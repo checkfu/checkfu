@@ -237,7 +237,7 @@ it.skipIf(!required && !chrome)(
 						}
 						await withDashboard(forward, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { send, evaluate } = browser
+								const { send, evaluate, reload } = browser
 								const { click, choose, fill, text } = connectionControls(browser)
 								await send("Emulation.setDeviceMetricsOverride", {
 									width: 390,
@@ -338,7 +338,7 @@ it.skipIf(!required && !chrome)(
 								const snapshot = (await owner.vaults.credentials.list(vault.id)).data
 								expect(snapshot).toEqual([original])
 								expect(JSON.stringify(snapshot)).not.toContain(token)
-								await send("Page.reload")
+								await reload()
 								const row = await until(
 									() =>
 										evaluate<string | undefined>(

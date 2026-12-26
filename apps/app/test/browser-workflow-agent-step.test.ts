@@ -415,7 +415,7 @@ it.skipIf(!required && !chrome)(
 								apiFetch,
 								(origin) =>
 									withChrome(chrome, async (browser) => {
-										const { evaluate, send } = browser
+										const { evaluate, send, reload } = browser
 										const { click } = connectionControls(browser)
 										const keyCodes = { Enter: 13, Tab: 9, ArrowRight: 39 }
 										const press = async (name: keyof typeof keyCodes) => {
@@ -498,7 +498,7 @@ it.skipIf(!required && !chrome)(
 											"location.pathname + location.search",
 										)
 										await send("Network.clearBrowserCookies")
-										await send("Page.reload")
+										await reload()
 										await until(
 											() =>
 												evaluate<boolean>(`location.pathname === '/sign-in' &&

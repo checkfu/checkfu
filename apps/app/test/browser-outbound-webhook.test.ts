@@ -192,7 +192,7 @@ it.skipIf(!required && !chrome)(
 							dashboardFetch,
 							(origin) =>
 								withChrome(chrome, async (browser) => {
-									const { evaluate, send } = browser
+									const { evaluate, send, reload } = browser
 									const click = (selector: string, label: string) =>
 										until(
 											() =>
@@ -618,14 +618,7 @@ it.skipIf(!required && !chrome)(
 									).toBe(true)
 									await click(`${signingSection} button`, "Done")
 									await see("The previous secret works until")
-									await send("Page.reload", {})
-									await until(
-										() =>
-											evaluate<boolean>(
-												'performance.getEntriesByType("navigation")[0]?.type === "reload"',
-											),
-										"a fresh dashboard document",
-									)
+									await reload()
 									await see("The previous secret works until")
 									expect(
 										await evaluate<string>(

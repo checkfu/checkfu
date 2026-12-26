@@ -1115,7 +1115,7 @@ it.skipIf(!required && !chrome)(
 							dashboardFetch,
 							(origin) =>
 								withChrome(chrome, async (browser) => {
-									const { evaluate, send } = browser
+									const { evaluate, send, reload } = browser
 									const click = (tag: "a" | "button", label: string) =>
 										until(
 											() =>
@@ -1205,7 +1205,7 @@ it.skipIf(!required && !chrome)(
 									await view(setup, "New session")
 									holdAgent = true
 									try {
-										await send("Page.reload")
+										await reload()
 										await view(setup, "New session")
 										await until(
 											() =>
@@ -2021,7 +2021,7 @@ it.skipIf(!required && !chrome)(
 						}
 						await withDashboard(dashboardFetch, (origin) =>
 							withChrome(chrome, async (browser, version) => {
-								const { evaluate, send } = browser
+								const { evaluate, send, reload } = browser
 								const routes: Array<string> = []
 								const view = async (path: string, text: string) => {
 									await until(
@@ -2188,12 +2188,7 @@ it.skipIf(!required && !chrome)(
 										),
 									"the original task in the persisted transcript before reload",
 								)
-								const beforeReload = await evaluate<number>("performance.timeOrigin")
-								await send("Page.reload")
-								await until(
-									() => evaluate<boolean>(`performance.timeOrigin !== ${beforeReload}`),
-									"a fresh page after reload",
-								)
+								await reload()
 								await view(path, "Fix the failing test.")
 								await until(
 									() =>
@@ -2302,7 +2297,7 @@ it.skipIf(!required && !chrome)(
 								}
 								pausedTranscript = loading
 								try {
-									await send("Page.reload")
+									await reload()
 									await until(() => loading.requested, "the reloaded transcript request")
 									await view(path, "Loading session…")
 								} finally {
@@ -2788,7 +2783,7 @@ it.skipIf(!required && !chrome)(
 					try {
 						await withDashboard(dashboardFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { evaluate, send } = browser
+								const { evaluate, send, reload } = browser
 								await send("Emulation.setDeviceMetricsOverride", {
 									width: 390,
 									height: 844,
@@ -3138,7 +3133,7 @@ it.skipIf(!required && !chrome)(
 								expect(
 									(await owner.sessions.retrieve(started.id)).model_spend_limit_micro_usd,
 								).toBe(60_000)
-								await send("Page.reload")
+								await reload()
 								await seeSession()
 								await until(
 									() =>
