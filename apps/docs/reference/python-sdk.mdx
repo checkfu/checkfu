@@ -269,7 +269,8 @@ def archive_and_wait(client, session_id, seconds=300):
     deadline = time.monotonic() + seconds
     while client.sessions.retrieve(session_id).get("stopping"):
         if time.monotonic() > deadline:
-            raise TimeoutError(f"{session_id} is still stopping")
+            print(f"{session_id} is still stopping, deleting it anyway")
+            return
         time.sleep(1)
 
 def delete_session(client, session_id):
@@ -290,7 +291,7 @@ def delete_customer(customer, upload_ids):
             client.files.delete(file_id)
 ```
 
-The order matters: when the script stops halfway, run it again and it still finds what is left. It waits after the archive because the last turn's outputs may still be on their way to Files. When the wait raises, run the script again later. A fork of a subagent's Session has neither your `metadata` nor `parent_session_id`: delete it by its own ID. `upload_ids` are the Files you uploaded for this customer. `files.list` with a `session_id` does not name them, because other Sessions may use the same File, so keep their IDs. Artifacts, memory stores and vaults you made for the customer are deleted by their own IDs too. Run records and usage totals [stay for a time](/concepts/sessions#archive-and-delete), with the `actor` you sent.
+The order matters: when the script stops halfway, run it again and it still finds what is left. It waits after the archive because the last turn's outputs may still be on their way to Files. That takes up to three minutes. A Session that stops for longer has a machine that cannot be reached, such as one on a [self-hosted runner](/concepts/environments#run-a-self-hosted-runner) that is offline. The script deletes it too: the Session is gone at once, and its machine stays on the runner's computer, with the files in it, until the runner is back and removes it. A fork of a subagent's Session has neither your `metadata` nor `parent_session_id`: delete it by its own ID. `upload_ids` are the Files you uploaded for this customer. `files.list` with a `session_id` does not name them, because other Sessions may use the same File, so keep their IDs. Artifacts, memory stores and vaults you made for the customer are deleted by their own IDs too. Run records and usage totals [stay for a time](/concepts/sessions#archive-and-delete), with the `actor` you sent.
 
 ## Automations
 
