@@ -1080,11 +1080,11 @@ describe("YAML projects", () => {
 					const refused = yield* apply("--yes", "--prune")
 					expect(refused.exitCode).not.toBe(0)
 					expect(
-						refused.stderr.match(/\S+: Automation dependencies in \.\/batch\.yaml/gu)?.sort(),
-					).toEqual([
-						"./used-agent.yaml: Automation dependencies in ./batch.yaml",
-						"./used-environment.yaml: Automation dependencies in ./batch.yaml",
-					])
+						/^Error: (.+): Automation dependencies in \.\/batch\.yaml must be resolved/u
+							.exec(refused.stderr)?.[1]
+							?.split(", ")
+							.sort(),
+					).toEqual(["./used-agent.yaml", "./used-environment.yaml"])
 					expect(yield* archived).toEqual([])
 
 					yield* write("used-agent.yaml")
