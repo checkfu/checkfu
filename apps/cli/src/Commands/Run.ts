@@ -32,6 +32,7 @@ import {
 import { decodePayload, optionalTrimmed, parseJsonOrYamlDocument } from "../Input.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
+import { saysItsOwnStop } from "../Signals.ts"
 import {
 	escapeTerminalControlCharacters,
 	writeStderrLine,
@@ -415,6 +416,7 @@ const executeRun = (
 				},
 			})
 			.pipe(
+				saysItsOwnStop,
 				Effect.mapError((error) => {
 					const failure = failed(error)
 					const atGateway = isGatewayError(error)
