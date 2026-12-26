@@ -678,7 +678,7 @@ export const makePiDurableTestLayer = (
 		const gone = Deferred.makeUnsafe<never, HarnessCallFailed>()
 		const tools = sessionTools(sessionId)
 		const models = makeScriptedPiModels(
-			(...asked) => Promise.race([handler(...asked), closing.promise]),
+			(model, context, signal) => Promise.race([handler(model, context, signal), closing.promise]),
 			customProviders,
 		)
 		// As on the server, a model is asked only for what the session admits. Only `metered` records it. A test

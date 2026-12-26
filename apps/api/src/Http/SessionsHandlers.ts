@@ -1787,9 +1787,70 @@ const rejectRefusedMessage = Effect.fnUntraced(function* (
 const DROPPED_MESSAGE =
 	"The message waited too long for a running slot and was dropped. Send it again as a new message."
 
+const CANCELLED_MESSAGE =
+	"The message was taken back before its run started, so there is no run. Send it again as a new message."
+
+/**
+ * Waits as `waitForTurnSettlement` does, and also ends once a message left the session's queue without a turn.
+ * One subscription serves both, because a session has a limited number of them.
+ */
+const waitForQueuedRun = Effect.fnUntraced(function* (
+	runner: SessionRunner["Service"],
+	eventBus: SessionEventBus["Service"],
+	stub: ReturnType<SessionClient["Service"]["forSession"]>,
+	message: { readonly sessionId: string; readonly eventId: string },
+	turn: number,
+	left: Duration.Duration,
+) {
+	const { sessionId, eventId } = message
+	const settlement = Effect.as(
+		runner.waitForTurnSettlement(sessionId, turn, left),
+		"settled" as const,
+	)
+	const dropped = submittedSessionEventId(sessionId, "admission-timeout:")
+	return yield* Effect.acquireUseRelease(
+		eventBus.open(sessionId),
+		({ stream }) =>
+			Effect.gen(function* () {
+				// Either can have happened just before this began to listen.
+				const state = (yield* stub.getSnapshot())?.state
+				if (
+					state === undefined ||
+					state.status === "terminated" ||
+					(state.status === "idle" && state.turn >= turn)
+				) {
+					return "settled" as const
+				}
+				if ((yield* stub.getRunForEvent(eventId)) === null) {
+					return "left" as const
+				}
+				const seen = yield* stream.pipe(
+					Stream.map((event) =>
+						event.eventId === `${eventId}_cancelled` || event.eventId.startsWith(dropped)
+							? ("left" as const)
+							: event.type === "session.status_terminated" ||
+								  (event.type === "session.status_idle" && event.turn >= turn)
+								? ("settled" as const)
+								: null,
+					),
+					Stream.filter((end) => end !== null),
+					Stream.runHead,
+				)
+				// A stream that closed says nothing about the message.
+				return Option.isSome(seen) ? seen.value : yield* settlement
+			}),
+		({ close }) => close,
+	).pipe(
+		Effect.catch(() => settlement),
+		Effect.timeoutOption(left),
+		Effect.map(Option.getOrElse(() => "settled" as const)),
+	)
+})
+
 /** Sends a prompt to a session and reads its run, held until the run settles when a wait is given. */
 export const runSessionPrompt = Effect.fnUntraced(function* (
 	runner: SessionRunner["Service"],
+	eventBus: SessionEventBus["Service"],
 	sessions: SessionClient["Service"],
 	tenants: TenantClient["Service"],
 	input: {
@@ -1869,8 +1930,21 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 			}
 			// Each turn before the run's own decides whether the next one starts by itself.
 			const turn = Math.min(run.turn, state.status === "running" ? state.turn : state.turn + 1)
-			yield* runner.waitForTurnSettlement(sessionId, turn, Duration.millis(left))
-			waited = turn === run.turn ? found : ""
+			const end =
+				run.status === "queued"
+					? yield* waitForQueuedRun(
+							runner,
+							eventBus,
+							stub,
+							{ sessionId, eventId },
+							turn,
+							Duration.millis(left),
+						)
+					: yield* Effect.as(
+							runner.waitForTurnSettlement(sessionId, turn, Duration.millis(left)),
+							"settled" as const,
+						)
+			waited = end === "settled" && turn === run.turn ? found : ""
 		}
 		if (input.stopAfterWait === true && run !== null && isGoing(run)) {
 			const stopping = yield* runner.sendUserInterrupt({
@@ -1888,11 +1962,17 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 		}
 	}
 	if (run === null) {
-		// A dropped message is still in the log, at turn 0. One taken back, or its session deleted, is not.
-		const [logged] = (yield* sessions
-			.forSession(sessionId)
-			.listEvents({ afterSeq: sent.event.seq - 1, limit: 1 })).data
+		// A dropped message is still in the log, at turn 0. One taken back has left its mark there.
+		const [logged] = (yield* stub.listEvents({ afterSeq: sent.event.seq - 1, limit: 1 })).data
 		if (logged?.eventId !== eventId || logged.turn !== 0) {
+			const marks = yield* stub.listEvents({
+				types: ["user.message_cancelled"],
+				order: "desc",
+				limit: 100,
+			})
+			if (marks.data.some((mark) => mark.eventId === `${eventId}_cancelled`)) {
+				return yield* reject(409, CANCELLED_MESSAGE, { code: ERROR_CODES.messageCancelled })
+			}
 			return yield* reject(404, `Session ${sessionId} not found.`, { resource_id: sessionId })
 		}
 		return yield* reject(409, DROPPED_MESSAGE, { code: ERROR_CODES.admissionTimeout })
@@ -3646,7 +3726,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							// No run: the case's message is still to be sent. Its fixed id keeps two reads from sending it twice.
 							const sent = yield* Effect.result(
 								stored === null
-									? runSessionPrompt(runner, sessions, tenants, {
+									? runSessionPrompt(runner, eventBus, sessions, tenants, {
 											sessionId: caseSession,
 											workspaceId,
 											prompt: evalCase.input,
@@ -5247,7 +5327,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						}
 					}
 					const eventId = submittedSessionEventId(params.session_id, commandId)
-					return yield* runSessionPrompt(runner, sessions, tenants, {
+					return yield* runSessionPrompt(runner, eventBus, sessions, tenants, {
 						sessionId: params.session_id,
 						workspaceId,
 						prompt: payload.prompt,
@@ -5343,7 +5423,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						const sessionId = created.id
 						const answered = Effect.gen(function* () {
 							const answer = withTimeoutError(
-								yield* runSessionPrompt(runner, sessions, tenants, {
+								yield* runSessionPrompt(runner, eventBus, sessions, tenants, {
 									sessionId,
 									workspaceId,
 									prompt: payload.prompt,
@@ -5589,7 +5669,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							return yield* reusedKey
 						}
 					}
-					const run = yield* runSessionPrompt(runner, sessions, tenants, {
+					const run = yield* runSessionPrompt(runner, eventBus, sessions, tenants, {
 						sessionId: created.id,
 						workspaceId,
 						prompt: payload.input,

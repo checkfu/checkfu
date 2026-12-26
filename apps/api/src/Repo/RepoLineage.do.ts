@@ -164,7 +164,6 @@ export type RepoLineageShape = {
 		readonly query: string
 		readonly pathPrefix?: string
 		readonly maxR2Fetches?: number
-		readonly maxScanBytes?: number
 		readonly maxMatches?: number
 	}) => Effect.Effect<GrepResult>
 	readonly flushOutbox: () => Effect.Effect<OutboxFlushReport>

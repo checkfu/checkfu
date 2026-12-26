@@ -924,12 +924,17 @@ it("moves a budget's default warning with its limit, and keeps one the caller se
 	)
 })
 
-it("stops the next run of an agent once a run has spent its token budget", async () => {
+it.each([
+	{ metric: "total_tokens", hard_limit: 1, spent: 1010, cost: 31_800 },
+	// The list has no cached price for this model: 1000 tokens at $30 and 10 at $180 a million.
+	{ metric: "total_spend_micro_usd", hard_limit: 20_000, spent: 31_800, cost: 31_800 },
+])("stops an agent's next run once a run has spent its $metric budget", async (row) => {
 	let answered = 0
 	const world = makePiDurableTestLayer(
 		async (model) => {
 			answered += 1
-			return makeAssistantReply(model, null, "Done", 1, 1)
+			const reply = makeAssistantReply(model, null, "Done", 100, 10)
+			return { ...reply, usage: { ...reply.usage, cacheRead: 900, totalTokens: 1010 } }
 		},
 		{ metered: true },
 	)
@@ -950,32 +955,31 @@ it("stops the next run of an agent once a run has spent its token budget", async
 								() =>
 									response.json() as Promise<{
 										readonly id: string
-										readonly agent?: { readonly id: string }
-										readonly environment_id?: string
 									}>,
 							),
 					)
-				const first = yield* createIdleSession(fetch)
-				const { agent, environment_id } = yield* call("GET", `/v1/sessions/${first.id}`)
+				const agent = yield* call("POST", "/v1/agents", { name: "Agent", model: "gpt-5.5-pro" })
 				const budget = yield* call("POST", "/v1/budgets", {
 					name: "Agent cap",
 					scope_kind: "agent",
-					scope_resource_id: agent?.id,
-					metric: "total_tokens",
-					hard_limit: 1,
+					scope_resource_id: agent.id,
+					metric: row.metric,
+					hard_limit: row.hard_limit,
 					action: "block",
 				})
 				const run = Effect.gen(function* () {
-					const session = yield* call("POST", "/v1/sessions", { agent: agent?.id, environment_id })
+					const session = yield* call("POST", "/v1/sessions", { agent: agent.id })
 					return yield* call("POST", `/v1/sessions/${session.id}/runs`, {
 						prompt: "Go",
 						wait: true,
 					})
 				})
 				yield* run
-				expect(yield* call("GET", `/v1/budgets/${budget.id}`)).toMatchObject({ spent_units: 2 })
+				expect(yield* call("GET", `/v1/budgets/${budget.id}`)).toMatchObject({
+					spent_units: row.spent,
+				})
 				expect(yield* call("GET", "/v1/usage")).toMatchObject({
-					totals: { requests: 1, total_tokens: 2 },
+					totals: { requests: 1, total_tokens: 1010, cost_micro_usd: row.cost },
 				})
 				for (const _ of [2, 3]) {
 					expect(yield* run).toMatchObject({
@@ -984,7 +988,9 @@ it("stops the next run of an agent once a run has spent its token budget", async
 					})
 				}
 				expect(answered).toBe(1)
-				expect(yield* call("GET", `/v1/budgets/${budget.id}`)).toMatchObject({ spent_units: 2 })
+				expect(yield* call("GET", `/v1/budgets/${budget.id}`)).toMatchObject({
+					spent_units: row.spent,
+				})
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	} finally {

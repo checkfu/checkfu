@@ -22,7 +22,14 @@ import {
 	navigationIcon,
 	renderCoreRoute,
 } from "./CoreDashboard.ts"
-import { followsLink, hrefWith, Navigate, watchDrafts } from "./Navigation.ts"
+import {
+	draftGuard,
+	DraftQuestion,
+	followsLink,
+	hrefWith,
+	Navigate,
+	watchDrafts,
+} from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
 
 const SignIn = Component.lazy("SignIn", () =>
@@ -89,7 +96,7 @@ const DashboardMessage = UiSchema.TaggedEnum({
 		pending: Schema.Boolean,
 		refresh: Schema.optionalKey(Schema.Boolean),
 	},
-	ChangedDraft: { held: Schema.Boolean },
+	ChangedDraft: { held: Schema.Boolean, question: Schema.NullOr(DraftQuestion) },
 	ClickedRetry: {},
 	ClickedReload: {},
 	ClickedSkipLink: {},
@@ -203,6 +210,7 @@ export const Dashboard = Html.component({
 		authorized: Schema.Boolean,
 		operation: Schema.Literals(["idle", "pending", "checking"]),
 		drafting: Schema.Boolean,
+		draftQuestion: Schema.NullOr(DraftQuestion),
 		sessionEnded: Schema.Boolean,
 		visitedArtifact: Schema.Boolean,
 		signOutError: Schema.NullOr(Schema.String),
@@ -232,6 +240,7 @@ export const Dashboard = Html.component({
 			authorized: false,
 			operation: "idle",
 			drafting: false,
+			draftQuestion: null,
 			sessionEnded: false,
 			visitedArtifact: props.route._tag === "ArtifactDetail",
 			signOutError: null,
@@ -241,7 +250,7 @@ export const Dashboard = Html.component({
 			Router.subscription(DashboardRoute, model.route, (route) =>
 				DashboardMessage.ChangedRoute({ route }),
 			),
-			watchDrafts((held) => DashboardMessage.ChangedDraft({ held })),
+			watchDrafts((drafts) => DashboardMessage.ChangedDraft(drafts)),
 		],
 		head: ({ model: { route } }) => [Head.title(dashboardTitle(route))],
 		update: {
@@ -296,10 +305,15 @@ export const Dashboard = Html.component({
 					visit: $.model.visit + 1,
 				})
 			},
-			ChangedDraft: ($, { held }) =>
+			ChangedDraft: ($, { held, question }) =>
 				held || $.model.authorized
-					? $.evolve({ drafting: held })
-					: $.evolve({ drafting: held, operation: "checking", visit: $.model.visit + 1 }),
+					? $.evolve({ drafting: held, draftQuestion: question })
+					: $.evolve({
+							drafting: held,
+							draftQuestion: question,
+							operation: "checking",
+							visit: $.model.visit + 1,
+						}),
 			ClickedRetry: ($) => $.run(ReloadSession.make({ visit: $.model.visit })),
 			ClickedReload: ($) => $.run(ReloadPage.make()),
 			ClickedSkipLink: ($) =>
@@ -340,6 +354,7 @@ export const Dashboard = Html.component({
 				authorized,
 				operation,
 				drafting,
+				draftQuestion,
 				sessionEnded,
 				signOutError,
 				visitedArtifact,
@@ -508,6 +523,9 @@ export const Dashboard = Html.component({
 					.onMount(KeepFocus({ page: active.replace(/\?.*$/u, "") }))
 					.children(
 						signOutError === null ? null : Callout(h, "error", [signOutError]),
+						draftQuestion === null
+							? null
+							: (draftGuard.part?.(h, { props: draftQuestion }) ?? null),
 						// Warms the chunks of the screens the sidebar opens.
 						authorized ? ScreenPreloader(h, { props: {} }) : null,
 						waiting || AsyncResult.isFailure(session) ? sessionStatus() : null,

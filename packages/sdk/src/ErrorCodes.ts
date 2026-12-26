@@ -3,6 +3,7 @@ export const ERROR_CODES = {
 	sessionQueueFull: "session_queue_full",
 	modelRetired: "model_retired",
 	admissionTimeout: "admission_timeout",
+	messageCancelled: "message_cancelled",
 	idempotencyKeyReused: "idempotency_key_reused",
 	agentModelUnavailable: "agent_model_unavailable",
 	automationReferenceUnavailable: "automation_reference_unavailable",
