@@ -221,6 +221,8 @@ curl -N --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events/strea
 
 Later releases add event types, stop reasons and error types. Skip an event type you do not handle, and treat a stop reason you do not know as the end of the turn. The TypeScript SDK gives an event type it does not know as `{ type: "unknown_event", id, seq, event_type, raw }`. The Python SDK gives each event as it was sent.
 
+If you use the TypeScript SDK at version 0.0.9, pass `{ allowUnknownEventTypes: true }` as the third argument to `sessions.events.stream`. Otherwise a newer event such as `session.subagent_idle` stops that version’s stream before it reaches later events.
+
 ### Live previews
 
 Pass `event_deltas[]=agent.message` (and/or `agent.thinking`) to receive ephemeral `event_start` and `event_delta` frames while the model streams tokens. Previews have no `seq` and do not advance your cursor; replace them when the committed `agent.message` with the same `id` arrives. Use the SDK's `accumulateSessionEvent` helper to track live text cleanly:
