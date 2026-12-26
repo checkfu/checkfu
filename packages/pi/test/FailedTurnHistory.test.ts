@@ -482,7 +482,7 @@ describe("the history before a failed turn", () => {
 	it("refuses a compact while a turn runs, pays nothing for it, and takes it once the turn has failed", async () => {
 		const session = await shortSession()
 		try {
-			let compact: Promise<string> | undefined
+			let compact: Promise<ContextChangeResult> | undefined
 			session.provider.onBroken = () => {
 				compact = compactNow(session)
 			}
