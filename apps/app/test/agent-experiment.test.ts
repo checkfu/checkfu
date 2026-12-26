@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { BrowserHost } from "effect/ui/html"
-import { fireEvent } from "@testing-library/dom"
+import { fireEvent, waitFor } from "@testing-library/dom"
 import { afterEach, expect, it, vi } from "vitest"
+import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
 import { AgentPage } from "../src/pages/Agent.ts"
-import { mountView, stubApi } from "./native-dom.ts"
+import { mountView, stubApi, type } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -12,9 +13,12 @@ const at = "2026-12-11T00:00:00Z"
 const id = "agent_reporter"
 const endpoint = `/v1/agents/${id}`
 
+const running = "The agent has a running experiment. Promote or discard it first."
+
 const world = async (refusal?: string) => {
 	let state = "running"
 	let version = 2
+	let text: string | undefined
 	const agent = (): JsonAgent => ({
 		id,
 		type: "agent",
@@ -23,7 +27,7 @@ const world = async (refusal?: string) => {
 		name: "Reporter",
 		version,
 		model: { id: "fixture-model" },
-		system: `Text of v${version}`,
+		system: text ?? `Text of v${version}`,
 		description: null,
 		mcp_servers: [],
 		skills: [],
@@ -34,6 +38,13 @@ const world = async (refusal?: string) => {
 		archived_at: null,
 	})
 	const sent = stubApi(({ method, path }) => {
+		if (path === "/auth/session") {
+			return {
+				status: 204,
+				body: null,
+				headers: { [DASHBOARD_SCOPE_HEADER]: "fixture-dashboard-scope" },
+			}
+		}
 		if (path === `${endpoint}/experiment`) {
 			if (method === "POST") {
 				if (refusal !== undefined) {
@@ -65,6 +76,13 @@ const world = async (refusal?: string) => {
 					next_page: null,
 				},
 			}
+		}
+		if (path === endpoint && method === "POST") {
+			if (state === "running") {
+				return { status: 409, body: { error: { type: "conflict_error", message: running } } }
+			}
+			text = "My edit"
+			version += 1
 		}
 		return { body: path === endpoint ? agent() : { data: [], next_page: null } }
 	})
@@ -123,4 +141,30 @@ it("says why the experiment could not be changed and leaves it running", async (
 	await press("Promote v2")
 	await page.findByText(refusal)
 	await page.findByText(/Experiment running: 30%/u)
+}, 30_000)
+
+it("lets the person end the experiment beside an open edit, and then save that edit", async () => {
+	const { page, press, changes } = await world()
+	await press("Edit")
+	const instructions = await page.findByLabelText<HTMLTextAreaElement>("System prompt", undefined, {
+		timeout: 10_000,
+	})
+	await type(instructions, "My edit")
+	await page.findByText(/Experiment running: 30%/u)
+	await press("Save new version")
+	await page.findByText(running)
+
+	await press("Promote")
+	await press("Promote v2")
+	await page.findByText("Experiment over: new sessions get v2.")
+	expect(instructions.value).toBe("My edit")
+	await press("Check latest version")
+	await waitFor(() =>
+		expect(page.getByRole<HTMLButtonElement>("button", { name: "Save new version" }).disabled).toBe(
+			false,
+		),
+	)
+	await press("Save new version")
+	await page.findByText("v3")
+	expect(changes().at(-1)).toMatchObject({ system: "My edit", version: 2 })
 }, 30_000)
