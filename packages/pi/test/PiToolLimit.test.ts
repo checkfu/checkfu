@@ -5,13 +5,15 @@ import { toolLimitMessage } from "../src/Harness/ToolLimit.ts"
 import { actionsExtension } from "../src/Pi/PiActions.ts"
 import { runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
-import { endAtLimitExtension } from "../src/Pi/PiRepeatedCalls.ts"
+import { endAtLimitExtension, repeatedCallsExtension } from "../src/Pi/PiRepeatedCalls.ts"
 import { MAX_TOOL_CALLS_PER_TURN } from "../src/Protocol/SessionFields.ts"
 import { turnCalls } from "../src/Protocol/ToolEventBounds.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
 
-const setUp = async (callsWanted: number, perRound: number, limit?: number) => {
+const setUp = async (steps: number | ReadonlyArray<string>, perRound: number, limit?: number) => {
+	const callsWanted = typeof steps === "number" ? steps : steps.length
+	let repeated: string | undefined
 	let made = 0
 	let requests = 0
 	let ran = 0
@@ -26,7 +28,7 @@ const setUp = async (callsWanted: number, perRound: number, limit?: number) => {
 		const round = Array.from({ length: Math.min(perRound, callsWanted - made) }, () => ({
 			id: `tc_${++made}`,
 			name: "step",
-			arguments: { n: made },
+			arguments: { n: typeof steps === "number" ? made : 1 },
 		}))
 		const reply = makeAssistantReply(model, null, "", 1, 1)
 		return {
@@ -48,14 +50,33 @@ const setUp = async (callsWanted: number, perRound: number, limit?: number) => {
 					replay: "safe",
 					execute: async () => {
 						ran++
-						return { output: [{ type: "text", text: "stepped" }] }
+						return {
+							output: [
+								{
+									type: "text",
+									text:
+										typeof steps === "number" ? "stepped" : (steps[ran - 1] ?? "unexpected poll"),
+								},
+							],
+						}
 					},
 				}),
 			],
 		}),
 	)
 	const calls = turnCalls(limit)
-	registry.install(endAtLimitExtension(() => reached))
+	if (typeof steps !== "number") {
+		registry.install(
+			repeatedCallsExtension({
+				limit: () => 3,
+				operationId: () => "op:1",
+				reached: (id) => {
+					repeated = id
+				},
+			}),
+		)
+	}
+	registry.install(endAtLimitExtension(() => reached || repeated !== undefined))
 	registry.install(
 		actionsExtension(
 			() => undefined,
@@ -74,7 +95,11 @@ const setUp = async (callsWanted: number, perRound: number, limit?: number) => {
 	const turn = (number: number, text: string) =>
 		Effect.runPromise(
 			runPiDurableTurn(
-				{ ...backend, toolLimitReached: () => reached && number === 1 },
+				{
+					...backend,
+					toolLimitReached: () => reached && number === 1,
+					repeatedCallsReached: (id) => id === repeated,
+				},
 				{
 					operationId: `op:${number}`,
 					unpublishedOperationIds: [],
@@ -155,6 +180,35 @@ it.each([3, MAX_TOOL_CALLS_PER_TURN + 100])(
 			expect(outcome.tool_events?.filter((event) => event.type === "tool_result")).toHaveLength(
 				limit,
 			)
+		} finally {
+			await session.close()
+		}
+	},
+)
+
+it.each([
+	{
+		results: ["queued", "queued", "running", "running", "finished"],
+		stop: "end_turn",
+		ran: 5,
+		requests: 6,
+	},
+	{
+		results: ["queued", "running", "running", "running", "finished"],
+		stop: "refusal",
+		ran: 4,
+		requests: 4,
+	},
+])(
+	"counts consecutive equal results when polling with the same arguments ($stop)",
+	async ({ results, stop, ran, requests }) => {
+		const session = await setUp(results, 1)
+		try {
+			expect(await session.turn(1, "Poll until finished.")).toMatchObject({
+				ok: true,
+				reply: { stop_reason: { type: stop } },
+			})
+			expect(session.counts()).toEqual({ ran, requests })
 		} finally {
 			await session.close()
 		}
