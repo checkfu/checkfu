@@ -182,7 +182,13 @@ const ModelsKey = Schema.Struct({
 	search: Schema.String,
 })
 const ModelPage = Schema.Struct({
-	rows: Schema.Array(Schema.Struct({ id: Schema.String })),
+	rows: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			retires_on: Schema.optionalKey(Schema.String),
+			replaced_by: Schema.optionalKey(Schema.String),
+		}),
+	),
 	cursor: Schema.NullOr(Schema.String),
 	next: Schema.NullOr(Schema.String),
 })
@@ -208,6 +214,17 @@ export class ListModels extends Query.InfiniteService<ListModels>()("dashboard/A
 			catch: collectionError,
 		}),
 	)
+}
+
+/** The models to start an agent with: none that its provider ends, those in `used` first. */
+export const suggestedModels = (
+	models: (typeof ModelPage.Type)["rows"],
+	used: ReadonlyArray<string | undefined> = [],
+): ReadonlyArray<string> => {
+	const ids = models.flatMap(({ id, retires_on, replaced_by }) =>
+		retires_on === undefined && replaced_by === undefined ? [id] : [],
+	)
+	return [...new Set([...ids.filter((id) => used.includes(id)), ...ids])]
 }
 
 export class RefreshModels extends Command.Service<RefreshModels>()(

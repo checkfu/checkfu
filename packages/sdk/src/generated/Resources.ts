@@ -3211,7 +3211,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. */
+	/** Suggest one change to the agent's instructions for each open failure issue whose error type an instruction can help with (prompt_too_long, empty_model_reply, model_request_timeout). With eval_set_id, each change shows its newest run of that set beside the run with the current instructions, the best first. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	suggestInstructions(
 		agentId: PathParam<"sessions", "suggestInstructions", "agent_id">,
 		params: RelaxOptionalProps<EndpointQuery<"sessions", "suggestInstructions">> | undefined,
@@ -5106,7 +5106,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`. */
+	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model needs `automations:write`; saved answers can be read with `automations:read`. */
 	calibration(
 		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
 		node: PathParam<"automations", "calibrateDecision", "node">,
@@ -7242,7 +7242,7 @@ export class EffectEvalRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. */
+	/** See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	compare(
 		evalRunId: PathParam<"sessions", "compareEvalRuns", "eval_run_id">,
 		params: RelaxOptionalProps<EndpointQuery<"sessions", "compareEvalRuns">>,
@@ -7325,7 +7325,7 @@ export class EffectEvalRunsResource {
 		)
 	}
 
-	/** Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. */
+	/** Read an eval run: each case's grades, reply, latency and cost, and the run's totals. A case is graded once its run stops. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	retrieve(
 		evalRunId: PathParam<"sessions", "getEvalRun", "eval_run_id">,
 		options: WithResponseRequestOptions<never>,
@@ -7373,7 +7373,7 @@ export class EffectEvalSetsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. */
+	/** List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	list(
 		evalSetId: PathParam<"sessions", "listEvalRuns", "eval_set_id">,
 		params: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalRuns">> | undefined,
@@ -7420,7 +7420,7 @@ export class EffectEvalSetsRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. */
+	/** Auto-paginate pages for List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	listPages(
 		evalSetId: PathParam<"sessions", "listEvalRuns", "eval_set_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalRuns">>,
@@ -7441,7 +7441,7 @@ export class EffectEvalSetsRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. */
+	/** Auto-paginate items for List the runs of one eval set, newest first, each with its totals once completed. Continue with next_page until it is null. Grading a run needs `sessions:write`; its stored results can be read with `sessions:read`. */
 	listStream(
 		evalSetId: PathParam<"sessions", "listEvalRuns", "eval_set_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvalRuns">>,

@@ -184,3 +184,76 @@ it("reads a task from the first turn that ran when the turn before it was taken 
 		await world.closeAll()
 	}
 }, 30_000)
+
+it.each([
+	{ limit: "budget", budget_micro_usd: 1, toolLimit: false },
+	{ limit: "limit of tool calls", budget_micro_usd: 50_000, toolLimit: true },
+])(
+	"calls the change of a task that its $limit stopped pending until it is saved",
+	async ({ budget_micro_usd, toolLimit }) => {
+		const saving = Promise.withResolvers<void>()
+		const world = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+			{ metered: true, toolLimitReached: () => toolLimit },
+		)
+		const [base, head] = ["a".repeat(40), "b".repeat(40)]
+		world.setBeforeOutputsList(async (session) => {
+			await saving.promise
+			world
+				.workspaceFiles(session)
+				.set(`/mnt/session/outputs/coding-${base}-${head}.diff`, "change")
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const call = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}).pipe(
+							Effect.flatMap((response) =>
+								Effect.promise(
+									async () =>
+										JSON.parse(await response.text()) as {
+											readonly id: string
+											readonly status: string
+											readonly artifacts: string
+										},
+								),
+							),
+						)
+					const agent = yield* call("POST", "/v1/agents", { name: "Coder", model: "gpt-4o-mini" })
+					const { id } = yield* call("POST", "/v1/coding_tasks", {
+						agent: agent.id,
+						repository: "https://github.com/acme/api",
+						task: "Update tests",
+						mode: "patch",
+						budget_micro_usd,
+					})
+					const task = (until: (task: { status: string; artifacts: string }) => boolean) =>
+						call("GET", `/v1/coding_tasks/${id}`).pipe(
+							Effect.repeat({ until, schedule: Schedule.spaced("20 millis"), times: 250 }),
+						)
+					expect(yield* task(({ status }) => status === "stopped")).toMatchObject({
+						status: "stopped",
+						artifacts: "pending",
+					})
+					saving.resolve()
+					expect(yield* task(({ artifacts }) => artifacts !== "pending")).toMatchObject({
+						status: "stopped",
+						artifacts: "available",
+						base,
+						head,
+					})
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			saving.resolve()
+			await world.closeAll()
+		}
+	},
+	30_000,
+)

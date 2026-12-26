@@ -3,6 +3,7 @@ import { CompactionEntry, LiveDoc, ROOT_CONVERSATION_ID } from "@earendil-works/
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
 import * as Effect from "effect/Effect"
 import { describe, expect, it, vi } from "vitest"
+import type { ContextChangeResult } from "../src/Harness/TurnContract.ts"
 import { readPiDurableToolEvents, steerPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import { changePiContext, exportPiContext } from "../src/Pi/PiTurnHistory.ts"
 import type { InMemoryStorage } from "../src/Testing/PiMemory.ts"
@@ -207,7 +208,7 @@ const shortSession = async () => {
 	return session
 }
 
-const compactNow = (session: Session): Promise<string> =>
+const compactNow = (session: Session): Promise<ContextChangeResult> =>
 	Effect.runPromise(changePiContext(session.backend, { _tag: "Compact" }))
 
 /** Sends "asked." and has `steers` messages reach that turn too late: Pi answers them after the turn's own answer. */
@@ -481,7 +482,7 @@ describe("the history before a failed turn", () => {
 	it("refuses a compact while a turn runs, pays nothing for it, and takes it once the turn has failed", async () => {
 		const session = await shortSession()
 		try {
-			let compact: Promise<string> | undefined
+			let compact: Promise<ContextChangeResult> | undefined
 			session.provider.onBroken = () => {
 				compact = compactNow(session)
 			}
@@ -949,7 +950,7 @@ describe("the history before a failed turn", () => {
 			const steer = `${turn}:steer:0`
 			session.provider.script.push("reads", "reads", "ok")
 			let ended: Promise<unknown> | undefined
-			let reset: Promise<string> | undefined
+			let reset: Promise<ContextChangeResult> | undefined
 			session.provider.onScripted = async (left) => {
 				if (left !== 2) {
 					return

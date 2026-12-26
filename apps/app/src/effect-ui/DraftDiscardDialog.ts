@@ -2,11 +2,10 @@ import { Button } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
-import { Html } from "effect/ui/html"
-import { UiSchema } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { Router } from "effect/ui"
 import * as stylex from "@stylexjs/stylex"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import type { Context } from "effect"
 
 // The browser may have restored the editor while the confirmation was open.
@@ -108,27 +107,3 @@ export function draftDiscardDialog<M>(
 			),
 		)
 }
-
-const Message = UiSchema.TaggedEnum({ KeepEditing: {}, Discard: {} })
-
-export const DraftDiscardDialog = Html.component({
-	name: "DraftDiscardDialog",
-	props: Schema.Struct({
-		resource: Schema.String,
-		closing: Schema.Boolean,
-		pending: Schema.Boolean,
-	}),
-	model: Schema.Null,
-	message: Message,
-	events: Message,
-	restore: false,
-}).make({
-	init: () => null,
-	update: ($, message) => $.emit(message),
-	view: (h) =>
-		draftDiscardDialog(h, {
-			...h.props,
-			keepEditing: Message.KeepEditing(),
-			confirm: Message.Discard(),
-		}),
-})
