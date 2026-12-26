@@ -103,6 +103,10 @@ export {
 	JudgmentRefused,
 	JudgmentUnresolved,
 } from "./Automation/Judgment.external.ts"
+export type {
+	/** @public */
+	JudgmentQuestionInput,
+} from "./Automation/Judgment.external.ts"
 
 export { onceTime } from "./Automation/OnceTime.ts"
 export {

@@ -1,5 +1,10 @@
 export { ModelUsageCalls, makeModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
-export type { BeginUsageInput, SettleUsageInput } from "../Pi/ModelUsageCalls.ts"
+export type {
+	BeginUsageInput,
+	/** @public */
+	ModelUsageRecorder,
+	SettleUsageInput,
+} from "../Pi/ModelUsageCalls.ts"
 export { catalogModelFacts } from "../Pi/PiModelFacts.ts"
 
 export { isRefusedUncharged } from "../Pi/PiModelUsage.ts"
