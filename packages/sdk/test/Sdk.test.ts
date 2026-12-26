@@ -2878,9 +2878,32 @@ describe("@checkfu/sdk", () => {
 			expect(unprocessable.retryable).toBe(false)
 		})
 
+		it.live("reads activity NDJSON and its cursor together through the raw client", () =>
+			Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				const [body, response] = yield* client.raw.activity.export({
+					query: { page: "after" },
+					responseMode: "decoded-and-response",
+				})
+				expect(body).toBe('{"id":"a"}\n{"id":"b"}\n')
+				expect(response.headers["checkfu-next-page"]).toBe("next")
+				expect(new URL(response.request.url).pathname).toBe("/v1/activity/export")
+			}).pipe(
+				Effect.provide(
+					makeEffectLayer(
+						async () =>
+							new Response('{"id":"a"}\n{"id":"b"}\n', {
+								headers: { "content-type": "application/x-ndjson", "checkfu-next-page": "next" },
+							}),
+					),
+				),
+			),
+		)
+
 		it("exports complete Forge-generated SDK_OPERATION_BINDINGS and Op type helpers", () => {
 			const ungenerated = new Set(["health", "caller_keys", "tool_callbacks", "runner"])
 			const internalEndpoints = new Set([
+				"activity.export",
 				"files.download",
 				"artifacts.download",
 				"artifacts.getFileContent",
