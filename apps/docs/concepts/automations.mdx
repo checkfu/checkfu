@@ -453,7 +453,7 @@ Set `platform_triggers` in the automation definition to run when a session idles
 | Memory Store   | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                   |
 | File           | `file.created`, `file.deleted`                                                                            |
 
-A run whose last step is an agent, as in every Automation without steps of its own, sends `automation_run.succeeded` once the agent's Session has started. If the agent's turn then fails, no `automation_run.failed` follows: the Session sends `session.status_idled`, and the run's `first_turn` shows how the turn ended. The run keeps the status `started`, so list failed runs with `outcome=failed`: `checkfu automation-runs list --outcome failed`. The Automation's `last_run` says how its newest ended run did, that turn included.
+A run whose last step is an agent, as in every Automation without steps of its own, sends `automation_run.succeeded` once the agent's Session has started. If the agent's turn then fails, no `automation_run.failed` follows: the Session sends `session.status_idled`, and the run's `first_turn` shows how the turn ended. The run keeps the status `started`, so find it with `outcome=failed` (`checkfu automation-runs list --outcome failed`), or with `outcome=terminated` when the turn ended its Session.
 
 `artifact.published` and `artifact.unpublished` are accepted for older files and never start a run.
 
@@ -489,7 +489,7 @@ nodes:
 
 `trigger.body.files` lists each file's `id` and `path`. It holds at most 50 files, as many as an `each` step takes, and fewer when their paths are very long. `trigger.body.file_count` counts all of them, and `trigger.body.files_truncated` is `true` when the list leaves some out. To read the rest, call [`GET /v1/sessions/{session_id}/outputs`](/concepts/files#files-from-session-outputs) with the Session ID from `trigger.body.resource.id`. Files whose `origin.turn` is the turn are the ones it saved.
 
-Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. Its own work includes the turns that its messages start, the subagents of its Sessions, and what they save. A run that a workflow starts belongs to its parent's chain. A chain can advance through three platform-triggered runs.
+Platform events run active automations only. A workflow cannot fire itself or an earlier automation in the same chain. Nor does it start from the end of a turn that its own `message` step started, from the end of a subagent of its Sessions, or from the files that they save. A run that a workflow starts belongs to its parent's chain. A chain can advance through three platform-triggered runs. To limit what Automations may spend, set a [budget](/concepts/budgets) with `action: "block"`.
 
 ### Workflow usage
 
