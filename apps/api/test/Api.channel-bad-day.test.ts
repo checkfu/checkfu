@@ -66,6 +66,8 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 			beginErasing: world.host
 				.release(channel.id, (methods) => ({ ...methods, erase: () => Effect.die("stopped") }))
 				.pipe(Effect.andThen(world.call("DELETE", `/v1/workspaces/${workspace}`))),
+			/** Leaves the replies so far as v0.0.9 did when it stopped during a send: nothing runs them again. */
+			cutOffReplies: world.host.leaveReplies(channel.id, { state: "sending", part: 0 }),
 			update: (payload: unknown) => call("POST", path, payload, workspace),
 			admission: (new_work: "paused" | "allowed") =>
 				call("POST", `/v1/workspaces/${workspace}`, { admission: { new_work } }),
@@ -225,6 +227,49 @@ it(
 				expect((yield* log).filter((entry) => entry !== "received")).toEqual(
 					Array.from({ length: 4 }, () => "replied"),
 				)
+			}),
+		),
+)
+
+it(
+	"sends every part of a long answer before the next answer, also while a part in the middle is put off",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, pass, passed } = yield* openChannel(world)
+				const paragraphs = ["a", "b", "c"].map((letter) => letter.repeat(3000))
+				let answer = 0
+				world.platform.says = () => (++answer === 1 ? paragraphs.join("\n\n") : "Answer 2")
+				world.platform.answers = (text) =>
+					text.startsWith("b") && passed() < 5 * 60_000 ? { status: "throttled" } : undefined
+				yield* say("1")
+				yield* pass(1)
+				yield* reply("2")
+				yield* pass(1)
+				expect(answer).toBe(2)
+				expect(world.replies.map((text) => text.trim())).toEqual(paragraphs.slice(0, 1))
+				yield* pass(9)
+				expect(world.replies.map((text) => text.trim())).toEqual([...paragraphs, "Answer 2"])
+			}),
+		),
+)
+
+it(
+	"answers at once after a reply that an earlier release left cut off, and never sends that one again",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, pass, cutOffReplies } = yield* openChannel(world)
+				let answer = 0
+				world.platform.says = () => `Answer ${++answer}`
+				yield* say("1")
+				yield* pass(1)
+				yield* cutOffReplies
+				yield* reply("2")
+				yield* pass(1)
+				expect(world.replies).toEqual(["Answer 1", "Answer 2"])
 			}),
 		),
 )
