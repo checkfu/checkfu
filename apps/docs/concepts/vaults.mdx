@@ -225,7 +225,9 @@ Register one workspace OAuth client per service (`POST /v1/oauth_clients`); Chec
 
 ### When a sign-in ends
 
-If a vendor revokes a refresh token, Checkfu refuses requests with that Credential, emits a `vault_credential.reconnect_required` [webhook](/concepts/webhooks#events), and fails Automation `http` steps with `http_credential_reconnect_required` and `tool` steps with `tool_credential_reconnect_required`. Send the user a fresh connect session for the same Vault and service — re-authorizing replaces the existing Credential's tokens in place while keeping its ID.
+If a vendor revokes a refresh token, Checkfu refuses requests with that Credential, emits a `vault_credential.reconnect_required` [webhook](/concepts/webhooks#events), and fails Automation `http` steps with `http_credential_reconnect_required` and `tool` steps with `tool_credential_reconnect_required`. Send the user a fresh connect session for the same Vault and service. Signing in again replaces the tokens of a Credential that a connect link saved for that service and keeps its ID.
+
+A new sign-in adds a second Credential when the first was made in the Dashboard, or when it is for a Google service and was saved before Credentials kept their service. Reconnect a Dashboard sign-in on its Vault page to keep its ID. Otherwise replace the tokens, or sign in again and choose the Credential you get in each Automation step that names the earlier one. Then archive the earlier one.
 
 ## Workspace command credentials
 
