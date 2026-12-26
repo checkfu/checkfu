@@ -159,8 +159,7 @@ it.skipIf(!required && !chrome)(
 							await press("Enter")
 							await text("is not a node")
 							await until(
-								() =>
-									evaluate<boolean>(`document.activeElement.innerText.includes("is not a node")`),
+								async () => (await focused()).includes("is not a node"),
 								"the reason of the refused save",
 								5000,
 							).catch(async () => {})

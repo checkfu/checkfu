@@ -54,7 +54,7 @@ import { GetAutomation } from "../effect-ui/AutomationReads.ts"
 import { AgentCredentials } from "../effect-ui/AgentData.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
 import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
-import { focusIsFree, FocusOnMount, focusWhenLost } from "../effect-ui/FocusOnMount.ts"
+import { focusIsFree, FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import {
 	describeWorkflow,
@@ -265,7 +265,6 @@ const SamplePin = Component.lazy("WorkflowSamplePin", () =>
 	import("./WorkflowSamplePin.ts").then(({ WorkflowSamplePin }) => WorkflowSamplePin),
 )
 const Run = Schema.Struct({ id: Schema.String, run: Schema.Finite })
-const Problem = Html.ref("AutomationWorkflow.problem", "div")
 const StepHeading = Html.ref("AutomationWorkflow.stepHeading", "h3")
 const RemoveStepButton = Html.ref("AutomationWorkflow.removeStep", "button")
 const RemovalHeading = Html.ref("AutomationWorkflow.removalHeading", "h4")
@@ -1917,7 +1916,9 @@ const WorkflowEditorModel = Schema.Struct({
 	busy: Schema.Boolean,
 	/** Whether what it is busy with is a save. */
 	saving: Schema.Boolean,
-	error: Schema.NullOr(Schema.String),
+	error: Schema.NullOr(
+		Schema.Struct({ message: Schema.String, field: Schema.optionalKey(Schema.String) }),
+	),
 	baseRevision: Schema.Finite,
 	baseGraph: Schema.String,
 	basePrompt: Schema.String,
@@ -2157,14 +2158,18 @@ const AutomationWorkflow = Html.component({
 				}
 				const samples = parseStepSamples(stepSamples)
 				if (samples._tag === "None") {
-					return $.evolve({ error: "Fix the earlier step samples JSON before loading an output." })
+					return $.evolve({
+						error: { message: "Fix the earlier step samples JSON before loading an output." },
+					})
 				}
 				const next = { ...samples.value, [node]: { ...samples.value[node], output } }
 				if (
 					new TextEncoder().encode(JSON.stringify(next)).byteLength >
 					MAX_AUTOMATION_DELIVERY_BODY_LENGTH
 				) {
-					return $.evolve({ error: "The earlier step samples exceed the 64 KiB Preview limit." })
+					return $.evolve({
+						error: { message: "The earlier step samples exceed the 64 KiB Preview limit." },
+					})
 				}
 				return $.evolve({ stepSamples: JSON.stringify(next, null, 2), preview: null, error: null })
 			},
@@ -2775,7 +2780,7 @@ const AutomationWorkflow = Html.component({
 						const [id] = draft
 						return $.evolve({
 							selected: id,
-							error: `Add or clear the unfinished criteria on ${id} to continue.`,
+							error: { message: `Add or clear the unfinished criteria on ${id} to continue.` },
 						}).run(HtmlCommand.focus(StepHeading.at(id), () => Component.noop))
 					}
 				}
@@ -2787,7 +2792,7 @@ const AutomationWorkflow = Html.component({
 						const [id] = unasked
 						return $.evolve({
 							selected: id,
-							error: `Write what ${id} asks the approver, then save.`,
+							error: { message: `Write what ${id} asks the approver, then save.` },
 						}).run(HtmlCommand.focus(StepHeading.at(id), () => Component.noop))
 					}
 				}
@@ -2887,25 +2892,28 @@ const AutomationWorkflow = Html.component({
 			ReviewSave: ($, { resource, scope }) =>
 				$.evolve({ busy: false, saveScope: scope, saveReview: resource, saveRecovery: null }),
 			SaveFailed: ($, { error, scope, recovery }) => {
-				const failed = { busy: false, error, saveScope: scope, saveRecovery: recovery }
 				const { agent, environment } = $.props
 				const refused = refusedField(error, $.model.graph, {
 					agent,
 					environment,
 					prompt: $.model.prompt,
 				})
-				if (refused === undefined) {
-					return $.evolve(failed).run(focusWhenLost(Problem))
+				const failed = {
+					busy: false,
+					error:
+						error === null
+							? null
+							: { message: error, ...(refused === undefined ? {} : { field: refused.field }) },
+					saveScope: scope,
+					saveRecovery: recovery,
 				}
-				const focus = FocusRefusedField.make({ field: refused.field })
-				return refused.id === undefined
-					? $.evolve(failed).run(focus)
+				return refused?.id === undefined
+					? $.evolve(failed)
 					: $.evolve({ ...failed, selected: refused.id, map: true, removalReview: null }).run(
 							revealWorkflowCard(refused.id),
-							focus,
 						)
 			},
-			Failed: ($, { error }) => $.evolve({ busy: false, error }).run(focusWhenLost(Problem)),
+			Failed: ($, { error }) => $.evolve({ busy: false, error: { message: error } }),
 		},
 		view: (h, model) => {
 			const graph = model.graph
@@ -4032,7 +4040,15 @@ const AutomationWorkflow = Html.component({
 						model.saveRecovery !== "signed-out" && model.error === null
 							? null
 							: h.div
-									.ref(Problem)
+									.key("workflow-problem")
+									.onMount(
+										FocusOnMount({
+											enabled: true,
+											onlyWhenUnfocused: true,
+											fromId: "workflow-save",
+											...(model.error?.field === undefined ? {} : { targetId: model.error.field }),
+										}),
+									)
 									.attr("tabindex", "-1")
 									.children(
 										model.saveRecovery === "signed-out"
@@ -4050,52 +4066,56 @@ const AutomationWorkflow = Html.component({
 														.children("Sign in (new tab)"),
 												])
 											: null,
-										model.error === null ? null : Callout(h, "error", [model.error]),
+										model.error === null ? null : Callout(h, "error", [model.error.message]),
 									),
-						h.div.attrs(sx(styles.row)).children(
-							model.source === null
-								? button(
-										"Preview selected step",
-										Message.Submit({ action: "testStep" }),
-										submitDisabled || missingConnection !== undefined,
-									)
-								: null,
-							button(
-								"Test workflow",
-								Message.Submit({ action: "test" }),
-								submitDisabled || missingConnection !== undefined,
-							),
-							model.source !== null || hasMcp
-								? button(
-										"Check MCP tools",
-										Message.Submit({ action: "testTools" }),
-										submitDisabled || missingConnection !== undefined,
-									)
-								: null,
-							Button(h, { size: "sm" })
-								.disabled(
-									submitDisabled ||
-										missingConnection !== undefined ||
-										h.props.archived ||
-										model.saveRecovery === "scope-changed",
-								)
-								.on("click", Message.Submit({ action: "save" }))
-								.children(
-									model.saveRecovery === "signed-out"
-										? "Retry save"
-										: model.saveReview !== null
-											? `Save my edits to revision ${model.saveReview.revision}`
-											: model.saveScope !== null
-												? "Retry save"
-												: h.props.draft === undefined
-													? "Save workflow"
-													: "Save draft",
+						h.div
+							.key("workflow-actions")
+							.attrs(sx(styles.row))
+							.children(
+								model.source === null
+									? button(
+											"Preview selected step",
+											Message.Submit({ action: "testStep" }),
+											submitDisabled || missingConnection !== undefined,
+										)
+									: null,
+								button(
+									"Test workflow",
+									Message.Submit({ action: "test" }),
+									submitDisabled || missingConnection !== undefined,
 								),
-							Button(h, { size: "sm", variant: "outline" })
-								.disabled(model.busy)
-								.on("click", Message.Close())
-								.children("Cancel"),
-						),
+								model.source !== null || hasMcp
+									? button(
+											"Check MCP tools",
+											Message.Submit({ action: "testTools" }),
+											submitDisabled || missingConnection !== undefined,
+										)
+									: null,
+								Button(h, { size: "sm" })
+									.disabled(
+										submitDisabled ||
+											missingConnection !== undefined ||
+											h.props.archived ||
+											model.saveRecovery === "scope-changed",
+									)
+									.attr("id", "workflow-save")
+									.on("click", Message.Submit({ action: "save" }))
+									.children(
+										model.saveRecovery === "signed-out"
+											? "Retry save"
+											: model.saveReview !== null
+												? `Save my edits to revision ${model.saveReview.revision}`
+												: model.saveScope !== null
+													? "Retry save"
+													: h.props.draft === undefined
+														? "Save workflow"
+														: "Save draft",
+									),
+								Button(h, { size: "sm", variant: "outline" })
+									.disabled(model.busy)
+									.on("click", Message.Close())
+									.children("Cancel"),
+							),
 						!model.closing
 							? null
 							: draftDiscardDialog(h, {
