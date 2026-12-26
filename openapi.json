@@ -270,6 +270,11 @@
 										"type": {
 											"type": "string",
 											"enum": ["authentication_verified"]
+										},
+										"role": {
+											"type": "string",
+											"enum": ["owner", "admin", "member", "viewer"],
+											"description": "The role the workspace member behind this credential has now. Left out for the root key and for a key that belongs to no member. Scopes set on a key can allow less than the role does."
 										}
 									},
 									"required": ["type"],
@@ -303,7 +308,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Succeeds when the request's API key is accepted. Reads no stored data.",
+				"description": "Succeeds when the request's API key is accepted, and names the role of the member it belongs to.",
 				"summary": "Verify a credential",
 				"x-forge-skip": true,
 				"x-checkfu-access": {
@@ -3369,6 +3374,15 @@
 						"required": false
 					},
 					{
+						"name": "actor",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Only the usage of the turns this person opened: the actor their opening message named. Usage recorded before v0.0.9 names no person and is not in this answer; group_by \"actor\" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by \"model\"."
+						},
+						"required": false
+					},
+					{
 						"name": "limit",
 						"in": "query",
 						"schema": {
@@ -4341,7 +4355,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create a named profile for an agent version. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+				"description": "Create a named profile for an agent version. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation.",
 				"summary": "Create a named profile for an agent version",
 				"requestBody": {
 					"content": {
@@ -4598,7 +4612,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Move a profile if its generation is still current. Choose a fixed version or follow latest. Every move and every followed publication advances the generation.",
+				"description": "Move a profile if its generation is still current. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation.",
 				"summary": "Move a profile if its generation is still current",
 				"requestBody": {
 					"content": {
@@ -5460,7 +5474,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Plan a split for the saved draft, then apply, promote, discard or undo it. Each of these takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one.",
+				"description": "Give part of new sessions a changed version of the agent. First save the change as a draft: update the agent with target \"draft\". Then plan the share in percent and apply it. promote or discard ends the running experiment: promote keeps the changed version, discard returns to the one before. undo takes a promotion back. Every change but plan takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one.",
 				"summary": "Plan or change an agent experiment",
 				"requestBody": {
 					"content": {
@@ -5917,7 +5931,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
+				"description": "Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 				"summary": "Update an agent",
 				"requestBody": {
 					"content": {
@@ -10399,7 +10413,20 @@
 			"post": {
 				"tags": ["inbound_channels"],
 				"operationId": "inbound_channels.create",
-				"parameters": [],
+				"parameters": [
+					{
+						"name": "idempotency-key",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Optional Idempotency-Key header for safe retries"
+						},
+						"required": false
+					}
+				],
 				"security": [
 					{
 						"bearer": []
@@ -19437,7 +19464,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null.",
+				"description": "List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null.",
 				"summary": "List session runs",
 				"x-forge-group-name": "sessions.runs",
 				"x-forge-method-name": "list",
@@ -21056,7 +21083,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "See whether an agent got better or worse after a change: put two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
+				"description": "See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases.",
 				"summary": "Compare two eval runs",
 				"x-forge-group-name": "evalRuns",
 				"x-forge-method-name": "compare",
@@ -23598,6 +23625,18 @@
 							"description": "Session ID"
 						},
 						"required": true
+					},
+					{
+						"name": "idempotency-key",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Optional Idempotency-Key header for safe retries"
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -23650,7 +23689,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable.",
+				"description": "Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
 				"summary": "Compact a session's context",
 				"requestBody": {
 					"content": {
@@ -25866,7 +25905,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 									},
 									"automation_id": {
 										"type": "string",
@@ -26056,7 +26095,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 									}
 								},
 								"required": ["start", "nodes"],
@@ -26396,7 +26435,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -26744,7 +26783,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, platform events or HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
+				"description": "Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation.",
 				"summary": "Create an automation",
 				"requestBody": {
 					"content": {
@@ -26998,7 +27037,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 									},
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
@@ -27012,7 +27051,7 @@
 											"$ref": "#/components/schemas/AutomationPlatformTrigger"
 										},
 										"maxItems": 17,
-										"description": "Platform events that start this automation. Send an empty list to clear them."
+										"description": "Platform events that start this automation. The run reads the ID of what changed at {{trigger.body.resource.id}}. file.created starts one run for each file. session.outputs_recorded starts one for each turn that saved files: it reads up to 50 of them, each with id and path, at {{trigger.body.files}} and their number at {{trigger.body.file_count}}. Send an empty list to clear them."
 									},
 									"polling": {
 										"anyOf": [
@@ -27527,7 +27566,7 @@
 														"additionalProperties": {
 															"$ref": "#/components/schemas/AutomationNode_1"
 														},
-														"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+														"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 													},
 													"connections": {
 														"$ref": "#/components/schemas/AutomationConnections"
@@ -28230,7 +28269,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -28900,7 +28939,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -29538,7 +29577,7 @@
 										"additionalProperties": {
 											"$ref": "#/components/schemas/AutomationNode"
 										},
-										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+										"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 									},
 									"connections": {
 										"$ref": "#/components/schemas/AutomationConnections"
@@ -29560,7 +29599,7 @@
 											"$ref": "#/components/schemas/AutomationPlatformTrigger"
 										},
 										"maxItems": 17,
-										"description": "Platform events that start this automation. Send an empty list to clear them."
+										"description": "Platform events that start this automation. The run reads the ID of what changed at {{trigger.body.resource.id}}. file.created starts one run for each file. session.outputs_recorded starts one for each turn that saved files: it reads up to 50 of them, each with id and path, at {{trigger.body.files}} and their number at {{trigger.body.file_count}}. Send an empty list to clear them."
 									},
 									"polling": {
 										"anyOf": [
@@ -30967,7 +31006,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -31639,7 +31678,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -32337,7 +32376,7 @@
 											"additionalProperties": {
 												"$ref": "#/components/schemas/AutomationNode_1"
 											},
-											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+											"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 										},
 										"connections": {
 											"$ref": "#/components/schemas/AutomationConnections"
@@ -33332,7 +33371,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
+				"description": "Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. When the run only opened a session, error stays null and first_turn says how the session's turn ended: read why at GET /v1/sessions/{session_id}/runs, in error or in stop_reason, such as refusal, tool_limit or budget_reached. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
 				"summary": "Retrieve an automation run by ID",
 				"x-forge-group-name": "automationRuns",
 				"x-forge-method-name": "retrieve",
@@ -34281,7 +34320,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question.",
+				"description": "Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one.",
 				"summary": "Compare thresholds for a workflow decision",
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "calibration",
@@ -50430,7 +50469,7 @@
 						"additionalProperties": {
 							"$ref": "#/components/schemas/AutomationNode"
 						},
-						"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+						"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 					},
 					"connections": {
 						"$ref": "#/components/schemas/AutomationConnections"
@@ -50444,7 +50483,7 @@
 							"$ref": "#/components/schemas/AutomationPlatformTrigger"
 						},
 						"maxItems": 17,
-						"description": "Platform events that start this automation. Send an empty list to clear them."
+						"description": "Platform events that start this automation. The run reads the ID of what changed at {{trigger.body.resource.id}}. file.created starts one run for each file. session.outputs_recorded starts one for each turn that saved files: it reads up to 50 of them, each with id and path, at {{trigger.body.files}} and their number at {{trigger.body.file_count}}. Send an empty list to clear them."
 					},
 					"polling": {
 						"anyOf": [
@@ -52830,7 +52869,7 @@
 						"additionalProperties": {
 							"$ref": "#/components/schemas/AutomationNode_1"
 						},
-						"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}."
+						"description": "Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}."
 					},
 					"connections": {
 						"$ref": "#/components/schemas/AutomationConnections"
@@ -53418,7 +53457,8 @@
 						"properties": {
 							"state": {
 								"type": "string",
-								"enum": ["asleep"]
+								"enum": ["asleep"],
+								"description": "No machine runs. The next command starts one from the last save. That save is from when the machine stopped, unless the machine was lost: then later changes are gone, and the session's next command says so."
 							}
 						},
 						"required": ["state"],
@@ -53452,6 +53492,18 @@
 						"properties": {
 							"state": {
 								"type": "string",
+								"enum": ["unreadable"],
+								"description": "The state could not be read, also when the session may have used no machine. Read the session again."
+							}
+						},
+						"required": ["state"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"state": {
+								"type": "string",
 								"enum": ["awake"]
 							},
 							"reason": {
@@ -53475,7 +53527,7 @@
 						"additionalProperties": false
 					}
 				],
-				"description": "The state of the session's machine. Present when one session is read and it has used a machine; lists leave it out."
+				"description": "The state of the session's machine. Present when one session is read and it has used a machine, or its state could not be read; lists leave it out."
 			},
 			"SessionWorkspaceCommit": {
 				"type": "object",
@@ -59446,9 +59498,12 @@
 							"credential_unavailable",
 							"message_expired",
 							"message_too_long",
-							"session_unavailable"
+							"session_unavailable",
+							"agent_archived",
+							"workspace_paused",
+							"turn_failed"
 						],
-						"description": "Why a message was ignored or failed. `message_too_long` is a message over 16384 characters."
+						"description": "Why a message was ignored or failed. `message_too_long` is a message over 16384 characters. `turn_failed` is a turn that failed, reached a limit or was stopped before it finished, by a restart or because its session was archived; its session is the event's `session_id`."
 					},
 					"conversation_id": {
 						"type": "string",
@@ -64523,7 +64578,7 @@
 								"type": "null"
 							}
 						],
-						"description": "The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session or automation, since storage belongs to the workspace."
+						"description": "The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session, automation or actor, since storage belongs to the workspace."
 					},
 					"groups": {
 						"type": "array",
@@ -64535,7 +64590,7 @@
 					"groups_truncated": {
 						"type": "boolean",
 						"enum": [true],
-						"description": "True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id or session_id to read one that is left out."
+						"description": "True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id, session_id or actor to read one that is left out."
 					},
 					"data": {
 						"type": "array",
@@ -67020,7 +67075,7 @@
 					},
 					"changed": {
 						"type": "boolean",
-						"description": "False when a compaction found nothing old enough to summarize, so the context is as it was."
+						"description": "False when a compaction changed nothing: nothing was old enough to summarize, or the context was reset while the summary was being written."
 					}
 				},
 				"required": ["type", "session_id", "change", "changed"],
@@ -67473,7 +67528,7 @@
 					},
 					"settled": {
 						"type": "boolean",
-						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose state is unknown is not counted. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose runner stopped calling is not counted. False when the session's machine does not answer. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 					},
 					"id": {
 						"type": "string",
@@ -68223,6 +68278,11 @@
 								"type": "null"
 							}
 						]
+					},
+					"interrupted": {
+						"type": "boolean",
+						"enum": [true],
+						"description": "True when an interrupt ended the turn: a user.interrupt event, or a message sent while the turn waited for an answer. The stop_reason of such a turn is end_turn, as after a reply. Every other event omits it, and so do older servers."
 					},
 					"budget_stop": {
 						"type": "object",
@@ -69391,7 +69451,7 @@
 					"target": {
 						"type": "string",
 						"enum": ["published", "draft"],
-						"description": "\"published\" (the default) saves the change as a new version that new sessions use. \"draft\" keeps it on the agent without a new version, until a publish call turns the draft into one; drafts never reach a session."
+						"description": "\"published\" (the default) saves the change as a new version that new sessions use. \"draft\" keeps it on the agent without a new version, until a publish call or an experiment turns the draft into one; a draft itself never reaches a session."
 					},
 					"name": {
 						"type": "string",
@@ -70371,7 +70431,7 @@
 					},
 					"settled": {
 						"type": "boolean",
-						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose state is unknown is not counted. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
+						"description": "Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose runner stopped calling is not counted. False when the session's machine does not answer. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out."
 					},
 					"id": {
 						"type": "string",

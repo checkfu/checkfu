@@ -28,6 +28,9 @@ const heldList = (answer: (status: string | null) => ReadonlyArray<unknown>) => 
 		if (url.pathname === "/auth/session") {
 			return { status: 204, body: null }
 		}
+		if (url.pathname === "/v1/auth/verify") {
+			return { body: { type: "authentication_verified" } }
+		}
 		const status = url.searchParams.get("statuses")
 		requests.push(status)
 		await new Promise<void>((resolve) => {

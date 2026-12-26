@@ -90,6 +90,11 @@ it(
 		expect(await replyAfterTurn(session.id, "What is known?", 2)).toBe("Heard: What is known?")
 		expect(seenBy("What is known?")).toContain("The colour is teal.")
 		expect(seenBy("What is known?")).not.toContain("heron")
+		// This agent has no prompt: the session's own text is the prompt, not a change to one.
+		expect(seenBy("What is known?")).toContain("absolute paths in the durable /workspace")
+		expect(model.requests.map(({ body }) => JSON.stringify(body)).join()).not.toContain(
+			"Updated system prompt section",
+		)
 
 		expect(await reset({})).toMatchObject(changed)
 		expect(await replyAfterTurn(session.id, "And now?", 3)).toBe("Heard: And now?")

@@ -337,7 +337,7 @@ const Sessions = Html.component({
 			props.agent === undefined
 		const startPath = hrefWith("/sessions/new", {
 			agent: agent?.archived === false ? props.agent : undefined,
-			agent_version: agent?.archived === false ? agent.version : undefined,
+			agent_version: agent?.archived === false ? props.agent_version : undefined,
 		})
 		const allSessions =
 			embedded === true && agentPath !== undefined
@@ -593,7 +593,7 @@ const Sessions = Html.component({
 								.children("Choose an agent and environment, then give the agent a task."),
 							start(),
 						)
-				: result === undefined && error !== undefined
+				: (result?.data ?? []).length === 0 && error !== undefined
 					? null
 					: sessionTable(result?.data ?? [], result === undefined ? PENDING_ROWS : undefined),
 			result === undefined

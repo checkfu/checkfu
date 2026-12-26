@@ -70,30 +70,34 @@ export const WebhookEventPicker = Html.component({
 			),
 			h.div.attrs(sx(styles.events)).children(
 				option("*", "All events", "Every event, also those added later."),
-				Input(h)
-					.attrs({
-						type: "search",
-						"aria-label": "Search events",
-						placeholder: "Search events, for example fails",
-					})
-					.value(search)
-					.on("input", ({ value }) => Message.Searched({ value }))
-					.on(
-						"keydown",
-						({ key }) => (key === "Enter" ? Message.Searched({ value: search }) : undefined),
-						{ preventDefault: true },
-					),
-				...groups.map(({ title, choices }) =>
-					h.fieldset
-						.key(title)
-						.children(
-							h.legend.attrs(sx(ui.label)).children(title),
-							...choices.map(({ event, text }) => option(event, event, text)),
-						),
-				),
-				groups.length === 0
-					? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("No event matches.")
-					: null,
+				...(events.includes("*")
+					? []
+					: [
+							Input(h)
+								.attrs({
+									type: "search",
+									"aria-label": "Search events",
+									placeholder: "Search events, for example fails",
+								})
+								.value(search)
+								.on("input", ({ value }) => Message.Searched({ value }))
+								.on(
+									"keydown",
+									({ key }) => (key === "Enter" ? Message.Searched({ value: search }) : undefined),
+									{ preventDefault: true },
+								),
+							...groups.map(({ title, choices }) =>
+								h.fieldset
+									.key(title)
+									.children(
+										h.legend.attrs(sx(ui.label)).children(title),
+										...choices.map(({ event, text }) => option(event, event, text)),
+									),
+							),
+							groups.length === 0
+								? h.p.attrs({ role: "status", ...sx(ui.hint) }).children("No event matches.")
+								: null,
+						]),
 			),
 		)
 	},

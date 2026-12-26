@@ -22,7 +22,7 @@ import {
 	navigationIcon,
 	renderCoreRoute,
 } from "./CoreDashboard.ts"
-import { followsLink, hrefWith, Navigate } from "./Navigation.ts"
+import { followsLink, hrefWith, Navigate, watchDrafts } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
 
 const SignIn = Component.lazy("SignIn", () =>
@@ -30,6 +30,9 @@ const SignIn = Component.lazy("SignIn", () =>
 )
 const WorkspaceSwitcher = Component.lazy("WorkspaceSwitcher", () =>
 	import("./WorkspaceSwitcher.ts").then((module) => module.WorkspaceSwitcher),
+)
+const RoleNote = Component.lazy("RoleNote", () =>
+	import("./RoleNote.ts").then((module) => module.RoleNote),
 )
 
 const ScreenPreloader = Component.lazy("ScreenPreloader", () =>
@@ -41,13 +44,13 @@ const DashboardPageFinder = Component.lazy("DashboardPageFinder", () =>
 )
 
 /**
- * Keeps the focus near a control that goes away. A new page places the focus itself.
+ * Keeps the focus near a control that goes away, and in the page when another one opens.
  * Back and Forward return to the place where a page was left.
  */
 const KeepFocus = Mount.make(
 	"dashboard/KeepFocus",
 	{ args: { page: Schema.String } },
-	(main: HTMLElement, _args, changes) =>
+	(main: HTMLElement, drawn, changes) =>
 		Effect.gen(function* () {
 			const rules = yield* Effect.promise(() =>
 				Promise.all([import("./KeepFocus.ts"), import("./KeepScroll.ts")]).catch(() => null),
@@ -56,8 +59,12 @@ const KeepFocus = Mount.make(
 				const [{ keepFocus }, { keepScroll }] = rules
 				yield* Effect.acquireUseRelease(
 					Effect.sync(() => ({ ...keepFocus(main), stopScroll: keepScroll(main) })),
-					// The stream begins with the page that is already drawn.
-					({ forget }) => Stream.runForEach(Stream.drop(changes, 1), () => Effect.sync(forget)),
+					// The stream begins with the latest page, which is another one when it opened before the rules loaded.
+					({ arrive }) =>
+						Stream.runForEach(
+							Stream.dropWhile(changes, ({ page }) => page === drawn.page),
+							() => Effect.sync(arrive),
+						),
 					({ stop, stopScroll }) =>
 						Effect.sync(() => {
 							stop()
@@ -82,6 +89,7 @@ const DashboardMessage = UiSchema.TaggedEnum({
 		pending: Schema.Boolean,
 		refresh: Schema.optionalKey(Schema.Boolean),
 	},
+	ChangedDraft: { held: Schema.Boolean },
 	ClickedRetry: {},
 	ClickedReload: {},
 	ClickedSkipLink: {},
@@ -194,6 +202,7 @@ export const Dashboard = Html.component({
 		visit: Schema.Int,
 		authorized: Schema.Boolean,
 		operation: Schema.Literals(["idle", "pending", "checking"]),
+		drafting: Schema.Boolean,
 		sessionEnded: Schema.Boolean,
 		visitedArtifact: Schema.Boolean,
 		signOutError: Schema.NullOr(Schema.String),
@@ -222,6 +231,7 @@ export const Dashboard = Html.component({
 			visit: 0,
 			authorized: false,
 			operation: "idle",
+			drafting: false,
 			sessionEnded: false,
 			visitedArtifact: props.route._tag === "ArtifactDetail",
 			signOutError: null,
@@ -231,6 +241,7 @@ export const Dashboard = Html.component({
 			Router.subscription(DashboardRoute, model.route, (route) =>
 				DashboardMessage.ChangedRoute({ route }),
 			),
+			watchDrafts((held) => DashboardMessage.ChangedDraft({ held })),
 		],
 		head: ({ model: { route } }) => [Head.title(dashboardTitle(route))],
 		update: {
@@ -252,7 +263,8 @@ export const Dashboard = Html.component({
 					return $.model
 				}
 				if (!check.signedIn) {
-					if ($.model.operation === "pending") {
+					// A page with a draft stays and asks for the sign-in itself.
+					if ($.model.operation === "pending" || $.model.drafting) {
 						return $.evolve({ authorized: false, visitedArtifact: false })
 					}
 					return $.evolve({
@@ -284,6 +296,10 @@ export const Dashboard = Html.component({
 					visit: $.model.visit + 1,
 				})
 			},
+			ChangedDraft: ($, { held }) =>
+				held || $.model.authorized
+					? $.evolve({ drafting: held })
+					: $.evolve({ drafting: held, operation: "checking", visit: $.model.visit + 1 }),
 			ClickedRetry: ($) => $.run(ReloadSession.make({ visit: $.model.visit })),
 			ClickedReload: ($) => $.run(ReloadPage.make()),
 			ClickedSkipLink: ($) =>
@@ -323,6 +339,7 @@ export const Dashboard = Html.component({
 				visit,
 				authorized,
 				operation,
+				drafting,
 				sessionEnded,
 				signOutError,
 				visitedArtifact,
@@ -351,7 +368,7 @@ export const Dashboard = Html.component({
 			const check = Option.getOrUndefined(AsyncResult.value(session))
 			const access = check?.visit === visit ? check.signedIn : undefined
 			const ready = access === true
-			const keepContent = operation !== "idle"
+			const keepContent = operation !== "idle" || drafting
 			const sessionStatus = () => {
 				const error = Option.getOrUndefined(AsyncResult.error(session))
 				return error === undefined
@@ -441,6 +458,7 @@ export const Dashboard = Html.component({
 								...sx(shellStyles.nav, navigationOpen && shellStyles.navOpen),
 							})
 							.children(
+								authorized || ready ? RoleNote(h, { key: "role-note", props: { visit } }) : null,
 								coreSidebarGroups.map(({ label, entries }) =>
 									h.div
 										.key(label)

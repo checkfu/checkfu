@@ -12,7 +12,10 @@ import type {
 	TextBlock,
 	ToolResultContent,
 } from "@checkfu/domain/Session"
+import type { SummaryRefusal } from "./SessionRunner.ts"
 import type {
+	ContextChange,
+	ContextChangeResult,
 	HistoryReadInput,
 	HistorySearchInput,
 	HistorySearchPage,
@@ -186,6 +189,27 @@ type RunnerSendSystemMessageResult =
 	| { readonly status: "terminated" }
 	| { readonly status: "awaiting_action" }
 	| { readonly status: "context_full" }
+
+/** Wire-safe input payload for `SessionDO.runnerChangeContext`. */
+interface RunnerChangeContextInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly change: ContextChange
+	readonly idempotency?: { readonly key_hash: string; readonly fingerprint: string }
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerChangeContext`. */
+type RunnerChangeContextResult =
+	| {
+			readonly status:
+				| Exclude<ContextChangeResult, "budget_reached" | "budget_unavailable">
+				| "not_found"
+				| "terminated"
+				| "running"
+				| "unavailable"
+				| "conflict"
+	  }
+	| { readonly status: "spend_refused"; readonly by: SummaryRefusal }
 
 /** Wire-safe input payload for `SessionDO.runnerSendUserInterrupt`. */
 interface RunnerSendUserInterruptInput {
@@ -542,6 +566,8 @@ export type SessionObjectShape = {
 		readonly priced: boolean
 		readonly cost_reported?: boolean
 		readonly cached?: CachedTokens
+		/** Also answers what to report to the Automation run whose budget holds the session. */
+		readonly run_budget?: boolean
 	}) => Effect.Effect<SettledModelRequest | null>
 	readonly getModelRequest: (requestId: string) => Effect.Effect<SessionModelRequestRecord | null>
 	readonly listModelRequests: (options?: {
@@ -614,6 +640,9 @@ export type SessionObjectShape = {
 	readonly runnerSendSystemMessage: (
 		input: RunnerSendSystemMessageInput,
 	) => Effect.Effect<RunnerSendSystemMessageResult>
+	readonly runnerChangeContext: (
+		input: RunnerChangeContextInput,
+	) => Effect.Effect<RunnerChangeContextResult>
 	readonly runnerSendUserInterrupt: (
 		input: RunnerSendUserInterruptInput,
 	) => Effect.Effect<RunnerSendUserInterruptResult>

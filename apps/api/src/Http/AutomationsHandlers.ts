@@ -1,6 +1,7 @@
 import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import type { TenantAutomationResourceClaimResult } from "../Tenant/TenantResourceStore.ts"
 import {
+	answerDecision,
 	AutomationId,
 	DEFAULT_DECIDE_MODEL,
 	DEFAULT_GRAPH,
@@ -55,6 +56,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -69,6 +71,12 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { profileVersion } from "./AgentProfiles.ts"
 import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import {
+	decisionAnswersKey,
+	parseDecisionAnswers,
+	parseDecisionLabels,
+} from "../Workflow/DecisionAnswers.ts"
+import type { DecisionLabel } from "../Workflow/DecisionAnswers.ts"
 import {
 	RUN_IDEM_KEY,
 	RUN_WITH_INPUT_SCOPE,
@@ -89,9 +97,13 @@ import {
 	withoutRunContents,
 	withoutStepContents,
 	nodeVisitKey,
+	withOpeningError,
 } from "../Workflow/AutomationRunRecords.ts"
 import { deterministicScheduleSlotId, withoutItemContents } from "../Workflow/AutomationStore.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import {
+	AUTOMATION_AT_CAPACITY,
+	AutomationRunExecutor,
+} from "../Workflow/AutomationRunExecutorService.ts"
 import { runStanding, savedAnswer, waitRefusal } from "../Workflow/WaitRefusal.ts"
 import {
 	makeWorkflowResourceAccess,
@@ -170,6 +182,7 @@ import { requireMountScopes } from "./ApiKeyAuth.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { settledVersion } from "../Session/UnpinnedVersion.ts"
+import { sha256Hex } from "../Sha256Hex.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
@@ -179,6 +192,7 @@ const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 
 const MAX_LIVE_AUTOMATIONS = 100
 const MAX_DECISION_LABELS = 500
+const CALIBRATION_GROUP = 20
 const CREATE_CMD_KEY = "$internal:create_cmd"
 const BATCH_NODE = "batch"
 const DONE_ITEMS_PAGE = 200
@@ -242,23 +256,6 @@ const parseSamplePin = (raw: string | null): StoredSamplePin => {
 		status: value.status === "pinned" && run !== null ? "pinned" : "empty",
 		run,
 	}
-}
-
-const DecisionLabelSchema = Schema.Struct({
-	run: Schema.Finite,
-	expected_exit: Schema.String,
-})
-type DecisionLabel = typeof DecisionLabelSchema.Type
-
-const decodeDecisionLabelsJson = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Array(DecisionLabelSchema)),
-)
-
-const parseDecisionLabels = (raw: string | null): ReadonlyArray<DecisionLabel> => {
-	if (raw === null || raw === "") {
-		return []
-	}
-	return Option.getOrElse(decodeDecisionLabelsJson(raw), () => [])
 }
 
 const RunIdempotencyRecordSchema = Schema.Struct({
@@ -682,7 +679,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const ws = workspaceId ?? (yield* CurrentWorkspace)
 			const position = automationRunPosition(raw)
 			if (position === undefined) {
-				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
+				const session = raw.startsWith("srun_")
+					? raw.slice("srun_".length, raw.lastIndexOf("_"))
+					: undefined
+				return yield* reject(
+					404,
+					session === undefined
+						? `Automation run ${raw} not found.`
+						: `Automation run ${raw} not found. The ID names a run of a session: read it at GET /v1/sessions/${session}/runs/${raw}.`,
+					{ resource_id: raw },
+				)
 			}
 			const { meta, details } = yield* automations.forRun(raw).getRecord()
 			if (meta === null || meta.tenantId !== ws || meta.automationId !== position.id) {
@@ -849,7 +855,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const branchDetails = yield* branchStub.getDetails()
 				const branchProgress = parseRunProgress(branchDetails.progress_json)
 				if (current.id === branchId) {
-					return { steps: branchProgress.steps, endingAbove: current.endingAbove }
+					return {
+						steps: withOpeningError(
+							branchProgress.steps,
+							parseRunOutcome(branchMeta.outputsJson)?.error,
+						),
+						endingAbove: current.endingAbove,
+					}
 				}
 				const state = { meta: branchMeta, details: branchDetails }
 				const endingAbove = current.endingAbove ?? (isEnding(state) ? state : undefined)
@@ -1185,9 +1197,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(404, "The automation has no typed decision at the named node.")
 			}
 			const stub = automations.forAutomation(id)
-			const labels = parseDecisionLabels(
-				yield* stub.getDecisionFeedback(decisionFeedbackKey(id, node)),
-			)
+			const key = decisionFeedbackKey(id, node)
+			const labels = parseDecisionLabels(yield* stub.getDecisionFeedback(key))
 			const exits = new Set(questionExits(decision.question))
 			const judge = budgeted(yield* Judgment, workspaceId)
 			const identity = (item: typeof decision) => {
@@ -1199,52 +1210,81 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				})
 			}
 			const currentIdentity = identity(decision)
-			const observations = yield* Effect.forEach(
-				labels,
-				Effect.fnUntraced(function* ({ run, expected_exit }) {
-					if (!exits.has(expected_exit)) {
-						return null
-					}
-					const sample = yield* decisionObservation(automationRunId(id, run), node)
-					if (sample.deliveryErased || sample.trigger === null) {
-						return null
-					}
-					const recorded =
-						currentIdentity === identity(sample.decision)
-							? runProbabilities(decision.question, sample.probabilities)
-							: null
-					if (recorded !== null) {
-						return { expected_exit, probabilities: recorded }
-					}
-					const result = yield* judge
-						.ask({
-							automation_id: id,
-							run,
-							node,
-							model: decision.model ?? DEFAULT_DECIDE_MODEL,
-							state: renderTemplate(
-								sample.decision.input,
-								storedTriggerContext(sample.trigger),
-								sample.steps,
-							),
-							question: decision.question,
-							...(decision.provider_credential_id === undefined
-								? {}
-								: { provider_credential_id: decision.provider_credential_id }),
-						})
-						.pipe(
-							Effect.catch((error) => {
-								const budgetStatus = budgetRefusalStatus(error)
-								return budgetStatus === undefined
-									? reject(503, "The decision provider could not replay a labelled example.")
-									: reject(budgetStatus, error.message)
-							}),
-						)
-					return { expected_exit, probabilities: result.probabilities }
-				}),
-				{ concurrency: 4 },
-			)
-			const examples = observations.filter((item) => item !== null)
+			const question = yield* Effect.promise(() => sha256Hex(currentIdentity))
+			const stored = parseDecisionAnswers(yield* stub.getDecisionFeedback(decisionAnswersKey(key)))
+				.questions[question]
+			const observe = Effect.fnUntraced(function* ({ run, expected_exit }: DecisionLabel) {
+				if (!exits.has(expected_exit)) {
+					return null
+				}
+				const sample = yield* decisionObservation(automationRunId(id, run), node)
+				if (sample.deliveryErased || sample.trigger === null) {
+					return null
+				}
+				const recorded =
+					currentIdentity === identity(sample.decision)
+						? runProbabilities(decision.question, sample.probabilities)
+						: null
+				const known = recorded ?? runProbabilities(decision.question, stored?.[run] ?? {})
+				if (known !== null) {
+					return { run, expected_exit, probabilities: known, asked: false }
+				}
+				const result = yield* judge
+					.ask({
+						automation_id: id,
+						run,
+						node,
+						model: decision.model ?? DEFAULT_DECIDE_MODEL,
+						state: renderTemplate(
+							sample.decision.input,
+							storedTriggerContext(sample.trigger),
+							sample.steps,
+						),
+						question: decision.question,
+						...(decision.provider_credential_id === undefined
+							? {}
+							: { provider_credential_id: decision.provider_credential_id }),
+					})
+					.pipe(
+						Effect.catch((error) => {
+							const budgetStatus = budgetRefusalStatus(error)
+							return budgetStatus === undefined
+								? reject(503, "The decision provider could not replay a labelled example.")
+								: reject(budgetStatus, error.message)
+						}),
+					)
+				return { run, expected_exit, probabilities: result.probabilities, asked: true }
+			})
+			const examples: Array<NonNullable<Effect.Success<ReturnType<typeof observe>>>> = []
+			// Every answer of a group is kept before one that failed ends the call.
+			for (let at = 0; at < labels.length; at += CALIBRATION_GROUP) {
+				const group = yield* Effect.forEach(
+					labels.slice(at, at + CALIBRATION_GROUP),
+					(label) => Effect.exit(observe(label)),
+					{ concurrency: 4 },
+				)
+				const known = group.flatMap((exit) =>
+					Exit.isSuccess(exit) && exit.value !== null ? [exit.value] : [],
+				)
+				const answers = known.filter(({ asked }) => asked)
+				if (answers.length > 0) {
+					yield* stub.recordDecisionAnswers(
+						key,
+						question,
+						Object.fromEntries(
+							answers.map(({ run, probabilities }) => [
+								run,
+								answerDecision(decision.question, probabilities).probabilities,
+							]),
+						),
+					)
+				}
+				const failed = group.find(Exit.isFailure)
+				if (failed !== undefined) {
+					return yield* Effect.failCause(failed.cause)
+				}
+				examples.push(...known)
+			}
 			return {
 				...calibrateDecision(decision.question, examples),
 				ignored: labels.length - examples.length,
@@ -2090,10 +2130,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* rejectWorkspacePaused(params.workspaceId)
 			}
 			if (result.status === "at_capacity") {
-				return yield* rateLimited(
-					"This automation has too many unfinished runs.",
-					result.retry_at_ms,
-				)
+				return yield* rateLimited(AUTOMATION_AT_CAPACITY, result.retry_at_ms)
 			}
 			if (result.status === "starting") {
 				return yield* rateLimited("Another request is still starting this run.", result.retry_at_ms)
@@ -2397,7 +2434,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			const runRecord = yield* findRunById(source, workspaceId)
 			if (runRecord.status !== "failed") {
-				return yield* reject(409, "This run did not fail, so it has no step to recover.")
+				return yield* reject(
+					409,
+					runRecord.first_turn?.status === "failed" || runRecord.first_turn?.status === "terminated"
+						? "The turn failed in the session this run opened, so the run has no step to recover. Rerun it to run the current workflow again with the same delivery."
+						: "This run did not fail, so it has no step to recover.",
+				)
 			}
 			const point = yield* executor.findRecoverableStep({ run_id: source })
 			if (point === undefined) {

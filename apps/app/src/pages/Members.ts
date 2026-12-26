@@ -14,7 +14,7 @@ import { Effect, Schema } from "effect"
 import { apiRequest, errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf } from "../effect-ui/query-result.ts"
 import { getActiveWorkspaceId } from "../workspace-selection.ts"
 
 const styles = stylex.create({ role: { minWidth: "8rem" } })
@@ -123,7 +123,7 @@ export const Members = Html.component({
 			Failed: ($, { message }) => $.evolve({ state: State.Failed({ message }) }),
 		},
 		view: (h, { state }) => {
-			const rows = valueOf(h.queries.directory)
+			const rows = listOf(h.queries.directory, (rows) => rows)
 			const error = errorOf(h.queries.directory)
 			const pending = state._tag === "Confirm" ? state.change : null
 			const busy = state._tag === "Saving"

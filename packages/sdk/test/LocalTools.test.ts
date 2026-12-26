@@ -206,6 +206,7 @@ describe("runWithLocalTools", () => {
 		expect({
 			text: result.text,
 			stop_reason: result.stopReason,
+			...(result.interrupted === undefined ? {} : { interrupted: result.interrupted }),
 			pending_ids: result.pendingIds,
 			tool_runs: result.toolRuns.map(({ callId, isError, output }) => ({
 				call_id: callId,

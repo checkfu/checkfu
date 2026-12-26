@@ -17,10 +17,14 @@ export type ArchiveResource =
 	| { readonly field: "environment_id"; readonly id: EnvironmentId }
 
 const rejectInUse = (automationId: string) =>
-	reject(409, `Automation ${automationId} still references this resource.`, {
-		code: ERROR_CODES.automationDependencyInUse,
-		automation_id: AutomationId.make(automationId),
-	})
+	reject(
+		409,
+		`Automation ${automationId} still references this resource. Change or archive that Automation first.`,
+		{
+			code: ERROR_CODES.automationDependencyInUse,
+			automation_id: AutomationId.make(automationId),
+		},
+	)
 
 type InUse = Extract<TenantAgentMutationResult, { readonly status: "in_use" }>
 

@@ -2558,7 +2558,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Plan a split for the saved draft, then apply, promote, discard or undo it. Each of these takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one. */
+	/** Give part of new sessions a changed version of the agent. First save the change as a draft: update the agent with target "draft". Then plan the share in percent and apply it. promote or discard ends the running experiment: promote keeps the changed version, discard returns to the one before. undo takes a promotion back. Every change but plan takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one. */
 	changeExperiment(
 		agentId: PathParam<"agents", "changeExperiment", "agent_id">,
 		params: RequestBody<"agents", "changeExperiment">,
@@ -2639,7 +2639,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Create a named profile for an agent version. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	/** Create a named profile for an agent version. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
 	createProfile(
 		agentId: PathParam<"agents", "createProfile", "agent_id">,
 		params: RequestBody<"agents", "createProfile">,
@@ -2957,7 +2957,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
 	moveProfile(
 		agentId: PathParam<"agents", "moveProfile", "agent_id">,
 		name: PathParam<"agents", "moveProfile", "name">,
@@ -3309,7 +3309,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
+	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target "draft" save a draft to publish later or to try in an experiment. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
 	update(
 		agentId: PathParam<"agents", "update", "agent_id">,
 		params: RequestBody<"agents", "update">,
@@ -4765,7 +4765,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
+	/** Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. When the run only opened a session, error stays null and first_turn says how the session's turn ended: read why at GET /v1/sessions/{session_id}/runs, in error or in stop_reason, such as refusal, tool_limit or budget_reached. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
 	retrieve(
 		automationRunId: PathParam<"automations", "getRunById", "automation_run_id">,
 		params: RelaxOptionalProps<EndpointQuery<"automations", "getRunById">> | undefined,
@@ -5106,7 +5106,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question. */
+	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. */
 	calibration(
 		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
 		node: PathParam<"automations", "calibrateDecision", "node">,
@@ -5198,7 +5198,7 @@ export class EffectAutomationsResource {
 		)
 	}
 
-	/** Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, platform events or HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
+	/** Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
 	create(
 		params: RequestBody<"automations", "create">,
 		options: WithResponseRequestOptions,
@@ -7242,7 +7242,7 @@ export class EffectEvalRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** See whether an agent got better or worse after a change: put two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. */
+	/** See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. */
 	compare(
 		evalRunId: PathParam<"sessions", "compareEvalRuns", "eval_run_id">,
 		params: RelaxOptionalProps<EndpointQuery<"sessions", "compareEvalRuns">>,
@@ -9393,30 +9393,30 @@ export class EffectInboundChannelsResource {
 	/** Bind an agent to an incoming channel */
 	create(
 		params: RequestBody<"inbound_channels", "create">,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "create">>, CheckfuSdkError>
 	create(
 		params: RequestBody<"inbound_channels", "create">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"inbound_channels", "create">, CheckfuSdkError>
 	create(
 		params: RequestBody<"inbound_channels", "create">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"inbound_channels", "create">
 		| WithResponse<EndpointSuccess<"inbound_channels", "create">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("inboundChannels.create", options), () =>
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.inboundChannels.create",
-					"pre-commit-only",
-					options,
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
 					() =>
 						this.#runtime.raw.inbound_channels.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
 							payload: requestPayload("inbound_channels", "create", params),
 							responseMode: "decoded-and-response",
 						}),
@@ -12963,7 +12963,7 @@ export class EffectSessionsRunsResource {
 		)
 	}
 
-	/** List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	/** List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null. */
 	list(
 		sessionId: PathParam<"sessions", "listRuns", "session_id">,
 		params: RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">> | undefined,
@@ -13013,7 +13013,7 @@ export class EffectSessionsRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	/** Auto-paginate pages for List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null. */
 	listPages(
 		sessionId: PathParam<"sessions", "listRuns", "session_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">>,
@@ -13034,7 +13034,7 @@ export class EffectSessionsRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	/** Auto-paginate items for List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null. */
 	listStream(
 		sessionId: PathParam<"sessions", "listRuns", "session_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">>,
@@ -13833,39 +13833,39 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. */
+	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
 	compact(
 		sessionId: PathParam<"sessions", "compact", "session_id">,
 		params: RequestBody<"sessions", "compact"> | undefined,
-		options: WithResponseRequestOptions<never>,
+		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "compact">>, CheckfuSdkError>
 	compact(
 		sessionId: PathParam<"sessions", "compact", "session_id">,
 		params?: RequestBody<"sessions", "compact">,
-		options?: RequestOptions<never>,
+		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "compact">, CheckfuSdkError>
 	compact(
 		sessionId: PathParam<"sessions", "compact", "session_id">,
 		params?: RequestBody<"sessions", "compact">,
-		options?: AnyRequestOptions<never>,
+		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"sessions", "compact"> | WithResponse<EndpointSuccess<"sessions", "compact">>,
 		CheckfuSdkError
 	> {
-		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("sessions", "compact", { session_id: sessionId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("sessions.compact", options), () =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.sessions.compact",
-							"pre-commit-only",
-							options,
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
 							() =>
 								this.#runtime.raw.sessions.compact({
 									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
 									payload: requestPayload("sessions", "compact", params ?? {}),
 									responseMode: "decoded-and-response",
 								}),
@@ -14478,6 +14478,7 @@ export class EffectUsageResource {
 							...(params?.["automation_id"] === undefined
 								? {}
 								: { automation_id: params["automation_id"] }),
+							...(params?.["actor"] === undefined ? {} : { actor: params["actor"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 							...(params?.["group_by"] === undefined ? {} : { group_by: params["group_by"] }),

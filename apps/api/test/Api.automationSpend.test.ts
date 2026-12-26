@@ -1038,6 +1038,7 @@ it("holds a compact to the run's budget only while the run goes on, and names th
 				yield* session.applyAction({ type: "set_spend_limit", limitMicroUsd: 1000 })
 				yield* session.applyAction({ type: "start_turn", runId: "run_1" })
 				expect(yield* begin("req_1")).toMatchObject({ ok: true })
+				expect(yield* begin("req_open")).toMatchObject({ ok: true })
 				yield* settle("req_1", 60)
 				yield* session.applyAction({ type: "complete_turn", stopReason: "end_turn" })
 
@@ -1059,9 +1060,16 @@ it("holds a compact to the run's budget only while the run goes on, and names th
 				})
 				expect(yield* begin(summary(3))).toEqual({ ok: true, capped: true })
 				yield* settle(summary(3), 900)
+				// A call of the first turn that settles only now adds its own cost to the run, not the compact's.
+				yield* settle("req_open", 45)
+				expect(runs.runStoreFor("arun_1").getBudgetUse()).toEqual({
+					limit_micro_usd: 100,
+					spent_micro_usd: 105,
+					unpriced_requests: 0,
+				})
 				expect(session.store.getRunBudgetReport("req_1")?.report).toMatchObject({
 					turn: 1,
-					spent_micro_usd: 60,
+					spent_micro_usd: 105,
 				})
 				expect(yield* begin(summary(4))).toMatchObject({ ok: false, stop_reason: "budget_reached" })
 				expect(yield* refusedBy("budget_reached")).toEqual({

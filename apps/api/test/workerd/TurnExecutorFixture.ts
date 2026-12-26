@@ -19,6 +19,7 @@ import {
 	HarnessTurnRequest,
 	canonicalSessionOf,
 } from "@checkfu/pi/session-protocol"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 const operationFields = {
 	conversation: Schema.String,
@@ -78,7 +79,7 @@ const encodeRecovery = Schema.encodeSync(
 
 export class TurnExecutorTestWorker extends Cloudflare.Worker<
 	TurnExecutorTestWorker,
-	Record<never, never>
+	WorkerFixture
 >()("TurnExecutorTestWorker") {}
 
 export default TurnExecutorTestWorker.make(

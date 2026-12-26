@@ -3546,8 +3546,10 @@ it(
 			.export({ format: "der", type: "spki" })
 			.subarray(-32)
 			.toString("hex")
-		const answers: Array<Response | null> = []
-		const calls: Array<{ readonly buttons: boolean; readonly text: string }> = []
+		// Keyed by the token of the interaction asked about, because one that is put off is sent again later.
+		const answers = new Map<string, Response | null>()
+		/** The button IDs of each request that was sent, or that it went as text. */
+		const calls: Array<{ readonly token: string; readonly sent: string }> = []
 		const { layer, closeAll } = makePiDurableTestLayer(
 			async (model) => ({
 				...makeAssistantReply(model, null, "", 1, 1),
@@ -3581,13 +3583,17 @@ it(
 							Layer.provide([
 								host.layer,
 								Layer.succeed(ChannelNetwork, async (input, init) => {
-									const body = (await new Request(input, init).json()) as {
-										readonly content?: string
-										readonly components?: unknown
+									const request = new Request(input, init)
+									const ids = [...(await request.text()).matchAll(/"custom_id":"([^"]+)"/gu)].map(
+										([, id]) => id,
+									)
+									const buttons = ids.length > 0
+									const token = /interaction-token-\d+/u.exec(request.url)?.[0] ?? ""
+									calls.push({ token, sent: buttons ? ids.join(" ") : "text" })
+									const answer = buttons ? answers.get(token) : undefined
+									if (buttons) {
+										answers.delete(token)
 									}
-									const buttons = body.components !== undefined
-									calls.push({ buttons, text: body.content ?? "" })
-									const answer = buttons ? answers.shift() : undefined
 									if (answer === null) {
 										throw new Error("The answer was lost.")
 									}
@@ -3628,11 +3634,15 @@ it(
 						credential: { vault_id: "vault-fixture", credential_id: "discord-bot-fixture" },
 					})
 					let asked = 0
-					/** What the chat sees for one call that waits for a person, when Discord answers the buttons so. */
-					const ask = Effect.fnUntraced(function* (answer: Response | null) {
-						answers.push(answer)
-						calls.length = 0
+					/**
+					 * What the chat is sent for one call that waits for a person, when Discord answers the first
+					 * buttons so and takes what follows. It waits for `sends` requests, however slow the machine is.
+					 */
+					const ask = Effect.fnUntraced(function* (answer: Response | null, sends = 1) {
 						asked += 1
+						const token = `interaction-token-${asked}`
+						answers.set(token, answer)
+						const sent = () => calls.flatMap((call) => (call.token === token ? [call.sent] : []))
 						const body = JSON.stringify({
 							type: 2,
 							id: `140000000000000000${asked}`,
@@ -3640,7 +3650,7 @@ it(
 							guild_id: "1200000000000000001",
 							channel_id: `130000000000000000${asked}`,
 							context: 0,
-							token: "interaction-token",
+							token,
 							data: { type: 1, name: "ask", options: [{ name: "text", type: 3, value: "Report" }] },
 						})
 						const timestamp = String(Math.floor((yield* Clock.currentTimeMillis) / 1000))
@@ -3658,24 +3668,38 @@ it(
 							},
 						})
 						expect(yield* Effect.promise(() => response.json())).toEqual({ type: 5 })
-						for (let step = 0; step < 100 && calls.length === 0; step += 1) {
+						for (let step = 0; step < 400 && sent().length < sends; step += 1) {
 							yield* host.fire
 							yield* Effect.sleep("50 millis")
 						}
-						// The text that stands in for refused buttons follows them in the same job.
-						yield* host.fire
-						return calls.map(({ buttons }) => (buttons ? "buttons" : "text"))
+						const [first] = sent()
+						expect(first).toMatch(/^y:\S+ n:\S+$/u)
+						return sent().map((each) => (each === first ? "buttons" : each))
 					})
 					const posted = { id: "1500000000000000001" }
-					expect(yield* ask(Response.json(posted))).toEqual(["buttons"])
-					expect(yield* ask(null)).toEqual(["buttons"])
-					expect(yield* ask(Response.json(posted, { status: 401 }))).toEqual(["buttons"])
-					expect(yield* ask(Response.json(posted, { status: 429 }))).toEqual(["buttons"])
-					expect(yield* ask(Response.json(posted, { status: 503 }))).toEqual(["buttons"])
-					expect(yield* ask(Response.json({}))).toEqual(["buttons", "text"])
-					expect(yield* ask(Response.json(posted, { status: 400 }))).toEqual(["buttons", "text"])
+					const once = ["buttons"]
+					expect(yield* ask(Response.json(posted))).toEqual(once)
+					expect(yield* ask(null)).toEqual(once)
+					expect(yield* ask(Response.json(posted, { status: 401 }))).toEqual(once)
+					// Put off, the same buttons are sent again, and no text.
+					const again = ["buttons", "buttons"]
+					expect(yield* ask(Response.json(posted, { status: 429 }), 2)).toEqual(again)
+					expect(yield* ask(Response.json(posted, { status: 503 }), 2)).toEqual(again)
+					const inText = ["buttons", "text"]
+					expect(yield* ask(Response.json({}), 2)).toEqual(inText)
+					expect(yield* ask(Response.json(posted, { status: 400 }), 2)).toEqual(inText)
 					// Only a 200 stands for a posted message here.
-					expect(yield* ask(Response.json(posted, { status: 201 }))).toEqual(["buttons", "text"])
+					expect(yield* ask(Response.json(posted, { status: 201 }), 2)).toEqual(inText)
+					// Nothing more is sent for any of them, though every wait of a retry is over.
+					const before = [...calls]
+					const now = Date.now.bind(Date)
+					const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 10 * 60 * 1000)
+					yield* Effect.addFinalizer(() => Effect.sync(() => clock.mockRestore()))
+					for (let step = 0; step < 10; step += 1) {
+						yield* host.fire
+						yield* Effect.sleep("20 millis")
+					}
+					expect(calls).toEqual(before)
 				}).pipe(Effect.provide(layer), Effect.scoped),
 			)
 		} finally {
@@ -4638,11 +4662,8 @@ it(
 			const answer = yield* post(binding.path, yield* signedNumberText("wamid.cGF1c2U=", "Hello"))
 			expect(answer.status).toBe(200)
 			yield* until(() => events.length === 1)
-			expect(yield* channelEvents(api, binding.id)).toEqual([
-				"failed session_unavailable",
-				"received",
-			])
-			expect(events).toMatchObject([{ data: { reason: "session_unavailable" } }])
+			expect(yield* channelEvents(api, binding.id)).toEqual(["failed workspace_paused", "received"])
+			expect(events).toMatchObject([{ data: { reason: "workspace_paused" } }])
 			expect([...inputs, ...replies]).toEqual([])
 		}),
 	),
@@ -4868,7 +4889,7 @@ it(
 				yield* signedNumberText("wamid.ZHJvcHBlZA==", "Dropped secret", "US.2"),
 			)
 			yield* until(() => events.length === 4)
-			expect(events.at(-1)).toEqual(failure("session_unavailable"))
+			expect(events.at(-1)).toEqual(failure("agent_archived"))
 			expect(new Set(events.map(({ event_id }) => event_id)).size).toBe(4)
 			expect(JSON.stringify(events)).not.toContain("secret")
 			expect(replies).toEqual([])
@@ -6298,6 +6319,7 @@ const approvalFixture =
 	}
 
 const acknowledged = (id: string) => ({ method: "answerCallbackQuery", callback_query_id: id })
+const asked = "Request to use publish\n\n"
 const confirmations = (events: ReadonlyArray<SessionEventView>) =>
 	events.flatMap(({ type, result }) => (type === "user.tool_confirmation" ? [result] : []))
 
@@ -6339,7 +6361,7 @@ it(
 				body: acknowledged("cbq-approve"),
 			})
 			yield* until(() => replies.some(({ text }) => text === "Reply to Report this"))
-			expect(updates).toEqual([{ space: "654321", message: "77", text: "Approved." }])
+			expect(updates).toEqual([{ space: "654321", message: "77", text: `${asked}Approved.` }])
 			expect(confirmations(yield* events(id))).toEqual(["allow"])
 			expect(replies.filter(({ text }) => text === "Reply to Report this")).toHaveLength(1)
 
@@ -6348,7 +6370,7 @@ it(
 			expect(updates[1]).toEqual({
 				space: "654321",
 				message: "77",
-				text: "This request was already answered.",
+				text: `${asked}Approved.`,
 			})
 			expect(confirmations(yield* events(id))).toEqual(["allow"])
 		}),
@@ -6372,7 +6394,7 @@ it(
 			yield* press(654_321, 654_321, "cbq-late", prompts[0]?.actions[0]?.id ?? "")
 			yield* until(() => updates.length === 1)
 			expect(updates).toMatchObject([
-				{ text: "This request ended before anyone answered it. The call did not run." },
+				{ text: `${asked}This request ended before anyone answered it. The call did not run.` },
 			])
 			expect(confirmations(yield* events(yield* session(654_321)))).toEqual([])
 		}),
@@ -6410,20 +6432,20 @@ it(
 
 			expect((yield* press(654_322, 654_322, "cbq-deny", deny ?? "")).status).toBe(200)
 			yield* until(() => replies.some(({ space }) => space === "654322"))
-			expect(updates).toEqual([{ space: "654322", message: "77", text: "Denied." }])
+			expect(updates).toEqual([{ space: "654322", message: "77", text: `${asked}Denied.` }])
 			expect(confirmations(yield* events(yield* session(654_322)))).toEqual(["deny"])
 
 			const elsewhere = yield* session(654_323)
-			const asked = (yield* events(elsewhere)).find((event) => event.type.endsWith("tool_use"))
-			expect(yield* confirm(elsewhere, asked?.tool_use_id ?? "")).toBe(200)
+			const waiting = (yield* events(elsewhere)).find((event) => event.type.endsWith("tool_use"))
+			expect(yield* confirm(elsewhere, waiting?.tool_use_id ?? "")).toBe(200)
 			// A press for another conversation's buttons answers nothing there.
 			expect((yield* press(654_322, 654_322, "cbq-crossed", approve ?? "")).status).toBe(200)
 			expect((yield* press(654_323, 654_323, "cbq-after", approve ?? "")).status).toBe(200)
 			yield* until(() => updates.length === 3)
 			expect(updates.slice(1)).toEqual(
 				expect.arrayContaining([
-					{ space: "654322", message: "77", text: "This request was already answered." },
-					{ space: "654323", message: "77", text: "This request was already answered." },
+					{ space: "654322", message: "77", text: "This request can no longer be answered." },
+					{ space: "654323", message: "77", text: `${asked}This request was already answered.` },
 				]),
 			)
 			expect(confirmations(yield* events(elsewhere))).toEqual(["allow"])
@@ -6562,7 +6584,7 @@ it(
 			yield* until(() => true)
 			yield* press(654_321, 654_321, "cbq-hours", prompts[0]?.actions[0]?.id ?? "")
 			yield* until(() => replies.length === 1)
-			expect(updates).toEqual([{ space: "654321", message: "77", text: "Approved." }])
+			expect(updates).toEqual([{ space: "654321", message: "77", text: `${asked}Approved.` }])
 			expect(replies).toEqual([{ space: "654321", text: "Reply to Report this" }])
 		}).pipe(Effect.scoped),
 	),
@@ -6585,7 +6607,7 @@ it(
 				{
 					space: "654321",
 					message: "77",
-					text: "This request ended before anyone answered it. The call did not run.",
+					text: `${asked}This request ended before anyone answered it. The call did not run.`,
 				},
 			])
 			expect(confirmations(yield* events(id))).toEqual([])

@@ -484,7 +484,7 @@ export const AutomationForm = Html.component({
 				upcoming: null,
 				base: props.initial,
 				setup: null,
-				initialDraft: props.initial === null ? fingerprint(initial) : null,
+				initialDraft: fingerprint(initial),
 				navigation: null,
 				discardingDraft: false,
 				contextOpen: props.initial !== null || mounted !== undefined,
@@ -764,8 +764,20 @@ export const AutomationForm = Html.component({
 					attempt: null,
 					recovery: null,
 					initialDraft: null,
+					navigation: null,
 				})
-				if ($.props.initial !== null) {
+				const { navigation } = $.model
+				const editing = $.props.initial !== null
+				if (navigation !== null) {
+					return saved.run(
+						RetryDiscardedNavigation.make({ attempt: navigation }).pipe(
+							Command.map((outcome) =>
+								editing || outcome === "blocked" ? Message.Saved({ id }) : Component.noop,
+							),
+						),
+					)
+				}
+				if (editing) {
 					return saved.emit(Events.Saved({ id }))
 				}
 				const { source, pollSource } = $.props

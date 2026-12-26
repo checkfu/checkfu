@@ -240,6 +240,10 @@ describe("Named API keys", () => {
 					},
 				})
 				const headers = bearer(token)
+				expect((yield* call("GET", "/v1/auth/verify", undefined, headers)).body).toEqual({
+					type: "authentication_verified",
+					role: "viewer",
+				})
 				expect(yield* open(token)).toBeNull()
 				const reads = (["getDashboard", "getNamedApiKey", "activeMember"] as const).map((method) =>
 					vi.spyOn(directory, method),
@@ -294,6 +298,13 @@ describe("Named API keys", () => {
 				})
 				expect(key.body).toMatchObject({ member_id: id })
 				const headers = bearer(decodeKey(key.body).secret ?? "")
+				const verified = (as?: Record<string, string>) =>
+					Effect.map(call("GET", "/v1/auth/verify", undefined, as), ({ body }) => body)
+				const type = "authentication_verified"
+				expect(yield* verified(headers)).toEqual({ type, role: "viewer" })
+				expect(yield* verified()).toEqual({ type })
+				const service = decodeKey((yield* call("POST", "/v1/api_keys", { name: "CI" })).body)
+				expect(yield* verified(bearer(service.secret ?? ""))).toEqual({ type })
 				const agent = yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" })
 				const agentId = (agent.body as { id: string }).id
 				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(200)
@@ -304,6 +315,7 @@ describe("Named API keys", () => {
 				)
 				expect((yield* call("PATCH", path + "/" + id, { role: "admin" }, headers)).status).toBe(403)
 				expect((yield* call("PATCH", path + "/" + id, { role: "member" })).status).toBe(200)
+				expect(yield* verified(headers)).toEqual({ type, role: "member" })
 				const limited = decodeKey(
 					(yield* call("POST", "/v1/api_keys", {
 						name: "Read agents",

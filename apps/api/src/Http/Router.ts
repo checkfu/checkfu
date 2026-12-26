@@ -5,7 +5,7 @@ import { HistoryStoresLive } from "./HistoryStoresHandlers.ts"
 import * as ByteSize from "effect/ByteSize"
 import { CallerKeys } from "../Connection/CallerSigning.ts"
 import { browserEnabled } from "../Pi/PiBrowserBindings.ts"
-import { isObjectUpdating } from "../Placement.ts"
+import { isObjectUpdating, isOverloadedRpcFailure, isRetryableRpcFailure } from "../Placement.ts"
 import { isRuntimeUnreachable } from "../RuntimeCall.ts"
 import { Metrics } from "../Metrics.ts"
 import * as Cause from "effect/Cause"
@@ -33,7 +33,7 @@ import * as References from "effect/References"
 import * as Stream from "effect/Stream"
 import { AgentsLive } from "./AgentsHandlers.ts"
 import { ApiKeysLive } from "./ApiKeysHandlers.ts"
-import { AuthenticationLive } from "./ApiKeyAuth.ts"
+import { AuthenticationLive, callerRole } from "./ApiKeyAuth.ts"
 import { ActivityLive } from "./ActivityHandlers.ts"
 import { AuditLive } from "./AuditHandlers.ts"
 import { CustodyLive } from "./CustodyHandlers.ts"
@@ -126,7 +126,12 @@ const CallerKeysHandlersLive = HttpApiBuilder.group(CheckfuApi, "caller_keys", (
 
 const AuthLive = HttpApiBuilder.group(CheckfuApi, "auth", (handlers) =>
 	handlers
-		.handle("verify", () => Effect.succeed({ type: "authentication_verified" as const }))
+		.handle("verify", () =>
+			Effect.map(callerRole, (role) => ({
+				type: "authentication_verified" as const,
+				...(role === undefined ? {} : { role }),
+			})),
+		)
 		.handle("capabilities", () => capabilities),
 )
 
@@ -333,6 +338,25 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 					return errorResponse(
 						apiError(503, "The service is updating to a new release. Retry shortly.", requestId),
 					)
+				}
+				// A write that was lost may have been made, so only a read is safe to send again.
+				if (request.method === "GET" || request.method === "HEAD") {
+					const overloaded = isOverloadedRpcFailure(error)
+					if (overloaded || isRetryableRpcFailure(error)) {
+						retryHint.retry = !overloaded
+						return Effect.andThen(
+							Effect.logWarning("Read lost its object", cause),
+							errorResponse(
+								apiError(
+									503,
+									overloaded
+										? "The service is overloaded. Try again later."
+										: "The service lost this read. Retry shortly.",
+									requestId,
+								),
+							),
+						)
+					}
 				}
 				return Effect.andThen(
 					Effect.logError("Unhandled API failure", cause),

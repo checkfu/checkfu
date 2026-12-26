@@ -32,7 +32,7 @@ import type {
 } from "../effect-ui/EvalReads.ts"
 import { focusWhenLost } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
 
 const EvalRunStart = Component.lazy("EvalRunStart", () =>
@@ -261,7 +261,7 @@ export const Evals = HtmlComponent.component({
 				.on("click", Message.Refresh())
 				.children("Refresh")
 			if (props._tag === "Sets") {
-				const sets = valueOf(h.queries.sets)
+				const sets = listOf(h.queries.sets, ({ items }) => items)
 				const error = errorOf(h.queries.sets)
 				return h.div.attrs(sx(styles.stack)).children(
 					PageHeader(h, {
@@ -288,7 +288,7 @@ export const Evals = HtmlComponent.component({
 										heading: "Name",
 										cell: (row) =>
 											routeLink(h, setPath(row.id), link(setPath(row.id)))
-												.attrs(sx(ui.underlined, ui.medium))
+												.attrs(sx(ui.underlined, ui.medium, ui.cellText))
 												.children(row.name),
 									},
 									{ key: "cases", heading: "Cases", cell: (row) => String(row.case_count) },
@@ -310,7 +310,7 @@ export const Evals = HtmlComponent.component({
 				)
 			}
 			const set = valueOf(h.queries.set)
-			const runs = valueOf(h.queries.runs)
+			const runs = listOf(h.queries.runs, ({ items }) => items)
 			const run = valueOf(h.queries.run)
 			const rows = [...(runs?.items ?? [])]
 			for (const detail of [run, valueOf(h.queries.other)]) {
@@ -404,7 +404,7 @@ export const Evals = HtmlComponent.component({
 										heading: "Agent",
 										cell: (row) =>
 											routeLink(h, runPath(props.id, row.id), link(runPath(props.id, row.id)))
-												.attrs(sx(ui.underlined, ui.medium))
+												.attrs(sx(ui.underlined, ui.medium, ui.cellText))
 												.children(label(row.id)),
 									},
 									{

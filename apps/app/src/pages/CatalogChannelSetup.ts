@@ -24,7 +24,8 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { Command, Component, Query, Router, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
-import { apiRequest, errorMessage } from "../api.ts"
+import { apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
+import { attemptKey, wasRefused } from "../channel-vault.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { ReadEndpointUrl } from "../effect-ui/InboundData.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
@@ -122,6 +123,7 @@ const Message = UiSchema.TaggedEnum({
 	Revoke: {},
 	Revoked: {},
 	Failed: { error: Schema.String },
+	Unsure: { error: Schema.String },
 	Navigate: { href: Schema.String },
 })
 type Message = typeof Message.Type
@@ -187,7 +189,7 @@ class ReadChannel extends Query.Service<ReadChannel>()("dashboard/ReadCatalogCha
 }
 
 class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateCatalogChannel", {
-	args: InputPayload.fields,
+	args: { ...InputPayload.fields, attempt: Schema.String },
 	success: Message,
 }) {
 	static readonly layer = this.toLayer((input) =>
@@ -218,18 +220,23 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateCa
 									}
 								: { resource_subscription: input.resource }),
 					},
+					idempotencyKey: await attemptKey(input.attempt, {
+						...input,
+						token: secret,
+						replySecret,
+					}),
 					signal,
 				})
 				return Message.Created({ id: channelBinding(input.source, saved).id })
 			} catch (error) {
-				return Message.Failed({
-					error: [secret, replySecret]
-						.filter((value) => value !== "")
-						.reduce(
-							(message, value) => message.replaceAll(value, "[redacted]"),
-							errorMessage(error),
-						),
-				})
+				const message = [secret, replySecret]
+					.filter((value) => value !== "")
+					.reduce((text, value) => text.replaceAll(value, "[redacted]"), errorMessage(error))
+				return wasRefused(error)
+					? Message.Failed({ error: message })
+					: Message.Unsure({
+							error: `${message} The channel may have been created. Try again with the same values: that never creates a second one.`,
+						})
 			}
 		}),
 	)
@@ -334,6 +341,8 @@ export const CatalogChannelSetup = Html.component({
 		verifier: CustomVerifier,
 		replyUrl: Schema.String,
 		busy: Schema.Boolean,
+		/** Kept while it is not known whether the last try created the channel. */
+		attempt: Schema.NullOr(Schema.String),
 		confirm: Schema.Boolean,
 		error: Schema.NullOr(Schema.String),
 	}),
@@ -387,6 +396,7 @@ export const CatalogChannelSetup = Html.component({
 			vault: "",
 			credential: "",
 			busy: false,
+			attempt: null,
 			confirm: false,
 			error: null,
 		}),
@@ -431,8 +441,10 @@ export const CatalogChannelSetup = Html.component({
 				) {
 					return model
 				}
-				return $.evolve({ busy: true, error: null }).run(
+				const attempt = model.attempt ?? newIdempotencyKey()
+				return $.evolve({ busy: true, attempt, error: null }).run(
 					CreateChannel.make({
+						attempt,
 						source: props.source,
 						token,
 						replySecret,
@@ -461,7 +473,8 @@ export const CatalogChannelSetup = Html.component({
 							RevokeChannel.make({ source: $.props.source, id: $.props.binding }),
 						),
 			Revoked: ($) => $.run(patchBinding(undefined)),
-			Failed: ($, { error }) => $.evolve({ busy: false, error }),
+			Failed: ($, { error }) => $.evolve({ busy: false, attempt: null, error }),
+			Unsure: ($, { error }) => $.evolve({ busy: false, error }),
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 		},
 		view: (h, model) => {

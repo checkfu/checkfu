@@ -11,7 +11,7 @@ import { Clock, Effect, Schema } from "effect"
 import { apiRequest, errorMessage, withSignal } from "../api.ts"
 import { AgentNames } from "../effect-ui/AgentNames.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf, valueOf } from "../effect-ui/query-result.ts"
 import { runCost } from "../session-usage-format.ts"
 import {
 	USAGE_WINDOWS,
@@ -159,7 +159,11 @@ export const Usage = Html.component({
 				return ids === undefined || ids.length === 0 ? undefined : { ids }
 			},
 		},
-		usage: { query: ReadUsage, args: ({ props }) => ({ days: usageWindowOf(props.days) }) },
+		usage: {
+			query: ReadUsage,
+			args: ({ props }) => ({ days: usageWindowOf(props.days) }),
+			dropPrevious: true,
+		},
 	},
 })
 	.make({
@@ -171,7 +175,7 @@ export const Usage = Html.component({
 		},
 		view: (h) => {
 			const days = usageWindowOf(h.props.days)
-			const usage = valueOf(h.queries.usage)
+			const usage = listOf(h.queries.usage, ({ days }) => days)
 			const names = valueOf(h.queries.names)
 			const failure = errorOf(h.queries.usage)
 			const total = (label: string, value: string) =>
@@ -284,8 +288,11 @@ export const Usage = Html.component({
 												agent === null
 													? h.span.attrs(sx(ui.muted)).children("No agent")
 													: h.a
-															.attr("href", `/agents/${encodeURIComponent(agent)}`)
-															.attr("title", agent)
+															.attrs({
+																href: `/agents/${encodeURIComponent(agent)}`,
+																title: agent,
+																...sx(ui.cellText),
+															})
 															.children(
 																names?.[agent] ?? h.code.attrs(sx(ui.codeMuted)).children(agent),
 															),

@@ -120,7 +120,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Plan a split for the saved draft, then apply, promote, discard or undo it. Each of these takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one. */
+	/** Give part of new sessions a changed version of the agent. First save the change as a draft: update the agent with target "draft". Then plan the share in percent and apply it. promote or discard ends the running experiment: promote keeps the changed version, discard returns to the one before. undo takes a promotion back. Every change but plan takes the current confirmation token and is refused with 409 when the experiment changed since. The answer holds the experiment after the change, with the token for the next one. */
 	changeExperiment(
 		agentId: PromiseOperationTypes["agents.changeExperiment"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.changeExperiment"]["body"],
@@ -158,7 +158,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Create a named profile for an agent version. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	/** Create a named profile for an agent version. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
 	createProfile(
 		agentId: PromiseOperationTypes["agents.createProfile"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.createProfile"]["body"],
@@ -294,7 +294,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. Every move and every followed publication advances the generation. */
+	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
 	moveProfile(
 		agentId: PromiseOperationTypes["agents.moveProfile"]["path"]["agent_id"],
 		name: PromiseOperationTypes["agents.moveProfile"]["path"]["name"],
@@ -450,7 +450,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
+	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target "draft" save a draft to publish later or to try in an experiment. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
 	update(
 		agentId: PromiseOperationTypes["agents.update"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.update"]["body"],
@@ -1047,7 +1047,7 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
+	/** Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. When the run only opened a session, error stays null and first_turn says how the session's turn ended: read why at GET /v1/sessions/{session_id}/runs, in error or in stop_reason, such as refusal, tool_limit or budget_reached. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
 	retrieve(
 		automationRunId: PromiseOperationTypes["automationRuns.retrieve"]["path"]["automation_run_id"],
 		params?: PromiseOperationTypes["automationRuns.retrieve"]["query"],
@@ -1188,7 +1188,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question. */
+	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. */
 	calibration(
 		automationId: PromiseOperationTypes["automations.calibration"]["path"]["automation_id"],
 		node: PromiseOperationTypes["automations.calibration"]["path"]["node"],
@@ -1226,7 +1226,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, platform events or HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
+	/** Create an automation that runs an agent on a schedule, such as every hour, every day or each weekday morning, once at a set time, or by hand, and also on incoming integrations, on platform events, such as session.outputs_recorded when a session saves files, or by HTTP polling. The default workflow opens a session with the agent you name, in the environment_id you name. Supply start and nodes to build a custom workflow, whose steps can run in parallel. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
 	create(
 		params: PromiseOperationTypes["automations.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -2163,7 +2163,7 @@ export class EvalRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** See whether an agent got better or worse after a change: put two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. */
+	/** See whether an agent got better or worse after a change. Puts two runs of the same eval set side by side: their totals, each case's verdict in both, and which passed more cases. */
 	compare(
 		evalRunId: PromiseOperationTypes["evalRuns.compare"]["path"]["eval_run_id"],
 		params: PromiseOperationTypes["evalRuns.compare"]["query"],
@@ -3094,7 +3094,7 @@ export class InboundChannelsResource {
 	/** Bind an agent to an incoming channel */
 	create(
 		params: PromiseOperationTypes["inboundChannels.create"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["inboundChannels.create"]["result"]>> {
 		return callOperation(
 			this.#runtime,
@@ -3102,7 +3102,8 @@ export class InboundChannelsResource {
 				id: "inboundChannels.create",
 				method: "POST",
 				path: "/v1/inbound_channels",
-				safety: "pre-commit-only",
+				safety: "idempotency-key-gated",
+				key: "optional",
 			},
 			{ body: params },
 			options,
@@ -4586,7 +4587,7 @@ export class SessionsRunsResource {
 		)
 	}
 
-	/** List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	/** List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null. */
 	list(
 		sessionId: PromiseOperationTypes["sessions.runs.list"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.runs.list"]["query"],
@@ -4931,11 +4932,11 @@ export class SessionsResource {
 		)
 	}
 
-	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. */
+	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
 	compact(
 		sessionId: PromiseOperationTypes["sessions.compact"]["path"]["session_id"],
 		params?: PromiseOperationTypes["sessions.compact"]["body"],
-		options?: PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions,
 	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.compact"]["result"]>> {
 		return callOperation(
 			this.#runtime,
@@ -4943,7 +4944,8 @@ export class SessionsResource {
 				id: "sessions.compact",
 				method: "POST",
 				path: "/v1/sessions/{session_id}/compact",
-				safety: "pre-commit-only",
+				safety: "idempotency-key-gated",
+				key: "optional",
 			},
 			{ path: { session_id: sessionId }, body: params },
 			options,
@@ -5227,6 +5229,7 @@ export class UsageResource {
 					"agent_id",
 					"session_id",
 					"automation_id",
+					"actor",
 					"limit",
 					"page",
 					"group_by",
@@ -10556,6 +10559,7 @@ export type JsonSessionStatusIdleEvent = {
 		readonly category: string | null
 		readonly explanation: string | null
 	} | null
+	readonly interrupted?: true
 	readonly budget_stop?: {
 		readonly reason: "limit_reached" | "unpriced_request"
 		readonly budget: {
@@ -14770,6 +14774,9 @@ export interface PromiseOperationTypes {
 					| "message_expired"
 					| "message_too_long"
 					| "session_unavailable"
+					| "agent_archived"
+					| "workspace_paused"
+					| "turn_failed"
 				readonly conversation_id?: string
 				readonly sender?: string
 				readonly session_id?: string
@@ -15760,6 +15767,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -15897,6 +15905,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16046,6 +16055,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16212,6 +16222,7 @@ export interface PromiseOperationTypes {
 				readonly machine?:
 					| { readonly state: "asleep" }
 					| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+					| { readonly state: "unreadable" }
 					| {
 							readonly state: "awake"
 							readonly reason: "command" | "background_process" | "idle_timer"
@@ -16349,6 +16360,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16486,6 +16498,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16623,6 +16636,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -16754,6 +16768,7 @@ export interface PromiseOperationTypes {
 			readonly machine?:
 				| { readonly state: "asleep" }
 				| { readonly state: "unknown"; readonly runner_seen_at: string | null }
+				| { readonly state: "unreadable" }
 				| {
 						readonly state: "awake"
 						readonly reason: "command" | "background_process" | "idle_timer"
@@ -17153,6 +17168,7 @@ export interface PromiseOperationTypes {
 							readonly category: string | null
 							readonly explanation: string | null
 						} | null
+						readonly interrupted?: true
 						readonly budget_stop?: {
 							readonly reason: "limit_reached" | "unpriced_request"
 							readonly budget: {
@@ -18094,6 +18110,7 @@ export interface PromiseOperationTypes {
 			readonly agent_id?: string | undefined
 			readonly session_id?: string | undefined
 			readonly automation_id?: string | undefined
+			readonly actor?: string | undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
 			readonly group_by?: "agent" | "model" | "session" | "actor" | undefined

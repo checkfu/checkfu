@@ -7,9 +7,14 @@ import { makeApiHandler } from "../../src/Http/Router.ts"
 import { makePiDurableTestLayer, TEST_RUNTIME } from "./ApiHarness.ts"
 
 /** An API whose agents run in Pi with custom tools. `model` answers each model call. */
-export const makePiTestServer = (model: Parameters<typeof makePiDurableTestLayer>[0]) =>
+export const makePiTestServer = (
+	model: Parameters<typeof makePiDurableTestLayer>[0],
+	options?: Pick<NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>, "builtinTools">,
+) =>
 	Effect.gen(function* () {
-		const context = yield* Layer.build(makePiDurableTestLayer(model, { mcpTools: [] }).layer)
+		const context = yield* Layer.build(
+			makePiDurableTestLayer(model, { mcpTools: [], ...options }).layer,
+		)
 		const { fetch } = yield* makeApiHandler.pipe(Effect.provide(context))
 		const run = Effect.runPromiseWith(context)
 		return {

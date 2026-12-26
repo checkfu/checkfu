@@ -1,4 +1,5 @@
-import { workspacesCreate, workspacesList } from "@checkfu/sdk/fetch"
+import { createFetchClient, workspacesCreate, workspacesList } from "@checkfu/sdk/fetch"
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { Button, Input } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
@@ -6,7 +7,8 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
+import { ApiError, apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
+import { dashboardFetch } from "../dashboard-fetch.ts"
 import { hasUnsavedAgentCreateDraft } from "../agent-create-draft.ts"
 import { draftDiscardDialog, modalStyles } from "./DraftDiscardDialog.ts"
 import { DashboardRoute } from "./routes.ts"
@@ -21,6 +23,25 @@ const WorkspaceOption = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
 })
+
+/** Every request made in a deleted workspace is refused, the list of the others included. */
+const defaultWorkspaceRequest = createFetchClient({
+	fetch: dashboardFetch,
+	headers: { [WORKSPACE_HEADER]: DEFAULT_WORKSPACE_ID },
+})
+
+const listWorkspaces = async () => {
+	const input = { query: { limit: 100, order: "desc" } } as const
+	try {
+		return { page: await apiRequest(workspacesList, input), deleted: false }
+	} catch (error) {
+		// 409 while the workspace is being erased, 404 after.
+		if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+			return { page: await defaultWorkspaceRequest(workspacesList, input), deleted: true }
+		}
+		throw error
+	}
+}
 
 const styles = stylex.create({
 	wrap: {
@@ -92,6 +113,12 @@ const styles = stylex.create({
 		alignItems: "center",
 		gap: space.xs,
 	},
+	note: {
+		paddingInline: space.md,
+		paddingTop: space.xs,
+		fontSize: font.meta,
+		color: color.mutedText,
+	},
 	error: {
 		fontSize: font.meta,
 		color: color.danger,
@@ -100,7 +127,7 @@ const styles = stylex.create({
 
 const WorkspaceSwitcherMessage = UiSchema.TaggedEnum({
 	ToggledOpen: {},
-	LoadedWorkspaces: { workspaces: Schema.Array(WorkspaceOption) },
+	LoadedWorkspaces: { workspaces: Schema.Array(WorkspaceOption), deleted: Schema.Boolean },
 	FailedLoad: { message: Schema.String },
 	SelectedWorkspace: { id: Schema.String, name: Schema.String },
 	CancelledSwitch: {},
@@ -134,13 +161,13 @@ class LoadWorkspaces extends Command.Service<LoadWorkspaces>()("dashboard/LoadWo
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({
 			try: async () => {
-				const page = await apiRequest(workspacesList, { query: { limit: 100, order: "desc" } })
-				return page.data.map(({ id, name }) => ({ id, name }))
+				const { page, deleted } = await listWorkspaces()
+				return { workspaces: page.data.map(({ id, name }) => ({ id, name })), deleted }
 			},
 			catch: errorMessage,
 		}).pipe(
 			Effect.match({
-				onSuccess: (workspaces) => WorkspaceSwitcherMessage.LoadedWorkspaces({ workspaces }),
+				onSuccess: WorkspaceSwitcherMessage.LoadedWorkspaces,
 				onFailure: (message) => WorkspaceSwitcherMessage.FailedLoad({ message }),
 			}),
 		),
@@ -197,13 +224,13 @@ export const WorkspaceTransition = Html.component({
 	.pipe(Component.provide(ApplyWorkspace.layer))
 
 class CreateWorkspace extends Command.Service<CreateWorkspace>()("dashboard/CreateWorkspace", {
-	args: { name: Schema.String, key: Schema.String },
+	args: { name: Schema.String, key: Schema.String, deleted: Schema.Boolean },
 	success: WorkspaceSwitcherMessage,
 }) {
-	static readonly layer = this.toLayer(({ name, key }) =>
+	static readonly layer = this.toLayer(({ name, key, deleted }) =>
 		Effect.tryPromise({
 			try: () =>
-				apiRequest(workspacesCreate, {
+				(deleted ? defaultWorkspaceRequest : apiRequest)(workspacesCreate, {
 					body: { name },
 					idempotencyKey: key,
 				}),
@@ -224,6 +251,7 @@ export const WorkspaceSwitcher = Html.component({
 	model: Schema.Struct({
 		current: Schema.String,
 		currentName: Schema.String,
+		deleted: Schema.Boolean,
 		open: Schema.Boolean,
 		creating: Schema.Boolean,
 		attempt: Schema.NullOr(Schema.Struct({ name: Schema.String, key: Schema.String })),
@@ -241,6 +269,7 @@ export const WorkspaceSwitcher = Html.component({
 			return {
 				current,
 				currentName: getActiveWorkspaceName(current),
+				deleted: false,
 				open: false,
 				creating: false,
 				attempt: null,
@@ -259,10 +288,11 @@ export const WorkspaceSwitcher = Html.component({
 				const next = $.evolve({ open, creating: false, error: null })
 				return open ? next.run(LoadWorkspaces.make({})) : next
 			},
-			LoadedWorkspaces: ($, { workspaces }) => {
+			LoadedWorkspaces: ($, { workspaces, deleted }) => {
 				const active = workspaces.find((item) => item.id === $.model.current)
 				return $.evolve({
 					workspaces,
+					deleted,
 					currentName: active?.name ?? $.model.currentName,
 					error: null,
 				})
@@ -300,7 +330,9 @@ export const WorkspaceSwitcher = Html.component({
 				const { attempt } = $.model
 				const submission =
 					attempt?.name === trimmed ? attempt : { name: trimmed, key: newIdempotencyKey() }
-				return $.evolve({ attempt: submission, error: null }).run(CreateWorkspace.make(submission))
+				return $.evolve({ attempt: submission, error: null }).run(
+					CreateWorkspace.make({ ...submission, deleted: $.model.deleted }),
+				)
 			},
 			FailedCreate: ($, { message }) => $.evolve({ error: message }),
 			SwitchedElsewhere: ($, { name }) => $.evolve({ open: false, switchedElsewhereTo: name }),
@@ -311,6 +343,7 @@ export const WorkspaceSwitcher = Html.component({
 			{
 				current,
 				currentName,
+				deleted,
 				open,
 				creating,
 				workspaces,
@@ -323,7 +356,7 @@ export const WorkspaceSwitcher = Html.component({
 				{ id: DEFAULT_WORKSPACE_ID, name: "Default" },
 				...workspaces.filter((item) => item.id !== DEFAULT_WORKSPACE_ID),
 			]
-			if (!options.some((item) => item.id === current)) {
+			if (!deleted && !options.some((item) => item.id === current)) {
 				options.push({ id: current, name: currentName })
 			}
 			const named = Map.groupBy(options, (item) => item.name)
@@ -385,6 +418,11 @@ export const WorkspaceSwitcher = Html.component({
 					),
 				open
 					? h.div.attrs(sx(styles.panel)).children(
+							deleted
+								? h.p
+										.attrs({ role: "status", ...sx(styles.note) })
+										.children(`${currentName} no longer exists. Choose another workspace.`)
+								: null,
 							h.div.attrs(sx(styles.list)).children(
 								options.map((workspace) =>
 									Button(h, {

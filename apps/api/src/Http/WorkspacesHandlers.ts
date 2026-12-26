@@ -539,23 +539,19 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 						if (existing === null) {
 							return yield* rejectWorkspaceMutation(params.workspace_id, "not_found")
 						}
-						if (existing.status === "erased") {
-							return {
-								id: params.workspace_id,
-								type: "workspace_deleted" as const,
+						if (existing.status !== "erased") {
+							const begun = yield* directory.beginWorkspaceErasure(params.workspace_id, false)
+							if (!begun.ok) {
+								return yield* rejectWorkspaceMutation(params.workspace_id, begun.error)
 							}
-						}
-						const begun = yield* directory.beginWorkspaceErasure(params.workspace_id, false)
-						if (!begun.ok) {
-							return yield* rejectWorkspaceMutation(params.workspace_id, begun.error)
-						}
-						yield* archiveKeysPinnedTo(params.workspace_id)
-						if (begun.workspace.revision !== existing.revision) {
-							yield* appendWorkspaceAudit({
-								workspace_id: DEFAULT_WORKSPACE_ID,
-								action: "workspace.deleted",
-								resource_id: params.workspace_id,
-							})
+							yield* archiveKeysPinnedTo(params.workspace_id)
+							if (begun.workspace.revision !== existing.revision) {
+								yield* appendWorkspaceAudit({
+									workspace_id: DEFAULT_WORKSPACE_ID,
+									action: "workspace.deleted",
+									resource_id: params.workspace_id,
+								})
+							}
 						}
 						const first = firstWorkspaceDeletionStep(params.workspace_id)
 						if (Option.isSome(deletion)) {

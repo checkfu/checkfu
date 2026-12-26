@@ -26,7 +26,7 @@ import { ModelRetirements } from "@checkfu/api/Pi/PiCatalog"
 import { makePiModelImageSupport } from "@checkfu/api/Pi/PiModelImageSupport"
 import { makeRepoClientMemory } from "@checkfu/api/Repo/RepoClientMemory"
 import { makeSessionClientMemory } from "@checkfu/api/Session/SessionClientMemory"
-import { SessionEventBusLive } from "@checkfu/api/Session/SessionEventBus"
+import { SessionEventBusRemoteLive } from "@checkfu/api/Session/SessionEventBus"
 import { SessionRunnerLive } from "@checkfu/api/Session/SessionRunner"
 import { readSkill } from "@checkfu/api/Skills/ReadSkill"
 import { SkillReader } from "@checkfu/api/Skills/SkillReader"
@@ -143,6 +143,7 @@ export const makeTestServer = Effect.gen(function* () {
 	const tenantClient = makeTenantClientMemory()
 	const repoClient = makeRepoClientMemory()
 	const sessionClient = makeSessionClientMemory()
+	const sessionEventBusLayer = SessionEventBusRemoteLive.pipe(Layer.provide(sessionClient.layer))
 	const automationClient = makeAutomationClientMemory()
 	const usageStore = makeUsageStoreMemory()
 	const auditStore = makeAuditStoreMemory()
@@ -169,7 +170,7 @@ export const makeTestServer = Effect.gen(function* () {
 			sessionClient.layer,
 			tenantClient.layer,
 			repoClient.layer,
-			SessionEventBusLive,
+			sessionEventBusLayer,
 			usageStore.layer,
 			WebhookEventsNoop,
 			OutputsUnsaved,
@@ -188,6 +189,7 @@ export const makeTestServer = Effect.gen(function* () {
 	)
 	const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 		Layer.provide([
+			ResourceEventsNoop,
 			tenantClient.layer,
 			repoClient.layer,
 			sessionClient.layer,
@@ -223,7 +225,7 @@ export const makeTestServer = Effect.gen(function* () {
 		Layer.mock(EnvironmentLayerObjects, {}),
 		listingStore,
 		repoClient.layer,
-		SessionEventBusLive,
+		sessionEventBusLayer,
 		automationClient.layer,
 		AutomationRunExecutorRuntimeLive,
 		usageStore.layer,

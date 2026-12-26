@@ -29,12 +29,20 @@ it("says when nothing more happens in a session, its subagents and its machine",
 		["child", Promise.withResolvers<void>()],
 	])
 	let machine: MachineStatus = { services: [], machine: null, working: false }
+	let answers = true
 	const { layer, closeAll } = makePiDurableTestLayer(
 		async (model, context) => {
 			await gates.get(extractLastUserText(context))?.promise
 			return makeAssistantReply(model, null, "ok", 1, 1)
 		},
-		{ machineStatus: () => machine },
+		{
+			machineStatus: () => {
+				if (!answers) {
+					throw new Error("Network connection lost.")
+				}
+				return machine
+			},
+		},
 	)
 	try {
 		await Effect.runPromise(
@@ -99,6 +107,12 @@ it("says when nothing more happens in a session, its subagents and its machine",
 					status: "idle",
 					settled: true,
 					machine: { state: "asleep" },
+				})
+				answers = false
+				expect(yield* read).toEqual({
+					status: "idle",
+					settled: false,
+					machine: { state: "unreadable" },
 				})
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)

@@ -125,14 +125,18 @@ const dir = PROCESS_DIRECTORY
 
 const IGNORE_STATE = `[ -e "${SESSION_STATE_IGNORE.path}" ] || printf '%s' '${SESSION_STATE_IGNORE.content}' 2>/dev/null >"${SESSION_STATE_IGNORE.path}" || true`
 
+// A process whose id cannot be kept could not be listed or stopped, so it does not stay.
+const STOPPED_AT_START = "[stopped at its start]"
+
 // setsid gives the process its own group, so the command that started it can end without it, and stop reaches
 // what it started. Descriptor 3 holds the input pipe open, so the process sees no end of input until it stops.
 // A process given a time limit is stopped by a watchdog in its own group, which leaves timeout's exit code. The
 // watchdog outlives a command that ends sooner, to stop what that command left running.
-const START = `set -e; id=$1; cwd=$2; cmd=$3; by=$4; max=$5; d=${dir}; mkdir -p "$d"; ${IGNORE_STATE}; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
+const START = `set -e; exec 2>&1; id=$1; cwd=$2; cmd=$3; by=$4; max=$5; d=${dir}; mkdir -p "$d"; ${IGNORE_STATE}; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
 mkfifo "$d/$id.in"; printf '%s' "$cmd" >"$d/$id.cmd"; printf '%s' "$by" >"$d/$id.by"; : >"$d/$id.log"
 setsid bash -c 'exec 3<>"$4"; if [ "$5" -gt 0 ]; then ( trap "" TERM; sleep "$5"; [ -s "$3" ] || echo 124 >"$3"; kill -TERM -- -$$; sleep 5; kill -KILL -- -$$ ) & fi; bash -c "$1" <&3 >"$2" 2>&1; echo $? >"$3"' _ "$cmd" "$d/$id.log" "$d/$id.exit" "$d/$id.in" "$max" </dev/null >/dev/null 2>&1 &
-echo $! >"$d/$id.pid"; echo started`
+p=$!; echo "$p" >"$d/$id.pid" || { for try in 1 2; do kill -KILL -- "-$p" || kill -KILL "$p" || :; done 2>/dev/null; rm -f -- "$d/$id".* || :; echo "${STOPPED_AT_START}"; exit 0; }
+echo started`
 
 const stillRunning = (id: string): string => `[${id} still runs]`
 
@@ -275,7 +279,15 @@ export const startProcess = async (
 		signal,
 	)
 	const output = started.output.trim()
-	return started.ok && output.endsWith("started") ? undefined : output
+	if (output === "") {
+		throw new Error(
+			"The machine did not answer in time, so the process may be running. List the processes before you start it again.",
+		)
+	}
+	if (output.endsWith(STOPPED_AT_START)) {
+		return `The process started and was stopped at once, because its state could not be written: ${output.slice(0, -STOPPED_AT_START.length).trim()}`
+	}
+	return output.endsWith("started") ? undefined : `The process did not start: ${output}`
 }
 
 // Room for the machine to end the script that waits, after the wait itself.
@@ -457,7 +469,7 @@ export const runProcessTool = async (
 			)
 			if (refused !== undefined) {
 				options.sawEnd(id)
-				return failed(`The process did not start: ${refused}`)
+				return failed(refused)
 			}
 			return answered(
 				`Started background process ${id}. Its output goes to ${PROCESS_DIRECTORY}/${id}.log; read it with process_read, wait for a line with process_watch.${wakes ? " A message will tell you when it ends, so you may end your turn." : ""}`,

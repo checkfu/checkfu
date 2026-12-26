@@ -16,6 +16,7 @@ const prefixes = {
 	artifact: "art",
 	automation: "auto",
 	environment: "env",
+	inbound_channel: "inc",
 	file: "file",
 	memory_store: "memstore",
 	session: "sess",
@@ -41,8 +42,9 @@ const keyedCreationId = (
 	const prefix = prefixes[resource]
 	const operation = resource === "file" ? "upload" : "create"
 	const id = idempotentId(digest, prefix, [operation, resource, "id", ...scope, key])
-	return resource === "artifact" || resource === "file"
-		? Effect.map(id, (value) => value.slice(0, prefix.length + 1 + 32))
+	const digits = resource === "inbound_channel" ? 24 : 32
+	return resource === "artifact" || resource === "file" || resource === "inbound_channel"
+		? Effect.map(id, (value) => value.slice(0, prefix.length + 1 + digits))
 		: id
 }
 

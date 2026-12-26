@@ -31,6 +31,7 @@ import {
 	pathFilter,
 } from "./CodeMode.ts"
 import type { CodeModeToolDefinition } from "./CodeMode.ts"
+import { EXCLUDED_OPERATIONS } from "./generated/Excluded.ts"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "./generated/Tools.ts"
 import {
 	ApiBinding,
@@ -48,7 +49,7 @@ import {
 	toolError,
 	unreadableToolResult,
 } from "./GeneratedRuntime.ts"
-import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
+import type { ExcludedOperation, GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 
 export const MCP_PATH = "/mcp"
 
@@ -382,13 +383,15 @@ const QUERY_SYNONYMS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
 	["changed", ["audit"]],
 	["cost", ["usage"]],
 	["cron", ["automation"]],
-	["delete", ["archive"]],
+	["delete", ["archive", "remove"]],
 	["edit", ["update"]],
 	["error", ["issue"]],
 	["limit", ["budget"]],
 	["log", ["event", "audit"]],
+	["person", ["people", "member"]],
 	["remove", ["delete", "archive"]],
 	["reply", ["message"]],
+	["revoke", ["archive", "delete"]],
 	["retry", ["rerun"]],
 	["schedule", ["automation", "create"]],
 	["secret", ["credential", "vault"]],
@@ -397,7 +400,7 @@ const QUERY_SYNONYMS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
 	["start", ["create"]],
 	["transcript", ["event"]],
 	["undo", ["rollback", "restore"]],
-	["user", ["people"]],
+	["user", ["people", "member"]],
 	["who", ["audit"]],
 ])
 
@@ -417,7 +420,7 @@ const queryTerms = (query: string): ReadonlyArray<string> =>
  * title or path, then only in its description. A synonym counts one less than the word itself. A name whose
  * operation words the terms all name, along with its group, comes first.
  */
-const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>) => {
+const searchScore = (tool: ExcludedOperation, terms: ReadonlyArray<string>) => {
 	const [group = "", operation = ""] = tool.name.split("_", 2)
 	const operationWords = wordsOf(operation)
 	const groupWords = wordsOf(group)
@@ -449,6 +452,33 @@ const searchScore = (tool: GeneratedToolDescriptor, terms: ReadonlyArray<string>
 	}
 }
 
+type SearchScore = ReturnType<typeof searchScore>
+
+const byScore = (a: SearchScore, b: SearchScore) => b.matched - a.matched || b.weight - a.weight
+
+/** The operations left out of MCP that fit the terms better than `best`, the best endpoint's score. */
+const excludedFits = (
+	operations: ReadonlyArray<ExcludedOperation>,
+	terms: ReadonlyArray<string>,
+	best: SearchScore | undefined,
+): ReadonlyArray<ExcludedOperation> => {
+	const scored = operations
+		.map((operation) => ({ operation, score: searchScore(operation, terms) }))
+		.toSorted((a, b) => byScore(a.score, b.score))
+	const top = scored[0]?.score ?? { matched: 0, weight: 0 }
+	return byScore(top, best ?? { matched: 0, weight: 0 }) < 0
+		? scored.flatMap(({ operation, score }) => (byScore(score, top) === 0 ? [operation] : []))
+		: []
+}
+
+const isRemoval = ({ method, name }: GeneratedToolDescriptor) => {
+	const [verb] = wordsOf(name.slice(name.indexOf("_") + 1))
+	return method === "DELETE" || verb === "archive" || verb === "revoke"
+}
+
+/** What a request takes away from something else, such as "member" in "remove a member from the workspace". */
+const takenAway = (query: string) => /(\w+)\s+from\s/iu.exec(query)?.[1]?.toLowerCase()
+
 const requireWrite = Effect.gen(function* () {
 	const keys = Object.values(yield* callerCredentials)
 	if (keys.some((key) => /^(?:Bearer\s+)?cfom_r_/iu.test(key))) {
@@ -468,11 +498,17 @@ const makeCodeMode = (
 	const resolveOperation = (method: HttpMethod.HttpMethod, path: string) => {
 		const matched = findMatchingOperation(catalog, method, path)
 		if (matched === undefined) {
+			const excluded = findMatchingOperation(EXCLUDED_OPERATIONS, method, path)
 			return Effect.fail(
-				toolError(
-					"permission_error",
-					`${method} ${path} is not available over MCP. Use search to find an endpoint; some exist only in the dashboard, CLI or HTTP API.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`,
-				),
+				excluded === undefined
+					? toolError(
+							"not_found_error",
+							`MCP has no endpoint ${method} ${path}. Find the right path with search. Raw file uploads and downloads are only in the CLI and HTTP API.`,
+						)
+					: toolError(
+							"permission_error",
+							`${method} ${path} (${excluded.title}) is not available over MCP. Use the CLI or HTTP API for it.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`,
+						),
 			)
 		}
 		return includesOperation === undefined || includesOperation(matched)
@@ -516,13 +552,32 @@ const makeCodeMode = (
 							)
 							.filter(({ score }) => score.matched > 0)
 					const found = matching(queryTerms(query))
-					const unknownName = found.length === 0 && /^[a-z]+_\w+$/iu.test(query.trim())
+					const unknownName = found.length === 0 && /^[a-z]\w*(?:_|[A-Z])\w+$/u.test(query.trim())
 					const matches = unknownName ? matching(queryTerms(wordsOf(query).join(" "))) : found
-					const ranked = matches.toSorted(
+					const terms = queryTerms(unknownName ? wordsOf(query).join(" ") : query)
+					const excluded =
+						terms.length === 0 || matches.some(({ exact }) => exact)
+							? []
+							: excludedFits(
+									EXCLUDED_OPERATIONS.filter(
+										pathFilter(EXCLUDED_OPERATIONS, args.path_prefix),
+									).filter(({ method }) => methodFilter === undefined || method === methodFilter),
+									terms,
+									matches.map(({ score }) => score).toSorted(byScore)[0],
+								)
+					const taken = takenAway(query)
+					// Deleting or archiving something other than what the request names is the worst answer to it.
+					const removesOther = (tool: GeneratedToolDescriptor) =>
+						taken !== undefined &&
+						isRemoval(tool) &&
+						!wordsOf(`${tool.name} ${tool.title}`).some((word) => namesWord(taken, word))
+					const offered =
+						excluded.length > 0 ? matches.filter(({ tool }) => !isRemoval(tool)) : matches
+					const ranked = offered.toSorted(
 						(a, b) =>
 							Number(b.exact) - Number(a.exact) ||
-							b.score.matched - a.score.matched ||
-							b.score.weight - a.score.weight ||
+							Number(removesOther(a.tool)) - Number(removesOther(b.tool)) ||
+							byScore(a.score, b.score) ||
 							Number(a.tool.method === "DELETE") - Number(b.tool.method === "DELETE") ||
 							a.index - b.index,
 					)
@@ -544,14 +599,18 @@ const makeCodeMode = (
 						}))
 					const next = offset + endpoints.length
 					return {
-						...(unknownName
+						...(excluded.length > 0
 							? {
-									note: `This search has no endpoint named ${query.trim()}.${matches.length > 0 ? " The nearest are listed." : ""} Some endpoints exist only in the dashboard, CLI or HTTP API.`,
+									note: `Not available over MCP, though the closest to this search: ${excluded.map(({ method, path, title }) => `${title} (${method} ${path})`).join("; ")}. Use the CLI or HTTP API for it.${offered.length > 0 ? " Call an endpoint listed here only if it does what was asked." : ""}`,
 								}
-							: {}),
-						total: matches.length,
+							: unknownName
+								? {
+										note: `This search has no endpoint named ${query.trim()}.${matches.length > 0 ? " The nearest are listed." : ""} Some endpoints exist only in the dashboard, CLI or HTTP API.`,
+									}
+								: {}),
+						total: offered.length,
 						endpoints,
-						...(next < matches.length ? { next_offset: next } : {}),
+						...(next < offered.length ? { next_offset: next } : {}),
 					}
 				}),
 

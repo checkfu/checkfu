@@ -40,6 +40,7 @@ import {
 } from "@checkfu/sdk/AgentInput"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { AgentDraft as AgentDraftSchema, RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
+import { profileMissing } from "./AgentProfiles.ts"
 import { keyedAgent } from "./KeyedAgent.ts"
 import type { AgentDraft, CreateAgentBody, UpdateAgentBody } from "@checkfu/sdk/Api"
 import {
@@ -59,6 +60,7 @@ import * as Schema from "effect/Schema"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { MAX_SUBAGENT_NAME_LENGTH } from "../Harness/Subagents.ts"
 import { browserEnabled, browserWarnings } from "../Pi/PiBrowserBindings.ts"
+import { ObjectUpdating } from "../Placement.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import {
 	agentMemoryStoresField,
@@ -660,9 +662,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return yield* rejectArchived("Agent is archived and cannot be modified.", id)
 			}
 			if (updated.status === "version_conflict") {
+				const experiment = yield* tenant.getExperiment(workspaceId, id)
 				return yield* reject(
 					409,
-					"The version or experiment changed. Finish any running experiment before publishing.",
+					experiment?.state === "running"
+						? "The agent has a running experiment. Promote or discard it first."
+						: "The agent changed. Read it, then send this change again.",
 				)
 			}
 			if (updated.status !== "ok") {
@@ -688,6 +693,15 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			head: TenantAgentRecord,
 			fields: Publication,
 		) {
+			// A tenant object of v0.0.9 has neither setting, and would drop it and answer that it saved.
+			const storedFallbacks: string | undefined = head.model_fallbacks
+			if (
+				storedFallbacks === undefined &&
+				((fields.model_fallbacks ?? "[]") !== "[]" ||
+					typeof fields.max_tool_calls_per_turn === "number")
+			) {
+				return yield* Effect.die(new ObjectUpdating({ method: "updateAgentV2" }))
+			}
 			const updated = yield* tenants.forTenant(workspace).updateAgentV2({
 				...fields,
 				id,
@@ -1116,6 +1130,14 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			const nextModel = storedModel(resolvedModel)
 			const metadataJson =
 				metadata === undefined ? EMPTY_RESOURCE_METADATA : encodeResourceMetadata(metadata)
+			if (
+				existing === null &&
+				((nextModel.fallbacks ?? []).length > 0 || typeof maxToolCallsPerTurn === "number")
+			) {
+				// A tenant object of v0.0.9 would drop these too, and a new agent has no row to tell by. It lacks
+				// this method, so asking it for no files ends the request with a retry before the agent is saved.
+				yield* tenant.getFiles([])
+			}
 			const created = yield* tenant.createAgentV2({
 				id,
 				workspace_id: workspaceId,
@@ -1247,7 +1269,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				Effect.gen(function* () {
 					const [profile] = yield* profiles(params.agent_id, params.name)
 					if (!profile) {
-						return yield* reject(404, "Agent profile not found.")
+						return yield* profileMissing(params.agent_id, params.name)
 					}
 					return profile
 				}).pipe(handled),
@@ -1287,7 +1309,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (payload.type === "plan") {
 						const key = yield* randomId(random, "exp")
 						if (decodeAgentDraft(head.draft_json)?.base_version !== head.version) {
-							return yield* reject(409, "Save an agent draft before planning an experiment.")
+							return yield* reject(
+								409,
+								'Save the change to try as a draft first: update the agent with target "draft".',
+							)
 						}
 						const hash = yield* sha256Json(digest, head.draft_json)
 						if (

@@ -9,8 +9,9 @@ import type { ApiShape } from "../../src/Api.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { placedStub, placement } from "../../src/Placement.ts"
 import { TenantDO, TenantWorker } from "../../src/Tenant/TenantWorkerDef.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
-export class ApiRoleCaller extends Cloudflare.Worker<ApiRoleCaller, Record<never, never>>()(
+export class ApiRoleCaller extends Cloudflare.Worker<ApiRoleCaller, WorkerFixture>()(
 	"ApiRoleCaller",
 ) {}
 
@@ -196,7 +197,7 @@ export default ApiRoleCaller.make(
 				if (pathname.startsWith("/v1/")) {
 					const env = yield* Cloudflare.Workers.WorkerEnvironment
 					const binding = env["PlainApi"] as { fetch(request: Request): Promise<Response> }
-					const forwarded = yield* HttpServerRequest.toWeb(request)
+					const forwarded = yield* Effect.orDie(HttpServerRequest.toWeb(request))
 					const response = yield* Effect.promise(() => binding.fetch(forwarded))
 					return HttpServerResponse.fromWeb(response)
 				}

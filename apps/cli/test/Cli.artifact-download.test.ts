@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
+import { USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
 
 it.live(
@@ -90,9 +91,31 @@ it.live(
 				const absent = yield* download(path.join(root, "absent"), "missing.bin")
 				expect(absent.errorMessage).toContain("API error (404 not_found_error)")
 				expect(absent.errorMessage).toContain('version 2 has no file "missing.bin"')
+				const only = path.join(root, "only.bin")
+				const single = yield* run("artifacts", "download", "--artifact-id", artifact_id, "-o", only)
+				expect(single.exitCode, single.stderr).toBe(0)
+				expect(JSON.parse(single.stdout)).toMatchObject({ version: 2, file, path: only })
+				expect(yield* fs.readFileString(only)).toBe("replacement")
+				const two = yield* run(
+					"artifacts:versions",
+					"create",
+					"--artifact-id",
+					artifact_id,
+					"--current-version",
+					"2",
+					"--file",
+					JSON.stringify({ path: "a.txt", content: "a" }),
+					"--file",
+					JSON.stringify({ path: "b.txt", content: "b" }),
+				)
+				expect(two.exitCode, two.stderr).toBe(0)
+				const several = yield* run("artifacts", "download", "--artifact-id", artifact_id)
+				expect(several.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(several.stderr).toContain("version 3 has 2 files. Name one with --file;")
 				expect((yield* fs.readDirectory(root)).toSorted()).toEqual([
 					"latest.bin",
 					"older.bin",
+					"only.bin",
 					"source.bin",
 				])
 			}),

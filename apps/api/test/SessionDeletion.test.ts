@@ -22,7 +22,7 @@ import type { SessionTeardownService } from "../src/Session/Session.do.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
-import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { sessionDepCacheArchiveKey, sessionDepCachePrefix } from "../src/Session/SessionDepCache.ts"
@@ -837,7 +837,9 @@ describe("Durable session deletion", () => {
 							Layer.succeed(SessionClient, spySessionClient),
 							tenantMem.layer,
 							repoMem.layer,
-							SessionEventBusLive,
+							SessionEventBusRemoteLive.pipe(
+								Layer.provide(Layer.succeed(SessionClient, spySessionClient)),
+							),
 							Layer.succeed(Harness, harness),
 						]),
 					)
@@ -1047,7 +1049,7 @@ describe("Durable session deletion", () => {
 									sessionMem.layer,
 									tenantMem.layer,
 									repoMem.layer,
-									SessionEventBusLive,
+									SessionEventBusRemoteLive.pipe(Layer.provide(sessionMem.layer)),
 									Layer.succeed(Harness, makeStubHarness()),
 								]),
 							),
@@ -1143,9 +1145,16 @@ describe("Durable session deletion", () => {
 			priced: true,
 			cut: SUMMARY,
 		},
+		{
+			cost: "no answer for an hour",
+			arrives: false,
+			status: "settled",
+			priced: false,
+			openFor: 3_600_000,
+		},
 	] as const)(
 		"records a model call that was running when its session was deleted: $cost",
-		async ({ arrives, status, priced, cut = "req_cut" }) => {
+		async ({ arrives, status, priced, cut = "req_cut", openFor = 0 }) => {
 			let clockMs = 1_700_400_000_000
 			const tenantMem = makeTenantClientMemory(() => clockMs)
 			const reports: Array<readonly [string, unknown]> = []
@@ -1204,7 +1213,7 @@ describe("Durable session deletion", () => {
 						const request =
 							"INSERT INTO session_model_requests (request_id,turn,provider,model,status,cost_micro_usd,started_at) VALUES (?,1,'openai','gpt-4o-mini',?,?,?)"
 						sql.exec(request, "req_done", "settled", 100, clockMs)
-						sql.exec(request, cut, "started", 0, clockMs)
+						sql.exec(request, cut, "started", 0, clockMs - openFor)
 
 						yield* session.beginDeletion({ workspaceId: WORKSPACE_ID })
 						expect(session.store.getSnapshot()).toBeNull()
@@ -1298,7 +1307,7 @@ describe("Durable session deletion", () => {
 							sessionMem.layer,
 							tenantMem.layer,
 							Layer.succeed(RepoClient, flakyRepos),
-							SessionEventBusLive,
+							SessionEventBusRemoteLive.pipe(Layer.provide(sessionMem.layer)),
 							Layer.succeed(Harness, harness),
 						]),
 					)

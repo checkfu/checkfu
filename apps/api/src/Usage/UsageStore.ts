@@ -47,6 +47,11 @@ interface UsageFilter {
 	readonly automation_id?: AutomationId
 }
 
+/** `actor`: only the usage of the turns this person opened. */
+interface UsageListFilter extends UsageFilter {
+	readonly actor?: string
+}
+
 export interface UsageGroup extends UsageTotals {
 	readonly key: string
 }
@@ -93,7 +98,7 @@ export interface UsageSeriesResult {
 export interface UsageStoreService {
 	readonly record: (entry: UsageLedgerRow) => Effect.Effect<void>
 	readonly list: (
-		filter: UsageFilter,
+		filter: UsageListFilter,
 		options?: TenantUsageListOptions,
 	) => Effect.Effect<UsageListResult>
 	readonly series: (
@@ -219,7 +224,11 @@ export const makeUsageStoreMemory = () => {
 		list: (filter, options) =>
 			Effect.sync(() => {
 				const matching = [...rows.values()]
-					.filter((row) => matchesFilter(row, filter))
+					.filter(
+						(row) =>
+							matchesFilter(row, filter) &&
+							(filter.actor === undefined || row.actor === filter.actor),
+					)
 					.toSorted((a, b) =>
 						b.occurred_at_ms !== a.occurred_at_ms
 							? b.occurred_at_ms - a.occurred_at_ms

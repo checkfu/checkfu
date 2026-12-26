@@ -72,6 +72,7 @@ import type {
 	MessageRepeat,
 	SessionEventType,
 	TextBlock,
+	StopReason,
 } from "@checkfu/sdk/Schemas"
 import { AgentId } from "@checkfu/domain/Agent"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
@@ -520,7 +521,7 @@ const scheduledTime = Effect.fnUntraced(function* (at: string, index: number) {
 	if (ms === null || ms <= now || ms > now + MAX_MESSAGE_SCHEDULE_AHEAD_MS) {
 		return yield* reject(
 			400,
-			`events[${index}].scheduled_for must be a time in the future, at most 30 days ahead.`,
+			`Expected a time in the future, at most 30 days ahead\n  at events[${index}].scheduled_for`,
 		)
 	}
 	return ms
@@ -648,6 +649,15 @@ const extractMessageImages = (value: unknown): MessageImages | undefined => {
 	const filtered = value.filter(isMessageImage)
 	return filtered.length === 0 ? undefined : filtered
 }
+
+/** Why a turn that ended did so. A person's interrupt is end_turn on the wire, and says so beside it. */
+const idleStop = (event: {
+	readonly stop_reason?: unknown
+	readonly interrupted_by_user?: unknown
+}): { readonly stop_reason: StopReason; readonly interrupted?: true } =>
+	event.interrupted_by_user === true
+		? { stop_reason: { type: "end_turn" }, interrupted: true }
+		: { stop_reason: { type: normalizeIdleStopType(extractStopReasonType(event.stop_reason)) } }
 
 const decodeBudgetStop = Schema.decodeUnknownOption(BudgetStop)
 
@@ -829,9 +839,14 @@ const rejectSummarySpend = (sessionId: SessionId, by: SummaryRefusal) => {
 }
 
 const noWaitingMessage = (sessionId: string, inputId: string) =>
-	`No message ${inputId} waits in session ${sessionId}; it may have joined a turn.`
+	`No message ${inputId} waits in session ${sessionId}. It joined a turn, was cancelled or was dropped after an hour in the queue, or was never sent to this session.`
 
 const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
+const UNREAD_MACHINE: MachineStatus = {
+	services: [],
+	machine: { state: "unreadable" },
+	working: true,
+}
 
 const queueFields = <const Reason extends string>(
 	queue: { readonly reason: Reason; readonly position?: number } | null,
@@ -1090,12 +1105,7 @@ export const serializeSessionEvent = (
 				: {
 						...base,
 						type,
-						stop_reason: {
-							type:
-								event.interrupted_by_user === true
-									? "end_turn"
-									: normalizeIdleStopType(stopReasonType),
-						},
+						...idleStop(event),
 						turn,
 						stop_details: null,
 						...budgetStopField(event.budget_stop),
@@ -1404,9 +1414,7 @@ const storedEventOf = (
 			return {
 				...base,
 				type,
-				stop_reason: {
-					type: parsed.interrupted_by_user === true ? "end_turn" : normalizeIdleStopType(stopType),
-				},
+				...idleStop(parsed),
 				turn,
 				stop_details: null,
 				...budgetStopField(parsed.budget_stop),
@@ -2193,9 +2201,23 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					.workspaceProcess(id, { turn: session.turn }, call)
 					.pipe(
 						Effect.catchTag("HarnessCallFailed", () =>
-							reject(503, "The session's machine could not be reached. Try again."),
+							reject(
+								503,
+								call.type === "start"
+									? `The answer to this start was lost, so the process may be running. List the session's processes with GET /v1/sessions/${id}/processes before you start it again.`
+									: "The session's machine could not be reached. Try again.",
+							),
 						),
 					)
+				if (answer.type === "paused") {
+					return yield* rejectWorkspacePaused(session.workspace_id)
+				}
+				if (answer.type === "unavailable") {
+					return yield* reject(
+						503,
+						`${call.type === "start" ? "The process did not start: the session's machine could not be started." : "The session's machine could not be reached."} ${answer.reason}`,
+					)
+				}
 				if (answer.type === "refused") {
 					return yield* reject(409, answer.message)
 				}
@@ -2632,7 +2654,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return startPage.data.find((candidate) => startIdOf(candidate) === startId)?.eventId
 			})
 
-		const changeContext = (sessionId: SessionId, change: ContextChange) =>
+		const changeContext = (
+			sessionId: SessionId,
+			change: ContextChange,
+			idempotency?: { readonly key_hash: string; readonly fingerprint: string },
+		) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
 				if (change._tag === "Compact" && (yield* tenants.workspacePaused(workspaceId))) {
@@ -2642,6 +2668,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					session_id: sessionId,
 					workspace_id: workspaceId,
 					change,
+					...(idempotency === undefined ? {} : { idempotency }),
 				})
 				switch (result.status) {
 					case "changed":
@@ -2668,6 +2695,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					case "unavailable":
 						return yield* reject(503, "The session's context could not be reached. Try again.")
+					case "conflict":
+						return yield* reusedKey
 					case "spend_refused":
 						return yield* rejectSummarySpend(sessionId, result.by)
 				}
@@ -2750,12 +2779,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const workspaceId = yield* CurrentWorkspace
 				if (payload.metadata !== undefined && SUBAGENT_PARENT_KEY in payload.metadata) {
 					return yield* rejectParentKey
-				}
-				if (
-					(payload.initial_events ?? []).length > 0 &&
-					(yield* tenants.workspacePaused(workspaceId))
-				) {
-					return yield* rejectWorkspacePaused(workspaceId)
 				}
 				const agent = payload.agent
 				const rawAgentId = typeof agent === "string" ? agent : agent.id
@@ -2955,6 +2978,40 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 				})
 
+				/** Sends the request's messages to the session. A refusal of the first turn names the session. */
+				const sendInitial = Effect.fnUntraced(function* (
+					images: ReadonlyArray<ReadonlyArray<MessageImage>>,
+				) {
+					const sent = yield* runner.sendInitialMessages({
+						session_id: id,
+						workspace_id: workspaceId,
+						messages: messages.map((blocks, idx) => {
+							const imgs = images[idx] ?? []
+							const actor = payload.initial_events?.[idx]?.actor
+							return {
+								text: blocks.map((b) => b.text).join("\n"),
+								blocks,
+								...(imgs.length > 0 ? { images: imgs } : {}),
+								...(actor === undefined ? {} : { actor }),
+								...initialEventIds(idx),
+							}
+						}),
+					})
+					if (sent.concurrency_limited !== undefined) {
+						return yield* rejectFirstTurn(
+							workspaceId,
+							id,
+							{ status: "concurrency_limited", limit: sent.concurrency_limited.limit },
+							repeatWith,
+						)
+					}
+					if (sent.refused !== undefined) {
+						return yield* sent.refused.status === "workspace_paused"
+							? rejectFirstTurn(workspaceId, id, sent.refused, repeatWith)
+							: rejectRefusedMessage(runner, id, workspaceId, sent.refused)
+					}
+				})
+
 				/** Answers for the session that is there. Before its first turn it still takes the request's messages and tokens. */
 				const answerExisting = Effect.fnUntraced(function* (existingSnap: SessionViewSnapshot) {
 					if (payload.if_exists === "fail") {
@@ -2965,32 +3022,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							return
 						}
 						const retryImages = imageCount === 0 ? [] : yield* storeInitialImages(id, request)
-						const resent = yield* runner.sendInitialMessages({
-							session_id: id,
-							workspace_id: workspaceId,
-							messages: messages.map((blocks, idx) => {
-								const imgs = retryImages[idx] ?? []
-								const actor = payload.initial_events?.[idx]?.actor
-								return {
-									text: blocks.map((b) => b.text).join("\n"),
-									blocks,
-									...(imgs.length > 0 ? { images: imgs } : {}),
-									...(actor === undefined ? {} : { actor }),
-									...initialEventIds(idx),
-								}
-							}),
-						})
-						if (resent.concurrency_limited !== undefined) {
-							return yield* rejectFirstTurn(
-								workspaceId,
-								id,
-								{ status: "concurrency_limited", limit: resent.concurrency_limited.limit },
-								repeatWith,
-							)
-						}
-						if (resent.refused !== undefined) {
-							return yield* rejectRefusedMessage(runner, id, workspaceId, resent.refused)
-						}
+						yield* sendInitial(retryImages)
 					})
 					if (idempotencyKey === undefined) {
 						if (existingSnap.turn === 0 && existingSnap.status === "idle") {
@@ -3045,6 +3077,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (existingSnap !== null) {
 						return yield* answerExisting(existingSnap)
 					}
+				}
+				if (messages.length > 0 && (yield* tenants.workspacePaused(workspaceId))) {
+					return yield* rejectWorkspacePaused(workspaceId)
 				}
 
 				const vaultIds = [...new Set(payload.vault_ids)]
@@ -3218,34 +3253,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				yield* storeTokens(resources)
 
 				if (firstMessage !== undefined) {
-					const sent = yield* runner.sendInitialMessages({
-						session_id: id,
-						workspace_id: workspaceId,
-						messages: messages.map((blocks, idx) => {
-							const imgs = initialImages[idx] ?? []
-							const actor = payload.initial_events?.[idx]?.actor
-							return {
-								text: blocks.map((b) => b.text).join("\n"),
-								blocks,
-								...(imgs.length > 0 ? { images: imgs } : {}),
-								...(actor === undefined ? {} : { actor }),
-								...initialEventIds(idx),
-							}
-						}),
-					})
-					if (sent.concurrency_limited !== undefined) {
-						return yield* rejectFirstTurn(
-							workspaceId,
-							id,
-							{ status: "concurrency_limited", limit: sent.concurrency_limited.limit },
-							repeatWith,
-						)
-					}
-					if (sent.refused !== undefined) {
-						return yield* sent.refused.status === "workspace_paused"
-							? rejectFirstTurn(workspaceId, id, sent.refused, repeatWith)
-							: rejectRefusedMessage(runner, id, workspaceId, sent.refused)
-					}
+					yield* sendInitial(initialImages)
 				}
 
 				const creationReceipt = {
@@ -3447,7 +3455,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					issues.data,
 					agent.has_system ? agent.system : "",
 				)
-				const rows =
+				const listed =
 					set === null
 						? []
 						: yield* tenant.listEvalRuns(workspaceId, set.id, {
@@ -3459,6 +3467,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									systems: suggestions.map(({ system }) => system),
 								},
 							})
+				// A tenant object of v0.0.9 lists the set's newest runs, whichever agent they test.
+				const rows = listed.filter(
+					(run) =>
+						run.agent_id === agentId &&
+						run.agent_version === agent.version &&
+						run.eval_set_version === set?.version,
+				)
 				const read = yield* Effect.forEach(rows, ({ id }) => readEvalRun(workspaceId, id), {
 					concurrency: 4,
 				})
@@ -4007,11 +4022,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const view = yield* retrieve(params.session_id)
 					const read = Option.getOrUndefined(workspaces)?.machineStatus
-					const status =
+					const { services, machine, working } =
 						view.turn === 0 || read === undefined
 							? NO_MACHINE
-							: yield* read(params.session_id).pipe(Effect.orElseSucceed(() => null))
-					const { services, machine } = status ?? NO_MACHINE
+							: yield* read(params.session_id).pipe(Effect.orElseSucceed(() => UNREAD_MACHINE))
 					return {
 						...view,
 						...(services.length === 0 ? {} : { services }),
@@ -4019,7 +4033,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							? {}
 							: {
 									machine:
-										machine.state === "asleep"
+										machine.state === "asleep" || machine.state === "unreadable"
 											? machine
 											: machine.state === "unknown"
 												? {
@@ -4036,7 +4050,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																: DateTime.makeUnsafe(machine.sleepsAt),
 													},
 								}),
-						settled: status !== null && !status.working && (yield* settledSession(view)),
+						settled: !working && (yield* settledSession(view)),
 					}
 				}).pipe(handled),
 			)
@@ -4176,10 +4190,22 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return yield* sessionView(yield* existing(sessionId), agent)
 				}).pipe(handled),
 			)
-			.handle("compact", ({ params, payload }) =>
-				changeContext(params.session_id, {
-					_tag: "Compact",
-					...(payload.instructions === undefined ? {} : { instructions: payload.instructions }),
+			.handle("compact", ({ params, payload, headers }) =>
+				Effect.gen(function* () {
+					const key = headers["idempotency-key"]
+					return yield* changeContext(
+						params.session_id,
+						{
+							_tag: "Compact",
+							...(payload.instructions === undefined ? {} : { instructions: payload.instructions }),
+						},
+						key === undefined
+							? undefined
+							: {
+									key_hash: yield* sha256Json(digest, ["compact-key", params.session_id, key]),
+									fingerprint: yield* canonicalJsonDigest(digest, payload),
+								},
+					)
 				}).pipe(handled),
 			)
 			.handle("resetContext", ({ params, payload }) =>

@@ -10,6 +10,7 @@ import {
 import * as TestClock from "effect/testing/TestClock"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 import { makeAutomationStore } from "../src/Workflow/AutomationStore.ts"
+import { parseDecisionAnswers } from "../src/Workflow/DecisionAnswers.ts"
 import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
 import { PlatformPage, PlatformDriver } from "../src/Workflow/PlatformDispatch.ts"
 import { ARCHIVED } from "@checkfu/domain/Listing"
@@ -4154,7 +4155,7 @@ it("refuses to delete an environment while a live automation uses it, and delete
 					409,
 					{
 						type: "conflict_error",
-						message: `Automation ${automation.id} still references this resource.`,
+						message: `Automation ${automation.id} still references this resource. Change or archive that Automation first.`,
 						code: "automation_dependency_in_use",
 						automation_id: automation.id,
 					},
@@ -6426,7 +6427,7 @@ it("refuses to archive an agent or environment used only by a workflow node, wit
 				expect(result.status).toBe(409)
 				expect(result.body.error).toEqual({
 					type: "conflict_error",
-					message: `Automation ${created.body.id} still references this resource.`,
+					message: `Automation ${created.body.id} still references this resource. Change or archive that Automation first.`,
 					code: "automation_dependency_in_use",
 					automation_id: created.body.id,
 				})
@@ -6644,11 +6645,15 @@ it(
 	{ timeout: 60_000 },
 	() => {
 		const requests: Array<string> = []
+		let failing: string | undefined
 		const judge: typeof fetch = async (input, init) => {
 			const body = Schema.decodeUnknownSync(Schema.Struct({ state: Schema.String }))(
 				await new Request(input, init).json(),
 			)
 			requests.push(body.state)
+			if (body.state === failing) {
+				return new Response(null, { status: 400 })
+			}
 			return Response.json({
 				answers: { answer: { type: "noul", noul: body.state === "keep" ? 0.93 : 0.58 } },
 				usage: { input_tokens: 10 },
@@ -6699,17 +6704,18 @@ it(
 					expect(calibrated.body).toMatchObject({ samples: 2, ignored: 0, suggested_sure_at: 0.7 })
 					expect(calibrated.body).toHaveProperty("candidates")
 					expect(requests).toEqual(["keep", "discard"])
-					const updated = yield* call(apiFetch, "POST", path, {
-						start: graph.start,
-						nodes: {
-							...graph.nodes,
-							gate: {
-								...graph.nodes.gate,
-								question: { type: "yes_no", ask: "Does this meet the revised criteria?" },
-							},
-						},
-					})
-					expect(updated.status).toBe(200)
+					const askInstead = (ask: string) =>
+						Effect.gen(function* () {
+							const updated = yield* call(apiFetch, "POST", path, {
+								start: graph.start,
+								nodes: {
+									...graph.nodes,
+									gate: { ...graph.nodes.gate, question: { type: "yes_no", ask } },
+								},
+							})
+							expect(updated.status).toBe(200)
+						})
+					yield* askInstead("Does this meet the revised criteria?")
 					const budget = yield* call<TokenBudget>(
 						apiFetch,
 						"POST",
@@ -6725,6 +6731,11 @@ it(
 					expect(requests.slice(2).toSorted()).toEqual(["discard", "keep"])
 					expect((yield* spent()).body.spent_units).toBe(before + 20)
 
+					// The answers are kept, also for a question that was changed and then changed back.
+					expect((yield* call(apiFetch, "GET", route)).body).toEqual(calibrated.body)
+					expect(requests).toHaveLength(4)
+
+					yield* askInstead("Is this worth keeping?")
 					yield* call(apiFetch, "POST", budgetPath, { hard_limit: 1 })
 					const refused = yield* call<ErrorBody>(apiFetch, "GET", route)
 					expect(refused.status).toBe(429)
@@ -6732,6 +6743,25 @@ it(
 					expect(requests).toHaveLength(4)
 					yield* call(apiFetch, "POST", budgetPath, { hard_limit: 1_000_000 })
 
+					failing = "keep"
+					expect((yield* call(apiFetch, "GET", route)).status).toBe(503)
+					failing = undefined
+					expect(requests.splice(4).toSorted()).toEqual(["discard", "keep"])
+					expect((yield* call(apiFetch, "GET", route)).body).toEqual(calibrated.body)
+					expect(requests.splice(4)).toEqual(["keep"])
+					yield* askInstead("Does this meet the revised criteria?")
+					expect((yield* call(apiFetch, "GET", route)).body).toEqual(calibrated.body)
+					expect(requests).toHaveLength(4)
+
+					const automation = (yield* AutomationClient).forAutomation(saved.body.id)
+					const answers = automation.getDecisionFeedback(`answers:${saved.body.id}:gate`)
+					const runsAnswered = Effect.map(answers, (raw) =>
+						Object.values(parseDecisionAnswers(raw).questions).map((runs) => Object.keys(runs)),
+					)
+					expect(yield* runsAnswered).toEqual([
+						["1", "2"],
+						["1", "2"],
+					])
 					const [first, second] = runPaths
 					const detail = yield* call(apiFetch, "GET", first!)
 					const firstDelivery = `${first}/delivery`
@@ -6744,6 +6774,12 @@ it(
 							body: { deleted: true },
 						})
 					}
+					expect(yield* runsAnswered).toEqual([["2"], ["2"]])
+					// One that was still being asked for when the delivery was deleted
+					yield* automation.recordDecisionAnswers(`${saved.body.id}:gate`, "late", {
+						1: { yes: 0.9 },
+					})
+					expect((yield* runsAnswered).flat()).not.toContain("1")
 					expect((yield* call(apiFetch, "GET", firstDelivery)).status).toBe(404)
 					expect(yield* call(apiFetch, "GET", first!)).toEqual(detail)
 					expect((yield* call(apiFetch, "GET", `${second}/delivery`)).body).toMatchObject({
@@ -6759,7 +6795,7 @@ it(
 						samples: 1,
 						ignored: 1,
 					})
-					expect(requests.slice(4)).toEqual(["discard"])
+					expect(requests).toHaveLength(4)
 					const firstRunId = first!.slice("/v1/automation_runs/".length)
 					const firstRunDetails = yield* (yield* AutomationClient).forRun(firstRunId).getDetails()
 					expect(firstRunDetails).toMatchObject({ delivery_erased: true, delivery_body: null })
@@ -6776,10 +6812,86 @@ it(
 						headers: AUTH_HEADERS,
 					})
 					expect(clear.status).toBe(200)
+					expect(yield* answers).toBeNull()
 					expect((yield* call(apiFetch, "GET", route)).body).toMatchObject({
 						samples: 0,
 						suggested_sure_at: null,
 					})
+				}),
+			undefined,
+			judge,
+		)
+	},
+)
+
+it(
+	"reads a kept answer by the option it was given for when the options change places",
+	{ timeout: 30_000 },
+	() => {
+		let asked = 0
+		const judge: typeof fetch = async () => {
+			asked += 1
+			return Response.json({
+				answers: { answer: { type: "choice", probabilities: { keep: 0.93, drop: 0.07 } } },
+				usage: { input_tokens: 10 },
+			})
+		}
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const workflow = (ask: string, options: Record<string, string>, sure_at: number) => ({
+						name: "Sort",
+						start: "gate",
+						nodes: {
+							gate: {
+								type: "decide",
+								input: "{{trigger.body.item}}",
+								question: { type: "choose", ask, options, sure_at },
+								then: { keep: null, drop: null, unsure: null },
+							},
+						},
+					})
+					const options = { keep: "Keep it", drop: "Drop it" }
+					const saved = yield* call<AutomationBody>(
+						apiFetch,
+						"POST",
+						"/v1/automations",
+						workflow("Which?", options, 0.7),
+					)
+					expect(saved.status).toBe(201)
+					const path = `/v1/automations/${saved.body.id}`
+					const queued = yield* call<RunBody>(apiFetch, "POST", `${path}/run_with_input`, {
+						input: { item: "a" },
+					})
+					const label = yield* call(
+						apiFetch,
+						"POST",
+						`/v1/automation_runs/${queued.body.id}/steps/gate/feedback`,
+						{ expected_exit: "keep" },
+					)
+					expect(label.status).toBe(200)
+					const calibrateWith = (order: Record<string, string>, sure_at: number) =>
+						Effect.gen(function* () {
+							const updated = yield* call(
+								apiFetch,
+								"POST",
+								path,
+								workflow("Which one?", order, sure_at),
+							)
+							expect(updated.status).toBe(200)
+							return yield* call<{ candidates: ReadonlyArray<unknown> }>(
+								apiFetch,
+								"GET",
+								`${path}/nodes/gate/calibration`,
+							)
+						})
+					const first = yield* calibrateWith(options, 0.7)
+					expect(first.body.candidates).toContainEqual(
+						expect.objectContaining({ sure_at: 0.7, accuracy: 1 }),
+					)
+					const swapped = yield* calibrateWith({ drop: "Drop it", keep: "Keep it" }, 0.8)
+					expect(swapped.body.candidates).toEqual(first.body.candidates)
+					expect(asked).toBe(2)
 				}),
 			undefined,
 			judge,
@@ -7287,6 +7399,26 @@ it("says on an Automation how its newest ended run did, an agent's turn included
 				expect(failed).toMatchObject({ id: second.body.id, run: 2, outcome: "failed" })
 				const run = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${second.body.id}`)
 				expect(run.body).toMatchObject({ status: "started", first_turn: { status: "failed" } })
+				expect(
+					yield* call(apiFetch, "POST", `/v1/automation_runs/${second.body.id}/recover`),
+				).toMatchObject({
+					status: 409,
+					body: { error: { message: expect.stringContaining("The turn failed in the session") } },
+				})
+				const session = second.body.session_id!
+				const turn = `srun_${session}_1`
+				expect(yield* call(apiFetch, "GET", `/v1/automation_runs/${turn}`)).toMatchObject({
+					status: 404,
+					body: {
+						error: {
+							message: `Automation run ${turn} not found. The ID names a run of a session: read it at GET /v1/sessions/${session}/runs/${turn}.`,
+						},
+					},
+				})
+				expect(yield* call(apiFetch, "GET", `/v1/sessions/${session}/runs/${turn}`)).toMatchObject({
+					status: 200,
+					body: { error: null, stop_reason: { type: "refusal" } },
+				})
 
 				const automation = (yield* AutomationClient).forAutomation(id)
 				yield* automation.recordRunEnd(first.body.id, "succeeded")
@@ -7724,7 +7856,7 @@ describe("Automations API", () => {
 						expect(refused.status).toBe(409)
 						expect(refused.body.error).toEqual({
 							type: "conflict_error",
-							message: `Automation ${id} still references this resource.`,
+							message: `Automation ${id} still references this resource. Change or archive that Automation first.`,
 							code: "automation_dependency_in_use",
 							automation_id: id,
 						})
@@ -9507,6 +9639,9 @@ describe("Automations API", () => {
 					session_id: null,
 					error: { type: "agent_unavailable" },
 				})
+				expect(runs.body.data[0]?.steps).toMatchObject([
+					{ type: "agent", exit: "error", error: runs.body.data[0]?.error },
+				])
 				for (const path of [
 					`/v1/automation_runs/${queued.body.id}`,
 					`/v1/automations/${id}/runs/${queued.body.run}`,

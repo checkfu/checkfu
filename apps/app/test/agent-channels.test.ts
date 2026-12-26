@@ -323,6 +323,8 @@ describe("adding a channel", () => {
 		expect(button(view.container, "Connect").disabled).toBe(false)
 	})
 
+	const catalogCredentials = "/v1/vaults/vlt_channel/catalog_credentials"
+
 	const mountTelegram = async (create: () => Promise<{ status?: number; body: unknown }>) => {
 		const sent = stubApi((request) => {
 			const path = pathOf(request)
@@ -372,6 +374,46 @@ describe("adding a channel", () => {
 		const { sent, view } = await mountTelegram(create)
 		await view.findByText(/The channel may have been added/u, undefined, wait)
 		expect(sent.filter(({ method }) => method === "DELETE")).toEqual([])
+
+		// The same values repeat both writes. An edited secret, or a try after a refusal, is a new request.
+		const keys = async (count: number) => {
+			await submit(view.container.querySelector("form"))
+			await waitFor(() => expect(posts(sent, "/v1/inbound_channels")).toHaveLength(count), wait)
+			await waitFor(() => expect(button(view.container, "Connect").disabled).toBe(false), wait)
+			return [catalogCredentials, "/v1/inbound_channels"].map((path) =>
+				posts(sent, path).at(-1)?.headers.get("idempotency-key"),
+			)
+		}
+		const first = [catalogCredentials, "/v1/inbound_channels"].map((path) =>
+			posts(sent, path)[0]?.headers.get("idempotency-key"),
+		)
+		expect(first[1]).toMatch(/^\S{1,128}$/u)
+		expect(await keys(2)).toEqual(first)
+		await type(
+			view.getByLabelText<HTMLInputElement>("Telegram bot token"),
+			"123456:telegram-another-token",
+		)
+		const edited = await keys(3)
+		expect(edited[0]).not.toBe(first[0])
+		expect(edited[1]).not.toBe(first[1])
+	})
+
+	it("makes a new request after a refusal, whose stored token is gone", async () => {
+		const { sent, view } = await mountTelegram(() =>
+			Promise.resolve({
+				status: 400,
+				body: { error: { type: "invalid_request_error", message: "Not a bot." } },
+			}),
+		)
+		await view.findByText("Not a bot.", undefined, wait)
+		await submit(view.container.querySelector("form"))
+		await waitFor(() => expect(posts(sent, "/v1/inbound_channels")).toHaveLength(2), wait)
+		for (const path of [catalogCredentials, "/v1/inbound_channels"]) {
+			const [first, second] = posts(sent, path).map(({ headers }) => headers.get("idempotency-key"))
+			expect(first).toBeTruthy()
+			expect(second).toBeTruthy()
+			expect(second).not.toBe(first)
+		}
 	})
 
 	it("keeps the token of a channel that may exist when the page is left during the save", async () => {
@@ -389,6 +431,7 @@ describe("adding a channel", () => {
 	})
 
 	it("creates a Slack channel before its app and opens the channel's page", async () => {
+		let lost = true
 		const sent = stubApi((request) => {
 			const path = pathOf(request)
 			if (path.startsWith("/v1/catalog_entries/")) {
@@ -398,6 +441,10 @@ describe("adding a channel", () => {
 				return { body: { data: [environment("env_newest", "Newest")], next_page: null } }
 			}
 			if (path === "/v1/inbound_channels") {
+				if (lost) {
+					lost = false
+					throw new TypeError("Failed to fetch")
+				}
 				return { status: 201, body: { ...created("slack"), registration: { status: "pending" } } }
 			}
 			return { body: { data: [], next_page: null } }
@@ -418,13 +465,18 @@ describe("adding a channel", () => {
 			wait,
 		)
 		await click(button(view.container, "Create Slack app"))
+		await view.findByText(/The channel may have been added/u, undefined, wait)
+		await click(button(view.container, "Create Slack app"))
 		await waitFor(
 			() => expect(view.location().url).toBe(`/agents/${agent}?view=channels&channel=${channelId}`),
 			wait,
 		)
-		expect(posts(sent, "/v1/inbound_channels").map(({ body }) => body)).toEqual([
-			{ type: "slack", agent_id: agent, environment_id: "env_newest" },
-		])
+		const creates = posts(sent, "/v1/inbound_channels")
+		const body = { type: "slack", agent_id: agent, environment_id: "env_newest" }
+		expect(creates.map((request) => request.body)).toEqual([body, body])
+		const [first, second] = creates.map(({ headers }) => headers.get("idempotency-key"))
+		expect(first).toBeTruthy()
+		expect(second).toBe(first)
 		expect(sent.filter(({ path }) => path.includes("/vaults"))).toEqual([])
 	})
 
@@ -544,6 +596,25 @@ describe("a created channel", () => {
 		const reads = sent.filter((request) => pathOf(request).endsWith("/conversations")).length
 		await vi.advanceTimersByTimeAsync(30_000)
 		expect(sent.filter((request) => pathOf(request).endsWith("/conversations")).length).toBe(reads)
+	})
+
+	it("asks for no setup once a message came in, and keeps the steps at hand", async () => {
+		stubChannel(() => [
+			{
+				type: "channel_conversation",
+				id: "chc_" + "1".repeat(48),
+				channel_id: channelId,
+				kind: "direct",
+				session_id: "ses_first",
+				last_activity_at: at,
+			},
+		])
+		const view = await mountDetail()
+		await view.findByText("Connected — first message received", undefined, wait)
+		expect(view.queryByText("Still to do at Slack")).toBeNull()
+		const steps = view.getByText("Setup steps at Slack").closest("details")
+		expect(steps?.open).toBe(false)
+		expect(steps?.textContent).toContain("Open App Home.")
 	})
 
 	it("stops waiting after a few minutes and checks again on demand", async () => {
@@ -1089,6 +1160,25 @@ describe("a channel set up by hand", () => {
 		expect(failure).toBeDefined()
 	})
 
+	it.each([
+		["agent_archived", /The last delivery failed: the agent is archived\./u],
+		["workspace_paused", /The last delivery failed: the workspace is paused\./u],
+		["turn_failed", /The last delivery failed: the agent's turn failed or was stopped/u],
+	])("says what %s means", async (reason, text) => {
+		stubCustom([event(2, "failed", reason), event(1, "received")], [conversation])
+		const view = await mountView(
+			`/agents/${agent}?view=channels&channel=${channelId}`,
+			(container) =>
+				BrowserHost.mountEffect(
+					ChannelDetail,
+					Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+					container,
+				),
+		)
+		const failure = await view.findByText(text, undefined, wait)
+		expect(failure).toBeDefined()
+	})
+
 	it("says what open conversations run, changes it, and names one that could not move", async () => {
 		let saved: "follow" | "keep" = "keep"
 		let failing = false
@@ -1164,6 +1254,62 @@ describe("a channel set up by hand", () => {
 		await click(keep)
 		await view.findByText(/Open conversations stay on the version/u, undefined, wait)
 		expect(view.container.textContent).not.toContain(refused)
+	})
+
+	it("lists the recent events with their reasons and loads the older ones on demand", async () => {
+		const older = "che_" + "9".repeat(24)
+		stubApi((request) => {
+			const path = pathOf(request)
+			if (path === `/v1/inbound_channels/${channelId}`) {
+				return { body: custom }
+			}
+			if (path === `/v1/inbound_channels/${channelId}/conversations`) {
+				return { body: { data: [conversation], next_page: null } }
+			}
+			if (path === `/v1/inbound_channels/${channelId}/events`) {
+				return request.path.includes(`page=${older}`)
+					? { body: { data: [event(1, "received")], next_page: null } }
+					: {
+							body: {
+								data: [
+									event(5, "postponed", "a_reason_from_later"),
+									{ ...event(4, "replied"), session_id: "sess_bridge", sender: "U7" },
+									event(3, "failed", "reply_refused"),
+									event(2, "ignored", "sender_not_admitted"),
+								],
+								next_page: older,
+							},
+						}
+			}
+			return { status: 404, body: { type: "error", error: { type: "not_found_error" } } }
+		})
+		const view = await mountView(
+			`/agents/${agent}?view=channels&channel=${channelId}`,
+			(container) =>
+				BrowserHost.mountEffect(
+					ChannelDetail,
+					Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+					container,
+				),
+		)
+		const table = await view.findByRole("table", { name: "Recent events" }, wait)
+		const cells = () =>
+			[...table.querySelectorAll("tbody tr")].map((row) =>
+				[...row.querySelectorAll("td")].slice(0, 4).map((cell) => cell.textContent),
+			)
+		expect(cells()).toEqual([
+			["postponed", "a_reason_from_later", "—", "—"],
+			["Replied", "—", "U7", "Open session"],
+			["Failed", "the vendor refused the reply", "—", "—"],
+			["Ignored", "the sender is not admitted", "—", "—"],
+		])
+		expect(table.querySelector("a")?.getAttribute("href")).toBe("/sessions/sess_bridge")
+		expect(view.queryByText(/The last delivery failed/u)).toBeNull()
+
+		await click(button(view.container, "Load older events"))
+		await waitFor(() => expect(cells()).toHaveLength(5), wait)
+		expect(cells()[4]).toEqual(["Received", "—", "—", "—"])
+		expect(view.queryByRole("button", { name: "Load older events" })).toBeNull()
 	})
 
 	it("shows no failure once a later reply went through", async () => {

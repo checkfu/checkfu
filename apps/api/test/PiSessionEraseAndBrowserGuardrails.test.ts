@@ -2,25 +2,16 @@ import { makeTestObjectState } from "../../../packages/pi/test/helpers/DurableOb
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type * as PiMcpModule from "@checkfu/pi/mcp"
 import type { PiHarnessSession } from "@checkfu/pi/pi"
+import { createProviderModels } from "@checkfu/pi/provider-runtime"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
-import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
-import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable"
-import type {
-	AgentChange,
-	Harness,
-	SignalResult,
-	SignalToken,
-	Storage,
-	TaskId,
-	ToolRegistration,
-	UserInput,
-} from "@earendil-works/pi-durable"
-import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
+import type { TranscriptContext } from "@earendil-works/pi-ai"
+import type { ToolRegistration } from "@earendil-works/pi-durable"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { getWorkerExport } from "alchemy/Workers/Worker"
 import { initializeAlarmCallbacks } from "alchemy/Workers/Workerd/AlarmCallback"
 import type * as Context from "effect/Context"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import { PiHarness } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
@@ -75,165 +66,7 @@ vi.mock("agents/browser/pi", () => ({
 	}),
 }))
 
-vi.mock("agents/lifecycle", () => {
-	class LifecycleCapability {
-		readonly name: string
-		lifecycle!: {
-			readonly ctx: { readonly storage: unknown }
-			readonly jobs: {
-				readonly get: (id: string) => { readonly time: number } | undefined
-				readonly push: (job: { readonly id: string; readonly time: number }) => Promise<void>
-			}
-		}
-		constructor(name: string) {
-			this.name = name
-		}
-	}
-	class Lifecycle {
-		readonly #host: { readonly ctx: unknown }
-		readonly #jobs = new Map<string, { readonly id: string; readonly time: number }>()
-		constructor(host: { readonly ctx: unknown }) {
-			this.#host = host
-		}
-		use(capability: LifecycleCapability) {
-			capability.lifecycle = {
-				ctx: this.#host.ctx as { readonly storage: unknown },
-				jobs: {
-					get: (id) => this.#jobs.get(id),
-					push: async (job) => {
-						this.#jobs.set(job.id, job)
-					},
-				},
-			}
-			return this
-		}
-		async alarm() {
-			return undefined
-		}
-	}
-	return { Lifecycle, LifecycleCapability }
-})
-
-vi.mock("agents/harness/pi", () => {
-	class PiHarness {
-		readonly #factory: (args: {
-			readonly storage: Storage
-			readonly context: typeof BACKGROUND_CONTEXT
-			readonly onWake: () => void
-		}) => Promise<Harness>
-		lifecycle!: {
-			readonly ctx: { readonly storage: Parameters<typeof openDurableObjectSqliteStorage>[0] }
-		}
-		#opened: Promise<Harness> | undefined
-
-		constructor(options: {
-			readonly harness: (args: {
-				readonly storage: Storage
-				readonly context: typeof BACKGROUND_CONTEXT
-				readonly onWake: () => void
-			}) => Promise<Harness>
-		}) {
-			this.#factory = options.harness
-		}
-
-		async pi(): Promise<Harness> {
-			if (this.#opened === undefined) {
-				this.#opened = (async () => {
-					const storage = await openDurableObjectSqliteStorage(this.lifecycle.ctx.storage, {
-						prefix: "pi_",
-					})
-					const opened = await this.#factory({
-						storage,
-						context: BACKGROUND_CONTEXT,
-						onWake: () => undefined,
-					})
-					opened.resume()
-					return opened
-				})()
-			}
-			return this.#opened
-		}
-
-		async root(options?: { readonly agent?: AgentChange }) {
-			const pi = await this.pi()
-			const existing = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
-			if (existing === undefined) {
-				await pi.root(
-					BACKGROUND_CONTEXT,
-					options?.agent === undefined ? {} : { agent: options.agent },
-				)
-				return { created: true }
-			}
-			return { created: false }
-		}
-
-		async submit(
-			input: UserInput,
-			options?: {
-				readonly operationId?: string
-				readonly whenBusy?: "followUp" | "steer" | "reject"
-				readonly onAbort?: "withdraw" | "keep"
-			},
-		) {
-			const pi = await this.pi()
-			const root = await pi.root(BACKGROUND_CONTEXT)
-			await root.submit(
-				{
-					type: "input",
-					content: input,
-					whenBusy: options?.whenBusy ?? "followUp",
-					onAbort: options?.onAbort ?? "keep",
-					...(options?.operationId === undefined ? {} : { requestId: options.operationId }),
-				},
-				BACKGROUND_CONTEXT,
-			)
-		}
-
-		async wait(operationId: string, options?: { readonly signal?: AbortSignal }) {
-			const pi = await this.pi()
-			const ctx =
-				options?.signal === undefined
-					? BACKGROUND_CONTEXT
-					: withAbortSignal(options.signal, BACKGROUND_CONTEXT)
-			const record = await pi.commit(
-				(tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, operationId),
-				ctx,
-			)
-			if (record === undefined) {
-				return { status: "unanswered" as const, reason: "not_found" }
-			}
-			const submission = await pi.submission(record.id, ctx)
-			if (submission === undefined) {
-				return { status: "unanswered" as const, reason: "not_found" }
-			}
-			const settled = await submission.wait(ctx)
-			return settled.status === "done"
-				? { status: "done" as const }
-				: { status: "unanswered" as const, reason: settled.reason }
-		}
-
-		async signal<T>(
-			taskId: TaskId,
-			token: SignalToken<T>,
-			key: string,
-			value: T,
-		): Promise<SignalResult> {
-			const pi = await this.pi()
-			return pi.signal(taskId, token, key, value, BACKGROUND_CONTEXT)
-		}
-
-		async dispose(): Promise<void> {
-			mockState.harnessDisposeCalls += 1
-			const opened = this.#opened
-			this.#opened = undefined
-			if (opened !== undefined) {
-				const pi = await opened.catch(() => undefined)
-				await pi?.close(BACKGROUND_CONTEXT)
-			}
-		}
-	}
-	return { PiHarness }
-})
+vi.mock("agents/lifecycle", () => import("../../../packages/pi/test/helpers/Lifecycle.ts"))
 
 vi.mock("@checkfu/pi/mcp", async (importOriginal) => {
 	const actual = await importOriginal<typeof PiMcpModule>()
@@ -316,9 +149,11 @@ const dummyNs = {
 	jurisdiction: () => dummyNs,
 }
 
-const scriptedModels = makeScriptedPiModels(async (model) =>
-	makeAssistantReply(model, null, "ok", 4, 2),
-)
+const sentContexts: Array<TranscriptContext> = []
+const scriptedModels = makeScriptedPiModels(async (model, context) => {
+	sentContexts.push(context)
+	return makeAssistantReply(model, null, "ok", 4, 2)
+})
 
 const cipherLayer = Layer.succeed(CustodyCipher, plaintextCustodyCipher)
 const TestPiSessionWorker = Cloudflare.Worker(
@@ -418,12 +253,18 @@ const bootPiSession = async (sessionId: string) => {
 	}
 }
 
+const dispose = PiHarness.prototype.dispose
+
 beforeEach(() => {
 	mockState.browserRunCalls = []
 	mockState.browserCloseCalls = 0
 	mockState.browserCloseError = undefined
 	mockState.mcpDisposeCalls = 0
 	mockState.harnessDisposeCalls = 0
+	vi.spyOn(PiHarness.prototype, "dispose").mockImplementation(async function (this: PiHarness) {
+		mockState.harnessDisposeCalls += 1
+		await dispose.call(this)
+	})
 })
 
 describe("PiSession.do.ts eraseConversation delegation", () => {
@@ -655,4 +496,142 @@ describe("Environment browser networking validation and SessionHarness plumbing"
 			await closeAll()
 		}
 	}, 30_000)
+})
+
+describe("The request of an agent without a prompt", () => {
+	const lookup = {
+		type: "custom",
+		name: "lookup_order",
+		description: "Looks an order up",
+		input_schema: { type: "object", properties: {} },
+	}
+
+	interface AgentSettings {
+		readonly system?: string
+		readonly replies_only?: boolean
+		readonly tools?: ReadonlyArray<typeof lookup | { readonly type: "agent_toolset" }>
+	}
+
+	const provider = createProviderModels({
+		env: { ANTHROPIC_API_KEY: "sk-ant-fixture", OPENAI_API_KEY: "sk-fixture" },
+	})
+
+	/** The body a provider would get. Nothing is sent. */
+	const bodyFor = async (providerId: string, modelId: string, context: TranscriptContext) => {
+		const model = provider.getModel(providerId, modelId)
+		if (model === undefined) {
+			throw new Error(`${providerId} has no ${modelId}.`)
+		}
+		const bodies: Array<string> = []
+		await provider.completeSimple(model, context, {
+			maxRetries: 0,
+			fetch: async (input, init) => {
+				bodies.push(await new Request(input, init).text())
+				return Response.json({ error: { message: "Not sent" } }, { status: 400 })
+			},
+		})
+		expect(bodies).toHaveLength(1)
+		return JSON.parse(bodies[0] ?? "") as {
+			readonly system?: ReadonlyArray<{ readonly text: string }>
+			readonly input?: ReadonlyArray<{ readonly role: string; readonly content: unknown }>
+		}
+	}
+
+	/** What the API hands to the session's object for the first message of a session of `agent`. */
+	const requestOf = async (agent: AgentSettings, withEnvironment: boolean) => {
+		const harness = makePiDurableTestLayer((model) =>
+			Promise.resolve(makeAssistantReply(model, null, "ok", 4, 2)),
+		)
+		try {
+			return await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const create = (path: string, body: unknown) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(fetch, {
+								method: "POST",
+								path,
+								headers: AUTH_HEADERS,
+								body,
+							})
+							expect(res.status).toBeLessThan(300)
+							return (yield* Effect.promise(() => res.json())) as { readonly id: string }
+						})
+					const { id } = yield* create("/v1/agents", {
+						name: "Promptless",
+						model: "gpt-4o-mini",
+						...agent,
+					})
+					const environment = withEnvironment
+						? { environment_id: (yield* create("/v1/environments", { name: "Env" })).id }
+						: {}
+					const session = yield* create("/v1/sessions", { agent: id, ...environment })
+					yield* create(`/v1/sessions/${session.id}/events`, {
+						events: [
+							{ type: "system.message", content: [{ type: "text", text: "Answer in French" }] },
+						],
+					})
+					yield* sendAndSettle(fetch, session.id, ["Hello"], 1)
+					const [request] = harness.requests
+					if (request === undefined) {
+						throw new Error("The session must have run a turn")
+					}
+					return request
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	}
+
+	it.each([
+		["no tools of its own", {}, false, 1],
+		["a custom tool", { tools: [lookup] }, false, 1],
+		["an environment", { tools: [{ type: "agent_toolset" }] }, true, 1],
+		["replies only", { replies_only: true }, false, 0],
+		["a prompt", { system: "Be brief." }, false, 1],
+	] as const)(
+		"leads with the session's text, unless a prompt does: %s",
+		async (name, agent, withEnvironment, hasTools) => {
+			const request = await requestOf(agent, withEnvironment)
+			const object = await bootPiSession(`sess_leading_${name.replaceAll(" ", "_")}`)
+			try {
+				sentContexts.length = 0
+				expect((await Effect.runPromise(object.instance.runTurn(request))).ok).toBe(true)
+				expect(
+					await Effect.runPromise(
+						object.instance.changeContext({ _tag: "Reset", summary: "Start here." }),
+					),
+				).toBe("changed")
+				const next = { ...request, operationId: "turn:2", turn: request.turn + 1 }
+				expect((await Effect.runPromise(object.instance.runTurn(next))).ok).toBe(true)
+
+				expect(sentContexts).toHaveLength(2)
+				for (const context of sentContexts) {
+					const [leading, ...later] = context.messages
+					if (leading?.role !== "system") {
+						throw new Error("The request must start with a system message")
+					}
+					expect((leading.toolsAdded ?? []).length > 0).toBe(hasTools === 1)
+					const prompts = later.filter(({ role }) => role === "system")
+					if ("system" in agent) {
+						expect(JSON.stringify(leading.sections)).toContain("Be brief.")
+						expect(JSON.stringify(leading)).not.toContain("Answer in French")
+						expect(prompts).toHaveLength(1)
+						expect(JSON.stringify(prompts)).toContain("Answer in French")
+					} else {
+						expect(leading.content).toBe(request.systemContext)
+						expect(leading.content).toContain("Answer in French")
+						expect(prompts).toHaveLength(0)
+						const claude = await bodyFor("anthropic", "claude-opus-5-5", context)
+						expect(claude.system?.map(({ text }) => text)).toEqual([request.systemContext])
+						const gpt = await bodyFor("openai", "gpt-5.5", context)
+						expect(gpt.input?.[0]).toEqual({ role: "developer", content: request.systemContext })
+					}
+				}
+			} finally {
+				object.close()
+			}
+		},
+	)
 })

@@ -24,7 +24,7 @@ import { makeMcpEventCallbacks } from "../src/Incoming/McpEventCallbacks.ts"
 import { verifyBoundMcpEventCallback } from "../src/Incoming/VerifyMcpEventCallback.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
-import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
@@ -56,7 +56,7 @@ const makeCallbackTestLayer = (
 			sessionClient.layer,
 			tenantClient.layer,
 			repoClient.layer,
-			SessionEventBusLive,
+			SessionEventBusRemoteLive.pipe(Layer.provide(sessionClient.layer)),
 			usageStore.layer,
 			WebhookEventsNoop,
 			OutputsUnsaved,
@@ -284,7 +284,7 @@ it.effect(
 			expect(yield* callback()).toEqual(first)
 			expect((yield* autoStub.getDetails()).runs_count).toBe(1)
 			for (const [status, error] of [
-				["at_capacity", "This automation reached its firing limit."],
+				["at_capacity", "This automation has too many unfinished runs."],
 				["starting", "The run for this event is still starting."],
 			] as const) {
 				refusal = status

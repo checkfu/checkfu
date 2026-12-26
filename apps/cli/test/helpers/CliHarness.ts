@@ -26,7 +26,7 @@ import { makePiModelImageSupport } from "@checkfu/api/Pi/PiModelImageSupport"
 import { makeRepoClientMemory } from "@checkfu/api/Repo/RepoClientMemory"
 import { SessionClient } from "@checkfu/api/Session/SessionClient"
 import { makeSessionClientMemory } from "@checkfu/api/Session/SessionClientMemory"
-import { SessionEventBus, SessionEventBusLive } from "@checkfu/api/Session/SessionEventBus"
+import { SessionEventBus, SessionEventBusRemoteLive } from "@checkfu/api/Session/SessionEventBus"
 import { SessionRunnerLive } from "@checkfu/api/Session/SessionRunner"
 import { readSkill } from "@checkfu/api/Skills/ReadSkill"
 import { SkillReader } from "@checkfu/api/Skills/SkillReader"
@@ -37,7 +37,7 @@ import { makeAutomationClientMemory } from "@checkfu/api/Workflow/AutomationClie
 import { AutomationResourcesLive } from "@checkfu/api/Workflow/AutomationResources"
 import { AutomationRunExecutorLive } from "@checkfu/api/Workflow/AutomationRunExecutor"
 import { EnvironmentLayerObjects } from "@checkfu/api/Workspace/EnvironmentLayerObjects"
-import { WorkflowTool } from "@checkfu/domain/Automation"
+import { WorkflowCode, WorkflowTool } from "@checkfu/domain/Automation"
 import {
 	OutputsUnsaved,
 	boundedHarness,
@@ -82,6 +82,7 @@ import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import * as Terminal from "effect/Terminal"
 import { traceTestLayer } from "../../../api/test/helpers/TraceTestLayer.ts"
+import { AutomationToolCatalog } from "../../../api/src/Workflow/AutomationTool.ts"
 import { makeWebhooksTestSupport } from "../../../api/test/helpers/WebhookTestLayer.ts"
 import { runCli } from "../../src/Cli.ts"
 import { Checkout, CheckoutResolver } from "../../src/Commands/Deploy.ts"
@@ -227,6 +228,8 @@ export const makeTestServer = (
 		readonly typesafeKey?: string
 		readonly systemOneNetwork?: typeof fetch
 		readonly workflowTool?: WorkflowTool["Service"]
+		readonly workflowCode?: WorkflowCode["Service"]
+		readonly toolCatalog?: typeof AutomationToolCatalog.Service
 	},
 ) =>
 	Effect.gen(function* () {
@@ -240,6 +243,7 @@ export const makeTestServer = (
 		const tenantClient = makeTenantClientMemory()
 		const repoClient = makeRepoClientMemory()
 		const sessionClient = makeSessionClientMemory()
+		const sessionEventBusLayer = SessionEventBusRemoteLive.pipe(Layer.provide(sessionClient.layer))
 		const automationClient = makeAutomationClientMemory()
 		const usageStore = makeUsageStoreMemory()
 		const auditStore = makeAuditStoreMemory()
@@ -350,13 +354,13 @@ export const makeTestServer = (
 					storeRepositoryToken: () => Effect.void,
 				}
 			}),
-		).pipe(Layer.provide([sessionClient.layer, SessionEventBusLive]))
+		).pipe(Layer.provide([sessionClient.layer, sessionEventBusLayer]))
 		const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
 			Layer.provide([
 				sessionClient.layer,
 				tenantClient.layer,
 				repoClient.layer,
-				SessionEventBusLive,
+				sessionEventBusLayer,
 				usageStore.layer,
 				WebhookEventsNoop,
 				OutputsUnsaved,
@@ -375,6 +379,7 @@ export const makeTestServer = (
 		)
 		const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 			Layer.provide([
+				ResourceEventsNoop,
 				tenantClient.layer,
 				repoClient.layer,
 				sessionClient.layer,
@@ -420,7 +425,7 @@ export const makeTestServer = (
 			Layer.mock(EnvironmentLayerObjects, {}),
 			listingStore,
 			repoClient.layer,
-			SessionEventBusLive,
+			sessionEventBusLayer,
 			automationClient.layer,
 			AutomationRunExecutorRuntimeLive,
 			usageStore.layer,
@@ -468,6 +473,16 @@ export const makeTestServer = (
 			),
 			Layer.provideMerge(Digest.layerWebCrypto),
 			Layer.provideMerge(SecureRandom.layerWebCrypto),
+			Layer.provideMerge(
+				options?.workflowCode === undefined
+					? Layer.empty
+					: Layer.succeed(WorkflowCode, options.workflowCode),
+			),
+			Layer.provideMerge(
+				options?.toolCatalog === undefined
+					? Layer.empty
+					: Layer.succeed(AutomationToolCatalog, options.toolCatalog),
+			),
 			Layer.provideMerge(
 				options?.systemOneNetwork === undefined
 					? Layer.empty

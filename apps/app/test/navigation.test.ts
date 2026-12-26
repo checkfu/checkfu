@@ -79,7 +79,7 @@ describe("returning after sign-in", () => {
 		}
 	})
 
-	it("refuses anything that could leave the dashboard or loop back to sign-in", () => {
+	it("keeps the return address on the dashboard and away from sign-in", () => {
 		for (const value of [
 			undefined,
 			42,
@@ -87,6 +87,12 @@ describe("returning after sign-in", () => {
 			"sessions",
 			"//evil.example/x",
 			String.raw`/\evil.example`,
+			"/.//evil.example",
+			"/x/..//evil.example",
+			"/%2e//evil.example",
+			String.raw`/.\\evil.example`,
+			String.raw`/x/..\/evil.example`,
+			"/\t/evil.example",
 			"https://evil.example/",
 			"/sign-in?redirect=/agents",
 		]) {

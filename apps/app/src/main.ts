@@ -5,6 +5,17 @@ const root = document.getElementById("root")
 if (root !== null) {
 	const notice = document.getElementById("session-restore")
 	document.getElementById("restore-reload")?.addEventListener("click", () => location.reload())
+	// Chrome calls the window's listeners in the order they were added. This one is added before any
+	// form's, so no unsaved text can hold a hidden page that loads afresh for its sign-in.
+	window.addEventListener("beforeunload", (event) => {
+		if (root.dataset["leaving"] !== undefined) {
+			event.stopImmediatePropagation()
+		}
+	})
+	const leaveEndedSession = () => {
+		root.dataset["leaving"] = ""
+		location.reload()
+	}
 	let departures = 0
 	window.addEventListener("pagehide", () => {
 		departures++
@@ -20,7 +31,7 @@ if (root !== null) {
 		void import("./restore-session.ts").then(
 			(module) => {
 				if (departure === departures) {
-					module.default(root, focus)
+					module.default(root, leaveEndedSession, focus)
 				}
 			},
 			() => {},

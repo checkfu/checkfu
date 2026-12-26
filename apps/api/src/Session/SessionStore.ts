@@ -218,6 +218,8 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 export interface SettledModelRequest {
 	readonly settledAt: number
 	readonly transition: SessionTransitionResult
+	/** What to report to the Automation run whose budget holds the session, once `run_budget` asked for it. */
+	readonly runBudget?: SessionRunBudgetReport | null
 }
 
 /** A session's spend so far, for the Automation run whose budget holds it. */
@@ -3797,15 +3799,13 @@ FROM session_meta WHERE id=1`,
 	}
 
 	/**
-	 * Keeps what a deletion's erase would take from the workspace's ledger. A call of the turn it stops, or
-	 * one just begun, may still report its cost: its debit waits for that, then goes out without a price.
+	 * Keeps what a deletion's erase would take from the workspace's ledger. A call that has not settled may
+	 * still report its cost: its debit waits for that, then goes out without a price.
 	 */
-	const keepUnsettledCostInTx = (stopTurn: number | null, nowMs: number): void => {
+	const keepUnsettledCostInTx = (nowMs: number): void => {
 		const cut = sqlAll(
 			sql,
-			"SELECT request_id FROM session_model_requests WHERE status = 'started' AND (turn = ? OR started_at > ?)",
-			stopTurn,
-			nowMs - CUT_CALL_WAIT_MS,
+			"SELECT request_id FROM session_model_requests WHERE status = 'started'",
 		)
 		for (const row of cut) {
 			const request = runtimeStore.getModelRequest(rowString(row, "request_id"))
@@ -3894,7 +3894,7 @@ FROM session_meta WHERE id=1`,
 
 	/** Settles a request once: its record, its cost in the session's spend and its debit commit together. */
 	const settleModelRequest = (
-		input: Parameters<typeof settleModelRequestInTx>[0],
+		input: Parameters<typeof settleModelRequestInTx>[0] & { readonly run_budget?: boolean },
 	): SettledModelRequest | null =>
 		sql.transaction(() => {
 			const settled = settleModelRequestInTx(input)
@@ -3923,7 +3923,11 @@ FROM session_meta WHERE id=1`,
 					enqueueRunSummary(run, undefined, true)
 				}
 			}
-			return { settledAt, transition }
+			return {
+				settledAt,
+				transition,
+				...(input.run_budget === true ? { runBudget: getRunBudgetReport(input.request_id) } : {}),
+			}
 		})
 
 	const getSnapshot = (): SessionSnapshot | null => {
@@ -4986,7 +4990,7 @@ FROM session_meta WHERE id=1`,
 				terminated_webhook: input?.webhookPending === true ? latestTerminatedEvent() : null,
 			}
 			recordDeletionMarkerInTx(marker)
-			keepUnsettledCostInTx(marker.stop_turn, requestedAt)
+			keepUnsettledCostInTx(requestedAt)
 			eraseSessionDataInTx()
 			return { status: "started" as const, marker }
 		})
