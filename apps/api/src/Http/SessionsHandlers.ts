@@ -3651,9 +3651,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const resting =
 					row.results_json !== null
 						? null
-						: local === undefined && !(yield* callerMay("sessions:write"))
-							? "read_only"
-							: yield* workspaceRest(workspaceId)
+						: ((yield* workspaceRest(workspaceId)) ??
+							(local === undefined && !(yield* callerMay("sessions:write"))
+								? ("read_only" as const)
+								: null))
 				if (local !== undefined && resting !== null) {
 					return yield* Effect.die(new Error(`The workspace is ${resting}.`))
 				}
@@ -3724,7 +3725,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									sessionId,
 									start: { _tag: "Unsent" },
 									costMicroUsd: null,
-									waitingReason: resting === null ? "The workspace is paused." : restReason,
+									waitingReason:
+										resting === "read_only"
+											? "The case has not been sent yet. It is sent when the run is read with sessions:write."
+											: (restReason ?? "The workspace is paused."),
 								}),
 							}
 							if (stored === null && resting !== null) {
@@ -3791,7 +3795,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									sessionId,
 									start: { _tag: "Started", run, grades },
 									costMicroUsd: null,
-									waitingReason: settledRun(run) ? (restReason ?? waiting) : undefined,
+									waitingReason: settledRun(run)
+										? (restReason ??
+											waiting ??
+											(resting === "read_only"
+												? "The case has not been graded yet. It is graded when the last case ends, or when the run is read with sessions:write."
+												: undefined))
+										: undefined,
 								}),
 							}
 						}),
