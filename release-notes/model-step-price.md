@@ -8,8 +8,6 @@ A budget that an earlier step without a price has blocked stays blocked. Raise i
 
 Tokens that the provider read from its cache now count at the cached price, for every provider whose listed price is used.
 
-A model whose listed price is zero counts as unpriced in these steps, as it does in a Session. This concerns all NVIDIA models and the `gemma-4` models of `google-gemini`. A blocking spend budget refuses later requests after such a step. Before you upgrade, move these steps to a model with a price, or use a budget with `action: "alert"`.
-
 A refusal after a request without a price now says that the earlier request may be from another run or a Session.
 
 Config changes: none

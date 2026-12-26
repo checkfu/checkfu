@@ -636,6 +636,8 @@ export const makeProviderCredentials = (
 			})
 			const dispatched = await dispatchWithCredential(id, provider, request, route)
 			// A router states each reply's cost. Any other reply is priced from its model's listed price.
+			// A listed zero is booked as 0, unlike in a session: as unpriced, one step would stop all work
+			// under a blocking budget in workspaces whose workflows run such models today.
 			return !dispatched.response.ok || provider === "openrouter" || listed === undefined
 				? dispatched
 				: {

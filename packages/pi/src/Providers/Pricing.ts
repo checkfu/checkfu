@@ -45,14 +45,10 @@ const keepsCatalogPrice = (cost: Model<Api>["cost"]): boolean =>
 const listedPlan = (plan: ResolvedProviderModelPlan | undefined) =>
 	plan === undefined || plan.kind === "synthesized" || !plan.cataloged ? undefined : plan
 
-/**
- * What the catalog lists for a provider's model, once its table has loaded. As in a session, a list that
- * says zero does not know the price.
- */
+/** What the catalog lists for a provider's model, once its table has loaded, zero included. */
 export const listedCost = (spec: ProviderSpec, modelId: string): Model<Api>["cost"] | undefined => {
 	const plan = listedPlan(resolveProviderModelPlan(spec, modelId, 0))
-	const cost = plan === undefined ? undefined : catalogCost(plan)
-	return cost === undefined || zeroTokenRates(cost) ? undefined : cost
+	return plan === undefined ? undefined : catalogCost(plan)
 }
 
 /** The models of a refreshed table that keep a catalog price whose four base rates differ from the table's. */

@@ -452,8 +452,8 @@ it.each([
 	{ provider: "openai", model: "openai/gpt-4.1-mini", cost: 440 },
 	{ provider: "groq", model: "openai/gpt-oss-120b", cost: 337 },
 	{ provider: "openai", model: "openai/a-model-no-list-has", cost: undefined },
-	// The list says zero for it, which is no price.
-	{ provider: "google-gemini", model: "google-gemini/gemma-4-31b-it", cost: undefined },
+	// The list says zero for it.
+	{ provider: "google-gemini", model: "google-gemini/gemma-4-31b-it", cost: 0 },
 ])(
 	"holds a blocking budget to the listed price of a $model step",
 	{ timeout: 60_000 },
