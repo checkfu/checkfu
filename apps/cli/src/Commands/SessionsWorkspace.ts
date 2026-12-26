@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { usageError } from "../Errors.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
-import { downloadTarget, downloadTo, requireFullDownload } from "./Download.ts"
+import { downloadTo, requireFullDownload } from "./Download.ts"
 
 const SHA256_ETAG = /^"([0-9a-f]{64})"$/u
 const BYTE_COUNT = /^\d+$/u
@@ -34,17 +34,19 @@ export const workspaceDownloadCommand = Command.make(
 		output: Flag.String("output").pipe(
 			Flag.withAlias("o"),
 			Flag.withMetavar("PATH"),
-			Flag.withDescription("Where to write it (default: the file's name, in this directory)"),
+			Flag.withDescription(
+				"The file or folder to write it to (default: the file's name, in this directory)",
+			),
 			Flag.optional,
 		),
 	},
 	(input) =>
 		Effect.gen(function* () {
 			const client = yield* getClient
-			const target = downloadTarget(input.output, input.path.slice(input.path.lastIndexOf("/") + 1))
 			const atCommit = Option.getOrUndefined(input.atCommit)
-			const size = yield* downloadTo(
-				target,
+			const written = yield* downloadTo(
+				input.output,
+				input.path.slice(input.path.lastIndexOf("/") + 1),
 				Effect.gen(function* () {
 					const response = yield* client.api.sessions.downloadWorkspaceFile({
 						params: { session_id: input.sessionId },
@@ -67,8 +69,7 @@ export const workspaceDownloadCommand = Command.make(
 				session_id: input.sessionId,
 				file: input.path,
 				...(atCommit === undefined ? {} : { at_commit: atCommit }),
-				path: target.path,
-				size,
+				...written,
 			})
 		}),
 ).pipe(Command.withDescription("Download a file of a session's saved workspace to a local path"))
