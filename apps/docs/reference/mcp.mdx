@@ -131,7 +131,7 @@ With write access, send a `tools/call` request using the Agent ID in place of `<
 
 Each call starts a new Session unless you include a `key` in `arguments`. Use the same key from the first message onward to continue that conversation. Add `actor` to name the [person](/concepts/sessions#actors) the message is from. Sending the same input twice with that key submits two messages. To retry a message whose answer got lost, send it again with the same `idempotency_key`: it is sent once, and you get its run.
 
-Save `session_id` and `run_id` from `structuredContent`. When `status` is `completed`, read the reply in `text`. If the run is still `queued` or `running`, check it with `execute_read` using the arguments below. If it `requires_action`, read the same run to find the confirmation or tool result the Agent needs.
+Save `session_id` and `run_id` from `structuredContent`. When `status` is `completed`, read the reply in `text`. When it is `failed`, `error` says why. If the run is still `queued` or `running`, check it with `execute_read` using the arguments below. If it `requires_action`, read the same run to find the confirmation or tool result the Agent needs.
 
 ```json
 { "calls": [{ "method": "GET", "path": "/v1/sessions/{session_id}/runs/{run_id}" }] }
@@ -168,7 +168,7 @@ A pull request or a private repository needs a repository token, and no MCP tool
 - Calls run sequentially in array order and return `structuredContent: { results: [{ method, path, status, body }, ...] }`.
 - A batch stops at the first call that fails. The error is the failing call's [API error envelope](/reference/errors), with its `request_id`, and also carries `results` for the calls before it, `failed_call: { index, method, path }`, and `not_run` for the calls after it, so a write the API accepted is never hidden.
 - Check `idempotencyKey` on each endpoint returned by `search`. The value `"optional"` means the call accepts `idempotency_key`, and `"required"` means you must supply it. If the field is absent, omit the key. If a batch fails, keep completed results and retry only the failed call with the same arguments and key when advised. Without a key, check the resource before retrying, unless the error says retrying is safe: reads, deletes and other calls the API treats the same when repeated.
-- Unknown argument keys are rejected.
+- Unknown argument keys are rejected, and so is a `body` with content for an endpoint that takes none. Nothing is sent then.
 - A call that holds its request for a run gets that wait on top of the `60s` every call has: `POST /v1/runs`, `POST /v1/sessions/{session_id}/runs` with `wait: true`, and an Agent message, each for its `timeout_ms` (up to `120s`).
 - A failed call returns `isError: true` with the [API error envelope](/reference/errors). Responses larger than `200,000` characters fail with `invalid_request_error` on reads or `response_too_large` on writes (the write itself was accepted—read the resource before retrying).
 - The results of one batch share that `200,000`-character limit. A batch stops at the call whose result passes it, with the same `results`, `failed_call` and `not_run` fields as a failed call; the first call's result is always returned. Run that call and the ones after it in another batch. On `execute_write` the API accepted the stopped call, so read the resource and do not send it again.
