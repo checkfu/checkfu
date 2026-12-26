@@ -7450,6 +7450,17 @@ it("keeps the original turn outcome across all run reads after many later turns 
 				expect(list.status).toBe(200)
 				expect(list.body.data).toMatchObject([{ id: run.body.id, first_turn: expected }])
 			}
+
+			const second = yield* call<RunBody>(apiFetch, "POST", `${automation}/run`)
+			yield* waitForSession(
+				apiFetch,
+				second.body.session_id!,
+				(state) => state.status === "idle" && state.turn === 1,
+			)
+			const ended = yield* read(`/v1/automation_runs/${second.body.id}`)
+			expect(ended.body).toMatchObject({ first_turn: { status: "completed" } })
+			yield* call(apiFetch, "POST", `/v1/sessions/${second.body.session_id}/archive`)
+			expect((yield* read(`/v1/automation_runs/${second.body.id}`)).body).toEqual(ended.body)
 		}),
 	))
 
