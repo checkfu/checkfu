@@ -26,7 +26,7 @@ import { makePiModelImageSupport } from "@checkfu/api/Pi/PiModelImageSupport"
 import { makeRepoClientMemory } from "@checkfu/api/Repo/RepoClientMemory"
 import { SessionClient } from "@checkfu/api/Session/SessionClient"
 import { makeSessionClientMemory } from "@checkfu/api/Session/SessionClientMemory"
-import { SessionEventBus, SessionEventBusLive } from "@checkfu/api/Session/SessionEventBus"
+import { SessionEventBus, SessionEventBusRemoteLive } from "@checkfu/api/Session/SessionEventBus"
 import { SessionRunnerLive } from "@checkfu/api/Session/SessionRunner"
 import { readSkill } from "@checkfu/api/Skills/ReadSkill"
 import { SkillReader } from "@checkfu/api/Skills/SkillReader"
@@ -243,6 +243,7 @@ export const makeTestServer = (
 		const tenantClient = makeTenantClientMemory()
 		const repoClient = makeRepoClientMemory()
 		const sessionClient = makeSessionClientMemory()
+		const sessionEventBusLayer = SessionEventBusRemoteLive.pipe(Layer.provide(sessionClient.layer))
 		const automationClient = makeAutomationClientMemory()
 		const usageStore = makeUsageStoreMemory()
 		const auditStore = makeAuditStoreMemory()
@@ -353,13 +354,13 @@ export const makeTestServer = (
 					storeRepositoryToken: () => Effect.void,
 				}
 			}),
-		).pipe(Layer.provide([sessionClient.layer, SessionEventBusLive]))
+		).pipe(Layer.provide([sessionClient.layer, sessionEventBusLayer]))
 		const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
 			Layer.provide([
 				sessionClient.layer,
 				tenantClient.layer,
 				repoClient.layer,
-				SessionEventBusLive,
+				sessionEventBusLayer,
 				usageStore.layer,
 				WebhookEventsNoop,
 				OutputsUnsaved,
@@ -424,7 +425,7 @@ export const makeTestServer = (
 			Layer.mock(EnvironmentLayerObjects, {}),
 			listingStore,
 			repoClient.layer,
-			SessionEventBusLive,
+			sessionEventBusLayer,
 			automationClient.layer,
 			AutomationRunExecutorRuntimeLive,
 			usageStore.layer,
