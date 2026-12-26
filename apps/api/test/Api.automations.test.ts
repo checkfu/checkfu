@@ -6322,6 +6322,56 @@ it(
 		),
 )
 
+it("names the items of a for each step that failed, without their contents", () =>
+	run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Send each order",
+					start: "send",
+					nodes: {
+						send: {
+							type: "each",
+							items: "{{trigger.body.items}}",
+							do: { type: "http", method: "POST", url: "https://example.com/{{trigger.item}}" },
+							then: { out: "done", error: null },
+						},
+						done: { type: "end" },
+					},
+				})
+				expect(created.status).toBe(201)
+				const errorOf = (items: ReadonlyArray<string>) =>
+					Effect.gen(function* () {
+						const queued = yield* call<RunBody>(
+							apiFetch,
+							"POST",
+							`/v1/automations/${created.body.id}/run_with_input`,
+							{ input: { items } },
+						)
+						const { body } = yield* readSettledRun(
+							call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+						)
+						expect(body.steps?.at(-1)?.error).toEqual(body.error)
+						return body.error
+					})
+				const reason = "The server returned HTTP 401. The request was POST example.com."
+				expect(yield* errorOf(["ok", "ok", "refused"])).toEqual({
+					type: "http_status_refused",
+					message: `Item 3 of 3: ${reason}`,
+				})
+				expect(yield* errorOf(["ok", "refused", "ok", "refused"])).toMatchObject({
+					message: `2 of 4 items failed: 2, 4. Item 2: ${reason}`,
+				})
+				expect(yield* errorOf(Array.from({ length: 13 }, () => "refused"))).toMatchObject({
+					message: `13 of 13 items failed: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 3 more. Item 1: ${reason}`,
+				})
+			}),
+		undefined,
+		undefined,
+		async (input) =>
+			new Response("{}", { status: new Request(input).url.endsWith("refused") ? 401 : 200 }),
+	))
+
 it("reruns a model-free workflow from its published start with the original delivery", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
