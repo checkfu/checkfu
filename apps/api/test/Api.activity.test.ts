@@ -60,7 +60,7 @@ it.live(
 				const calls = {
 					deploy: [
 						toolCall("c1", "mcp__docs__deploy", { target: "x".repeat(3000) }),
-						toolCall("c2", "mcp__docs__deploy", { target: "b" }),
+						toolCall("c2", "mcp__docs__deploy", { target: "b".repeat(1988) + "😀" }),
 					],
 					search: [toolCall("c1", "mcp__docs__search", { query: "q" })],
 					large: [1, 2, 3, 4, 5].map((n) =>
@@ -199,7 +199,8 @@ it.live(
 			expect(all.body.data.some((item) => "input" in item)).toBe(false)
 
 			const inputs = yield* list(`${window}&session_id=${first}&include=inputs`)
-			expect(inputs.body.data.map(({ input }) => input?.length)).toEqual([2000, 14])
+			expect(inputs.body.data.map(({ input }) => input?.length)).toEqual([2000, 1999])
+			expect(inputs.body.data[1]?.input).toBe('{"target":"' + "b".repeat(1988))
 			expect((yield* list(`${window}&actor=alice`)).body.data).toHaveLength(2)
 			expect((yield* list(`from=${at(-3)}&to=${at(-2)}`)).body.data).toEqual([])
 			expect((yield* list(`from=${at(-20)}&to=${at(12)}`)).status).toBe(400)
