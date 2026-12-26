@@ -26002,7 +26002,7 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_testAutomation",
-					"readOnly": true
+					"destructive": false
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key"],

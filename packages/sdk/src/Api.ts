@@ -11003,7 +11003,7 @@ const Automations = HttpApiGroup.make("automations")
 					groupDescription: "Create, test, edit, publish, run and pause automations",
 				},
 				"x-checkfu-endpoint": { group: "automations", endpoint: "testAutomation" },
-				"x-checkfu-mcp": { name: "automations_testAutomation", readOnly: true },
+				"x-checkfu-mcp": { name: "automations_testAutomation", destructive: false },
 			}),
 	)
 	.add(
