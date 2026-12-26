@@ -44,6 +44,12 @@ export const Actor = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLeng
 })
 export type Actor = typeof Actor.Type
 
+/** The person a stored message was for. A channel's sender ID can be longer than an actor a request names. */
+export const RecordedActor = Schema.String.annotate({
+	description:
+		"The person this is for, as the message named them, or the sender's ID in a channel.",
+})
+
 /** Workspace role evaluated whenever a member-bound credential is used. */
 export const MemberRole = Schema.Literals(["owner", "admin", "member", "viewer"])
 export type MemberRole = typeof MemberRole.Type

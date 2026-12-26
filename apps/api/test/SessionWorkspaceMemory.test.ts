@@ -169,6 +169,9 @@ const sessionWithMemory = async (sessionId: string) => {
 		if (storeId !== undefined && !mounts.some(({ id }) => id === undefined || id === storeId)) {
 			return { ok: false, code: "EROFS", message: "The session no longer has that store." }
 		}
+		if (mounts.some(({ access }) => access === "read_only")) {
+			return { ok: false, code: "EROFS", message: "The memory store notes is read-only." }
+		}
 		if (busy.changes > 0) {
 			busy.changes -= 1
 			return { ok: false, code: "EIO", message: "The memory store is busy. Try again." }
@@ -341,6 +344,24 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		expect(Object.fromEntries(session.store)).toEqual({ "/a.md": "a", "/b.md": "later" })
 	})
 
+	it("keep unsaved text aside when the store becomes read-only", async () => {
+		using session = await sessionWithMemory("sess_memory_read_only")
+		await session.bash("true")
+		session.folder.set(`${FOLDER}a.md`, "mine")
+		session.folder.set(`${FOLDER}new.md`, "new")
+		session.mounts.splice(0, 1, { name: "notes", id: "memstore_notes", access: "read_only" })
+
+		const said = JSON.stringify((await session.bash("true")).content)
+		expect(said).toContain("/mnt/unsaved-memory/notes")
+		expect(session.folder.get("/mnt/unsaved-memory/notes/a.md")).toBe("mine")
+		expect(session.folder.get("/mnt/unsaved-memory/notes/new.md")).toBe("new")
+		expect(session.folder.entries()).toEqual([
+			[`${FOLDER}a.md`, "a"],
+			[`${FOLDER}b.md`, "b"],
+		])
+		expect(JSON.stringify((await session.bash("true")).content)).not.toContain("unsaved-memory")
+	})
+
 	it("keep unsaved text aside when the API no longer says which store it is", async () => {
 		using session = await sessionWithMemory("sess_memory_store_unnamed")
 		await session.bash("true")
@@ -348,7 +369,7 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 		session.store.set("/a.md", "theirs")
 		session.mounts.splice(0, 1, { name: "notes", access: "read_write" })
 		const said = JSON.stringify((await session.bash("true")).content)
-		expect(said).toContain("could not be matched to the memory store attached now")
+		expect(said).toContain("cannot go to the memory store attached now")
 		expect(session.folder.get("/mnt/unsaved-memory/notes/a.md")).toBe("mine")
 		expect(session.folder.get(`${FOLDER}a.md`)).toBe("theirs")
 		expect(session.store.get("/a.md")).toBe("theirs")
