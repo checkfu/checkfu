@@ -1,0 +1,19 @@
+name: Connection trial
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          machine-images: "true"
+      - name: The API after refused deliveries and left pages
+        timeout-minutes: 12
+        run: bun run --cwd apps/api test:workerd test/workerd/ConnectionTrial.workerd.ts
