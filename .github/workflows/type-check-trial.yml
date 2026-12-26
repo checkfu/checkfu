@@ -1,0 +1,34 @@
+name: Type check trial
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        order: ["10 1 2 4", "4 2 1 10"]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: |
+          nproc; free -m
+          for n in $ORDER; do
+            start=$SECONDS
+            /usr/bin/time -v bun x turbo run typecheck --force --output-logs=errors-only --continue --concurrency=$n --summarize 2> time.txt || true
+            echo "RESULT concurrency=$n seconds=$((SECONDS-start))"
+            grep -E "Elapsed|Percent of CPU|Major|Maximum resident" time.txt
+            node -e 'const f=require("fs"),d=".turbo/runs/";const x=f.readdirSync(d).map(n=>d+n).sort((a,b)=>f.statSync(b).mtimeMs-f.statSync(a).mtimeMs)[0];for(const t of JSON.parse(f.readFileSync(x)).tasks)if(t.execution)console.log("TASK",t.taskId,Math.round((t.execution.endTime-t.execution.startTime)/1000)+"s")'
+          done
+          start=$SECONDS
+          bun x effect-tsgo tsc --noEmit -p tsconfig.stack.json
+          echo "RESULT stack seconds=$((SECONDS-start))"
+        env:
+          ORDER: ${{ matrix.order }}
