@@ -3754,7 +3754,12 @@ it(
 					status: "succeeded",
 					result: "Child result: Received 42",
 					steps: [
-						{ type: "run", exit: "out", output: { run_id: pending.body.id, status: "succeeded" } },
+						{
+							type: "run",
+							exit: "out",
+							child_run_id: pending.body.id,
+							output: { run_id: pending.body.id, status: "succeeded" },
+						},
 						{ type: "end" },
 					],
 				})
@@ -4896,7 +4901,12 @@ it.each(["parent cancellation", "node timeout"] as const)(
 					expect(timedOut.body).toMatchObject({
 						status: "succeeded",
 						steps: [
-							{ node: "child", exit: "error", error: { type: "workflow_child_timeout" } },
+							{
+								node: "child",
+								exit: "error",
+								child_run_id: waiting.body.id,
+								error: { type: "workflow_child_timeout" },
+							},
 							{ node: "end" },
 						],
 					})
@@ -6921,6 +6931,185 @@ it(
 						samples: 0,
 						suggested_sure_at: null,
 					})
+				}),
+			undefined,
+			judge,
+		)
+	},
+)
+
+it(
+	"asks the decision model for a calibration only for callers with automations:write in a working workspace",
+	{ timeout: 60_000 },
+	() => {
+		const requests: Array<string> = []
+		const judge: typeof fetch = async (input, init) => {
+			const { state } = Schema.decodeUnknownSync(Schema.Struct({ state: Schema.String }))(
+				await new Request(input, init).json(),
+			)
+			requests.push(state)
+			return Response.json({
+				answers: { answer: { type: "noul", noul: state === "keep" ? 0.93 : 0.58 } },
+				usage: { input_tokens: 10 },
+			})
+		}
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const created = yield* call<{ id: string }>(apiFetch, "POST", "/v1/workspaces", {
+						name: "Calibrations",
+					})
+					expect(created.status).toBe(201)
+					const workspace = `/v1/workspaces/${created.body.id}`
+					const inside = <A>(method: string, path: string, body?: unknown) =>
+						call<A>(apiFetch, method, path, body, { "x-checkfu-workspace": created.body.id })
+					const agent = yield* inside<{ id: string }>("POST", "/v1/agents", {
+						name: "Reporter",
+						model: "gpt-4o-mini",
+					})
+					const environment = yield* inside<{ id: string }>("POST", "/v1/environments", {
+						name: "Cloud",
+					})
+					const asking = (ask: string) => ({
+						start: "gate",
+						nodes: {
+							gate: {
+								type: "decide",
+								input: "{{trigger.body.item}}",
+								question: { type: "yes_no", ask },
+								then: { yes: "done", no: null, unsure: null },
+							},
+							done: { type: "end" },
+						},
+					})
+					const saved = yield* inside<AutomationBody>("POST", "/v1/automations", {
+						...asking("Keep this?"),
+						name: "Calibrate",
+						agent: agent.body.id,
+						environment_id: environment.body.id,
+						initial_events: message("Review."),
+					})
+					expect(saved.status).toBe(201)
+					const path = `/v1/automations/${saved.body.id}`
+					const route = `${path}/nodes/gate/calibration`
+					const label = (item: string, expected_exit: string) =>
+						Effect.gen(function* () {
+							const queued = yield* inside<RunBody>("POST", `${path}/run_with_input`, {
+								input: { item },
+							})
+							const labelled = yield* inside(
+								"POST",
+								`/v1/automation_runs/${queued.body.id}/steps/gate/feedback`,
+								{ expected_exit },
+							)
+							expect(labelled.status).toBe(200)
+						})
+					yield* label("keep", "yes")
+					yield* label("discard", "no")
+					// The runs saved answers to the first question. A changed one has none.
+					const changeQuestion = (ask: string) =>
+						Effect.gen(function* () {
+							expect((yield* inside("POST", path, asking(ask))).status).toBe(200)
+							requests.length = 0
+						})
+					yield* changeQuestion("Is this worth keeping?")
+
+					const keyOf = (fields: {
+						readonly member_id?: string
+						readonly scopes?: ReadonlyArray<string>
+					}) =>
+						Effect.gen(function* () {
+							const key = yield* call<{ secret: string }>(apiFetch, "POST", "/v1/api_keys", {
+								name: "Reader",
+								workspace_id: created.body.id,
+								...fields,
+							})
+							expect(key.status).toBe(201)
+							return { authorization: `Bearer ${key.body.secret}` }
+						})
+					const memberKey = (role: string) =>
+						Effect.gen(function* () {
+							const member = yield* call<{ id: string }>(apiFetch, "POST", `${workspace}/members`, {
+								identifier: `${role}@example.com`,
+								display_name: role,
+								role,
+							})
+							expect(member.status).toBe(201)
+							return yield* keyOf({ member_id: member.body.id })
+						})
+					const viewer = yield* memberKey("viewer")
+					const member = yield* memberKey("member")
+					const readOnlyKey = yield* keyOf({ scopes: ["automations:read"] })
+					const read = (headers: Record<string, string>) =>
+						call<ErrorBody>(apiFetch, "GET", route, undefined, headers)
+					const operator = { "x-checkfu-workspace": created.body.id }
+					const refusesToAsk = (headers: Record<string, string>, reason: string) =>
+						Effect.gen(function* () {
+							const refused = yield* read(headers)
+							expect(refused.status).toBe(403)
+							expect(refused.body.error.message).toBe(
+								`Asking the decision model again needs automations:write; saved answers can be read with automations:read. A workspace member, admin or owner, or an API key with automations:write, can ask. ${reason}`,
+							)
+						})
+					const viewerReason = "Your role in this workspace is viewer, which does not allow it."
+					yield* refusesToAsk(viewer, viewerReason)
+					yield* refusesToAsk(readOnlyKey, "The API key was made without it.")
+
+					const session = yield* inside<{ id: string }>("POST", "/v1/sessions", {
+						agent: agent.body.id,
+						environment_id: environment.body.id,
+					})
+					expect(session.status).toBe(201)
+					const minted = yield* inside<{ token: string }>(
+						"POST",
+						`/v1/sessions/${session.body.id}/token`,
+						{ scopes: ["events:read"] },
+					)
+					expect(minted.status).toBe(201)
+					const sessionToken = { authorization: `Bearer ${minted.body.token}` }
+					expect((yield* read(sessionToken)).status).toBe(403)
+					expect(requests).toEqual([])
+
+					const admission = (new_work: string) =>
+						Effect.gen(function* () {
+							const set = yield* call(apiFetch, "POST", workspace, { admission: { new_work } })
+							expect(set.status).toBe(200)
+						})
+					const move = (action: "archive" | "restore") =>
+						Effect.gen(function* () {
+							expect((yield* call(apiFetch, "POST", `${workspace}/${action}`)).status).toBe(200)
+						})
+					yield* admission("paused")
+					expect(yield* read(operator)).toMatchObject({
+						status: 409,
+						body: { error: { code: "workspace_paused" } },
+					})
+					yield* admission("allowed")
+					yield* move("archive")
+					expect(yield* read(operator)).toMatchObject({
+						status: 409,
+						body: { error: { code: "resource_archived" } },
+					})
+					yield* move("restore")
+					expect(requests).toEqual([])
+
+					const calibrated = yield* read(member)
+					expect(calibrated).toMatchObject({ status: 200, body: { samples: 2, ignored: 0 } })
+					expect(requests.toSorted()).toEqual(["discard", "keep"])
+					yield* admission("paused")
+					expect(yield* read(viewer)).toEqual(calibrated)
+					yield* admission("allowed")
+					yield* move("archive")
+					expect(yield* read(operator)).toEqual(calibrated)
+					yield* move("restore")
+					expect(yield* read(readOnlyKey)).toEqual(calibrated)
+					expect(requests).toHaveLength(2)
+
+					yield* label("keep", "yes")
+					expect((yield* read(viewer)).body).toMatchObject({ samples: 3 })
+					yield* changeQuestion("Should this stay?")
+					yield* refusesToAsk(viewer, viewerReason)
+					expect(requests).toEqual([])
 				}),
 			undefined,
 			judge,

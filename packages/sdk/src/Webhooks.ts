@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
-import type { CheckfuConfigError } from "./Errors.ts"
+import { CheckfuConfigError } from "./Errors.ts"
 import { EffectWebhooksResource } from "./generated/Resources.ts"
 import { missingWebhookSecret, resolveWebhookOptions } from "./PromiseContent.ts"
 import type { WebhookReceiveOptions } from "./PromiseContent.ts"
@@ -43,7 +43,11 @@ export class EffectWebhooks extends EffectWebhooksResource {
 		if (Option.isNone(resolved)) {
 			return Effect.fail(missingSecret())
 		}
-		return Effect.promise(() => verifyWebhookSignature(body, headers, resolved.value))
+		return Effect.promise(() => verifyWebhookSignature(body, headers, resolved.value)).pipe(
+			Effect.catchDefect((defect) =>
+				defect instanceof CheckfuConfigError ? Effect.fail(defect) : Effect.die(defect),
+			),
+		)
 	}
 
 	/** Verifies a delivery's raw body and returns the event, including types newer than this SDK. */
@@ -59,7 +63,7 @@ export class EffectWebhooks extends EffectWebhooksResource {
 		return Effect.tryPromise({
 			try: () => unwrapWebhookEvent(body, headers, resolved.value),
 			catch: (cause) =>
-				cause instanceof WebhookVerificationError
+				cause instanceof WebhookVerificationError || cause instanceof CheckfuConfigError
 					? cause
 					: new WebhookVerificationError({ message: "Could not verify webhook.", cause }),
 		})

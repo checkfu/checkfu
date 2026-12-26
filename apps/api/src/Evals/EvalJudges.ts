@@ -1,8 +1,12 @@
 import { DEFAULT_DECIDE_MODEL, Judgment, WorkflowCode } from "@checkfu/domain/Automation"
+import type { EvalGrader } from "@checkfu/sdk/Api"
+import { cloudflareDecisionModel } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { requireDecisionModels } from "../Http/AutomationGraphValidation.ts"
+import { reject } from "../Http/HttpHelpers.ts"
 import { JsonReplyGrader } from "../Http/ToolSchemas.ts"
 import type { BudgetedJudgment } from "../Judgment/BudgetedJudgment.ts"
 import { JUDGMENT_REQUEST_REFUSED } from "../Judgment/SystemOne.ts"
@@ -12,6 +16,7 @@ import type { EvalJudges, GradedReply, Judged } from "./EvalGrading.ts"
 const DEFAULT_CODE_GRADER_SECONDS = 5
 /** A rubric passes when the decision model answers yes with at least this probability. */
 const RUBRIC_PASS_AT = 0.5
+const NO_SANDBOX = "The script sandbox is unavailable."
 
 const ScriptVerdict = Schema.Union([
 	Schema.Boolean,
@@ -29,6 +34,33 @@ const graded = (
 })
 
 const later: Judged = { _tag: "Later" }
+
+/** Refuses graders that nothing on this deployment can answer, so that no case runs for a grade it cannot get. */
+export const requireEvalJudges = Effect.fnUntraced(function* (
+	graders: ReadonlyArray<EvalGrader>,
+	workspaceId: WorkspaceId,
+) {
+	if (
+		graders.some(({ type }) => type === "code") &&
+		Option.isNone(yield* Effect.serviceOption(WorkflowCode))
+	) {
+		return yield* reject(503, NO_SANDBOX)
+	}
+	yield* requireDecisionModels(
+		graders.flatMap((grader, index) =>
+			grader.type === "rubric"
+				? [
+						{
+							id: `graders[${index}]`,
+							credential: grader.provider_credential_id,
+							gatewayModel: cloudflareDecisionModel(grader.model ?? DEFAULT_DECIDE_MODEL),
+						},
+					]
+				: [],
+		),
+		workspaceId,
+	)
+})
 
 /**
  * The judges of one case of an eval run: the decision model answers a rubric, the workflow sandbox runs a
@@ -78,7 +110,7 @@ export const makeEvalJudges = Effect.fnUntraced(function* (budgeted: BudgetedJud
 			),
 		code: (grader, reply: GradedReply) =>
 			sandbox === undefined
-				? Effect.succeed(graded("code", false, "The script sandbox is unavailable."))
+				? Effect.succeed(graded("code", false, NO_SANDBOX))
 				: sandbox
 						.run({
 							call_id: callId,

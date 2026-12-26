@@ -184,6 +184,8 @@ export const inWorld = async (
 			edits: boolean
 			/** The buttons of each approval request that was sent, whatever the platform answered. */
 			buttons: Array<ReadonlyArray<string>>
+			/** Runs before a message is handed to its session. */
+			handing: (text: string) => Effect.Effect<void>
 			/** Runs once a session took a message, before the channel hears of it. */
 			taken: Effect.Effect<void>
 		}
@@ -245,6 +247,7 @@ export const inWorld = async (
 		markup: false,
 		edits: true,
 		buttons: [],
+		handing: () => Effect.void,
 		taken: Effect.void,
 	}
 	const attachments: World["attachments"] = { read: Effect.succeed({ status: "refused" }) }
@@ -260,8 +263,9 @@ export const inWorld = async (
 							Layer.succeed(SessionRunner, {
 								...runner,
 								sendUserMessage: (input) =>
-									Effect.tap(runner.sendUserMessage(input), () =>
-										Effect.suspend(() => platform.taken),
+									Effect.suspend(() => platform.handing(input.text)).pipe(
+										Effect.andThen(runner.sendUserMessage(input)),
+										Effect.tap(() => Effect.suspend(() => platform.taken)),
 									),
 							}),
 							Layer.succeed(ProviderCredentialRegistry, saved),

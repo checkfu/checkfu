@@ -154,7 +154,10 @@ export const makeParkingSteps =
 					params.resumedChild.visit === visitNum
 				) {
 					progress.consumedResumedChild = true
-					return { join: Effect.fromResult(params.resumedChild.result) }
+					return {
+						join: Effect.fromResult(params.resumedChild.result),
+						child_run_id: params.resumedChild.runId,
+					}
 				}
 				yield* markInFlight
 				const ancestors = [...(params.trigger.ancestors ?? []), params.automationId]

@@ -474,6 +474,36 @@ describe("client.webhooks", () => {
 		})
 	})
 
+	it.each([
+		{ name: "a body the web framework already parsed", given: event },
+		{ name: "an ArrayBuffer", given: new TextEncoder().encode(body).buffer },
+	])("asks for the raw body when given $name", async ({ given }) => {
+		const parsed = given as unknown as string
+		const headers = await signed(SECRET_A)
+		const refusal = {
+			_tag: "CheckfuConfigError",
+			message: expect.stringMatching(/as it was received: a string or a Uint8Array/),
+		}
+		const client = new Checkfu({ ...base, webhookSecret: SECRET_A })
+		try {
+			await expect(client.webhooks.unwrap(parsed, headers)).rejects.toMatchObject(refusal)
+			await expect(client.webhooks.verifySignature(parsed, headers)).rejects.toMatchObject(refusal)
+		} finally {
+			await client.close()
+		}
+		const config = { ...base, webhookSecret: SECRET_A }
+		const exits: ReadonlyArray<Exit.Exit<unknown, CheckfuConfigError | WebhookVerificationError>> =
+			[
+				await withEffectClient(config, (effect) => effect.webhooks.unwrap(parsed, headers)),
+				await withEffectClient(config, (effect) =>
+					effect.webhooks.verifySignature(parsed, headers),
+				),
+			]
+		for (const exit of exits) {
+			expect(Exit.isFailure(exit) && Exit.findErrorOption(exit)).toMatchObject({ value: refusal })
+		}
+	})
+
 	it("rejects a bad signature or an expired timestamp", async () => {
 		const client = new Checkfu({ ...base, webhookSecret: SECRET_A })
 		try {

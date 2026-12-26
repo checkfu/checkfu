@@ -2454,6 +2454,60 @@ describe("YAML projects", () => {
 			),
 		))
 
+	it("applies changed variables, files and services of an Environment whose file leaves networking out", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const file = path.join(root, "cloud.yaml")
+					const lock = path.join(root, "checkfu-lock.json")
+					const apply = (...flags: Array<string>) =>
+						cli.run(["apply", "--lock-file", lock, ...flags, file], {
+							fileSystem: NodeFileSystem.layer,
+						})
+					const expected = { type: "cloud", networking: { type: "unrestricted" } }
+					yield* fs.writeFileString(
+						file,
+						stringify({ type: "environment", name: "Cloud", config: { type: "cloud" } }),
+					)
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "create" }])
+
+					const service = {
+						name: "web",
+						command: "python3 -m http.server 8032",
+						ready: { tcp_port: 8032, timeout_seconds: 10 },
+						restart: "on_failure",
+					}
+					for (const [field, value] of Object.entries({
+						env: { NODE_ENV: "production" },
+						files: [{ path: "/home/agent/.npmrc", content: "fund=false\n" }],
+						services: [service],
+					})) {
+						Object.assign(expected, { [field]: value })
+						yield* fs.writeFileString(
+							file,
+							stringify({
+								type: "environment",
+								name: "Cloud",
+								config: { type: "cloud", [field]: value },
+							}),
+						)
+						expect(plan(yield* apply("--dry-run"))).toMatchObject([
+							{ action: "update", fields: ["config"], changes: { config: { to: expected } } },
+						])
+						expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update" }])
+						const listed = yield* cli.run(["environments", "list"])
+						expect(listed.exitCode, listed.stderr).toBe(0)
+						expect(JSON.parse(listed.stdout)).toMatchObject({ data: [{ config: expected }] })
+						expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
+					}
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it("qualifies a saved Environment definition with its exact network policy and deployment binding", () =>
 		Effect.runPromise(
 			Effect.scoped(

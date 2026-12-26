@@ -276,17 +276,11 @@ export const desiredBody = (
 			const { name, description, config } = definition.body
 			const metadata = environmentMetadata(definition.body.metadata)
 			const currentConfig = current?.type === "environment" ? current.config : undefined
+			const { networking, ...sent } = config ?? {}
 			const effectiveConfig =
-				currentConfig === undefined || config?.networking !== undefined
+				currentConfig === undefined || networking !== undefined
 					? materializeEnvironmentConfig(config)
-					: {
-							...currentConfig,
-							...(config?.type === undefined ? {} : { type: config.type }),
-							...(config?.packages === undefined ? {} : { packages: config.packages }),
-							...(config?.setup === undefined ? {} : { setup: config.setup }),
-							...(config?.browser === undefined ? {} : { browser: config.browser }),
-							...(config?.machine === undefined ? {} : { machine: config.machine }),
-						}
+					: { ...currentConfig, ...sent }
 			return {
 				kind: "environment",
 				body: {
