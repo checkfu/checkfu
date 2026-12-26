@@ -1456,6 +1456,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 
 	it.each([
 		["leaves another sender's turn running at its timeout and takes its message back", "timeout"],
+		["leaves another sender's turn running at its timeout, driven whole", "timeout, whole"],
 		["leaves another sender's turn running when its run is cancelled", "cancel"],
 		["fails when its message is taken back and nothing follows", "taken back"],
 		["fails when its message is taken back and a later turn ends", "taken back, later turn"],
@@ -1468,7 +1469,9 @@ describe("Automation run recovery after its driver goes silent", () => {
 		["fails when its message is taken back for a run that kept no message ID", "no ID, taken back"],
 	] as const)("an agent step in a session it reuses %s", async (_, when) => {
 		let clockMs = 1_700_008_500_000
-		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const cluster = makeSharedAutomationCluster(() => clockMs, {
+			pieces: when !== "timeout, whole",
+		})
 		const automationId = AutomationId.make("auto_own_turn")
 		registerAutomation(
 			cluster.getAutomationStore(automationId),
@@ -1482,7 +1485,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						agent: { type: "agent", id: "agnt_own", version: 1 },
 						environment_id: "env_own",
 						prompt: "From the run",
-						timeout: 60,
+						timeout: when === "timeout, whole" ? 1 : 60,
 						then: { done: "done", needs_action: null, error: null },
 					},
 					done: { type: "end", result: "{{nodes.ask.output.text}}" },
@@ -1496,10 +1499,8 @@ describe("Automation run recovery after its driver goes silent", () => {
 			gates.set(turn, known)
 			return known
 		}
-		const interrupted: Array<number> = []
 		const harness: Harness["Service"] = {
 			...noopHarness,
-			interrupt: ({ turn }) => Effect.sync(() => void interrupted.push(turn)),
 			runTurn: ({ turn }) =>
 				Effect.promise(async () => {
 					if (turn > 1) {
@@ -1523,13 +1524,17 @@ describe("Automation run recovery after its driver goes silent", () => {
 					const session_id = yield* keyedSessionId("triage", WORKSPACE_ID)
 					const session = sessionMem.storeFor(session_id)
 					const drive = (run: number) =>
-						Effect.promise(() =>
-							cluster.getRunEntry(automationRunId(automationId, run)).controller.fireAlarm(clockMs),
-						)
+						when === "timeout, whole"
+							? Effect.void
+							: Effect.promise(() =>
+									cluster
+										.getRunEntry(automationRunId(automationId, run))
+										.controller.fireAlarm(clockMs),
+								)
 					const settled = (turn: number) =>
 						waitUntil(() => {
-							const state = session.getState()
-							return state.status === "idle" && state.turn >= turn
+							const state = session.getSnapshot()?.state
+							return state?.status === "idle" && state.turn >= turn
 						}, `turn ${turn} to end`)
 					const shares = when === "joined" || when === "taken back, shared"
 					const send = (text: string) =>
@@ -1557,11 +1562,15 @@ describe("Automation run recovery after its driver goes silent", () => {
 					yield* startByHand(executor, automationId)
 					yield* drive(2)
 					const { controller } = cluster.getRunEntry(automationRunId(automationId, 2))
-					const message = session
-						.listEvents({ types: ["user.message"] })
-						.data.findLast(({ eventId }) => eventId.startsWith("workflow-message/"))
-					const messageId = message?.eventId ?? ""
-					expect(message?.turn).toBe(ownTurn ? 2 : 3)
+					const message = () =>
+						session
+							.listEvents({ types: ["user.message"] })
+							.data.findLast(({ eventId }) => eventId.startsWith("workflow-message/"))
+					const turnSentFor = ownTurn ? 2 : 3
+					yield* waitUntil(() => message()?.turn === turnSentFor, "the step's message")
+					const messageId = message()?.eventId ?? ""
+					const interrupts = () =>
+						session.listEvents({ types: ["user.interrupt"] }).data.map(({ turn }) => turn)
 					const outcome = () => parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")
 					const cancelled = {
 						public_status: "failed",
@@ -1585,6 +1594,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						})
 					}
 					switch (when) {
+						case "timeout, whole":
 						case "timeout":
 						case "no ID":
 						case "joined": {
@@ -1593,8 +1603,9 @@ describe("Automation run recovery after its driver goes silent", () => {
 								yield* waitUntil(() => session.getState().turn === 3, "the shared turn")
 							}
 							yield* later(61_000)
+							yield* waitUntil(() => outcome() !== null, "the run to end", 5000)
 							expect(outcome()).toMatchObject(timedOut)
-							expect(interrupted).toEqual([])
+							expect(interrupts()).toEqual([])
 							expect(session.getState().status).toBe("running")
 							expect(session.listPendingInputs()).toHaveLength(when === "no ID" ? 1 : 0)
 							break
@@ -1602,7 +1613,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						case "cancel": {
 							yield* executor.requestCancel(automationRunId(automationId, 2))
 							expect(controller.store.getRun()?.status).toBe("cancelled")
-							expect(interrupted).toEqual([])
+							expect(interrupts()).toEqual([])
 							expect(session.getState().status).toBe("running")
 							expect(session.listPendingInputs()).toEqual([])
 							break
@@ -1641,8 +1652,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						case "own turn": {
 							yield* later(61_000)
 							expect(outcome()).toMatchObject(timedOut)
-							yield* waitUntil(() => interrupted.length > 0, "the interrupt")
-							expect(interrupted).toEqual([2])
+							expect(interrupts()).toEqual([2])
 							break
 						}
 						case "steered": {
@@ -1662,7 +1672,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 							yield* waitUntil(() => session.getState().status === "running", "Kim's turn")
 							yield* later(61_000)
 							expect(outcome()).toMatchObject({ public_status: "succeeded", result: "Answer 2" })
-							expect(interrupted).toEqual([])
+							expect(interrupts()).toEqual([])
 							expect(session.getState().status).toBe("running")
 							break
 						}
