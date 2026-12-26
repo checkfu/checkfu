@@ -10,6 +10,7 @@ import pickle
 import tempfile
 import threading
 import tracemalloc
+import traceback
 import unittest
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -584,6 +585,9 @@ class Calls(BothClients):
         for result, _, _ in await self.both([answer], lambda api: api.agents.list()):
             self.assertEqual(result.message, said)
             self.assertNotIn(said, str(result))
+            shown = "".join(traceback.format_exception(result))
+            self.assertIn("message attribute has the server's explanation", shown)
+            self.assertNotIn(said, shown)
             self.assertEqual(pickle.loads(pickle.dumps(result)).message, said)
         for other in ({"text": "<html>"}, {"json": []}, {"json": {"error": "expired"}}, {"json": {"error": {"message": 1}}}):
             for result, _, _ in await self.both([dict(status_code=409, **other)], lambda api: api.agents.list()):

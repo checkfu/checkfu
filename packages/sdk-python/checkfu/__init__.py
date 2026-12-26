@@ -186,7 +186,10 @@ def _check(response):
     if not response.is_success:
         errors = {401: AuthenticationError, 403: PermissionDeniedError, 404: NotFoundError,
                   409: ConflictError, 429: RateLimitError}
-        raise errors.get(response.status_code, APIError)(response)
+        error = errors.get(response.status_code, APIError)(response)
+        if error.message is not None and " ".join(error.message.split()) not in str(error):
+            error.add_note("This error's message attribute has the server's explanation. It may quote what you sent.")
+        raise error
 
 
 def _decode(response):
