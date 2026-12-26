@@ -715,6 +715,14 @@ class Calls(BothClients):
         # A second try has to send the whole file, not what the first one left.
         self.assertEqual([file.tell() for file in files], [2, 2])
 
+    async def test_starts_an_upload_again_when_the_first_answer_is_lost(self):
+        begun = dict(status_code=201, json={"id": "file_1", "part_size": 3})
+        done = [begun, dict(status_code=200, json={}), dict(status_code=201, json={"id": "file_1"})]
+        for lost in (dict(status_code=503), httpx.ReadError("cut")):
+            for result, sent, _ in await self.both([lost, *done], lambda api: api.files.upload(b"abc", filename="a")):
+                self.assertEqual(result, {"id": "file_1"})
+                self.assertEqual([r.url.path.rpartition("/")[2] for r in sent], ["uploads", "uploads", "1", "complete"])
+
     async def test_uploads_any_buffer(self):
         answers = [
             dict(status_code=201, json={"id": "file_1", "part_size": 3}),
