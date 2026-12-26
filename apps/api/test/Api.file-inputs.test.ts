@@ -1,4 +1,5 @@
 import { MAX_SESSION_FILES, SessionId } from "@checkfu/domain/Session"
+import type { SessionViewSnapshot } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -8,7 +9,10 @@ import * as Layer from "effect/Layer"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { makeInboundChannelImages } from "../src/Incoming/InboundChannelImages.ts"
+import {
+	makeInboundChannelImages,
+	mountedAttachment,
+} from "../src/Incoming/InboundChannelImages.ts"
 import { InboundChannelVault } from "../src/Incoming/InboundChannelVault.ts"
 import { SessionArtifactAccess } from "../src/SessionArtifactAccess.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
@@ -629,7 +633,7 @@ describe("Files in a session", () => {
 			Effect.gen(function* () {
 				const { id } = yield* json<SessionBody>(yield* createSession([]))
 				const unexpected = () => Effect.die("Unexpected call for a channel's resource.")
-				const { prepareDocument } = yield* makeInboundChannelImages.pipe(
+				const { attachments } = yield* makeInboundChannelImages.pipe(
 					Effect.provide(
 						Layer.mock(InboundChannelVault, {
 							file: (_scope, _source, { url }) =>
@@ -649,32 +653,37 @@ describe("Files in a session", () => {
 						}),
 					),
 				)
-				const read = { id: SessionId.make(id), workspace_id: DEFAULT_WORKSPACE_ID, resources: [] }
-				const lines = yield* Effect.forEach(["first", "later"], (delivery) =>
-					prepareDocument(
+				const read: Pick<SessionViewSnapshot, "id" | "workspace_id" | "resources"> = {
+					id: SessionId.make(id),
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					resources: [],
+				}
+				const notes = (delivery: string) => ({
+					kind: "document" as const,
+					url: `https://files.slack.com/${delivery}`,
+					mediaType: "text/plain",
+					size: 5,
+					name: "notes.txt",
+				})
+				const prepared = yield* Effect.forEach(["first", "later"], (delivery) =>
+					attachments(
 						{
 							workspaceId: DEFAULT_WORKSPACE_ID,
 							credential: { vault_id: "vlt_1", credential_id: "vcrd_1" },
 							authorization: "bound",
+							channel: { id: "ich_1" },
 						},
 						"slack",
-						{
-							kind: "document",
-							url: `https://files.slack.com/${delivery}`,
-							mediaType: "text/plain",
-							size: 5,
-							name: "notes.txt",
-						},
-						read,
-						delivery,
-						0,
+						{ deliveryId: delivery, receivedAt: 0, documents: [notes(delivery)] },
+						Effect.succeed(read as SessionViewSnapshot),
+						Number.POSITIVE_INFINITY,
 					),
 				)
 				const files = yield* Effect.promise(() => uploadedFiles(id).list())
 				expect(files).toHaveLength(2)
 				expect(files).toContain(`${UPLOADS}/notes.txt`)
-				expect(lines.map((line) => (line === "retry" ? line : line.mount?.mount_path))).toEqual(
-					expect.arrayContaining([...files]),
+				expect(prepared.flatMap(({ job }) => job.documentLines ?? [])).toEqual(
+					expect.arrayContaining(files.map((path) => mountedAttachment(path, notes("first")))),
 				)
 				const texts = yield* Effect.forEach(files, (path) =>
 					Effect.promise(() => uploadedFiles(id).read(path)),
