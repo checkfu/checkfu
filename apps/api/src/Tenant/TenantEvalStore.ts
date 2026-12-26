@@ -72,6 +72,11 @@ const runOf = (row: SqlRow): EvalRunRow => ({
 
 const SET_COLUMNS = "s.id, s.name, v.version, v.case_count, v.body_json, s.created_at, s.updated_at"
 
+const LISTED_RUN_COLUMNS = `id, eval_set_id, eval_set_version, agent_id, agent_version, system_override, cases_json, created_at, completed_at,
+	CASE WHEN results_json IS NULL THEN NULL ELSE (
+		SELECT json_group_array(json_set(value, '$.text', NULL, '$.grades', json('[]'))) FROM json_each(results_json)
+	) END AS results_json`
+
 /** Eval sets, their versions and eval runs in a workspace's tenant SQLite. */
 export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 	const readEvalSet = (workspaceId: string, id: string, version?: number): EvalSetRow | null => {
@@ -341,7 +346,8 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		)
 	}
 
-	// One set's runs, newest first; the page token is the last row's created_at and id.
+	// One set's runs, newest first; the page token is the last row's created_at and id. A result comes without its
+	// reply and grades: a page of runs with long replies would not fit in one call between Durable Objects.
 	const listEvalRuns = (
 		workspaceId: string,
 		evalSetId: string,
@@ -361,7 +367,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 			return [null, ...scope.systems].slice(0, options.limit).flatMap((system) =>
 				sqlAll(
 					sql,
-					`SELECT * FROM eval_runs WHERE workspace_id = ? AND eval_set_id = ?
+					`SELECT ${LISTED_RUN_COLUMNS} FROM eval_runs WHERE workspace_id = ? AND eval_set_id = ?
 					AND eval_set_version = ? AND agent_id = ? AND agent_version = ? AND system_override IS ?
 					ORDER BY created_at DESC, id DESC LIMIT 1`,
 					workspaceId,
@@ -375,7 +381,7 @@ export const makeTenantEvalStore = (sql: DoSql, now: () => number) => {
 		}
 		return sqlAll(
 			sql,
-			`SELECT id, eval_set_id, eval_set_version, agent_id, agent_version, system_override, cases_json, results_json, created_at, completed_at
+			`SELECT ${LISTED_RUN_COLUMNS}
 			FROM eval_runs WHERE workspace_id = ? AND eval_set_id = ?
 			AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?))
 			ORDER BY created_at DESC, id DESC LIMIT ?`,

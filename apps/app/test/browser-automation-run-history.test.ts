@@ -694,7 +694,7 @@ it.skipIf(!required && !chrome)(
 							return events.find(({ type }) => type === "agent.custom_tool_use")
 						}, "the persisted tool call on the exact Session")
 						assert.ok(call.tool_use_id)
-						await showsResult("Needs input")
+						await showsResult("Waiting on you")
 						const pause = await until(async () => {
 							const { data } = await owner.sessions.events.list(session, {
 								limit: 1,
@@ -720,7 +720,7 @@ it.skipIf(!required && !chrome)(
 									entry.getAttribute('href') === ${JSON.stringify(runPath)} && entry.getClientRects().length > 0);
 								const row = link?.closest('li, tr');
 								const time = row?.querySelector('time') ?? row?.lastElementChild;
-								if (!time || !row.innerText.includes('Needs input') || !row.innerText.includes('On request')) return false;
+								if (!time || !row.innerText.includes('Waiting on you') || !row.innerText.includes('On request')) return false;
 								const session = [...row.querySelectorAll('a')].find((entry) => entry.textContent === 'Open session');
 								if (session?.pathname !== ${JSON.stringify(`/sessions/${session}`)} ||
 									new URL(session.href).searchParams.get('from') !== ${JSON.stringify(runPath)}) return false;
@@ -1757,7 +1757,7 @@ it.skipIf(!required && !chrome)(
 						}, "the saved custom tool request")
 						assert.ok(call.tool_use_id)
 						await seeStatus("Waiting for input")
-						await seeResult("Needs input")
+						await seeResult("Waiting on you")
 						const liveReview =
 							await evaluate<string>(`[...document.querySelectorAll('main header a')]
 							.find(link => link.textContent.trim() === 'Review tool request')?.href`)

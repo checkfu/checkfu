@@ -134,7 +134,7 @@ it("names the server and the credential when a sign-in ends during a session", a
 					)).data
 				})
 				const ended = (credential: string) =>
-					`Credential ${credential} needs to be reconnected: its sign-in no longer works. Replace its tokens, then try again.`
+					`Credential ${credential} needs to be reconnected: its sign-in does not work. Replace its tokens, then try again.`
 
 				const calling = yield* eventsOfTurn
 				expect(

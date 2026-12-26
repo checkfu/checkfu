@@ -310,30 +310,38 @@ it("replaces an Agent an Automation uses by one of the same name: apply, then ap
 	))
 
 it.each([
-	["memory_stores", "name: Notes\n", "memory-stores archive"],
-	["vaults", "display_name: Keys\n", "vaults archive"],
-])("names the new file of a moved resource in %s before archiving it", (folder, text, archive) =>
-	inProject(({ fs, at, lock, write, run, rows }) =>
-		Effect.gen(function* () {
-			const [from, to] = [`${folder}/a.yaml`, `${folder}/team/a.yaml`]
-			yield* write({ [from]: text })
-			const id = (yield* rows(["."], "--yes")).rows[0]?.id
-			yield* fs.remove(at(from))
-			yield* write({ [to]: text })
-			const before = yield* fs.readFileString(lock)
-			const refused = yield* run(["."], "--yes", "--prune")
-			expect(refused.exitCode, refused.stdout).toBe(USAGE_EXIT_CODE)
-			expect(refused.stderr).toContain(
-				`./${from}: The file is missing, but ./${to} is new and may be the same resource. If you moved it, rename the key "./${from}" to "./${to}" in checkfu-lock.json. If it is another resource: --prune does not archive`,
-			)
-			expect(refused.stderr).toContain(archive)
-			expect(yield* fs.readFileString(lock)).toBe(before)
-			yield* fs.writeFileString(lock, before.replace(`"./${from}"`, `"./${to}"`))
-			expect((yield* rows(["."], "--yes", "--prune")).rows).toMatchObject([
-				{ file: `./${to}`, action: "unchanged", id },
-			])
-		}),
-	),
+	[
+		"memory_stores",
+		"name: Notes\n",
+		"memory-stores archive",
+		"Archiving makes it read-only, and no new Session can mount it.",
+	],
+	["vaults", "display_name: Keys\n", "vaults archive", "Archiving erases its secrets."],
+])(
+	"names the new file of a moved resource in %s before archiving it",
+	(folder, text, archive, loss) =>
+		inProject(({ fs, at, lock, write, run, rows }) =>
+			Effect.gen(function* () {
+				const [from, to] = [`${folder}/a.yaml`, `${folder}/team/a.yaml`]
+				yield* write({ [from]: text })
+				const id = (yield* rows(["."], "--yes")).rows[0]?.id
+				yield* fs.remove(at(from))
+				yield* write({ [to]: text })
+				const before = yield* fs.readFileString(lock)
+				const refused = yield* run(["."], "--yes", "--prune")
+				expect(refused.exitCode, refused.stdout).toBe(USAGE_EXIT_CODE)
+				expect(refused.stderr).toContain(
+					`./${from}: The file is missing, but ./${to} is new and may be the same resource. If you moved it, rename the key "./${from}" to "./${to}" in checkfu-lock.json. If it is another resource: --prune does not archive`,
+				)
+				expect(refused.stderr).toContain(archive)
+				expect(refused.stderr).toContain(loss)
+				expect(yield* fs.readFileString(lock)).toBe(before)
+				yield* fs.writeFileString(lock, before.replace(`"./${from}"`, `"./${to}"`))
+				expect((yield* rows(["."], "--yes", "--prune")).rows).toMatchObject([
+					{ file: `./${to}`, action: "unchanged", id },
+				])
+			}),
+		),
 )
 
 it("prunes one Agent beside a new one of another name, and creates a moved one without --prune", () =>

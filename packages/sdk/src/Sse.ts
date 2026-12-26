@@ -29,6 +29,7 @@ import {
 	APIConnectionTimeoutError,
 	isApiErrorEnvelope,
 	isTransientHttpStatus,
+	isLostConnection,
 	mapRawClientError,
 } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
@@ -196,7 +197,7 @@ const isRetryableRawError = (error: SseConnectionError): boolean => {
 	if (HttpClientError.isHttpClientError(error)) {
 		const reason = error.reason
 		if (reason._tag === "TransportError") {
-			return true
+			return isLostConnection(reason)
 		}
 		if (
 			reason._tag === "StatusCodeError" ||
