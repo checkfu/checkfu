@@ -126,6 +126,11 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 			sessions: Effect.map(read(`${path}/conversations`, Conversations), ({ data }) =>
 				data.map(({ session_id }) => session_id),
 			),
+			/** Lets time go by while the channel does nothing. */
+			skip: (hours: number) =>
+				Effect.sync(() => {
+					passed += hours * 60 * 60_000
+				}),
 			passed: () => passed,
 			/** Lets the channel work while `minutes` of its clock go by. */
 			pass: (minutes: number) =>
@@ -592,4 +597,42 @@ it("names an archived agent as the reason a message is dropped", { timeout: 90_0
 			expect((yield* log).toSorted()).toEqual(["failed agent_archived", "received"])
 		}),
 	),
+)
+
+it.each([
+	{ reason: "reply_refused", answer: { status: "refused" } },
+	{ reason: "reply_unconfirmed", answer: { status: "uncertain" } },
+	{ reason: "reply_unconfirmed", answer: "stop" },
+	{ reason: "credential_unavailable", answer: "ended" },
+	{ reason: "message_expired", answer: "expired" },
+] as const)(
+	"names the session of an answer that did not arrive: $reason after $answer",
+	{ timeout: 90_000 },
+	({ reason, answer }) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, skip, log, failedSessions, sessions } = yield* openChannel(world)
+				if (answer === "ended" || answer === "expired") {
+					world.platform.taken = Effect.sync(() => {
+						world.platform.access = answer === "ended" ? "ended" : "unavailable"
+					})
+				} else {
+					world.platform.answers = () => {
+						if (answer === "stop") {
+							throw new Error("The channel stopped here.")
+						}
+						return answer
+					}
+				}
+				yield* say("1")
+				yield* pass(1)
+				if (answer === "expired") {
+					yield* skip(25)
+					yield* pass(1)
+				}
+				expect((yield* log).toSorted()).toEqual([`failed ${reason}`, "received"])
+				const [session = "none"] = yield* sessions
+				expect(yield* failedSessions).toEqual([session])
+			}),
+		),
 )
