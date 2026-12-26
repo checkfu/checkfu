@@ -155,6 +155,12 @@ export const inWorld = async (
 			answers: (reply: string) => ChannelSendFailure | undefined
 			/** What the agent says in its next turn. */
 			says: () => string
+			/** Whether the model provider refuses the agent's calls. */
+			modelDown: boolean
+			/** Whether the limit of tool calls ends the agent's turns. */
+			toolLimit: boolean
+			/** How many tokens each answer of the model costs. */
+			tokens: number
 			/** How many tool calls that a person must approve the agent makes in its next turn. */
 			asks: number
 			/** The buttons of each approval request that was sent, whatever the platform answered. */
@@ -176,7 +182,10 @@ export const inWorld = async (
 ) => {
 	const { layer, closeAll } = makePiDurableTestLayer(
 		async (model, { messages }) => {
-			const answer = makeAssistantReply(model, null, platform.says(), 1, 1)
+			if (platform.modelDown) {
+				throw new Error("The model provider refused the key sk-secret.")
+			}
+			const answer = makeAssistantReply(model, null, platform.says(), 1, platform.tokens)
 			return platform.asks > 0 && messages.at(-1)?.role !== "toolResult"
 				? {
 						...answer,
@@ -190,14 +199,22 @@ export const inWorld = async (
 					}
 				: answer
 		},
-		{ mcpTools: [{ server: "reports", name: "publish", run: () => "published" }] },
+		{
+			mcpTools: [{ server: "reports", name: "publish", run: () => "published" }],
+			metered: true,
+			toolLimitReached: () => platform.toolLimit,
+		},
 	)
+
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
 	const platform: World["platform"] = {
 		access: "active",
 		answers: () => undefined,
 		says: () => "ok",
+		modelDown: false,
+		toolLimit: false,
+		tokens: 1,
 		asks: 0,
 		buttons: [],
 		taken: Effect.void,

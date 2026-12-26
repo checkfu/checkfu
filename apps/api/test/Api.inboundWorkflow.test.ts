@@ -4662,11 +4662,8 @@ it(
 			const answer = yield* post(binding.path, yield* signedNumberText("wamid.cGF1c2U=", "Hello"))
 			expect(answer.status).toBe(200)
 			yield* until(() => events.length === 1)
-			expect(yield* channelEvents(api, binding.id)).toEqual([
-				"failed session_unavailable",
-				"received",
-			])
-			expect(events).toMatchObject([{ data: { reason: "session_unavailable" } }])
+			expect(yield* channelEvents(api, binding.id)).toEqual(["failed workspace_paused", "received"])
+			expect(events).toMatchObject([{ data: { reason: "workspace_paused" } }])
 			expect([...inputs, ...replies]).toEqual([])
 		}),
 	),
@@ -4892,7 +4889,7 @@ it(
 				yield* signedNumberText("wamid.ZHJvcHBlZA==", "Dropped secret", "US.2"),
 			)
 			yield* until(() => events.length === 4)
-			expect(events.at(-1)).toEqual(failure("session_unavailable"))
+			expect(events.at(-1)).toEqual(failure("agent_archived"))
 			expect(new Set(events.map(({ event_id }) => event_id)).size).toBe(4)
 			expect(JSON.stringify(events)).not.toContain("secret")
 			expect(replies).toEqual([])

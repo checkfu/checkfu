@@ -51,6 +51,14 @@ const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
 						expect(status, JSON.stringify(body)).toBeLessThan(300)
 					},
 				),
+			limitSpend: (default_model_spend_limit_micro_usd: number) =>
+				call(
+					"POST",
+					`/v1/agents/${target.agent_id}`,
+					{ version: 1, default_model_spend_limit_micro_usd },
+					workspace,
+				),
+			archiveAgent: call("POST", `/v1/agents/${target.agent_id}/archive`, undefined, workspace),
 			update: (payload: unknown) => call("POST", path, payload, workspace),
 			admission: (new_work: "paused" | "allowed") =>
 				call("POST", `/v1/workspaces/${workspace}`, { admission: { new_work } }),
@@ -315,7 +323,7 @@ it("answers the next message once a paused workspace takes work again", { timeou
 			yield* pass(1)
 			expect(world.replies).toHaveLength(2)
 			expect((yield* log).toSorted()).toEqual([
-				"failed session_unavailable",
+				"failed workspace_paused",
 				"received",
 				"received",
 				"received",
@@ -465,6 +473,74 @@ it("asks about two waiting calls in order after an outage, once each", { timeout
 			yield* pass(1)
 			expect(world.replies.slice(2)).toEqual(["Approved.", "Approved.", "ok"])
 			expect((yield* log).toSorted()).toEqual(["received", "replied"])
+		}),
+	),
+)
+
+it(
+	"logs a turn that failed as failed, and tells the person nothing of the cause",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, log, failedSessions, sessions } = yield* openChannel(world)
+				world.platform.modelDown = true
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual([
+					"I stopped before I could finish that request. You can ask again.",
+				])
+				expect((yield* log).toSorted()).toEqual(["failed turn_failed", "received"])
+				expect(yield* failedSessions).toEqual(yield* sessions)
+			}),
+		),
+)
+
+it(
+	"logs a turn that its limit of tool calls ended as failed, though it has a text",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, log, failedSessions, sessions } = yield* openChannel(world)
+				world.platform.toolLimit = true
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual([
+					expect.stringMatching(/^I stopped: this turn reached its limit/u),
+				])
+				expect((yield* log).toSorted()).toEqual(["failed turn_failed", "received"])
+				expect(yield* failedSessions).toEqual(yield* sessions)
+			}),
+		),
+)
+
+it(
+	"logs a whole answer as replied when its price is what reaches the spend limit",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, limitSpend, pass, log } = yield* openChannel(world)
+				yield* limitSpend(1)
+				world.platform.tokens = 10_000
+				yield* say("1")
+				yield* pass(1)
+				expect(world.replies).toEqual(["ok"])
+				expect((yield* log).toSorted()).toEqual(["received", "replied"])
+			}),
+		),
+)
+
+it("names an archived agent as the reason a message is dropped", { timeout: 90_000 }, () =>
+	inWorld((world) =>
+		Effect.gen(function* () {
+			const { say, archiveAgent, pass, log } = yield* openChannel(world)
+			yield* archiveAgent
+			yield* say("1")
+			yield* pass(1)
+			expect(world.replies).toEqual([])
+			expect((yield* log).toSorted()).toEqual(["failed agent_archived", "received"])
 		}),
 	),
 )

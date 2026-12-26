@@ -524,6 +524,7 @@ export const makePiDurableTestLayer = (
 		processes,
 		machineStatus,
 		metered = false,
+		toolLimitReached,
 	}: {
 		readonly env?: Record<string, string>
 		readonly registry?: () => Registry
@@ -555,6 +556,8 @@ export const makePiDurableTestLayer = (
 		readonly machineStatus?: () => MachineStatus
 		/** Admits and settles each model call as production does, so that budgets and usage count it. */
 		readonly metered?: boolean
+		/** Whether a turn that settles now was ended by the agent's limit of tool calls; without it, none is. */
+		readonly toolLimitReached?: () => boolean
 	} = {},
 ) => {
 	const fetchMcp = mcpTools === undefined ? undefined : fixtureMcpFetch(mcpTools)
@@ -725,8 +728,11 @@ export const makePiDurableTestLayer = (
 			},
 		)
 		return {
-			backend:
-				tools.discoverMcp === undefined ? backend : { ...backend, discoverMcp: tools.discoverMcp },
+			backend: {
+				...backend,
+				...(tools.discoverMcp === undefined ? {} : { discoverMcp: tools.discoverMcp }),
+				...(toolLimitReached === undefined ? {} : { toolLimitReached }),
+			},
 			gone,
 		}
 	}
