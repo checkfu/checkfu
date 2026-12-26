@@ -2,6 +2,7 @@ import {
 	CredentialSecret,
 	OAuthClient,
 	OAuthClientId,
+	OAuthSignInFailure,
 	ResourceMetadata,
 	ResourceMetadataPatch,
 	WorkspaceId,
@@ -13,7 +14,11 @@ import * as Struct from "effect/Struct"
 
 export const OAUTH_CLIENT_REGISTRY = "oauth-clients"
 
-export const StoredOAuthClient = Schema.Struct(Struct.omit(OAuthClient.fields, ["redirect_uri"]))
+export const StoredOAuthClient = Schema.Struct({
+	...Struct.omit(OAuthClient.fields, ["redirect_uri", "last_sign_in_failure"]),
+	// A session host of the previous release does not send it.
+	last_sign_in_failure: Schema.optionalKey(Schema.NullOr(OAuthSignInFailure)),
+})
 export type StoredOAuthClient = typeof StoredOAuthClient.Type
 
 export const OAuthClientInput = Schema.Struct({
@@ -52,6 +57,13 @@ export const ConnectSignIn = Schema.Struct({
 	expires_at: Schema.Int,
 })
 export type ConnectSignIn = typeof ConnectSignIn.Type
+
+/** How one sign-in with a client ended. `updated_at` is the client it used, when that is known. */
+export const ConnectSignInOutcome = Schema.Struct({
+	failure: Schema.NullOr(OAuthSignInFailure.fields.reason),
+	updated_at: Schema.NullOr(Schema.String),
+})
+export type ConnectSignInOutcome = typeof ConnectSignInOutcome.Type
 
 export const OAuthClientCalls = {
 	listOAuthClients: {
@@ -103,6 +115,10 @@ export const OAuthClientCalls = {
 				client_secret: Schema.NullOr(Schema.String),
 			}),
 		),
+	},
+	recordConnectSignIn: {
+		args: Schema.Tuple([WorkspaceId, OAuthClientId, ConnectSignInOutcome]),
+		result: Schema.Void,
 	},
 	beginConnectSignIn: {
 		args: Schema.Tuple([Schema.String, ConnectSignIn]),

@@ -1,6 +1,7 @@
 package syncer
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,11 +12,15 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -38,6 +43,9 @@ type mockRepoLineageServer struct {
 
 	artificialLag time.Duration
 	corruptBlob   string
+	// onBlobsCheck runs between a commit's scan and its uploads, with the number of the check.
+	onBlobsCheck func(check int)
+	refuseBlobs  bool
 
 	mu            sync.Mutex
 	blobs         map[string][]byte
@@ -163,6 +171,9 @@ func (m *mockRepoLineageServer) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		m.mu.Lock()
 		m.blobChecks++
+		if m.onBlobsCheck != nil {
+			m.onBlobsCheck(m.blobChecks)
+		}
 		var missing []string
 		for _, sha := range req.SHA256s {
 			if _, ok := m.blobs[sha]; !ok {
@@ -206,6 +217,10 @@ func (m *mockRepoLineageServer) handle(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if m.refuseBlobs {
+			http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		sum := sha256.Sum256(body)
@@ -639,6 +654,155 @@ func TestSecondRefHarnessHomeIsolation(t *testing.T) {
 		t.Fatalf("restored harness-home state/mem.txt = %q (err=%v)", got, err)
 	}
 }
+
+func TestCommitSavesFilesThatChangeBetweenTheirHashAndTheirUpload(t *testing.T) {
+	ctx := context.Background()
+	const before = "line 1\nline 2\n"
+	// More than one read of the uploading client, so that a wrong length would be seen.
+	long := strings.Repeat("x", 1<<20)
+	for name, tc := range map[string]struct {
+		first  string
+		change func(path string, check int) error
+		// saved is the file's content in the commit; nil when the commit does not hold it.
+		saved  *string
+		checks int
+		fails  bool
+	}{
+		"a log that grows is saved as it was hashed": {
+			first: before,
+			change: func(path string, _ int) error {
+				f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				_, err = f.WriteString("line 3\n")
+				return err
+			},
+			saved:  ptr(before),
+			checks: 1,
+		},
+		"a file rewritten once is saved as it is then": {
+			first: before,
+			change: func(path string, check int) error {
+				if check > 1 {
+					return nil
+				}
+				return os.WriteFile(path, []byte("other 1\nother 2\n"), 0o644)
+			},
+			saved:  ptr("other 1\nother 2\n"),
+			checks: 2,
+		},
+		"a file cut short once is saved as it is then": {
+			first: long,
+			change: func(path string, check int) error {
+				if check > 1 {
+					return nil
+				}
+				return os.Truncate(path, 5)
+			},
+			saved:  ptr("xxxxx"),
+			checks: 2,
+		},
+		"a file removed once is not saved": {
+			first: before,
+			change: func(path string, check int) error {
+				if check > 1 {
+					return nil
+				}
+				return os.Remove(path)
+			},
+			checks: 2,
+		},
+		"a file rewritten at both tries fails the commit": {
+			first: before,
+			change: func(path string, check int) error {
+				return os.WriteFile(path, []byte(fmt.Sprintf("rewritten %d\n", check)), 0o644)
+			},
+			checks: 2,
+			fails:  true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := newMockRepoLineageServer(t)
+			ws := t.TempDir()
+			path := filepath.Join(ws, "process.log")
+			for file, content := range map[string]string{path: tc.first, filepath.Join(ws, "keep.txt"): "keep\n"} {
+				if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mock.onBlobsCheck = func(check int) {
+				if err := tc.change(path, check); err != nil {
+					t.Error(err)
+				}
+			}
+			s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+			_, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws})
+			if (err != nil) != tc.fails {
+				t.Fatalf("Commit error = %v, want failure %v", err, tc.fails)
+			}
+			if mock.blobChecks != tc.checks {
+				t.Errorf("scans = %d, want %d", mock.blobChecks, tc.checks)
+			}
+			if tc.fails {
+				if mock.commitSeq != 0 {
+					t.Errorf("commits = %d, want none", mock.commitSeq)
+				}
+				return
+			}
+			saved := map[string]string{}
+			for _, entry := range mock.refs[DefaultRef].Entries {
+				content := mock.blobs[entry.SHA256]
+				if int64(len(content)) != entry.Size {
+					t.Errorf("%s: size %d, blob has %d bytes", entry.Path, entry.Size, len(content))
+				}
+				saved[entry.Path] = string(content)
+			}
+			want := map[string]string{"keep.txt": "keep\n"}
+			if tc.saved != nil {
+				want["process.log"] = *tc.saved
+			}
+			if !reflect.DeepEqual(saved, want) {
+				t.Errorf("saved %d files %.80q, want %.80q", len(saved), saved, want)
+			}
+
+			// The next commit saves what came later.
+			mock.onBlobsCheck = nil
+			if _, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+				t.Fatal(err)
+			}
+			now, err := os.ReadFile(path)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal(err)
+			}
+			for _, entry := range mock.refs[DefaultRef].Entries {
+				if entry.Path == "process.log" && string(mock.blobs[entry.SHA256]) != string(now) {
+					t.Errorf("the next commit saved %.80q, want %.80q", mock.blobs[entry.SHA256], now)
+				}
+			}
+		})
+	}
+}
+
+func TestCommitDoesNotScanAgainWhenTheStorageRefusesAnUnchangedFile(t *testing.T) {
+	mock := newMockRepoLineageServer(t)
+	mock.refuseBlobs = true
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	_, err := s.Commit(context.Background(), CommitRequest{Ref: DefaultRef, TargetDir: ws})
+	if !errors.Is(err, ErrUpstream) {
+		t.Fatalf("Commit error = %v, want ErrUpstream", err)
+	}
+	if mock.blobChecks != 1 {
+		t.Errorf("scans = %d, want 1", mock.blobChecks)
+	}
+}
+
+func ptr(s string) *string { return &s }
 
 func TestUploadSingleBlobAndCommitDoNotBlockOnFIFO(t *testing.T) {
 	ctx := context.Background()
@@ -1382,6 +1546,213 @@ func TestCommitRefusesWorkspaceOverStorageLimitsBeforeUploading(t *testing.T) {
 	roomy := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
 	if _, err := roomy.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
 		t.Fatalf("Commit within limits failed: %v", err)
+	}
+}
+
+// put writes a file of the workspace ws, and the directories above it.
+func put(t *testing.T, ws, rel, data string) {
+	t.Helper()
+	full := filepath.Join(ws, rel)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// trackDependencies has Git track node_modules in ws, and leaves only the index of the repository, so
+// that no other file of Git counts. It returns the size of the index.
+func trackDependencies(t *testing.T, ws string) int {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "node_modules"}} {
+		if out, err := exec.Command("git", append([]string{"-C", ws}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	index, err := os.ReadFile(filepath.Join(ws, ".git/index"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(ws, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, ws, ".git/index", string(index))
+	return len(index)
+}
+
+// refuseDependencies is the storage of mock, which finds each commit with node_modules too large.
+func refuseDependencies(t *testing.T, mock *mockRepoLineageServer) string {
+	t.Helper()
+	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/commits" {
+			body, _ := io.ReadAll(r.Body)
+			if bytes.Contains(body, []byte("node_modules")) {
+				http.Error(w, "Tree too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		mock.handle(w, r)
+	}))
+	t.Cleanup(refusing.Close)
+	return refusing.URL
+}
+
+// savedFiles are the files in the last commit, but for the index of Git.
+func savedFiles(mock *mockRepoLineageServer) []string {
+	var saved []string
+	for _, entry := range mock.refs[DefaultRef].Entries {
+		if entry.Path != ".git/index" && scanner.EntryType(entry.Mode) == scanner.ModeRegular {
+			saved = append(saved, entry.Path)
+		}
+	}
+	slices.Sort(saved)
+	return saved
+}
+
+func TestCommitLeavesTrackedDependenciesOutWhenTheyDoNotFit(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		limits  Config
+		refuses bool
+		want    []string
+	}{
+		"within the limits": {want: []string{"main.js", "node_modules/a.js", "node_modules/big.js", "node_modules/b/c.js"}},
+		"a file over the file limit": {
+			limits: Config{MaxBlobBytes: 200},
+			want:   []string{"main.js", "node_modules/a.js", "node_modules/b/c.js"},
+		},
+		"a commit over the limit":         {limits: Config{MaxCommitBytes: 400}, want: []string{"main.js"}},
+		"a tree that the storage refuses": {refuses: true, want: []string{"main.js"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := newMockRepoLineageServer(t)
+			storage := mock.server.URL
+			if tc.refuses {
+				storage = refuseDependencies(t, mock)
+			}
+			ws := t.TempDir()
+			write := func(rel, data string) {
+				t.Helper()
+				put(t, ws, rel, data)
+			}
+			write("main.js", "one")
+			write("node_modules/a.js", "a")
+			write("node_modules/b/c.js", "c")
+			write("node_modules/big.js", strings.Repeat("x", 300))
+			indexBytes := trackDependencies(t, ws)
+			if tc.limits.MaxBlobBytes > 0 {
+				tc.limits.MaxBlobBytes = int64(indexBytes)
+				write("node_modules/big.js", strings.Repeat("x", indexBytes+1))
+			}
+			tc.limits.RepoEndpoint = storage
+			tc.limits.StateDir = filepath.Join(t.TempDir(), "state")
+			s := New(tc.limits)
+			for _, data := range []string{"one", "two, which is longer"} {
+				write("main.js", data)
+				if _, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+					t.Fatalf("Commit with main.js = %q: %v", data, err)
+				}
+				slices.Sort(tc.want)
+				if saved := savedFiles(mock); !slices.Equal(saved, tc.want) {
+					t.Fatalf("saved %q, want %q", saved, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestCommitTakesAllTrackedDependenciesUpToALimitOrNone(t *testing.T) {
+	ctx := context.Background()
+	dependency := func(i int) string { return fmt.Sprintf("node_modules/%04d.js", i) }
+	for name, tc := range map[string]struct {
+		files int
+		limit int64
+	}{
+		"files": {files: maxTrackedFiles + 1},
+		"bytes": {files: 3, limit: 800},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := newMockRepoLineageServer(t)
+			ws := t.TempDir()
+			put(t, ws, "main.js", "main")
+			for i := range tc.files {
+				put(t, ws, dependency(i), fmt.Sprintf("%300d", i))
+			}
+			trackDependencies(t, ws)
+			s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL, MaxBlobBytes: tc.limit})
+			response, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if saved := savedFiles(mock); !slices.Equal(saved, []string{"main.js"}) {
+				t.Fatalf("saved %d files, want only main.js", len(saved))
+			}
+			if response.HashedFiles != 2 || len(mock.blobPuts) != 2 {
+				t.Fatalf("hashed %d files and sent %d, want main.js and the index", response.HashedFiles, len(mock.blobPuts))
+			}
+
+			// One file less, and all that are left are saved.
+			if err := os.Remove(filepath.Join(ws, dependency(0))); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+				t.Fatal(err)
+			}
+			if saved := savedFiles(mock); len(saved) != tc.files {
+				t.Fatalf("saved %d files, want %d", len(saved), tc.files)
+			}
+		})
+	}
+}
+
+func TestCommitTriesAgainOnceForAChangedFileAndOnceWithoutTrackedDependencies(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		limits  Config
+		refuses bool
+		checks  int
+	}{
+		"too large first, then changed": {limits: Config{MaxCommitBytes: 400}, checks: 2},
+		"changed first, then too large": {refuses: true, checks: 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := newMockRepoLineageServer(t)
+			ws := t.TempDir()
+			put(t, ws, "main.js", "one")
+			for _, file := range []string{"a.js", "b.js", "c.js"} {
+				put(t, ws, "node_modules/"+file, file)
+			}
+			trackDependencies(t, ws)
+			mock.onBlobsCheck = func(check int) {
+				if check == 1 {
+					put(t, ws, "main.js", "two")
+				}
+			}
+			tc.limits.RepoEndpoint = mock.server.URL
+			if tc.refuses {
+				tc.limits.RepoEndpoint = refuseDependencies(t, mock)
+			}
+			tc.limits.StateDir = filepath.Join(t.TempDir(), "state")
+			if _, err := New(tc.limits).Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+				t.Fatal(err)
+			}
+			if saved := savedFiles(mock); !slices.Equal(saved, []string{"main.js"}) {
+				t.Fatalf("saved %q, want main.js", saved)
+			}
+			for _, entry := range mock.refs[DefaultRef].Entries {
+				if entry.Path == "main.js" && string(mock.blobs[entry.SHA256]) != "two" {
+					t.Errorf("main.js was saved as %q, want what it was at the second scan", mock.blobs[entry.SHA256])
+				}
+			}
+			if mock.blobChecks != tc.checks {
+				t.Errorf("blob checks = %d, want %d", mock.blobChecks, tc.checks)
+			}
+		})
 	}
 }
 

@@ -116,6 +116,15 @@ function oauthServer(credential: Credential, writable: boolean) {
 		: undefined
 }
 
+const active = ({ archived_at, auth, environmentVariable }: Credential) =>
+	archived_at === null && environmentVariable === undefined && auth.scope.match === "prefix"
+
+const bothCover = (row: Credential, other: Credential) =>
+	row.id !== other.id &&
+	active(row) &&
+	active(other) &&
+	row.auth.scope.targets.some((target) => other.auth.scope.targets.includes(target))
+
 const sendRule = ({ auth: { send } }: Credential) => {
 	const { type } = send
 	if (send.type === "header") {
@@ -656,7 +665,19 @@ export const VaultDetail = Html.component({
 									{
 										key: "status",
 										heading: "Status",
-										cell: (row) => lifecycle(h, row.archived_at),
+										cell: (row) =>
+											h.div
+												.attrs(sx(styles.stack))
+												.children(
+													lifecycle(h, row.archived_at),
+													rows.some((other) => bothCover(row, other))
+														? h.span
+																.attrs(sx(ui.hint))
+																.children(
+																	"Another active credential covers this address. Archive the one you no longer use, or name one when you start a session.",
+																)
+														: null,
+												),
 									},
 									{
 										key: "secret",

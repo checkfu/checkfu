@@ -1061,7 +1061,7 @@ const omittableBody = Context.make(OmittableBody, true).pipe(
 	})),
 )
 
-/** HTTP API middleware enforcing payload size limits on session creation and update endpoints. */
+/** HTTP API middleware enforcing payload size limits on session, eval set and environment endpoints. */
 export class SessionBodyLimit extends HttpApiMiddleware.Service<SessionBodyLimit>()(
 	"@checkfu/api/SessionBodyLimit",
 ) {}
@@ -4398,7 +4398,10 @@ const AutomationRunWait = Schema.Struct({
 		description:
 			"References in an approval's message that had no value when the run asked, such as trigger.body.amount, each as written in the message. The message has empty text in their place. A field that was sent as null or as an empty value is not listed. Left out when there are none. The approval can be answered as usual.",
 	}),
-	expires_at: Schema.DateTimeUtc,
+	expires_at: Schema.DateTimeUtc.annotate({
+		description:
+			"When the wait ends by itself. An approve step or a wait for a signal then goes on by its timed_out exit, a guarded step by refused, a delay by out.",
+	}),
 })
 
 // `succeeded` is the status a successful run reports, so a runs list reads it as the `completed` outcome.
@@ -4905,7 +4908,7 @@ export const WebhookEventSubscriptions = Schema.Array(WebhookEventSubscription)
 	.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_WEBHOOK_EVENT_TYPES))
 	.annotate({
 		description:
-			'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, and automation_run.succeeded, skipped, failed or cancelled when it ends. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
+			'Subscribed event types (or ["*"] for all event types). An automation run emits automation_run.started when it starts, whatever started it, automation_run.waiting each time the run or one of its parallel branches starts to wait for an approval, a signal or a delay, and automation_run.succeeded, skipped, failed or cancelled when it ends. After automation_run.waiting, read the run: wait and branch_waits say what it waits for and until when. A run whose last step is an agent sends automation_run.succeeded once its session has started; first_turn on the run and last_run on the automation say how the turn of the agent ended. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
 	})
 
 /** Request body schema for registering a new outbound webhook endpoint. */
@@ -8409,7 +8412,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Create a named profile for an agent version")
 			.annotate(
 				OpenApi.Description,
-				"Create a named profile for an agent version. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation.",
+				"Create a named profile for an agent version. Choose a fixed version or follow latest. A fixed version is refused with 400 if a skill, subagent or memory store of it is gone or archived. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -8450,7 +8453,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Move a profile if its generation is still current")
 			.annotate(
 				OpenApi.Description,
-				"Move a profile if its generation is still current. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation.",
+				"Move a profile if its generation is still current. Choose a fixed version or follow latest. A fixed version is refused with 400 if a skill, subagent or memory store of it is gone or archived. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -8700,7 +8703,7 @@ const Agents = HttpApiGroup.make("agents")
 			.annotate(OpenApi.Summary, "Restore an earlier agent version")
 			.annotate(
 				OpenApi.Description,
-				"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, and 409 if the current version changed or an experiment is running.",
+				"Undo a change to an agent: publish an earlier version as a new version for future sessions. Keeps the draft and existing sessions unchanged. Returns 400 if a skill, subagent or memory store of that version is gone or archived, except a memory store the current version names too, and 409 if the current version changed or an experiment is running.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "agents",
@@ -8763,7 +8766,8 @@ const Environments = HttpApiGroup.make("environments")
 						},
 					],
 				},
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.get("list", "/v1/environments", {
@@ -8817,7 +8821,8 @@ const Environments = HttpApiGroup.make("environments")
 						},
 					],
 				},
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.get("get", "/v1/environments/:environment_id", {
@@ -8873,7 +8878,8 @@ const Environments = HttpApiGroup.make("environments")
 				"x-checkfu-cli": {
 					fileFields: ["description"],
 				},
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.delete("delete", "/v1/environments/:environment_id", {
@@ -9620,7 +9626,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Import session history")
 			.annotate(
 				OpenApi.Description,
-				`Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and the agent's next turn continues from them. A large conversation is imported ${MAX_IMPORTED_MESSAGES_PER_CALL} messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409.`,
+				`Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, at most 16 exchanges and 32,768 characters; give a summary to tell the agent what came before. A large conversation is imported ${MAX_IMPORTED_MESSAGES_PER_CALL} messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -11749,7 +11755,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Answer an automation run approval")
 			.annotate(
 				OpenApi.Description,
-				"Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. A response from an earlier approval cannot affect a later step.",
+				"Approve or decline the named waiting step. List the runs that wait for you with status=waiting and wait_kind=approval. Answer before the wait's expires_at: after it the run goes on without an answer. The first answer counts. Sending the same answer again succeeds until the run waits again; any other or later answer gets a 409 that says how the wait ended. A response from an earlier approval cannot affect a later step.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",
@@ -12216,6 +12222,7 @@ const Files = HttpApiGroup.make("files")
 				"x-forge-group-name": "files",
 				"x-forge-method-name": "createUpload",
 				"x-checkfu-endpoint": { group: "files", endpoint: "createUpload" },
+				"x-checkfu-idempotent": true,
 				"x-checkfu-mcp": { name: "files_createUpload" },
 			}),
 	)

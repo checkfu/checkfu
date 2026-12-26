@@ -15,6 +15,8 @@ const WRITE_FILES = `while [ "$#" -gt 0 ]; do { [ "$2" = 0 ] || dd bs="$2" count
 const MOUNT_PARENT = "/mnt"
 /** Root's own folder beside the mounts: the lock, the list of what was placed, and staged files. */
 const PLACEMENT_FOLDER = `${MOUNT_PARENT}/.checkfu`
+/** Memory folders whose store left the session before all in them was saved. */
+const UNSAVED_FOLDER = "unsaved-memory"
 
 /** A mounted file's bytes left in storage, read in bounded parts while it is written. */
 export interface StoredContent {
@@ -65,6 +67,11 @@ export interface Placement {
 	readonly readOnly: ReadonlyArray<ReadOnlyRoot>
 	readonly memoryRoot: string
 	readonly stores: ReadonlyArray<StoreToPlace>
+	/** What the last save left in the machine's memory folders, also of stores that are not placed again. */
+	readonly saved: ReadonlyArray<{
+		readonly name: string
+		readonly hashes: ReadonlyMap<string, string>
+	}>
 	/** Whether roots with nothing in them are removed. */
 	readonly removeEmptyRoots: boolean
 }
@@ -299,6 +306,41 @@ def apply_root(root, planned, files):
     finally:
         os.close(fd)
 
+def set_aside(name, store):
+    known = placed["stores"].get(name) if placed else None
+    if known is None or known["id"] in (None, store and store["id"]) or known["access"] == "read_only":
+        return
+    path = want["memory_root"] + "/" + name
+    fd = open_root(path, False)
+    if fd is None:
+        return
+    try:
+        # A placement that stopped half way may have put the new store's files here already.
+        placing = {file: sha for _, file, sha in store["files"]} if store else {}
+        known_texts = (known["hashes"], want["saved"].get(name, {}), placing)
+        unsaved = any(
+            stat.S_ISREG(found.st_mode)
+            and digest(fd, file) not in [texts.get(file, "") for texts in known_texts]
+            for file, found in under(fd).items()
+        )
+    finally:
+        os.close(fd)
+    if not unsaved:
+        return
+    target = open_root("${UNSAVED_FOLDER}", True)
+    source = open_root(want["memory_root"], False)
+    try:
+        give(target, 0o755, (0, 0))
+        free, count = name, 1
+        while look(target, free) is not None:
+            count += 1
+            free = f"{name}-{count}"
+        os.rename(name, free, src_dir_fd=source, dst_dir_fd=target)
+    finally:
+        os.close(source)
+        os.close(target)
+    answer["aside"].append([name, "${MOUNT_PARENT}/${UNSAVED_FOLDER}/" + free])
+
 def plan_store(store):
     name = store["name"]
     known = placed["stores"].get(name) if placed else None
@@ -424,7 +466,10 @@ if need:
     print(json.dumps({"need": need}))
     sys.exit(0)
 
-files, names, answer = {}, {}, {"kept": [], "outdated": []}
+files, names, answer = {}, {}, {"kept": [], "outdated": [], "aside": []}
+to_place = {store["name"]: store for store in want["stores"]}
+for name in placed["stores"] if placed else []:
+    set_aside(name, to_place.get(name))
 for path in want["remove"]:
     drop_root(path)
 for root, planned in roots:
@@ -462,6 +507,8 @@ const PlaceAnswer = Schema.fromJsonString(
 			),
 			/** Memory whose saved text gave way to the store's newer one, or that the store removed. */
 			outdated: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+			/** Memory folders with unsaved text of a store that is not there any more, moved to a folder. */
+			aside: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
 		}),
 	]),
 )
@@ -569,6 +616,7 @@ const writeFiles = (
 export interface Placed {
 	readonly kept: ReadonlyArray<readonly [store: string, path: string, sha256: string | null]>
 	readonly outdated: ReadonlyArray<readonly [store: string, path: string]>
+	readonly aside: ReadonlyArray<readonly [store: string, folder: string]>
 }
 
 const isEmpty = ({ files, folders }: ReadOnlyRoot) => files.length + folders.length === 0
@@ -577,7 +625,7 @@ const inMount = (path: string) => path.slice(MOUNT_PARENT.length + 1)
 /** Puts the wanted files in the machine's mount folders, sending only those it lacks. */
 export const placeMounts = (
 	sandbox: Sandbox,
-	{ readOnly, memoryRoot, stores, removeEmptyRoots }: Placement,
+	{ readOnly, memoryRoot, stores, saved, removeEmptyRoots }: Placement,
 ): Effect.Effect<Placed, SandboxError> => {
 	const staging = crypto.randomUUID()
 	return Effect.gen(function* () {
@@ -603,6 +651,9 @@ export const placeMounts = (
 					folders,
 					files: listed(root, files),
 				})),
+			saved: Object.fromEntries(
+				saved.map(({ name, hashes }) => [name, Object.fromEntries(hashes)]),
+			),
 			stores: stores.map(({ name, id, access, files, before, halfPlaced, unsaved, afresh }) => ({
 				name,
 				id,

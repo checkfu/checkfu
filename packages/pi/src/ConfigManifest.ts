@@ -9,7 +9,7 @@
  * `checkfu deploy` and `checkfu doctor` consume this manifest directly.
  */
 
-export type WorkerTarget =
+type WorkerTarget =
 	| "ApiWorker"
 	| "PiHarnessWorker"
 	| "TenantWorker"
@@ -17,9 +17,9 @@ export type WorkerTarget =
 	| "CodemodeSandboxWorker"
 	| "McpWorker"
 
-export type WorkerConfigKind = "secret" | "var" | "binding"
+type WorkerConfigKind = "secret" | "var" | "binding"
 
-export type WorkerConfigCategory =
+type WorkerConfigCategory =
 	| "auth"
 	| "provider"
 	| "deploy"
@@ -612,11 +612,11 @@ export const WORKER_CONFIG_BY_NAME: ReadonlyMap<string, WorkerConfigEntry> = new
 	WORKER_CONFIG_MANIFEST.map((entry) => [entry.name, entry]),
 )
 
-export const REQUIRED_DEPLOY_SECRETS: ReadonlyArray<WorkerConfigEntry> =
-	WORKER_CONFIG_MANIFEST.filter(
-		(entry) => entry.kind === "secret" && entry.required && entry.category !== "platform",
-	)
+const REQUIRED_DEPLOY_SECRETS: ReadonlyArray<WorkerConfigEntry> = WORKER_CONFIG_MANIFEST.filter(
+	(entry) => entry.kind === "secret" && entry.required && entry.category !== "platform",
+)
 
+/** @public */
 export const PROVIDER_CONFIG_ENTRIES: ReadonlyArray<WorkerConfigEntry> =
 	WORKER_CONFIG_MANIFEST.filter(
 		(entry) => entry.category === "provider" && (entry.kind === "secret" || entry.kind === "var"),

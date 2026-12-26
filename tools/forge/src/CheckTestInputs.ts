@@ -22,7 +22,7 @@ const Turbo = Schema.fromJsonString(
 		),
 	}),
 )
-const FROM_ROOT = "$TURBO_ROOT$/"
+export const FROM_ROOT = "$TURBO_ROOT$/"
 /** Turbo runs every task when one of these changes. */
 const EVERY_TASK = ["package.json", "turbo.json", "bun.lock"]
 
@@ -88,8 +88,8 @@ export const taskOf = (
 			scripts[task]?.split(" ").includes(basename(file)),
 	) ?? "test"
 
-/** Lists the paths that a package's tests name and that do not make a pull request run them. */
-export const checkTestInputs = (): ReadonlyArray<string> => {
+/** The workspace's packages, and what counts as an input of their tasks in turbo.json. */
+export const readTasks = () => {
 	const { globalDependencies, tasks } = Schema.decodeSync(Turbo)(read("turbo.json"))
 	const packages = new Map(
 		[...directories].flatMap((directory) => {
@@ -116,6 +116,12 @@ export const checkTestInputs = (): ReadonlyArray<string> => {
 			input.startsWith(FROM_ROOT) ? [input.slice(FROM_ROOT.length)] : [],
 		)
 
+	return { packages, reached, inputsOf, tasks, always: [...EVERY_TASK, ...globalDependencies] }
+}
+
+/** Lists the paths that a package's tests name and that do not make a pull request run them. */
+export const checkTestInputs = (): ReadonlyArray<string> => {
+	const { packages, reached, inputsOf, tasks, always: everyTask } = readTasks()
 	return [...packages.values()].flatMap(({ name, directory, scripts }) => {
 		if (scripts?.["test"] === undefined) {
 			return []
@@ -130,12 +136,7 @@ export const checkTestInputs = (): ReadonlyArray<string> => {
 			(file) => taskOf(file, scripts, (task) => tasks[`${name}#${task}`] !== undefined),
 		)
 		return [...tests].flatMap(([task, own]) => {
-			const always = [
-				...EVERY_TASK,
-				...globalDependencies,
-				...packageInputs,
-				...inputsOf(`${name}#${task}`),
-			]
+			const always = [...everyTask, ...packageInputs, ...inputsOf(`${name}#${task}`)]
 			const files = new Set(own)
 			const missing: Array<string> = []
 			for (const file of files) {

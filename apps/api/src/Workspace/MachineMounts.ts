@@ -30,6 +30,9 @@ const KEPT =
 const outdatedNote = (paths: ReadonlyArray<string>) =>
 	`Changed or removed in the store, so replaced or removed here: ${namedUpTo(paths).join(", ")}. A process that already had such a file open still writes to the old one, which is not saved.`
 
+const asideNote = ([store, folder]: readonly [store: string, folder: string]) =>
+	`The files in /mnt/memory/${store} could not be matched to the memory store attached now. The folder with the unsaved changes is now ${folder}, until the machine stops.`
+
 export interface MountStateStore {
 	readonly get: <A>(key: string) => A | undefined
 	readonly put: (key: string, value: unknown) => void
@@ -192,7 +195,8 @@ export const makeMachineMounts = (options: {
 			{ internal: true },
 		)
 		write(hasAny, placed.mounts, placed.machine)
-		const { outdated } = placed.mounts
+		const { outdated, aside } = placed.mounts
+		setLostChanges([...lostChanges(), ...aside.map(asideNote)])
 		if (outdated.length > 0 && options.processes()) {
 			setLostChanges([...lostChanges(), outdatedNote(outdated)])
 		}

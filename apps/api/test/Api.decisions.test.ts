@@ -157,17 +157,17 @@ it(
 	},
 )
 
-it(
-	"asks once and counts the tokens of an answer that does not fit the question",
+it.each([
+	["does not fit the question", { answer: { type: "score", probabilities: { "0": 1 } } }],
+	["has a probability above 1", { answer: { type: "noul", noul: 1.5 } }],
+])(
+	"asks once and counts the tokens of an answer that %s",
 	{ timeout: 30_000 },
-	() => {
+	(_what, answers) => {
 		let sent = 0
 		const network: typeof fetch = async () => {
 			sent++
-			return Response.json({
-				answers: { answer: { type: "score", probabilities: { "0": 1 } } },
-				usage: { input_tokens: 40 },
-			})
+			return Response.json({ answers, usage: { input_tokens: 40 } })
 		}
 		return run(network, { TYPESAFE_API_KEY: "decisions-fixture" }, (call) =>
 			Effect.gen(function* () {

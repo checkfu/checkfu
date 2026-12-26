@@ -44,6 +44,10 @@ export const stubApi = (
 		if (path === "/auth/session" || path === "/auth/sign-in") {
 			replyHeaders.set(DASHBOARD_KEY_HEADER, signedInKey[DASHBOARD_KEY_HEADER])
 		}
+		if (status >= 500) {
+			// Pages show this failure at once; dashboard-fetch.test.ts covers the repeated read.
+			replyHeaders.set("x-should-retry", "false")
+		}
 		return new Response(status === 204 ? null : JSON.stringify(body), {
 			status,
 			headers: replyHeaders,

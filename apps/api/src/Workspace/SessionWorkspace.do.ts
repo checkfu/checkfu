@@ -74,6 +74,7 @@ import {
 	githubApiBaseUrl,
 	githubBaseUrl,
 	repositoryEnvironment,
+	REPOSITORY_TOKEN_MISSING,
 	repositoryTokenGate,
 	enforceRepositoryAccess,
 	ownTokenRepository,
@@ -225,6 +226,10 @@ const initializeWorkspace = async (fs: Workspace["fs"]): Promise<void> => {
 		await fs.mkdir(WORKING_DIRECTORY, { recursive: true })
 	})
 }
+
+/** A store's ID as a call's last argument, which is left out when it is not known. */
+const given = (storeId: string | undefined): readonly [string?] =>
+	storeId === undefined ? [] : [storeId]
 
 const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT.directory}/`) && !path.split("/").includes("..")
@@ -587,11 +592,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					stat: (name, path) => call(api.memoryStat(sessionId, name, path)),
 					read: (name, path) => call(api.memoryRead(sessionId, name, path)),
 					readRange: (name, path, range) => call(api.memoryReadRange(sessionId, name, path, range)),
-					write: (name, path, content, exclusive) =>
-						call(api.memoryWrite(sessionId, name, path, content, exclusive)),
-					replace: (name, path, content, expected) =>
-						call(api.memoryReplace(sessionId, name, path, content, expected)),
-					remove: (name, path, expected) => call(api.memoryRemove(sessionId, name, path, expected)),
+					write: (name, path, content, exclusive, storeId) =>
+						call(api.memoryWrite(sessionId, name, path, content, exclusive, ...given(storeId))),
+					replace: (name, path, content, expected, storeId) =>
+						call(api.memoryReplace(sessionId, name, path, content, expected, ...given(storeId))),
+					remove: (name, path, expected, storeId) =>
+						call(api.memoryRemove(sessionId, name, path, expected, ...given(storeId))),
 				})
 				const artifacts: SessionArtifacts = {
 					mounts: () => call(api.artifactMounts(sessionId), { signal: callSignal() }),
@@ -1315,7 +1321,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								}
 								unavailable.push({
 									resource_id: repository.id,
-									message: "Repository token was not stored.",
+									message: REPOSITORY_TOKEN_MISSING,
 								})
 								continue
 							}

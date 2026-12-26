@@ -112,8 +112,14 @@ it.skipIf(!required && !chrome)(
 								await send("Input.dispatchKeyEvent", { type: "keyUp", ...key })
 							}
 							const open = (step: string) =>
-								evaluate(
-									`document.querySelector('[aria-label="Workflow map"] button[title=${JSON.stringify(step)}]')?.click()`,
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const button = document.querySelector('[aria-label="Workflow map"] button[title=${JSON.stringify(step)}]');
+											button?.click();
+											return button !== null;
+										})()`),
+									`the step ${step} on the map`,
 								)
 							const shown = (id: string) =>
 								evaluate<string | null>(
@@ -270,10 +276,12 @@ it.skipIf(!required && !chrome)(
 							expect(restored).not.toHaveProperty("environment_id")
 
 							// Without its task the step is a list again, which has no form for it: a refusal opens the map.
-							const emptied = async (id: string, field: string) => {
+							const emptied = async (id: string, field: string, step?: string) => {
 								await send("Page.navigate", { url: `${origin}/automations/${id}` })
 								await click("Edit workflow")
-								await open("agent")
+								if (step !== undefined) {
+									await open(step)
+								}
 								await fill(`#${field}`, " ")
 								const erase = { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }
 								await send("Input.dispatchKeyEvent", { type: "keyDown", ...erase })
@@ -290,7 +298,7 @@ it.skipIf(!required && !chrome)(
 								await click("Cancel")
 								await click("Discard changes")
 							}
-							await emptied(listed.id, "workflow-agent-prompt")
+							await emptied(listed.id, "workflow-agent-prompt", "agent")
 							await emptied(lone.id, "workflow-prompt")
 						}),
 					)

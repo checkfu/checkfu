@@ -125,7 +125,7 @@ export const parseListingCursor = (cursor: string): ListingPosition => {
 }
 
 /** Order resource IDs like the binary SQLite and PostgreSQL listing collations. */
-export const compareListingIds = (a: string, b: string): number => {
+const compareListingIds = (a: string, b: string): number => {
 	let left = 0
 	let right = 0
 	while (left < a.length && right < b.length) {
@@ -140,13 +140,13 @@ export const compareListingIds = (a: string, b: string): number => {
 	return Number(left < a.length) - Number(right < b.length)
 }
 
-export const compareListingPositions = (a: ListingPosition, b: ListingPosition): number =>
+const compareListingPositions = (a: ListingPosition, b: ListingPosition): number =>
 	a.created_at - b.created_at || compareListingIds(a.id, b.id)
 
 const isPendingRun = (status: AutomationRunStatus | undefined) =>
 	status === "queued" || status === "running" || status === "waiting"
 
-export const mergeListingChange = (row: ListingChange, change: ListingChange): ListingChange => {
+const mergeListingChange = (row: ListingChange, change: ListingChange): ListingChange => {
 	const workspaceId =
 		change.workspace_id !== undefined && change.workspace_id !== DEFAULT_WORKSPACE_ID
 			? change.workspace_id

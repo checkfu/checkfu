@@ -67,6 +67,20 @@ export const acceptedCallChanges: ReadonlyArray<{
 	},
 	{
 		reason:
+			"The store's ID. An API Worker of the previous release ignores it, and an object of that release sends none: such a save goes by the folder's name, as before.",
+		changes: [
+			"ApiWorker.memoryRemove.args[4] is new",
+			"ApiWorker.memoryReplace.args[5] is new",
+			"ApiWorker.memoryWrite.args[5] is new",
+			"MemoryMountInfo.id is new and optional",
+		],
+	},
+	{
+		reason: "The previous release ignores it. Without it a file is placed again, as before.",
+		changes: ["ArtifactFileInfo.identity is new and optional"],
+	},
+	{
+		reason:
 			"Only a connect link sends `connect`, and only then can the answer be `same_service` or `channel_credential`. A tenant on the previous release ignores these fields: it adds a credential and keeps no service with it, or keeps the row's earlier refresh settings until the next connect. It never replaces the credential of another service.",
 		changes: [
 			'TenantCredentialCreateResult may now be status="channel_credential"',
@@ -81,6 +95,14 @@ export const acceptedCallChanges: ReadonlyArray<{
 		reason:
 			"It only picks the text of an ended sign-in. The previous release ignores it and names the API alone.",
 		changes: ["SuppliedOAuthGrant.connect_link is new and optional"],
+	},
+	{
+		reason:
+			"It only says why the last connect page sign-in failed. The caller ignores a call that the previous release cannot answer, and reads a missing field as null.",
+		changes: [
+			"Connection.recordConnectSignIn is new",
+			"StoredOAuthClient.last_sign_in_failure is new and optional",
+		],
 	},
 	{
 		reason: "A call without files sends none.",
@@ -173,6 +195,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionHostWorker.editWorkspaceFile is new",
 			"SessionHostWorker.environmentRunner is new",
 			"SessionHostWorker.machineStatus is new",
+			"SessionHostWorker.recordConnectSignIn is new",
 			"SessionHostWorker.rewrapTraceHeaders is new",
 			"SessionHostWorker.workspaceProcess is new",
 		],

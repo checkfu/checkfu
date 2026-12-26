@@ -242,6 +242,43 @@ it("keeps an unchanged Automation unchanged when a file it refers to is blocked,
 		),
 	))
 
+it("says how to keep an edit made elsewhere beside a change of the file, and names both", () =>
+	Effect.runPromise(
+		testProject(({ write, apply, run }) =>
+			Effect.gen(function* () {
+				const agent = (fields: Record<string, string>) =>
+					write(reporter, JSON.stringify({ name: "Reporter", model, ...fields }))
+				yield* agent({ system: "Be brief." })
+				const agentId = idOf(rows(yield* apply([reporter])), reporter)
+				const edited = yield* run(["agents", "update", "--agent-id", agentId], {
+					stdin: JSON.stringify({ version: 1, system: "Start with the numbers." }),
+				})
+				expect(edited.exitCode, edited.stderr).toBe(0)
+
+				yield* agent({ system: "Start with the numbers.", description: "Nightly report" })
+				const refused = yield* apply([reporter])
+				expect(refused.exitCode).toBe(2)
+				expect(refused.stderr).toContain(
+					"This file differs from it in description. Since the last apply, system changed remotely.",
+				)
+				expect(refused.stderr).toContain(
+					"To keep both, first apply the file with only the remote values, then your change.",
+				)
+
+				yield* agent({ system: "Start with the numbers." })
+				expect(rows(yield* apply([reporter]))[0]?.action).toBe("unchanged")
+				yield* agent({ system: "Start with the numbers.", description: "Nightly report" })
+				expect(rows(yield* apply([reporter]))[0]).toMatchObject({
+					action: "update",
+					fields: ["description"],
+				})
+				expect(
+					JSON.parse((yield* run(["agents", "retrieve", "--agent-id", agentId])).stdout),
+				).toMatchObject({ system: "Start with the numbers.", description: "Nightly report" })
+			}),
+		),
+	))
+
 it("checks tool-shaped Agent metadata and nested schema values for independent drift", () =>
 	Effect.runPromise(
 		testProject(({ apply, run, write }) =>
@@ -2609,6 +2646,41 @@ it("clears a pending create after replay definitively rejects its schedule", () 
 				expect(yield* readLock).not.toHaveProperty("pending_creates")
 				yield* write(report, reportSource("Report"))
 				expect(rows(yield* apply([report])).at(-1)?.action).toBe("create")
+			}),
+		),
+	))
+
+// A server older than fallbacks refuses a field it does not know.
+it("sends no fallbacks for an Agent that has none", () =>
+	Effect.runPromise(
+		testProject(({ apply, write }) =>
+			Effect.gen(function* () {
+				const source = `name: Reporter\nmodel:\n  id: ${model}\n`
+				const sent: Array<unknown> = []
+				const recorded: CliRunOptions = {
+					interceptFetch: async (next, request) => {
+						if (
+							/^\/v1\/agents\/[^/]+$/u.test(new URL(request.url).pathname) &&
+							request.method !== "GET"
+						) {
+							sent.push(((await request.clone().json()) as { readonly model?: unknown }).model)
+						}
+						return next(request)
+					},
+				}
+				yield* write(reporter, source)
+				rows(yield* apply([reporter]))
+				yield* write(reporter, `${source}  effort: high\n`)
+				rows(yield* apply([reporter], ["--yes"], recorded))
+				yield* write(reporter, `${source}  fallbacks:\n    - id: ${model}\n`)
+				rows(yield* apply([reporter], ["--yes"], recorded))
+				yield* write(reporter, source)
+				rows(yield* apply([reporter], ["--yes"], recorded))
+				expect(sent).toEqual([
+					{ id: model, effort: "high" },
+					{ id: model, effort: null, fallbacks: [{ id: model }] },
+					{ id: model, effort: null, fallbacks: [] },
+				])
 			}),
 		),
 	))

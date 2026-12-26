@@ -17,7 +17,7 @@ import {
 	requiredFieldNames,
 } from "./SurfaceCatalog.ts"
 import type { GeneratedFile } from "./SurfaceCatalog.ts"
-import { bodyFieldHelp, shapesHelp } from "./JsonShapes.ts"
+import { bodyFieldHelp, objectListExample, shapesHelp } from "./JsonShapes.ts"
 import type { Bounds } from "./JsonShapes.ts"
 
 export type { GeneratedFile }
@@ -73,6 +73,7 @@ interface FlagSpec {
 	readonly literals?: ReadonlyArray<string>
 	readonly min?: number
 	readonly max?: number
+	readonly listExample?: string
 }
 
 const repeatSpec = (repeatRaw: Json): ReadonlyArray<RepeatArraySpec> =>
@@ -520,6 +521,7 @@ const collectMethodFlags = (
 							: structured
 								? "structured"
 								: "string"
+		const listExample = kind === "structured" ? objectListExample(field.type, bounds) : undefined
 		pushFlag({
 			propName: field.name.camel(),
 			flagName: resolveCliFlagName(field, "body", cliExt.versionFlag),
@@ -534,6 +536,7 @@ const collectMethodFlags = (
 				bounds,
 			),
 			...(kind === "literals" && literals !== undefined ? { literals } : {}),
+			...(listExample === undefined ? {} : { listExample }),
 		})
 	}
 
@@ -632,6 +635,7 @@ export const generateCliFiles = (
 				required: fl.required,
 				...(fl.min !== undefined ? { min: fl.min } : {}),
 				...(fl.max !== undefined ? { max: fl.max } : {}),
+				...(fl.listExample !== undefined ? { listExample: fl.listExample } : {}),
 			}))
 
 			out("const ", descriptorVar, ": ", GeneratedOperationDescriptor, " = {")

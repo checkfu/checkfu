@@ -48,7 +48,7 @@ class ReadExporters extends Query.Service<ReadExporters>()("dashboard/ReadExport
 }
 const Message = UiSchema.TaggedEnum({
 	Refresh: {},
-	Test: { id: Schema.String },
+	Test: { id: Schema.String, name: Schema.String },
 	Sent: {},
 	Failed: { message: Schema.String },
 })
@@ -60,17 +60,17 @@ const TestState = UiSchema.TaggedEnum({
 const deliveryLabels = { retrying: "Retrying", failed: "Failed", delivered: "Delivered" }
 
 class Probe extends Command.Service<Probe>()("dashboard/ProbeExporter", {
-	args: { id: Schema.String },
+	args: { id: Schema.String, name: Schema.String },
 	success: Message,
 	invalidates: () => [Updated],
 }) {
-	static readonly layer = this.toLayer(({ id }) =>
+	static readonly layer = this.toLayer(({ id, name }) =>
 		Effect.promise(async (signal) => {
 			try {
 				await apiRequest(otelExportersTest, { path: { exporter_id: id }, signal })
 				return Message.Sent()
 			} catch (error) {
-				return Message.Failed({ message: errorMessage(error) })
+				return Message.Failed({ message: `Test of ${name}: ${errorMessage(error)}` })
 			}
 		}),
 	)
@@ -94,10 +94,10 @@ export const Traces = Html.component({
 		init: () => ({ test: TestState.Idle() }),
 		update: {
 			Refresh: ($) => $.run(Refresh.make({})),
-			Test: ($, { id }) =>
+			Test: ($, { id, name }) =>
 				$.model.test._tag === "Sending"
 					? $.model
-					: $.evolve({ test: TestState.Sending({ id }) }).run(Probe.make({ id })),
+					: $.evolve({ test: TestState.Sending({ id }) }).run(Probe.make({ id, name })),
 			Sent: ($) => $.evolve({ test: TestState.Idle() }),
 			Failed: ($, { message }) => $.evolve({ test: TestState.Failed({ message }) }),
 		},
@@ -136,7 +136,8 @@ export const Traces = Html.component({
 									{
 										key: "sample",
 										heading: "Sampling",
-										cell: (row) => (row.enabled ? String(row.rate * 100) + "%" : "Off"),
+										cell: (row) =>
+											row.enabled ? Number((row.rate * 100).toPrecision(6)) + "%" : "Off",
 									},
 									{
 										key: "last",
@@ -158,10 +159,10 @@ export const Traces = Html.component({
 									{
 										key: "test",
 										heading: "Test",
-										cell: ({ id }) =>
+										cell: ({ id, name }) =>
 											Button(h, { size: "sm", variant: "outline" })
 												.disabled(test._tag === "Sending")
-												.on("click", Message.Test({ id }))
+												.on("click", Message.Test({ id, name }))
 												.children(
 													test._tag === "Sending" && test.id === id ? "Sending…" : "Send test",
 												),
