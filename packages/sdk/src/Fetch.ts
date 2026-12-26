@@ -131,7 +131,7 @@ export class CheckfuFetchError extends Error {
 
 export interface FetchClientOptions {
 	readonly fetch?: typeof globalThis.fetch
-	readonly headers?: HeadersInit
+	readonly headers?: NonNullable<RequestInit["headers"]>
 }
 
 type QueryValue =
