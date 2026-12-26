@@ -54,9 +54,10 @@ jobs:
         name: Choose the workerd lanes and browser journeys that this change can affect
         run: bun tools/forge/src/PrWorkerdLanes.ts >> "$GITHUB_OUTPUT"
       - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        name: Check PR kernel separation
+        name: Check kernel separation and limitation fixes
         run: bun tools/forge/src/CheckPrPolicy.ts
         env:
+          PR_BODY: ${{ github.event.pull_request.body }}
           PR_BASE_REF: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.sha }}
       # A pull request that changes the public surface adds a note under release-notes/.

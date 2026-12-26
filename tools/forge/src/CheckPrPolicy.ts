@@ -23,7 +23,7 @@ export interface DiffFileStat {
 }
 
 export interface PrPolicyViolation {
-	readonly rule: "kernel-separation"
+	readonly rule: "kernel-separation" | "limitations"
 	readonly message: string
 }
 
@@ -169,6 +169,24 @@ export const evaluatePrPolicy = (input: {
 	return violations
 }
 
+export const checkLimitationFixes = (
+	body: string,
+	diff: string,
+): ReadonlyArray<PrPolicyViolation> => {
+	const fixes = new Set(
+		Array.from(body.matchAll(/\b(?:fixes|closes|resolves)\s+(LIM-\d+)\b/giu), (match) =>
+			match[1]?.toUpperCase(),
+		),
+	)
+	const changes = new Set(Array.from(diff.matchAll(/^\+\| (LIM-\d+) \|/gmu), (match) => match[1]))
+	return Array.from(fixes)
+		.filter((id) => !changes.has(id))
+		.map((id) => ({
+			rule: "limitations",
+			message: `Update the ${id} row in docs/LIMITATIONS.md when fixing it.`,
+		}))
+}
+
 const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename
 
 if (isMain) {
@@ -180,7 +198,15 @@ if (isMain) {
 	})
 	const files = parseGitNumstat(numstat)
 	const generatedPatterns = loadGeneratedPatterns(REPO_ROOT)
-	const violations = evaluatePrPolicy({ files, generatedPatterns })
+	const ledgerDiff = execFileSync(
+		"git",
+		["diff", "--unified=0", `${baseRef}...${headRef}`, "--", "docs/LIMITATIONS.md"],
+		{ cwd: REPO_ROOT, encoding: "utf8" },
+	)
+	const violations = [
+		...evaluatePrPolicy({ files, generatedPatterns }),
+		...checkLimitationFixes(process.env["PR_BODY"] ?? "", ledgerDiff),
+	]
 	if (violations.length > 0) {
 		for (const violation of violations) {
 			process.stderr.write(`[pr-policy:${violation.rule}] ${violation.message}\n`)
