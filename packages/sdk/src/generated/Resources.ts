@@ -10275,7 +10275,7 @@ export class EffectMemoryStoresMemoriesResource {
 		)
 	}
 
-	/** Delete a memory from its store */
+	/** Delete a memory from its store. After that no request returns it or its versions, but their text stays in the store's history until the store is deleted. */
 	delete(
 		memoryStoreId: PathParam<"memory_stores", "deleteMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "deleteMemory", "memory_id">,
