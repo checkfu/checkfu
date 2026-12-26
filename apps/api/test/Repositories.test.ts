@@ -567,14 +567,17 @@ describe("a mounted repository the git host does not show", () => {
 		expect(sent).toEqual([token === undefined ? null : `Basic ${btoa(`x-access-token:${token}`)}`])
 	})
 
-	it("reaches git as a message naming the vault credential GitHub refuses", async () => {
+	it.each([
+		{ what: "without a variable", env: null },
+		{ what: "of an environment variable", env: "GIT_TOKEN" },
+	])("reaches git as a message naming the refused vault credential $what", async ({ env }) => {
 		const stderr = await cloneThrough(
 			withMachineCredentials({
 				bindings: () => [
 					{
 						credential_id: "vcrd_reports",
 						vault_id: "vlt_1",
-						env: null,
+						env,
 						match: "prefix",
 						targets: ["https://github.com/octocat/Hello-World"],
 					},
@@ -588,29 +591,6 @@ describe("a mounted repository the git host does not show", () => {
 			"GitHub refused the credential vcrd_reports for octocat/hello-world (401). Replace its token in the vault and run the turn again.",
 		)
 		expect(stderr).not.toContain("could not read Username")
-	})
-
-	it("lets a tool that waits for GitHub's question send its placeholder", async () => {
-		const route = withMachineCredentials({
-			bindings: () => [
-				{
-					credential_id: "vcrd_env",
-					vault_id: "vlt_1",
-					env: "GIT_TOKEN",
-					match: "prefix",
-					targets: ["https://github.com/"],
-				},
-			],
-			viaVault: async (binding, request) =>
-				vaultCredentialAnswer(binding, request, await answers(401, [])(request)),
-			fetch: answers(500, []),
-		})
-		const url = "https://github.com/acme/api/info/refs?service=git-upload-pack"
-		expect((await route(new Request(url))).status).toBe(401)
-		expect(
-			(await route(new Request(url, { headers: { authorization: "Basic cGxhY2Vob2xkZXI=" } })))
-				.status,
-		).toBe(403)
 	})
 })
 

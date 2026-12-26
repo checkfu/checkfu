@@ -432,15 +432,13 @@ const gitRefusal = (message: string, status: 403 | 404 = 403) =>
 
 /** GitHub's answer to a request with a vault's credential, where a refusal says which one it was. */
 export const vaultCredentialAnswer = (
-	binding: Pick<MachineCredentialBinding, "credential_id" | "env">,
+	binding: Pick<MachineCredentialBinding, "credential_id">,
 	request: Request,
 	response: Response,
 ): Response => {
-	// A tool that sends the variable's placeholder does so only once GitHub has asked, with a 401.
-	const sent = binding.env === null || request.headers.has("authorization")
 	const url = new URL(request.url)
 	const repository = url.origin === GITHUB_ORIGIN ? repositoryOf(url.href) : undefined
-	return response.status === 401 && sent && repository !== undefined
+	return response.status === 401 && repository !== undefined
 		? gitRefusal(
 				`GitHub refused the credential ${binding.credential_id} for ${repository} (401). Replace its token in the vault and run the turn again.`,
 			)
