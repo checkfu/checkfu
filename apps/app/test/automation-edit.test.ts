@@ -29,6 +29,7 @@ import {
 	stubApi,
 	submit,
 	type,
+	signedInKey,
 } from "./native-dom.ts"
 
 const schedule = { type: "cron" as const, expression: "0 9 * * *", timezone: "UTC" }
@@ -1289,7 +1290,7 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 	const receipts = new Map<string, Map<string, number>>()
 	vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
 		if (path === "/auth/sign-in" && init.method === "POST") {
-			return new Response(null, { status: 204 })
+			return new Response(null, { status: 204, headers: signedInKey })
 		}
 		if (path.includes("/runs/")) {
 			return Response.json({ error: { message: "History unavailable." } }, { status: 500 })

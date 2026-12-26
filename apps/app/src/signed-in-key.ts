@@ -1,0 +1,39 @@
+import { DASHBOARD_KEY_HEADER } from "../session-scope.ts"
+
+/** The value the server gives for the key of this tab's sign-in. It is held in memory only. */
+let current: string | undefined
+
+/**
+ * Whether what is typed in this tab stays. After a sign-in over a page it stays only for the key it was
+ * typed under. On a page visit or the sign-in page a key that is not known is no sign of another one.
+ */
+export const keepsTab = (
+	overPage: boolean,
+	before: string | undefined,
+	after: string | undefined,
+): boolean => (before === undefined || after === undefined ? !overPage : before === after)
+
+const keyIn = (response: Response) => response.headers.get(DASHBOARD_KEY_HEADER) ?? undefined
+
+export const isCurrentKey = (response: Response) => keepsTab(true, current, keyIn(response))
+
+export const changeKey = (response: Response, overPage: boolean): boolean => {
+	const before = current
+	current = keyIn(response)
+	return keepsTab(overPage, before, current)
+}
+
+/** Loads the tab afresh, with the page hidden and marked for `main.ts` to ask nothing. It never resolves. */
+export const loadAfresh = (href?: string): Promise<never> => {
+	const root = document.getElementById("root")
+	if (root !== null) {
+		root.hidden = true
+		root.dataset["leaving"] = ""
+	}
+	if (href === undefined) {
+		location.reload()
+	} else {
+		location.replace(href)
+	}
+	return new Promise(() => {})
+}

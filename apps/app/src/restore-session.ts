@@ -1,3 +1,5 @@
+import { isCurrentKey } from "./signed-in-key.ts"
+
 const restoreSessionTimeoutMs = 8000
 const atSignIn = () => location.pathname === "/sign-in"
 type FocusableElement = Element & Pick<HTMLElement, "focus">
@@ -64,10 +66,10 @@ const sessionCheck = (root: HTMLElement, leaveEndedSession: () => void) => {
 			cancel()
 			if (atSignIn()) {
 				showSignIn()
-			} else if (response?.status === 204) {
+			} else if (response?.status === 204 && isCurrentKey(response)) {
 				signInObserver.disconnect()
 				showDashboard()
-			} else if (response?.status === 401) {
+			} else if (response?.status === 204 || response?.status === 401) {
 				leaveEndedSession()
 			} else {
 				status.textContent = "Could not check your session."

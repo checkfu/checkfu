@@ -2,7 +2,11 @@ import { dashboardSecret, fixtureSessions } from "./helpers/DashboardSession.ts"
 import { createHash } from "node:crypto"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { DASHBOARD_SCOPE_HEADER, DASHBOARD_SCOPE_REQUEST } from "../session-scope.ts"
+import {
+	DASHBOARD_KEY_HEADER,
+	DASHBOARD_SCOPE_HEADER,
+	DASHBOARD_SCOPE_REQUEST,
+} from "../session-scope.ts"
 import worker from "../worker.ts"
 
 const KEY = "sk-test"
@@ -66,6 +70,23 @@ describe("app worker", () => {
 		for (const flag of ["HttpOnly", "Secure", "SameSite=Strict"]) {
 			expect(header).toContain(flag)
 		}
+	})
+
+	it("names the key of a sign-in by one value that does not carry the key", async () => {
+		const named = async (key: string) => {
+			const { env } = makeEnv(key)
+			const response = await worker.fetch(signIn(key), env)
+			const cookie = response.headers.get("set-cookie")?.split(";")[0] ?? ""
+			const checked = await session(env, cookie)
+			const value = response.headers.get(DASHBOARD_KEY_HEADER)
+			expect(value).toMatch(/^[\w-]{43}$/u)
+			expect(checked.headers.get(DASHBOARD_KEY_HEADER)).toBe(value)
+			return value
+		}
+		const first = await named(KEY)
+		expect(await named(KEY)).toBe(first)
+		expect(await named("sk-other")).not.toBe(first)
+		expect((await session(makeEnv().env)).headers.has(DASHBOARD_KEY_HEADER)).toBe(false)
 	})
 
 	it("binds independent browser sign-ins even when they occur in the same millisecond", async () => {
