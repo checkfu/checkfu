@@ -3073,6 +3073,139 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it.each([
+		["an agent step", "a piece", true],
+		["an agent step", "a background drive", false],
+		["a batch item", "a piece", true],
+		["a batch item", "a background drive", false],
+		["a revision", "a background drive", false],
+	] as const)(
+		"stops the turn of %s that %s was sending when the run is cancelled, and starts no other",
+		async (step, _, pieces) => {
+			let clockMs = 1_700_008_500_000
+			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces })
+			const automationId = AutomationId.make("auto_cancel_sending")
+			const agent = {
+				agent: { type: "agent", id: "agnt_own", version: 1 },
+				environment_id: "env_own",
+				prompt: "From the run",
+			} as const
+			registerAutomation(cluster.getAutomationStore(automationId), automationId, "Sending", {
+				start: "ask",
+				nodes: {
+					ask:
+						step === "a batch item"
+							? {
+									type: "batch",
+									...agent,
+									items: "{{trigger.body.list}}",
+									concurrency: 2,
+									then: { out: null, error: null },
+								}
+							: {
+									type: "agent",
+									...agent,
+									criteria: { checks: [{ name: "ready", ask: "Is it ready?" }], max_attempts: 2 },
+									then: { done: null, not_met: null, needs_action: null, error: null },
+								},
+				},
+			})
+			const last = step === "a revision" ? 2 : 1
+			const gate = Promise.withResolvers<void>()
+			const harness: Harness["Service"] = {
+				...noopHarness,
+				runTurn: ({ turn }) =>
+					Effect.promise(async () => {
+						if (turn === last) {
+							await gate.promise
+						}
+						return {
+							thinking: null,
+							text: `Answer ${turn}`,
+							stop_reason: { type: "end_turn" as const },
+							input_tokens: 1,
+							output_tokens: 1,
+						}
+					}),
+			}
+			const judgment: Judgment["Service"] = {
+				ask: () => Effect.die("Unexpected question"),
+				askMany: () => Effect.succeed({ probabilities: { ready: [0.05] } }),
+			}
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor, runner, sessionMem, tenantMem }) =>
+					Effect.gen(function* () {
+						seedAgent(tenantMem, clockMs, "agnt_own", "env_own")
+						const sent: Array<SessionId> = []
+						let runId = ""
+						let cancelled = false
+						let looked = false
+						const interrupt = runner.sendUserInterrupt
+						vi.spyOn(runner, "sendUserInterrupt").mockImplementation((input) => {
+							looked = true
+							clockMs += 1
+							return interrupt(input)
+						})
+						// The cancel comes while the message is on its way, and has time to look for a turn before it arrives.
+						const whileCancelled = <A>(sessionId: SessionId, send: Effect.Effect<A>) =>
+							Effect.gen(function* () {
+								sent.push(sessionId)
+								if (sent.length === 1) {
+									yield* waitUntil(() => runId !== "", "the run to start")
+									yield* Effect.forkDetach(
+										executor.requestCancel(runId).pipe(
+											Effect.tap(() =>
+												Effect.sync(() => {
+													cancelled = true
+												}),
+											),
+										),
+									)
+									for (let wait = 0; wait < 20 && !looked && !cancelled; wait += 1) {
+										yield* Effect.sleep("5 millis")
+									}
+								}
+								const result = yield* send
+								yield* Effect.sleep("20 millis")
+								return result
+							}).pipe(Effect.uninterruptible)
+						if (step === "a revision") {
+							const send = runner.sendUserMessage
+							vi.spyOn(runner, "sendUserMessage").mockImplementation((input) =>
+								whileCancelled(input.session_id, send(input)),
+							)
+						} else {
+							const send = runner.sendInitialMessages
+							vi.spyOn(runner, "sendInitialMessages").mockImplementation((input) =>
+								whileCancelled(input.session_id, send(input)),
+							)
+						}
+						runId = (yield* startByHand(executor, automationId, '{"list":["one","two"]}')).run_id
+						const { controller } = cluster.getRunEntry(runId)
+						for (let ring = 0; ring < 50 && !cancelled; ring += 1) {
+							if (pieces) {
+								clockMs += 2000
+								void controller.fireAlarm(clockMs)
+							}
+							yield* Effect.sleep("20 millis")
+						}
+						yield* Effect.sleep("50 millis")
+						expect(controller.store.getRun()?.status).toBe("cancelled")
+						expect(sent).toHaveLength(1)
+						const session = sessionMem.storeFor(sent[0] ?? "")
+						expect(session.getState().turn).toBe(last)
+						expect(
+							session.listEvents({ types: ["user.interrupt"] }).data.map(({ turn }) => turn),
+						).toContain(last)
+						gate.resolve()
+					}),
+				{ harness, judgment },
+			)
+		},
+	)
+
 	it("does not take the turn of a trigger's event for the step's, when the run is cut before it sends its prompt", async () => {
 		let clockMs = 1_700_008_500_000
 		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
