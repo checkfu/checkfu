@@ -528,7 +528,7 @@ export const webhooksTest =
 export const webhooksUpdate =
 	"webhooks.update POST /v1/webhooks/{webhook_id} 24" as SdkFetchRoute<"webhooks.update">
 export const webhooksDeliveriesList =
-	"webhooks.deliveries.list GET /v1/webhooks/{webhook_id}/deliveries 0 page limit" as SdkFetchRoute<"webhooks.deliveries.list">
+	"webhooks.deliveries.list GET /v1/webhooks/{webhook_id}/deliveries 0 status page limit" as SdkFetchRoute<"webhooks.deliveries.list">
 export const webhooksDeliveriesRedeliver =
 	"webhooks.deliveries.redeliver POST /v1/webhooks/{webhook_id}/deliveries/{delivery_id}/redeliver 0" as SdkFetchRoute<"webhooks.deliveries.redeliver">
 export const webhooksDeliveriesRetrieve =

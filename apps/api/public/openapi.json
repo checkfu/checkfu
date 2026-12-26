@@ -41323,6 +41323,16 @@
 						"required": true
 					},
 					{
+						"name": "status",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["pending", "succeeded", "failed", "skipped"],
+							"description": "Only deliveries with this status: pending, succeeded, failed or skipped. After an outage, list the failed and the skipped ones to redeliver them."
+						},
+						"required": false
+					},
+					{
 						"name": "page",
 						"in": "query",
 						"schema": {

@@ -2,6 +2,7 @@ import type { DeliverySample } from "../src/Sqlite/Outbox.ts"
 import type { WebhookEndpointState } from "@checkfu/domain/Webhook"
 import { SUSTAINED_FAILURE_DISABLE_WINDOW_MS } from "@checkfu/domain/Webhook"
 import { WebhookDeliveryId, WebhookEventId, WebhookId } from "@checkfu/sdk/Schemas"
+import type { WebhookDeliveryStatus } from "@checkfu/sdk/Schemas"
 import { verifyWebhookSignature } from "@checkfu/sdk"
 import { describe, expect, it } from "@effect/vitest"
 import { DatabaseSync } from "node:sqlite"
@@ -1722,7 +1723,7 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 	)
 
 	it.effect(
-		"isolates failed deliveries from succeeded/skipped FIFO eviction, migrates legacy wd/x/ rows, bounds dead letters, and cleans up on TTL and purge",
+		"isolates failed and skipped deliveries from the eviction of succeeded ones, migrates legacy wd/x/ rows, bounds dead letters, and cleans up on TTL and purge",
 		() =>
 			Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
@@ -1803,12 +1804,13 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(st(failedId)).toEqual(["failed"])
 
 				yield* flood("wdel_ok_", maxOk + 10, ok)
-				yield* flood("wdel_skip_", 10, ok, false)
+				const skipped = 10
+				yield* flood("wdel_skip_", skipped, ok, false)
 				put(pendingId, now + 100_000)
 				expect(st(legacyId, failedId, pendingId)).toEqual(["failed", "failed", "pending"])
 				expect(st("wdel_ok_0000")).toEqual([undefined])
 				const listed = listAll(now)
-				expect(new Set(listed).size).toBe(maxOk + 3)
+				expect(new Set(listed).size).toBe(maxOk + 3 + skipped)
 				expect(listed).toEqual(expect.arrayContaining([legacyId, failedId, pendingId]))
 
 				const replayId = "wdel_dl_replay"
@@ -1816,10 +1818,11 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				yield* TestClock.setTime(now)
 				yield* drain(ok)
 				expect(st(failedId, replayId)).toEqual(["failed", "succeeded"])
-				expect(new Set(listAll(now)).size).toBe(maxOk + 3)
+				expect(new Set(listAll(now)).size).toBe(maxOk + 3 + skipped)
 				expect(counts()).toEqual([2, maxOk])
 
-				yield* flood("wdel_fail_", maxFail + 5, permFail)
+				yield* flood("wdel_fail_", maxFail - 100, permFail)
+				yield* flood("wdel_later_fail_", 105, permFail)
 				expect(st(legacyId, failedId, "wdel_fail_0004")).toEqual([undefined, undefined, undefined])
 				expect(st("wdel_fail_0005", pendingId)).toEqual(["failed", "pending"])
 				expect(counts()).toEqual([maxFail, maxOk])
@@ -1834,5 +1837,118 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(yield* storage.list({ prefix: "wd/" })).toEqual(new Map())
 			}).pipe(Effect.provide(CryptoLive)),
 		30_000,
+	)
+
+	it.effect(
+		"keeps every delivery an outage skipped or failed while later ones succeed, and lists them by status",
+		() =>
+			Effect.gen(function* () {
+				yield* TestClock.setTime(T0)
+				const { engine, storage } = engineOver(WebhookId.make("whe_catch_up"))
+				const mac = yield* Mac.Mac
+				const masterKey = yield* makeWebhookMasterKey("catch-up-master")
+				const endpoint = activeEndpoint()
+				let now = T0
+				const flood = (name: string, count: number, status: number, allow = true) =>
+					Effect.gen(function* () {
+						for (let index = 0; index < count; index += 1) {
+							const id = `wdel_${name}_${String(index).padStart(4, "0")}`
+							engine.enqueue(
+								{
+									delivery_id: WebhookDeliveryId.make(id),
+									event_id: WebhookEventId.make(`evt_${id}`),
+									event_type: "agent.created",
+									dedupe_key: id,
+									payload_json: "{}",
+								},
+								now + index,
+							)
+						}
+						yield* TestClock.setTime((now += count))
+						for (let processed = 1; processed > 0;) {
+							processed = (yield* engine.drainDue({
+								readEndpoint: Effect.succeed(endpoint),
+								recordOutcome: () => Effect.succeed(endpoint),
+								mac,
+								masterKey: Effect.succeed(masterKey),
+								sender: {
+									send: () =>
+										Effect.succeed(
+											status === 200
+												? { kind: "response", status }
+												: { kind: "egress_unconfigured", message: "blocked" },
+										),
+								},
+								canDispatch: () => Effect.succeed(allow),
+								batchSize: 100,
+							})).processed
+						}
+					})
+				const listed = (status?: WebhookDeliveryStatus) => {
+					const ids: Array<string> = []
+					for (let page: string | null | undefined; page !== null;) {
+						const found = engine.listDeliveries(
+							{ ...(page ? { page } : {}), ...(status ? { status } : {}), limit: 100 },
+							now,
+						)
+						expect(found.data.length).toBeLessThanOrEqual(100)
+						ids.push(...found.data.map(({ id }) => id))
+						page = found.next_page
+					}
+					expect(new Set(ids).size).toBe(ids.length)
+					return ids
+				}
+
+				yield* flood("before", 40, 200, false)
+				// A release before this one kept skipped deliveries among the delivered ones.
+				const moved = [...(yield* storage.list<string>({ prefix: "wd/s/" })).values()]
+				for (const [index, id] of moved.entries()) {
+					const at = String(T0 + index).padStart(16, "0")
+					yield* storage.delete([`wd/s/${at}/${id}`])
+					yield* storage.put(`wd/x/${at}/${id}`, id)
+				}
+				if (moved.length > 0) {
+					yield* storage.delete(["wd/n/skipped"])
+					yield* storage.put("wd/n/terminal", moved.length)
+				}
+
+				yield* flood("skip", WEBHOOK_MAX_PENDING_DELIVERIES - 40, 200, false)
+				yield* flood("fail", WEBHOOK_MAX_PENDING_DELIVERIES, 500)
+				yield* flood("ok", WEBHOOK_MAX_STORED_DELIVERIES + 100, 200)
+
+				const skipped = listed("skipped")
+				expect(skipped).toHaveLength(WEBHOOK_MAX_PENDING_DELIVERIES)
+				expect(skipped.at(0)).toBe("wdel_skip_0959")
+				expect(skipped.at(-1)).toBe("wdel_before_0000")
+				expect(listed("failed")).toHaveLength(WEBHOOK_MAX_PENDING_DELIVERIES)
+				expect(listed("succeeded")).toHaveLength(WEBHOOK_MAX_STORED_DELIVERIES)
+				expect(listed("pending")).toEqual([])
+				expect(listed()).toHaveLength(
+					2 * WEBHOOK_MAX_PENDING_DELIVERIES + WEBHOOK_MAX_STORED_DELIVERIES,
+				)
+
+				yield* flood("more", 5, 200, false)
+				expect(listed("skipped")).toHaveLength(WEBHOOK_MAX_PENDING_DELIVERIES)
+				expect(listed("skipped").at(-1)).toBe("wdel_before_0005")
+
+				// After a rollback, the earlier release stores a skipped delivery among the delivered ones again.
+				const [key, id] = [...(yield* storage.list<string>({ prefix: "wd/s/" }))][0]!
+				yield* storage.delete([key])
+				yield* storage.put({
+					[key.replace("wd/s/", "wd/x/")]: id,
+					"wd/n/skipped": WEBHOOK_MAX_PENDING_DELIVERIES - 1,
+					"wd/n/terminal": WEBHOOK_MAX_STORED_DELIVERIES + 1,
+				})
+				const kept = listed()
+				expect(kept).not.toContain(id)
+				expect(kept).toHaveLength(
+					2 * WEBHOOK_MAX_PENDING_DELIVERIES + WEBHOOK_MAX_STORED_DELIVERIES - 1,
+				)
+				expect(engine.nextAlarmAt()).toBeGreaterThan(now)
+				engine.prune(now + WEBHOOK_RETENTION_MS + 1)
+				expect(listed()).toEqual([])
+				expect(engine.nextAlarmAt()).toBeNull()
+			}).pipe(Effect.provide(CryptoLive)),
+		60_000,
 	)
 })

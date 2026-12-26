@@ -10276,6 +10276,12 @@
 						"name": "page",
 						"required": false,
 						"schemaHash": "74eb13ad85dbf8d53fe579187c2182378542b1a7b4263439a16a072037785837"
+					},
+					{
+						"in": "query",
+						"name": "status",
+						"required": false,
+						"schemaHash": "4a0ffd281cba5d53392fa70d46b46fd00d43197640aea32f43127d6b37160d26"
 					}
 				],
 				"responses": {
@@ -38057,6 +38063,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				},
+				{
+					"name": "status",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				},
 				{
 					"name": "webhook-id",

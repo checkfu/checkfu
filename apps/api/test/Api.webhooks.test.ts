@@ -4,6 +4,8 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schedule from "effect/Schedule"
+import type * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
@@ -1386,6 +1388,85 @@ describe("Webhooks HTTP API", () => {
 						}
 					}
 				}).pipe(Effect.scoped, Effect.provide(testLayer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	})
+
+	it("lists the deliveries of one status", async () => {
+		let reachable = true
+		const harness = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 5, 3),
+			{
+				webhookSender: {
+					send: () =>
+						Effect.sync(() =>
+							reachable
+								? { kind: "response", status: 200 }
+								: { kind: "egress_unconfigured", message: "blocked" },
+						),
+				},
+				webhookAutoDrain: true,
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const call = <A>(method: string, path: string, body?: Schema.JsonObject) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							})
+							return {
+								status: response.status,
+								body: (yield* Effect.promise(() => response.json())) as A,
+							}
+						})
+					const webhook = yield* call<{ readonly id: string }>("POST", "/v1/webhooks", {
+						url: "https://hooks.example.com/status",
+						event_types: ["agent.created"],
+					})
+					expect(webhook.status).toBe(201)
+					const path = `/v1/webhooks/${webhook.body.id}`
+					const sent: Array<string> = []
+					for (const works of [true, false, true, false, true]) {
+						reachable = works
+						const test = yield* call<{ readonly id: string }>("POST", `${path}/test`)
+						sent.push(test.body.id)
+						yield* call<{ readonly status: string }>(
+							"GET",
+							`${path}/deliveries/${test.body.id}`,
+						).pipe(
+							Effect.repeat({
+								until: ({ body }) => body.status !== "pending",
+								schedule: Schedule.spaced("10 millis"),
+								times: 200,
+							}),
+						)
+					}
+					const listed = (query: string) =>
+						Effect.map(
+							call<{
+								readonly data: ReadonlyArray<{ readonly id: string }>
+								readonly next_page: string | null
+							}>("GET", `${path}/deliveries?${query}`),
+							({ body }) => ({ ids: body.data.map(({ id }) => id), next: body.next_page }),
+						)
+					expect(yield* listed("status=failed")).toEqual({ ids: [sent[3], sent[1]], next: null })
+					expect(yield* listed("status=skipped")).toEqual({ ids: [], next: null })
+					const first = yield* listed("status=succeeded&limit=2")
+					expect(first.ids).toEqual([sent[4], sent[2]])
+					expect(yield* listed(`status=succeeded&limit=2&page=${first.next}`)).toEqual({
+						ids: [sent[0]],
+						next: null,
+					})
+					expect((yield* call("GET", `${path}/deliveries?status=lost`)).status).toBe(400)
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
 			)
 		} finally {
 			await harness.closeAll()

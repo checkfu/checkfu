@@ -17992,6 +17992,14 @@ const webhooksDeliveriesListCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "page",
 			flagName: "page",
 			wireName: "page",
@@ -18018,6 +18026,12 @@ const webhooksDeliveriesListCommand = CommandMake(
 		webhookId: FlagString("webhook-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Required. Webhook ID"),
+		),
+		status: FlagLiterals("status", ["pending", "succeeded", "failed", "skipped"]).pipe(
+			FlagWithDescription(
+				"Only deliveries with this status: pending, succeeded, failed or skipped. After an outage, list the failed and the skipped ones to redeliver them.",
+			),
+			FlagOptional,
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription("Opaque page token from the previous response's next_page."),
