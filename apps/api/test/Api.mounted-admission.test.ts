@@ -230,7 +230,9 @@ it(
 							expect(refused.status).toBe(archive ? 409 : 404)
 							expect(yield* json(refused)).toMatchObject({
 								error: {
-									message: `Memory store ${target.id} ${archive ? "is archived" : "not found"}.`,
+									message: archive
+										? `Memory store ${target.id} is archived. Remove it from resources, or from the agent's memory_stores if the agent names it.`
+										: `Memory store ${target.id} not found.`,
 								},
 							})
 							expect(capturedOpen()).toBeUndefined()

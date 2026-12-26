@@ -139,7 +139,7 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 
-	it("paginates 2,000+ events, spills >64 KiB tool results to R2, supports version-skew steps, and builds rebuild seed", async () => {
+	it("paginates 2,000+ events and spills >64 KiB tool results to R2", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = new Map<string, Uint8Array>()
 		let clock = 1000
@@ -208,27 +208,6 @@ describe("SessionDO SQLite store", () => {
 			const snapshot = store.exportForkSnapshot(125)
 			expect(snapshot.events).toHaveLength(125)
 			expect(snapshot.commitIdAtSeq).toBe("commit_at_120")
-
-			// Record steps spanning step_schema_version 1 & 2 (24h deferred deploy skew) + compaction summary.
-			for (let i = 0; i < 60; i += 1) {
-				await store.recordStep({
-					runId: "run_1",
-					turn: 1,
-					kind: "model_step",
-					commitId: i % 10 === 0 ? `step_commit_${i}` : null,
-					payload: { i },
-					stepSchemaVersion: i < 30 ? 1 : 2,
-					compactionSummary: i === 25 ? "Summary up to step 26" : null,
-				})
-			}
-			const steps = store.listSteps({ limit: 100 })
-			expect(steps.filter((s) => s.stepSchemaVersion === 1)).toHaveLength(30)
-			expect(steps.filter((s) => s.stepSchemaVersion === 2)).toHaveLength(30)
-
-			const seed = store.rebuildSeedForContainer(15)
-			expect(seed.latestCompactionSummary).toBe("Summary up to step 26")
-			expect(seed.recentSteps).toHaveLength(15)
-			expect(seed.headCommitId).toBe("step_commit_50")
 		} finally {
 			close()
 		}

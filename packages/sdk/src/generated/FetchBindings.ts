@@ -450,7 +450,7 @@ export class AgentsResource {
 		)
 	}
 
-	/** Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target "draft" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
+	/** Change an agent's name, model, system prompt, tools, attached memory stores or other configuration. Changes create a new version for future sessions, or with target "draft" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID. */
 	update(
 		agentId: PromiseOperationTypes["agents.update"]["path"]["agent_id"],
 		params: PromiseOperationTypes["agents.update"]["body"],
@@ -1188,7 +1188,7 @@ export class AutomationsResource {
 		)
 	}
 
-	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. */
+	/** Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`. */
 	calibration(
 		automationId: PromiseOperationTypes["automations.calibration"]["path"]["automation_id"],
 		node: PromiseOperationTypes["automations.calibration"]["path"]["node"],
@@ -2183,7 +2183,7 @@ export class EvalRunsResource {
 		)
 	}
 
-	/** Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
+	/** Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. */
 	create(
 		params: PromiseOperationTypes["evalRuns.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -2334,7 +2334,7 @@ export class EvalSetsResource {
 		)
 	}
 
-	/** Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran. */
+	/** Rename an eval set, or give it new cases or graders, which makes its next version. To add a case, send it with the cases the set has. Runs keep the version they ran. */
 	update(
 		evalSetId: PromiseOperationTypes["evalSets.update"]["path"]["eval_set_id"],
 		params: PromiseOperationTypes["evalSets.update"]["body"],
@@ -3091,7 +3091,7 @@ export class InboundChannelsResource {
 		this.pairingCodes = new InboundChannelsPairingCodesResource(runtime)
 	}
 
-	/** Bind an agent to an incoming channel */
+	/** Connect an agent to a bot in Slack, Discord, Telegram, WhatsApp, Microsoft Teams or another chat app, so that it answers the messages people send there. The integration catalog lists every channel type. */
 	create(
 		params: PromiseOperationTypes["inboundChannels.create"]["body"],
 		options?: PromiseRequestOptions,
@@ -3155,7 +3155,7 @@ export class InboundChannelsResource {
 		)
 	}
 
-	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. */
+	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. When the agent did not answer in Slack, Telegram or another chat app, the event's reason says why; for turn_failed, read the error at GET /v1/sessions/{session_id}/runs. */
 	listEvents(
 		channelId: PromiseOperationTypes["inboundChannels.listEvents"]["path"]["channel_id"],
 		params?: PromiseOperationTypes["inboundChannels.listEvents"]["query"],
@@ -3509,7 +3509,7 @@ export class MemoryStoresMemoriesResource {
 		)
 	}
 
-	/** Correct or replace a memory's content, optionally only if it is unchanged since it was read */
+	/** Change a memory: correct or replace its content, optionally only if it is unchanged since it was read */
 	update(
 		memoryId: PromiseOperationTypes["memoryStores.memories.update"]["path"]["memory_id"],
 		params: {
@@ -3545,7 +3545,7 @@ export class MemoryStoresResource {
 		this.memories = new MemoryStoresMemoriesResource(runtime)
 	}
 
-	/** Make a memory store read-only and stop new sessions from attaching it */
+	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. */
 	archive(
 		memoryStoreId: PromiseOperationTypes["memoryStores.archive"]["path"]["memory_store_id"],
 		params?: PromiseOperationTypes["memoryStores.archive"]["query"],
