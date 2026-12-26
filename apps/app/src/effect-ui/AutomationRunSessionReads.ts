@@ -1,3 +1,4 @@
+import { pageCursor } from "../page-cursor.ts"
 import { sessionsEventsList, sessionsRunsList } from "@checkfu/sdk/fetch"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import { Command, Query } from "effect/ui"
@@ -138,6 +139,7 @@ const hasUnconfirmedOutcome = async (
 	signal: AbortSignal,
 ): Promise<boolean> => {
 	let page: string | null = String(settled.seq)
+	const advance = pageCursor(page)
 	do {
 		const result: typeof EventPage.Type = await apiRequest(sessionsEventsList, {
 			path: { session_id: sessionId },
@@ -163,7 +165,7 @@ const hasUnconfirmedOutcome = async (
 				return true
 			}
 		}
-		page = result.next_page
+		page = advance(result.next_page)
 	} while (page !== null)
 	return false
 }

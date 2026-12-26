@@ -26,6 +26,13 @@ it("offers exactly the providers the API saves a key for", () => {
 	)
 })
 
+it("stops reading provider credentials before requesting the same page twice", async () => {
+	const pages = ["a", "b", "a"]
+	const sent = stubApi(() => ({ body: { data: [], next_page: pages.shift() ?? null } }))
+	await expect(listProviderCredentials(new AbortController().signal)).rejects.toThrow(/page/i)
+	expect(sent).toHaveLength(3)
+})
+
 const providers = [
 	{ provider: "openai", providerLabel: "OpenAI", model: "fixture-model" },
 	{ provider: "deepseek", providerLabel: "DeepSeek", model: "deepseek-flash" },

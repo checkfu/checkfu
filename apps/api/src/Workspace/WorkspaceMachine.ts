@@ -1535,6 +1535,14 @@ export const makeWorkspaceMachine = (options: {
 											: "[Exit code 137: killed, usually because the machine ran out of memory.]",
 									]
 								: [...(problem === "" ? [] : [problem]), `[Exit code ${exitCode}.]`]),
+				...(settings.internal !== true &&
+				!interrupted() &&
+				exitCode === 1 &&
+				/^stderr: error: externally-managed-environment$/mu.test(stdout)
+					? [
+							"Use a virtual environment. Run `python3 -m venv .venv`, then install packages with `.venv/bin/python -m pip install`.",
+						]
+					: []),
 			].join("\n")
 			const notice =
 				settings.internal === true || interrupted()
