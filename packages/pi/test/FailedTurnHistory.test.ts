@@ -431,6 +431,10 @@ describe("the history before a failed turn", () => {
 				const pi = await session.backend.pi()
 				const conversationOf = pi.conversation.bind(pi)
 				let landed = 0
+				let broken = false
+				session.provider.onBroken = () => {
+					broken = true
+				}
 				pi.conversation = async (...args) => {
 					const conversation = await conversationOf(...args)
 					if (conversation === undefined) {
@@ -439,8 +443,8 @@ describe("the history before a failed turn", () => {
 					const contextOf = conversation.context.bind(conversation)
 					conversation.context = async (context, options) => {
 						const view = await contextOf(context, options)
-						// Only the history before the failed turn is read at an entry.
-						if (options?.at !== undefined && landed === 0) {
+						// Once the turn has failed, only the history before it is read at an entry.
+						if (broken && options?.at !== undefined && landed === 0) {
 							landed++
 							if (landing === "reset") {
 								await conversation.reset("fresh start", BACKGROUND_CONTEXT)

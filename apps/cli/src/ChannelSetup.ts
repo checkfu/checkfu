@@ -19,6 +19,7 @@ import {
 	usageError,
 } from "./Errors.ts"
 import { decodePayload } from "./Input.ts"
+import { saysItsOwnStop } from "./Signals.ts"
 
 /** The vault channel bot tokens are kept in when no other vault is named. */
 export const CHANNEL_VAULT_NAME = "Channel credentials"
@@ -253,7 +254,7 @@ export const attachChannelToken = <R>(
 ) =>
 	Effect.uninterruptibleMask((restore) =>
 		Effect.gen(function* () {
-			const id = yield* acquire
+			const id = yield* saysItsOwnStop(acquire)
 			const cleanup = forgetChannelToken(client, vaultId, id)
 			const prepared = yield* Effect.exit(restore(prepare))
 			if (Exit.isFailure(prepared)) {
@@ -261,7 +262,7 @@ export const attachChannelToken = <R>(
 				return yield* Effect.failCause(prepared.cause)
 			}
 			const recovery = `Check inbound channels for credential ${id} in vault ${vaultId} before retrying. Remove it only after confirming it is unused.`
-			const channel = yield* restore(attach(id)).pipe(
+			const channel = yield* restore(saysItsOwnStop(attach(id))).pipe(
 				Effect.onInterrupt(() => Console.error(recovery)),
 				Effect.catch((error) =>
 					Effect.gen(function* () {

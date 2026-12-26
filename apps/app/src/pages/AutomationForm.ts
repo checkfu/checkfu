@@ -1290,7 +1290,9 @@ export const AutomationForm = Html.component({
 												? "Checking environment…"
 												: !state.canSubmit && model.contextOpen && state.loading
 													? "Checking workspace access…"
-													: "",
+													: state.needsWorkspace
+														? "Choose an agent and an environment to continue."
+														: "",
 									),
 								model.review !== null
 									? null
@@ -1427,6 +1429,13 @@ function formState(
 			(ready &&
 				(agentActive || (draft.workflow === true && draft.agentId === "")) &&
 				(environmentActive || (draft.workflow === true && draft.environmentId === ""))))
+	const needsWorkspace =
+		!canSubmit &&
+		needsContext &&
+		draft.workflow !== true &&
+		valueOf(queries.agents) !== undefined &&
+		valueOf(queries.environments) !== undefined &&
+		(draft.agentId === "" || draft.environmentId === "")
 	return {
 		deadline,
 		draft,
@@ -1448,5 +1457,6 @@ function formState(
 		agentUnavailable,
 		environment,
 		canSubmit,
+		needsWorkspace,
 	}
 }

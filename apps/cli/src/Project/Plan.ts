@@ -1,6 +1,7 @@
 import type { PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile"
 import { agentProjectDefinition } from "@checkfu/authoring/project"
 import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
+import type { AgentSubagents } from "@checkfu/sdk/Schemas"
 import * as Cache from "effect/Cache"
 import * as Effect from "effect/Effect"
 import * as Struct from "effect/Struct"
@@ -20,6 +21,7 @@ import {
 	savedFields,
 	unnamedCredential,
 	listLiveAutomations,
+	listResources,
 	makeAutomationAgentPinResolver,
 	readRemote,
 	remoteBody,
@@ -178,6 +180,9 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 	return fingerprint(resolved) === pending.hash ? resolved : undefined
 }
 
+const unreadReason = (what: "channels" | "agents", message: string) =>
+	`The workspace's ${what} could not be read, so one of them may still use it: ${message}`
+
 export const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
 	`--prune does not archive a ${kind === "vault" ? "vault" : "memory store"}. If it is no longer needed, run \`checkfu ${
 		kind === "vault"
@@ -200,6 +205,73 @@ const missingVersion = (source: ProjectResource, versionOf: (file: string) => nu
 					`${pinned.field} pins version ${pinned.version} of ${reference.target}, whose newest version in this workspace will be ${newest}. Name the Agent without a version.`,
 				]
 	})[0]
+
+/**
+ * The archives that would leave an Agent with an archived subagent, which can then start no Session, by
+ * the file of the Agent being archived, with the Agents that still list it. `isKept` says which of the
+ * archives are blocked already: such an Agent stays, and with it its subagents.
+ */
+const subagentDependents = (
+	api: CheckfuClient["api"],
+	resources: ReadonlyArray<PlannedResource>,
+	state: ProjectLockfile,
+	archived: ReadonlyMap<
+		string,
+		{ readonly file: string; readonly agent: Extract<Resource, { readonly type: "agent" }> }
+	>,
+	isKept: (file: string) => boolean,
+) =>
+	Effect.gen(function* () {
+		const dependents = new Map<string, Set<string>>()
+		if (archived.size === 0) {
+			return { dependents, unread: undefined }
+		}
+		const uses = (label: string, subagents: AgentSubagents | null | undefined) => {
+			for (const { agent_id } of subagents?.agents ?? []) {
+				const used = archived.get(agent_id)
+				if (used !== undefined) {
+					const known = dependents.get(used.file)
+					dependents.set(used.file, (known ?? new Set<string>()).add(label))
+					if (known === undefined && !isKept(used.file)) {
+						uses(used.file, used.agent.subagents)
+					}
+				}
+			}
+		}
+		const planned = new Set<string>()
+		for (const { row, current, desired } of resources) {
+			if (current?.type === "agent") {
+				planned.add(current.id)
+			}
+			if (row.action === "blocked") {
+				uses(row.file, current?.type === "agent" ? current.subagents : undefined)
+			} else if (desired.kind === "agent") {
+				uses(row.file, desired.body.subagents)
+			}
+		}
+		const files = new Map(
+			Object.entries(state.resources).map(([file, entry]) => [entry.id, file] as const),
+		)
+		const listed = yield* listResources(api, "agent").pipe(
+			Effect.catch(({ message }) => Effect.succeed(message)),
+		)
+		for (const agent of typeof listed === "string" ? [] : listed) {
+			if (
+				agent.type === "agent" &&
+				agent.archived_at === null &&
+				!planned.has(agent.id) &&
+				!archived.has(agent.id)
+			) {
+				uses(files.get(agent.id) ?? agent.id, agent.subagents)
+			}
+		}
+		for (const { file, agent } of archived.values()) {
+			if (isKept(file)) {
+				uses(file, agent.subagents)
+			}
+		}
+		return { dependents, unread: typeof listed === "string" ? listed : undefined }
+	})
 
 export const planProject = (
 	client: CheckfuClient,
@@ -591,31 +663,55 @@ export const planProject = (
 			(path) => applied.get(path)?.id ?? blockedFiles.get(path),
 			options,
 		)
+		const archived = removed.flatMap(({ row, remote }) =>
+			row.action === "archive" && (remote?.type === "agent" || remote?.type === "environment")
+				? [{ file: row.file, remote }]
+				: [],
+		)
 		const channelUsers = yield* channelDependents(
 			api,
 			channels,
 			state,
+			new Map(archived.map(({ file, remote }) => [remote.id, file])),
+		)
+		const agentUsers = yield* subagentDependents(
+			api,
+			resources,
+			state,
 			new Map(
-				removed.flatMap(({ row, remote }) =>
-					row.action === "archive" && remote !== null ? [[remote.id, row.file] as const] : [],
+				archived.flatMap(({ file, remote }) =>
+					remote.type === "agent" ? [[remote.id, { file, agent: remote }] as const] : [],
 				),
 			),
+			(file) =>
+				retainedBy.has(file) ||
+				channelUsers.unread !== undefined ||
+				channelUsers.dependents.has(file),
 		)
 		const removals = removed.map((item) => {
-			const references = retainedBy.get(item.row.file)
-			const users = channelUsers.get(item.row.file)
-			if (references === undefined && users === undefined) {
-				return item
-			}
-			const row: PlanRow = {
-				...item.row,
-				action: "blocked",
-				reason:
-					references === undefined
-						? `Channels ${Array.from(users ?? []).join(", ")} use it. Point them elsewhere or revoke them before archiving.`
-						: `Automation dependencies in ${Array.from(references).join(", ")} must be resolved before archiving.`,
-			}
-			return { ...item, row }
+			const { file } = item.row
+			const automations = retainedBy.get(file)
+			const users = channelUsers.dependents.get(file)
+			const parents = agentUsers.dependents.get(file)
+			const isAgent = item.remote?.type === "agent"
+			const reason =
+				automations !== undefined
+					? `Automation dependencies in ${Array.from(automations).join(", ")} must be resolved before archiving.`
+					: users !== undefined
+						? `Channels ${Array.from(users).join(", ")} use it. Point them elsewhere or revoke them before archiving.`
+						: parents !== undefined
+							? `Agents ${Array.from(parents).join(", ")} use it as a subagent. Take it out of their subagents before archiving.`
+							: item.row.action !== "archive"
+								? undefined
+								: channelUsers.unread !== undefined &&
+									  (isAgent || item.remote?.type === "environment")
+									? unreadReason("channels", channelUsers.unread)
+									: agentUsers.unread !== undefined && isAgent
+										? unreadReason("agents", agentUsers.unread)
+										: undefined
+			return reason === undefined
+				? item
+				: { ...item, row: { ...item.row, action: "blocked" as const, reason } }
 		})
 		return {
 			resources,

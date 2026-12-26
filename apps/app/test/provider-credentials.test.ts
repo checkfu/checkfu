@@ -6,15 +6,18 @@ import { HOST_CREDENTIAL_PROVIDER } from "@checkfu/sdk/Schemas"
 import { BrowserHost } from "effect/ui/html"
 import { waitFor } from "@testing-library/dom"
 import { Effect } from "effect"
-import { afterEach, beforeAll, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { DASHBOARD_SCOPE_HEADER, DASHBOARD_SCOPE_REQUEST } from "../session-scope.ts"
 import { listProviderCredentials } from "../src/model-provider-credentials.ts"
 import { providerNames } from "../src/model-provider-names.ts"
 import { AgentForm } from "../src/pages/AgentForm.ts"
 import { ProviderCredentialsPanel } from "../src/pages/Models.ts"
-import { choose, click, mountView, stubApi, submit, type } from "./native-dom.ts"
+import { choose, click, mountView, settle, stubApi, submit, type } from "./native-dom.ts"
 
-beforeAll(() => import("../src/pages/ProviderCredentialForm.ts"))
+beforeAll(async () => {
+	await import("../src/pages/ProviderCredentialForm.ts")
+	await import("../src/pages/ProviderKeyReplacement.ts")
+})
 afterEach(() => vi.unstubAllGlobals())
 
 it("offers exactly the providers the API saves a key for", () => {
@@ -214,6 +217,122 @@ it("keeps the current provider and ID visible and blocks stale confirmations", a
 		vault.getByRole("heading", { name: "Model provider credentials" }),
 	)
 	expect(sent.some(({ method }) => method === "DELETE")).toBe(false)
+})
+
+describe("replacing a saved key", () => {
+	type Answer = { readonly status?: number; readonly body: unknown }
+	const research = { id: "pcrd_" + "a".repeat(32), provider: "openai", display_name: "Research" }
+	const path = `/v1/provider_credentials/${research.id}`
+	const open = async (
+		role: string | undefined,
+		answers: Array<Answer | Promise<Answer> | Error>,
+	) => {
+		const sent = stubApi((request) => {
+			if (request.path === "/v1/auth/verify") {
+				return { body: role === undefined ? {} : { role } }
+			}
+			if (request.method === "GET") {
+				return { body: { data: [research], next_page: null } }
+			}
+			const answer = answers.shift()
+			if (answer === undefined || answer instanceof Error) {
+				throw answer ?? new Error(`Unexpected request ${request.method} ${request.path}`)
+			}
+			return answer
+		})
+		const page = await mountView("/models", (container) =>
+			BrowserHost.mountEffect(ProviderCredentialsPanel, Effect.succeed({}), container),
+		)
+		await page.findByRole("button", { name: "Revoke Research · OpenAI" })
+		const changes = () =>
+			sent
+				.filter(({ method }) => method !== "GET")
+				.map(({ method, path, body }) => [method, path, body])
+		return { page, changes }
+	}
+	const enter = async (page: Awaited<ReturnType<typeof open>>["page"], key: string) => {
+		await click(await page.findByRole("button", { name: "Replace key of Research · OpenAI" }))
+		const field = await page.findByLabelText<HTMLInputElement>("New API key for Research · OpenAI")
+		expect(field.type).toBe("password")
+		await type(field, key)
+		return field
+	}
+
+	it("puts the new key under the same credential and keeps it nowhere on the page", async () => {
+		const { page, changes } = await open(undefined, [{ body: research }])
+		const field = await enter(page, "new-fixture-key")
+		await submit(field.closest("form"))
+		await page.findByText("The key of Research was replaced.")
+		expect(document.activeElement).toBe(
+			page.getByRole("button", { name: "Replace key of Research · OpenAI" }),
+		)
+		expect(changes()).toEqual([["POST", path, { key: "new-fixture-key" }]])
+		expect(page.queryByLabelText("New API key for Research · OpenAI")).toBeNull()
+		expect(page.container.innerHTML).not.toContain("new-fixture-key")
+		for (const storage of [localStorage, sessionStorage]) {
+			expect(JSON.stringify(Object.entries(storage))).not.toContain("new-fixture-key")
+		}
+		expect(field.isConnected).toBe(false)
+		expect((await enter(page, "")).value).toBe("")
+	})
+
+	it("sends the same key once more when the answer is lost, and says why a key was refused", async () => {
+		const refusal = "OpenAI refused this key."
+		const { page, changes } = await open("admin", [
+			new Error("connection lost"),
+			{ status: 400, body: { error: { type: "invalid_request_error", message: refusal } } },
+		])
+		const field = await enter(page, "bad-fixture-key")
+		await submit(field.closest("form"))
+		await page.findByText(refusal)
+		expect(changes()).toHaveLength(2)
+		await click(page.getByRole("button", { name: "Cancel" }))
+		expect(page.queryByText(refusal)).toBeNull()
+		expect(document.activeElement).toBe(
+			page.getByRole("button", { name: "Replace key of Research · OpenAI" }),
+		)
+	})
+
+	it("keeps the form while the key is saved, and the other actions wait", async () => {
+		const answer = Promise.withResolvers<{ readonly body: unknown }>()
+		const { page, changes } = await open("owner", [answer.promise])
+		const field = await enter(page, "slow-fixture-key")
+		await submit(field.closest("form"))
+		await page.findByRole("button", { name: "Saving…" })
+		for (const name of ["Revoke Research · OpenAI", "Replace key of Research · OpenAI", "Cancel"]) {
+			const button = page.getByRole<HTMLButtonElement>("button", { name })
+			expect(button.matches(":disabled")).toBe(true)
+			await click(button)
+		}
+		expect(page.queryByText(/will lose access/u)).toBeNull()
+		answer.resolve({ body: research })
+		await page.findByText("The key of Research was replaced.")
+		expect(changes()).toHaveLength(1)
+		expect(
+			page.getByRole<HTMLButtonElement>("button", { name: "Revoke Research · OpenAI" }).disabled,
+		).toBe(false)
+	})
+
+	it.each([
+		["an ended sign-in", { status: 401, body: null }, "Sign in again, then save the key."],
+		[
+			"the API's own 401",
+			{ status: 401, body: { error: { type: "authentication_error", message: "Key expired." } } },
+			"Key expired.",
+		],
+	])("names %s and keeps the form", async (_name, answer, text) => {
+		const { page } = await open("admin", [answer])
+		const field = await enter(page, "typed-fixture-key")
+		await submit(field.closest("form"))
+		await page.findByText(text)
+		expect(field.isConnected).toBe(true)
+	})
+
+	it.each(["viewer", "member"])("offers it to no %s", async (role) => {
+		const { page } = await open(role, [])
+		await settle()
+		expect(page.queryByRole("button", { name: /Replace key/u })).toBeNull()
+	})
 })
 
 const date = "2026-11-30T00:00:00.000Z"

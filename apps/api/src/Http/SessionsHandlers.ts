@@ -1669,6 +1669,7 @@ const serializeSessionRun = (
 				: null,
 		usage: idle?.usage ?? null,
 		cost: idle?.cost ?? null,
+		context: idle?.context ?? null,
 		tool_calls: run.toolCalls.map((call) => ({
 			id: call.toolUseId.startsWith("sevt_")
 				? call.toolUseId

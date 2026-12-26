@@ -329,8 +329,10 @@ export const sessionHostRoutes = (
 			leaseWork: (environmentId, runner, capacity, waitMs, mounts) =>
 				Effect.orDie(environmentWork(environmentId).lease(runner, capacity, waitMs, mounts)),
 			environmentRunner: (environmentId) => Effect.orDie(environmentWork(environmentId).runner()),
-			heartbeatWork: (environmentId, runner, leased, stopping) =>
-				Effect.orDie(environmentWork(environmentId).heartbeat(runner, leased, stopping)),
+			heartbeatWork: (environmentId, runner, leased, stopping, notReceived) =>
+				Effect.orDie(
+					environmentWork(environmentId).heartbeat(runner, leased, stopping, notReceived),
+				),
 			leasedWork: (environmentId, item) =>
 				Effect.orDie(environmentWork(environmentId).leased(item)),
 			reportWork: (environmentId, runner, item, result) =>

@@ -74,6 +74,7 @@ const errorEnvelope = (type: string, message: string, status: number, code?: str
 const fakeChannels = () => {
 	const recorded: Array<Recorded> = []
 	const channels = new Map<string, Channel>()
+	const senders = new Map<string, ReadonlyArray<string>>()
 	let created = 0
 	const intercept: NonNullable<CliRunOptions["interceptFetch"]> = async (next, request) => {
 		const url = new URL(request.url)
@@ -129,6 +130,20 @@ const fakeChannels = () => {
 			channels.set(id, channel)
 			return Response.json(channel, { status: 201 })
 		}
+		const linked = /^\/v1\/inbound_channels\/(inc_[0-9a-f]{24})\/identities$/u.exec(url.pathname)
+		if (linked !== null) {
+			return Response.json({
+				data: (senders.get(linked[1] ?? "") ?? []).map((sender) => ({
+					type: "channel_identity",
+					id: `chi_${sender.padStart(48, "0")}`,
+					channel_id: linked[1],
+					sender,
+					vault_ids: [],
+					created_at: "2026-12-26T10:00:00.000Z",
+				})),
+				next_page: null,
+			})
+		}
 		const one = /^\/v1\/inbound_channels\/(inc_[0-9a-f]{24})$/u.exec(url.pathname)
 		if (one !== null) {
 			const id = one[1] ?? ""
@@ -165,6 +180,7 @@ const fakeChannels = () => {
 	return {
 		intercept,
 		channels,
+		senders,
 		calls: (method: string, path: RegExp) =>
 			recorded.filter((entry) => entry.method === method && path.test(entry.path)),
 		edit: (id: string, fields: Partial<Channel>) => {
@@ -322,56 +338,67 @@ describe("checkfu apply with channel files", () => {
 				}).pipe(Effect.provide(layer)),
 			),
 	)
-	it.live("exports same-type channels by ID and refuses an older response before writing", () =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const cli = yield* makeTestServer()
-				const fake = fakeChannels()
-				const files = yield* project
-				yield* files.write(
-					"channels/another.yaml",
-					"channel: telegram\nagent: ../agents/support.md\ntoken_env: SECOND\n",
-				)
-				const options = {
-					fileSystem: NodeFileSystem.layer,
-					env: env(),
-					interceptFetch: fake.intercept,
-				}
-				rows(
-					yield* cli.run(["apply", "--lock-file", files.lockFile, "--yes", files.root], {
-						...options,
-						env: env({ TELEGRAM_BOT_TOKEN: TOKEN, SECOND: SLACK_TOKEN }),
-					}),
-				)
-				const fs = yield* FileSystem.FileSystem
-				const path = yield* Path.Path
-				const target = yield* fs.makeTempDirectoryScoped()
-				const run = (root: string) =>
-					cli.run(["export", "--path", root, "--include", "channels"], options)
-				expect(rows(yield* run(target)).map(({ file }) => file)).toEqual([
-					"./channels/telegram.yaml",
-					"./channels/telegram-2.yaml",
-				])
-				const yaml = yield* fs.readFileString(path.join(target, "channels/telegram-2.yaml"))
-				expect(yaml).toContain("token_env: TELEGRAM_2_TOKEN")
-				expect(yaml).not.toContain("../")
-				const preview = rows(
-					yield* cli.run(
-						["apply", "--lock-file", path.join(target, "checkfu-lock.json"), "--dry-run", target],
-						options,
-					),
-				)
-				expect(preview.map(({ action }) => action)).toEqual(["unchanged", "unchanged"])
-				for (const [id, { credential: _credential, ...legacy }] of fake.channels) {
-					fake.channels.set(id, legacy)
-				}
-				const empty = yield* fs.makeTempDirectoryScoped()
-				const refused = yield* run(empty)
-				expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
-				expect(refused.stderr).toContain("has no credential reference")
-				expect(yield* fs.readDirectory(empty)).toEqual([])
-			}).pipe(Effect.provide(layer)),
-		),
+	it.live(
+		"exports same-type channels by ID, leaves out one no file can hold, and refuses an older response",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const fake = fakeChannels()
+					const files = yield* project
+					yield* files.write(
+						"channels/another.yaml",
+						"channel: telegram\nagent: ../agents/support.md\ntoken_env: SECOND\n",
+					)
+					const options = {
+						fileSystem: NodeFileSystem.layer,
+						env: env(),
+						interceptFetch: fake.intercept,
+					}
+					rows(
+						yield* cli.run(["apply", "--lock-file", files.lockFile, "--yes", files.root], {
+							...options,
+							env: env({ TELEGRAM_BOT_TOKEN: TOKEN, SECOND: SLACK_TOKEN }),
+						}),
+					)
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const target = yield* fs.makeTempDirectoryScoped()
+					const run = (root: string) =>
+						cli.run(["export", "--path", root, "--include", "channels"], options)
+					expect(rows(yield* run(target)).map(({ file }) => file)).toEqual([
+						"./channels/telegram.yaml",
+						"./channels/telegram-2.yaml",
+					])
+					const yaml = yield* fs.readFileString(path.join(target, "channels/telegram-2.yaml"))
+					expect(yaml).toContain("token_env: TELEGRAM_2_TOKEN")
+					expect(yaml).not.toContain("../")
+					const preview = rows(
+						yield* cli.run(
+							["apply", "--lock-file", path.join(target, "checkfu-lock.json"), "--dry-run", target],
+							options,
+						),
+					)
+					expect(preview.map(({ action }) => action)).toEqual(["unchanged", "unchanged"])
+					const [first = "", ...others] = fake.channels.keys()
+					const { credential: _credential, ...pending } = fake.channels.get(first) as Channel
+					for (const [left, reason] of [
+						[{ ...pending, registration: { status: "pending" } }, "its setup is not finished"],
+						[{ ...pending, type: "custom" }, "a project file cannot describe a custom channel"],
+					] as const) {
+						fake.channels.set(first, left)
+						const partial = yield* run(yield* fs.makeTempDirectoryScoped())
+						expect(rows(partial).map(({ id }) => id)).toEqual(others)
+						expect(partial.stderr).toContain(`Skipped channel ${first}: ${reason}.`)
+					}
+					fake.channels.set(first, pending)
+					const empty = yield* fs.makeTempDirectoryScoped()
+					const refused = yield* run(empty)
+					expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(refused.stderr).toContain("has no credential reference")
+					expect(yield* fs.readDirectory(empty)).toEqual([])
+				}).pipe(Effect.provide(layer)),
+			),
 	)
 	it.live(
 		"recovers a lost create reply and retains the managed credential until cleanup is confirmed",
@@ -873,6 +900,180 @@ describe("checkfu apply with channel files", () => {
 					action: "blocked",
 					reason: expect.stringContaining("Channels ./channels/support.yaml use it"),
 				})
+			}).pipe(Effect.provide(layer)),
+		),
+	)
+
+	it.live("keeps an agent and an environment that a channel outside the project uses", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				let list: ((request: Request) => Response | undefined) | undefined
+				const apply = (args: ReadonlyArray<string>) =>
+					cli.run(["apply", "--lock-file", files.lockFile, ...args, files.root], {
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: async (next, request) =>
+							list?.(request) ?? (await fake.intercept(next, request)),
+					})
+				yield* apply(["--yes"])
+				const [own] = fake.channels.values()
+				if (own === undefined) {
+					throw new Error("The project's channel was not created.")
+				}
+				const outside = { ...own, id: "inc_00000000000000000000beef" }
+				fake.channels.set(outside.id, outside)
+				yield* files.remove("agents/support.md")
+				yield* files.remove("environments/cloud.yaml")
+				yield* files.remove("channels/support.yaml")
+				const pages: Array<string | null> = []
+				list = (request) => {
+					const url = new URL(request.url)
+					if (url.pathname !== "/v1/inbound_channels") {
+						return undefined
+					}
+					const page = url.searchParams.get("page")
+					pages.push(page)
+					return Response.json(
+						page === null
+							? { data: [own], next_page: own.id }
+							: { data: [outside], next_page: null },
+					)
+				}
+				const agent = "./agents/support.md"
+				const environment = "./environments/cloud.yaml"
+				const planned = yield* apply(["--prune", "--dry-run"])
+				for (const file of [agent, environment]) {
+					expect(row(planned, file)).toMatchObject({
+						action: "blocked",
+						reason: expect.stringContaining(`Channels ${outside.id} use it`),
+					})
+				}
+				expect(row(planned, "./channels/support.yaml")).toMatchObject({ action: "revoke" })
+				expect(pages).toEqual([null, own.id])
+
+				const refuse = (capabilities: ReadonlyArray<string>) => (request: Request) => {
+					const { pathname } = new URL(request.url)
+					return pathname === "/v1/inbound_channels"
+						? errorEnvelope("permission_error", "This key cannot read channels.", 403)
+						: pathname === "/v1/capabilities"
+							? Response.json({ type: "capabilities", capabilities, limits: {}, revision: null })
+							: undefined
+				}
+				list = refuse(["channels"])
+				const unread = yield* apply(["--prune", "--dry-run"])
+				for (const file of [agent, environment]) {
+					expect(row(unread, file)).toMatchObject({
+						action: "blocked",
+						reason: expect.stringMatching(
+							/channels could not be read.*This key cannot read channels/u,
+						),
+					})
+				}
+				list = refuse([])
+				const without = yield* apply(["--prune", "--dry-run"])
+				for (const file of [agent, environment]) {
+					expect(row(without, file)).toMatchObject({ action: "archive" })
+				}
+			}).pipe(Effect.provide(layer)),
+		),
+	)
+
+	it.live("keeps the subagents of an agent that stays, also of one outside the project", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				let readable = true
+				const run = (args: ReadonlyArray<string>) =>
+					cli.run(args, {
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: async (next, request) => {
+							const { pathname } = new URL(request.url)
+							return pathname === "/v1/agents" && request.method === "GET" && !readable
+								? errorEnvelope("permission_error", "This key cannot read agents.", 403)
+								: await fake.intercept(next, request)
+						},
+					})
+				const apply = (args: ReadonlyArray<string>) =>
+					run(["apply", "--lock-file", files.lockFile, ...args, files.root])
+				yield* files.remove("channels/support.yaml")
+				yield* files.write(
+					"agents/helper.md",
+					"---\nname: Helper\nmodel: gpt-6.2-sol\n---\nHelp.\n",
+				)
+				yield* files.write(
+					"agents/support.md",
+					"---\nname: Support\nmodel: gpt-6.2-sol\nsubagents:\n  agents:\n    - agent_id: ./helper.md\n---\nAnswer.\n",
+				)
+				const support = row(yield* apply(["--yes"]), "./agents/support.md")
+				yield* files.remove("agents/helper.md")
+				yield* files.remove("agents/support.md")
+				expect(row(yield* apply(["--prune", "--dry-run"]), "./agents/helper.md")).toMatchObject({
+					action: "archive",
+				})
+				const created = yield* run([
+					"agents",
+					"create",
+					"--name",
+					"Outside",
+					"--model",
+					"gpt-6.2-sol",
+					"--subagents",
+					JSON.stringify({ agents: [{ agent_id: support?.id }] }),
+				])
+				expect(created.exitCode, created.stderr).toBe(0)
+				const outside = (JSON.parse(created.stdout) as { readonly id: string }).id
+				const planned = yield* apply(["--prune", "--dry-run"])
+				expect(row(planned, "./agents/support.md")).toMatchObject({
+					action: "blocked",
+					reason: expect.stringContaining(`Agents ${outside} use it as a subagent`),
+				})
+				expect(row(planned, "./agents/helper.md")).toMatchObject({
+					action: "blocked",
+					reason: expect.stringContaining("Agents ./agents/support.md use it as a subagent"),
+				})
+				expect(row(planned, "./environments/cloud.yaml")).toMatchObject({ action: "unchanged" })
+				readable = false
+				expect(row(yield* apply(["--prune", "--dry-run"]), "./agents/support.md")).toMatchObject({
+					action: "blocked",
+					reason: expect.stringMatching(/agents could not be read.*This key cannot read agents/u),
+				})
+			}).pipe(Effect.provide(layer)),
+		),
+	)
+
+	it.live("names the sender links a replaced channel loses", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				const plan = (args: ReadonlyArray<string>) =>
+					cli.run(["apply", "--lock-file", files.lockFile, ...args, files.root], {
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN, OTHER_TOKEN: TOKEN }),
+						interceptFetch: fake.intercept,
+					})
+				const file = "./channels/support.yaml"
+				const id = row(yield* plan(["--yes"]), file)?.id ?? ""
+				const rotate = ["--rotate-secrets", "--dry-run"]
+				expect(row(yield* plan(rotate), file)?.reason).toContain(
+					"Its open pairing codes stop working.",
+				)
+				fake.senders.set(id, ["42", "43"])
+				expect(row(yield* plan(rotate), file)?.reason).toContain(
+					"Its 2 linked senders lose their link and its open pairing codes stop working.",
+				)
+				yield* files.write(
+					"channels/support.yaml",
+					"channel: telegram\nagent: ../agents/support.md\ntoken_env: OTHER_TOKEN\n",
+				)
+				expect(row(yield* plan(["--dry-run"]), file)?.reason).toContain("Its 2 linked senders")
 			}).pipe(Effect.provide(layer)),
 		),
 	)
