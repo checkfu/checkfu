@@ -356,7 +356,7 @@
 			},
 			"required": ["type"],
 			"additionalProperties": false,
-			"description": "Environment configuration. Omitted networking uses the default policy."
+			"description": "Environment configuration. Omitted networking uses the default policy. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead."
 		},
 		"type": {
 			"type": "string",
