@@ -1,6 +1,7 @@
 import { metadataEdits, metadataMap } from "./agent-draft-write.ts"
 import type { ResourceMetadata } from "@checkfu/sdk/Schemas"
 import type { JsonAgent } from "@checkfu/sdk/client"
+import { duplicateJsonMember } from "@checkfu/authoring/json-members"
 import {
 	parseCustomToolSchema,
 	same,
@@ -243,7 +244,7 @@ const reconcileOrder = (
 }
 
 const schemaValue = (text: string) => {
-	const parsed = parseCustomToolSchema(text)
+	const parsed = parseCustomToolSchema(text, duplicateJsonMember)
 	return "error" in parsed ? text : parsed.schema
 }
 

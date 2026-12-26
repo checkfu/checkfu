@@ -42,7 +42,8 @@ import { incomingSetupHref, newEventAutomationHref } from "../incoming-setup-pat
 import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
-import { emptyDraft as emptyResource } from "../session-resources.ts"
+import { emptyDraft as emptyResource } from "../new-resource.ts"
+import { LoadWorkspaceRules, checkWorkspace, needsRules } from "../effect-ui/WorkspaceRules.ts"
 import {
 	Conflict,
 	Message,
@@ -50,9 +51,7 @@ import {
 	TriggerMode,
 	WorkspaceChoiceKind,
 } from "./automation-form-messages.ts"
-import { workspaceMachine } from "./workspace-machine.ts"
 import { workspaceChoice } from "./WorkspaceSelections.ts"
-import { mountStatus } from "./workspace-mount-status.ts"
 import {
 	AttachmentRecovery,
 	AttachmentSignIn,
@@ -422,6 +421,10 @@ export const AutomationForm = Html.component({
 				return args.refs.length === 0 ? undefined : args
 			},
 			dropPrevious: true,
+		},
+		rules: {
+			query: LoadWorkspaceRules,
+			args: ({ model: { draft } }) => (needsRules(workspaceOf(draft)) ? {} : undefined),
 		},
 		vaults: {
 			query: ListWorkspaceItems,
@@ -1251,7 +1254,7 @@ export const AutomationForm = Html.component({
 													? h.p
 															.attrs({ role: "status", ...sx(ui.hint) })
 															.children(
-																h.queries.mounts.waiting || checkingCredentials
+																state.waiting || checkingCredentials
 																	? "Checking workspace access…"
 																	: "Review resources and credentials to continue.",
 															)
@@ -1300,6 +1303,7 @@ export const AutomationForm = Html.component({
 			ListWorkspaceItems.layer,
 			ReloadWorkspaceItems.layer,
 			GetMountChecks.layer,
+			LoadWorkspaceRules.layer,
 			ReloadMountChecks.layer,
 			PreviewSchedule.layer,
 			CheckWorkspaceCredentials.layer,
@@ -1320,6 +1324,7 @@ function formState(
 		readonly agent: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
 		readonly owner: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
 		readonly mounts: Component.QueryResultOf<Component.QueryOne<typeof GetMountChecks>>
+		readonly rules: Component.QueryResultOf<Component.QueryOne<typeof LoadWorkspaceRules>>
 		readonly credentials: Component.QueryResultOf<
 			Component.QueryOne<typeof CheckWorkspaceCredentials>
 		>
@@ -1347,12 +1352,8 @@ function formState(
 			"",
 	}
 	const workspace = workspaceOf(draft)
-	const mounts = mountStatus(
-		workspace.resources,
-		valueOf(queries.mounts) ?? [],
-		queries.mounts.waiting,
-	)
 	const credentials = valueOf(queries.credentials) ?? uncheckedCredentials
+	const { waiting, mounts, machine } = checkWorkspace(workspace, credentials.items, queries)
 	const checkingCredentials =
 		(workspace.vaultIds.length > 0 || Object.keys(workspace.explicit).length > 0) &&
 		(queries.credentials.waiting || valueOf(queries.credentials) === undefined)
@@ -1363,7 +1364,6 @@ function formState(
 			: Object.keys(workspace.explicit).filter(
 					(name) => !servers.some((entry) => entry.name === name),
 				)
-	const machine = workspaceMachine(workspace, credentials.items)
 	const problem = credentialsProblem(credentials)
 	const needsContext = changesContext(model.base === null ? undefined : draftOf(model.base), draft)
 	const ready =
@@ -1408,6 +1408,7 @@ function formState(
 		draft,
 		intent,
 		workspace,
+		waiting,
 		mounts,
 		credentials,
 		checkingCredentials,
