@@ -107,6 +107,7 @@ const Model = Schema.Struct({
 	approval: Schema.NullOr(
 		Schema.Struct({
 			answer: ApprovalAnswer,
+			branch: Schema.NullOr(Schema.String),
 			response: Schema.NullOr(ApprovalResponse),
 		}),
 	),
@@ -442,7 +443,8 @@ export const AutomationRun = Html.component({
 				) {
 					return $.model
 				}
-				return $.evolve({ approval: { answer, response: null } }).run(
+				const branch = branchId === undefined ? null : (wait.message ?? node)
+				return $.evolve({ approval: { answer, branch, response: null } }).run(
 					AnswerRunApproval.make(answer),
 				)
 			},
@@ -622,9 +624,9 @@ export const AutomationRun = Html.component({
 									.attrs({ role: "status", tabindex: "-1" })
 									.onMount(FocusApprovalReceipt({}))
 									.children(
-										answer.answer.resolution === "approved"
-											? "Approval recorded."
-											: "Approval declined.",
+										`Approval ${answer.answer.resolution === "approved" ? "recorded" : "declined"}${
+											answer.branch === null ? "." : `: ${answer.branch}`
+										}`,
 									)
 							: null,
 						error === null || error === undefined

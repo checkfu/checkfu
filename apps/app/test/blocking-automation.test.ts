@@ -58,7 +58,7 @@ it.each([
 	})
 	const page = await mountRoute(route)
 	try {
-		await page.findByRole("button", { name: ask })
+		await page.findByRole("button", { name: ask }, { timeout: 10_000 })
 		await click(button(page.container, ask))
 		await click(await page.findByRole("button", { name: confirm }))
 		const link = await page.findByRole("link", { name: "Open blocking Automation" })

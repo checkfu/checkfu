@@ -1,5 +1,6 @@
 import { Effect, Fiber } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
+import { firingLabel, localTimezone } from "../src/automation-firing-label.ts"
 import { workflowApi } from "../src/workflow-api.ts"
 
 afterEach(() => {
@@ -97,3 +98,21 @@ it("aborts a slow read and preserves the submit error", async () => {
 	await expect(Effect.runPromise(decision())).rejects.toMatchObject({ cause: { status: 503 } })
 	expect(aborted).toHaveBeenCalledOnce()
 }, 15_000)
+
+it("shows the times of a refused answer as the rest of the Dashboard does", async () => {
+	const at = "2026-12-26T10:02:28.898Z"
+	vi.stubGlobal("fetch", () =>
+		Promise.resolve(
+			Response.json(
+				{ error: { message: `The approval at step ask expired at ${at}. The run has finished.` } },
+				{ status: 409 },
+			),
+		),
+	)
+	expect(await Effect.runPromise(Effect.flip(decision()))).toMatchObject({
+		cause: {
+			status: 409,
+			message: `The approval at step ask expired at ${firingLabel(at, localTimezone())}. The run has finished.`,
+		},
+	})
+})

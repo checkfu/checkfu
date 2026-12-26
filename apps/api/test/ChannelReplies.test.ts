@@ -42,7 +42,8 @@ const makeQueue = Effect.gen(function* () {
 	})
 	const world = {
 		turns: new Map<number, Turn>(),
-		moved: new Map<number, number>(),
+		/** The turn a message went to from its own, null once it was taken back. */
+		moved: new Map<number, number | null>(),
 		send: (_text: string): Effect.Effect<ChannelSendOutcome> =>
 			Effect.succeed({ status: "sent" } as const),
 		access: "active" as "active" | "closed" | "ended" | "unavailable",
@@ -111,7 +112,16 @@ const makeQueue = Effect.gen(function* () {
 		reply,
 		forget,
 		turnReply: (_session, turn) => Effect.sync(() => world.turns.get(turn)),
-		messageTurns: () => Effect.sync(() => world.moved),
+		messageTurns: (_session, seqs) =>
+			Effect.sync(
+				() =>
+					new Map(
+						seqs.flatMap((seq) => {
+							const turn = world.moved.has(seq) ? world.moved.get(seq) : seq
+							return turn === null || turn === undefined ? [] : [[seq, turn] as const]
+						}),
+					),
+			),
 		chat: Effect.sync(() => (world.gone ? undefined : chat)),
 	})
 	/** Lets the clock run and runs what comes due. */
@@ -131,7 +141,7 @@ const makeQueue = Effect.gen(function* () {
 			}
 		})
 	const owe = (...args: Parameters<typeof taken>) => replies.owe(taken(...args))
-	return { ...replies, world, storage, pass, owe }
+	return { ...replies, world, storage, pass, owe, take: replies.owe }
 })
 
 const check =
@@ -302,7 +312,42 @@ it(
 			world.turns.set(3, says("Answer"))
 			yield* pass(MINUTE)
 			expect(world.shown).toEqual(["Answer"])
-			expect((yield* storage.list({ prefix: "sent:" })).size).toBe(0)
+			expect([...(yield* storage.list({ prefix: "sent:" })).keys()]).toEqual([
+				`sent:${session}:3:message-2`,
+			])
+		}),
+	),
+)
+
+it(
+	"answers a chat only for a message of it that is still in the turn, also when another one moved on meanwhile",
+	check(({ world, owe, take, placed, pass }) =>
+		Effect.gen(function* () {
+			yield* owe(1)
+			world.moved.set(1, null)
+			world.turns.set(1, { type: "requires_action" })
+			world.approvals = ["tool-1"]
+			yield* pass(MINUTE)
+			world.turns.set(1, says("For another message"))
+			yield* pass(MINUTE)
+			expect([world.asked, world.tried]).toEqual([[], []])
+
+			yield* owe(2)
+			world.turns.set(2, says("Answer"))
+			world.send = () => Effect.succeed({ status: "throttled", retryAfterMs: MINUTE } as const)
+			yield* pass(5000)
+			const late: Admitted = {
+				...taken(2),
+				id: "late",
+				sent: { seq: 9, receivedAt: 0 },
+			}
+			world.moved.set(9, 3)
+			yield* take(yield* placed(late))
+			world.turns.set(3, says("Later"))
+			world.send = () => Effect.succeed({ status: "sent" } as const)
+			yield* pass(10 * MINUTE)
+			expect(world.shown).toEqual(["Answer", "Later"])
+			expect(world.reported).toEqual([])
 		}),
 	),
 )

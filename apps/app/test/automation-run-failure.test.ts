@@ -131,6 +131,8 @@ const openRun = async (
 				expect(method).toBe("POST")
 				reruns.push({ search, key: new Headers(headers).get("idempotency-key") })
 				return rerun()
+			case "/v1/automation_runs/arun_auto_sweep_4/approval":
+				return { body: { run_id: started.id, resolution: "approved" } }
 			case `/v1/sessions/${SESSION}/runs`:
 				return { body: { data: [{ turn: 1, error }], next_page: null } }
 			case `/v1/agents/${agent.id}`:
@@ -172,6 +174,27 @@ it("names the values an approval message is missing above its buttons", async ()
 	})
 	const missing = page.getByText("No value for trigger.body.amount")
 	expect(missing.compareDocumentPosition(approve!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+})
+
+it("names the branch whose approval was recorded", async () => {
+	const { page } = await openRun({
+		status: "waiting",
+		session_id: null,
+		branch_waits: ["Reserve it?", "Accept the price?"].map((message, index) => ({
+			branch_id: `wfbranch_${index}`,
+			node: "review",
+			kind: "approval" as const,
+			message,
+			expires_at: at,
+		})),
+	})
+	const approve = await waitFor(() => {
+		const button = control(page.container, "Approve")
+		expect(button).toBeDefined()
+		return button
+	})
+	approve?.click()
+	await page.findByText("Approval recorded: Reserve it?")
 })
 
 it("leads from a refused HTTP step to the credential it uses", async () => {
