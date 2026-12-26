@@ -23,6 +23,11 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import { hasAssistantReply } from "./PiRefusals.ts"
+import {
+	isRepeatableSummaryFailure,
+	storedSummaryFailure,
+	summaryFailureText,
+} from "./SummaryFailure.ts"
 import { ActiveUsage, TurnSteers } from "./PiDocRegistry.ts"
 import { turnOperationId } from "../Harness/TurnContract.ts"
 import type {
@@ -658,6 +663,15 @@ export const changePiContext = (
 		return yield* Effect.promise(async () => {
 			const settled = await admitted.pi.waitForTask(admitted.task, BACKGROUND_CONTEXT)
 			const outcome = settled.state.outcome
+			const failure =
+				outcome.status === "failed" ? storedSummaryFailure(outcome.error.message) : undefined
+			if (failure !== undefined) {
+				return {
+					_tag: "SummaryFailed" as const,
+					message: summaryFailureText(failure, "compact"),
+					repeatable: isRepeatableSummaryFailure(failure),
+				}
+			}
 			if (outcome.status !== "completed") {
 				throw new Error(`The compaction ended ${outcome.status}.`)
 			}

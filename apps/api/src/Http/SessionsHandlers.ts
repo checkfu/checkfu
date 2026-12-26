@@ -2694,7 +2694,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`Session ${sessionId} has not run a turn of its own yet. Send it a message first.`,
 						)
 					case "unavailable":
-						return yield* reject(503, "The session's context could not be reached. Try again.")
+						return yield* result.summary === undefined
+							? reject(503, "The session's context could not be reached. Try again.")
+							: reject(result.summary.repeatable ? 503 : 409, result.summary.message)
 					case "conflict":
 						return yield* reusedKey
 					case "spend_refused":

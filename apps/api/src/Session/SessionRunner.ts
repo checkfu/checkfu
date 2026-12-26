@@ -44,6 +44,7 @@ import {
 } from "@checkfu/pi/session-protocol"
 import type {
 	ContextChange,
+	ContextSummaryFailed,
 	PublishedTurn,
 	RunVerification,
 	RunVerifyStep,
@@ -396,7 +397,7 @@ export interface SessionRunnerService {
 		| { readonly status: "terminated" }
 		| { readonly status: "running" }
 		| { readonly status: "no_context" }
-		| { readonly status: "unavailable" }
+		| { readonly status: "unavailable"; readonly summary?: ContextSummaryFailed }
 		| { readonly status: "conflict" }
 		| { readonly status: "spend_refused"; readonly by: SummaryRefusal }
 	>
@@ -3583,7 +3584,9 @@ const executeChangeContext = (
 				by: yield* summaryRefusal(deps, input.session_id, snapshot, changed.value),
 			}
 		}
-		return { status: changed.value }
+		return typeof changed.value === "string"
+			? { status: changed.value }
+			: { status: "unavailable" as const, summary: changed.value }
 	})
 
 const executeForkSession = (

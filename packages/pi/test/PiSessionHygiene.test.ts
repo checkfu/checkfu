@@ -754,10 +754,14 @@ describe("PiSession turn setup", () => {
 					)
 				}
 				const turns = begun.length
-				const change = await Effect.runPromiseExit(
+				const change = await Effect.runPromise(
 					session.changeContext({ _tag: "Compact", instructions: "Keep the color." }),
 				)
-				expect(change._tag).toBe("Failure")
+				expect(change).toMatchObject({
+					_tag: "SummaryFailed",
+					repeatable: false,
+					message: expect.stringContaining("Compact again once this is resolved"),
+				})
 				expect(summaries).toBe(asked)
 				expect(begun.slice(turns)).toHaveLength(asked)
 				expect(begun.slice(turns).every((id) => id.startsWith("compact_idle_"))).toBe(true)

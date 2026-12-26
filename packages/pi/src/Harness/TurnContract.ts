@@ -172,18 +172,28 @@ export const ContextChange = Schema.Union([
 ])
 export type ContextChange = typeof ContextChange.Type
 
+/** The model wrote no summary: what to tell the person, and whether a program may repeat the compaction by itself. */
+export const ContextSummaryFailed = Schema.TaggedStruct("SummaryFailed", {
+	message: Schema.String,
+	repeatable: Schema.Boolean,
+})
+export type ContextSummaryFailed = typeof ContextSummaryFailed.Type
+
 /**
  * `unchanged`: a compaction found nothing old enough to summarize, or a reset dropped its summary; `no_context`: the conversation never ran a turn;
  * `running`: a turn runs, so its end decides what a summary may hold;
  * `budget_reached` and `budget_unavailable`: spend refused the summary.
  */
-export const ContextChangeResult = Schema.Literals([
-	"changed",
-	"unchanged",
-	"no_context",
-	"running",
-	"budget_reached",
-	"budget_unavailable",
+export const ContextChangeResult = Schema.Union([
+	Schema.Literals([
+		"changed",
+		"unchanged",
+		"no_context",
+		"running",
+		"budget_reached",
+		"budget_unavailable",
+	]),
+	ContextSummaryFailed,
 ])
 export type ContextChangeResult = typeof ContextChangeResult.Type
 

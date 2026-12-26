@@ -16,6 +16,7 @@ import type { SummaryRefusal } from "./SessionRunner.ts"
 import type {
 	ContextChange,
 	ContextChangeResult,
+	ContextSummaryFailed,
 	HistoryReadInput,
 	HistorySearchInput,
 	HistorySearchPage,
@@ -202,13 +203,16 @@ interface RunnerChangeContextInput {
 type RunnerChangeContextResult =
 	| {
 			readonly status:
-				| Exclude<ContextChangeResult, "budget_reached" | "budget_unavailable">
+				| Exclude<
+						ContextChangeResult,
+						ContextSummaryFailed | "budget_reached" | "budget_unavailable"
+				  >
 				| "not_found"
 				| "terminated"
 				| "running"
-				| "unavailable"
 				| "conflict"
 	  }
+	| { readonly status: "unavailable"; readonly summary?: ContextSummaryFailed }
 	| { readonly status: "spend_refused"; readonly by: SummaryRefusal }
 
 /** Wire-safe input payload for `SessionDO.runnerSendUserInterrupt`. */
