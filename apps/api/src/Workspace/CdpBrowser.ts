@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema"
 import * as Option from "effect/Option"
-import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
+import { hasPublicHost, isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 
 const decode = Schema.decodeUnknownOption(
 	Schema.Struct({
@@ -69,7 +69,7 @@ except Exception:
 /** Keep page input and code as separate arguments, outside the machine command. */
 export const browserCommand = (endpoint: string, input: unknown) => {
 	const args = Option.getOrUndefined(decode(input))
-	if (!args || !URL.canParse(args.url)) {
+	if (!args || !URL.canParse(args.url) || !hasPublicHost(endpoint)) {
 		return undefined
 	}
 	const page = new URL(args.url)

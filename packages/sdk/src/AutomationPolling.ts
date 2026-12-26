@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema"
 import { AutomationCatalogPollingShape, AutomationHttpPollingShape } from "./AutomationTriggers.ts"
-import { isPublicHttpsWebhookUrl } from "./WebhookUrl.ts"
+import { parseHttpsAddress } from "./WebhookUrl.ts"
 
 export const MIN_AUTOMATION_POLL_SECONDS = 60
 export const MAX_AUTOMATION_POLL_SECONDS = 86_400
@@ -14,7 +14,9 @@ export const AutomationHttpPolling = Schema.Struct({
 	...fields,
 	url: fields.url.check(
 		Schema.isMaxLength(4096),
-		Schema.makeFilter(isPublicHttpsWebhookUrl, { expected: "a public HTTPS URL" }),
+		Schema.makeFilter((url: string) => parseHttpsAddress(url) !== null, {
+			expected: "a public HTTPS URL",
+		}),
 	),
 	every_seconds,
 	cursor_parameter: Schema.optionalKey(

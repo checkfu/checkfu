@@ -5,6 +5,7 @@ import type { Ai, BrowserRunScreenshotOptions } from "@cloudflare/workers-types"
 import { defineExtension } from "@earendil-works/pi-durable"
 import type { Extension, ToolRegistration } from "@earendil-works/pi-durable"
 import { obj, str } from "@earendil-works/pi-schema"
+import { hasPublicHost } from "@checkfu/sdk/WebhookUrl"
 import type { EnvironmentNetworking } from "../Protocol/ProtocolSchemas.ts"
 
 /** The session extension for web tools. */
@@ -281,6 +282,13 @@ export const loadWebTools = async (
 		const host = hostOf(url) ?? url
 		if (!webHostAllowed(networking(), host)) {
 			throw refused(url, host)
+		}
+		if (!hasPublicHost(url)) {
+			throw new WebFetchError(`The host ${host} is a private or local address.`, {
+				status: 403,
+				code: "web_fetch_disallowed_url",
+				url,
+			})
 		}
 		return fetch(input, init)
 	}
