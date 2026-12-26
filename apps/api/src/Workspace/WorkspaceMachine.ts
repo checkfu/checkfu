@@ -393,7 +393,7 @@ class MachineReplaced extends Data.TaggedError("MachineReplaced")<{
 		return `${REPLACED_CALL[this.call]} ${RESTORED[this.restored]} Check the files, then run the call again if it is still needed.`
 	}
 }
-const isMachineReplaced = (error: unknown): error is MachineReplaced =>
+export const isMachineReplaced = (error: unknown): error is MachineReplaced =>
 	Predicate.isTagged(error, "MachineReplaced")
 const SAVE_FAILED_NOTICE =
 	"Note: the last automatic save of this workspace failed, so recent changes in /workspace and /mnt/session/outputs exist only on the running machine until a save succeeds. Check the files if the machine restarts."
@@ -424,6 +424,9 @@ export const isMachineStartFailed = (error: unknown): error is MachineStartFaile
 /** The error a call gets when its machine may not start because the workspace is paused. */
 const MACHINE_START_PAUSED =
 	"workspace_paused: the workspace is paused and is not starting new work."
+
+export const isMachineStartPaused = (error: unknown): boolean =>
+	error instanceof Error && error.message === MACHINE_START_PAUSED
 
 export interface MachineStore {
 	readonly get: <A>(key: string) => A | undefined
@@ -562,6 +565,7 @@ export const makeWorkspaceMachine = (options: {
 	let attached: Sandbox | undefined
 	const calls = new Set<Promise<unknown>>()
 	let active = 0
+	let prewarming = false
 	const liveCommands = (incarnation: string) => {
 		const now = clock()
 		return (options.store.get<ReadonlyArray<ActiveCommand>>(COMMANDS) ?? []).filter(
@@ -1089,8 +1093,8 @@ export const makeWorkspaceMachine = (options: {
 				if (isMachineReplaced(error)) {
 					throw new MachineReplaced({ restored: error.restored, call: "stopped" })
 				}
-				if (error instanceof Error && error.message === MACHINE_START_PAUSED) {
-					throw error
+				if (isMachineStartPaused(error)) {
+					throw new Error(`${REPLACED_CALL.stopped} ${MACHINE_START_PAUSED}`, { cause: error })
 				}
 				failure = error
 			}
@@ -1301,7 +1305,12 @@ export const makeWorkspaceMachine = (options: {
 				) {
 					return false
 				}
-				attached = (await settle(signal, true)).sandbox
+				prewarming = true
+				try {
+					attached = (await settle(signal, true)).sandbox
+				} finally {
+					prewarming = false
+				}
 				return active === 0
 			}),
 		inMachine: ((call, signal?: AbortSignal, access?: SandboxCallOptions) =>
@@ -1366,6 +1375,8 @@ export const makeWorkspaceMachine = (options: {
 		engaged: (): boolean => record().phase !== "local",
 		asleep: (): boolean => record().phase === "asleep",
 		busy,
+		/** Whether it starts ahead of the first command. */
+		prewarming: (): boolean => prewarming,
 		gone,
 		awake: (): boolean => record().phase === "awake" && record().incarnation !== "",
 		command: async (

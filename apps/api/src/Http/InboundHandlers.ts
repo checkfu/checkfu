@@ -743,6 +743,15 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							...changes,
 							...(origin === undefined ? {} : { api_origin: origin }),
 						}
+						if (
+							[changes.agent_updates, changes.sender_vaults, changes.connection_requests].some(
+								(setting) => setting !== undefined,
+							)
+						) {
+							// A channel object of v0.0.9 would drop these and answer that it saved. It lacks this
+							// method, so reading it first ends the request with a retry before anything is stored.
+							yield* channels.apiOrigin(params.channel_id, workspace)
+						}
 						const updated = yield* channels.update(
 							params.channel_id,
 							workspace,

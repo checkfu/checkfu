@@ -36,6 +36,8 @@ import type {
 	RunModelUsage,
 	RunStepRecord,
 	RunStepInput,
+	AutomationRunInit,
+	InitializedAutomationRun,
 	RunDetailsPatch,
 	RunWaitRecord,
 } from "./AutomationStore.ts"
@@ -166,13 +168,7 @@ interface AutomationRunRecord {
 
 /** RPC surface exposed by a per-run `AutomationRunDO` Durable Object. */
 export type AutomationRunObjectShape = {
-	readonly initRun: (input: {
-		readonly runId: string
-		readonly automationId: string
-		readonly tenantId: string
-		readonly triggerJson: string
-		readonly graphJson: string
-	}) => Effect.Effect<AutomationRunMeta>
+	readonly initRun: (input: AutomationRunInit) => Effect.Effect<InitializedAutomationRun>
 	readonly getRun: () => Effect.Effect<AutomationRunMeta | null>
 	readonly getRecord: () => Effect.Effect<AutomationRunRecord>
 	/** Called by the executor while it works on the run, more often than the recovery interval. */

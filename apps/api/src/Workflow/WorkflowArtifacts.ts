@@ -1,13 +1,14 @@
 import { ArtifactId } from "@checkfu/domain/Artifact"
 import { expectedArtifactVersion } from "@checkfu/domain/Automation"
 import type { WorkflowResourceResult } from "@checkfu/domain/Automation"
-import type { AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { AutomationId, AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ArtifactPath, MAX_AUTOMATION_STORED_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { buildArtifactVersion } from "../Artifacts/ArtifactFiles.ts"
 import { ArtifactStore } from "../Artifacts/ArtifactStore.ts"
+import { ResourceEvents, logUnsentEvent } from "../ResourceEvents.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { workflowText } from "./WorkflowFiles.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
@@ -56,9 +57,11 @@ export const checkWorkflowArtifact = (digest: Digest.Digest["Service"], node: Ar
 export const makeWorkflowArtifacts = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const store = yield* ArtifactStore
+	const publishEvent = yield* ResourceEvents
 	const digest = yield* Digest.Digest
 	return Effect.fnUntraced(function* (
 		workspace: WorkspaceId,
+		automation: AutomationId,
 		run: string,
 		step: string,
 		node: ArtifactStep,
@@ -135,6 +138,17 @@ export const makeWorkflowArtifacts = Effect.gen(function* () {
 		if (added.status !== "ok") {
 			return yield* Effect.fail(unavailable)
 		}
+		yield* publishEvent(
+			{
+				event_id: `evt_artifact_${added.artifact.id}_${added.artifact.version}`,
+				event_type: "artifact.version_added",
+				resource_type: "artifact",
+				resource_id: added.artifact.id,
+				workspace_id: workspace,
+				occurred_at: added.artifact.updated_at,
+			},
+			{ automation_id: automation, run_id: run },
+		).pipe(logUnsentEvent)
 		return {
 			exit: "out",
 			output: { version: added.artifact.version },

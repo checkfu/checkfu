@@ -1227,11 +1227,13 @@ export const makePiDurableTestLayer = (
 							output_excerpt: "This test has no machine.",
 						},
 				),
-			...(machineStatus === undefined ? {} : { machineStatus: () => Effect.sync(machineStatus) }),
+			...(machineStatus === undefined
+				? {}
+				: { machineStatus: () => harnessCall(Effect.sync(machineStatus)) }),
 			workspaceProcess: (_sessionId, token, call) =>
 				processes === undefined
 					? Effect.succeed({ type: "missing" as const })
-					: Effect.promise(() => processes(call, token.turn)),
+					: harnessCall(Effect.promise(() => processes(call, token.turn))),
 			editWorkspaceFile: (sessionId, token, edit) =>
 				Effect.sync(() => {
 					const what =
@@ -1482,6 +1484,7 @@ export const makePiDurableTestLayer = (
 	)
 	const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 		Layer.provide([
+			ResourceEventsRuntimeLive,
 			tenantClient.layer,
 			sessionClientLayer,
 			SessionRunnerRuntimeLive,

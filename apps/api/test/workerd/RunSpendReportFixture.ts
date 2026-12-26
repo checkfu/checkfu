@@ -24,6 +24,7 @@ import { AutomationDOLive } from "../../src/Workflow/Automation.do.ts"
 import { AutomationClient, AutomationClientLive } from "../../src/Workflow/AutomationClient.ts"
 import { AutomationRunDOLive } from "../../src/Workflow/AutomationRun.do.ts"
 import { TEST_MODEL } from "./TestModel.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 export interface HeldSpend {
 	readonly standing: string
@@ -39,10 +40,9 @@ export interface SpendState {
 }
 
 /** Worker with real session, run and workspace objects, whose reports to a run pass a gate of the test. */
-export class RunSpendReportWorker extends Cloudflare.Worker<
-	RunSpendReportWorker,
-	Record<never, never>
->()("RunSpendReportWorker") {}
+export class RunSpendReportWorker extends Cloudflare.Worker<RunSpendReportWorker, WorkerFixture>()(
+	"RunSpendReportWorker",
+) {}
 
 const TenantLocalRuntimeLive = TenantClientLocalLive.pipe(
 	Layer.provideMerge(TenantDOLive.pipe(Layer.provide(PlacedObjectHost))),

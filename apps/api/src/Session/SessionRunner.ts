@@ -108,7 +108,7 @@ import {
 import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
 import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLive.ts"
 import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
-import type { RunBudgetStanding } from "../Workflow/AutomationStore.ts"
+import type { RunBudgetReport, RunBudgetStanding } from "../Workflow/AutomationStore.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { WorkspaceModelUnset, workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
 import { SessionClient } from "./SessionClient.ts"
@@ -385,6 +385,8 @@ export interface SessionRunnerService {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
 		readonly change: ContextChange
+		/** Given, a repeat gets the first one's result instead of a second change. */
+		readonly idempotency?: { readonly key_hash: string; readonly fingerprint: string }
 	}) => Effect.Effect<
 		| { readonly status: "changed" }
 		| { readonly status: "unchanged" }
@@ -393,6 +395,7 @@ export interface SessionRunnerService {
 		| { readonly status: "running" }
 		| { readonly status: "no_context" }
 		| { readonly status: "unavailable" }
+		| { readonly status: "conflict" }
 		| { readonly status: "spend_refused"; readonly by: SummaryRefusal }
 	>
 	readonly sendUserInterrupt: (input: {
@@ -552,6 +555,10 @@ const decodeCachedUserMessageReceipt = Schema.decodeUnknownOption(
 	),
 )
 
+const decodeContextChangeReceipt = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ status: Schema.Literals(["changed", "unchanged"]) })),
+)
+
 const decodeCachedEventReceipt = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
 		Schema.Struct({
@@ -637,9 +644,7 @@ const runSpendReport = (sessionId: string, spend: SessionCoreState["spend"], tur
 /** Tells the Automation run whose budget holds a Session what it has spent, and asks whether it may go on. */
 const reportToRun = (
 	runId: string | undefined,
-	sessionId: string,
-	spend: SessionCoreState["spend"],
-	turn: number,
+	report: RunBudgetReport,
 ): Effect.Effect<RunBudgetStanding> =>
 	runId === undefined
 		? Effect.succeed("open")
@@ -647,7 +652,7 @@ const reportToRun = (
 				const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
 				return automations === undefined
 					? "budget_unavailable"
-					: yield* runBudgetStanding(automations, runId, runSpendReport(sessionId, spend, turn))
+					: yield* runBudgetStanding(automations, runId, report)
 			}).pipe(Effect.catchDefect(() => Effect.succeed("budget_unavailable" as const)))
 
 // Names the budget a budget stop came from, read when the stop is written. None blocking means the
@@ -2752,11 +2757,44 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return stopped.status === "ok" ? yield* submitUserMessage(input) : first
 		})
 
-	const changeContext: SessionRunnerService["changeContext"] = (input) =>
-		withSessionLock(
-			input.session_id,
-			executeChangeContext({ sessions, tenants, turns: turnExecutor }, input),
+	const changeContext: SessionRunnerService["changeContext"] = (input) => {
+		const { idempotency } = input
+		const change = executeChangeContext({ sessions, tenants, turns: turnExecutor }, input)
+		if (idempotency === undefined) {
+			return withSessionLock(input.session_id, change)
+		}
+		// A lock of its own: a repeat waits for the first, and messages do not wait for a summary.
+		return withSessionLock(
+			`context:${input.session_id}`,
+			Effect.gen(function* () {
+				const stub = sessions.forSession(input.session_id)
+				const snapshot = yield* stub.getSnapshot()
+				if (
+					snapshot === null ||
+					snapshot.meta.tenantId !== input.workspace_id ||
+					snapshot.details.deleted
+				) {
+					return { status: "not_found" as const }
+				}
+				const claim = yield* stub.claimIdempotency({ ...idempotency, result_json: "{}" })
+				if (claim.status === "conflict") {
+					return { status: "conflict" as const }
+				}
+				const kept =
+					claim.status === "reused"
+						? Option.getOrUndefined(decodeContextChangeReceipt(claim.result_json))
+						: undefined
+				if (kept !== undefined) {
+					return kept
+				}
+				const result = yield* change
+				if (result.status === "changed" || result.status === "unchanged") {
+					yield* stub.claimIdempotency({ ...idempotency, result_json: JSON.stringify(result) })
+				}
+				return result
+			}),
 		)
+	}
 
 	const sendUserInterrupt: SessionRunnerService["sendUserInterrupt"] = (input) =>
 		Effect.gen(function* () {
@@ -3363,9 +3401,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			const run = yield* reportToRun(
 				decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
-				input.session_id,
-				snapshot.state.spend,
-				budgetReportTurn(input.request_id, snapshot.state.turn),
+				runSpendReport(
+					input.session_id,
+					snapshot.state.spend,
+					budgetReportTurn(input.request_id, snapshot.state.turn),
+				),
 			)
 			if (run === "budget_reached" || run === "budget_unavailable") {
 				return yield* refuse(run)
@@ -3403,6 +3443,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				priced: input.priced,
 				...(input.cost_reported === true ? { cost_reported: true } : {}),
 				...(input.cached === undefined ? {} : { cached: input.cached }),
+				...(input.budget_run_id === undefined ? {} : { run_budget: true }),
 			})
 			if (settledRequest === null) {
 				// An unknown request may only be closed as failed; one settled already changes nothing.
@@ -3415,12 +3456,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const { settledAt, transition } = settledRequest
 			const stateAfter = transition.state
 			// A report that is lost is sent again with the request's debit.
-			yield* reportToRun(
-				input.budget_run_id,
-				input.session_id,
-				stateAfter.spend,
-				budgetReportTurn(input.request_id, stateAfter.turn),
-			)
+			if (settledRequest.runBudget) {
+				yield* reportToRun(settledRequest.runBudget.runId, settledRequest.runBudget.report)
+			}
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)
 			const budgetSettlement =
@@ -3823,7 +3861,11 @@ export const makeSessionRunnerRemote = (
 			sessions.forSession(sessionId).runnerDeleteSession(sessionId, workspaceId),
 		forkSession: (input) =>
 			executeForkSession({ sessions, tenants, repos, turns, openSession }, input),
-		changeContext: (input) => executeChangeContext({ sessions, tenants, turns }, input),
+		// With a key it runs in the session, which finishes it and keeps the result if the caller is gone.
+		changeContext: (input) =>
+			input.idempotency === undefined
+				? executeChangeContext({ sessions, tenants, turns }, input)
+				: sessions.forSession(input.session_id).runnerChangeContext(input),
 		waitForTurnSettlement: (sessionId, turn, timeout = "120 seconds") => {
 			const timeoutMs = Math.max(0, Duration.toMillis(Duration.fromInputUnsafe(timeout)))
 			return Effect.map(

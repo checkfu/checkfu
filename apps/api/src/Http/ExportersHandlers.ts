@@ -74,11 +74,15 @@ export const ExportersLive = HttpApiBuilder.group(CheckfuApi, "otel_exporters", 
 					if (sealed === null) {
 						return yield* reject(503, "Trace header custody unavailable.")
 					}
+					const tenant = tenants.forTenant(workspace)
+					if (config.protocol === "otlp_http_protobuf") {
+						// A tenant object of v0.0.9 would keep this exporter and then fail to read any. It lacks
+						// this method, so asking it for no files ends the request with a retry first.
+						yield* tenant.getFiles([])
+					}
 					const now = yield* Clock.currentTimeMillis
 					if (
-						!(yield* tenants
-							.forTenant(workspace)
-							.createExporter(workspace, id, { ...config, endpoint }, sealed, now))
+						!(yield* tenant.createExporter(workspace, id, { ...config, endpoint }, sealed, now))
 					) {
 						return yield* reject(
 							409,

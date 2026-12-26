@@ -4,7 +4,7 @@ type FocusableElement = Element & Pick<HTMLElement, "focus">
 const canFocus = (element: Element): element is FocusableElement =>
 	"focus" in element && typeof element.focus === "function"
 
-const sessionCheck = (root: HTMLElement) => {
+const sessionCheck = (root: HTMLElement, leaveEndedSession: () => void) => {
 	const notice = document.getElementById("session-restore")
 	const reload = notice?.querySelector<HTMLButtonElement>("#restore-reload")
 	const status = notice?.querySelector("p")
@@ -68,7 +68,7 @@ const sessionCheck = (root: HTMLElement) => {
 				signInObserver.disconnect()
 				showDashboard()
 			} else if (response?.status === 401) {
-				location.reload()
+				leaveEndedSession()
 			} else {
 				status.textContent = "Could not check your session."
 				reload.hidden = true
@@ -98,6 +98,10 @@ const sessionCheck = (root: HTMLElement) => {
 }
 
 let check: ReturnType<typeof sessionCheck>
-export default function restoreSession(root: HTMLElement, focus?: Element | null) {
-	;(check ??= sessionCheck(root))?.(focus)
+export default function restoreSession(
+	root: HTMLElement,
+	leaveEndedSession: () => void,
+	focus?: Element | null,
+) {
+	;(check ??= sessionCheck(root, leaveEndedSession))?.(focus)
 }

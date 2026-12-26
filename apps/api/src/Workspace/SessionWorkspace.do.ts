@@ -51,6 +51,7 @@ import { SandboxError, Sandboxes, machineIdle, machineSizeOf } from "../Sandbox/
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import { SelfHostedWorkFailed } from "../SelfHosted/SelfHostedPlatform.ts"
 import { SelfHostedSandboxes } from "../SelfHosted/SelfHostedSandboxes.ts"
+import { NO_RUNNER } from "../SelfHosted/WorkQueue.ts"
 import {
 	machineEnvironment,
 	machinePlaceholders,
@@ -2130,7 +2131,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (silence !== null) {
 						return { services: [], machine: { state: "unknown", ...silence }, working: false }
 					}
-					if (machine.busy()) {
+					if (machine.busy() || machine.prewarming()) {
 						return {
 							services: await runPromise(machine.serviceStatus()),
 							machine: { state: "awake", reason: "command", sleepsAt: null },
@@ -2472,27 +2473,38 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							} else if (!machine.awake()) {
 								return call.type === "list" ? { type: "list", processes: [] } : { type: "missing" }
 							}
-							const { answerProcessCall } = await import("./ProcessCalls.ts")
-							const answered = await fence.save(token, (signal) =>
-								metered("request", token.turn, signal, async () => {
-									const starts = call.type === "start"
-									if (starts) {
-										await initializeWorkspace((await workspace()).fs)
-									} else {
-										await runPromise(checkLater)
-									}
-									return answerProcessCall(
-										call,
-										starts ? machineScript : passiveScript,
-										{ workingDirectory: WORKING_DIRECTORY, newId: newProcessId },
-										signal,
-									).finally(() => {
+							if (machine.awake() && (await runPromise(hostSilence)) !== null) {
+								return { type: "unavailable", reason: NO_RUNNER }
+							}
+							const { answerProcessCall, failedProcessCall } = await import("./ProcessCalls.ts")
+							const answered = await fence
+								.save(token, (signal) =>
+									metered("request", token.turn, signal, async () => {
+										const starts = call.type === "start"
 										if (starts) {
-											processStarted()
+											await initializeWorkspace((await workspace()).fs)
+										} else {
+											await runPromise(checkLater)
 										}
-									})
-								}),
-							)
+										return answerProcessCall(
+											call,
+											starts ? machineScript : passiveScript,
+											{ workingDirectory: WORKING_DIRECTORY, newId: newProcessId },
+											signal,
+										).finally(() => {
+											if (starts) {
+												processStarted()
+											}
+										})
+									}),
+								)
+								.catch((error: unknown) => {
+									const known = failedProcessCall(error)
+									if (known === undefined) {
+										throw error
+									}
+									return known
+								})
 							return (
 								answered ?? {
 									type: "refused",

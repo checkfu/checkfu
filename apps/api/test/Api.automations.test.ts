@@ -9507,6 +9507,9 @@ describe("Automations API", () => {
 					session_id: null,
 					error: { type: "agent_unavailable" },
 				})
+				expect(runs.body.data[0]?.steps).toMatchObject([
+					{ type: "agent", exit: "error", error: runs.body.data[0]?.error },
+				])
 				for (const path of [
 					`/v1/automation_runs/${queued.body.id}`,
 					`/v1/automations/${id}/runs/${queued.body.run}`,

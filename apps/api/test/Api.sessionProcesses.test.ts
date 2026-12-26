@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { answerProcessCall } from "../src/Workspace/ProcessCalls.ts"
 import { runProcessTool } from "../src/Workspace/ProcessTools.ts"
+import type { ProcessAnswer } from "../src/Workspace/WorkspaceShapes.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -161,6 +162,65 @@ describe("A session's processes from the API", () => {
 			)
 		} finally {
 			machine.remove()
+			await closeAll()
+		}
+	}, 20_000)
+
+	it("answers a start that failed with its reason, and one whose answer was lost with how to check", async () => {
+		const answers: Array<() => Promise<ProcessAnswer>> = [
+			() => Promise.resolve({ type: "unavailable", reason: "No runner is polling." }),
+			() => Promise.resolve({ type: "paused" }),
+			() => Promise.resolve({ type: "refused", message: "This call was not run." }),
+			() => Promise.reject(new Error("Network connection lost.")),
+			() => Promise.reject(new Error("Network connection lost.")),
+		]
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model) => Promise.resolve(makeAssistantReply(model, null, "ok", 1, 1)),
+			{
+				processes: () =>
+					(answers.shift() ?? (() => Promise.reject(new Error("No answer left."))))(),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const { id } = yield* createIdleSession(fetch)
+					const path = `/v1/sessions/${id}/processes`
+					const ask = (method: "GET" | "POST") =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(fetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(method === "GET" ? {} : { body: { command: "make" } }),
+							})
+							return { status: res.status, text: yield* Effect.promise(() => res.text()) }
+						})
+					const unavailable = yield* ask("POST")
+					expect(unavailable.status).toBe(503)
+					expect(unavailable.text).toContain("The process did not start")
+					expect(unavailable.text).toContain("No runner is polling.")
+					const paused = yield* ask("POST")
+					expect(paused.status).toBe(409)
+					expect(paused.text).toContain('"workspace_paused"')
+					expect(yield* ask("POST")).toMatchObject({
+						status: 409,
+						text: expect.stringContaining("This call was not run."),
+					})
+					const lost = yield* ask("POST")
+					expect(lost.status).toBe(503)
+					expect(lost.text).toContain(
+						`may be running. List the session's processes with GET ${path}`,
+					)
+					expect(lost.text).not.toContain("Try again")
+					expect(yield* ask("GET")).toMatchObject({
+						status: 503,
+						text: expect.stringContaining("could not be reached. Try again."),
+					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
 			await closeAll()
 		}
 	}, 20_000)
