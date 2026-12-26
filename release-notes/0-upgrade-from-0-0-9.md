@@ -14,6 +14,13 @@ Skip what does not concern you:
 - No Slack Channel: step 14 before the deploy.
 - No agent that starts background processes with `process_start`: step 15 before the deploy.
 
+If your app has `@checkfu/sdk` from npm: the newest version there before this release is 0.0.6. What this page says about the Promise and the Effect client of 0.0.9 holds for it too, at the same steps. These differences come on top. A server of 0.0.9 already answers this way:
+
+- Without `allowUnknownEventTypes: true`, `sessions.events.stream` also stops at `user.message_cancelled`, which is sent when a waiting message is taken back. Step 5 before the deploy covers it.
+- `automations.run`, `automations.runWithInput`, `automationRuns.rerun` and `automationRuns.recover` answer `session_id: null` for a workflow, whose steps open their own sessions. The types of 0.0.6 say that it is always text. The Effect client of 0.0.6 reports such a run as failed although it was started: look before you start it again.
+- The `turn` of a sent `user.message` is `null` when the message has `scheduled_for`.
+- The new client has both in its types, so TypeScript reports code that expects text or a number there. Handle `null`.
+
 Before you deploy:
 
 1. Test the upgrade on a separate stage. There is no way back to 0.0.9 with `checkfu deploy --rollback`: the command stops with "This release has no verified rollback to the requested revision."
