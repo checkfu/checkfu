@@ -19,6 +19,7 @@ import { makeVaultsTestLayer } from "./helpers/VaultsHarness.ts"
 import { TokenSigning, TokenSigningTest } from "../src/Session/TokenSigning.ts"
 
 const TOKEN = "connect_SECRET_do_not_leak_4f9a"
+const NEXT = "connect_SECRET_do_not_leak_b802"
 const WRONG = "connect_WRONG_do_not_leak_77c1"
 
 interface ConnectSession {
@@ -27,8 +28,10 @@ interface ConnectSession {
 }
 
 const service = vi.fn<typeof fetch>(async (input) =>
-	new Request(input).headers.get("authorization") === "Bearer " + TOKEN
-		? Response.json({ object: "account", id: "acct_fixture" })
+	[TOKEN, NEXT].some(
+		(token) => new Request(input).headers.get("authorization") === "Bearer " + token,
+	)
+		? Response.json({ ok: true, object: "account", id: "acct_fixture", user: "ana", team: "acme" })
 		: Response.json({ error: { message: "Invalid API key " + WRONG } }, { status: 401 }),
 )
 
@@ -39,10 +42,16 @@ type Send = (
 	headers?: Record<string, string>,
 ) => Effect.Effect<Response>
 
-const world = async <A, E>(body: (send: Send) => Effect.Effect<A, E>): Promise<A> => {
+const world = async <A, E>(
+	body: (
+		send: Send,
+		secretOf: ReturnType<typeof makeVaultsTestLayer>["secretOf"],
+	) => Effect.Effect<A, E>,
+): Promise<A> => {
+	const vaults = makeVaultsTestLayer()
 	const base = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "unused", 1, 1),
-		{ vaults: makeVaultsTestLayer().layer },
+		{ vaults: vaults.layer },
 	)
 	try {
 		return await Effect.runPromise(
@@ -50,17 +59,19 @@ const world = async <A, E>(body: (send: Send) => Effect.Effect<A, E>): Promise<A
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 					Effect.provideService(CatalogCredentialNetwork, service),
 				)
-				return yield* body((method, path, payload, headers = AUTH_HEADERS) =>
-					sendRequest(apiFetch, {
-						method,
-						path,
-						...(typeof payload === "string"
-							? {
-									rawBody: payload,
-									headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
-								}
-							: { headers, ...(payload === undefined ? {} : { body: payload }) }),
-					}),
+				return yield* body(
+					(method, path, payload, headers = AUTH_HEADERS) =>
+						sendRequest(apiFetch, {
+							method,
+							path,
+							...(typeof payload === "string"
+								? {
+										rawBody: payload,
+										headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+									}
+								: { headers, ...(payload === undefined ? {} : { body: payload }) }),
+						}),
+					vaults.secretOf,
 				)
 			}).pipe(Effect.scoped, Effect.provide(base.layer)),
 		)
@@ -313,6 +324,142 @@ describe("Connect pages", () => {
 				expect(done.body).toContain("Stripe is connected.")
 				expect((yield* send("POST", path, { token: TOKEN }, PUBLIC)).status).toBe(415)
 				expect((yield* page(send, path, form("x".repeat(17_000)))).status).toBe(413)
+			}),
+		)
+	})
+
+	it("replaces the vault's key when a person connects the same service again", async () => {
+		await world((send, secretOf) =>
+			Effect.gen(function* () {
+				const made = (path: string, body: unknown) =>
+					Effect.gen(function* () {
+						const response = yield* send("POST", path, body)
+						expect(response.status).toBe(201)
+						return (yield* json<{ readonly id: string }>(response)).id
+					})
+				const connect = (vault: string, token: string) =>
+					Effect.gen(function* () {
+						const path = pathOf(yield* created(send, vault, { services: ["stripe"] }))
+						return yield* page(
+							send,
+							path,
+							new URLSearchParams({ service: "stripe", credential: "api_key", token }),
+						)
+					})
+				const agent = yield* made("/v1/agents", {
+					name: "Billing",
+					model: "gpt-4o-mini",
+					tools: [
+						{
+							type: "openapi_toolset",
+							name: "stripe",
+							document: {
+								openapi: "3.1.0",
+								info: { title: "Stripe", version: "1" },
+								servers: [{ url: "https://api.stripe.com/v1" }],
+								paths: {
+									"/account": {
+										get: { operationId: "account", responses: { "200": { description: "ok" } } },
+									},
+								},
+							},
+						},
+					],
+				})
+				const environment = yield* made("/v1/environments", { name: "default" })
+				const session = (vault: string) =>
+					send("POST", "/v1/sessions", {
+						agent,
+						environment_id: environment,
+						vault_ids: [vault],
+					})
+				const vault = yield* vaultOf(send)
+				expect((yield* connect(vault, TOKEN)).status).toBe(200)
+				const [first] = yield* stored(send, vault)
+				const id = first?.id ?? ""
+				expect(secretOf(id)).toBe(TOKEN)
+				expect((yield* session(vault)).status).toBe(201)
+				expect((yield* connect(vault, NEXT)).status).toBe(200)
+				expect((yield* stored(send, vault)).map((credential) => credential.id)).toEqual([id])
+				expect(secretOf(id)).toBe(NEXT)
+				expect((yield* session(vault)).status).toBe(201)
+
+				const twice = yield* Effect.all([connect(vault, TOKEN), connect(vault, NEXT)], {
+					concurrency: "unbounded",
+				})
+				expect(twice.map(({ status }) => status)).toEqual([200, 200])
+				expect(yield* stored(send, vault)).toHaveLength(1)
+				const fresh = yield* vaultOf(send)
+				yield* Effect.all([connect(fresh, TOKEN), connect(fresh, NEXT)], {
+					concurrency: "unbounded",
+				})
+				expect(yield* stored(send, fresh)).toHaveLength(1)
+			}),
+		)
+	})
+
+	it("replaces no key while the vault holds several for the service, and names them", async () => {
+		await world((send, secretOf) =>
+			Effect.gen(function* () {
+				const vault = yield* vaultOf(send)
+				const direct = (token: string) =>
+					send("POST", `/v1/vaults/${vault}/catalog_credentials`, {
+						service: "stripe",
+						credential: "api_key",
+						token,
+					})
+				expect((yield* direct(TOKEN)).status).toBe(201)
+				expect((yield* direct(TOKEN)).status).toBe(201)
+				const held = (yield* stored(send, vault)).map(({ id }) => id)
+				expect(held).toHaveLength(2)
+				const path = pathOf(yield* created(send, vault, { services: ["stripe"] }))
+				const refused = yield* page(
+					send,
+					path,
+					new URLSearchParams({ service: "stripe", credential: "api_key", token: NEXT }),
+				)
+				expect(refused.status).toBe(409)
+				for (const id of held) {
+					expect(refused.body).toContain(id)
+					expect(secretOf(id)).toBe(TOKEN)
+				}
+				expect((yield* stored(send, vault)).map(({ id }) => id)).toEqual(held)
+			}),
+		)
+	})
+
+	it("leaves a key alone that was entered by hand, or is another of the service's kinds", async () => {
+		await world((send, secretOf) =>
+			Effect.gen(function* () {
+				const connect = (vault: string, service: string, credential: string, token: string) =>
+					Effect.gen(function* () {
+						const path = pathOf(yield* created(send, vault, { services: [service] }))
+						const form = new URLSearchParams({ service, credential, token })
+						expect((yield* page(send, path, form)).status).toBe(200)
+						return (yield* stored(send, vault)).map(({ id }) => id)
+					})
+				const byHand = yield* vaultOf(send)
+				const entered = yield* send("POST", `/v1/vaults/${byHand}/credentials`, {
+					auth: {
+						type: "static_secret",
+						scope: { match: "prefix", targets: ["https://api.stripe.com/"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: TOKEN,
+					},
+				})
+				expect(entered.status).toBe(201)
+				const { id } = yield* json<{ readonly id: string }>(entered)
+				const both = yield* connect(byHand, "stripe", "api_key", NEXT)
+				expect(both).toHaveLength(2)
+				expect(secretOf(id)).toBe(TOKEN)
+				expect(yield* connect(byHand, "stripe", "api_key", TOKEN)).toEqual(both)
+
+				const kinds = yield* vaultOf(send)
+				const [bot] = yield* connect(kinds, "slack", "bot_token", TOKEN)
+				expect(yield* connect(kinds, "slack", "token", NEXT)).toHaveLength(2)
+				expect(secretOf(bot ?? "")).toBe(TOKEN)
+				expect(yield* connect(kinds, "slack", "bot_token", NEXT)).toHaveLength(2)
+				expect(secretOf(bot ?? "")).toBe(NEXT)
 			}),
 		)
 	})

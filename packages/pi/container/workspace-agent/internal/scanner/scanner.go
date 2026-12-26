@@ -146,6 +146,9 @@ func (idx *Index) SortedEntries() []IndexEntry {
 	return entries
 }
 
+// errTooManyTracked ends a walk that found more tracked files in ExcludedDirs than the options allow.
+var errTooManyTracked = errors.New("scanner: too many tracked files in excluded directories")
+
 // Options configures a workspace scan.
 type Options struct {
 	// ExcludedDirs lists directory base names to skip, but for the files in them that Git tracks.
@@ -154,7 +157,10 @@ type Options struct {
 	ExcludedDirs []string
 	// SkipTracked leaves out the files in ExcludedDirs that Git tracks too.
 	SkipTracked bool
-	// MaxTrackedBytes, unless it is 0, leaves out a larger file in ExcludedDirs that Git tracks.
+	// MaxTrackedFiles, unless it is 0, leaves out all files in ExcludedDirs when Git tracks more there.
+	MaxTrackedFiles int
+	// MaxTrackedBytes, unless it is 0, leaves out a larger file in ExcludedDirs that Git tracks, and
+	// all files there when the others are larger together.
 	MaxTrackedBytes int64
 	// HashWorkers controls how many dirty files are hashed concurrently.
 	// Defaults to min(runtime.NumCPU(), 6), at least 1.
@@ -220,6 +226,16 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 	excluded := newExclusion(root, excludedList)
 	excluded.skipTracked = opts.SkipTracked
 	trackedFiles := 0
+	var trackedBytes int64
+	countTracked := func(size int64) error {
+		trackedFiles++
+		trackedBytes += size
+		if opts.MaxTrackedFiles > 0 && trackedFiles > opts.MaxTrackedFiles ||
+			opts.MaxTrackedBytes > 0 && trackedBytes > opts.MaxTrackedBytes {
+			return errTooManyTracked
+		}
+		return nil
+	}
 
 	var prevEntries map[string]IndexEntry
 	if prev != nil {
@@ -300,6 +316,11 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 			if len(target) > MaxSymlinkTarget {
 				return fmt.Errorf("scanner: symlink %q target is over %d bytes", relSlash, MaxSymlinkTarget)
 			}
+			if excluded.isInside(relSlash) {
+				if err := countTracked(int64(len(target))); err != nil {
+					return err
+				}
+			}
 			keep(IndexEntry{
 				Path:       relSlash,
 				Size:       int64(len(target)),
@@ -332,7 +353,9 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 			if opts.MaxTrackedBytes > 0 && size > opts.MaxTrackedBytes {
 				return nil
 			}
-			trackedFiles++
+			if err := countTracked(size); err != nil {
+				return err
+			}
 		}
 		markHeld(relSlash)
 		mtimeNs := info.ModTime().UnixNano()
@@ -358,6 +381,10 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 		})
 		return nil
 	})
+	if errors.Is(walkErr, errTooManyTracked) {
+		opts.SkipTracked = true
+		return Scan(ctx, rootDir, prev, opts)
+	}
 	if walkErr != nil {
 		return nil, fmt.Errorf("scanner: walk %q: %w", absRoot, walkErr)
 	}
