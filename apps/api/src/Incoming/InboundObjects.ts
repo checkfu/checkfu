@@ -2009,35 +2009,32 @@ const inboundObject = Effect.gen(function* () {
 				})
 			return {
 				list: (cursor?: string, workspaceId?: WorkspaceId) =>
-					reportDefects(Effect.orDie(list(cursor, workspaceId))),
-				get: (id: string, workspaceId?: WorkspaceId) =>
-					reportDefects(Effect.orDie(read(id, workspaceId))),
+					reportDefects(list(cursor, workspaceId)),
+				get: (id: string, workspaceId?: WorkspaceId) => reportDefects(read(id, workspaceId)),
 				update: (id: string, patch?: InboundMetadataPatch, workspaceId?: WorkspaceId) =>
-					reportDefects(Effect.orDie(update(id, patch, workspaceId))),
+					reportDefects(update(id, patch, workspaceId)),
 				create: (id: string, input: InboundBindingInput, workspaceId?: WorkspaceId) =>
-					reportDefects(Effect.orDie(create(id, input, workspaceId))),
-				setup: (id: string, workspaceId?: WorkspaceId) =>
-					reportDefects(Effect.orDie(setup(id, workspaceId))),
+					reportDefects(create(id, input, workspaceId)),
+				setup: (id: string, workspaceId?: WorkspaceId) => reportDefects(setup(id, workspaceId)),
 				confirm: (id: string, token: string, workspaceId?: WorkspaceId) =>
-					reportDefects(Effect.orDie(confirm(id, token, workspaceId))),
+					reportDefects(confirm(id, token, workspaceId)),
 				setSigningSecret: (id: string, secret: string, workspaceId?: WorkspaceId) =>
-					reportDefects(Effect.orDie(setSigningSecret(id, secret, workspaceId))),
+					reportDefects(setSigningSecret(id, secret, workspaceId)),
 				registerSubscription: (
 					id: string,
 					input: RegisterInboundSubscriptionBody,
 					workspaceId: WorkspaceId,
-				) => reportDefects(Effect.orDie(registerSubscription(id, input, workspaceId))),
-				revoke: (id: string, workspaceId?: WorkspaceId) =>
-					reportDefects(Effect.orDie(revoke(id, workspaceId))),
+				) => reportDefects(registerSubscription(id, input, workspaceId)),
+				revoke: (id: string, workspaceId?: WorkspaceId) => reportDefects(revoke(id, workspaceId)),
 				customVerificationHeaders: (id: string, method: "GET" | "POST" = "POST") =>
-					reportDefects(Effect.orDie(customVerificationHeaders(id, method))),
+					reportDefects(customVerificationHeaders(id, method)),
 				challengeActivation: (id: string, headers: Readonly<Record<string, string>>) =>
-					reportDefects(Effect.orDie(challengeActivation(id, headers))),
+					reportDefects(challengeActivation(id, headers)),
 				receive: (id: string, headers: Readonly<Record<string, string>>, encoded: string) => {
 					const body = Base64.decode(encoded)
 					return Result.isFailure(body)
 						? Effect.succeed(response(400, { error: "Invalid request body." }))
-						: reportDefects(Effect.orDie(receive(id, headers, body.success)))
+						: reportDefects(receive(id, headers, body.success))
 				},
 			}
 		}),
