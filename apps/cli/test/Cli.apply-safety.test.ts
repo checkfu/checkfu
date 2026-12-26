@@ -242,6 +242,43 @@ it("keeps an unchanged Automation unchanged when a file it refers to is blocked,
 		),
 	))
 
+it("says how to keep an edit made elsewhere beside a change of the file, and names both", () =>
+	Effect.runPromise(
+		testProject(({ write, apply, run }) =>
+			Effect.gen(function* () {
+				const agent = (fields: Record<string, string>) =>
+					write(reporter, JSON.stringify({ name: "Reporter", model, ...fields }))
+				yield* agent({ system: "Be brief." })
+				const agentId = idOf(rows(yield* apply([reporter])), reporter)
+				const edited = yield* run(["agents", "update", "--agent-id", agentId], {
+					stdin: JSON.stringify({ version: 1, system: "Start with the numbers." }),
+				})
+				expect(edited.exitCode, edited.stderr).toBe(0)
+
+				yield* agent({ system: "Start with the numbers.", description: "Nightly report" })
+				const refused = yield* apply([reporter])
+				expect(refused.exitCode).toBe(2)
+				expect(refused.stderr).toContain(
+					"This file differs from it in description. Since the last apply, system changed remotely.",
+				)
+				expect(refused.stderr).toContain(
+					"To keep both, first apply the file with only the remote values, then your change.",
+				)
+
+				yield* agent({ system: "Start with the numbers." })
+				expect(rows(yield* apply([reporter]))[0]?.action).toBe("unchanged")
+				yield* agent({ system: "Start with the numbers.", description: "Nightly report" })
+				expect(rows(yield* apply([reporter]))[0]).toMatchObject({
+					action: "update",
+					fields: ["description"],
+				})
+				expect(
+					JSON.parse((yield* run(["agents", "retrieve", "--agent-id", agentId])).stdout),
+				).toMatchObject({ system: "Start with the numbers.", description: "Nightly report" })
+			}),
+		),
+	))
+
 it("checks tool-shaped Agent metadata and nested schema values for independent drift", () =>
 	Effect.runPromise(
 		testProject(({ apply, run, write }) =>
