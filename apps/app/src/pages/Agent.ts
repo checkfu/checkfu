@@ -32,13 +32,12 @@ import {
 	archiveFailureNotice,
 } from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
+import { DraftDiscard, RetryDiscardedNavigation } from "../effect-ui/DraftNavigation.ts"
 import {
 	artifactPath,
-	DraftDiscard,
 	hrefWith,
 	Navigate,
 	readRouteNumber,
-	RetryDiscardedNavigation,
 	withAnchor,
 } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"

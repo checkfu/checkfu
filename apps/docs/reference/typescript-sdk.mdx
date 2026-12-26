@@ -9,7 +9,7 @@ import SdkResources from "/snippets/generated/sdk-resources.mdx"
 npm install @checkfu/sdk
 ```
 
-Requires Node.js `22.0.0` or later, Cloudflare Workers, or modern browsers. The default entry (`@checkfu/sdk`) has zero runtime dependencies. Install `effect` only if you import `@checkfu/sdk/effect`.
+Requires Node.js `22.0.0` or later, Cloudflare Workers, or modern browsers. The default entry (`@checkfu/sdk`) has zero runtime dependencies. Install `effect` only if you import `@checkfu/sdk/effect`, or for the types of `@checkfu/sdk/fetch`.
 
 Before running either example in Node.js, copy the API URL and key from the `config.json` path printed by `checkfu deploy`. Choose a model available on your deployment with `checkfu models list`. The examples read `CHECKFU_MODEL_ID` and pass it to `agents.create`.
 
@@ -228,7 +228,7 @@ The Promise client decides whether to retry each operation individually. A metho
 
 An empty `429` from a proxy is insufficient for the second row. The four named methods in that row do not support idempotency keys. After an uncertain response, retrieve the resource or run and check whether the change took effect before submitting it again.
 
-`416 Range Not Satisfiable` is never retried. The response header `x-should-retry: false` suppresses retries. A value of `true` overrides status eligibility only for the first row.
+`416 Range Not Satisfiable` is never retried. The response header `x-should-retry: false` suppresses retries. An event stream does not read this header: it reconnects after a `408`, `429` or `5xx`, up to `maxReconnectAttempts` times without progress. A value of `true` overrides status eligibility only for the first row.
 
 For operations that support keys, `autoIdempotencyKey: true` reuses a generated key across retries within one call. Supply your own `idempotencyKey` to recover across process restarts.
 
@@ -294,6 +294,9 @@ const agent = await api(agentsRetrieve, { path: { agent_id: "agent_123" } })
 const url = new URL(operationUrl(agentsRetrieve, { path: { agent_id: "agent_123" } }), baseUrl)
 console.log(agent.name, url.href)
 ```
+
+- **Types:** The declarations of this entry use `effect`. Run `npm install --save-dev effect` to compile the example. Your bundle holds none of it.
+- **A page on another origin:** The client asks for `mode: "same-origin"`, so a browser refuses a call to another origin. There, pass `fetch: (input, init) => fetch(new URL(String(input), baseUrl), { ...init, mode: "cors" })`, and use a [session token](/concepts/sessions#session-tokens), never your API key.
 
 HTTP failures throw `CheckfuFetchError` with `status`, `type`, `code`, `requestId`, `automationId`, `accepted`, `failedIndex`, and `unconfirmedIndex`.
 

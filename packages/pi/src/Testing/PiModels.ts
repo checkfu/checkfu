@@ -1,4 +1,10 @@
-import type { Api, AssistantMessage, Model, TranscriptContext } from "@earendil-works/pi-ai"
+import type {
+	Api,
+	AssistantMessage,
+	Model,
+	SimpleStreamOptions,
+	TranscriptContext,
+} from "@earendil-works/pi-ai"
 import { createModels } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import { allProviders } from "../Host/Providers.ts"
@@ -39,6 +45,7 @@ export const makeScriptedPiModels = (
 		model: Model<Api>,
 		context: TranscriptContext,
 		signal?: AbortSignal,
+		options?: Pick<SimpleStreamOptions, "maxTokens" | "reasoning">,
 	) => Promise<AssistantMessage>,
 	customProviders?: ReadonlyArray<ProviderSpec>,
 ) => {
@@ -52,10 +59,10 @@ export const makeScriptedPiModels = (
 	const streamImpl = (
 		model: Model<Api>,
 		context: TranscriptContext,
-		options?: { readonly signal?: AbortSignal },
+		options?: SimpleStreamOptions,
 	) => {
 		const stream = createAssistantMessageEventStream()
-		void handler(model, context, options?.signal)
+		void handler(model, context, options?.signal, options)
 			.then((message) => {
 				stream.push({ type: "start", partial: message })
 				if (message.stopReason === "error" || message.stopReason === "aborted") {

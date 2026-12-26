@@ -8,7 +8,7 @@ import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, Head, Query, Router, UiSchema } from "effect/ui"
+import { Command, Component, Head, Query, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
@@ -23,14 +23,8 @@ import {
 } from "../effect-ui/ArchiveFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
-import {
-	blockDraftNavigation,
-	DraftDiscard,
-	hrefWith,
-	Navigate,
-	RetryDiscardedNavigation,
-	withAnchor,
-} from "../effect-ui/Navigation.ts"
+import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
+import { hrefWith, Navigate, withAnchor } from "../effect-ui/Navigation.ts"
 import {
 	changesOf,
 	draftOf,
@@ -276,9 +270,7 @@ const Message = UiSchema.TaggedEnum({
 	Authenticated: {},
 	Edit: {},
 	Cancel: { confirmed: Schema.Boolean },
-	ReviewNavigation: { attempt: Router.Attempt },
 	KeepEditing: {},
-	RetryBlocked: {},
 	ReviewArchive: {},
 	CancelArchive: {},
 	ConfirmArchive: {},
@@ -287,7 +279,7 @@ const Message = UiSchema.TaggedEnum({
 	ChooseHosts: { choice: Choice },
 	ChooseSetup: { field: SetupKey, choice: Choice },
 	Review: {},
-	Succeeded: {},
+	Succeeded: { saved: Schema.optionalKey(Environment) },
 	Failed: { error: ArchiveFailure, conflicted: Schema.Boolean, signedOut: Schema.Boolean },
 })
 
@@ -317,7 +309,7 @@ class RebuildEnvironment extends Command.Service<RebuildEnvironment>()(
 		Effect.promise(async () => {
 			try {
 				await environmentWrites.rebuild(id)
-				return Message.Succeeded()
+				return Message.Succeeded({})
 			} catch (error) {
 				return Message.Failed({
 					error: archiveFailureOf(error),
@@ -331,16 +323,26 @@ class RebuildEnvironment extends Command.Service<RebuildEnvironment>()(
 class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/WriteEnvironment", {
 	args: { base: Environment, draft: Schema.NullOr(Draft) },
 	success: Message,
+	// Coming back at once shows what was saved, also before it is read again.
+	writes: (result) =>
+		result._tag === "Succeeded" && result.saved !== undefined
+			? [GetEnvironment.set({ id: result.saved.id }, result.saved)]
+			: [],
 }) {
 	static readonly layer = this.toLayer(({ base, draft }) =>
 		Effect.promise(async () => {
 			try {
-				if (draft === null) {
-					await environmentWrites.archive(base.id, base.version)
-				} else {
-					await environmentWrites.update(base.id, changesOf(base, draft))
-				}
-				return Message.Succeeded()
+				const saved = await (draft === null
+					? environmentWrites.archive(base.id, base.version)
+					: environmentWrites.update(base.id, changesOf(base, draft)))
+				// Only a read reports the runner and the build, so the last known ones stay until then.
+				return Message.Succeeded({
+					saved: {
+						...(base.runner === undefined ? {} : { runner: base.runner }),
+						...(base.build === undefined ? {} : { build: base.build }),
+						...saved,
+					},
+				})
 			} catch (error) {
 				return Message.Failed({
 					error: archiveFailureOf(error),
@@ -419,6 +421,8 @@ const returnToSignIn = ({ id, from }: typeof EnvironmentLocation.Type) =>
 		replace: true,
 	})
 
+const draftKey = "environment-edit-draft"
+
 export const EnvironmentPage = Html.component({
 	name: "EnvironmentDetail",
 	props: EnvironmentLocation,
@@ -428,8 +432,7 @@ export const EnvironmentPage = Html.component({
 		archiveReview: Schema.NullOr(Environment),
 		error: Schema.NullOr(ArchiveFailure),
 		recovery: Recovery,
-		discard: DraftDiscard,
-		leaving: Schema.Boolean,
+		closing: Schema.Boolean,
 	}),
 	message: Message,
 	events: Events,
@@ -472,22 +475,16 @@ export const EnvironmentPage = Html.component({
 			error: null,
 			writing: false,
 			recovery: null,
-			discard: null,
-			leaving: false,
+			closing: false,
 		}),
-		subscriptions: ({ model: { edit, writing, leaving } }) => [
+		subscriptions: ({ model: { edit, writing } }) => [
 			edit !== null &&
-				!leaving &&
 				(writing || !sameEnvironmentDraft(edit.draft, draftOf(edit.base))) &&
-				blockDraftNavigation("environment-edit-draft", (attempt) =>
-					Message.ReviewNavigation({ attempt }),
-				),
+				holdDraft(draftKey, { resource: "environment", saving: writing }),
 		],
 		update: {
 			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
-			ReviewNavigation: ($, { attempt }) => $.evolve({ discard: attempt }),
-			KeepEditing: ($) => $.evolve({ discard: null }),
-			RetryBlocked: ($) => $.evolve({ leaving: false }),
+			KeepEditing: ($) => $.evolve({ closing: false }),
 			RequestedRebuild: ($) => {
 				const current = valueOf($.queries.environment)
 				return current?.build === undefined ||
@@ -539,23 +536,14 @@ export const EnvironmentPage = Html.component({
 							.run(HtmlCommand.focus(EditorForm, () => Component.noop))
 			},
 			Cancel: ($, { confirmed }) => {
-				const { edit, writing, discard } = $.model
+				const { edit, writing } = $.model
 				if (edit === null || writing) {
 					return $.model
 				}
 				if (!confirmed && !sameEnvironmentDraft(edit.draft, draftOf(edit.base))) {
-					return $.evolve({ discard: "close" })
+					return $.evolve({ closing: true })
 				}
-				if (discard !== null && discard !== "close") {
-					return $.evolve({ discard: null, leaving: true }).run(
-						RetryDiscardedNavigation.make({ attempt: discard }).pipe(
-							Command.map((outcome) =>
-								outcome === "navigated" ? Component.noop : Message.RetryBlocked(),
-							),
-						),
-					)
-				}
-				return $.evolve({ edit: null, error: null, discard: null })
+				return $.evolve({ edit: null, error: null, closing: false })
 					.emit(Events.ChangedEdit({ pending: false }))
 					.run(HtmlCommand.focus(EditTrigger, () => Component.noop))
 			},
@@ -648,11 +636,13 @@ export const EnvironmentPage = Html.component({
 					error: null,
 					writing: false,
 					recovery: null,
-					discard: null,
+					closing: false,
 				}).run(RefreshEnvironment.make({ id: $.props.id }))
 				return $.model.edit === null
 					? saved
-					: saved.emit(Events.ChangedEdit({ pending: false })).run(focusWhenLost(EditTrigger))
+					: saved
+							.emit(Events.ChangedEdit({ pending: false }))
+							.run(focusWhenLost(EditTrigger), AfterSave.make({ key: draftKey }))
 			},
 			Failed: ($, { error, conflicted, signedOut }) => {
 				const edit = $.model.edit
@@ -679,18 +669,17 @@ export const EnvironmentPage = Html.component({
 		view: (h, model) => {
 			const current = valueOf(h.queries.environment)
 			const error = errorOf(h.queries.environment)
-			const { archiveReview, edit, recovery, discard } = model
+			const { archiveReview, edit, recovery, closing } = model
 			const frame = h.div.attrs(sx(styles.root))
-			const draftReview =
-				discard === null
-					? null
-					: draftDiscardDialog(h, {
-							resource: "environment",
-							closing: discard === "close",
-							pending: model.writing,
-							keepEditing: Message.KeepEditing(),
-							confirm: Message.Cancel({ confirmed: true }),
-						})
+			const draftReview = !closing
+				? null
+				: draftDiscardDialog(h, {
+						resource: "environment",
+						closing,
+						pending: model.writing,
+						keepEditing: Message.KeepEditing(),
+						confirm: Message.Cancel({ confirmed: true }),
+					})
 			if (recovery === "sign-in") {
 				return frame.children(
 					draftReview,
@@ -848,7 +837,7 @@ export const EnvironmentPage = Html.component({
 			RefreshEnvironment.layer,
 			RebuildEnvironment.layer,
 			WriteEnvironment.layer,
-			RetryDiscardedNavigation.layer,
+			AfterSave.layer,
 		]),
 	)
 

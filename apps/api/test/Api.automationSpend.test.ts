@@ -447,6 +447,153 @@ it.each([
 	},
 )
 
+it.each([
+	// 600 tokens at $0.40, 400 from the cache at $0.10 and 100 of output at $1.60 a million.
+	{ provider: "openai", model: "openai/gpt-4.1-mini", cost: 440 },
+	{ provider: "groq", model: "openai/gpt-oss-120b", cost: 337 },
+	// Its list has no cached price: all 1000 at $0.80 and 100 of output at $4 a million.
+	{ provider: "groq", model: "qwen/qwen3.8-27b", cost: 1200 },
+	{ provider: "openai", model: "openai/a-model-no-list-has", cost: undefined },
+	// The list says zero for it.
+	{ provider: "google-gemini", model: "google-gemini/gemma-4-31b-it", cost: 0 },
+])(
+	"holds a blocking budget to the listed price of a $model step",
+	{ timeout: 60_000 },
+	async ({ provider, model, cost }) => {
+		let sent = 0
+		const credentials = makeProviderCredentialTestStore(async (input, init) => {
+			const isPost = new Request(input, init).method === "POST"
+			sent += isPost ? 1 : 0
+			return Response.json(
+				isPost
+					? {
+							choices: [{ finish_reason: "stop", message: { content: "Summary" } }],
+							usage: {
+								prompt_tokens: 1000,
+								completion_tokens: 100,
+								prompt_tokens_details: { cached_tokens: 400 },
+							},
+						}
+					: { object: "list", data: [] },
+			)
+		})
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (used) => makeAssistantReply(used, null, "ok", 1, 1),
+			{
+				metered: true,
+				workflowModelDispatch: (workspace, credential, body) =>
+					Effect.promise(async () => {
+						const { response, listed_price } = await credentials.store.dispatchWorkflowModel(
+							workspace,
+							credential,
+							body,
+						)
+						return {
+							status: response.status,
+							text: await response.text(),
+							...(listed_price === undefined ? {} : { listed_price }),
+						}
+					}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					let keys = 0
+					const call = <A>(method: string, path: string, body?: unknown) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								headers: { ...AUTH_HEADERS, "idempotency-key": `priced-${++keys}` },
+								...(body === undefined ? {} : { body }),
+							})
+							return (yield* Effect.promise(() => response.json())) as A
+						})
+					const credential = yield* call<{ readonly id: string }>(
+						"POST",
+						"/v1/provider_credentials",
+						{ provider, display_name: "Workflow model", key: "sk-fixture-of-a-workspace" },
+					)
+					const automation = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
+						name: "Summarise",
+						start: "summarise",
+						nodes: {
+							summarise: {
+								...modelNode(credential.id, "Summarise the day.", "done"),
+								model,
+							},
+							...ends,
+						},
+					})
+					const budget = yield* call<{ readonly id: string }>("POST", "/v1/budgets", {
+						name: "Cap",
+						scope_kind: "workspace",
+						metric: "total_spend_micro_usd",
+						window_kind: "lifetime",
+						soft_limit: 0,
+						hard_limit: 1_000_000,
+						action: "block",
+					})
+					const runOnce = Effect.gen(function* () {
+						const queued = yield* call<RunBody>("POST", `/v1/automations/${automation.id}/run`)
+						return yield* call<RunBody>("GET", `/v1/automation_runs/${queued.id}`).pipe(
+							Effect.repeat({
+								while: ({ status }) => status === "queued" || status === "running",
+								schedule: Schedule.spaced("50 millis"),
+								times: 40,
+							}),
+						)
+					})
+
+					expect(yield* runOnce).toMatchObject({ result: "answered" })
+					expect(yield* call("GET", "/v1/usage")).toMatchObject({
+						totals: {
+							requests: 1,
+							cost_micro_usd: cost ?? 0,
+							unpriced_requests: cost === undefined ? 1 : 0,
+						},
+					})
+					expect(yield* call("GET", `/v1/budgets/${budget.id}`)).toMatchObject({
+						spent_units: cost ?? 0,
+						blocked_by_unpriced_request: cost === undefined,
+					})
+
+					const next = yield* runOnce
+					expect(sent).toBe(cost === undefined ? 1 : 2)
+					expect(next).toMatchObject(
+						cost === undefined
+							? {
+									result: "refused",
+									steps: [
+										{
+											error: {
+												type: "budget_unavailable",
+												message: expect.stringContaining("may be from another run or a Session"),
+											},
+										},
+										{},
+									],
+								}
+							: { result: "answered" },
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						layer.pipe(
+							Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, credentials.registry)),
+						),
+					),
+				),
+			)
+		} finally {
+			credentials.close()
+			await closeAll()
+		}
+	},
+)
+
 it("delivers a run's model usage again from its alarm when the workspace did not take it", async () => {
 	const db = makeTestDoSql()
 	let now = Date.UTC(2026, 11, 14, 9, 0, 0)

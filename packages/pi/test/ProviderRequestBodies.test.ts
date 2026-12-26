@@ -76,6 +76,47 @@ const cases = [
 ] as const
 
 describe("what each built-in provider sends", () => {
+	it.each([
+		["openai", "gpt-5.5", "max_output_tokens"],
+		["openrouter", "openai/gpt-5.5", "max_completion_tokens"],
+		["anthropic", "claude-sonnet-5-5", "max_tokens"],
+		["anthropic", "claude-haiku-4-5", "max_tokens"],
+	] as const)(
+		"%s %s is asked for no more output than the window has room",
+		async (id, modelId, field) => {
+			const sent: Array<unknown> = []
+			const models = createProviderModels({ env })
+			const model = models.getModel(id, modelId)
+			expect(model).toBeDefined()
+			if (model === undefined) {
+				return
+			}
+			const roomLeft = 20_000
+			await models.completeSimple(
+				model,
+				{
+					messages: [
+						{ role: "user", content: "word".repeat(model.contextWindow - roomLeft), timestamp: 1 },
+					],
+				},
+				{
+					fetch: async (input, init) => {
+						sent.push(await new Request(input, init).json())
+						return refused()
+					},
+					maxTokens: 32_000,
+					reasoning: "high",
+					maxRetries: 0,
+				},
+			)
+			expect(sent).toEqual([
+				expect.objectContaining({
+					[field]: expect.toSatisfy((limit: number) => limit > 0 && limit <= roomLeft),
+				}),
+			])
+		},
+	)
+
 	it("covers every built-in provider's default API style", () => {
 		for (const spec of BUILTIN_PROVIDERS) {
 			expect(

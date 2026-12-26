@@ -5,13 +5,12 @@ import {
 	MAX_RECOVERY_STRIKES,
 	RECOVERY_STRIKE_WINDOW_MS,
 	acceptsModelRequest,
-	buildContainerRebuildSeed,
 	checkSpendAdmission,
 	initialSessionCoreState,
 	reduceSession,
 	shouldAbortSessionSpend,
 } from "../src/Session/SessionState.ts"
-import type { JournalStepSummary, SessionAction } from "../src/Session/SessionState.ts"
+import type { SessionAction } from "../src/Session/SessionState.ts"
 
 const sessionActionArb: fc.Arbitrary<SessionAction> = fc.oneof(
 	fc.record({
@@ -224,24 +223,5 @@ describe("SessionState functional core (fast-check property suite)", () => {
 		expect(kFail.state.recoveryStrikes).toHaveLength(MAX_RECOVERY_STRIKES)
 		expect(kFail.state.status).toBe("idle")
 		expect(kFail.state.lastStopReason).toBe("recovery_exhausted")
-	})
-
-	it("builds bounded container rebuild seed from a 2,000-step journal", () => {
-		const steps: Array<JournalStepSummary> = Array.from({ length: 2000 }, (_, i) => ({
-			stepSeq: i + 1,
-			turn: Math.floor(i / 10) + 1,
-			stepSchemaVersion: 1,
-			kind: "tool_step",
-			commitId: i % 5 === 0 ? `commit_${i}` : null,
-			payloadJson: `{"step":${i + 1}}`,
-			compactionSummary: i === 1800 ? "Compacted summary at step 1801" : null,
-		}))
-		const seed = buildContainerRebuildSeed(steps, 40)
-		expect(seed.latestCompactionSummary).toBe("Compacted summary at step 1801")
-		expect(seed.compactionStepSeq).toBe(1801)
-		expect(seed.recentSteps).toHaveLength(40)
-		expect(seed.recentSteps[0]?.stepSeq).toBe(1961)
-		expect(seed.recentSteps.at(-1)?.stepSeq).toBe(2000)
-		expect(seed.headCommitId).toBe("commit_1995")
 	})
 })

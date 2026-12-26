@@ -432,10 +432,14 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					})
 				}
 				if (found.status !== "active") {
-					return yield* reject(409, `Memory store ${store.memory_store_id} is archived.`, {
-						code: ERROR_CODES.resourceArchived,
-						resource_id: store.memory_store_id,
-					})
+					return yield* reject(
+						409,
+						`Memory store ${store.memory_store_id} is archived. Remove it from memory_stores.`,
+						{
+							code: ERROR_CODES.resourceArchived,
+							resource_id: store.memory_store_id,
+						},
+					)
 				}
 			}
 			return encodeAgentMemoryStores(stores)
