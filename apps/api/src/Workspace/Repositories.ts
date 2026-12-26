@@ -489,7 +489,7 @@ name=coding-$base-$head
 git diff-tree -p -M --binary "$base" "$head" > "$out/$name.diff"
 mv -f -- "$out/$name.diff" "$2/"
 if [ -z "$(git rev-list --merges "$base..$head")" ]; then
- git -c diff.noprefix=false -c format.noprefix=false format-patch --stdout --binary "$base..$head" > "$out/$name.patch"
+ git format-patch --src-prefix=a/ --dst-prefix=b/ --stdout --binary "$base..$head" > "$out/$name.patch"
  mv -f -- "$out/$name.patch" "$2/"
 fi`,
 		"sh",

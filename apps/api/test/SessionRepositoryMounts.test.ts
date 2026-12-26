@@ -111,6 +111,7 @@ it.each([
 			await git(dir, ...command)
 		}
 		await git(dir, "config", "diff.noprefix", "true")
+		await git(dir, "config", "format.noprefix", "true")
 		await git(dir, "config", "color.ui", "always")
 		const [cmd, ...args] = codingArtifacts(dir, root, "checkfu/task")
 		await run(cmd, args)
