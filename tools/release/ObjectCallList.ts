@@ -681,7 +681,10 @@ export const acceptedCallChanges: ReadonlyArray<{
 	{
 		reason:
 			"The previous release ignores it and never sends it. A turn's end then names the workspace budget that holds, or leaves `budget_stop` out.",
-		changes: ["SessionAction.limit is new", "SessionSpendState.turnSpendLimit is new and optional"],
+		changes: [
+			"SessionAction.limit is new and optional",
+			"SessionSpendState.turnSpendLimit is new and optional",
+		],
 	},
 	{
 		reason:
