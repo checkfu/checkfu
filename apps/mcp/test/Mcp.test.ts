@@ -637,6 +637,26 @@ describe("Checkfu Code Mode MCP server", () => {
 				)
 				expect(invalidAuth.status).toBe(401)
 
+				const expired = "API key key_1 expired at 2026-01-01T00:00:00.000Z."
+				for (const [body, message] of [
+					[
+						JSON.stringify({
+							type: "error",
+							error: { type: "authentication_error", message: expired },
+						}),
+						expired,
+					],
+					["<html>", "Invalid or missing API key."],
+				] as const) {
+					const refused = yield* fetch(
+						listToolsRequest("/mcp", { authorization: `Bearer ${TEST_API_KEY}` }),
+						{ fetch: async () => new Response(body, { status: 401 }) },
+					)
+					expect(refused.status).toBe(401)
+					expect(refused.headers.get("www-authenticate")).toBe("Bearer")
+					expect(yield* Effect.promise(() => refused.json())).toMatchObject({ error: { message } })
+				}
+
 				const unavailable = yield* fetch(
 					listToolsRequest("/mcp", { authorization: `Bearer ${TEST_API_KEY}` }),
 					{

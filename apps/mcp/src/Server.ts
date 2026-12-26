@@ -981,13 +981,17 @@ const admission = <E, R>(
 					}
 					signal.throwIfAborted()
 				}
+				if (response.status === 401) {
+					const verdict = await readCredentialVerdict(response, signal).catch(() => undefined)
+					return verdict?.kind === "client_error" ? verdict : { kind: "rejected" }
+				}
 				if (response.status === 200 || CREDENTIAL_CLIENT_ERROR_STATUSES.has(response.status)) {
 					return await readCredentialVerdict(response, signal)
 				}
 				if (response.body !== null) {
 					abandon(response.body)
 				}
-				return response.status === 401 ? { kind: "rejected" } : { kind: "unverified" }
+				return { kind: "unverified" }
 			},
 			catch: (): CredentialVerdict => ({ kind: "unverified" }),
 		}).pipe(
@@ -1000,6 +1004,9 @@ const admission = <E, R>(
 		)
 		if (verdict.kind === "rejected") {
 			return yield* unauthorizedResponse("Invalid or missing API key.")
+		}
+		if (verdict.kind === "client_error" && verdict.status === 401) {
+			return yield* unauthorizedResponse(verdict.message)
 		}
 		if (verdict.kind === "client_error") {
 			return yield* errorResponse(
