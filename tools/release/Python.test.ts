@@ -216,3 +216,110 @@ asyncio.run(later())
 		)
 	},
 )
+
+it.runIf(python)(
+	"runs the documented approval, schedule and file examples",
+	{ timeout: 60_000 },
+	async () => {
+		const docs = await readFile(
+			join(import.meta.dirname, "../../apps/docs/reference/python-sdk.mdx"),
+			"utf8",
+		)
+		const example = (words: string) => {
+			const found = Array.from(
+				docs.matchAll(/```python\n([\s\S]+?)```/gu),
+				(match) => match[1],
+			).find((script) => script?.includes(words))
+			if (!found) {
+				throw new Error(`The Python page has no example with ${words}`)
+			}
+			return found
+		}
+		await withTestApi(
+			async (url) => {
+				const { stdout } = await runPython(
+					url,
+					`
+import builtins
+import os
+import tempfile
+from checkfu import ConflictError
+
+asked = []
+builtins.input = lambda question: asked.append(question) or "y"
+${example("user.tool_confirmation")}
+assert len(asked) == 1 and "bash" in asked[0], asked
+with Checkfu() as client:
+    stream, send = client.sessions.events.stream, client.sessions.events.send
+    paused = client.run_with_local_tools(session["id"], "And now?", {})
+    assert paused.stop_reason == "requires_action", paused
+    [newest] = client.sessions.events.list(session["id"], params={"limit": 1, "order": "desc"})["data"]
+    answer = {"type": "user.tool_confirmation", "tool_use_id": paused.pending_ids[0], "result": "allow"}
+    send(session["id"], body={"events": [answer]})
+    with closing(stream(session["id"], params={"after": newest["seq"]})) as events:
+        ended = next(event for event in events if event["type"] == "session.status_idle")
+    assert ended["stop_reason"]["type"] == "end_turn", ended
+    try:
+        send(session["id"], body={"events": [answer]})
+    except ConflictError:
+        pass
+    else:
+        raise AssertionError("A second answer was taken")
+${example("scheduled_for")}
+remind(session["id"], "Look again.", timedelta(hours=1))
+${example("mount_path")}
+with tempfile.TemporaryDirectory() as folder:
+    path = os.path.join(folder, "today.csv")
+    Path(path).write_text("id\\n1042\\n")
+    given = session_with_file(agent["id"], path)
+assert [item["mount_path"] for item in given["resources"]] == ["/mnt/session/uploads/orders.csv"], given
+with Checkfu() as client:
+    [waiting] = client.pages(client.sessions.inputs.list, session["id"])
+    assert waiting["content"] == [{"type": "text", "text": "Look again."}], waiting
+    client.sessions.inputs.cancel(session["id"], waiting["id"])
+    assert list(client.pages(client.sessions.inputs.list, session["id"])) == []
+`,
+					PI_API_KEY,
+				)
+				expect(stdout).toContain("The command ran: orders.csv")
+			},
+			undefined,
+			makePiTestServer(
+				async (model, context) => {
+					const last = context.messages.at(-1)
+					if (last?.role === "toolResult") {
+						const output = last.content
+							.map((part) => (part.type === "text" ? part.text : ""))
+							.join("")
+						return makeAssistantReply(model, null, `The command ran: ${output}`, 1, 1)
+					}
+					return {
+						...makeAssistantReply(model, null, "", 1, 1),
+						content: [
+							{
+								type: "toolCall" as const,
+								id: "list",
+								name: "bash",
+								arguments: { command: "ls /workspace" },
+							},
+						],
+						stopReason: "toolUse" as const,
+					}
+				},
+				{
+					builtinTools: {
+						name: "workspace",
+						tools: [
+							{
+								name: "bash",
+								description: "The built-in bash tool.",
+								parameters: { type: "object", properties: { command: { type: "string" } } },
+								execute: () => Promise.resolve({ output: [{ type: "text", text: "orders.csv" }] }),
+							},
+						],
+					},
+				},
+			),
+		)
+	},
+)
