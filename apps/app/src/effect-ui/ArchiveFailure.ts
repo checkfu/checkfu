@@ -28,7 +28,7 @@ export const archiveFailureOf = (error: unknown): typeof ArchiveFailure.Type => 
 export const archiveFailureNotice = <M>(
 	h: Html.H<M>,
 	{ message, automationId }: typeof ArchiveFailure.Type,
-	resource: "Agent" | "Environment",
+	resource: "Agent" | "Environment" | "artifact" | "memory store",
 	navigate: (href: string) => M,
 ) => {
 	if (automationId === null) {
@@ -37,7 +37,7 @@ export const archiveFailureNotice = <M>(
 	const href = automationPath(automationId)
 	return Callout(h, "error", [
 		h.p.children(
-			`An Automation still uses this ${resource}. Move it to another ${resource} or archive it before trying again.`,
+			`An Automation still uses this ${resource}. Change or archive that Automation before trying again.`,
 		),
 		routeLink(h, href, navigate(href))
 			.attrs(sx(ui.underlined))
