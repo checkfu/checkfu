@@ -8,7 +8,7 @@ import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { waitFor, within } from "@testing-library/dom"
 import { Effect } from "effect"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
 import * as AgentSource from "../src/agent-source.ts"
 import { draftOf, problemsOf } from "../src/agent-draft.ts"
@@ -163,6 +163,38 @@ const validInputSchema = {
 	},
 	required: ["a", "b"],
 }
+
+it("gives a new tool's name the focus only while the button that added it still has it", async () => {
+	stubApi(({ path }) =>
+		new URL(path, "https://dashboard.test").pathname === "/auth/session"
+			? dashboardSession
+			: { body: { data: [], next_page: null } },
+	)
+	const view = await mountRoute("/agents/new")
+	await view.findByRole("textbox", { name: "Name" })
+	const field = (id: string) => view.container.querySelector<HTMLElement>(`#${id}`)
+	const frames: Array<FrameRequestCallback> = []
+	const add = async () => {
+		const button = view.getByRole("button", { name: "Add custom tool" })
+		button.focus()
+		await click(button)
+	}
+	await add()
+	await waitFor(() => expect(document.activeElement?.id).toBe("agent-custom-tool-0-name"))
+
+	const spy = vi
+		.spyOn(document.defaultView ?? window, "requestAnimationFrame")
+		.mockImplementation((frame) => frames.push(frame))
+	onTestFinished(() => spy.mockRestore())
+	await add()
+	await waitFor(() => expect(field("agent-custom-tool-1-name")).not.toBeNull())
+	field("agent-name")?.focus()
+	expect(frames.length).toBeGreaterThan(0)
+	for (const frame of frames.splice(0)) {
+		frame(performance.now())
+	}
+	expect(document.activeElement?.id).toBe("agent-name")
+})
 
 it("rejects duplicate schema members during Agent creation and preserves the corrected request on retry", async () => {
 	const saved = { ...agent, name: "Schema author" }
