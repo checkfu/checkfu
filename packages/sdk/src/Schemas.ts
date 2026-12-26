@@ -4848,7 +4848,7 @@ export const BudgetStop = Schema.Struct({
 		Schema.Struct({ id: BudgetId, name: BudgetName, scope_kind: BudgetScopeKind }),
 	).annotate({
 		description:
-			"The workspace budget that stopped the turn. Null when the session's own spend limit stopped it.",
+			"The workspace budget that stopped the turn. Null when no workspace budget stopped it: the session's own spend limit, its parent's, or its workflow run's budget did.",
 	}),
 }).annotate({
 	description:
