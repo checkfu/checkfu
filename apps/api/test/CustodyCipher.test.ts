@@ -1203,7 +1203,8 @@ describe("CustodyCipher seam", () => {
 					JSON.stringify({ model: "jev", state: "hi", questions: {} }),
 				),
 			)
-			expect(oversized).toEqual({ status: 502, text: "" })
+			// The provider bills this answer. A 502 would have the question asked, and billed, again.
+			expect(oversized).toEqual({ status: 200, text: "" })
 			expect(canceled).toBe(true)
 			expect(chunksPushed).toBeLessThan(20)
 

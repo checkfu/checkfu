@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
@@ -150,6 +151,80 @@ it(
 				})
 				expect(unknownCredential.status).toBe(400)
 				expect(unknownCredential.body.error.code).toBe("decision_model_unavailable")
+			}),
+		)
+	},
+)
+
+it(
+	"asks once and counts the tokens of an answer that does not fit the question",
+	{ timeout: 30_000 },
+	() => {
+		let sent = 0
+		const network: typeof fetch = async () => {
+			sent++
+			return Response.json({
+				answers: { answer: { type: "score", probabilities: { "0": 1 } } },
+				usage: { input_tokens: 40 },
+			})
+		}
+		return run(network, { TYPESAFE_API_KEY: "decisions-fixture" }, (call) =>
+			Effect.gen(function* () {
+				const cap = yield* call("POST", "/v1/budgets", {
+					name: "Token cap",
+					scope_kind: "workspace",
+					metric: "total_tokens",
+					window_kind: "lifetime",
+					soft_limit: 0,
+					hard_limit: 1000,
+					action: "block",
+				})
+				const used = Effect.gen(function* () {
+					const budget = yield* call("GET", `/v1/budgets/${cap.body.id}`)
+					// The usage window ends before the present millisecond.
+					yield* Effect.sleep("5 millis")
+					const usage = yield* call("GET", "/v1/usage")
+					return {
+						spent: budget.body.spent_units,
+						requests: usage.body.totals.requests,
+						unpriced: usage.body.totals.unpriced_requests,
+					}
+				})
+				const [question] = questions.decisions
+				const refused = yield* call("POST", "/v1/decisions", { decisions: [question] })
+				expect(refused.status).not.toBe(200)
+				expect(sent).toBe(1)
+				expect(yield* used).toEqual({ spent: 40, requests: 1, unpriced: 0 })
+
+				const automation = yield* call("POST", "/v1/automations", {
+					name: "Sort requests",
+					start: "sort",
+					nodes: {
+						sort: {
+							type: "decide",
+							input: "Refund my order.",
+							question: question?.question,
+							then: { yes: "done", no: "done", error: "failed" },
+						},
+						done: { type: "end", result: "sorted" },
+						failed: { type: "end", result: "refused" },
+					},
+				})
+				expect(automation).toMatchObject({ status: 201 })
+				const queued = yield* call("POST", `/v1/automations/${automation.body.id}/run`)
+				const settled = yield* call("GET", `/v1/automation_runs/${queued.body.id}`).pipe(
+					Effect.repeat({
+						while: ({ body }) => body.status === "queued" || body.status === "running",
+						schedule: Schedule.spaced("50 millis"),
+						times: 40,
+					}),
+				)
+				expect(settled.body).toMatchObject({
+					result: "refused",
+					steps: [{ node: "sort", exit: "error", error: { type: "judgment_failed" } }, {}],
+				})
+				expect(sent).toBe(2)
+				expect(yield* used).toEqual({ spent: 80, requests: 2, unpriced: 0 })
 			}),
 		)
 	},
