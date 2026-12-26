@@ -20,11 +20,15 @@ export const FocusOnMount = Mount.make(
 			enabled: Schema.Boolean,
 			preserveFormFocus: Schema.optionalKey(Schema.Boolean),
 			onlyWhenUnfocused: Schema.optionalKey(Schema.Boolean),
+			targetId: Schema.optionalKey(Schema.String),
 			fromId: Schema.optionalKey(Schema.String),
 			onlyFromId: Schema.optionalKey(Schema.String),
 		},
 	},
-	(element: HTMLElement, { enabled, preserveFormFocus, onlyWhenUnfocused, fromId, onlyFromId }) =>
+	(
+		element: HTMLElement,
+		{ enabled, preserveFormFocus, onlyWhenUnfocused, targetId, fromId, onlyFromId },
+	) =>
 		Effect.sync(() => {
 			if (enabled) {
 				element.ownerDocument.defaultView?.requestAnimationFrame(() => {
@@ -33,8 +37,12 @@ export const FocusOnMount = Mount.make(
 					const free = focusIsFree(document)
 					const formHasFocus =
 						preserveFormFocus && !free && element.closest("form")?.contains(focused)
-					// A page puts the focus on its title when it opens.
-					const onTitle = focused?.matches("main h1") === true
+					// A step can take focus before the heading of its section gets a frame.
+					const onTitle =
+						focused?.matches("main h1") === true ||
+						(element.matches("h2") &&
+							focused?.matches("h3") &&
+							element.closest("section")?.contains(focused))
 					const canFocus =
 						onlyFromId === undefined
 							? !onlyWhenUnfocused ||
@@ -42,7 +50,9 @@ export const FocusOnMount = Mount.make(
 								(fromId !== undefined && focused?.id === fromId)
 							: focused?.id === onlyFromId
 					if (element.isConnected && canFocus && !formHasFocus) {
-						element.focus()
+						const target =
+							targetId === undefined ? element : (document.getElementById(targetId) ?? element)
+						target.focus()
 					}
 				})
 			}
