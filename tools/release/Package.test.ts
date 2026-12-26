@@ -571,7 +571,7 @@ it(
 		)(await readFile(join(consumer, "node_modules", "checkfu", "package.json"), "utf8"))
 		expect(cliManifest.engines.node).toBe(">=22.0.0")
 		expect(sdk.dependencies).toBeUndefined()
-		expect(sdk.peerDependencies).toEqual({ effect: effectVersion })
+		expect(sdk.peerDependencies).toEqual({ effect: `~${effectVersion}` })
 		expect(sdk.peerDependenciesMeta).toEqual({ effect: { optional: true } })
 		await writeInstalledReadmeExamples(installedSdk)
 		execFileSync(
