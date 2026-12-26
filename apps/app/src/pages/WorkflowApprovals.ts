@@ -7,7 +7,7 @@ import { screen, space } from "@checkfu/ui/tokens.stylex"
 import * as stylex from "@stylexjs/stylex"
 import { Command, Component, Mount, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Effect, Schema, Stream } from "effect"
+import { Clock, Effect, Schema, Stream } from "effect"
 import { errorMessage } from "../api.ts"
 import { workflowApi } from "../workflow-api.ts"
 import { firingLabel, localTimezone } from "../automation-firing-label.ts"
@@ -23,6 +23,15 @@ import type { AutomationRunRow } from "../effect-ui/AutomationReads.ts"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, listOf } from "../effect-ui/query-result.ts"
+
+/** Looks at the clock again each minute: a timer stands still while the computer sleeps. */
+const sleepUntil = Effect.fnUntraced(function* (at: number) {
+	let left = at - (yield* Clock.currentTimeMillis)
+	while (left > 0) {
+		yield* Effect.sleep(Math.min(left, 60_000))
+		left = at - (yield* Clock.currentTimeMillis)
+	}
+})
 
 const styles = stylex.create({
 	wideCell: {
@@ -151,11 +160,7 @@ export const WorkflowApprovals = Html.component({
 			return [
 				Number.isFinite(next) &&
 					Subscription.make("next-approval-deadline", next, (at) =>
-						Stream.fromEffect(
-							Effect.clockWith((clock) =>
-								Effect.sleep(Math.max(0, at - clock.currentTimeMillisUnsafe())),
-							).pipe(Effect.as(Message.Expired({ at }))),
-						),
+						Stream.fromEffect(sleepUntil(at).pipe(Effect.as(Message.Expired({ at })))),
 					),
 			]
 		},
