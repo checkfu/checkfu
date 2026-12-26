@@ -11966,6 +11966,7 @@ export interface PromiseOperationTypes {
 					readonly limit_micro_usd: number
 					readonly spent_micro_usd: number
 					readonly unpriced_requests: number
+					readonly unpriced_micro_usd: number | null
 				}
 				readonly rerun_of?: string
 				readonly parent_run_id?: string
@@ -12115,6 +12116,7 @@ export interface PromiseOperationTypes {
 				readonly limit_micro_usd: number
 				readonly spent_micro_usd: number
 				readonly unpriced_requests: number
+				readonly unpriced_micro_usd: number | null
 			}
 			readonly rerun_of?: string
 			readonly parent_run_id?: string
@@ -13074,6 +13076,7 @@ export interface PromiseOperationTypes {
 					readonly limit_micro_usd: number
 					readonly spent_micro_usd: number
 					readonly unpriced_requests: number
+					readonly unpriced_micro_usd: number | null
 				}
 				readonly rerun_of?: string
 				readonly parent_run_id?: string
@@ -13189,6 +13192,7 @@ export interface PromiseOperationTypes {
 				readonly limit_micro_usd: number
 				readonly spent_micro_usd: number
 				readonly unpriced_requests: number
+				readonly unpriced_micro_usd: number | null
 			}
 			readonly rerun_of?: string
 			readonly parent_run_id?: string

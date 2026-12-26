@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import type { SessionClient } from "../Session/SessionClient.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
-import { SUBAGENT_PARENT_KEY, parentTurnOfSubagentMessage } from "../Session/SessionSubagents.ts"
+import { SUBAGENT_PARENT_KEY, parentTurnOfSubagentMessage } from "../Session/SubagentIds.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type {
