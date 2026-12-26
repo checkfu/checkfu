@@ -47,13 +47,30 @@ export const piSessionHelpers = (at: {
 		signal?: AbortSignal,
 	): Promise<T> => {
 		const deadline = Date.now() + timeoutMs
+		let retriedReset = false
 		let lastStatus = 0
 		let lastRaw = ""
 		while (Date.now() < deadline) {
 			signal?.throwIfAborted()
-			const res = await apiFetch(resourcePath, { signal })
+			let res: Response
+			try {
+				res = await apiFetch(resourcePath, { signal })
+				lastRaw = await res.text()
+			} catch (error) {
+				signal?.throwIfAborted()
+				const cause = error instanceof TypeError ? error.cause : undefined
+				if (
+					retriedReset ||
+					!(cause instanceof Error) ||
+					!("code" in cause) ||
+					(cause.code !== "ECONNRESET" && cause.code !== "UND_ERR_SOCKET")
+				) {
+					throw error
+				}
+				retriedReset = true
+				continue
+			}
 			lastStatus = res.status
-			lastRaw = await res.text()
 			if (res.status === 200) {
 				const parsed = parseResponseJson<T>("GET", resourcePath, res.status, lastRaw)
 				if (predicate === undefined || predicate(parsed)) {
