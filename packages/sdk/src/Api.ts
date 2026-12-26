@@ -11650,7 +11650,7 @@ const Automations = HttpApiGroup.make("automations")
 				start: Schema.optionalKey(
 					AutomationNodeId.annotate({
 						description:
-							"The node to run from; left out, the workflow's entry or its one default agent node.",
+							"The step to run from; left out, the workflow's entry. References to steps before it render empty.",
 					}),
 				),
 				items: Schema.optionalKey(
@@ -11667,7 +11667,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Run a workflow again with its original delivery")
 			.annotate(
 				OpenApi.Description,
-				"Queue a new run using the original delivery and current published workflow. Omit start to use the workflow entry when it has no agent nodes, or to run its default agent node. If there is no unambiguous default agent node, choose a node with start. Reuse an Idempotency-Key to retry the same request.",
+				"Queue a new run using the original delivery and current published workflow. It begins at the workflow's entry and repeats every step, also those the original run finished. To begin at a later step, such as an agent, name it in start. Reuse an Idempotency-Key to retry the same request.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",

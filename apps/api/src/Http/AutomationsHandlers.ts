@@ -46,7 +46,7 @@ import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { WorkspaceId, defaultAutomationReplayNode } from "@checkfu/sdk/Schemas"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import * as Clock from "effect/Clock"
@@ -2229,28 +2229,22 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const graph = graphOfSnapshot(
 				current.config.graphJson === "" ? undefined : current.config.graphJson,
 			)
-			const start =
-				requested ??
-				defaultAutomationReplayNode(graph.nodes) ??
-				(Object.values(graph.nodes).some(({ type }) => type === "agent") ? undefined : graph.start)
+			const start = requested ?? graph.start
+			const fingerprint = JSON.stringify([original, start])
 			if (key !== undefined) {
 				const commandId = yield* idempotentCommandId(digest, "rerun-automation", [position.id, key])
 				const prev = yield* readRunIdempotency(automations.forAutomation(position.id), commandId)
 				if (prev !== undefined) {
-					const expectedFingerprint = JSON.stringify([original, requested ?? start ?? ""])
-					if (
-						prev.fingerprint !== expectedFingerprint &&
-						prev.fingerprint !== JSON.stringify([original, start])
-					) {
+					if (prev.fingerprint !== fingerprint) {
 						return yield* reusedKey
 					}
 					return receipt(position.id, current.config.graphJson, prev.run)
 				}
 			}
-			if (start === undefined || !Object.hasOwn(graph.nodes, start)) {
+			if (!Object.hasOwn(graph.nodes, start)) {
 				return yield* reject(
 					400,
-					`${start === undefined ? "This workflow has several agent steps and no default." : `The published workflow has no step ${start}.`} Send start with one of its steps: ${Object.keys(graph.nodes).join(", ")}.`,
+					`The published workflow has no step ${start}. Send start with one of its steps: ${Object.keys(graph.nodes).join(", ")}.`,
 					{ code: ERROR_CODES.automationGraphUnusable },
 				)
 			}
@@ -2260,7 +2254,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				workspaceId,
 				idempotencyKey: key,
 				scopePrefix: "rerun-automation",
-				fingerprint: JSON.stringify([original, requested ?? start]),
+				fingerprint,
 				graphJson: current.config.graphJson,
 				start: (slot) =>
 					executor.startRun({
