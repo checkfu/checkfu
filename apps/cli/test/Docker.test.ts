@@ -138,6 +138,7 @@ describe("machines that something else removes at the same time", () => {
 		`Error response from daemon: removal of container ${id} is already in progress`
 	const gone = (id: string) => `Error response from daemon: No such container: ${id}`
 	const denied = "Error response from daemon: permission denied"
+	const warning = "WARNING: Error loading config file"
 
 	/** Docker lists machines a and b, and refuses each `docker rm` with the next answer, the last one again and again. */
 	const refusing = (...answers: ReadonlyArray<ReadonlyArray<string>>) =>
@@ -192,7 +193,7 @@ describe("machines that something else removes at the same time", () => {
 
 	it.effect("takes machines that went away after they were listed for removed", () =>
 		Effect.gen(function* () {
-			const { machines, removals } = yield* refusing([gone("a"), gone("b")])
+			const { machines, removals } = yield* refusing([warning, gone("a"), gone("b")])
 			yield* machines.removeAll
 			expect(removals()).toBe(1)
 		}),
@@ -200,10 +201,15 @@ describe("machines that something else removes at the same time", () => {
 
 	it.effect("reports any other refusal at once, also beside one of these", () =>
 		Effect.gen(function* () {
-			for (const other of [leaving("a"), gone("a")]) {
-				const { machines, removals } = yield* refusing([other, denied])
+			for (const lines of [
+				[leaving("a"), denied],
+				[gone("a"), denied],
+				[warning, denied],
+				[warning],
+			]) {
+				const { machines, removals } = yield* refusing(lines)
 				const failure = yield* Effect.flip(machines.removeAll)
-				expect(failure.message).toContain("permission denied")
+				expect(failure.message).toContain(lines.at(-1))
 				expect(removals()).toBe(1)
 			}
 		}),

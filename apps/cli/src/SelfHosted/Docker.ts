@@ -160,8 +160,14 @@ const LEAVING = /^Error response from daemon: removal of container \S+ is alread
 
 /** What a refused `docker rm` says of its containers: all gone or on their way out, or anything else. */
 const removalOf = (ran: Ran) => {
-	const lines = text.decode(ran.stderr).trim().split("\n")
-	return ran.exitCode === 0 || !lines.every((line) => GONE.test(line) || LEAVING.test(line))
+	const lines = text
+		.decode(ran.stderr)
+		.trim()
+		.split("\n")
+		.filter((line) => !line.startsWith("WARNING"))
+	return ran.exitCode === 0 ||
+		lines.length === 0 ||
+		!lines.every((line) => GONE.test(line) || LEAVING.test(line))
 		? "answered"
 		: lines.some((line) => LEAVING.test(line))
 			? "leaving"
