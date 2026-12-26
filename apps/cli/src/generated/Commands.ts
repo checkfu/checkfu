@@ -16343,6 +16343,14 @@ const usageListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "limit",
 			flagName: "limit",
 			wireName: "limit",
@@ -16397,6 +16405,12 @@ const usageListCommand = CommandMake(
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Filter to one automation ID."),
+			FlagOptional,
+		),
+		actor: FlagString("actor").pipe(
+			FlagWithDescription(
+				'Only the usage of the turns this person opened: the actor their opening message named. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
+			),
 			FlagOptional,
 		),
 		limit: FlagString("limit").pipe(

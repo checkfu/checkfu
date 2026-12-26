@@ -14478,6 +14478,7 @@ export class EffectUsageResource {
 							...(params?.["automation_id"] === undefined
 								? {}
 								: { automation_id: params["automation_id"] }),
+							...(params?.["actor"] === undefined ? {} : { actor: params["actor"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 							...(params?.["group_by"] === undefined ? {} : { group_by: params["group_by"] }),

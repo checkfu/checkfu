@@ -5228,6 +5228,7 @@ export class UsageResource {
 					"agent_id",
 					"session_id",
 					"automation_id",
+					"actor",
 					"limit",
 					"page",
 					"group_by",
@@ -18105,6 +18106,7 @@ export interface PromiseOperationTypes {
 			readonly agent_id?: string | undefined
 			readonly session_id?: string | undefined
 			readonly automation_id?: string | undefined
+			readonly actor?: string | undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
 			readonly group_by?: "agent" | "model" | "session" | "actor" | undefined

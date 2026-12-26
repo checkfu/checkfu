@@ -14678,6 +14678,12 @@ const Usage = HttpApiGroup.make("usage")
 		HttpApiEndpoint.get("list", "/v1/usage", {
 			query: {
 				...usageRangeQuery,
+				actor: Schema.optionalKey(
+					Schema.String.annotate({
+						description:
+							'Only the usage of the turns this person opened: the actor their opening message named. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
+					}),
+				),
 				limit: Schema.optionalKey(ListLimitFromString),
 				page: Schema.optionalKey(NextPage),
 				group_by: Schema.optionalKey(

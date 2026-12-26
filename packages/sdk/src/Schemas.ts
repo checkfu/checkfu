@@ -4882,7 +4882,7 @@ export const ListUsageResponse = Schema.Struct({
 	storage: Schema.NullOr(UsageStorage)
 		.annotate({
 			description:
-				"The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session or automation, since storage belongs to the workspace.",
+				"The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session, automation or actor, since storage belongs to the workspace.",
 		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	groups: Schema.optionalKey(
@@ -4894,7 +4894,7 @@ export const ListUsageResponse = Schema.Struct({
 	groups_truncated: Schema.optionalKey(
 		Schema.Literal(true).annotate({
 			description:
-				"True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id or session_id to read one that is left out.",
+				"True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id, session_id or actor to read one that is left out.",
 		}),
 	),
 	data: Schema.Array(UsageEntry),

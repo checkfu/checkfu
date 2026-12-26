@@ -2320,7 +2320,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/usage",
 		readOnly: true,
 		query:
-			'{ from?: string, to?: string, agent_id?: string, session_id?: string, automation_id?: string, limit?: string, page?: string, group_by?: "agent" | "model" | "session" | "actor" }',
+			'{ from?: string, to?: string, agent_id?: string, session_id?: string, automation_id?: string, actor?: string, limit?: string, page?: string, group_by?: "agent" | "model" | "session" | "actor" }',
 		idempotent: true,
 		destructive: false,
 	},
