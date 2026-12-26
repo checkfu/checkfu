@@ -2155,7 +2155,7 @@ it.skipIf(!required && !chrome)(
 						await until(
 							() =>
 								evaluate<boolean>(`(() => {
-								const link = [...document.querySelectorAll('main a')].find((item) => item.textContent === 'Failed');
+								const link = [...document.querySelectorAll('main a')].find((item) => item.textContent === 'Show failed turn');
 								if (!link || new URL(link.href).searchParams.get('turn') !== '1') return false;
 								link.click();
 								return true;
