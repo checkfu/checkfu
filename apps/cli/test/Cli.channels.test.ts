@@ -50,7 +50,12 @@ interface FakeChannel extends ChannelTarget {
 }
 
 interface FakeChannelsOptions {
-	readonly refuseToken?: string
+	/** The answer to the token check when the token is not stored. */
+	readonly tokenError?: {
+		readonly message: string
+		readonly status?: keyof typeof ERROR_TYPES
+		readonly code?: string
+	}
 	readonly refuseCreate?: string
 	readonly refuseFinish?: string
 	readonly failRegistration?: string
@@ -58,11 +63,22 @@ interface FakeChannelsOptions {
 	readonly conversationAfterPolls?: number
 }
 
-const errorEnvelope = (message: string, status = 400) =>
+const ERROR_TYPES = {
+	400: "invalid_request_error",
+	404: "not_found_error",
+	409: "conflict_error",
+	503: "service_unavailable",
+} as const
+
+const errorEnvelope = (message: string, status: keyof typeof ERROR_TYPES = 400, code?: string) =>
 	Response.json(
 		{
 			type: "error",
-			error: { type: status === 409 ? "conflict_error" : "invalid_request_error", message },
+			error: {
+				type: ERROR_TYPES[status],
+				message,
+				...(code === undefined ? {} : { code }),
+			},
 			request_id: "req_channels_fixture",
 		},
 		{ status },
@@ -85,8 +101,9 @@ const fakeChannels = (options: FakeChannelsOptions = {}) => {
 		recorded.push({ method: request.method, path: url.pathname, body })
 		const catalog = /^\/v1\/vaults\/([^/]+)\/catalog_credentials$/u.exec(url.pathname)
 		if (catalog !== null && request.method === "POST") {
-			if (options.refuseToken !== undefined) {
-				return errorEnvelope(options.refuseToken)
+			if (options.tokenError !== undefined) {
+				const { message, status, code } = options.tokenError
+				return errorEnvelope(message, status, code)
 			}
 			const input = JSON.parse(body ?? "{}") as { readonly token: string }
 			const headers = new Headers({ "content-type": "application/json" })
@@ -558,7 +575,12 @@ describe("checkfu channels add", () => {
 		Effect.scoped(
 			Effect.gen(function* () {
 				const { cli } = yield* setUp(["Support"])
-				const fake = fakeChannels({ refuseToken: "Telegram did not accept the token (HTTP 401)." })
+				const fake = fakeChannels({
+					tokenError: {
+						message: "Telegram did not accept the token (HTTP 401).",
+						code: "credential_refused",
+					},
+				})
 				const result = yield* cli.run(
 					["channels", "add", "telegram", "--token-env", "BOT_TOKEN", "--no-wait"],
 					{ env: env({ BOT_TOKEN: TOKEN }), interceptFetch: fake.intercept },
@@ -573,6 +595,29 @@ describe("checkfu channels add", () => {
 			}),
 		),
 	)
+
+	for (const tokenError of [
+		{ message: "The service could not be reached for a credential check." },
+		{ message: "The token was not stored. Send it again.", status: 503 },
+	] as const) {
+		it.live(`does not ask for another token after "${tokenError.message}"`, () =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { cli } = yield* setUp(["Support"])
+					const fake = fakeChannels({ tokenError })
+					const result = yield* cli.run(
+						["channels", "add", "telegram", "--token-env", "BOT_TOKEN", "--no-wait"],
+						{ env: env({ BOT_TOKEN: TOKEN }), interceptFetch: fake.intercept },
+					)
+					expect(result.exitCode).not.toBe(0)
+					expectNoSecrets(result)
+					expect(result.stderr).toContain(tokenError.message)
+					expect(result.stderr).not.toContain("Copy it again")
+					expect(fake.calls("POST", /^\/v1\/inbound_channels$/u)).toEqual([])
+				}),
+			),
+		)
+	}
 
 	it.live("removes the stored token when the channel is refused", () =>
 		Effect.scoped(
@@ -806,6 +851,10 @@ describe("checkfu channels finish", () => {
 					registration: { status: "manual" },
 				})
 				expect(result.stderr).toContain(`Finished Slack channel ${id}`)
+				expect(result.stderr).toContain(
+					"If you created the Slack app from the manifest, nothing is left at Slack. Otherwise do these steps there:\n  1. Open the app's Event",
+				)
+				expect(result.stderr).not.toContain("Still to do")
 				expect(result.stderr).toContain(`channels add slack --agent `)
 				const [finished] = fake.calls("POST", new RegExp(`^/v1/inbound_channels/${id}$`, "u"))
 				expect(JSON.parse(finished?.body ?? "{}")).toMatchObject({

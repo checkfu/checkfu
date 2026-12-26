@@ -13,6 +13,7 @@ export const ERROR_CODES = {
 	automationCapacityReached: "automation_capacity_reached",
 	automationDependencyInUse: "automation_dependency_in_use",
 	credentialUrlTaken: "credential_url_taken",
+	credentialRefused: "credential_refused",
 	mcpServerBlocked: "mcp_server_blocked",
 	mcpServerCredentialInvalid: "mcp_server_credential_invalid",
 	mcpServerCredentialsAmbiguous: "mcp_server_credentials_ambiguous",
