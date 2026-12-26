@@ -956,6 +956,32 @@ it(
 		),
 )
 
+it(
+	"answers once when a message is steered to the turn of another message of its chat",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, unqueue, pass, skip, log } = yield* openChannel(world)
+				const thinking = Promise.withResolvers<void>()
+				world.platform.thinks = thinking.promise
+				yield* say("1")
+				yield* pass(1)
+				yield* reply("2")
+				yield* pass(1)
+				world.platform.steers = true
+				yield* unqueue("steered")
+				world.platform.says = () => "both"
+				thinking.resolve()
+				yield* pass(1)
+				yield* skip(24)
+				yield* pass(6)
+				expect(world.replies).toEqual(["both"])
+				expect((yield* log).toSorted()).toEqual(["received", "received", "replied"])
+			}),
+		),
+)
+
 it("gives an event up after a day of failed tries", { timeout: 90_000 }, () =>
 	inWorld((world) =>
 		Effect.gen(function* () {

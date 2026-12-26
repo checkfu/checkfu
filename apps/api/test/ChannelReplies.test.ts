@@ -307,6 +307,40 @@ it(
 	),
 )
 
+it.each([
+	["before the wait of the steered one ends", ["answer", "steer"]],
+	["after the wait of the steered one ended", ["steer", "answer"]],
+	["when both waits look at the same time", ["both"]],
+	["while the chat platform puts it off", ["put off", "steer", "back"]],
+] as const)("answers two messages of a chat that share a turn once, %s", (_, steps) =>
+	check(({ world, owe, pass }) =>
+		Effect.gen(function* () {
+			yield* owe(1)
+			yield* owe(2)
+			for (const step of steps) {
+				if (step === "put off") {
+					world.send = () =>
+						Effect.succeed({ status: "throttled", retryAfterMs: 5 * MINUTE } as const)
+				}
+				if (step === "back") {
+					world.send = () => Effect.succeed({ status: "sent" } as const)
+				}
+				if (step === "answer" || step === "both" || step === "put off") {
+					world.turns.set(1, says("Answer"))
+				}
+				if (step === "steer" || step === "both") {
+					world.turns.set(2, { type: "silent" })
+					world.moved.set(2, 1)
+				}
+				yield* pass(MINUTE)
+			}
+			yield* pass(25 * 60 * MINUTE)
+			expect(world.shown).toEqual(["Answer"])
+			expect([world.replied, world.reported]).toEqual([1, []])
+		}),
+	)(),
+)
+
 it(
 	"asks for each approval once, and looks for the end soon after a person let the turn go on",
 	check(({ world, owe, pass, resume }) =>
