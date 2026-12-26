@@ -17,7 +17,6 @@ import {
 	WEBHOOK_MAX_ATTEMPTS,
 	WEBHOOK_MAX_PENDING_DELIVERIES,
 	WEBHOOK_MAX_STORED_DELIVERIES,
-	WEBHOOK_MAX_STORED_FAILED_DELIVERIES,
 	WEBHOOK_RETENTION_MS,
 	WEBHOOK_RETRY_DELAYS_MS,
 	makeWebhookDeliveryEngine,
@@ -1732,7 +1731,7 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				const masterKey = yield* makeWebhookMasterKey("dead-letter-master")
 				const endpoint = activeEndpoint()
 				const maxOk = WEBHOOK_MAX_STORED_DELIVERIES
-				const maxFail = WEBHOOK_MAX_STORED_FAILED_DELIVERIES
+				const maxFail = WEBHOOK_MAX_PENDING_DELIVERIES
 				const id = WebhookDeliveryId.make
 				const ok: WebhookHttpResult = { kind: "response", status: 200 }
 				const permFail: WebhookHttpResult = { kind: "egress_unconfigured", message: "blocked" }
