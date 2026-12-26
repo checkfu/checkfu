@@ -1061,7 +1061,7 @@ const omittableBody = Context.make(OmittableBody, true).pipe(
 	})),
 )
 
-/** HTTP API middleware enforcing payload size limits on session creation and update endpoints. */
+/** HTTP API middleware enforcing payload size limits on session, eval set and environment endpoints. */
 export class SessionBodyLimit extends HttpApiMiddleware.Service<SessionBodyLimit>()(
 	"@checkfu/api/SessionBodyLimit",
 ) {}
@@ -8763,7 +8763,8 @@ const Environments = HttpApiGroup.make("environments")
 						},
 					],
 				},
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.get("list", "/v1/environments", {
@@ -8817,7 +8818,8 @@ const Environments = HttpApiGroup.make("environments")
 						},
 					],
 				},
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.get("get", "/v1/environments/:environment_id", {
@@ -8873,7 +8875,8 @@ const Environments = HttpApiGroup.make("environments")
 				"x-checkfu-cli": {
 					fileFields: ["description"],
 				},
-			}),
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.delete("delete", "/v1/environments/:environment_id", {

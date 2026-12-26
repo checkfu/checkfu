@@ -543,6 +543,9 @@ const decodeFileRow = (row: SqlRow): TenantFileRecord => {
 	}
 }
 
+/** Configuration text one page reads, several times what one environment holds, so a page fits in one call. */
+const MAX_ENVIRONMENT_PAGE_LENGTH = 8_000_000
+
 const decodeEnvironmentRow = (row: SqlRow): TenantEnvironmentRecord => {
 	const status = rowString(row, "status")
 	return {
@@ -1396,15 +1399,23 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		}
 		addPageConditions(conditions, params, options, order)
 		const dir = order === "desc" ? "DESC" : "ASC"
-		const rows = sqlAll(
-			sql,
+		const rows: Array<SqlRow> = []
+		let size = 0
+		for (const row of sql.exec(
 			`SELECT rowid AS _rowid, * FROM environments_v2 WHERE ${conditions.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
 			...params,
 			limit + 1,
-		)
+		)) {
+			rows.push(row)
+			size += rowString(row, "config_json").length
+			if (size > MAX_ENVIRONMENT_PAGE_LENGTH) {
+				break
+			}
+		}
+		const kept = size > MAX_ENVIRONMENT_PAGE_LENGTH ? rows.length - 1 : limit
 		return {
-			data: rows.slice(0, limit).map(decodeEnvironmentRow),
-			next_cursor: nextRowCursor(rows, limit, "_rowid"),
+			data: rows.slice(0, kept).map(decodeEnvironmentRow),
+			next_cursor: nextRowCursor(rows, kept, "_rowid"),
 		}
 	}
 
