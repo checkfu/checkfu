@@ -32,7 +32,7 @@ import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import { keyedSessionId } from "../src/Session/SessionKey.ts"
-import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
+import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
@@ -312,8 +312,12 @@ const makeIsolatedExecutor = (
 				SecureRandom.layerWebCrypto,
 			]),
 		)
-		const services = yield* Layer.buildWithScope(executorLayer, scope)
+		const services = yield* Layer.buildWithScope(
+			Layer.merge(executorLayer, sessionRunnerLayer),
+			scope,
+		)
 		const executor = yield* AutomationRunExecutor.pipe(Effect.provide(services))
+		const runner = yield* SessionRunner.pipe(Effect.provide(services))
 		const close = () =>
 			Scope.close(scope, Exit.void).pipe(
 				Effect.ensuring(
@@ -323,7 +327,7 @@ const makeIsolatedExecutor = (
 					}),
 				),
 			)
-		return { executor, close, tenantMem, sessionMem }
+		return { executor, runner, close, tenantMem, sessionMem }
 	})
 
 /** Runs `body` with an executor that the cluster's alarms drive too, then closes both. */
@@ -1447,6 +1451,227 @@ describe("Automation run recovery after its driver goes silent", () => {
 					expect(sends).toBe(1)
 				}),
 			{ http },
+		)
+	})
+
+	it.each([
+		["leaves another sender's turn running at its timeout and takes its message back", "timeout"],
+		["leaves another sender's turn running when its run is cancelled", "cancel"],
+		["fails when its message is taken back and nothing follows", "taken back"],
+		["fails when its message is taken back and a later turn ends", "taken back, later turn"],
+		["fails when its message is taken back and one that waited with it runs", "taken back, shared"],
+		["leaves a turn running that another sender's waiting message started", "joined"],
+		["stops the turn its own message started at its timeout", "own turn"],
+		["reads the turn its message was handed to", "steered"],
+		["stops nothing when a later sender's turn runs after its own ended", "ended"],
+		["leaves another sender's turn running for a run that kept no message ID", "no ID"],
+		["fails when its message is taken back for a run that kept no message ID", "no ID, taken back"],
+	] as const)("an agent step in a session it reuses %s", async (_, when) => {
+		let clockMs = 1_700_008_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_own_turn")
+		registerAutomation(
+			cluster.getAutomationStore(automationId),
+			automationId,
+			"Own turn",
+			{
+				start: "ask",
+				nodes: {
+					ask: {
+						type: "agent",
+						agent: { type: "agent", id: "agnt_own", version: 1 },
+						environment_id: "env_own",
+						prompt: "From the run",
+						timeout: 60,
+						then: { done: "done", needs_action: null, error: null },
+					},
+					done: { type: "end", result: "{{nodes.ask.output.text}}" },
+				},
+			},
+			"triage",
+		)
+		const gates = new Map<number, PromiseWithResolvers<void>>()
+		const gate = (turn: number) => {
+			const known = gates.get(turn) ?? Promise.withResolvers<void>()
+			gates.set(turn, known)
+			return known
+		}
+		const interrupted: Array<number> = []
+		const harness: Harness["Service"] = {
+			...noopHarness,
+			interrupt: ({ turn }) => Effect.sync(() => void interrupted.push(turn)),
+			runTurn: ({ turn }) =>
+				Effect.promise(async () => {
+					if (turn > 1) {
+						await gate(turn).promise
+					}
+					return {
+						thinking: null,
+						text: `Answer ${turn}`,
+						stop_reason: { type: "end_turn" as const },
+						input_tokens: 1,
+						output_tokens: 1,
+					}
+				}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor, runner, sessionMem, tenantMem }) =>
+				Effect.gen(function* () {
+					seedAgent(tenantMem, clockMs, "agnt_own", "env_own")
+					const session_id = yield* keyedSessionId("triage", WORKSPACE_ID)
+					const session = sessionMem.storeFor(session_id)
+					const drive = (run: number) =>
+						Effect.promise(() =>
+							cluster.getRunEntry(automationRunId(automationId, run)).controller.fireAlarm(clockMs),
+						)
+					const settled = (turn: number) =>
+						waitUntil(() => {
+							const state = session.getState()
+							return state.status === "idle" && state.turn >= turn
+						}, `turn ${turn} to end`)
+					const shares = when === "joined" || when === "taken back, shared"
+					const send = (text: string) =>
+						runner.sendUserMessage({
+							session_id,
+							workspace_id: WORKSPACE_ID,
+							text,
+							// A waiting turn takes the messages of one sender, and the run's message names none.
+							...(shares ? {} : { actor: "Kim" }),
+						})
+					yield* startByHand(executor, automationId)
+					yield* drive(1)
+					yield* settled(1)
+					clockMs += 5000
+					yield* drive(1)
+
+					const ownTurn = when === "own turn" || when === "ended"
+					if (!ownTurn) {
+						yield* send("Kim's question")
+						yield* waitUntil(() => session.getState().status === "running", "Kim's turn")
+					}
+					if (when === "joined") {
+						yield* send("Kim's next question")
+					}
+					yield* startByHand(executor, automationId)
+					yield* drive(2)
+					const { controller } = cluster.getRunEntry(automationRunId(automationId, 2))
+					const message = session
+						.listEvents({ types: ["user.message"] })
+						.data.findLast(({ eventId }) => eventId.startsWith("workflow-message/"))
+					const messageId = message?.eventId ?? ""
+					expect(message?.turn).toBe(ownTurn ? 2 : 3)
+					const outcome = () => parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")
+					const cancelled = {
+						public_status: "failed",
+						error: { type: "workflow_agent_message_cancelled" },
+					}
+					const timedOut = { public_status: "failed", error: { type: "workflow_agent_timeout" } }
+					const takeBack = Effect.promise(() => session.cancelPendingInput(messageId))
+					const later = (ms: number) =>
+						Effect.suspend(() => {
+							clockMs += ms
+							return drive(2)
+						})
+					if (when.startsWith("no ID")) {
+						const position = parseRunPosition(controller.store.getDetails().position_json)
+						const { message_id: _id, ...sent } = position.active_session ?? {
+							session_id,
+							turn: 3,
+						}
+						controller.store.patchDetails({
+							position_json: JSON.stringify({ ...position, active_session: sent }),
+						})
+					}
+					switch (when) {
+						case "timeout":
+						case "no ID":
+						case "joined": {
+							if (when === "joined") {
+								gate(2).resolve()
+								yield* waitUntil(() => session.getState().turn === 3, "the shared turn")
+							}
+							yield* later(61_000)
+							expect(outcome()).toMatchObject(timedOut)
+							expect(interrupted).toEqual([])
+							expect(session.getState().status).toBe("running")
+							expect(session.listPendingInputs()).toHaveLength(when === "no ID" ? 1 : 0)
+							break
+						}
+						case "cancel": {
+							yield* executor.requestCancel(automationRunId(automationId, 2))
+							expect(controller.store.getRun()?.status).toBe("cancelled")
+							expect(interrupted).toEqual([])
+							expect(session.getState().status).toBe("running")
+							expect(session.listPendingInputs()).toEqual([])
+							break
+						}
+						case "taken back":
+						case "no ID, taken back": {
+							yield* takeBack
+							yield* later(5000)
+							expect(outcome()).toMatchObject(cancelled)
+							break
+						}
+						case "taken back, later turn": {
+							yield* takeBack
+							gate(2).resolve()
+							yield* settled(2)
+							gate(3).resolve()
+							gate(4).resolve()
+							const { turn } = yield* Effect.map(send("Kim's next question"), (sent) =>
+								sent.status === "ok" ? sent : { turn: 0 },
+							)
+							yield* settled(turn)
+							yield* later(5000)
+							expect(outcome()).toMatchObject(cancelled)
+							break
+						}
+						case "taken back, shared": {
+							yield* send("Kim's next question")
+							yield* takeBack
+							gate(2).resolve()
+							gate(3).resolve()
+							yield* settled(3)
+							yield* later(5000)
+							expect(outcome()).toMatchObject(cancelled)
+							break
+						}
+						case "own turn": {
+							yield* later(61_000)
+							expect(outcome()).toMatchObject(timedOut)
+							yield* waitUntil(() => interrupted.length > 0, "the interrupt")
+							expect(interrupted).toEqual([2])
+							break
+						}
+						case "steered": {
+							expect(session.steerPendingInput(messageId, 2)).not.toBeNull()
+							yield* later(5000)
+							expect(controller.store.getRun()?.status).toBe("running")
+							gate(2).resolve()
+							yield* settled(2)
+							yield* later(5000)
+							expect(outcome()).toMatchObject({ public_status: "succeeded", result: "Answer 2" })
+							break
+						}
+						case "ended": {
+							gate(2).resolve()
+							yield* settled(2)
+							yield* send("Kim's question")
+							yield* waitUntil(() => session.getState().status === "running", "Kim's turn")
+							yield* later(61_000)
+							expect(outcome()).toMatchObject({ public_status: "succeeded", result: "Answer 2" })
+							expect(interrupted).toEqual([])
+							expect(session.getState().status).toBe("running")
+							break
+						}
+					}
+					for (let turn = 2; turn < 7; turn += 1) {
+						gate(turn).resolve()
+					}
+				}),
+			{ harness },
 		)
 	})
 

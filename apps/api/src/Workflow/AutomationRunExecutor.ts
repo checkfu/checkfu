@@ -946,9 +946,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			if (pos.active_session !== undefined && pos.active_session !== null) {
 				yield* sessionRunner
-					.sendUserInterrupt({
+					.stopMessage({
 						session_id: SessionId.make(pos.active_session.session_id),
 						workspace_id: WorkspaceId.make(meta.tenantId),
+						turn: pos.active_session.turn,
+						...(pos.active_session.message_id === undefined
+							? {}
+							: { message_id: pos.active_session.message_id }),
 					})
 					.pipe(Effect.ignore)
 			}
@@ -964,9 +968,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					({ state }) =>
 						state.type === "running"
 							? sessionRunner
-									.sendUserInterrupt({
+									.stopMessage({
 										session_id: SessionId.make(state.sessionId),
 										workspace_id: WorkspaceId.make(meta.tenantId),
+										turn: state.turn,
 									})
 									.pipe(Effect.ignore)
 							: Effect.void,

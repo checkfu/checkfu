@@ -172,6 +172,7 @@ export const makeSessionClient = Effect.fnUntraced(function* (
 				call("runnerChangeContext", (s) => s.runnerChangeContext(input)),
 			runnerSendUserInterrupt: (input) =>
 				call("runnerSendUserInterrupt", (s) => s.runnerSendUserInterrupt(input)),
+			runnerStopMessage: (input) => call("runnerStopMessage", (s) => s.runnerStopMessage(input)),
 			runnerAnswerToolConfirmation: (input) =>
 				call("runnerAnswerToolConfirmation", (s) => s.runnerAnswerToolConfirmation(input)),
 			runnerReturnCustomToolResult: (input) =>

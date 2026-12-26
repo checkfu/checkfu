@@ -60,6 +60,7 @@ import type {
 	RunnerSteerQueuedMessageInput,
 	RunnerSteerQueuedMessageResult,
 	SessionObjectShape,
+	StopMessageInput,
 } from "./SessionDoDef.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
 import {
@@ -408,6 +409,11 @@ export interface SessionRunnerService {
 		| { readonly status: "not_found" }
 		| { readonly status: "terminated" }
 	>
+	/**
+	 * Stops one message and no other work of the session: takes it back while it waits, or interrupts the turn
+	 * it started. A turn that another message started goes on, and nothing happens once the turn is over.
+	 */
+	readonly stopMessage: (input: StopMessageInput) => Effect.Effect<void>
 	readonly answerToolConfirmation: (input: {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
@@ -2796,7 +2802,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 		)
 	}
 
-	const sendUserInterrupt: SessionRunnerService["sendUserInterrupt"] = (input) =>
+	const interruptTurn = <L = never>(
+		input: Parameters<SessionRunnerService["sendUserInterrupt"]>[0],
+		/** Asked under the session's lock; an answer leaves the turn alone. */
+		leave?: (stub: SessionStub, turn: number) => Effect.Effect<L | null>,
+	) =>
 		Effect.gen(function* () {
 			const outcome = yield* withSessionLock(
 				input.session_id,
@@ -2827,6 +2837,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}
 					if (details.archived || state.status === "terminated") {
 						return { result: { status: "terminated" as const }, after: null }
+					}
+					const left = leave === undefined ? null : yield* leave(stub, state.turn)
+					if (left !== null) {
+						return { result: left, after: null }
 					}
 					const nowMs = yield* Clock.currentTimeMillis
 					const runtime = decodeSessionRuntimeJson(details.runtime_json)
@@ -2926,6 +2940,36 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			return outcome.result
 		})
+
+	const sendUserInterrupt: SessionRunnerService["sendUserInterrupt"] = (input) =>
+		interruptTurn(input)
+
+	const stopMessage: SessionRunnerService["stopMessage"] = ({
+		session_id,
+		workspace_id,
+		turn,
+		message_id,
+	}) =>
+		interruptTurn({ session_id, workspace_id }, (stub, current) =>
+			Effect.gen(function* () {
+				if (message_id === undefined) {
+					return current === turn ? null : ("left" as const)
+				}
+				if ((yield* stub.cancelPendingInput(message_id)).type !== "gone") {
+					return "left" as const
+				}
+				const page = yield* stub.listEvents({ turn: current, types: ["user.message"], limit: 32 })
+				// The incoming event of a first turn is sent with the message that follows it.
+				const incoming = submittedSessionEventId(session_id, "evt_initial_0")
+				const first = page.data.find(
+					(event) =>
+						event.turn === current &&
+						event.type === "user.message" &&
+						(event.eventId === message_id || event.eventId !== incoming),
+				)
+				return first?.eventId === message_id ? null : ("left" as const)
+			}),
+		).pipe(Effect.asVoid)
 
 	const commitAnswer = (
 		sessionId: SessionId,
@@ -3517,6 +3561,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		steerQueuedMessage,
 		sendSystemMessage,
 		sendUserInterrupt,
+		stopMessage,
 		changeContext,
 		answerToolConfirmation,
 		returnCustomToolResult,
@@ -3848,6 +3893,7 @@ export const makeSessionRunnerRemote = (
 			sessions.forSession(input.session_id).runnerSendSystemMessage(input),
 		sendUserInterrupt: (input) =>
 			sessions.forSession(input.session_id).runnerSendUserInterrupt(input),
+		stopMessage: (input) => sessions.forSession(input.session_id).runnerStopMessage(input),
 		answerToolConfirmation: (input) =>
 			sessions.forSession(input.session_id).runnerAnswerToolConfirmation(input),
 		returnCustomToolResult: (input) =>

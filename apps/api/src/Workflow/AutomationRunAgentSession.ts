@@ -20,23 +20,30 @@ import {
 import type { MessageRefusal } from "../Session/SessionDoDef.ts"
 import type { AutomationId } from "@checkfu/domain/Automation"
 import { SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
+import type { SessionViewSnapshot } from "@checkfu/domain/Session"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { WorkspaceId, AutomationRunStep, AutomationNode } from "@checkfu/sdk/Schemas"
+import * as Cause from "effect/Cause"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import { isObjectUpdating } from "../Placement.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { keyedSession } from "../Session/SessionKey.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
+import type { SessionEventRow } from "../Session/SessionStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type { AutomationConfigRecord, AutomationDetailsRecord } from "./AutomationStore.ts"
 import { storedTriggerContext, parseRunPosition } from "./AutomationRunRecords.ts"
 import type { StoredRunTrigger, StoredRunPosition } from "./AutomationRunRecords.ts"
 import type { makeRunUsage } from "./AutomationRunUsage.ts"
+
+/** How often a step asks whether its message still waits behind another turn. */
+const WAITING_MESSAGE_POLL_SECONDS = 15
 
 /** How often a turn the running-session limit refused is tried again. */
 export const RUNNING_SLOT_POLL = Duration.seconds(1)
@@ -166,6 +173,8 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				readonly opened: true
 				readonly session_id: SessionId
 				readonly turn: number
+				/** The message sent; a session's first turn that belongs to the step alone needs none. */
+				readonly message_id?: string | undefined
 				readonly agent: { readonly id: string; readonly version: number }
 		  }
 		| {
@@ -329,6 +338,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 						opened: true as const,
 						session_id: sessionId,
 						turn: sent.turn,
+						message_id: eventId,
 						agent: { id: agentId, version: agentVersion },
 					}
 				case "concurrency_limited":
@@ -367,6 +377,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 							opened: true as const,
 							session_id: sessionId,
 							turn: 1,
+							message_id: promptId,
 							agent: { id: agentId, version: agentVersion },
 						}
 					}
@@ -439,6 +450,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				opened: true as const,
 				session_id: sessionId,
 				turn: Math.max(1, sent.turn),
+				...(sessionKey === undefined ? {} : { message_id: eventId }),
 				agent: { id: agentId, version: agentVersion },
 			}
 		})
@@ -585,27 +597,121 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		return yield* startFirstTurn()
 	})
 
-	const readSettledAgentTurn = Effect.fnUntraced(function* (
+	/** The turn that holds a step's message now, or null once the message was taken back. */
+	const turnOfMessage = Effect.fnUntraced(function* (
 		sessionId: SessionId,
 		turn: number,
+		messageId: string | undefined,
+	) {
+		const session = sessions.forSession(sessionId)
+		const run = messageId === undefined ? null : yield* session.getRunForEvent(messageId)
+		if (run !== null) {
+			return run.turn
+		}
+		const { data } = yield* session.listEvents({
+			turn,
+			types: ["user.message", "user.message_cancelled"],
+			limit: 100,
+		})
+		const events = data.filter((event) => event.turn === turn)
+		// Without its ID, a message is known to be gone only when no other waits for the same turn.
+		return events.some((event) =>
+			messageId === undefined
+				? event.type === "user.message_cancelled"
+				: event.eventId === `${messageId}_cancelled`,
+		) &&
+			(messageId !== undefined || !events.some(({ type }) => type === "user.message"))
+			? null
+			: turn
+	})
+
+	const readSettledAgentTurn = Effect.fnUntraced(function* (
+		sessionId: SessionId,
+		sentFor: number,
+		messageId: string | undefined,
 		agent: { readonly id: string; readonly version: number },
 		timeoutSeconds: number,
 		workspaceId: WorkspaceId,
 		/** only asks whether the turn has settled; undefined while it runs and is not yet overdue */
 		ask?: { readonly overdue: boolean },
 	) {
-		const settled = yield* sessionRunner.waitForTurnSettlement(
-			sessionId,
-			turn,
-			ask === undefined ? Duration.seconds(timeoutSeconds) : Duration.zero,
-		)
-		if (!settled.settled) {
+		let turn = sentFor
+		let turnEvents: ReadonlyArray<SessionEventRow> = []
+		let snapshot: SessionViewSnapshot | null = null
+		let waitedSeconds = 0
+		for (;;) {
+			// A message that waits behind another turn can be taken back or handed to it, which no turn's end tells.
+			const waits: boolean = waitedSeconds === 0 || (snapshot?.turn ?? turn) < turn
+			const seconds: number =
+				ask === undefined
+					? Math.min(
+							timeoutSeconds - waitedSeconds,
+							waits ? WAITING_MESSAGE_POLL_SECONDS : Infinity,
+						)
+					: 0
+			const waited: Effect.Success<ReturnType<typeof sessionRunner.waitForTurnSettlement>> =
+				yield* sessionRunner.waitForTurnSettlement(sessionId, turn, Duration.seconds(seconds))
+			waitedSeconds += seconds
+			snapshot = waited.snapshot
+			const over: boolean = waited.settled || (snapshot?.turn ?? 0) > turn
+			if (over) {
+				const page = yield* sessions.forSession(sessionId).listEvents({
+					order: "desc",
+					turn,
+					types: SETTLEMENT_EVENTS,
+					limit: 32,
+				})
+				// A session object still on the previous release lists every turn.
+				turnEvents = page.data.filter((ev) => ev.turn === turn)
+			}
+			// The turn can hold other people's messages too, so its end alone does not say that it read this one.
+			if (
+				over
+					? messageId !== undefined || turnEvents.length === 0
+					: (snapshot?.turn ?? turn) !== turn
+			) {
+				const holder = yield* turnOfMessage(sessionId, turn, messageId)
+				if (holder === null) {
+					return {
+						exit: "error" as const,
+						session_id: sessionId,
+						agent,
+						error: {
+							type: "workflow_agent_message_cancelled",
+							message:
+								"The step's message was taken back before the agent read it. Rerun it if that was not intended.",
+						},
+					}
+				}
+				if (holder !== turn) {
+					turn = holder
+					continue
+				}
+			}
+			if (over) {
+				break
+			}
 			if (ask?.overdue === false) {
 				return undefined
 			}
-			yield* sessionRunner
-				.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
-				.pipe(Effect.ignoreCause)
+			if (ask === undefined && waitedSeconds < timeoutSeconds) {
+				continue
+			}
+			const updating = yield* sessionRunner
+				.stopMessage({
+					session_id: sessionId,
+					workspace_id: workspaceId,
+					turn: sentFor,
+					...(messageId === undefined ? {} : { message_id: messageId }),
+				})
+				.pipe(
+					Effect.as(false),
+					Effect.catchCause((cause) => Effect.succeed(isObjectUpdating(Cause.squash(cause)))),
+				)
+			// The session's object is still on the release before this one, so the step asks again.
+			if (updating && ask !== undefined) {
+				return undefined
+			}
 			return {
 				exit: "error" as const,
 				session_id: sessionId,
@@ -616,14 +722,6 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				},
 			}
 		}
-		const page = yield* sessions.forSession(sessionId).listEvents({
-			order: "desc",
-			turn,
-			types: SETTLEMENT_EVENTS,
-			limit: 32,
-		})
-		// A session object still on the previous release lists every turn.
-		const turnEvents = page.data.filter((ev) => ev.turn === turn)
 		const agentMsg = turnEvents.find((ev) => ev.type === "agent.message")
 		const output =
 			agentMsg === undefined
@@ -645,7 +743,10 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		const stopType =
 			idlePayload?.interrupted_by_user === true ? "interrupted" : idlePayload?.stop_reason?.type
 
-		if (settled.snapshot?.requires_action === true || stopType === "requires_action") {
+		if (
+			(snapshot?.turn === turn && snapshot.requires_action === true) ||
+			stopType === "requires_action"
+		) {
 			return {
 				exit: "needs_action" as const,
 				session_id: sessionId,

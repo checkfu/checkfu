@@ -224,6 +224,15 @@ type RunnerSendUserInterruptResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "terminated" }
 
+/** Wire-safe input payload for `SessionDO.runnerStopMessage`. */
+export interface StopMessageInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	/** The turn the message was sent for. Without a message ID, this turn alone is stopped. */
+	readonly turn: number
+	readonly message_id?: string
+}
+
 /** Wire-safe input payload for `SessionDO.runnerAnswerToolConfirmation`. */
 interface RunnerAnswerToolConfirmationInput {
 	readonly session_id: SessionId
@@ -646,6 +655,7 @@ export type SessionObjectShape = {
 	readonly runnerSendUserInterrupt: (
 		input: RunnerSendUserInterruptInput,
 	) => Effect.Effect<RunnerSendUserInterruptResult>
+	readonly runnerStopMessage: (input: StopMessageInput) => Effect.Effect<void>
 	readonly runnerAnswerToolConfirmation: (
 		input: RunnerAnswerToolConfirmationInput,
 	) => Effect.Effect<RunnerAnswerToolConfirmationResult>

@@ -201,6 +201,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 							const reply = yield* readSettledAgentTurn(
 								SessionId.make(sessionId),
 								turn,
+								undefined,
 								agent,
 								timeoutSeconds,
 								params.workspaceId,
@@ -336,6 +337,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 									opened: true as const,
 									session_id: SessionId.make(sent.session_id),
 									turn: sent.turn,
+									message_id: sent.message_id,
 									agent: sent.agent,
 									since: sent.since,
 									criteria: sent.criteria,
@@ -372,6 +374,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 						}
 					}
 					let turn = opened.turn
+					let messageId = opened.message_id
 					const sessionId = opened.session_id
 					const criteria = node.criteria
 					const trace: Array<CriteriaAttemptRecord> = [...(resumed?.criteria ?? [])]
@@ -385,6 +388,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 							active_session: {
 								session_id: sessionId,
 								turn,
+								...(messageId === undefined ? {} : { message_id: messageId }),
 								node: id,
 								visit,
 								agent: opened.agent,
@@ -399,6 +403,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 						const reply = yield* readSettledAgentTurn(
 							sessionId,
 							turn,
+							messageId,
 							opened.agent,
 							timeoutSeconds,
 							params.workspaceId,
@@ -575,13 +580,14 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 								},
 							}
 						}
+						const revisionId = `workflow-revision/${params.runId}/${nodeVisitKey(id, visit)}/${attempt}`
 						const sent = yield* whenRunningSlotFrees(
 							sessionRunner.sendUserMessage({
 								session_id: sessionId,
 								workspace_id: params.workspaceId,
 								automationId: params.automationId,
 								text: revisionMessage,
-								event_id: `workflow-revision/${params.runId}/${nodeVisitKey(id, visit)}/${attempt}`,
+								event_id: revisionId,
 							}),
 							(result) => result.status === "concurrency_limited",
 							node.timeout ?? 3600,
@@ -609,6 +615,7 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 							}
 						}
 						turn = sent.turn
+						messageId = revisionId
 						sentAt = undefined
 					}
 				}).pipe(

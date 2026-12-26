@@ -265,6 +265,7 @@ export const StoredRunPositionSchema = Schema.Struct({
 			Schema.Struct({
 				session_id: Schema.String,
 				turn: Schema.Finite,
+				message_id: Schema.optionalKey(Schema.String),
 				node: Schema.optionalKey(Schema.String),
 				visit: Schema.optionalKey(Schema.Finite),
 				agent: Schema.optionalKey(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
@@ -518,6 +519,8 @@ export interface StoredRunPosition {
 	readonly active_session?: {
 		readonly session_id: string
 		readonly turn: number
+		/** The step's message. A run started before runs kept it has none, and a session's first turn needs none. */
+		readonly message_id?: string
 		readonly node?: string
 		readonly visit?: number
 		readonly agent?: { readonly id: string; readonly version: number }
