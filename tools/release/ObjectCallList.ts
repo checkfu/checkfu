@@ -327,6 +327,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"Connection.rewrapSecrets answer.ran is new and optional",
 			"EnvironmentMachine.max_awake_seconds is new and optional",
 			"EnvironmentWork.heartbeat argument 3 (stopping) is new and optional",
+			"EnvironmentWork.heartbeat argument 4 (notReceived) is new and optional",
 			"EnvironmentWork.lease argument 4 (mounts) is new and optional",
 			"FileObjects.partUpload answer.joined is new and optional",
 			"HarnessRecoveredTurn.model_fallbacks is new and optional",
