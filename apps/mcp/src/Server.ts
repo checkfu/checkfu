@@ -397,6 +397,7 @@ const QUERY_SYNONYMS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
 	["secret", ["credential", "vault"]],
 	["spend", ["budget", "usage"]],
 	["spending", ["budget", "usage"]],
+	["split", ["experiment"]],
 	["start", ["create"]],
 	["transcript", ["event"]],
 	["undo", ["rollback", "restore"]],
@@ -411,6 +412,7 @@ const synonymsOf = (term: string): ReadonlyArray<string> =>
 const queryTerms = (query: string): ReadonlyArray<string> =>
 	query
 		.toLowerCase()
+		.replaceAll(/\ba\/?b[ -]test(?:s|ing)?\b/gu, "experiment")
 		.split(/\s+/u)
 		.map((term) => term.replaceAll(/^[^\w/{]+|[^\w/}]+$/gu, ""))
 		.filter((term) => term.length > 0 && !QUERY_FILLER.has(term))
