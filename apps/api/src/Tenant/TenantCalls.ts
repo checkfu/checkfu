@@ -349,8 +349,7 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 			s().expireFileReservation(id, reservation, nowMs),
 		),
 	pendingSessionCleanup: (workspace) => Effect.sync(() => s().pendingSessionCleanup(workspace)),
-	confirmSessionCleanup: (workspace, id) =>
-		Effect.sync(() => s().confirmSessionCleanup(workspace, id)),
+	confirmSessionCleanup: (...input) => Effect.sync(() => s().confirmSessionCleanup(...input)),
 	beginRecordErasure: (workspaceId) => Effect.sync(() => s().beginRecordErasure(workspaceId)),
 	confirmBytePurge: (kind, id) => Effect.sync(() => s().confirmBytePurge(kind, id)),
 	listFiles: (options) =>

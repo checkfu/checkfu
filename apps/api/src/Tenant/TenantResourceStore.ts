@@ -944,6 +944,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				DELETED,
 			)
 			if (deleted !== undefined) {
+				deleteFile(input.id, ts, input.workspace_id)
 				return { status: "session_deleted" as const }
 			}
 			const expiresAt = input.expires_in_seconds > 0 ? ts + input.expires_in_seconds * 1000 : null

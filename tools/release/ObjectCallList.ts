@@ -680,6 +680,11 @@ export const acceptedCallChanges: ReadonlyArray<{
 		changes: ["SessionDeletionMarkerPayload.terminated_webhook.turn is new and optional"],
 	},
 	{
+		reason:
+			"The workspace's object answers it for an output of a session that was deleted. An API Worker or session of the previous release records no File and answers as for one whose ID is taken; the workspace's object removes the bytes itself.",
+		changes: ['TenantFileCreateResult may now be status="session_deleted"'],
+	},
+	{
 		reason: "The value is only a key.",
 		changes: ["WorkspaceTaskId is no longer `native-step:${string}`"],
 	},
