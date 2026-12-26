@@ -84,13 +84,13 @@ export const HistoryStoresLive = HttpApiBuilder.group(CheckfuApi, "history_store
 					const tenant = tenants.forTenant(workspace)
 					const before = yield* tenant.getHistoryStore(workspace, id)
 					const deleted = yield* tenant.writeHistoryStore(workspace, id, null)
-					if (deleted && before !== null) {
+					if (deleted) {
 						yield* auditSavedChange({
 							workspace_id: workspace,
 							action: "history_store.deleted",
 							resource_id: id,
 							change: yield* randomId(random, "del"),
-							detail: recorded(before.store),
+							detail: before === null ? {} : recorded(before.store),
 						})
 					}
 					return { id, deleted }
