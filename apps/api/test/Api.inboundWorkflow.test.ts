@@ -3548,7 +3548,8 @@ it(
 			.toString("hex")
 		// Keyed by the token of the interaction asked about, because one that is put off is sent again later.
 		const answers = new Map<string, Response | null>()
-		const calls: Array<{ readonly buttons: boolean; readonly token: string }> = []
+		/** The button IDs of each request that was sent, or that it went as text. */
+		const calls: Array<{ readonly token: string; readonly sent: string }> = []
 		const { layer, closeAll } = makePiDurableTestLayer(
 			async (model) => ({
 				...makeAssistantReply(model, null, "", 1, 1),
@@ -3583,10 +3584,12 @@ it(
 								host.layer,
 								Layer.succeed(ChannelNetwork, async (input, init) => {
 									const request = new Request(input, init)
-									const body = (await request.json()) as { readonly components?: unknown }
-									const buttons = body.components !== undefined
+									const ids = [...(await request.text()).matchAll(/"custom_id":"([^"]+)"/gu)].map(
+										([, id]) => id,
+									)
+									const buttons = ids.length > 0
 									const token = /interaction-token-\d+/u.exec(request.url)?.[0] ?? ""
-									calls.push({ buttons, token })
+									calls.push({ token, sent: buttons ? ids.join(" ") : "text" })
 									const answer = buttons ? answers.get(token) : undefined
 									if (buttons) {
 										answers.delete(token)
@@ -3631,12 +3634,15 @@ it(
 						credential: { vault_id: "vault-fixture", credential_id: "discord-bot-fixture" },
 					})
 					let asked = 0
-					/** What the chat sees for one call that waits for a person, when Discord answers the buttons so. */
-					const ask = Effect.fnUntraced(function* (answer: Response | null) {
+					/**
+					 * What the chat is sent for one call that waits for a person, when Discord answers the first
+					 * buttons so and takes what follows. It waits for `sends` requests, however slow the machine is.
+					 */
+					const ask = Effect.fnUntraced(function* (answer: Response | null, sends = 1) {
 						asked += 1
 						const token = `interaction-token-${asked}`
 						answers.set(token, answer)
-						const sent = () => calls.filter((call) => call.token === token)
+						const sent = () => calls.flatMap((call) => (call.token === token ? [call.sent] : []))
 						const body = JSON.stringify({
 							type: 2,
 							id: `140000000000000000${asked}`,
@@ -3662,24 +3668,38 @@ it(
 							},
 						})
 						expect(yield* Effect.promise(() => response.json())).toEqual({ type: 5 })
-						for (let step = 0; step < 100 && sent().length === 0; step += 1) {
+						for (let step = 0; step < 400 && sent().length < sends; step += 1) {
 							yield* host.fire
 							yield* Effect.sleep("50 millis")
 						}
-						// The text that stands in for refused buttons follows them in the same job.
-						yield* host.fire
-						return sent().map(({ buttons }) => (buttons ? "buttons" : "text"))
+						const [first] = sent()
+						expect(first).toMatch(/^y:\S+ n:\S+$/u)
+						return sent().map((each) => (each === first ? "buttons" : each))
 					})
 					const posted = { id: "1500000000000000001" }
-					expect(yield* ask(Response.json(posted))).toEqual(["buttons"])
-					expect(yield* ask(null)).toEqual(["buttons"])
-					expect(yield* ask(Response.json(posted, { status: 401 }))).toEqual(["buttons"])
-					expect(yield* ask(Response.json(posted, { status: 429 }))).toEqual(["buttons"])
-					expect(yield* ask(Response.json(posted, { status: 503 }))).toEqual(["buttons"])
-					expect(yield* ask(Response.json({}))).toEqual(["buttons", "text"])
-					expect(yield* ask(Response.json(posted, { status: 400 }))).toEqual(["buttons", "text"])
+					const once = ["buttons"]
+					expect(yield* ask(Response.json(posted))).toEqual(once)
+					expect(yield* ask(null)).toEqual(once)
+					expect(yield* ask(Response.json(posted, { status: 401 }))).toEqual(once)
+					// Put off, the same buttons are sent again, and no text.
+					const again = ["buttons", "buttons"]
+					expect(yield* ask(Response.json(posted, { status: 429 }), 2)).toEqual(again)
+					expect(yield* ask(Response.json(posted, { status: 503 }), 2)).toEqual(again)
+					const inText = ["buttons", "text"]
+					expect(yield* ask(Response.json({}), 2)).toEqual(inText)
+					expect(yield* ask(Response.json(posted, { status: 400 }), 2)).toEqual(inText)
 					// Only a 200 stands for a posted message here.
-					expect(yield* ask(Response.json(posted, { status: 201 }))).toEqual(["buttons", "text"])
+					expect(yield* ask(Response.json(posted, { status: 201 }), 2)).toEqual(inText)
+					// Nothing more is sent for any of them, though every wait of a retry is over.
+					const before = [...calls]
+					const now = Date.now.bind(Date)
+					const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 10 * 60 * 1000)
+					yield* Effect.addFinalizer(() => Effect.sync(() => clock.mockRestore()))
+					for (let step = 0; step < 10; step += 1) {
+						yield* host.fire
+						yield* Effect.sleep("20 millis")
+					}
+					expect(calls).toEqual(before)
 				}).pipe(Effect.provide(layer), Effect.scoped),
 			)
 		} finally {
