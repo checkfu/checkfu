@@ -1279,6 +1279,116 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 	)
 
 	it(
+		"admits, charges and records the summary of an idle session's compact as one model request",
+		{ timeout: 120_000 },
+		async () => {
+			const created = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Compact Workspace" },
+			})
+			const headers = { [WORKSPACE_HEADER]: created.body.id }
+			const post = <T>(path: string, body: unknown) =>
+				apiJson<T>(path, { method: "POST", headers, body })
+			const get = async <T>(path: string) => (await apiJson<T>(path, { headers })).body
+			const agent = await post<{ readonly id: string }>("/v1/agents", {
+				name: "Compact Agent",
+				model: TEST_MODEL,
+			})
+			const environment = await post<{ readonly id: string }>("/v1/environments", {
+				name: "Compact Env",
+			})
+			const session = await post<{ readonly id: string }>("/v1/sessions", {
+				agent: agent.body.id,
+				environment_id: environment.body.id,
+			})
+			expect(session.status).toBe(201)
+			const path = `/v1/sessions/${session.body.id}`
+			const budget = await post<{ readonly id: string }>("/v1/budgets", {
+				name: "Summary cap",
+				scope_kind: "workspace",
+				metric: "total_tokens",
+				window_kind: "daily",
+				soft_limit: 1,
+				hard_limit: 10_000_000,
+				action: "block",
+			})
+			expect(budget.status).toBe(201)
+			const budgetPath = `/v1/budgets/${budget.body.id}`
+
+			interface Run {
+				readonly id: string
+				readonly status: string
+				readonly cost: unknown
+			}
+			const say = async (prompt: string) => {
+				const run = await post<Run>(`${path}/runs`, { prompt, wait: true, timeout_ms: 30_000 })
+				expect(run.body).toMatchObject({ status: "completed" })
+				return run.body
+			}
+			for (let turn = 1; turn <= 6; turn += 1) {
+				await say(`[reply:Noted ${turn}] ${"filler words ".repeat(1200)}`)
+			}
+			const last = await say(`[reply:Noted 7] ${"filler words ".repeat(1200)}`)
+
+			interface Usage {
+				readonly requests_started: number
+				readonly requests_settled: number
+				readonly known_cost_micro_usd: number
+			}
+			const spent = () =>
+				get<{ readonly spent_units: number }>(budgetPath).then((read) => read.spent_units)
+			const sent = fakeOpenAI.requests.length
+			const before = await get<Usage>(`${path}/usage`)
+			await expect.poll(spent, { timeout: 15_000 }).toBeGreaterThan(20_000)
+			const spentBefore = await spent()
+			// One key throughout: a refusal keeps no result, so the same key works once there is room.
+			const compact = () =>
+				apiJson<{ readonly error?: { message: string } }>(`${path}/compact`, {
+					method: "POST",
+					headers: { ...headers, "idempotency-key": "compact-once" },
+					body: {},
+				})
+
+			// A budget refuses the summary by name, before the provider is asked.
+			expect((await post(budgetPath, { hard_limit: 2 })).status).toBe(200)
+			const capped = await compact()
+			expect(capped.status).toBe(429)
+			expect(capped.body.error?.message).toContain('Budget "Summary cap"')
+			expect((await post(budgetPath, { hard_limit: 10_000_000 })).status).toBe(200)
+			expect((await post(path, { model_spend_limit_micro_usd: 1 })).status).toBe(200)
+			const limited = await compact()
+			expect(limited.status).toBe(429)
+			expect(limited.body.error?.message).toContain("model_spend_limit_micro_usd")
+			expect((await post(path, { model_spend_limit_micro_usd: null })).status).toBe(200)
+			expect(fakeOpenAI.requests.length).toBe(sent)
+			expect(await get<Usage>(`${path}/usage`)).toEqual(before)
+
+			expect(await compact()).toMatchObject({
+				status: 200,
+				body: { change: "compact", changed: true },
+			})
+			expect(fakeOpenAI.requests.length).toBe(sent + 1)
+			const after = await get<Usage>(`${path}/usage`)
+			expect(after.requests_started).toBe(before.requests_started + 1)
+			expect(after.requests_settled).toBe(after.requests_started)
+			expect(after.known_cost_micro_usd).toBeGreaterThan(before.known_cost_micro_usd)
+			await expect.poll(spent, { timeout: 15_000 }).toBeGreaterThan(spentBefore)
+
+			// The repeat of a lost answer gets the first result and pays for nothing.
+			expect(await compact()).toMatchObject({
+				status: 200,
+				body: { change: "compact", changed: true },
+			})
+			expect(fakeOpenAI.requests.length).toBe(sent + 1)
+			expect(await get<Usage>(`${path}/usage`)).toEqual(after)
+
+			// The summary is the session's, not the last run's, and the session goes on.
+			expect((await get<Run>(`${path}/runs/${last.id}`)).cost).toEqual(last.cost)
+			await say("[reply:Still here]")
+		},
+	)
+
+	it(
 		"triggers post-debit 2x runaway abort in settleWorkspaceBudgets and blocks subsequent calls via live workspaceBudgetAdmission",
 		{ timeout: 60_000 },
 		async () => {

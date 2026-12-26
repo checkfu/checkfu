@@ -36,7 +36,7 @@ import type {
 	RunBudgetStanding,
 } from "./AutomationStore.ts"
 
-export type AutomationStub = Omit<AutomationObjectShape, "dispatchPlatform">
+export type AutomationStub = Omit<AutomationObjectShape, "dispatchPlatform" | "dispatchProduced">
 export type AutomationRunStub = AutomationRunObjectShape
 
 /** How a run object still on v0.0.9 ends its run, whether or not the run had already ended. */
@@ -150,8 +150,14 @@ export const AutomationClientLive = Layer.effect(
 				runOfSlot: (slotId) =>
 					call("runOfSlot", (s) => s.runOfSlot(slotId)).pipe(whenUpdating(Effect.succeed(null))),
 				releaseRun: (runId, status) => call("releaseRun", (s) => s.releaseRun(runId, status)),
+				countRun: (runId, settlement) => call("countRun", (s) => s.countRun(runId, settlement)),
 				pauseAfterRun: (runId, reason) =>
 					call("pauseAfterRun", (s) => s.pauseAfterRun(runId, reason)),
+				// An object still on the release before this one keeps no outcome; its next run gives it one.
+				recordRunEnd: (runId, outcome) =>
+					call("recordRunEnd", (s) => s.recordRunEnd(runId, outcome)).pipe(
+						whenUpdating(Effect.void),
+					),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
 				patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
 				recordVersion: (input) => call("recordVersion", (s) => s.recordVersion(input)),
@@ -304,9 +310,17 @@ export const AutomationClientLive = Layer.effect(
 			forAutomation,
 			forRun,
 			dispatchPlatform: (page) =>
-				Effect.suspend(() =>
-					run(automationStubs("platform:" + page.event.workspaceId).dispatchPlatform(page)),
-				),
+				Effect.suspend(() => {
+					const dispatcher = automationStubs("platform:" + page.event.workspaceId)
+					const { eventType, originTurn, originRunId } = page.event
+					// An object on older code ignores these fields and could loop. It lacks this method, so
+					// it refuses the event. It has always had a Session's own events, and keeps them.
+					return (originTurn === undefined && originRunId === undefined) ||
+						eventType === "session.status_idled" ||
+						eventType === "session.status_terminated"
+						? run(dispatcher.dispatchPlatform(page))
+						: run(dispatcher.dispatchProduced(page))
+				}),
 		} satisfies AutomationClientService
 	}),
 )
@@ -361,7 +375,9 @@ export const makeAutomationClientFromStores = (
 			forgetRunInput: (runId) => Effect.promise(() => s().forgetRunInput(runId)),
 			runOfSlot: (slotId) => runSync(() => s().runOfSlot(slotId)),
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
+			countRun: (runId, settlement) => runSync(() => s().countRun(runId, settlement)),
 			pauseAfterRun: (runId, reason) => runSync(() => s().pauseAfterRun(runId, reason)),
+			recordRunEnd: (runId, outcome) => runSync(() => s().recordRunEnd(runId, outcome)),
 			getDetails: () => runSync(() => s().getDetails()),
 			patchDetails: (patch) =>
 				Effect.flatMap(tenantClient, (client) =>

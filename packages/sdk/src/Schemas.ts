@@ -975,7 +975,7 @@ export const AgentStreamIdleTimeoutSeconds = Schema.Int.check(
 		maximum: MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS,
 	}),
 ).annotate({
-	description: `A model stream that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended, and the turn records a model_stream_idle failure. ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} when left out. Pinned into each agent version.`,
+	description: `A model request that sends nothing for this many seconds (${MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} to ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS}) is ended. If its answer had not started, the turn moves to the next model in model.fallbacks, or asks the same model once more when none is left. The turn fails with model_stream_idle when the last request stays silent too, when the answer had already started, or at once under a spend cap. ${MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS} when left out. Pinned into each agent version.`,
 })
 
 export const MIN_AGENT_IDENTICAL_TOOL_CALLS = 2
@@ -2640,7 +2640,27 @@ export const RunModelSpendLimit = MicroUsd.annotate({
 
 /** Whether the machine of a session is up, what keeps it up, and when it stops. */
 export const SessionMachine = Schema.Union([
-	Schema.Struct({ state: Schema.Literal("asleep") }),
+	Schema.Struct({
+		state: Schema.Literal("asleep").annotate({
+			description:
+				"No machine runs. The next command starts one from the last save. That save is from when the machine stopped, unless the machine was lost: then later changes are gone, and the session's next command says so.",
+		}),
+	}),
+	Schema.Struct({
+		state: Schema.Literal("unknown").annotate({
+			description:
+				"The machine was up, and its self-hosted runner has not called for more than 45 seconds. Whether something still runs in it is not known, and settled does not count it. Start the runner again to reach the machine.",
+		}),
+		runner_seen_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
+			description: "When a runner of the environment last called; null when no call is on record.",
+		}),
+	}),
+	Schema.Struct({
+		state: Schema.Literal("unreadable").annotate({
+			description:
+				"The state could not be read, also when the session may have used no machine. Read the session again.",
+		}),
+	}),
 	Schema.Struct({
 		state: Schema.Literal("awake"),
 		reason: Schema.Literals(["command", "background_process", "idle_timer"]).annotate({
@@ -2660,11 +2680,11 @@ export const SessionSnapshot = Schema.Struct({
 	services: Schema.optionalKey(Schema.Array(EnvironmentServiceStatus).check(Schema.isMaxLength(8))),
 	machine: Schema.optionalKey(SessionMachine).annotate({
 		description:
-			"The state of the session's machine. Present when one session is read and it has used a machine; lists leave it out.",
+			"The state of the session's machine. Present when one session is read and it has used a machine, or its state could not be read; lists leave it out.",
 	}),
 	settled: Schema.optionalKey(Schema.Boolean).annotate({
 		description:
-			"Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out.",
+			"Whether nothing more happens in the session until someone acts: no turn runs or is about to start, no subagent session runs, and no background process runs. A machine whose runner stopped calling is not counted. False when the session's machine does not answer. A session waiting for a tool approval or result is settled, as is one whose next message is scheduled for later. Present when one session is read; lists leave it out.",
 	}),
 	id: SessionId,
 	type: Schema.Literal("session"),
@@ -3157,6 +3177,10 @@ export const AutomationWorkflowUsage = Schema.Struct({
 		"Recorded steps and workflow tool invocations across settled runs since workflow metering started.",
 })
 export type AutomationWorkflowUsage = typeof AutomationWorkflowUsage.Type
+
+/** How an automation run ended. */
+export const AutomationLastRunOutcome = Schema.Literals(["succeeded", "failed", "cancelled"])
+export type AutomationLastRunOutcome = typeof AutomationLastRunOutcome.Type
 
 export const AutomationSnapshot = Schema.Struct({
 	id: AutomationId,
@@ -4664,7 +4688,7 @@ export const BudgetEffect = Schema.Struct({
 	daily_average_units: Schema.optionalKey(
 		Schema.NullOr(NonNegativeInt).annotate({
 			description:
-				"What the budget's scope used per day over the last seven days, in units of its metric. Null for storage_bytes. Left out for a key without usage:read, because it is usage.",
+				"What the budget's scope used per day over the last seven days, in units of its metric. A scope whose first use is more recent is averaged over the UTC days since then, today included. Null for storage_bytes. Left out for a key without usage:read, because it is usage.",
 		}),
 	),
 	reaches_limit_at: Schema.optionalKey(
@@ -4858,13 +4882,19 @@ export const ListUsageResponse = Schema.Struct({
 	storage: Schema.NullOr(UsageStorage)
 		.annotate({
 			description:
-				"The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session or automation, since storage belongs to the workspace.",
+				"The workspace's latest storage count at or before `to`. Null before the first count, and for a read filtered by agent, session, automation or actor, since storage belongs to the workspace.",
 		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	groups: Schema.optionalKey(
 		Schema.Array(UsageGroup).annotate({
 			description:
 				"Totals per group_by value, highest cost first, at most 100. Present only when group_by is set. A null key holds requests that have no such resource.",
+		}),
+	),
+	groups_truncated: Schema.optionalKey(
+		Schema.Literal(true).annotate({
+			description:
+				"True when more than 100 groups match, so that groups leaves some out; totals still counts them. Absent otherwise. Filter by agent_id, session_id or actor to read one that is left out.",
 		}),
 	),
 	data: Schema.Array(UsageEntry),

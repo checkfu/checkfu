@@ -5,6 +5,9 @@ import {
 } from "@checkfu/sdk/fetch"
 import { DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Select } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import * as stylex from "@stylexjs/stylex"
 import { Command, Component, Head, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
@@ -13,6 +16,8 @@ import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { getActiveWorkspaceId } from "../workspace-selection.ts"
+
+const styles = stylex.create({ role: { minWidth: "8rem" } })
 
 const Updated = Query.Tag("dashboard/Members")
 const roles = ["viewer", "member", "admin", "owner"] as const
@@ -144,13 +149,21 @@ export const Members = Html.component({
 							rowKey: (row) => row.id,
 							empty: "No members in this workspace.",
 							columns: [
-								{ key: "name", heading: "Name", cell: (row) => row.display_name },
-								{ key: "identifier", heading: "Identifier", cell: (row) => row.identifier },
+								{
+									key: "name",
+									heading: "Name",
+									cell: (row) => h.span.attrs(sx(ui.cellText)).children(row.display_name),
+								},
+								{
+									key: "identifier",
+									heading: "Identifier",
+									cell: (row) => h.span.attrs(sx(ui.cellText)).children(row.identifier),
+								},
 								{
 									key: "role",
 									heading: "Role",
 									cell: ({ id, identifier, role }) =>
-										Select(h)
+										Select(h, { style: styles.role })
 											.attr("aria-label", "Role for " + identifier)
 											.disabled(busy || pending !== null)
 											.value(pending?._tag === "Role" && pending.id === id ? pending.role : role)

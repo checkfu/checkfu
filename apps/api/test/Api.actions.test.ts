@@ -47,6 +47,7 @@ import {
 	readSseUntil,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
+import { forgottenReceipts } from "./helpers/ForgottenReceipts.ts"
 import type { TestMcpTool } from "./helpers/ApiHarness.ts"
 
 const DOCS = { type: "url", name: "docs", url: "https://docs.mcp.example/mcp" }
@@ -1170,6 +1171,32 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
+	it("keeps a call waiting for its approval when the message that led to it is repeated without its receipt", async () => {
+		const { forget, wrapSessionClient } = forgottenReceipts()
+		await world(
+			(call) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					const asked = { id: "asked", ...message("deploy") }
+					yield* send(call, id, [asked])
+					const paused = yield* until(call, id, waiting(1), "no pause")
+					const use = find(paused, "agent.mcp_tool_use")
+					forget()
+					expect(yield* send(call, id, [asked])).toMatchObject({
+						status: 200,
+						body: { data: [{ turn: 1 }] },
+					})
+					expect((yield* events(call, id)).map((e) => e.type)).not.toContain("user.interrupt")
+					expect((yield* send(call, id, [confirm(use.tool_use_id, "allow")])).status).toBe(200)
+					const all = yield* until(call, id, ended, "turn did not end")
+					expect(all.filter((e) => e.type === "user.message")).toHaveLength(1)
+					expect(ran).toEqual(["prod"])
+				}),
+			undefined,
+			{ wrapSessionClient },
+		)
+	}, 30_000)
+
 	it("tells the model a call was denied, with the person's reason, and never runs it", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
@@ -1897,9 +1924,11 @@ describe("tool calls that wait on an answer", () => {
 						.at(-1),
 				).toMatchObject({
 					stop_reason: { type: "end_turn" },
+					interrupted: true,
 					cancelled_event_ids: [use.id],
 				})
 				expect(idles(all).at(-1)).toMatchObject({ turn: 2, stop_reason: { type: "end_turn" } })
+				expect(idles(all).at(-1)).not.toHaveProperty("interrupted")
 				expect(lastMessage(all)).toBe("echo hurry")
 				const hurry = all.filter(({ type }) => type === "user.message").at(1)
 				expect(find(all, "user.interrupt").seq).toBeLessThan(hurry?.seq ?? 0)

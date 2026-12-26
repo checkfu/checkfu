@@ -14,7 +14,8 @@ import type {
 	StartRunInternalExtra,
 } from "./AutomationRunExecutorService.ts"
 import { ADMISSION_CHECK_INTERVAL_MS, deterministicScheduleSlotId } from "./AutomationStore.ts"
-import { patchAutomationStats, parseRunTrigger } from "./AutomationRunRecords.ts"
+import type { RunDetailsPatch } from "./AutomationStore.ts"
+import { parseRunTrigger } from "./AutomationRunRecords.ts"
 import type {
 	PublicRunStatus,
 	StoredRunTrigger,
@@ -244,7 +245,6 @@ export const makeRunStart = ({
 			if (admission.runNumber === undefined) {
 				yield* autoStub.patchDetails({ runs_count: runNumber })
 			}
-			yield* patchAutomationStats(autoStub, (cur) => ({ ...cur, last_run_at: nowMs }))
 
 			const sessionId = sessionIdOfNextRun(input.automation_id, runNumber - 1)
 			const storedTrigger: StoredRunTrigger = {
@@ -289,15 +289,7 @@ export const makeRunStart = ({
 			const runStub = automations.forRun(runId)
 			const normalDeadline = yield* AutomationRunDeadline
 			const deadlineSeconds = workflowRunDeadlineSeconds(graphJson || undefined, normalDeadline)
-			const meta = yield* runStub.initRun({
-				runId,
-				automationId: input.automation_id,
-				tenantId: input.workspace_id,
-				triggerJson: JSON.stringify(storedTrigger),
-				graphJson,
-			})
-			unheldRunId = undefined
-			yield* runStub.patchDetails({
+			const runDetails = {
 				automation_version: revision,
 				trigger_type: input.trigger_type,
 				delivery_body: sourceDelivery === undefined ? null : JSON.stringify(sourceDelivery),
@@ -321,7 +313,19 @@ export const makeRunStart = ({
 								source_run_id: input.resume_from_run_id,
 							} satisfies StoredRunRecoveryMeta),
 						}),
+			} satisfies RunDetailsPatch
+			const meta = yield* runStub.initRun({
+				runId,
+				automationId: input.automation_id,
+				tenantId: input.workspace_id,
+				triggerJson: JSON.stringify(storedTrigger),
+				graphJson,
+				details: runDetails,
 			})
+			unheldRunId = undefined
+			if (meta.detailsStored !== true) {
+				yield* runStub.patchDetails(runDetails)
+			}
 			yield* syncRunListing(
 				input.workspace_id,
 				runId,

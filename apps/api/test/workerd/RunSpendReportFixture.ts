@@ -13,6 +13,7 @@ import { RepoClientLocalLive } from "../../src/Repo/RepoClient.ts"
 import { RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
 import { RepoLineageDO } from "../../src/Repo/RepoWorkerDef.ts"
 import { automationDrivers } from "../../src/RuntimeDrivers.ts"
+import { ResourceEventsNoop } from "../../src/ResourceEvents.ts"
 import { SessionDO, SessionDOLive } from "../../src/Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "../../src/Session/SessionClient.ts"
 import { SessionRecoveryTickMs } from "../../src/Session/SessionState.ts"
@@ -23,6 +24,7 @@ import { AutomationDOLive } from "../../src/Workflow/Automation.do.ts"
 import { AutomationClient, AutomationClientLive } from "../../src/Workflow/AutomationClient.ts"
 import { AutomationRunDOLive } from "../../src/Workflow/AutomationRun.do.ts"
 import { TEST_MODEL } from "./TestModel.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 export interface HeldSpend {
 	readonly standing: string
@@ -38,10 +40,9 @@ export interface SpendState {
 }
 
 /** Worker with real session, run and workspace objects, whose reports to a run pass a gate of the test. */
-export class RunSpendReportWorker extends Cloudflare.Worker<
-	RunSpendReportWorker,
-	Record<never, never>
->()("RunSpendReportWorker") {}
+export class RunSpendReportWorker extends Cloudflare.Worker<RunSpendReportWorker, WorkerFixture>()(
+	"RunSpendReportWorker",
+) {}
 
 const TenantLocalRuntimeLive = TenantClientLocalLive.pipe(
 	Layer.provideMerge(TenantDOLive.pipe(Layer.provide(PlacedObjectHost))),
@@ -97,7 +98,7 @@ const SessionLocalRuntimeLive = SessionClientLive.pipe(
 			Layer.provide(QuietRecovery),
 			Layer.provide(TenantLocalRuntimeLive),
 			Layer.provide(RepoLocalRuntimeLive),
-			Layer.provide(GatedAutomationsLive),
+			Layer.provide([GatedAutomationsLive, ResourceEventsNoop]),
 			Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 			Layer.provide(PlacedObjectHost),
 		),

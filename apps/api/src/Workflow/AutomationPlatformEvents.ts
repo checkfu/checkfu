@@ -1,11 +1,15 @@
 import {
 	AutomationId,
+	WORKFLOW_MESSAGE_PREFIX,
 	decodePlatformAutomationConfig,
 	nextPlatformAutomationOrigin,
+	runOfWorkflowMessage,
 	triggerDedupeKey,
 } from "@checkfu/domain/Automation"
 import type { AutomationDelivery } from "@checkfu/domain/Automation"
-import { AutomationPlatformTrigger } from "@checkfu/sdk/Schemas"
+import { decodeSavedOutputs } from "@checkfu/domain/Outputs"
+import { AutomationPlatformTrigger, MAX_AUTOMATION_EACH_ITEMS } from "@checkfu/sdk/Schemas"
+import { resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -13,6 +17,7 @@ import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import type { SessionClient } from "../Session/SessionClient.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
+import { SUBAGENT_PARENT_KEY, parentTurnOfSubagentMessage } from "../Session/SessionSubagents.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type {
@@ -25,6 +30,32 @@ import type { PlatformPage } from "./PlatformDispatch.ts"
 
 const sourceUnavailable = new Error("Platform source unavailable")
 const unavailableSource = () => Effect.die(sourceUnavailable)
+
+// An `each` step takes this many items.
+const MAX_LISTED_FILES = MAX_AUTOMATION_EACH_ITEMS
+// Paths can be long, and a delivery holds 64 KiB.
+const MAX_LISTED_FILES_BYTES = 32 * 1024
+const utf8 = new TextEncoder()
+
+/** The files a turn saved, as the run it starts reads them: as many as fit, and how many there are. */
+export const savedFilesOfTurn = (turn: number, savedJson: string) => {
+	const saved = decodeSavedOutputs(savedJson).filter((file) => file.turn === turn)
+	const files: Array<{ readonly id: string; readonly path: string }> = []
+	let bytes = 0
+	for (const { file_id: id, path } of saved.slice(0, MAX_LISTED_FILES)) {
+		bytes += utf8.encode(JSON.stringify({ id, path })).byteLength
+		if (bytes > MAX_LISTED_FILES_BYTES) {
+			break
+		}
+		files.push({ id, path })
+	}
+	return {
+		turn,
+		files,
+		file_count: saved.length,
+		files_truncated: files.length < saved.length,
+	}
+}
 
 /** Starts a run of every Automation in the workspace that a platform event triggers, page by page. */
 export const makePlatformEventDispatch = ({
@@ -46,6 +77,61 @@ export const makePlatformEventDispatch = ({
 }) => {
 	const isPlatformEvent = Schema.is(AutomationPlatformTrigger.fields.event)
 
+	/**
+	 * The run that a Session worked for in a turn, null when none, and undefined when it cannot be told.
+	 * A step's message makes the turn its run's, in a Session of anyone. A subagent works for its parent.
+	 */
+	const runOfSession = (
+		workspaceId: string,
+		sessionId: string,
+		turn: number | undefined,
+	): Effect.Effect<string | null | undefined> =>
+		Effect.gen(function* () {
+			const session = sessions.forSession(sessionId)
+			const snapshot = yield* session.getSnapshot().pipe(Effect.catchDefect(unavailableSource))
+			// A missing Session has no recoverable context. Its default details would look producerless.
+			if (!snapshot || snapshot.meta.tenantId !== workspaceId) {
+				return undefined
+			}
+			const { details, meta } = snapshot
+			const context = Option.liftThrowable(decodeSessionExtendedContext)(
+				details.system_context_json,
+			)
+			if (Option.isNone(context)) {
+				return undefined
+			}
+			const sent =
+				turn === undefined
+					? []
+					: (yield* session
+							.readTurnEvents(turn, [])
+							.pipe(Effect.catchDefect(unavailableSource))).map(({ eventId }) => eventId)
+			const step = sent.findLast((eventId) => eventId.startsWith(WORKFLOW_MESSAGE_PREFIX))
+			// An id this code cannot read starts nothing: counted as nobody's, it could loop.
+			if (step !== undefined) {
+				return runOfWorkflowMessage(step)
+			}
+			const opener = context.value.automation_run
+			if (opener !== undefined) {
+				return opener.run_id
+			}
+			const parent = resourceMetadataFields(details.metadata_json).metadata[SUBAGENT_PARENT_KEY]
+			if (parent === undefined || parent !== meta.parentSessionId) {
+				return null
+			}
+			const parentTurn =
+				sent.map(parentTurnOfSubagentMessage).findLast((found) => found !== undefined) ??
+				(yield* sessions
+					.forSession(parent)
+					.listSubagentSessions()
+					.pipe(Effect.catchDefect(unavailableSource))).find(
+					(child) => child.sessionId === sessionId,
+				)?.turn
+			return parentTurn === undefined
+				? undefined
+				: yield* runOfSession(workspaceId, parent, parentTurn)
+		})
+
 	const pageSize = 8
 	const dispatchPlatformPage: AutomationRunExecutorService["dispatchPlatformPage"] = (page) =>
 		Effect.gen(function* () {
@@ -53,51 +139,32 @@ export const makePlatformEventDispatch = ({
 			if (!isPlatformEvent(event.eventType)) {
 				return []
 			}
-			let producer: { readonly automation_id: AutomationId; readonly run_id: string } | undefined
 			const sessionId =
 				event.originSessionId ?? (event.resourceType === "session" ? event.resourceId : undefined)
-			if (sessionId !== undefined) {
-				const snapshot = yield* sessions
-					.forSession(sessionId)
-					.getSnapshot()
-					.pipe(Effect.catchDefect(unavailableSource))
-				// A missing Session has no recoverable context. Its default details would look producerless.
-				if (!snapshot || snapshot.meta.tenantId !== event.workspaceId) {
-					return []
-				}
-				const context = Option.liftThrowable(decodeSessionExtendedContext)(
-					snapshot.details.system_context_json,
-				)
-				if (Option.isNone(context)) {
-					return []
-				}
-				const run = context.value.automation_run
-				if (run) {
-					producer = { automation_id: AutomationId.make(run.automation_id), run_id: run.run_id }
-				}
-			} else if (event.resourceType === "automation_run") {
-				if (event.automationId === undefined) {
-					return []
-				}
-				producer = {
-					automation_id: AutomationId.make(event.automationId),
-					run_id: event.resourceId,
-				}
+			const runId =
+				sessionId === undefined
+					? (event.originRunId ??
+						(event.resourceType === "automation_run" ? event.resourceId : null))
+					: yield* runOfSession(event.workspaceId, sessionId, event.originTurn)
+			if (runId === undefined) {
+				return []
 			}
 
+			let producer: AutomationId | undefined
 			let sourceTrigger: StoredRunTrigger | null = null
-			if (producer !== undefined) {
+			if (runId !== null) {
 				const sourceMeta = yield* automations
-					.forRun(producer.run_id)
+					.forRun(runId)
 					.getRun()
 					.pipe(Effect.catchDefect(unavailableSource))
 				if (
 					!sourceMeta ||
-					sourceMeta.automationId !== producer.automation_id ||
+					(sessionId === undefined && sourceMeta.automationId !== event.automationId) ||
 					sourceMeta.tenantId !== event.workspaceId
 				) {
 					return []
 				}
+				producer = AutomationId.make(sourceMeta.automationId)
 				sourceTrigger = parseRunTrigger(sourceMeta.triggerJson)
 				if (
 					!sourceTrigger ||
@@ -107,12 +174,29 @@ export const makePlatformEventDispatch = ({
 				}
 			}
 
+			const outputs =
+				event.eventType === "session.outputs_recorded" && event.originTurn !== undefined
+					? savedFilesOfTurn(
+							event.originTurn,
+							(yield* sessions
+								.forSession(event.resourceId)
+								.getSessionOutputs(event.originTurn)
+								.pipe(Effect.catchDefect(unavailableSource)))?.saved_json ?? "[]",
+						)
+					: undefined
+			if (outputs?.file_count === 0) {
+				return []
+			}
 			const body = {
 				id: event.eventId,
 				type: event.eventType,
 				occurred_at: DateTime.formatIso(DateTime.makeUnsafe(event.occurredAt)),
 				resource: { id: event.resourceId, type: event.resourceType },
-				...(producer === undefined ? {} : { automation_id: producer.automation_id }),
+				...(producer === undefined ? {} : { automation_id: producer }),
+				...(event.originSessionId === undefined || event.originTurn === undefined
+					? {}
+					: { session_id: event.originSessionId, turn: event.originTurn }),
+				...outputs,
 			}
 			const delivery: AutomationDelivery = {
 				source: "platform",
@@ -155,7 +239,7 @@ export const makePlatformEventDispatch = ({
 					}
 					const nextOrigin = nextPlatformAutomationOrigin(
 						targetId,
-						producer?.automation_id,
+						producer,
 						sourceTrigger?.platform_origin,
 						sourceTrigger?.ancestors?.map((a) => AutomationId.make(a)),
 					)

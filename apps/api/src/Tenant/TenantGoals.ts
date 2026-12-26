@@ -2,6 +2,7 @@ import { RunGoalConfig } from "@checkfu/sdk/RunGoal"
 import * as Schema from "effect/Schema"
 import { rowString, rowNumber, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
+import { NOT_AN_EVAL_CASE } from "./TenantRunIndex.ts"
 
 const config = Schema.fromJsonString(RunGoalConfig)
 const decode = Schema.decodeUnknownSync(config)
@@ -55,7 +56,7 @@ export const makeTenantGoals = (sql: DoSql) => ({
 			sql,
 			`WITH measured AS (
  SELECT finished_at / ${dayMs} AS day, agent_version, json_extract(goal_results, ?) AS hit FROM runs_index
- WHERE workspace_id=? AND agent_id=? AND turn>=1
+ WHERE workspace_id=? AND agent_id=? AND turn>=1 AND ${NOT_AN_EVAL_CASE}
  )
  SELECT day,agent_version,COUNT(*) AS runs,SUM(hit) AS hits FROM measured
  WHERE hit IS NOT NULL AND (day,agent_version)<(?,?)
@@ -63,6 +64,7 @@ export const makeTenantGoals = (sql: DoSql) => ({
 			`$.${id}`,
 			workspace,
 			rowString(goal, "agent_id"),
+			workspace,
 			after?.day ?? Number.MAX_SAFE_INTEGER,
 			after?.version ?? Number.MAX_SAFE_INTEGER,
 			pageSize + 1,

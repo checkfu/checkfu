@@ -24,6 +24,7 @@ import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import { ObjectUpdating } from "../Placement.ts"
 import type { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
@@ -380,6 +381,17 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 						Effect.gen(function* () {
 							const { state, updated } = yield* Effect.gen(function* () {
 								const state = yield* requireLive(params.workspace_id)
+								// A tenant object of v0.0.9 has none of these, and would drop them and answer 200.
+								if (
+									!Object.hasOwn(state, "queue_when_full") &&
+									[
+										payload.limits?.when_full,
+										payload.default_model,
+										payload.default_fast_model,
+									].some((setting) => setting !== undefined)
+								) {
+									return yield* Effect.die(new ObjectUpdating({ method: "updateWorkspace" }))
+								}
 								const nextName =
 									payload.name === undefined || payload.name === null ? null : payload.name.trim()
 								const nextDescription =
@@ -527,23 +539,19 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 						if (existing === null) {
 							return yield* rejectWorkspaceMutation(params.workspace_id, "not_found")
 						}
-						if (existing.status === "erased") {
-							return {
-								id: params.workspace_id,
-								type: "workspace_deleted" as const,
+						if (existing.status !== "erased") {
+							const begun = yield* directory.beginWorkspaceErasure(params.workspace_id, false)
+							if (!begun.ok) {
+								return yield* rejectWorkspaceMutation(params.workspace_id, begun.error)
 							}
-						}
-						const begun = yield* directory.beginWorkspaceErasure(params.workspace_id, false)
-						if (!begun.ok) {
-							return yield* rejectWorkspaceMutation(params.workspace_id, begun.error)
-						}
-						yield* archiveKeysPinnedTo(params.workspace_id)
-						if (begun.workspace.revision !== existing.revision) {
-							yield* appendWorkspaceAudit({
-								workspace_id: DEFAULT_WORKSPACE_ID,
-								action: "workspace.deleted",
-								resource_id: params.workspace_id,
-							})
+							yield* archiveKeysPinnedTo(params.workspace_id)
+							if (begun.workspace.revision !== existing.revision) {
+								yield* appendWorkspaceAudit({
+									workspace_id: DEFAULT_WORKSPACE_ID,
+									action: "workspace.deleted",
+									resource_id: params.workspace_id,
+								})
+							}
 						}
 						const first = firstWorkspaceDeletionStep(params.workspace_id)
 						if (Option.isSome(deletion)) {

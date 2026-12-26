@@ -1,3 +1,4 @@
+import { joinBytes } from "@checkfu/sdk/JoinBytes"
 import { InboundChannelId } from "@checkfu/sdk/Api"
 import type { ChannelConversation, InboundChannel } from "@checkfu/sdk/Api"
 import * as Argument from "effect/cli/Argument"
@@ -234,13 +235,7 @@ const readStdinSecret = Effect.gen(function* () {
 			}),
 		),
 	)
-	const bytes = new Uint8Array(size)
-	let offset = 0
-	for (const chunk of chunks) {
-		bytes.set(chunk, offset)
-		offset += chunk.byteLength
-	}
-	const text = new TextDecoder().decode(bytes).trim()
+	const text = new TextDecoder().decode(joinBytes(chunks)).trim()
 	return text.length === 0 ? Option.none() : Option.some(Redacted.make(text))
 })
 
@@ -442,8 +437,10 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 					)
 				}
 				// The channel comes first, so its app is made from a manifest that already points at it.
+				const keyed = { headers: { "idempotency-key": yield* client.generateIdempotencyKey } }
 				channel = yield* client.api.inbound_channels
 					.create({
+						...keyed,
 						payload: { type: summary.id, agent_id: agent.id, environment_id: environment.id },
 					})
 					.pipe(
@@ -514,6 +511,7 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 				}
 
 				const vaultId = yield* resolveVault(client, vaultRequested)
+				const keyed = { headers: { "idempotency-key": yield* client.generateIdempotencyKey } }
 				const attached = yield* attachChannelToken(
 					client,
 					vaultId,
@@ -527,6 +525,7 @@ const channelsAddCommand = Command.make("add", flags, (input) =>
 					}),
 					(stored) =>
 						client.api.inbound_channels.create({
+							...keyed,
 							payload: {
 								type: summary.id,
 								agent_id: agent.id,

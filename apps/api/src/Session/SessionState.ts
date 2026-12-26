@@ -1,3 +1,4 @@
+import { isContextChangeRequest } from "@checkfu/pi/session-protocol"
 import type { McpServerCredential } from "@checkfu/domain/Mcp"
 import type {
 	MachineCredential,
@@ -120,6 +121,25 @@ export const initialSessionCoreState = (options?: {
 	steered: 0,
 })
 
+/**
+ * Whether the session makes a model request now: one of its running turn, or the summary of a context change, which
+ * belongs to no turn. A late request of a turn that is over is neither.
+ */
+export const acceptsModelRequest = (
+	state: SessionCoreState,
+	request: { readonly request_id: string; readonly turn: number },
+): boolean =>
+	isContextChangeRequest(request.request_id)
+		? state.status !== "terminated"
+		: state.status === "running" && state.turn === request.turn
+
+/**
+ * The turn a request's spend is reported under to the Automation run that holds the session. A run that has ended still
+ * counts the first turn, but no context change, so one made after it reports as a later turn.
+ */
+export const budgetReportTurn = (requestId: string, turn: number): number =>
+	isContextChangeRequest(requestId) ? Math.max(2, turn) : turn
+
 /** Admission decision returned when evaluating whether a new model request may start. */
 export type SpendAdmissionDecision =
 	| { readonly ok: true }
@@ -222,7 +242,11 @@ export type SessionAction =
 	| { readonly type: "step_recorded"; readonly commitId: string | null }
 	| { readonly type: "pause_for_action"; readonly callIds: ReadonlyArray<string> }
 	| { readonly type: "resume_action"; readonly callId: string }
-	| { readonly type: "model_started" }
+	| {
+			readonly type: "model_started"
+			/** The request belongs to a context change, which needs no running turn. */
+			readonly contextChange?: boolean
+	  }
 	| { readonly type: "model_settled"; readonly costMicroUsd: number | null }
 	| { readonly type: "set_spend_limit"; readonly limitMicroUsd: number | undefined }
 	| { readonly type: "tenant_budget_stop" }
@@ -375,7 +399,10 @@ export const reduceSession = (
 
 		case "model_started": {
 			// A refused request ends the turn through its own failure; requests already sent finish.
-			if (state.status !== "running" || !checkSpendAdmission(state.spend).ok) {
+			if (
+				action.contextChange !== true &&
+				(state.status !== "running" || !checkSpendAdmission(state.spend).ok)
+			) {
 				return unchanged(state)
 			}
 			return unchanged({
@@ -612,6 +639,7 @@ export interface OpenSessionInput {
 	readonly head_commit_id?: string
 	readonly automation_run?: SessionExtendedContext["automation_run"]
 	readonly budget_run_id?: string
+	readonly ends_run_id?: string
 	readonly channel_conversation?: string
 	/** The workspace model a fork or a subagent's copy keeps; read from the workspace when the model names it. */
 	readonly workspace_model?: WorkspaceModel

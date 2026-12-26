@@ -10,9 +10,12 @@ import {
 } from "../Providers/Refusals.ts"
 import {
 	PROVIDER_FAILURE_MESSAGE,
+	isBrokenOff,
+	isModelUnavailable,
 	providerFailureOf,
 	settleProviderFailure,
 } from "../Providers/ProviderFailures.ts"
+import type { ProviderFailure } from "../Providers/ProviderFailures.ts"
 import type { AssistantMessage } from "@earendil-works/pi-ai"
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
 import { GenerationTask, createRegistry, defineExtension, hook } from "@earendil-works/pi-durable"
@@ -235,21 +238,57 @@ export const mapAssistantMessageToOutcome = (
 	}
 }
 
-const withKeyOrigin = (message: string, savedCredential: string | null | undefined): string => {
+const keyOrigin = (savedCredential: string | null | undefined): string | undefined => {
 	if (savedCredential === undefined) {
-		return message
+		return undefined
 	}
-	const origin =
-		savedCredential === null
-			? "The request used the deployment's own key or settings for this provider, which the deployment's operator has to replace."
-			: `The request used the saved provider credential ${savedCredential}; replace its key with "checkfu provider-credentials update" or POST /v1/provider_credentials/${savedCredential}.`
-	return `${message}${/[.!?]$/.test(message) ? "" : "."} ${origin}`
+	return savedCredential === null
+		? "The request used the deployment's own key or settings for this provider, which the deployment's operator has to replace."
+		: `The request used the saved provider credential ${savedCredential}; replace its key with "checkfu provider-credentials update" or POST /v1/provider_credentials/${savedCredential}.`
 }
 
-/** Maps an unanswered Pi turn reason and optional failed assistant message into a `TurnFailed` error. */
+const SWITCH_MODEL = "POST /v1/sessions/{session_id}/runtime"
+
+/** What the person can do about a failed model request, where the provider's own text does not say it. */
+const nextStep = (
+	failed: AssistantMessage,
+	failure: ProviderFailure,
+	toolsRan: boolean,
+	savedCredential: ((provider: string) => string | null | undefined) | undefined,
+): string | undefined => {
+	if (failure.error_type === "model_authentication_error") {
+		return keyOrigin(savedCredential?.(failed.provider))
+	}
+	if (failure.error_type === "prompt_too_long") {
+		return toolsRan
+			? `Ask for a smaller part of the work, so that its tool results fit, or switch this session to a model with a larger context window with ${SWITCH_MODEL}.`
+			: `Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with ${SWITCH_MODEL}, or shorten them on the agent and start a new session.`
+	}
+	if (isModelUnavailable(failed)) {
+		return `If the provider does not offer "${failed.model}" to this key, choose another model on the agent, and switch this session with ${SWITCH_MODEL}.`
+	}
+	return isBrokenOff(failed) && !toolsRan ? "Send the message again." : undefined
+}
+
+/** Repeating the message could repeat this work, so the person has to know that the model does not see it. */
+const TOOLS_RAN =
+	"What this turn's tools did is not undone, but the model no longer sees this turn: say in the next message what is already done."
+
+const withSentence = (text: string, sentence: string | undefined): string =>
+	sentence === undefined ? text : `${text}${/[.!?]$/.test(text) ? "" : "."} ${sentence}`
+
+const unansweredFailure = (failed: AssistantMessage): ProviderFailure => {
+	const failure = providerFailureOf(failed)
+	return failure.error_type === "model_request_failed_error" && isContextOverflow(failed)
+		? { ...failure, error_type: "prompt_too_long" }
+		: failure
+}
+
+/** Maps an unanswered Pi turn reason and optional failed assistant message into a `TurnFailed` error. `toolsRan`: the turn called tools before it failed. */
 export const mapUnansweredToError = (
 	reason: string | undefined,
 	failed?: AssistantMessage,
+	toolsRan = false,
 	savedCredential?: (provider: string) => string | null | undefined,
 ): TurnFailed => {
 	if (reason === "no_model") {
@@ -260,15 +299,20 @@ export const mapUnansweredToError = (
 			terminal: true,
 		}
 	}
-	const failure =
-		reason === "model_error" && failed !== undefined ? providerFailureOf(failed) : undefined
+	if (reason !== "model_error" || failed === undefined) {
+		return {
+			_tag: "TurnFailed",
+			error_type: "model_request_failed_error",
+			message: PROVIDER_FAILURE_MESSAGE,
+			terminal: false,
+		}
+	}
+	const failure = unansweredFailure(failed)
+	const step = nextStep(failed, failure, toolsRan, savedCredential)
 	return {
 		_tag: "TurnFailed",
-		error_type: failure?.error_type ?? "model_request_failed_error",
-		message:
-			failure?.error_type === "model_authentication_error" && failed !== undefined
-				? withKeyOrigin(failure.message, savedCredential?.(failed.provider))
-				: (failure?.message ?? PROVIDER_FAILURE_MESSAGE),
+		error_type: failure.error_type,
+		message: withSentence(withSentence(failure.message, step), toolsRan ? TOOLS_RAN : undefined),
 		terminal: false,
 	}
 }

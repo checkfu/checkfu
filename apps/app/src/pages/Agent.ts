@@ -55,6 +55,10 @@ const AgentVersionHistory = Component.lazy("AgentVersionHistory", () =>
 	import("./AgentVersionHistory.ts").then(({ AgentVersionHistory }) => AgentVersionHistory),
 )
 
+const AgentExperiment = Component.lazy("AgentExperiment", () =>
+	import("./AgentExperiment.ts").then(({ AgentExperiment }) => AgentExperiment),
+)
+
 const DraftDiscardDialog = Component.lazy("DraftDiscardDialog", () =>
 	import("../effect-ui/DraftDiscardDialog.ts").then(({ DraftDiscardDialog }) => DraftDiscardDialog),
 )
@@ -651,7 +655,10 @@ const AgentDetail = Html.component({
 			const archiveReview =
 				active && !readOnly && !showingSessions && !editing ? state.archiveReview : null
 			const Editor = h.props.connection === undefined ? AgentEditor : ConnectionEditor
-			const start = hrefWith("/sessions/new", { agent: agent.id, agent_version: agent.version })
+			const start = hrefWith("/sessions/new", {
+				agent: agent.id,
+				agent_version: readOnly ? agent.version : undefined,
+			})
 			const { compare, versions } = h.props
 			const showVersionHistory = versions === true || compare !== undefined
 			const current = agentPath({ id: agent.id, versions: showVersionHistory, from })
@@ -772,6 +779,14 @@ const AgentDetail = Html.component({
 							"info",
 							(agent.warnings ?? []).map(({ type, message }) => h.p.key(type).children(message)),
 						),
+				// An experiment needs a second version.
+				active && !readOnly && !editing && agent.version > 1
+					? AgentExperiment(h, {
+							key: agent.id,
+							props: { id: agent.id },
+							fallback: () => h.span.attr("hidden", ""),
+						})
+					: null,
 				archiveError === null
 					? null
 					: archiveFailureNotice(h, archiveError, "Agent", (href) => Message.Link({ href })),

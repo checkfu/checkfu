@@ -7,12 +7,13 @@ import {
 	FileName,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
 } from "@checkfu/sdk/Schemas"
-import type { AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { AutomationId, AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { FileStore } from "../Files/FileStore.ts"
+import { ResourceEvents, logUnsentEvent } from "../ResourceEvents.ts"
 import { TenantClient, keepFile } from "../Tenant/TenantClient.ts"
 import { refuseWorkflowResource } from "./WorkflowResourceAccess.ts"
 
@@ -72,9 +73,11 @@ export const checkWorkflowFileWrite = (node: AutomationResourceNode) =>
 export const makeWorkflowFiles = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const fileStore = yield* FileStore
+	const publishEvent = yield* ResourceEvents
 	const digest = yield* Digest.Digest
 	return Effect.fnUntraced(function* (
 		workspace: WorkspaceId,
+		automation: AutomationId,
 		run: string,
 		step: string,
 		node: FileStep,
@@ -203,6 +206,19 @@ export const makeWorkflowFiles = Effect.gen(function* () {
 				[],
 			)
 			.pipe(Effect.ignore)
+		if (created.status === "created") {
+			yield* publishEvent(
+				{
+					event_id: `evt_file_${id}_${created.file.created_at}`,
+					event_type: "file.created",
+					resource_type: "file",
+					resource_id: id,
+					workspace_id: workspace,
+					occurred_at: created.file.created_at,
+				},
+				{ automation_id: automation, run_id: run },
+			).pipe(logUnsentEvent)
+		}
 		return { exit: "out", output: { file_id: id } }
 	})
 })

@@ -2,7 +2,6 @@ import { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { SessionRunResource } from "@checkfu/sdk/Api"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { SessionId } from "@checkfu/sdk/Schemas"
-import { connectionFailureMessage } from "@checkfu/sdk/Transport"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -17,12 +16,15 @@ import {
 	AUTH_EXIT_CODE,
 	CliFailure,
 	FAILURE_EXIT_CODE,
+	RETRY_EXIT_CODE,
 	actionRequired,
+	failure,
 	formatClientError,
 	isApiErrorEnvelope,
 	isGatewayError,
 	networkFailure,
 	notFound,
+	unansweredMessage,
 	usageError,
 } from "../Errors.ts"
 import { decodePayload, optionalTrimmed, parseJsonOrYamlDocument } from "../Input.ts"
@@ -80,16 +82,48 @@ const runFlags = {
 	),
 }
 
-/** How a settled run ends the command: a reply, a wait for an answer, or a turn that did not finish. */
+const isSettled = (run: Pick<SessionRunResource, "status">) =>
+	run.status !== "queued" && run.status !== "running"
+
+/** A run as a command got it: whole, or as the answer to one message, which has only the first parts. */
+type CommandRun = Pick<SessionRunResource, "id" | "session_id" | "status" | "error" | "warning"> &
+	Partial<Pick<SessionRunResource, "stop_reason" | "held_by" | "output_grade" | "verification">>
+
+/** How a run ends the command: a reply, one that did not pass a check, a refusal, a wait for an answer, or a turn that did not finish. */
 type RunEnding =
 	| { readonly _tag: "Replied" }
+	| { readonly _tag: "Unmet"; readonly reasons: ReadonlyArray<string> }
+	| { readonly _tag: "Refused" }
 	| { readonly _tag: "Paused" }
 	| { readonly _tag: "Failed"; readonly message: string; readonly exitCode: number }
 
-const runEnding = (run: SessionRunResource): RunEnding => {
+/** What the checks the run was asked for found wrong with its reply. */
+const unmetChecks = ({ output_grade, verification }: CommandRun): ReadonlyArray<string> => {
+	const reasons: Array<string> = []
+	if (output_grade?.status === "invalid") {
+		reasons.push(`Its reply does not match its output schema: ${output_grade.errors.join(" ")}`)
+	}
+	if (verification && verification.status !== "passed") {
+		reasons.push(
+			{
+				failed: `Its verify command failed with exit code ${verification.exit_code}.`,
+				timed_out: "Its verify command ran out of time.",
+				error: `Its verify command could not be run: ${verification.output_excerpt}`,
+			}[verification.status],
+		)
+	}
+	return reasons
+}
+
+const runEnding = (run: CommandRun): RunEnding => {
 	switch (run.status) {
-		case "completed":
-			return { _tag: "Replied" }
+		case "completed": {
+			if (run.stop_reason?.type === "refusal") {
+				return { _tag: "Refused" }
+			}
+			const reasons = unmetChecks(run)
+			return reasons.length === 0 ? { _tag: "Replied" } : { _tag: "Unmet", reasons }
+		}
 		case "requires_action":
 			return { _tag: "Paused" }
 		default: {
@@ -100,11 +134,30 @@ const runEnding = (run: SessionRunResource): RunEnding => {
 					exitCode: FAILURE_EXIT_CODE,
 				}
 			}
-			const reason = run.stop_reason === null ? "" : ` (${run.stop_reason.type})`
+			if (!isSettled(run)) {
+				return {
+					_tag: "Failed",
+					message: `Session ${run.session_id} run ${run.id} is still ${run.status}. Wait for it with ${COMMAND} sessions wait --session-id ${run.session_id}. Do not send the prompt again.`,
+					exitCode: RETRY_EXIT_CODE,
+				}
+			}
+			// An interrupted turn has the stop reason of a reply; only its status says that it was stopped.
+			if (run.status === "stopped" && run.error === null && run.stop_reason?.type === "end_turn") {
+				return {
+					_tag: "Failed",
+					message: `Session ${run.session_id} run ${run.id} was interrupted.`,
+					exitCode: FAILURE_EXIT_CODE,
+				}
+			}
+			const reason = run.stop_reason ? ` (${run.stop_reason.type})` : ""
 			return run.error === null
 				? {
 						_tag: "Failed",
-						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.`,
+						message: `Session ${run.session_id} run ${run.id} ended ${run.status}${reason}.${
+							run.stop_reason?.type === "budget_reached"
+								? ` To see which limit it was, read budget_stop in ${COMMAND} sessions:events list --session-id ${run.session_id} --type session.status_idle --order desc --limit 1.`
+								: ""
+						}`,
 						exitCode: FAILURE_EXIT_CODE,
 					}
 				: {
@@ -118,7 +171,10 @@ const runEnding = (run: SessionRunResource): RunEnding => {
 }
 
 /** Ends the command as `run` ended: quietly after a reply, and otherwise with a message and an exit code. */
-export const endWithRun = Effect.fnUntraced(function* (run: SessionRunResource) {
+export const endWithRun = Effect.fnUntraced(function* (
+	run: CommandRun,
+	{ sessionKept }: { readonly sessionKept: boolean } = { sessionKept: true },
+) {
 	if (run.warning) {
 		const { mcp_server_name: server, message, type } = run.warning
 		yield* writeStderrLine(
@@ -131,16 +187,24 @@ export const endWithRun = Effect.fnUntraced(function* (run: SessionRunResource) 
 	switch (ending._tag) {
 		case "Replied":
 			return
+		case "Unmet":
+			return yield* failure(
+				`Session ${run.session_id} run ${run.id} ended with a reply that did not pass. ${ending.reasons.join(" ")}`,
+			)
+		case "Refused":
+			return yield* failure(
+				`Session ${run.session_id} run ${run.id} ended in a refusal: the model declined, or it repeated one tool call as often as the agent's max_identical_tool_calls allows.`,
+			)
 		case "Paused":
 			return yield* actionRequired(
-				`Session ${run.session_id} is waiting for a tool call to be answered. See the call and answer it with ${COMMAND} sessions connect --session-id ${run.session_id}, or send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}. Any other message, even "yes", cancels the call.`,
+				sessionKept
+					? `Session ${run.session_id} is waiting for a tool call to be answered. See the call and answer it with ${COMMAND} sessions connect --session-id ${run.session_id}, or send the answer with ${COMMAND} sessions:events send --session-id ${run.session_id}. Any other message, even "yes", cancels the call.`
+					: `Run ${run.id} stopped at a tool call that waits for an answer. Its session is deleted, so nobody can answer it. Send the prompt with ${COMMAND} run instead.`,
 			)
 		case "Failed":
 			return yield* new CliFailure({ message: ending.message, exitCode: ending.exitCode })
 	}
 })
-
-const isSettled = (run: SessionRunResource) => run.status !== "queued" && run.status !== "running"
 
 const resolveDefaultModel = (client: CheckfuClient): Effect.Effect<string, CliFailure> =>
 	client.api.models.list({ query: { limit: 1 } }).pipe(
@@ -256,19 +320,85 @@ const resolveSessionAgent = (
 			: agent.id
 	})
 
+/** The session the prompt goes to: the one named, or a new one. */
+const openSession = ({
+	agentRaw,
+	environmentId,
+	sessionRaw,
+	model,
+}: {
+	readonly agentRaw: string | undefined
+	readonly environmentId: string | undefined
+	readonly sessionRaw: string | undefined
+	readonly model: string | undefined
+}) =>
+	Effect.gen(function* () {
+		const client = yield* getClient
+		if (sessionRaw !== undefined) {
+			const sessionId = yield* decodePayload(SessionId, sessionRaw, "--session")
+			if (model !== undefined) {
+				const existingSession = yield* client.api.sessions
+					.get({ params: { session_id: sessionId } })
+					.pipe(Effect.mapError(formatClientError))
+				const currentModel =
+					existingSession.runtime?.model.id ??
+					existingSession.overrides?.model?.id ??
+					existingSession.agent.model.id
+				if (model !== currentModel) {
+					yield* client.api.sessions
+						.selectRuntime({
+							params: { session_id: sessionId },
+							payload: { model },
+						})
+						.pipe(Effect.mapError(formatClientError))
+				}
+			}
+			return { client, sessionId }
+		}
+		const sessionAgent = yield* resolveSessionAgent(client, agentRaw, model)
+		const sessionKey = yield* client.generateIdempotencyKey
+		const session = yield* client.api.sessions
+			.create({
+				headers: { "idempotency-key": sessionKey },
+				payload: {
+					agent: sessionAgent,
+					...(environmentId === undefined ? {} : { environment_id: environmentId }),
+				},
+			})
+			.pipe(
+				Effect.mapError((error) => {
+					const failure = formatClientError(error)
+					if (
+						agentRaw?.startsWith(AGENT_ID_PREFIX) &&
+						isApiErrorEnvelope(error) &&
+						error.error.type === "not_found_error" &&
+						"resource_id" in error.error &&
+						error.error.resource_id === agentRaw
+					) {
+						return notFound(
+							`${failure.message} Values starting with agent_ are treated as IDs. For a name, run ${COMMAND} agents list --name "NAME" and pass the returned ID to --agent.`,
+						)
+					}
+					return failure
+				}),
+			)
+		return { client, sessionId: session.id }
+	})
+
 const executeRun = (
 	client: CheckfuClient,
 	sessionId: SessionId,
 	prompt: string,
 	timeoutSeconds: number,
+	left: Duration.Duration,
+	isNewSession: boolean,
 ): Effect.Effect<SessionRunResource, CliFailure> => {
 	const advice = `The prompt may still be running. Check \`checkfu sessions:runs list --session-id ${sessionId}\` before retrying.`
 	const failed = (error: Parameters<typeof formatClientError>[0]) => {
 		if (!HttpClientError.isHttpClientError(error) || error.reason._tag !== "TransportError") {
 			return formatClientError(error)
 		}
-		const { cause, methodAndUrl } = error.reason
-		return networkFailure(`${connectionFailureMessage(cause, methodAndUrl, true)} ${advice}`)
+		return networkFailure(`${unansweredMessage(error.reason, true)} ${advice}`)
 	}
 	return Effect.gen(function* () {
 		const idempotencyKey = yield* client.generateIdempotencyKey
@@ -279,10 +409,31 @@ const executeRun = (
 				payload: {
 					prompt,
 					wait: true,
-					timeout_ms: Math.max(100, Math.min(MAX_RUN_WAIT_MS, timeoutSeconds * 1000)),
+					timeout_ms: Math.max(100, Math.min(MAX_RUN_WAIT_MS, Math.floor(Duration.toMillis(left)))),
 				},
 			})
-			.pipe(Effect.mapError(failed))
+			.pipe(
+				Effect.mapError((error) => {
+					const failure = failed(error)
+					const atGateway = isGatewayError(error)
+					if (!isNewSession || !(atGateway || isApiErrorEnvelope(error))) {
+						return failure
+					}
+					// Without the ID, running the command again would leave this session behind and open another.
+					const unsure =
+						atGateway ||
+						(isApiErrorEnvelope(error) &&
+							(error.error.type === "internal_error" || error.error.type === "service_unavailable"))
+					const next = unsure
+						? advice
+						: `Session ${sessionId} was created for this run. To use it, run \`${COMMAND} run --session ${sessionId}\` with the prompt.`
+					return new CliFailure({
+						message: `${failure.message} ${next}`,
+						exitCode: failure.exitCode,
+						...(failure.server === undefined ? {} : { server: failure.server }),
+					})
+				}),
+			)
 		while (!isSettled(run)) {
 			yield* Effect.sleep(Duration.millis(POLL_INTERVAL_MS))
 			const polled = yield* client.api.sessions
@@ -298,7 +449,7 @@ const executeRun = (
 		return run
 	}).pipe(
 		Effect.timeoutOrElse({
-			duration: Duration.seconds(timeoutSeconds),
+			duration: left,
 			orElse: () =>
 				networkFailure(
 					`Session ${sessionId} did not settle within ${timeoutSeconds} seconds. ${advice}`,
@@ -334,60 +485,30 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 			return yield* usageError("Cannot combine --session with --agent or --environment.")
 		}
 
-		const client = yield* getClient
-		let sessionId: SessionId
+		const [spent, { client, sessionId }] = yield* openSession({
+			agentRaw,
+			environmentId,
+			sessionRaw,
+			model,
+		}).pipe(
+			Effect.timed,
+			Effect.timeoutOrElse({
+				duration: Duration.seconds(timeoutSeconds),
+				orElse: () =>
+					networkFailure(
+						`The server did not answer within ${timeoutSeconds} seconds. The prompt was not sent.`,
+					),
+			}),
+		)
 
-		if (sessionRaw !== undefined) {
-			sessionId = yield* decodePayload(SessionId, sessionRaw, "--session")
-			if (model !== undefined) {
-				const existingSession = yield* client.api.sessions
-					.get({ params: { session_id: sessionId } })
-					.pipe(Effect.mapError(formatClientError))
-				const currentModel =
-					existingSession.runtime?.model.id ??
-					existingSession.overrides?.model?.id ??
-					existingSession.agent.model.id
-				if (model !== currentModel) {
-					yield* client.api.sessions
-						.selectRuntime({
-							params: { session_id: sessionId },
-							payload: { model },
-						})
-						.pipe(Effect.mapError(formatClientError))
-				}
-			}
-		} else {
-			const sessionAgent = yield* resolveSessionAgent(client, agentRaw, model)
-			const sessionKey = yield* client.generateIdempotencyKey
-			const session = yield* client.api.sessions
-				.create({
-					headers: { "idempotency-key": sessionKey },
-					payload: {
-						agent: sessionAgent,
-						...(environmentId === undefined ? {} : { environment_id: environmentId }),
-					},
-				})
-				.pipe(
-					Effect.mapError((error) => {
-						const failure = formatClientError(error)
-						if (
-							agentRaw?.startsWith(AGENT_ID_PREFIX) &&
-							isApiErrorEnvelope(error) &&
-							error.error.type === "not_found_error" &&
-							"resource_id" in error.error &&
-							error.error.resource_id === agentRaw
-						) {
-							return notFound(
-								`${failure.message} Values starting with agent_ are treated as IDs. For a name, run ${COMMAND} agents list --name "NAME" and pass the returned ID to --agent.`,
-							)
-						}
-						return failure
-					}),
-				)
-			sessionId = session.id
-		}
-
-		const settled = yield* executeRun(client, sessionId, prompt, timeoutSeconds)
+		const settled = yield* executeRun(
+			client,
+			sessionId,
+			prompt,
+			timeoutSeconds,
+			Duration.subtract(Duration.seconds(timeoutSeconds), spent),
+			sessionRaw === undefined,
+		)
 
 		const root = yield* RootCommand
 		const stdio = yield* Stdio.Stdio

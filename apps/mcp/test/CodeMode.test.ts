@@ -1,6 +1,9 @@
+import { CheckfuApi } from "@checkfu/sdk/Api"
+import * as OpenApi from "effect/http-api/OpenApi"
 import { describe, expect, it } from "vitest"
 import { CODE_MODE_TOOLS, findMatchingOperation, normalizeApiPath } from "../src/CodeMode.ts"
 import { GENERATED_TOOLS } from "../src/generated/Tools.ts"
+import { SEARCH_REQUESTS } from "./helpers/SearchRequests.ts"
 import { callServedTool } from "./helpers/ServedTools.ts"
 
 const errorText = (result: Awaited<ReturnType<typeof callServedTool>>["result"]) =>
@@ -340,8 +343,166 @@ describe("Code Mode MCP", () => {
 		})
 	})
 
+	it("refuses a body on an endpoint that takes none, before anything is sent", async () => {
+		const pause = { method: "POST", path: "/v1/automations/auto_1/pause" }
+		const send = (body: Record<string, string>) =>
+			callServedTool("execute_write", { endpoints: [pause], calls: [{ ...pause, body }] })
+		const refused = await send({ until: "2027-01-01T00:00:00Z" })
+		expect(refused.result.isError).toBe(true)
+		expect(JSON.stringify(refused.result)).toContain(
+			"takes no body, so until would have no effect. Nothing was sent.",
+		)
+		expect(refused.calls).toEqual([])
+		const empty = await send({})
+		expect(empty.result.isError).not.toBe(true)
+		expect(empty.calls).toHaveLength(1)
+	})
+
+	it("tells an endpoint left out of MCP from a path that MCP does not know", async () => {
+		const read = async (path: string) => {
+			const { result, calls } = await callServedTool("execute_read", { calls: [{ path }] })
+			expect(calls).toEqual([])
+			return errorText(result)
+		}
+		expect(await read("/v1/workspaces/ws_default/members")).toContain(
+			"GET /v1/workspaces/ws_default/members (List workspace members) is not available over MCP. Use the dashboard, CLI or HTTP API for it.",
+		)
+		expect(await read("/v1/runs/srun_sess_1_1")).toContain(
+			"MCP has no endpoint GET /v1/runs/srun_sess_1_1. Find the right path with search.",
+		)
+	})
+
+	it("refuses a query parameter the endpoint does not take, before any call is sent", async () => {
+		const agents = { method: "GET", path: "/v1/agents" }
+		const refused = await callServedTool("execute_read", {
+			calls: [agents, { ...agents, query: { model: "x", limit: 5 } }],
+		})
+		expect(refused.result.isError).toBe(true)
+		expect(JSON.stringify(refused.result)).toContain(
+			"GET /v1/agents takes no query parameter model. It takes { page?: string, limit?: string,",
+		)
+		expect(refused.calls).toEqual([])
+
+		const pause = { method: "POST", path: "/v1/automations/auto_1/pause" }
+		const write = await callServedTool("execute_write", {
+			endpoints: [pause],
+			calls: [{ ...pause, query: { until: "2027-01-01" } }],
+		})
+		expect(JSON.stringify(write.result)).toContain(
+			"takes no query parameter until. It takes none. Nothing was sent.",
+		)
+		expect(write.calls).toEqual([])
+
+		const listed = await callServedTool("execute_read", {
+			calls: [{ method: "GET", path: "/v1/sessions", query: { "statuses[]": ["idle"] } }],
+		})
+		expect(listed.calls).toHaveLength(1)
+	})
+
+	it("sends every query parameter the API declares", async () => {
+		const { paths } = OpenApi.fromApi(CheckfuApi)
+		const methods = ["get", "post", "put", "patch", "delete"] as const
+		const taking = GENERATED_TOOLS.flatMap((tool) => {
+			const method = methods.find((each) => each.toUpperCase() === tool.method)
+			const parameters = (method && paths[tool.path]?.[method]?.parameters) ?? []
+			const names = parameters.flatMap((each) => (each.in === "query" ? [each.name] : []))
+			return names.length > 0 ? [{ tool, names }] : []
+		})
+		expect(taking.filter(({ tool }) => tool.method === "GET").length).toBeGreaterThan(40)
+		expect(taking.filter(({ tool }) => tool.method !== "GET").length).toBeGreaterThan(5)
+		for (const { tool, names } of taking) {
+			const endpoint = {
+				method: tool.method,
+				path: tool.path.replaceAll("{", "").replaceAll("}", ""),
+			}
+			const call = { ...endpoint, query: Object.fromEntries(names.map((name) => [name, "1"])) }
+			const { calls } = await (tool.method === "GET"
+				? callServedTool("execute_read", { calls: [call] })
+				: callServedTool("execute_write", {
+						endpoints: [endpoint],
+						calls: [
+							tool.idempotencyKey === "required" ? { ...call, idempotency_key: "key-1" } : call,
+						],
+					}))
+			expect(calls, tool.name).toHaveLength(1)
+		}
+	}, 30_000)
+
 	it.each([
-		["vaults_createCredential", {}, "vaults_createConnectSession"],
+		["remove a member from the workspace", "Remove a workspace member (DELETE /v1/workspaces/"],
+		["delete workspace member", "Remove a workspace member (DELETE /v1/workspaces/"],
+		["removeMember", "Remove a workspace member (DELETE /v1/workspaces/"],
+		["invite a person to the workspace", "Invite a workspace member (POST /v1/workspaces/"],
+		["revoke an API key", "Archive an API key (POST /v1/api_keys/{api_key_id}/archive)"],
+		["archive a budget", "Archive a budget (POST /v1/budgets/{budget_id}/archive)"],
+	])("names the operation left out of MCP for %s, and lists no removal", async (query, named) => {
+		const { result } = await callServedTool("search", { query, limit: 25 })
+		const { note, endpoints } = result.structuredContent as {
+			readonly note?: string
+			readonly endpoints: ReadonlyArray<{ readonly name: string; readonly method: string }>
+		}
+		expect(note).toContain("Not available over MCP")
+		expect(note).toContain(named)
+		expect(
+			endpoints.filter(({ name, method }) => method === "DELETE" || name.includes("_archive")),
+		).toEqual([])
+	})
+
+	it("does not put a removal first when it removes something other than what was named", async () => {
+		const first = async (query: string) => {
+			const { result } = await callServedTool("search", { query, limit: 1 })
+			return (result.structuredContent as { endpoints: ReadonlyArray<{ name: string }> }).endpoints
+				.map(({ name }) => name)
+				.join()
+		}
+		expect(await first("remove a comment from the workspace")).not.toMatch(/delete|archive/iu)
+		expect(await first("remove a file from the workspace")).toBe("sessions_deleteWorkspaceFile")
+		expect(await first("delete the workspace")).toBe("workspaces_deleteWorkspace")
+	})
+
+	it("offers every endpoint by its own title, without calling it unavailable", async () => {
+		for (const { title } of GENERATED_TOOLS) {
+			const { result } = await callServedTool("search", { query: title, limit: 1 })
+			expect(result.structuredContent, title).not.toHaveProperty("note")
+		}
+	}, 30_000)
+
+	it.each([
+		["createAgent", ["agents_createAgent"]],
+		["archiveCredential", ["vaults_archiveCredential"]],
+		["inbound_bindings", ["inbound_bindings_getBinding", "inbound_bindings_listBindings"]],
+		["sessions events", ["sessions_listEvents", "sessions_sendSessionEvents"]],
+		[
+			"create update run automation",
+			["automations_createAutomation", "automations_updateAutomation", "automations_runAutomation"],
+		],
+	])("lists every endpoint that %s names", async (query, names) => {
+		const { result } = await callServedTool("search", { query, limit: 25 })
+		const { endpoints } = result.structuredContent as {
+			readonly endpoints: ReadonlyArray<{ readonly name: string }>
+		}
+		expect(endpoints.map(({ name }) => name)).toEqual(expect.arrayContaining(names))
+	})
+
+	it.each(SEARCH_REQUESTS)(
+		"lists the endpoint among the first five for $found requests of the $set set",
+		async ({ found, requests }) => {
+			const missed: Array<string> = []
+			for (const [query, names] of requests) {
+				const { result } = await callServedTool("search", { query, limit: 5 })
+				const { endpoints } = result.structuredContent as {
+					readonly endpoints: ReadonlyArray<{ readonly name: string }>
+				}
+				if (!endpoints.some(({ name }) => names.includes(name))) {
+					missed.push(query)
+				}
+			}
+			expect(requests.length - missed.length, missed.join("; ")).toBeGreaterThanOrEqual(found)
+		},
+		30_000,
+	)
+
+	it.each([
 		["automation_runs_list", {}, "automationRuns_list"],
 		["agents_createAgent", { method: "GET" }, "agents_getAgent"],
 	])(
@@ -354,6 +515,31 @@ describe("Code Mode MCP", () => {
 			})
 		},
 	)
+
+	it("names the operation left out of MCP for its own name, next to the nearest endpoint", async () => {
+		const { result } = await callServedTool("search", {
+			query: "vaults_createCredential",
+			limit: 5,
+		})
+		expect(result.structuredContent).toMatchObject({
+			note: expect.stringContaining(
+				"Create a credential (POST /v1/vaults/{vault_id}/credentials). Use the dashboard, CLI or HTTP API for it.",
+			),
+			endpoints: expect.arrayContaining([
+				expect.objectContaining({ name: "vaults_createConnectSession" }),
+			]),
+		})
+	})
+
+	it.each([
+		["createAgent", "agents_createAgent"],
+		["automationRuns", "automationRuns_list"],
+	])("finds an endpoint by the half %s of its name", async (query, name) => {
+		const { result } = await callServedTool("search", { query })
+		expect(result.structuredContent).toMatchObject({
+			endpoints: expect.arrayContaining([expect.objectContaining({ name })]),
+		})
+	})
 
 	it("adds no note when a search names no endpoint or finds the one it names", async () => {
 		for (const query of ["agents_createAgent", "agents_create", "inbound_bindings", "zzznoentry"]) {
@@ -395,6 +581,8 @@ describe("Code Mode MCP", () => {
 		expect(ok.result.structuredContent).toEqual({
 			results: [{ method: "GET", path: "/v1/sessions", status: 200, body: { ok: true } }],
 		})
+		const unnamed = await callServedTool("execute_read", { calls: [{ path: "/v1/sessions" }] })
+		expect(unnamed.calls).toEqual([{ method: "GET", path: "/v1/sessions" }])
 		for (const writeMethod of ["POST", "PUT", "PATCH", "DELETE", "HEAD"]) {
 			const refused = await callServedTool("execute_read", {
 				calls: [{ method: writeMethod, path: "/v1/sessions" }],
@@ -407,12 +595,12 @@ describe("Code Mode MCP", () => {
 
 	it("forwards separate scalar and repeated query values", async () => {
 		const read = await callServedTool("execute_read", {
-			calls: [{ method: "GET", path: "/v1/sessions", query: { status: ["idle", "running"] } }],
+			calls: [{ method: "GET", path: "/v1/sessions", query: { statuses: ["idle", "running"] } }],
 		})
 		expect(read.queries).toEqual([
 			[
-				["status", "idle"],
-				["status", "running"],
+				["statuses", "idle"],
+				["statuses", "running"],
 			],
 		])
 		const archive = { method: "POST", path: "/v1/agents/agnt_1/archive" }

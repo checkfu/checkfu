@@ -337,7 +337,7 @@ const Sessions = Html.component({
 			props.agent === undefined
 		const startPath = hrefWith("/sessions/new", {
 			agent: agent?.archived === false ? props.agent : undefined,
-			agent_version: agent?.archived === false ? agent.version : undefined,
+			agent_version: agent?.archived === false ? props.agent_version : undefined,
 		})
 		const allSessions =
 			embedded === true && agentPath !== undefined
@@ -386,7 +386,7 @@ const Sessions = Html.component({
 		}
 		const empty =
 			props.title !== undefined
-				? "No sessions match this title."
+				? `No sessions match this title.${props.include_archived === undefined ? " Archived sessions are not searched." : ""}`
 				: props.status === "waiting"
 					? "No sessions are waiting on you."
 					: props.status === undefined

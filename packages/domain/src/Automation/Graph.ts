@@ -45,6 +45,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import * as SchemaIssue from "effect/SchemaIssue"
 import type { AutomationStepStart, AutomationWaitResolution } from "./AutomationTypes.ts"
 import type { WorkflowCodeOutput, WorkflowCodeRequest } from "./WorkflowCode.external.ts"
 import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
@@ -111,7 +112,12 @@ export interface AutomationTriggerContext {
 
 type TemplatePart =
 	| { readonly kind: "text"; readonly text: string }
-	| { readonly kind: "reference"; readonly path: ReadonlyArray<string>; readonly pointer: boolean }
+	| {
+			readonly kind: "reference"
+			readonly written: string
+			readonly path: ReadonlyArray<string>
+			readonly pointer: boolean
+	  }
 
 export function workflowFieldPath(
 	root: typeof TRIGGER_ROOT | typeof NODES_ROOT,
@@ -183,7 +189,7 @@ const parseTemplate = (
 		) {
 			return null
 		}
-		parts.push({ kind: "reference", path, pointer: prefix !== undefined })
+		parts.push({ kind: "reference", written: reference, path, pointer: prefix !== undefined })
 		rest = rest.slice(close + CLOSE.length)
 	}
 	return parts
@@ -194,13 +200,14 @@ const isList = (value: Json): value is ReadonlyArray<Json> => Array.isArray(valu
 const isRecord = (value: Json): value is { readonly [key: string]: Json } =>
 	typeof value === "object" && value !== null && !isList(value)
 
-const lookup = (
+/** The value a reference names, null included, or undefined when there is no such field. */
+const find = (
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	{ path, pointer }: Extract<TemplatePart, { kind: "reference" }>,
-): Json => {
+): Json | undefined => {
 	if (path[0] !== NODES_ROOT) {
-		return lookupPath(
+		return findPath(
 			{
 				type: context.type,
 				scheduled_at: context.scheduled_at,
@@ -216,24 +223,29 @@ const lookup = (
 	}
 	const step = steps.findLast(({ node }) => node === path[1])
 	if (path[2] === "output") {
-		return lookupPath(step?.output ?? null, path.slice(3), pointer)
+		return step?.output === undefined ? undefined : findPath(step.output, path.slice(3), pointer)
 	}
-	return (path[2] === "answer" ? step?.exit : step?.probability) ?? null
+	return path[2] === "answer" ? (step?.exit ?? undefined) : step?.probability
 }
 
-function lookupPath(value: Json, path: ReadonlyArray<string>, pointer: boolean): Json {
-	let current = value
+const lookup = (...reference: Parameters<typeof find>): Json => find(...reference) ?? null
+
+function findPath(value: Json, path: ReadonlyArray<string>, pointer: boolean): Json | undefined {
+	let current: Json | undefined = value
 	for (const part of path) {
+		if (current === undefined) {
+			return undefined
+		}
 		if (isList(current)) {
 			if (pointer && !/^(?:0|[1-9][0-9]*)$/u.test(part)) {
-				return null
+				return undefined
 			}
 			const index = Number(part)
-			current = Number.isInteger(index) && index >= 0 ? (current[index] ?? null) : null
+			current = Number.isInteger(index) && index >= 0 ? current[index] : undefined
 		} else if (isRecord(current) && Object.hasOwn(current, part)) {
-			current = current[part] ?? null
+			current = current[part]
 		} else {
-			return null
+			return undefined
 		}
 	}
 	return current
@@ -327,7 +339,7 @@ export const startingMessage = (text: string) => {
 		return {
 			ok: false as const,
 			error_type: "prompt_empty",
-			message: "The rendered starting message is empty.",
+			message: "The step's prompt came out empty. Check the values it inserts.",
 		}
 	}
 	if (text.length <= MAX_MESSAGE_TEXT_LENGTH) {
@@ -540,6 +552,13 @@ type ResourceNode = AutomationResourceNode | AutomationResourceAction
 const conditionComparisons = (condition: AutomationCondition) =>
 	"all" in condition ? condition.all : condition.any
 
+const conditionsOf = (node: AutomationNode): ReadonlyArray<AutomationCondition> =>
+	node.type === "if"
+		? node.cases.map(({ when }) => when)
+		: node.type === "transform" && node.operation.type === "filter"
+			? [node.operation.where]
+			: []
+
 const repeatableRequest = (
 	node: Extract<ActionNode | AutomationNode, { readonly type: "http" | "tool" }>,
 ) =>
@@ -696,14 +715,61 @@ const templatesOf = (node: AutomationNode | ActionNode): ReadonlyArray<string> =
 			)
 }
 
+/**
+ * The references a visited step reads that name no field of the trigger, the item or an earlier
+ * output. One that finds null or empty text is not listed, nor is a value an exists condition asks
+ * about. A field of the item is listed when none of the step's items has it.
+ */
+export const absentReferences = (
+	graph: AutomationGraph,
+	context: AutomationTriggerContext,
+	visits: ReadonlyArray<{
+		readonly node: string
+		readonly steps: ReadonlyArray<AutomationRunStep>
+	}>,
+	{ startingMessage, item }: { readonly startingMessage?: string; readonly item?: number } = {},
+): ReadonlyArray<{ readonly node: string; readonly path: string }> => {
+	const absent = new Map<string, { readonly node: string; readonly path: string }>()
+	for (const { node: id, steps } of visits) {
+		const node = graph.nodes[id]
+		if (node === undefined) {
+			continue
+		}
+		const asked = new Set(
+			conditionsOf(node)
+				.flatMap(conditionComparisons)
+				.flatMap(({ op, value }) => (op === "exists" ? [value] : [])),
+		)
+		const inherited =
+			(node.type === "agent" || node.type === "batch") && node.prompt === undefined
+				? startingMessage
+				: undefined
+		const list = "items" in node ? resolveTemplate(node.items, context, steps) : null
+		const items = isList(list) ? (item === undefined ? list : list.slice(item - 1, item)) : []
+		for (const template of [
+			...templatesOf(node).filter((value) => !asked.has(value)),
+			...(inherited === undefined ? [] : [inherited]),
+		]) {
+			for (const part of parseTemplate(template, true) ?? []) {
+				if (part.kind !== "reference") {
+					continue
+				}
+				const readsItem = part.path[0] === TRIGGER_ROOT && part.path[1] === "item"
+				const contexts = readsItem ? items.map((value) => ({ ...context, item: value })) : [context]
+				if (
+					contexts.length > 0 &&
+					contexts.every((candidate) => find(candidate, steps, part) === undefined)
+				) {
+					absent.set(JSON.stringify([id, part.written]), { node: id, path: part.written })
+				}
+			}
+		}
+	}
+	return [...absent.values()]
+}
+
 const comparisonProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
-	const conditions =
-		node.type === "if"
-			? node.cases.map(({ when }) => when)
-			: node.type === "transform" && node.operation.type === "filter"
-				? [node.operation.where]
-				: []
-	return conditions.flatMap((condition) =>
+	return conditionsOf(node).flatMap((condition) =>
 		conditionComparisons(condition).flatMap((comparison) => {
 			if (comparison.op === "exists") {
 				return comparison.to === undefined ? [] : [`${id}: exists takes no "to" value.`]
@@ -767,7 +833,7 @@ const templateProblems = (
 	const parts = parseTemplate(template, allowLiteral)
 	if (parts === null) {
 		return [
-			`${label}: use {{trigger.…}}, {{nodes.<id>.answer}}, {{nodes.<id>.probability}} or {{nodes.<id>.output}}.`,
+			`${label}: use {{trigger.…}} (the item of an each, batch or transform step is {{trigger.item}}), {{nodes.<id>.answer}}, {{nodes.<id>.probability}} or {{nodes.<id>.output}}.`,
 		]
 	}
 	return parts.flatMap((part) => {
@@ -1399,7 +1465,8 @@ const JUDGMENT_INVALID = "judgment_invalid"
 const GRAPH_UNUSABLE = "graph_unusable"
 const WORKFLOW_DEADLINE = {
 	error_type: "workflow_deadline",
-	message: "The workflow exceeded its run deadline.",
+	message:
+		"The run took longer than a run may: 24 hours, plus its longest wait or child timeout. Shorten its steps or split the workflow.",
 	unrecoverable: false,
 } as const
 const WORKFLOW_BUDGET_EXCEEDED = {
@@ -1474,7 +1541,8 @@ export const isWorkflowResource = <Node extends AutomationNode | ActionNode>(
 	node.type === "sessions" ||
 	node.type === "message"
 
-const decodeResourceNode = Schema.decodeUnknownOption(AutomationResourceNode)
+const decodeResourceNode = Schema.decodeUnknownResult(AutomationResourceNode)
+const schemaIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
 const renderResource = (node: ResourceNode, render: (value: string) => string) => {
 	switch (node.type) {
@@ -1530,16 +1598,24 @@ const renderResource = (node: ResourceNode, render: (value: string) => string) =
 	}
 }
 
+const invalidResourceInput = (field: unknown) =>
+	({
+		error_type: "workflow_resource_input_invalid",
+		message: `The step's ${typeof field === "string" ? field : "input"} came out empty or invalid. Check the values it inserts.`,
+		unrecoverable: false,
+	}) satisfies JudgmentFailure
+
 const resourceRequest = (
 	node: ResourceNode,
 	delivery: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 ) =>
-	Option.getOrUndefined(
+	Result.mapError(
 		decodeResourceNode({
 			...renderResource(node, (value) => renderTemplate(value, delivery, steps)),
 			then: node.then ?? { out: null, error: null, missing: null, conflict: null, none: null },
 		}),
+		({ issue }) => invalidResourceInput(schemaIssues(issue).issues[0]?.path?.[0]),
 	)
 
 export const WORKFLOW_PARKED: unique symbol = Symbol.for(
@@ -1901,12 +1977,6 @@ type WorkflowActionFailure = JudgmentFailure &
 	Pick<WorkflowActionResult, "script_calls" | "attempts" | "item_exits">
 type EachItemResult = WorkflowActionResult & { readonly resource_exit?: ResourceExit }
 
-const invalidResourceInput = {
-	error_type: "workflow_resource_input_invalid",
-	message: "The rendered resource step inputs are invalid.",
-	unrecoverable: false,
-} satisfies JudgmentFailure
-
 const unavailableAction = {
 	error_type: "workflow_action_unavailable",
 	message: "The workflow action is unavailable.",
@@ -1933,6 +2003,14 @@ const missingConnection = (reference: string) =>
 		unrecoverable: false,
 	})
 
+/** The host written in a step's address, unless a template could still change it. */
+const writtenHost = (template: string): string | undefined => {
+	const open = template.indexOf(OPEN)
+	const written = open === -1 ? template : template.slice(0, open)
+	const host = URL.parse(written)?.host
+	return host === "" || (open !== -1 && URL.parse(`${written}1`)?.host !== host) ? undefined : host
+}
+
 const renderAction = <R>(
 	id: string,
 	node: Extract<AutomationNode | ActionNode, { type: "http" | "tool" | "code" }>,
@@ -1957,10 +2035,20 @@ const renderAction = <R>(
 			...(node.credential === undefined ? {} : { credential: node.credential }),
 			...(node.retry === undefined ? {} : { retry: node.retry }),
 		}
+		const host = writtenHost(node.url)
 		return {
 			summary,
 			httpRequest: request,
-			execute: effects?.http(id, request),
+			execute: effects?.http(id, request).pipe(
+				Effect.mapError((failure) =>
+					host === undefined || !failure.error_type.startsWith("http_")
+						? failure
+						: {
+								...failure,
+								message: `${failure.message} The request was ${node.method} ${host}.`,
+							},
+				),
+			),
 		}
 	}
 	if (node.type === "tool") {
@@ -2148,12 +2236,13 @@ const runEach = <R>(
 					const delivery = { ...context, item, index }
 					if (isWorkflowResource(actionDo)) {
 						const request = resourceRequest(actionDo, delivery, steps)
-						if (request === undefined) {
-							return Effect.succeed(Result.fail(invalidResourceInput))
+						if (Result.isFailure(request)) {
+							return Effect.succeed(Result.fail(request.failure))
 						}
 						return Effect.result(
 							(
-								effects.resource?.(nodeId, activity, request) ?? Effect.fail(unavailableAction)
+								effects.resource?.(nodeId, activity, request.success) ??
+								Effect.fail(unavailableAction)
 							).pipe(
 								Effect.map(({ exit, output }): EachItemResult => ({
 									output: { exit, output },
@@ -2553,10 +2642,10 @@ export const walkGraph = <R>(
 				} satisfies JudgmentFailure),
 			}
 		}
-		const checkResourceRequest = (request: AutomationResourceNode | undefined) =>
-			request === undefined
-				? Effect.fail(invalidResourceInput)
-				: (inherited?.checkResource?.(request) ?? Effect.void)
+		const checkResourceRequest = (request: ReturnType<typeof resourceRequest>) =>
+			Result.isFailure(request)
+				? Effect.fail(request.failure)
+				: (inherited?.checkResource?.(request.success) ?? Effect.void)
 		const effects = previewNode === undefined ? liveEffects : undefined
 		const sharedStepBudget =
 			inherited !== undefined ||
@@ -3048,10 +3137,9 @@ export const walkGraph = <R>(
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				}
 				const rendered = resourceRequest(node, context(), inputs)
-				const result =
-					rendered === undefined
-						? Result.fail(invalidResourceInput)
-						: yield* Effect.result(resource(id, activity, rendered))
+				const result = Result.isFailure(rendered)
+					? Result.fail(rendered.failure)
+					: yield* Effect.result(resource(id, activity, rendered.success))
 				if (Result.isFailure(result)) {
 					const failure = result.failure
 					yield* append({
@@ -3550,7 +3638,7 @@ export const walkGraph = <R>(
 				kind: "failed",
 				steps,
 				error_type: GRAPH_UNUSABLE,
-				message: "The automation's nodes cannot be followed.",
+				message: `The workflow leads to step ${at}, which does not exist. Correct the workflow, then run it again.`,
 				unrecoverable: true,
 			} satisfies GraphOutcome
 		}

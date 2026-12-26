@@ -533,14 +533,14 @@ it.skipIf(!required && !chrome)(
 							await click("Close transcript search")
 							await click("Archive")
 							await click("Archive session")
-							await expect
-								.poll(async () => (await owner.sessions.retrieve(session.id)).archived_at)
-								.toEqual(expect.any(String))
 							await until(
 								() =>
 									evaluate<boolean>(`!document.querySelector('textarea[aria-label="Message"]') &&
 									document.querySelector('main header')?.innerText.includes('Archived') === true`),
 								"the archived transcript without a composer",
+							)
+							expect((await owner.sessions.retrieve(session.id)).archived_at).toEqual(
+								expect.any(String),
 							)
 							expect(
 								await evaluate<number>(`[...document.querySelectorAll("main button")]

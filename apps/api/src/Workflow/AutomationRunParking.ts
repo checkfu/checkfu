@@ -1,4 +1,4 @@
-import { isBranchSetUp } from "./AutomationRunDrive.ts"
+import { isRunSetUp } from "./AutomationRunDrive.ts"
 import type {
 	AutomationRunExecutorService,
 	StartAutomationRunInput,
@@ -26,6 +26,10 @@ import type {
 	StoredRunProgress,
 } from "./AutomationRunRecords.ts"
 import type { ExecuteGraphRunParams, RunDrive } from "./AutomationRunDrive.ts"
+
+/** A child's events belong to the chain of Automations that its parent is part of. */
+const chainOf = ({ platform_origin }: StoredRunTrigger) =>
+	platform_origin === undefined ? {} : { platform_origin }
 
 const childStartFailure = (
 	automationId: string,
@@ -179,6 +183,7 @@ export const makeParkingSteps =
 						trigger_type: "manual",
 						slot_id: `child:${params.runId}/${waitId}`,
 						delivery: { source: "manual", body: request.body },
+						...chainOf(params.trigger),
 					},
 					{
 						parent_run_id: params.runId,
@@ -271,6 +276,13 @@ export const makeParkingSteps =
 					>
 					readonly branch_id?: string
 				}> = []
+				const failBranch = (
+					name: string,
+					error: NonNullable<StoredPendingParallelBranch["start_error"]>,
+				) => {
+					storedBranches.push({ name, kind: "child", start_error: error })
+					immediateResults.push({ name, result: Result.fail(error) })
+				}
 
 				for (const branch of forkInput.branches) {
 					if (branch.reused !== undefined) {
@@ -342,7 +354,7 @@ export const makeParkingSteps =
 						if (
 							branchMeta.status !== "running" ||
 							(forkedBefore.has(branchRunId) &&
-								isBranchSetUp(parseRunPosition((yield* branchStub.getDetails()).position_json)))
+								isRunSetUp(parseRunPosition((yield* branchStub.getDetails()).position_json)))
 						) {
 							continue
 						}
@@ -383,32 +395,15 @@ export const makeParkingSteps =
 						continue
 					}
 					if (branch.childError !== undefined) {
-						storedBranches.push({
-							name: branch.name,
-							kind: "child",
-							start_error: branch.childError,
-						})
-						immediateResults.push({
-							name: branch.name,
-							result: Result.fail(branch.childError),
-						})
+						failBranch(branch.name, branch.childError)
 						continue
 					}
 					const childRequest = branch.childRequest
 					if (childRequest === undefined) {
-						const unavailable = {
+						failBranch(branch.name, {
 							error_type: "workflow_child_unavailable",
 							message: "The child automation could not be started.",
 							unrecoverable: false,
-						}
-						storedBranches.push({
-							name: branch.name,
-							kind: "child",
-							start_error: unavailable,
-						})
-						immediateResults.push({
-							name: branch.name,
-							result: Result.fail(unavailable),
 						})
 						continue
 					}
@@ -417,19 +412,10 @@ export const makeParkingSteps =
 						ancestors.length > MAX_AUTOMATION_CHILD_DEPTH ||
 						ancestors.includes(childRequest.automation_id)
 					) {
-						const cycleErr = {
+						failBranch(branch.name, {
 							error_type: "workflow_child_cycle_or_depth",
 							message: "The child automation would repeat an ancestor or exceed the nesting limit.",
 							unrecoverable: false,
-						}
-						storedBranches.push({
-							name: branch.name,
-							kind: "child",
-							start_error: cycleErr,
-						})
-						immediateResults.push({
-							name: branch.name,
-							result: Result.fail(cycleErr),
 						})
 						continue
 					}
@@ -440,6 +426,7 @@ export const makeParkingSteps =
 							trigger_type: "manual",
 							slot_id: `child:${params.runId}/${forkWaitId}/${branch.name}`,
 							delivery: { source: "manual", body: childRequest.body },
+							...chainOf(params.trigger),
 						},
 						{
 							parent_run_id: params.runId,
@@ -452,16 +439,7 @@ export const makeParkingSteps =
 						},
 					)
 					if (prepared.status !== "started") {
-						const startErr = childStartFailure(childRequest.automation_id, prepared.status)
-						storedBranches.push({
-							name: branch.name,
-							kind: "child",
-							start_error: startErr,
-						})
-						immediateResults.push({
-							name: branch.name,
-							result: Result.fail(startErr),
-						})
+						failBranch(branch.name, childStartFailure(childRequest.automation_id, prepared.status))
 						continue
 					}
 					yield* runStub.openForkBranch(prepared.run_id, forkWaitId)

@@ -67,6 +67,23 @@ checkfu apply project --dry-run
 
 Channel files suggest environment variable names for tokens and other secrets. Set those variables before recreating a channel or rotating its secrets. You can run a dry run against the original workspace without setting them. Finish pending channel setups before exporting channels. If the channel service is unavailable, the default export warns and skips channels. Explicitly requesting channels makes that error stop the export.
 
+## Copy a workflow to another workspace
+
+Export from the first workspace, then apply the same files to the second with a lockfile of its own:
+
+```sh
+CHECKFU_WORKSPACE=<first workspace ID> checkfu export project
+export CHECKFU_WORKSPACE=<second workspace ID>
+checkfu apply project --lock-file project/checkfu-lock.second.json --dry-run
+checkfu apply project --lock-file project/checkfu-lock.second.json --yes
+```
+
+The second workspace gets its own Agents, Environments, Vaults and workflows, and each reference between them points at the new copy, including the workflow that a `run` step starts. Commit both lockfiles. Later changes to the files are applied to each workspace with its own lockfile.
+
+Before you apply, look for a Vault credential (`vault_id` and `credential_id`) in the workflow's steps. `export` leaves its IDs as they are. They belong to the first workspace, and the second one refuses them. Create the Vault and its credential in the second workspace first, then put their IDs in the step.
+
+Vaults are created without credentials, because secrets are never exported. Add the credentials that Agents need before the first run.
+
 ## Files and schemas
 
 Each file defines one resource following its create-request schema. Unknown fields are rejected.
@@ -88,7 +105,7 @@ Automations, Channels and Agents can reference sibling files by relative path in
 - `agent: ../agents/support.md` tracks the latest version produced by this apply. To pin a specific version, use `agent: { path: ../agents/support.md, version: 3 }`. Both forms also work inside workflow `agent` and `batch` steps.
 - An Agent lists its [subagents](/concepts/agents#subagents) the same way: `subagents.agents: [{ agent_id: ./researcher.md }]`. Without `version`, changing the subagent's file also updates the Agent that lists it.
 - `automation_id: ./child.yaml` names the Automation that a `run` step, an `each` step's `run` action, or a `parallel` branch starts.
-- `environment_id`, `vault_ids`, and mounted `memory_store_id` paths resolve to the IDs recorded in `checkfu-lock.json`. Secrets never live in project files—add or rotate Vault credentials through the [Vault API](/concepts/vaults), and supply Channel secrets via environment variables.
+- `environment_id`, `vault_ids`, and mounted `memory_store_id` paths resolve to the IDs recorded in `checkfu-lock.json`. A workflow's `agent` step takes `environment_id` and `vault_ids` by path too, and a `batch` step takes `environment_id`. Secrets never live in project files—add or rotate Vault credentials through the [Vault API](/concepts/vaults), and supply Channel secrets via environment variables.
 - An Agent mounts a Memory Store of the project the same way: `memory_stores: [{ type: memory_store, memory_store_id: ../memory_stores/reports.yaml }]`. `export` writes the mount by file when it exports the store too.
 - **Metadata:** For Agents, Environments, Memory Stores, Vaults, and Automations, project files declare the complete desired metadata map (omitting a key deletes it; omitting the map clears it). Direct API updates patch metadata instead.
 
@@ -98,18 +115,27 @@ Automations, Channels and Agents can reference sibling files by relative path in
 | :----------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--dry-run`        | Print the plan without writing anything.                                                                                                                                                         |
 | `--yes`, `-y`      | Skip the confirmation prompt. Required in non-interactive shells and CI.                                                                                                                         |
-| `--force`          | Overwrite remote edits, or recreate a resource that was archived or deleted.                                                                                                                     |
+| `--force`          | Overwrite remote edits, recreate a resource that was archived or deleted, or, without a lockfile, create resources beside existing ones of the same name.                                        |
 | `--prune`          | Archive Agents, Environments, Automations, and budgets whose files were removed, delete removed webhooks, and revoke removed Channels. Refused while an Automation or a Channel still uses them. |
 | `--rotate-secrets` | Re-read every Channel's secrets from its environment variables and replace each Channel.                                                                                                         |
 
 - **Lockfile versions:** `checkfu-lock.json` stays at version 1 until a project tracks a Channel, at which point `apply` writes version 2 (older CLIs refuse v2 lockfiles).
 - **Multiple deployments or workspaces:** Each lockfile belongs to one `base_url` and to the workspace it was made in. Pass `--lock-file checkfu-lock.staging.json` for a second deployment or workspace. The same files then create resources of their own there.
-- **No lockfile:** Without one, `apply` creates every resource, even if the workspace already has one of the same name. It names those first, with their IDs, or by URL for webhooks. To change them instead, restore the lockfile or run `checkfu export <new folder>`.
+- **No lockfile:** `apply` stops with exit code `2` before it changes anything when the workspace already has a resource of the same name (for a webhook, the same URL), because it cannot tell whether your file stands for that one. Restore the lockfile, or run `checkfu export <new folder>` to write the existing resources as files with one. Pass `--force` to create new resources beside them. If the key may not read a kind of resource, `apply` says so and creates that kind without this check.
 - **Drift protection:** If a resource is edited outside git (such as in the Dashboard), `apply` stops with `Remote configuration changed`. Copy the edit into git or pass `--force`.
 - **Memory Stores and Vaults:** Archive them explicitly via the CLI or API; after archival, `apply --prune` drops the stale lock entry.
 - **Webhooks:** `filters.agent_ids` and `filters.automation_ids` take file paths or IDs. Apply does not print the signing secret of a webhook it creates. Run the `checkfu webhooks rotate-secret` command it prints to get one.
 - **Budgets:** `scope_resource_id` takes an Agent's file path or ID. `scope_kind`, `scope_resource_id`, `metric` and `window_kind` cannot change after a budget is created, because a new budget starts its count at zero. Put the new budget in another file and remove the old one with `--prune`. Export leaves out budgets that cover one Session.
 - **Stale process lock:** Only one `checkfu apply` can touch a lockfile at once. If a crashed run leaves an empty mutex file under `.checkfu-apply-locks/` next to `checkfu-lock.json`, confirm no apply is running, remove that empty lock file, and retry.
+
+## Apply from CI
+
+1. Run the first `checkfu apply . --yes` yourself and commit `checkfu-lock.json`. A job then updates the same resources on every run.
+2. In the job, set `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` from your CI's secrets and run `checkfu apply . --yes`. Any exit code but `0` means that something was not applied.
+3. When a commit adds a resource file, the job creates that resource and writes its ID to the lockfile. Commit the changed lockfile back, or apply new files yourself before you push them. Otherwise the next checkout does not know the resource and creates it again.
+4. Let only one job apply a project at a time. Two jobs in separate checkouts do not see each other's lockfile.
+
+Do not pass `--force` in a job that runs on every push: it overwrites edits made elsewhere, and without the lockfile it creates every resource again.
 
 ## Check drift in CI
 

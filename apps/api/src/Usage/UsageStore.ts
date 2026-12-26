@@ -13,7 +13,11 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import { computeBudgetPeriodKey } from "../Tenant/TenantStore.ts"
+import {
+	computeBudgetPeriodKey,
+	limitUsageGroups,
+	MAX_USAGE_GROUPS,
+} from "../Tenant/TenantStore.ts"
 import type { TenantUsageListOptions, WorkspaceBudgetAdmission } from "../Tenant/TenantStore.ts"
 
 export interface UsageLedgerRow {
@@ -39,7 +43,13 @@ interface UsageFilter {
 	readonly to_ms?: number
 	readonly agent_id?: AgentId
 	readonly session_id?: SessionId
+	readonly session_ids?: ReadonlyArray<string>
 	readonly automation_id?: AutomationId
+}
+
+/** `actor`: only the usage of the turns this person opened. */
+interface UsageListFilter extends UsageFilter {
+	readonly actor?: string
 }
 
 export interface UsageGroup extends UsageTotals {
@@ -54,13 +64,14 @@ export interface UsageStorageCount {
 	readonly memories_bytes: number
 }
 
-interface UsageListResult {
+export interface UsageListResult {
 	readonly totals: UsageTotals
 	readonly machine_ms: number
 	readonly agent_ms: number
 	readonly storage: UsageStorageCount | null
 	readonly entries: ReadonlyArray<UsageLedgerRow>
 	readonly groups?: ReadonlyArray<UsageGroup>
+	readonly groups_truncated?: true
 	readonly next_page: string | null
 }
 
@@ -87,7 +98,7 @@ export interface UsageSeriesResult {
 export interface UsageStoreService {
 	readonly record: (entry: UsageLedgerRow) => Effect.Effect<void>
 	readonly list: (
-		filter: UsageFilter,
+		filter: UsageListFilter,
 		options?: TenantUsageListOptions,
 	) => Effect.Effect<UsageListResult>
 	readonly series: (
@@ -197,6 +208,7 @@ const matchesFilter = (row: UsageLedgerRow, filter: UsageFilter): boolean =>
 	(filter.to_ms === undefined || row.occurred_at_ms <= filter.to_ms) &&
 	(filter.agent_id === undefined || row.agent_id === filter.agent_id) &&
 	(filter.session_id === undefined || row.session_id === filter.session_id) &&
+	(filter.session_ids === undefined || filter.session_ids.includes(row.session_id ?? "")) &&
 	(filter.automation_id === undefined || row.automation_id === filter.automation_id)
 
 export const makeUsageStoreMemory = () => {
@@ -212,7 +224,11 @@ export const makeUsageStoreMemory = () => {
 		list: (filter, options) =>
 			Effect.sync(() => {
 				const matching = [...rows.values()]
-					.filter((row) => matchesFilter(row, filter))
+					.filter(
+						(row) =>
+							matchesFilter(row, filter) &&
+							(filter.actor === undefined || row.actor === filter.actor),
+					)
 					.toSorted((a, b) =>
 						b.occurred_at_ms !== a.occurred_at_ms
 							? b.occurred_at_ms - a.occurred_at_ms
@@ -239,7 +255,10 @@ export const makeUsageStoreMemory = () => {
 					entries,
 					...(options?.group_by === undefined
 						? {}
-						: { groups: buildGroups(matching, options.group_by) }),
+						: limitUsageGroups(
+								buildGroups(matching, options.group_by),
+								filter.session_ids?.length ?? MAX_USAGE_GROUPS,
+							)),
 					next_page: after.length > limit && last !== undefined ? formatUsageCursor(last) : null,
 				}
 			}),

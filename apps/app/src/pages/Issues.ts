@@ -344,7 +344,7 @@ export const Issues = Html.component({
 											agent_version: String(issue.agent_version),
 										})
 										return routeLink(h, href, Message.ShowIssues({ href, status: search.status }))
-											.attrs(sx(ui.underlined))
+											.attrs(sx(ui.underlined, ui.cellText))
 											.attr(
 												"aria-label",
 												`Filter to agent ${agentName(issue.agent_id)} version ${issue.agent_version}`,

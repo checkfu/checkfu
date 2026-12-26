@@ -51,10 +51,17 @@ it("resolves profile moves for future sessions and runs and guards the generatio
 				const env = yield* call<{ id: string }>("POST", "/v1/environments", { name: "Test" })
 				const input = { agent: ref, environment_id: env.body.id }
 				const session = () => call<Session>("POST", "/v1/sessions", input)
+				const refusal = (reply: Reply<unknown>) => ({
+					status: reply.status,
+					message: (reply.body as { error: { message: string } }).error.message,
+				})
 				const first = yield* call<Profile>("POST", path, { name: "stable", version: 1 })
 				expect(first.status).toBe(201)
 				expect(first.body).toMatchObject({ name: "stable", version: 1, generation: 1 })
-				expect((yield* call("POST", path, { name: "stable", version: 1 })).status).toBe(409)
+				expect(refusal(yield* call("POST", path, { name: "stable", version: 1 }))).toEqual({
+					status: 409,
+					message: "The agent already has a profile stable, at generation 1. Move it to change it.",
+				})
 				expect((yield* call("POST", path, { name: "preview", follow: "latest" })).status).toBe(201)
 				const original = yield* call<Session>("POST", "/v1/sessions", input, "session-profile-1")
 				expect(original.body.agent.version).toBe(1)
@@ -76,8 +83,18 @@ it("resolves profile moves for future sessions and runs and guards the generatio
 					generation: 2,
 					version: 2,
 				})
-				expect((yield* call("POST", profile, { generation: 1, version: 1 })).status).toBe(409)
-				expect((yield* call("POST", profile, { generation: 2, version: 9 })).status).toBe(404)
+				expect(refusal(yield* call("POST", profile, { generation: 1, version: 1 }))).toEqual({
+					status: 409,
+					message:
+						"Profile stable is at generation 2, not 1. Read it, then send its current generation.",
+				})
+				expect(
+					refusal(yield* call("POST", path + "/absent", { generation: 1, version: 1 })),
+				).toEqual({ status: 409, message: "The agent has no profile absent. Create it first." })
+				expect(refusal(yield* call("POST", profile, { generation: 2, version: 9 }))).toEqual({
+					status: 404,
+					message: "The agent has no version 9.",
+				})
 				expect(
 					(yield* call("POST", profile, { generation: 2, version: 1, follow: "latest" })).status,
 				).toBe(400)
@@ -112,6 +129,112 @@ it("resolves profile moves for future sessions and runs and guards the generatio
 				expect((yield* call("GET", runs + "/1")).body).toMatchObject({ agent: { id, version: 2 } })
 				expect((yield* call("POST", profile, { generation: 2, version: 1 })).status).toBe(200)
 				expect((yield* call("GET", runs + "/1")).body).toMatchObject({ agent: { id, version: 2 } })
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
+it("keeps a profile that follows the latest version on the baseline until the experiment is decided", async () => {
+	const world = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "Done", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async () => {
+								const answer = (await response.json()) as A
+								expect(response.ok, JSON.stringify(answer)).toBe(true)
+								return answer
+							}),
+					)
+				const { id } = yield* call<{ id: string }>("POST", "/v1/agents", {
+					name: "Support",
+					model: "gpt-4o-mini",
+				})
+				const agent = `/v1/agents/${id}`
+				const environment = yield* call<{ id: string }>("POST", "/v1/environments", {
+					name: "Test",
+				})
+				const follow = (name: string) =>
+					call("POST", `${agent}/profiles`, { name, follow: "latest" })
+				/** The version each profile names, and the one a new session of it gets. */
+				const versions = Effect.gen(function* () {
+					const { data } = yield* call<{ data: Array<{ name: string; version: number }> }>(
+						"GET",
+						`${agent}/profiles`,
+					)
+					return yield* Effect.forEach(data, ({ name, version }) =>
+						Effect.map(
+							call<{ agent: { version: number } }>("POST", "/v1/sessions", {
+								agent: { type: "agent", id, profile: name },
+								environment_id: environment.id,
+							}),
+							(session) => [name, version, session.agent.version],
+						),
+					)
+				})
+				const change = (type: string) =>
+					Effect.gen(function* () {
+						const { confirmation } = yield* call<{ confirmation: string }>(
+							"GET",
+							`${agent}/experiment`,
+						)
+						yield* call("POST", `${agent}/experiment`, { type, confirmation })
+					})
+				const start = (name: string) =>
+					Effect.gen(function* () {
+						yield* call("POST", agent, { target: "draft", name })
+						yield* call("POST", `${agent}/experiment`, { type: "plan", share: 10 })
+						yield* change("apply")
+					})
+
+				yield* follow("early")
+				yield* start("Candidate")
+				yield* follow("late")
+				expect(yield* versions).toEqual([
+					["early", 1, 1],
+					["late", 1, 1],
+				])
+				// One that is on the candidate comes back to the baseline and keeps following.
+				yield* call("POST", `${agent}/profiles/late`, { generation: 1, version: 2 })
+				yield* call("POST", `${agent}/profiles/late`, { generation: 2, follow: "latest" })
+				expect(yield* versions).toEqual([
+					["early", 1, 1],
+					["late", 1, 1],
+				])
+				yield* change("promote")
+				expect(yield* versions).toEqual([
+					["early", 2, 2],
+					["late", 2, 2],
+				])
+				yield* start("Second candidate")
+				expect(yield* versions).toEqual([
+					["early", 2, 2],
+					["late", 2, 2],
+				])
+				// Going back to the baseline publishes it as a new version.
+				yield* change("discard")
+				expect(yield* versions).toEqual([
+					["early", 4, 4],
+					["late", 4, 4],
+				])
+				yield* call("POST", agent, { name: "Published" })
+				expect(yield* versions).toEqual([
+					["early", 5, 5],
+					["late", 5, 5],
+				])
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)
 	} finally {

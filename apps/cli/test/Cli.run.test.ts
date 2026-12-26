@@ -1,13 +1,17 @@
 import { describe, expect, it } from "@effect/vitest"
+import * as Net from "node:net"
 import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
+import { FirstAnswerLimit } from "../src/Client.ts"
 import {
 	ACTION_REQUIRED_EXIT_CODE,
 	AUTH_EXIT_CODE,
 	NOT_FOUND_EXIT_CODE,
+	RETRY_EXIT_CODE,
 	USAGE_EXIT_CODE,
 } from "../src/Errors.ts"
 import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
@@ -45,6 +49,33 @@ const waitUntilAgentListed = <E, R>(run: Effect.Effect<CliRunResult, E, R>, name
 		}),
 		Effect.map(listedAgents),
 	)
+
+/** The URL of a socket that takes each connection and never writes to it. */
+const silentServer = Effect.acquireRelease(
+	Effect.promise(
+		() =>
+			new Promise<{ readonly server: Net.Server; readonly open: Set<Net.Socket> }>((resolve) => {
+				const open = new Set<Net.Socket>()
+				const server = Net.createServer((socket) => {
+					open.add(socket)
+					socket.on("error", () => undefined)
+				})
+				server.listen(0, "127.0.0.1", () => resolve({ server, open }))
+			}),
+	),
+	({ server, open }) =>
+		Effect.sync(() => {
+			for (const socket of open) {
+				socket.destroy()
+			}
+			server.close()
+		}),
+).pipe(
+	Effect.map(({ server }) => {
+		const address = server.address()
+		return `http://127.0.0.1:${typeof address === "object" ? address?.port : address}/`
+	}),
+)
 
 describe("checkfu run", () => {
 	it.live("keeps agent_ values on the ID path even when a name matches", () =>
@@ -627,6 +658,225 @@ describe("checkfu run", () => {
 				expect(result.exitCode).toBe(7)
 				expect(result.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
 				expect(result.stderr).not.toContain("may have been done")
+			}),
+		),
+	)
+
+	it.live("exits 1 and says why when a budget stopped the run", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const stopped = yield* cli.run(["run", "hello", "--transform", "text", "-r"], {
+					env: { CHECKFU_API_KEY: TEST_API_KEY },
+					interceptFetch: async (next, request) => {
+						const response = await next(request)
+						if (request.method !== "POST" || !new URL(request.url).pathname.endsWith("/runs")) {
+							return response
+						}
+						const run = (await response.json()) as object
+						return Response.json(
+							{
+								...run,
+								status: "stopped",
+								stop_reason: { type: "budget_reached" },
+								text: null,
+							},
+							{ status: response.status },
+						)
+					},
+				})
+				expect(stopped.exitCode).toBe(1)
+				expect(stopped.stdout).toBe("")
+				expect(stopped.stderr).toContain("ended stopped (budget_reached)")
+				expect(stopped.stderr).toContain("--type session.status_idle --order desc --limit 1.")
+			}),
+		),
+	)
+
+	it.live("names the new session when its first run is refused, and only then", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const created: Array<string> = []
+				const refuse = async (
+					next: (request: Request) => Promise<Response>,
+					request: Request,
+				): Promise<Response> => {
+					const path = new URL(request.url).pathname
+					if (request.method === "POST" && path.endsWith("/runs")) {
+						created.push(path.split("/")[3] ?? "")
+						return Response.json(
+							{
+								type: "error",
+								error: {
+									type: "conflict_error",
+									message: "Workspace ws_1 is paused and is not starting new work.",
+									code: "workspace_paused",
+								},
+								request_id: "req_1",
+							},
+							{ status: 409 },
+						)
+					}
+					return next(request)
+				}
+				const fresh = yield* cli.run(["run", "hello"], { env, interceptFetch: refuse })
+				expect(fresh.exitCode).not.toBe(0)
+				expect(fresh.stderr).toContain("is paused and is not starting new work")
+				expect(fresh.stderr).toContain(`checkfu run --session ${created[0]}`)
+
+				const again = yield* cli.run(["run", "--session", created[0] ?? "", "hello"], {
+					env,
+					interceptFetch: refuse,
+				})
+				expect(again.stderr).toContain("is paused and is not starting new work")
+				expect(again.stderr).not.toContain("was created")
+
+				for (const failed of [
+					() =>
+						Response.json(
+							{
+								type: "error",
+								error: { type: "internal_error", message: "Internal server error." },
+								request_id: "req_2",
+							},
+							{ status: 500 },
+						),
+					() => new Response("<html>Bad gateway</html>", { status: 502 }),
+				]) {
+					const unsure = yield* cli.run(["run", "hello"], {
+						env,
+						interceptFetch: async (next, request) =>
+							request.method === "POST" && new URL(request.url).pathname.endsWith("/runs")
+								? failed()
+								: next(request),
+					})
+					expect(unsure.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
+					expect(unsure.stderr).not.toContain("was created for this run")
+				}
+			}),
+		),
+	)
+
+	it.live.each([
+		["finding the agent", "GET /v1/agents", "The prompt was not sent"],
+		["creating the session", "POST /v1/sessions", "The prompt was not sent"],
+		["starting the run", "/runs", "The prompt may still be running"],
+	] as const)(
+		"ends in time when the server takes the connection and stays silent: %s",
+		([, silentAt, says]) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer()
+					const silent = yield* silentServer
+					const result = yield* cli
+						.run(["run", "--timeout", "2", "hello"], {
+							env: { CHECKFU_API_KEY: TEST_API_KEY },
+							interceptFetch: (next, request) =>
+								`${request.method} ${new URL(request.url).pathname}`.endsWith(silentAt)
+									? fetch(silent, { method: request.method, signal: request.signal })
+									: next(request),
+						})
+						.pipe(Effect.timeout("6 seconds"))
+					expect(result.exitCode).toBe(RETRY_EXIT_CODE)
+					expect(result.stderr).toContain("within 2 seconds")
+					expect(result.stderr).toContain(says)
+				}),
+			),
+	)
+
+	it.live("gives up on a silent server, and says that a write may have been done", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const silent = yield* silentServer
+				let requests = 0
+				const run = (...args: Array<string>) =>
+					cli
+						.run(args, {
+							env: { CHECKFU_API_KEY: TEST_API_KEY },
+							interceptFetch: (_, request) => {
+								requests++
+								return fetch(silent, { method: request.method, signal: request.signal })
+							},
+						})
+						.pipe(
+							Effect.provideService(FirstAnswerLimit, Duration.millis(300)),
+							Effect.timeout("6 seconds"),
+						)
+				const read = yield* run("agents", "list")
+				expect(read.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(read.stderr).toContain("The server did not answer within 300ms (GET ")
+				expect(read.stderr).not.toContain("It may have been done")
+				const create = ["agents", "create", "--name", "A", "--model", "gpt-4o-mini"]
+				const write = yield* run(...create)
+				expect(write.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(write.stderr).toContain("It may have been done: look before you repeat it.")
+				const keyed = yield* run(...create, "--idempotency-key", "mine")
+				expect(keyed.stderr).toContain("with the same --idempotency-key")
+				expect(requests).toBe(3)
+			}),
+		),
+	)
+
+	it.live("gives a large body the time its upload needs", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const result = yield* cli
+					.run(["agents", "create", "--name", "A", "--model", "gpt-4o-mini"], {
+						stdin: JSON.stringify({ system: "x".repeat(64 * 1024) }),
+						env: { CHECKFU_API_KEY: TEST_API_KEY },
+						interceptFetch: async (next, request) => {
+							await new Promise<void>((done) => {
+								setTimeout(done, 600)
+							})
+							return next(request)
+						},
+					})
+					.pipe(Effect.provideService(FirstAnswerLimit, Duration.millis(300)))
+				expect(result.exitCode, result.stderr).toBe(0)
+			}),
+		),
+	)
+
+	it.live("prints a refusal and exits 1 with the reason, as sessions wait does", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer({
+					generate: () =>
+						Effect.succeed({
+							thinking: null,
+							text: "I cannot help with that.",
+							input_tokens: 1,
+							output_tokens: 1,
+							stop_reason: { type: "refusal" as const },
+						}),
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const json = yield* cli.run(["run", "hello"], { env })
+				const refused = JSON.parse(json.stdout) as { readonly session_id: string }
+				expect(refused).toMatchObject({
+					status: "completed",
+					stop_reason: { type: "refusal" },
+					text: "I cannot help with that.",
+				})
+				const waited = yield* cli.run(["sessions", "wait", "--session-id", refused.session_id], {
+					env,
+				})
+				expect(JSON.parse(waited.stdout)).toMatchObject({ text: "I cannot help with that." })
+				const texts = [["-r"], ["--transform", "text", "-r"]]
+				const printed = yield* Effect.forEach(texts, (flags) =>
+					cli.run(["run", "hello", ...flags], { env }),
+				)
+				for (const { stdout } of printed) {
+					expect(stdout).toBe("I cannot help with that.\n")
+				}
+				for (const { exitCode, stderr } of [json, waited, ...printed]) {
+					expect(exitCode).toBe(1)
+					expect(stderr).toMatch(/Session sess_\w+ run srun_\w+ ended in a refusal/u)
+				}
 			}),
 		),
 	)

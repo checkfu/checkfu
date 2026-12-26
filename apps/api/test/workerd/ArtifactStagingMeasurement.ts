@@ -31,6 +31,7 @@ import {
 } from "../../src/Files/FileStore.ts"
 import type { FileStoreService } from "../../src/Files/FileStore.ts"
 import { makeStoreFile } from "../../src/Files/StoreFile.ts"
+import { ResourceEventsNoop } from "../../src/ResourceEvents.ts"
 import { TenantClient } from "../../src/Tenant/TenantClient.ts"
 import type { TenantClientService, TenantStub } from "../../src/Tenant/TenantClient.ts"
 import type { TenantFileRecord } from "../../src/Tenant/TenantStore.ts"
@@ -500,6 +501,7 @@ export const verifyStoreFileAndPurgeInWorkerd = (bucket: ReadWriteBucketClient) 
 		const storeFile = yield* makeStoreFile.pipe(
 			Effect.provideService(FileStore, fileStore),
 			Effect.provideService(TenantClient, tenantClient),
+			Effect.provide(ResourceEventsNoop),
 		)
 
 		const payload = encoder.encode("workerd-file-bytes")

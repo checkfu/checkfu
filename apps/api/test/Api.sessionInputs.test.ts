@@ -8,6 +8,7 @@ import * as Schedule from "effect/Schedule"
 import * as Stream from "effect/Stream"
 import { expect, it } from "vitest"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { orDieObjectUpdating } from "../src/Placement.ts"
 import { makeSessionEventBusRemote } from "../src/Session/SessionEventBus.ts"
 import {
 	AUTH_HEADERS,
@@ -757,8 +758,16 @@ it(
 					)
 					expect(after.data).toEqual([])
 
-					expect((yield* schedule("Too soon.", at(-1000))).status).toBe(400)
-					expect((yield* schedule("Too far.", at(31 * 24 * 60 * 60 * 1000))).status).toBe(400)
+					for (const refused of [at(-1000), at(31 * 24 * 60 * 60 * 1000)]) {
+						const response = yield* schedule("Too soon or too far.", refused)
+						expect(response.status).toBe(400)
+						expect(yield* json<object>(response)).toMatchObject({
+							error: {
+								message:
+									"Expected a time in the future, at most 30 days ahead\n  at events[0].scheduled_for",
+							},
+						})
+					}
 					const filled = yield* Effect.forEach(
 						Array.from({ length: MAX_SCHEDULED_USER_MESSAGES }, (_, index) => index),
 						(index) => Effect.map(schedule(`later ${index}`, later), (response) => response.status),
@@ -989,6 +998,85 @@ it(
 			)
 		} finally {
 			resume.resolve()
+			await world.closeAll()
+		}
+	},
+)
+
+it(
+	"asks to retry a repeating message that a session object of v0.0.9 cannot repeat, and holds none of it",
+	{ timeout: 30_000 },
+	async () => {
+		let updated = false
+		const world = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "Done", 1, 1),
+			{
+				wrapSessionClient: (client) => ({
+					forSession: (id) => {
+						const stub = client.forSession(id)
+						return {
+							...stub,
+							// v0.0.9 stores a message without reading its `repeat`.
+							scheduleUserMessage: ({ repeat, ...input }) =>
+								stub.scheduleUserMessage(updated ? { ...input, repeat } : input),
+							resultTakenBy: (turn) =>
+								updated
+									? stub.resultTakenBy(turn)
+									: orDieObjectUpdating(
+											Effect.die(
+												new TypeError(
+													'The RPC receiver does not implement the method "resultTakenBy".',
+												),
+											),
+										),
+						}
+					},
+				}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(fetch)
+					const repeat = { expression: "0 9 1 1 *", timezone: "UTC" }
+					const send = sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${session.id}/events`,
+						headers: AUTH_HEADERS,
+						body: {
+							events: [
+								{ type: "user.message", content: [{ type: "text", text: "Hello." }] },
+								{
+									id: "daily",
+									type: "user.message",
+									content: [{ type: "text", text: "Plan the day." }],
+									repeat,
+								},
+							],
+						},
+					})
+					const inputs = Effect.gen(function* () {
+						const response = yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${session.id}/inputs`,
+							headers: AUTH_HEADERS,
+						})
+						return (yield* Effect.promise(() => response.json())) as { readonly data: unknown }
+					})
+					const refused = yield* send
+					expect([refused.status, refused.headers.get("x-should-retry")]).toEqual([503, "true"])
+					expect(yield* inputs).toMatchObject({ data: [] })
+					expect((yield* world.sessionClient.service.forSession(session.id).getState()).turn).toBe(
+						0,
+					)
+
+					updated = true
+					expect((yield* send).status).toBe(200)
+					expect(yield* inputs).toMatchObject({ data: [{ repeat }] })
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
 			await world.closeAll()
 		}
 	},

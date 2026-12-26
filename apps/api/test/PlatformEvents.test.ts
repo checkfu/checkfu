@@ -21,6 +21,7 @@ import {
 } from "../src/RuntimeDrivers.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { announceModelRetirements } from "../src/Webhooks/ModelRetirementNotices.ts"
+import { savedFilesOfTurn } from "../src/Workflow/AutomationPlatformEvents.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
 import {
 	AUTH_HEADERS,
@@ -41,6 +42,8 @@ type Event = (typeof WEBHOOK_EVENT_TYPES)[number]
 interface Listed {
 	readonly data: ReadonlyArray<{ readonly status: string; readonly result?: string }>
 }
+
+const OUTPUTS = "/mnt/session/outputs"
 
 let keys = 0
 
@@ -148,6 +151,7 @@ const makeWorld = (apiFetch: ApiFetch, harness: Harness) =>
 				return id
 			})
 		return {
+			turn: (id: string, turn = 1) => sendAndSettle(apiFetch, id, ["Hello"], turn),
 			agent,
 			apiFetch,
 			artifact,
@@ -225,8 +229,13 @@ const causes: Record<
 		Effect.as(call("DELETE", `/v1/environments/${environment.id}`), environment.id),
 	"session.status_run_started": ({ apiFetch, session }) =>
 		then(session, (id) => sendAndSettle(apiFetch, id, ["Hello"], 1)),
-	"session.outputs_recorded": ({ apiFetch, session }) =>
-		then(session, (id) => sendAndSettle(apiFetch, id, ["Hello"], 1)),
+	"session.outputs_recorded": ({ apiFetch, harness, session }) =>
+		then(session, (id) =>
+			Effect.suspend(() => {
+				harness.workspaceFiles(id).set(`${OUTPUTS}/report.txt`, "report")
+				return sendAndSettle(apiFetch, id, ["Hello"], 1)
+			}),
+		),
 	"session.forked": ({ call, session }) =>
 		session.pipe(
 			Effect.flatMap(({ id }) => call("POST", `/v1/sessions/${id}/fork`, {})),
@@ -481,6 +490,42 @@ it.for(WEBHOOK_EVENT_TYPES.filter(isCaused))(
 		),
 )
 
+/** Hands published events to Automations, as the API Worker does with those of a Session. */
+const announce = (published: ReadonlyArray<WebhookEventPublication>) =>
+	Effect.gen(function* () {
+		const executor = yield* AutomationRunExecutor
+		const services = withRuntimeDrivers(
+			Layer.mergeAll(
+				Layer.effect(SessionPlatformEvents, SessionPlatformEvents),
+				Layer.succeed(AutomationRunExecutor, executor),
+				Layer.mock(McpEventRunner, {}),
+			),
+			automationDrivers,
+		)
+		yield* Effect.gen(function* () {
+			const dispatch = yield* SessionPlatformEvents
+			yield* Effect.forEach(published, dispatch, { discard: true })
+		}).pipe(Effect.provide(services))
+	})
+
+/** Each round hands over what the round before published: one more than a loop needs to show. */
+const announceRounds = (published: ReadonlyArray<WebhookEventPublication>, from = 0) =>
+	Effect.gen(function* () {
+		let announced = from
+		for (let round = 0; round < 4; round += 1) {
+			const next = published.slice(announced)
+			announced = published.length
+			yield* announce(next)
+			yield* Effect.sleep("500 millis")
+		}
+		return announced
+	})
+
+const resultsOf = (world: World, automation: string) =>
+	world
+		.call<Listed>("GET", `/v1/automations/${automation}/runs`)
+		.pipe(Effect.map(({ data }) => data.map(({ result }) => result)))
+
 it.for(AUTOMATION_PLATFORM_EVENTS)(
 	"starts one run of an Automation that waits for %s",
 	{ timeout: 30_000 },
@@ -494,20 +539,14 @@ it.for(AUTOMATION_PLATFORM_EVENTS)(
 				)
 				const resource = yield* causes[event](world, "")
 				if (event.startsWith("session.")) {
-					// The API Worker hands a session's published events to this same service.
-					const executor = yield* AutomationRunExecutor
-					const services = withRuntimeDrivers(
-						Layer.mergeAll(
-							Layer.effect(SessionPlatformEvents, SessionPlatformEvents),
-							Layer.succeed(AutomationRunExecutor, executor),
-							Layer.mock(McpEventRunner, {}),
-						),
-						automationDrivers,
+					yield* Effect.sync(() => published.some(({ event_type }) => event_type === event)).pipe(
+						Effect.repeat({
+							until: (sent) => sent,
+							schedule: Schedule.spaced("20 millis"),
+							times: 100,
+						}),
 					)
-					yield* Effect.gen(function* () {
-						const dispatch = yield* SessionPlatformEvents
-						yield* Effect.forEach(published, dispatch, { discard: true })
-					}).pipe(Effect.provide(services))
+					yield* announce(published)
 				}
 				const runs = world
 					.call<Listed>("GET", `/v1/automations/${observer.id}/runs`)
@@ -521,6 +560,255 @@ it.for(AUTOMATION_PLATFORM_EVENTS)(
 				)
 				yield* Effect.sleep("200 millis")
 				expect(yield* runs).toEqual([{ status: "succeeded", result: `${event} ${resource}` }])
+			}),
+		),
+)
+
+it(
+	"starts an Automation once when its message makes the Session idle again",
+	{ timeout: 60_000 },
+	() =>
+		inWorld((world, { published }) =>
+			Effect.gen(function* () {
+				const { id } = yield* world.session
+				const followUp = yield* world.automation(
+					"Follow up",
+					{
+						first: {
+							type: "message",
+							session_id: id,
+							text: "Anything left?",
+							then: { out: "end", error: null },
+						},
+						end: { type: "end", result: "Sent" },
+					},
+					[{ event: "session.status_idled" }],
+				)
+				const observer = yield* world.automation(
+					"Observer",
+					{ first: { type: "end", result: "{{trigger.body.automation_id}}" } },
+					[{ event: "session.status_idled" }],
+				)
+				yield* world.turn(id)
+				yield* announceRounds(published)
+				expect(yield* resultsOf(world, followUp.id)).toEqual(["Sent"])
+				expect(yield* resultsOf(world, observer.id)).toEqual([followUp.id, ""])
+			}),
+		),
+)
+
+it(
+	"starts one run for each file, or one for a turn that reads all its files",
+	{ timeout: 60_000 },
+	() =>
+		inWorld((world, { published }) =>
+			Effect.gen(function* () {
+				const perFile = yield* world.automation(
+					"Per file",
+					{ first: { type: "end", result: "{{trigger.body.session_id}} {{trigger.body.turn}}" } },
+					[{ event: "file.created" }],
+				)
+				const perTurn = yield* world.automation(
+					"Per turn",
+					{
+						first: {
+							type: "each",
+							items: "{{trigger.body.files}}",
+							do: { type: "file", action: "read", file_id: "{{trigger.item.id}}" },
+							then: { out: "end", error: null },
+						},
+						end: {
+							type: "end",
+							result:
+								"{{nodes.first.output}} {{trigger.body.file_count}} {{trigger.body.files_truncated}}",
+						},
+					},
+					[{ event: "session.outputs_recorded" }],
+				)
+				const read = Effect.map(resultsOf(world, perTurn.id), (results) =>
+					results.map((result = "") => ({
+						contents: Array.from(result.matchAll(/"content":"(\w)"/gu), ([, content]) => content),
+						rest: result.slice(result.lastIndexOf("]") + 1),
+					})),
+				)
+				const first = { contents: ["a", "b", "c"], rest: " 3 false" }
+				const { id } = yield* world.session
+				const files = world.harness.workspaceFiles(id)
+				yield* world.turn(id, 1)
+				let announced = yield* announceRounds(published)
+				expect(yield* resultsOf(world, perTurn.id)).toEqual([])
+				for (const name of ["a", "b", "c"]) {
+					files.set(`${OUTPUTS}/${name}.txt`, name)
+				}
+				yield* world.turn(id, 2)
+				announced = yield* announceRounds(published, announced)
+				expect(yield* resultsOf(world, perFile.id)).toEqual([`${id} 2`, `${id} 2`, `${id} 2`])
+				expect(yield* read).toEqual([first])
+				// The files are still there and unchanged, so this turn saves none.
+				yield* world.turn(id, 3)
+				announced = yield* announceRounds(published, announced)
+				expect(yield* resultsOf(world, perTurn.id)).toHaveLength(1)
+				files.set(`${OUTPUTS}/b.txt`, "B")
+				yield* world.turn(id, 4)
+				yield* announceRounds(published, announced)
+				expect(yield* read).toEqual([{ contents: ["B"], rest: " 1 false" }, first])
+			}),
+		),
+)
+
+it(
+	"does not start an Automation from the files its own Session saves in a turn",
+	{
+		timeout: 60_000,
+	},
+	() =>
+		inWorld((world, { published }) =>
+			Effect.gen(function* () {
+				world.harness.setBeforeOutputsList((sessionId) => {
+					world.harness.workspaceFiles(sessionId).set(`${OUTPUTS}/report.txt`, sessionId)
+				})
+				const writer = yield* world.automation(
+					"Writer",
+					{
+						first: { type: "agent", then: { done: "end", needs_action: null, error: null } },
+						end: { type: "end", result: "Written" },
+					},
+					[{ event: "session.outputs_recorded" }],
+				)
+				const observer = yield* world.automation(
+					"Observer",
+					{ first: { type: "end", result: "{{trigger.body.automation_id}}" } },
+					[{ event: "session.outputs_recorded" }],
+				)
+				const { id } = yield* world.session
+				yield* world.turn(id)
+				yield* announceRounds(published)
+				expect(yield* resultsOf(world, writer.id)).toEqual(["Written"])
+				expect(yield* resultsOf(world, observer.id)).toEqual([writer.id, ""])
+			}),
+		),
+)
+
+it("lists as many of a turn's files as a delivery can hold, and counts them all", () => {
+	const saved = (count: number, path: (index: number) => string) =>
+		JSON.stringify(
+			Array.from({ length: count }, (_, index) => ({
+				path: path(index),
+				file_id: `file_${String(index).padStart(32, "0")}`,
+				size: 1,
+				sha256: "0".repeat(64),
+				content_type: "text/plain",
+				turn: index === 0 ? 1 : 2,
+			})),
+		)
+	const many = savedFilesOfTurn(
+		2,
+		saved(61, (index) => `${index}.txt`),
+	)
+	expect(many).toMatchObject({ turn: 2, file_count: 60, files_truncated: true })
+	expect(many.files).toHaveLength(50)
+	expect(many.files[0]).toEqual({ id: `file_${"1".padStart(32, "0")}`, path: "1.txt" })
+	const long = savedFilesOfTurn(
+		2,
+		saved(41, (index) => `${index}${"\u754c".repeat(1000)}`),
+	)
+	expect(long).toMatchObject({ file_count: 40, files_truncated: true })
+	expect(new TextEncoder().encode(JSON.stringify(long)).byteLength).toBeLessThan(40 * 1024)
+	expect(long.files.length).toBeGreaterThan(5)
+})
+
+it(
+	"starts an Automation when a person archives a Session after its message's turn",
+	{ timeout: 60_000 },
+	() =>
+		inWorld((world, { published }) =>
+			Effect.gen(function* () {
+				const { id } = yield* world.session
+				const messenger = yield* world.automation(
+					"Messenger",
+					{
+						first: {
+							type: "if",
+							cases: [
+								{
+									when: {
+										all: [
+											{
+												value: "{{trigger.body.type}}",
+												op: "equals",
+												to: "session.status_terminated",
+											},
+										],
+									},
+									then: "end",
+								},
+							],
+							else: "send",
+						},
+						send: {
+							type: "message",
+							session_id: id,
+							text: "Anything left?",
+							then: { out: "end", error: null },
+						},
+						end: { type: "end", result: "{{trigger.body.type}}" },
+					},
+					[{ event: "session.status_idled" }, { event: "session.status_terminated" }],
+				)
+				yield* world.turn(id)
+				yield* announce(published)
+				yield* Effect.sleep("500 millis")
+				const announced = published.length
+				yield* world.call("POST", `/v1/sessions/${id}/archive`)
+				yield* announce(published.slice(announced))
+				yield* Effect.sleep("500 millis")
+				const { data } = yield* world.call<Listed>("GET", `/v1/automations/${messenger.id}/runs`)
+				expect(data.map(({ result }) => result)).toEqual([
+					"session.status_terminated",
+					"session.status_idled",
+				])
+			}),
+		),
+)
+
+const callsHelper = {
+	directly: (helper: string) => ({ type: "run", automation_id: helper }),
+	"in a parallel branch": (helper: string, quiet: string) => ({
+		type: "parallel",
+		branches: { helper: { automation_id: helper }, quiet: { automation_id: quiet } },
+	}),
+} as const
+
+it.for(Object.entries(callsHelper))(
+	"ends a chain of Automations that run the same helper %s",
+	{ timeout: 60_000 },
+	([, step]) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const quiet = yield* world.quiet
+				const helper = yield* world.automation("Helper", {
+					first: {
+						type: "http",
+						method: "GET",
+						url: "https://example.com/unavailable",
+						then: { out: "end", error: null },
+					},
+					end: { type: "end" },
+				})
+				const nodes = {
+					first: { ...step(helper.id, quiet.id), then: { out: "end", error: "end" } },
+					end: { type: "end" },
+				}
+				const event = [{ event: "automation_run.failed" }]
+				const first = yield* world.automation("First", nodes, event)
+				const second = yield* world.automation("Second", nodes, event)
+				yield* world.call("POST", `/v1/automations/${first.id}/run`)
+				yield* Effect.sleep("4 seconds")
+				for (const { id } of [first, second]) {
+					yield* world.call("POST", `/v1/automations/${id}/pause`)
+				}
+				expect(yield* resultsOf(world, second.id)).toHaveLength(1)
+				expect(yield* resultsOf(world, first.id)).toHaveLength(1)
 			}),
 		),
 )

@@ -36,10 +36,13 @@ import type {
 	RunModelUsage,
 	RunStepRecord,
 	RunStepInput,
+	AutomationRunInit,
+	InitializedAutomationRun,
 	RunDetailsPatch,
 	RunWaitRecord,
 } from "./AutomationStore.ts"
 import { withObjectLogs } from "../ObjectLogs.ts"
+import { previousReleaseRunCalls } from "./PreviousRelease.ts"
 
 /** Stable `alarm_jobs.job_id` for an automation run's recovery tick alarm. */
 export const RUN_RECOVERY_JOB_ID = "automation-run:recovery"
@@ -165,13 +168,7 @@ interface AutomationRunRecord {
 
 /** RPC surface exposed by a per-run `AutomationRunDO` Durable Object. */
 export type AutomationRunObjectShape = {
-	readonly initRun: (input: {
-		readonly runId: string
-		readonly automationId: string
-		readonly tenantId: string
-		readonly triggerJson: string
-		readonly graphJson: string
-	}) => Effect.Effect<AutomationRunMeta>
+	readonly initRun: (input: AutomationRunInit) => Effect.Effect<InitializedAutomationRun>
 	readonly getRun: () => Effect.Effect<AutomationRunMeta | null>
 	readonly getRecord: () => Effect.Effect<AutomationRunRecord>
 	/** Called by the executor while it works on the run, more often than the recovery interval. */
@@ -757,6 +754,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					patchDetails: controller.patchDetails,
 					eraseContents: controller.eraseContents,
 					eraseWithBranches: controller.eraseWithBranches,
+					...previousReleaseRunCalls(controller),
 				} satisfies AutomationRunObjectShape & Cloudflare.DurableObjectShape
 			}).pipe(withObjectLogs(() => ({ automation_run_id: state.raw.id.name }))),
 	),

@@ -1,3 +1,4 @@
+import type { RunnerMounts } from "@checkfu/sdk/Schemas"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { sandboxSession } from "../Workspace/EnvironmentLayers.ts"
@@ -27,12 +28,14 @@ import { PiSession, PiSessionLive } from "../Pi/PiSession.do.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { SandboxesCloudflare, sandboxEgress } from "../Sandbox/CloudflareSandboxes.do.ts"
 import { EnvironmentWork } from "../SelfHosted/EnvironmentWork.do.ts"
+import { prepareOnRunner } from "../SelfHosted/PrepareOnRunner.ts"
 import { SelfHostedSandboxesLive } from "../SelfHosted/SelfHostedSandboxes.ts"
 import {
 	readTurnTelemetryReporter,
 	traceRpcEffect,
 	turnTelemetryWorkerEnv,
 } from "../Sqlite/TurnTelemetry.ts"
+import { readMachineStatus } from "../Workspace/ReadMachineStatus.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWorkspace.do.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 
@@ -284,7 +287,7 @@ export const sessionHostRoutes = (
 					return yield* sendTrace(endpoint, headers, body, protocol)
 				}),
 			),
-			machineStatus: (id) => workspace(id).machineStatus(id),
+			machineStatus: (id) => readMachineStatus(workspace(id), id),
 			environmentBuild: (id, config, action) =>
 				Effect.orDie(workspace(`build-${id}`).environmentBuild(id, config, action)),
 			prepareWorkspace: (
@@ -301,20 +304,20 @@ export const sessionHostRoutes = (
 					"SessionHostWorker",
 					"SessionWorkspace",
 					"prepare",
-					Effect.gen(function* () {
-						const runner =
-							config?.type === "self_hosted"
-								? yield* environmentWork(environmentId).runner(sessionId)
-								: null
-						return yield* workspace(sessionId).prepare(
-							token,
-							repositories,
-							config,
-							environmentId,
-							gitIdentity,
-							runner?.mounts,
-							session,
-						)
+					Effect.suspend(() => {
+						const prepare = (mounts?: RunnerMounts) =>
+							workspace(sessionId).prepare(
+								token,
+								repositories,
+								config,
+								environmentId,
+								gitIdentity,
+								mounts,
+								session,
+							)
+						return config?.type === "self_hosted"
+							? prepareOnRunner(environmentWork(environmentId).runner(sessionId), prepare)
+							: prepare()
 					}).pipe(Effect.orDie),
 				),
 			leaseWork: (environmentId, runner, capacity, waitMs, mounts) =>

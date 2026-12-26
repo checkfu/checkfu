@@ -233,7 +233,17 @@ describe("Named API keys", () => {
 				expect(yield* dashboard({ type: "inspect", token: access })).toBeNull()
 				expect((yield* call("GET", "/v1/agents", undefined, bearer(access))).status).toBe(200)
 				expect((yield* call("GET", "/v1/api_keys", undefined, bearer(access))).status).toBe(403)
+				expect((yield* call("GET", "/v1/vaults", undefined, bearer(access))).body).toMatchObject({
+					error: {
+						message:
+							"This call needs the vaults:read scope. The access given to this app does not include it.",
+					},
+				})
 				const headers = bearer(token)
+				expect((yield* call("GET", "/v1/auth/verify", undefined, headers)).body).toEqual({
+					type: "authentication_verified",
+					role: "viewer",
+				})
 				expect(yield* open(token)).toBeNull()
 				const reads = (["getDashboard", "getNamedApiKey", "activeMember"] as const).map((method) =>
 					vi.spyOn(directory, method),
@@ -288,14 +298,24 @@ describe("Named API keys", () => {
 				})
 				expect(key.body).toMatchObject({ member_id: id })
 				const headers = bearer(decodeKey(key.body).secret ?? "")
+				const verified = (as?: Record<string, string>) =>
+					Effect.map(call("GET", "/v1/auth/verify", undefined, as), ({ body }) => body)
+				const type = "authentication_verified"
+				expect(yield* verified(headers)).toEqual({ type, role: "viewer" })
+				expect(yield* verified()).toEqual({ type })
+				const service = decodeKey((yield* call("POST", "/v1/api_keys", { name: "CI" })).body)
+				expect(yield* verified(bearer(service.secret ?? ""))).toEqual({ type })
 				const agent = yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" })
 				const agentId = (agent.body as { id: string }).id
 				expect((yield* call("GET", "/v1/agents", undefined, headers)).status).toBe(200)
-				expect((yield* call("POST", "/v1/agents/" + agentId, { name: "B" }, headers)).status).toBe(
-					403,
+				const refused = yield* call("POST", "/v1/agents/" + agentId, { name: "B" }, headers)
+				expect(refused.status).toBe(403)
+				expect(decodeError(refused.body).error.message).toBe(
+					"This call needs the agents:write scope. Your role in this workspace is viewer, which does not allow it.",
 				)
 				expect((yield* call("PATCH", path + "/" + id, { role: "admin" }, headers)).status).toBe(403)
 				expect((yield* call("PATCH", path + "/" + id, { role: "member" })).status).toBe(200)
+				expect(yield* verified(headers)).toEqual({ type, role: "member" })
 				const limited = decodeKey(
 					(yield* call("POST", "/v1/api_keys", {
 						name: "Read agents",
@@ -304,10 +324,16 @@ describe("Named API keys", () => {
 						scopes: ["agents:read"],
 					})).body,
 				)
-				expect(
-					(yield* call("POST", "/v1/sessions", { agent: agentId }, bearer(limited.secret ?? "")))
-						.status,
-				).toBe(403)
+				const narrow = yield* call(
+					"POST",
+					"/v1/sessions",
+					{ agent: agentId },
+					bearer(limited.secret ?? ""),
+				)
+				expect(narrow.status).toBe(403)
+				expect(decodeError(narrow.body).error.message).toBe(
+					"This call needs the sessions:write scope. The API key was made without it.",
+				)
 				expect(
 					(yield* call("POST", "/v1/api_keys", { name: "Missing workspace", member_id: id }))
 						.status,
@@ -622,8 +648,7 @@ describe("Named API keys", () => {
 				expect(sent.status).toBe(403)
 				expect(decodeError(sent.body).error).toMatchObject({
 					type: "permission_error",
-					message:
-						"This call needs the sessions:write scope. The API key was made without it, or the role of its workspace member does not allow it.",
+					message: "This call needs the sessions:write scope. The API key was made without it.",
 				})
 				expect((yield* call("GET", "/v1/agents", undefined, asReader)).status).toBe(403)
 

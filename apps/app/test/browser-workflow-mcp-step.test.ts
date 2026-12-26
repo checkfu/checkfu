@@ -109,7 +109,7 @@ it.skipIf(!required && !chrome)(
 						chrome,
 						async (browser) => {
 							const { send, evaluate } = browser
-							const { click, choose, fill, text } = connectionControls(browser)
+							const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 							await send("Emulation.setDeviceMetricsOverride", {
 								width: 390,
 								height: 844,
@@ -126,15 +126,6 @@ it.skipIf(!required && !chrome)(
 										card.click(); return false;
 									})()`),
 									`opening workflow step ${id}`,
-								)
-							// The server saves before the page hears about it; leaving in between asks to confirm.
-							const editorClosed = () =>
-								until(
-									() =>
-										evaluate<boolean>(
-											`[...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Edit workflow')`,
-										),
-									"the workflow editor closing after the save",
 								)
 							await send("Page.navigate", { url: `${fixture.origin}/automations/${automation.id}` })
 							await enterDashboardKey(browser, TEST_API_KEY)
@@ -221,15 +212,12 @@ it.skipIf(!required && !chrome)(
 							expect(fixture.mcp.calls).toEqual([])
 							expect(fixture.mcp.lists).toHaveLength(listsBeforePreview)
 							expect((await retrieve()).revision).toBe(automation.revision)
-							await click("Save workflow")
-							await expect
-								.poll(async () => (await retrieve()).revision)
-								.toBe(automation.revision + 1)
+							await saveWorkflow()
+							expect((await retrieve()).revision).toBe(automation.revision + 1)
 							expect((await retrieve()).nodes?.["tool_1"]).toMatchObject({
 								argument_fields: { text: ["string"] },
 								arguments: { text: "{{trigger.body.order}}" },
 							})
-							await editorClosed()
 							const savedDocument = await evaluate<number>("performance.timeOrigin")
 							await send("Page.reload")
 							await until(
@@ -247,7 +235,7 @@ it.skipIf(!required && !chrome)(
 							).toBe(true)
 							expect(fixture.mcp.lists).toHaveLength(listsBeforePreview)
 							expect(fixture.mcp.calls).toEqual([])
-							await click("Save workflow")
+							await saveWorkflow()
 							await until(
 								() =>
 									evaluate<boolean>(
@@ -255,10 +243,7 @@ it.skipIf(!required && !chrome)(
 									),
 								"showing the saved tool in the read-only map",
 							)
-							await expect
-								.poll(async () => (await retrieve()).revision)
-								.toBe(automation.revision + 2)
-							await editorClosed()
+							expect((await retrieve()).revision).toBe(automation.revision + 2)
 							await send("Page.navigate", { url: `${fixture.origin}/automations/${batch.id}` })
 							await click("Edit workflow")
 							await selectStep("batch")
@@ -272,19 +257,17 @@ it.skipIf(!required && !chrome)(
 							await text("Would run an action for each item")
 							expect(fixture.mcp.lists).toHaveLength(listsBeforeEachPreview)
 							expect(fixture.mcp.calls).toEqual([])
-							await click("Save workflow")
-							await expect
-								.poll(() => client.automations.retrieve(batch.id))
-								.toMatchObject({
-									nodes: {
-										batch: {
-											do: {
-												argument_fields: { text: ["string"] },
-												arguments: { text: "{{trigger#/item/order~1id}}" },
-											},
+							await saveWorkflow()
+							expect(await client.automations.retrieve(batch.id)).toMatchObject({
+								nodes: {
+									batch: {
+										do: {
+											argument_fields: { text: ["string"] },
+											arguments: { text: "{{trigger#/item/order~1id}}" },
 										},
 									},
-								})
+								},
+							})
 						},
 						{ arguments: fixture.browserArguments },
 					)
@@ -462,7 +445,7 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 							apiFetch,
 							(origin) =>
 								withChrome(chrome, async (browser) => {
-									const { click, choose, fill, text } = connectionControls(browser)
+									const { click, choose, fill, text, saveWorkflow } = connectionControls(browser)
 									await browser.send("Page.navigate", {
 										url: `${origin}/automations/${automation.id}`,
 									})
@@ -528,22 +511,20 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 											),
 										"clearing the invalid sample error",
 									)
-									await click("Save workflow")
-									await expect
-										.poll(() => client.automations.retrieve(automation.id))
-										.toMatchObject({
-											nodes: {
-												echo: {
-													target: { type: "mcp", url: server, name: "echo" },
-													argument_fields: argumentFields,
-													arguments: {
-														text: "{{trigger.body.text}}",
-														count: 0,
-														active: false,
-													},
+									await saveWorkflow()
+									expect(await client.automations.retrieve(automation.id)).toMatchObject({
+										nodes: {
+											echo: {
+												target: { type: "mcp", url: server, name: "echo" },
+												argument_fields: argumentFields,
+												arguments: {
+													text: "{{trigger.body.text}}",
+													count: 0,
+													active: false,
 												},
 											},
-										})
+										},
+									})
 									expect(
 										await browser.evaluate<number>(
 											`performance.getEntriesByName(new URL('/connections/tools', location.origin).href).length`,
@@ -576,19 +557,17 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 										).toBe("")
 										await choose("workflow-echo-credential", wrong.id)
 										await fill("#workflow-echo-name", "create_order")
-										await click("Save workflow")
-										await expect
-											.poll(
-												async () => (await client.automations.retrieve(automation.id)).nodes?.echo,
-											)
-											.toMatchObject({
-												target: {
-													type: "mcp",
-													url: "https://other.example.com/mcp",
-													name: "create_order",
-												},
-												credential_id: wrong.id,
-											})
+										await saveWorkflow()
+										expect(
+											(await client.automations.retrieve(automation.id)).nodes?.echo,
+										).toMatchObject({
+											target: {
+												type: "mcp",
+												url: "https://other.example.com/mcp",
+												name: "create_order",
+											},
+											credential_id: wrong.id,
+										})
 										const saved = (await client.automations.retrieve(automation.id)).nodes?.echo
 										expect(saved).not.toHaveProperty("idempotent")
 										expect(saved).not.toHaveProperty("retry")
@@ -633,18 +612,15 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 											),
 										).toBe("no")
 										await click("Save script tool")
-										await click("Save workflow")
-										await expect
-											.poll(
-												async () =>
-													(await client.automations.retrieve(automation.id)).nodes?.script,
-											)
-											.toMatchObject({
-												type: "code",
-												tools: {
-													lookup: { target: { type: "mcp", url: server, name: "find_order" } },
-												},
-											})
+										await saveWorkflow()
+										expect(
+											(await client.automations.retrieve(automation.id)).nodes?.script,
+										).toMatchObject({
+											type: "code",
+											tools: {
+												lookup: { target: { type: "mcp", url: server, name: "find_order" } },
+											},
+										})
 										const saved = (await client.automations.retrieve(automation.id)).nodes?.script
 										assert.ok(saved?.type === "code")
 										expect(saved.tools?.lookup?.idempotent).toBeUndefined()
@@ -688,12 +664,10 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 										})
 										await click("Update connection")
 										await click("Confirm connection update")
-										await click("Save workflow")
-										await expect
-											.poll(
-												async () => (await client.automations.retrieve(automation.id)).connections,
-											)
-											.toEqual({ orders: "https://mcp.example.com/next" })
+										await saveWorkflow()
+										expect((await client.automations.retrieve(automation.id)).connections).toEqual({
+											orders: "https://mcp.example.com/next",
+										})
 										expect(
 											(await client.automations.retrieve(automation.id)).nodes?.iteration,
 										).toMatchObject({

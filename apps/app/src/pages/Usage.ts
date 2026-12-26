@@ -78,6 +78,7 @@ const WorkspaceUsage = Schema.Struct({
 	agentMs: Schema.Int,
 	days: Schema.Array(Day),
 	agents: Schema.Array(Agent),
+	agentsTruncated: Schema.Boolean,
 })
 
 class ReadUsage extends Query.Service<ReadUsage>()("dashboard/ReadWorkspaceUsage", {
@@ -118,6 +119,7 @@ class ReadUsage extends Query.Service<ReadUsage>()("dashboard/ReadWorkspaceUsage
 							agent: group.key,
 							...modelUsage(group),
 						})),
+						agentsTruncated: listed.groups_truncated === true,
 					}
 				},
 				catch: errorMessage,
@@ -157,7 +159,11 @@ export const Usage = Html.component({
 				return ids === undefined || ids.length === 0 ? undefined : { ids }
 			},
 		},
-		usage: { query: ReadUsage, args: ({ props }) => ({ days: usageWindowOf(props.days) }) },
+		usage: {
+			query: ReadUsage,
+			args: ({ props }) => ({ days: usageWindowOf(props.days) }),
+			dropPrevious: true,
+		},
 	},
 })
 	.make({
@@ -261,6 +267,13 @@ export const Usage = Html.component({
 							),
 							h.section.attrs({ "aria-label": "By agent", ...sx(styles.section) }).children(
 								h.h2.attrs(sx(ui.medium)).children("By agent"),
+								usage.agentsTruncated
+									? h.p
+											.attrs(sx(ui.caption))
+											.children(
+												`Only the ${countLabel(usage.agents.length)} agents with the highest cost are listed. The totals above include every agent.`,
+											)
+									: null,
 								DataTable(h, {
 									rows: usage.agents,
 									rowKey: ({ agent }) => agent ?? "",
@@ -275,8 +288,11 @@ export const Usage = Html.component({
 												agent === null
 													? h.span.attrs(sx(ui.muted)).children("No agent")
 													: h.a
-															.attr("href", `/agents/${encodeURIComponent(agent)}`)
-															.attr("title", agent)
+															.attrs({
+																href: `/agents/${encodeURIComponent(agent)}`,
+																title: agent,
+																...sx(ui.cellText),
+															})
 															.children(
 																names?.[agent] ?? h.code.attrs(sx(ui.codeMuted)).children(agent),
 															),

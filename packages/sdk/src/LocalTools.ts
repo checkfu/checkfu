@@ -1,5 +1,6 @@
 import type { SessionToolChannel, SessionTransportOptions } from "./SessionSocket.ts"
 import { isAPIStatusError } from "./ErrorClasses.ts"
+import { droppedMessages } from "./DroppedMessages.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type {
 	JsonRequiresActionStopReason,
@@ -129,7 +130,8 @@ export interface LocalToolEvent {
 	readonly mcp_server_name?: string
 	readonly content?: ReadonlyArray<LocalToolContentBlock>
 	readonly stop_reason?: { readonly type: string; readonly event_ids?: ReadonlyArray<string> }
-	readonly error?: { readonly type: string }
+	readonly interrupted?: boolean
+	readonly error?: { readonly type: string; readonly message?: string }
 }
 
 export type LocalToolOutgoingEvent =
@@ -161,6 +163,7 @@ export interface StreamedSessionEvent {
 	readonly mcp_server_name?: unknown
 	readonly content?: unknown
 	readonly stop_reason?: unknown
+	readonly interrupted?: unknown
 	readonly error?: unknown
 }
 
@@ -202,6 +205,11 @@ export interface RunWithLocalToolsResult {
 		| "terminated"
 		| "archived"
 		| (string & {})
+	/**
+	 * True when an interrupt ended the turn. Its `stopReason` is `end_turn`, as after a reply. Left out
+	 * otherwise, and by a server that does not send it yet.
+	 */
+	readonly interrupted?: true
 	readonly toolRuns: ReadonlyArray<LocalToolRunRecord>
 	/** The calls the turn still waits for when `stopReason` is `requires_action`. */
 	readonly pendingIds: ReadonlyArray<string>
@@ -318,6 +326,10 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 	const { error } = event
 	const errorType =
 		typeof error === "object" && error !== null && "type" in error ? textOf(error.type) : undefined
+	const errorMessage =
+		typeof error === "object" && error !== null && "message" in error
+			? textOf(error.message)
+			: undefined
 	const eventIds =
 		typeof stop === "object" &&
 		stop !== null &&
@@ -352,7 +364,15 @@ const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
 		...(customToolUseId === undefined ? {} : { custom_tool_use_id: customToolUseId }),
 		...(serverName === undefined ? {} : { mcp_server_name: serverName }),
 		...(content === undefined ? {} : { content }),
-		...(errorType === undefined ? {} : { error: { type: errorType } }),
+		...(errorType === undefined
+			? {}
+			: {
+					error: {
+						type: errorType,
+						...(errorMessage === undefined ? {} : { message: errorMessage }),
+					},
+				}),
+		...(event.interrupted === true ? { interrupted: true as const } : {}),
 		...(stopType === undefined
 			? {}
 			: {
@@ -533,8 +553,13 @@ export const runWithLocalTools = async (
 				) {
 					throw new Error("The submitted message was cancelled before its turn started.")
 				}
-				// The queue drops every waiting message of the session at once, and no turn follows.
-				if (event.error?.type === ERROR_CODES.admissionTimeout && activeTurn !== answeringTurn) {
+				// The error names the messages the queue dropped; others may still wait. No turn follows.
+				if (
+					event.error?.type === ERROR_CODES.admissionTimeout &&
+					activeTurn !== answeringTurn &&
+					receipt.id !== undefined &&
+					droppedMessages(event.error.message).includes(receipt.id)
+				) {
 					throw new Error("The message waited too long for a running slot and was dropped.")
 				}
 				if (
@@ -594,6 +619,7 @@ export const runWithLocalTools = async (
 			): RunWithLocalToolsResult => ({
 				text: assistantText,
 				stopReason,
+				...(event.interrupted === true ? { interrupted: true as const } : {}),
 				toolRuns,
 				pendingIds,
 				events: allEvents,

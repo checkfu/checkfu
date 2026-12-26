@@ -15,10 +15,11 @@ import { API_WORKER_PROPS, ApiWorkerLive } from "../../src/ApiWorker.ts"
 import { makeApiHandler } from "../../src/Http/Router.ts"
 import { SessionClient } from "../../src/Session/SessionClient.ts"
 import { TenantClient } from "../../src/Tenant/TenantClient.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 export class SessionAdmissionTestWorker extends Cloudflare.Worker<
 	SessionAdmissionTestWorker,
-	Record<never, never>
+	WorkerFixture
 >()("SessionAdmissionTestWorker") {}
 
 const reservedId = SessionId.make("sess_never_admitted")
@@ -134,14 +135,14 @@ export default SessionAdmissionTestWorker.make(
 							const stub = tenants.forTenant(tenantId)
 							return {
 								...stub,
-								getFile: (id) =>
+								keepFile: (id) =>
 									id === staleOwner && !retired
 										? Effect.gen(function* () {
 												retired = true
 												yield* stub.deleteFile(id)
-												return yield* stub.getFile(id)
+												return yield* stub.keepFile(id)
 											})
-										: stub.getFile(id),
+										: stub.keepFile(id),
 								getArtifactV2: (id) =>
 									id === staleOwner && !retired
 										? Effect.gen(function* () {

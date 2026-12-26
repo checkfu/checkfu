@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -169,6 +170,52 @@ class Configuration(unittest.TestCase):
                         self.assertNotIn("fixture-secret", str(exc.exception))
                     transport.assert_not_called()
 
+    @patch("checkfu._retry_wait", side_effect=[0, None, 0, None])
+    def test_asks_for_the_api_key_before_every_request(self, _):
+        sent = []
+
+        def respond(request):
+            sent.append(request.headers["authorization"])
+            return httpx.Response([503, 200, 204][(len(sent) - 1) % 3], json={"data": []})
+
+        def config(keys):
+            return dict(base_url="https://example.test", api_key=lambda: keys.pop(0))
+
+        async def later(key):
+            return key
+
+        transport = httpx.MockTransport(respond)
+        with patch.object(Checkfu, "_transport", staticmethod(partial(httpx.Client, transport=transport))):
+            with Checkfu(**config(["first", "second", " third ", "fixture-secret\n1"])) as client:
+                client.agents.list()
+                self.assertEqual(list(client.sessions.events.stream("sess_1")), [])
+                with self.assertRaisesRegex(ValueError, "api_key") as exc:
+                    client.agents.list()
+                self.assertNotIn("fixture-secret", str(exc.exception))
+            with patch.dict("os.environ", {"CHECKFU_API_KEY": "ambient"}), Checkfu(**config([None])) as client:
+                with self.assertRaisesRegex(ValueError, "api_key"):
+                    client.agents.list()
+            with Checkfu(base_url="https://example.test", api_key=partial(later, "key")) as client:
+                with self.assertRaisesRegex(TypeError, "AsyncCheckfu"):
+                    client.agents.list()
+
+        async def run():
+            async with AsyncCheckfu(**config(["first", later("second"), later(" third ")])) as client:
+                await client.agents.list()
+                self.assertEqual([event async for event in client.sessions.events.stream("sess_1")], [])
+
+        with patch.object(AsyncCheckfu, "_transport", staticmethod(partial(httpx.AsyncClient, transport=transport))):
+            asyncio.run(run())
+        self.assertEqual(sent, ["Bearer first", "Bearer second", "Bearer third"] * 2)
+
+    def test_error_without_a_request_id_names_none(self):
+        for headers, text in (
+            ({}, "Checkfu returned HTTP 503"),
+            ({"request-id": "req_1"}, "Checkfu returned HTTP 503 (request req_1)"),
+        ):
+            error = APIError(httpx.Response(503, headers=headers, text="<html>upstream</html>"))
+            self.assertEqual(str(error), text)
+
     def test_base_url_preserves_proxy_before_one_version_suffix(self):
         for client in (Checkfu, AsyncCheckfu):
             for base in ("https://server.test", "https://server.test/edge%2Fproxy"):
@@ -266,6 +313,9 @@ class Errors(unittest.IsolatedAsyncioTestCase):
             ({}, "Expected a value between 1 and 524288000\n  at size"),
             ({}, 'Expected "active" | "archived"\n  at status'),
             ({}, "Unknown query parameter limt; did you mean limit?"),
+            ({}, "Expected an RFC 3339 time such as 2026-12-20T09:00:00Z\n  at events[0].scheduled_for"),
+            ({}, "Expected a time in the future, at most 30 days ahead\n  at events[0].scheduled_for"),
+            ({}, "Expected an RFC 3339 time with a time zone, such as 2026-12-18T00:00:00Z, or a date, such as 2026-12-18\n  at from"),
         ):
             envelope = {
                 "type": "error",
@@ -446,7 +496,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                         result = await result
                     elif hasattr(result, "__next__"):
                         result = list(result)
-                except (APIError, TypeError, RuntimeError, httpx.TransportError) as error:
+                except (APIError, AttributeError, TypeError, RuntimeError, httpx.TransportError) as error:
                     result = error
                 runs.append((result, sent, waits))
         return runs
@@ -531,6 +581,19 @@ class Calls(BothClients):
             self.assertEqual([item["id"] for item in result], ["e1", "e2", "e3"])
             self.assertEqual([request.url.params.get("page") for request in sent], [None, "p2", "p3"])
             self.assertEqual({request.url.params["limit"] for request in sent}, {"2"})
+
+    async def test_says_when_an_answer_has_no_pages(self):
+        answer = dict(status_code=200, json={"members": []})
+        for result, _, _ in await self.both([answer], lambda api: api.pages(api.workspaces.members.list, "ws_1")):
+            self.assertIsInstance(result, TypeError)
+            self.assertEqual(str(result), "The answer has no pages. Call the method itself: it answers members")
+
+    async def test_names_the_methods_there_are(self):
+        for result, sent, _ in await self.both([], lambda api: api.agents.get("agent_1")):
+            self.assertIsInstance(result, AttributeError)
+            self.assertIn("agents has no get. It has: ", str(result))
+            self.assertIn("retrieve", str(result))
+            self.assertEqual(sent, [])
 
     async def test_leaves_out_a_none_parameter(self):
         page = dict(status_code=200, json={"data": [], "next_page": None})
@@ -673,9 +736,10 @@ class LocalTools(BothClients):
                         self.assertIn(case["error"], str(result))
                         continue
                     runs = [dict(call_id=run.call_id, is_error=run.is_error, output=run.output) for run in result.tool_runs]
+                    self.assertIs(result.interrupted, case["result"].get("interrupted", False))
                     self.assertEqual(
                         dict(text=result.text, stop_reason=result.stop_reason, pending_ids=[*result.pending_ids], tool_runs=runs),
-                        expected,
+                        {key: value for key, value in expected.items() if key != "interrupted"},
                     )
                     self.assertEqual(sent, [{
                         "type": "user.custom_tool_result", "custom_tool_use_id": run["call_id"],

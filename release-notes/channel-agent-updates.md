@@ -1,6 +1,6 @@
 # Channel conversations follow their Agent's version
 
-An inbound channel has a new setting, `agent_updates`. With `follow`, an open conversation moves to its Agent's current version before its next message, so a published version reaches people who are already talking to the Agent. With `keep`, a conversation stays on the version it was opened with.
+An inbound channel has a new setting, `agent_updates`. With `follow`, an open conversation moves to its Agent's current version before its next message, so a published version reaches people who are already talking to the Agent. While an experiment of the Agent runs, open conversations do not move. With `keep`, a conversation stays on the version it was opened with.
 
 - A channel created from this release on follows, unless you create it with `agent_updates: "keep"`.
 - A channel that existed before keeps its conversations on their versions and answers `agent_updates: "keep"`. Set `follow` with `POST /v1/inbound_channels/{channel_id}` to change that.

@@ -172,8 +172,19 @@ export const ContextChange = Schema.Union([
 ])
 export type ContextChange = typeof ContextChange.Type
 
-/** `unchanged`: a compaction found nothing old enough to summarize; `no_context`: the conversation never ran. */
-export const ContextChangeResult = Schema.Literals(["changed", "unchanged", "no_context"])
+/**
+ * `unchanged`: a compaction found nothing old enough to summarize, or a reset dropped its summary; `no_context`: the conversation never ran a turn;
+ * `running`: a turn runs, so its end decides what a summary may hold;
+ * `budget_reached` and `budget_unavailable`: spend refused the summary.
+ */
+export const ContextChangeResult = Schema.Literals([
+	"changed",
+	"unchanged",
+	"no_context",
+	"running",
+	"budget_reached",
+	"budget_unavailable",
+])
 export type ContextChangeResult = typeof ContextChangeResult.Type
 
 const HarnessTurnReply = Schema.Struct({

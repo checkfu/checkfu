@@ -29,7 +29,6 @@ import {
 	runProbabilities,
 	scheduleFromPublic,
 	sessionIdOfNextRun,
-	triggerContext,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationDelivery,
@@ -82,18 +81,21 @@ import {
 	parseRunProgress,
 	parseRunRecovery,
 	parseRunTrigger,
-	patchAutomationStats,
 	readAutomationRecord,
 	readAutomationStats,
 	readAutomationUserState,
 	resetAutomationUserState,
-	toDomainTrigger,
+	storedTriggerContext,
 	withoutRunContents,
 	withoutStepContents,
 	nodeVisitKey,
+	withOpeningError,
 } from "../Workflow/AutomationRunRecords.ts"
 import { deterministicScheduleSlotId, withoutItemContents } from "../Workflow/AutomationStore.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import {
+	AUTOMATION_AT_CAPACITY,
+	AutomationRunExecutor,
+} from "../Workflow/AutomationRunExecutorService.ts"
 import { runStanding, savedAnswer, waitRefusal } from "../Workflow/WaitRefusal.ts"
 import {
 	makeWorkflowResourceAccess,
@@ -171,6 +173,7 @@ import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { requireMountScopes } from "./ApiKeyAuth.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
+import { settledVersion } from "../Session/UnpinnedVersion.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
@@ -459,7 +462,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (!allowArchived && agent.status === "archived") {
 					return yield* rejectUnavailableReference(409, `Agent ${agentId} is archived.`)
 				}
-				const pinned = agentVersion ?? agent.version
+				const pinned = agentVersion ?? settledVersion(agent)
 				if (pinned < 1 || pinned > agent.version) {
 					return yield* rejectUnavailableReference(404, "Agent version not found.")
 				}
@@ -683,7 +686,16 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const ws = workspaceId ?? (yield* CurrentWorkspace)
 			const position = automationRunPosition(raw)
 			if (position === undefined) {
-				return yield* reject(404, `Automation run ${raw} not found.`, { resource_id: raw })
+				const session = raw.startsWith("srun_")
+					? raw.slice("srun_".length, raw.lastIndexOf("_"))
+					: undefined
+				return yield* reject(
+					404,
+					session === undefined
+						? `Automation run ${raw} not found.`
+						: `Automation run ${raw} not found. The ID names a run of a session: read it at GET /v1/sessions/${session}/runs/${raw}.`,
+					{ resource_id: raw },
+				)
 			}
 			const { meta, details } = yield* automations.forRun(raw).getRecord()
 			if (meta === null || meta.tenantId !== ws || meta.automationId !== position.id) {
@@ -850,7 +862,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const branchDetails = yield* branchStub.getDetails()
 				const branchProgress = parseRunProgress(branchDetails.progress_json)
 				if (current.id === branchId) {
-					return { steps: branchProgress.steps, endingAbove: current.endingAbove }
+					return {
+						steps: withOpeningError(
+							branchProgress.steps,
+							parseRunOutcome(branchMeta.outputsJson)?.error,
+						),
+						endingAbove: current.endingAbove,
+					}
 				}
 				const state = { meta: branchMeta, details: branchDetails }
 				const endingAbove = current.endingAbove ?? (isEnding(state) ? state : undefined)
@@ -1065,10 +1083,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			yield* eraseContents(raw)
 			yield* automations.forAutomation(position.id).forgetRunInput(raw)
 			yield* automations.forRun(raw).patchDetails({ delivery_erased: true })
-			yield* patchAutomationStats(automations.forAutomation(position.id), (cur) => ({
-				...cur,
-				delivery_erasure_revision: cur.delivery_erasure_revision + 1,
-			}))
 			return { deleted: true as const }
 		})
 
@@ -1229,13 +1243,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							model: decision.model ?? DEFAULT_DECIDE_MODEL,
 							state: renderTemplate(
 								sample.decision.input,
-								triggerContext({
-									trigger: toDomainTrigger(sample.trigger.trigger_type),
-									scheduled_at: sample.trigger.scheduled_at,
-									...(sample.trigger.delivery === undefined
-										? {}
-										: { delivery: sample.trigger.delivery }),
-								}),
+								storedTriggerContext(sample.trigger),
 								sample.steps,
 							),
 							question: decision.question,
@@ -1365,7 +1373,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 								agent_profile,
 								selected.agent_version,
 							)
-						: (selected.agent_version ?? agentHead?.version ?? 0)
+						: (selected.agent_version ?? (agentHead === null ? 0 : settledVersion(agentHead)))
 			const environment_id =
 				document.environment_id === undefined ? "" : yield* environmentOf(document.environment_id)
 			const graph = yield* graphOf(document, DEFAULT_GRAPH)
@@ -2101,10 +2109,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* rejectWorkspacePaused(params.workspaceId)
 			}
 			if (result.status === "at_capacity") {
-				return yield* rateLimited(
-					"This automation has too many unfinished runs.",
-					result.retry_at_ms,
-				)
+				return yield* rateLimited(AUTOMATION_AT_CAPACITY, result.retry_at_ms)
 			}
 			if (result.status === "starting") {
 				return yield* rateLimited("Another request is still starting this run.", result.retry_at_ms)
@@ -2408,7 +2413,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 			const runRecord = yield* findRunById(source, workspaceId)
 			if (runRecord.status !== "failed") {
-				return yield* reject(409, "This run did not fail, so it has no step to recover.")
+				return yield* reject(
+					409,
+					runRecord.first_turn?.status === "failed" || runRecord.first_turn?.status === "terminated"
+						? "The turn failed in the session this run opened, so the run has no step to recover. Rerun it to run the current workflow again with the same delivery."
+						: "This run did not fail, so it has no step to recover.",
+				)
 			}
 			const point = yield* executor.findRecoverableStep({ run_id: source })
 			if (point === undefined) {

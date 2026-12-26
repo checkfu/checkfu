@@ -28,7 +28,7 @@ import {
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 
 const WORKSPACE_COLUMNS =
-	"id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, queue_when_full, event_archive_after_turns, default_model, default_fast_model, revision, created_at, updated_at, archived_at"
+	"id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, queue_when_full, event_archive_after_turns, default_model, default_fast_model, records_erased, revision, created_at, updated_at, archived_at"
 const API_KEY_COLUMNS =
 	"id, status, name, hint, secret_hash, workspace_id, created_at, archived_at, last_used_at, expires_at, scopes, member_id, created_by_member"
 const BUDGET_COLUMNS =
@@ -93,6 +93,8 @@ export type TenantWorkspaceRecord = {
 	readonly event_archive_after_turns: number | null
 	readonly default_model: WorkspaceModel | null
 	readonly default_fast_model: WorkspaceModel | null
+	/** True once a deletion has erased every record the workspace had. */
+	readonly records_erased: boolean
 	readonly revision: number
 	readonly created_at: number
 	readonly updated_at: number
@@ -443,6 +445,7 @@ const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
 		event_archive_after_turns: rowNullableNumber(row, "event_archive_after_turns"),
 		default_model: readWorkspaceModel(rowNullableString(row, "default_model")),
 		default_fast_model: readWorkspaceModel(rowNullableString(row, "default_fast_model")),
+		records_erased: rowNumber(row, "records_erased") !== 0,
 		revision: rowNumber(row, "revision"),
 		created_at: rowNumber(row, "created_at"),
 		updated_at: rowNumber(row, "updated_at"),
@@ -722,6 +725,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					event_archive_after_turns: null,
 					default_model: null,
 					default_fast_model: null,
+					records_erased: false,
 					revision: 1,
 					created_at: ts,
 					updated_at: ts,
@@ -999,14 +1003,23 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 		})
 
-	const completeWorkspaceErasure = (id: string, nowMs?: number): TenantWorkspaceMutationResult =>
+	const completeWorkspaceErasure = (
+		id: string,
+		done?: { readonly recordsErased: boolean },
+		nowMs?: number,
+	): TenantWorkspaceMutationResult =>
 		sql.transaction(() => {
+			const recordsErased = done?.recordsErased === true
 			const existing = getWorkspace(id)
 			if (existing === null) {
 				return { ok: false as const, error: "not_found" as const }
 			}
 			if (existing.status === "erased") {
-				return { ok: true as const, workspace: existing }
+				if (!recordsErased) {
+					return { ok: true as const, workspace: existing }
+				}
+				sql.exec("UPDATE workspaces SET records_erased = 1 WHERE id = ?", id)
+				return { ok: true as const, workspace: { ...existing, records_erased: true } }
 			}
 			if (existing.status !== "erasing") {
 				return { ok: false as const, error: "not_found" as const }
@@ -1017,7 +1030,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			sql.exec("DELETE FROM workspace_invites WHERE workspace_id=?", id)
 			sql.exec("DELETE FROM workspace_members WHERE workspace_id=?", id)
 			sql.exec(
-				"UPDATE workspaces SET status = 'erased', name = '', name_search = '', description = '', metadata_json = '{}', revision = ?, updated_at = ? WHERE id = ?",
+				"UPDATE workspaces SET status = 'erased', name = '', name_search = '', description = '', metadata_json = '{}', records_erased = ?, revision = ?, updated_at = ? WHERE id = ?",
+				recordsErased ? 1 : 0,
 				nextRevision,
 				ts,
 				id,
@@ -1030,6 +1044,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					name: "",
 					description: "",
 					metadata_json: "{}",
+					records_erased: recordsErased,
 					revision: nextRevision,
 					updated_at: ts,
 				},
@@ -1142,6 +1157,15 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			)
 			return { ...existing, status: "archived", archived_at: ts }
 		})
+
+	const archiveKeysOf = (workspace: string, memberId: string): void => {
+		sql.exec(
+			"UPDATE named_api_keys SET status = 'archived', archived_at = ? WHERE workspace_id = ? AND member_id = ? AND status = 'active'",
+			now(),
+			workspace,
+			memberId,
+		)
+	}
 
 	const listNamedApiKeys = (options?: {
 		readonly include_archived?: boolean
@@ -2586,7 +2610,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			webhookId,
 		).map(decodeWebhookSubscriptionEntry)
 
-	const members = makeMembership(sql, now, createNamedApiKey)
+	const members = makeMembership(sql, now, createNamedApiKey, archiveKeysOf)
 
 	return {
 		getWorkspace,

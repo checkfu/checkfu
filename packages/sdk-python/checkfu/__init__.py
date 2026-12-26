@@ -12,7 +12,7 @@ import random
 import re
 import time
 import uuid
-from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator, Mapping, Sequence
 from contextlib import aclosing, closing, suppress
 from dataclasses import dataclass
 from functools import partial
@@ -41,7 +41,7 @@ _KEY = r"[a-zA-Z_]\w*"
 _NAME = rf'"{_KEY}"'
 _PATH = rf"\n  at (?:{_KEY}|\[[0-9]+\])(?:\.{_KEY}|\[[0-9]+\])*"
 _VALIDATION = re.compile(
-    r"(?:Model ID must not be blank\.|Expected (?:(?!, got )[\w ,.'\"|()-])+)"
+    r"(?:Model ID must not be blank\.|Expected (?:(?!, got )[\w ,.'\"|()-]|(?<=T\d\d):00:00Z)+)"
     rf"(?:{_PATH})?"
     rf"|Unknown query parameter {_KEY}; did you mean {_KEY}\?"
     rf"|(?:Missing field {_NAME}\."
@@ -88,7 +88,9 @@ class APIError(Exception):
                 if isinstance(code, str) and _REASON.fullmatch(code):
                     self.code = code
         reason = self.code or (self.type if self.type != "invalid_request_error" else None)
-        summary = f"Checkfu returned HTTP {self.status}{f' {reason}' if reason else ''} (request {self.request_id})"
+        summary = f"Checkfu returned HTTP {self.status}{f' {reason}' if reason else ''}"
+        if self.request_id is not None:
+            summary += f" (request {self.request_id})"
         if self.status == 400 and self.type == "invalid_request_error":
             if len(message) <= 512 and _VALIDATION.fullmatch(message):
                 summary += ": " + " ".join(message.split())
@@ -407,12 +409,15 @@ class LocalToolsResult:
     """How the turn of a prompt ended. `text` is the agent's last message in it.
 
     With the stop reason `requires_action`, `pending_ids` are the calls that wait for someone else.
+    `interrupted` is True when an interrupt ended the turn: its stop reason is `end_turn`, as after a reply.
+    A server that does not say so yet leaves it False.
     """
 
     text: str
     stop_reason: str
     pending_ids: Sequence[str]
     tool_runs: Sequence[LocalToolRun]
+    interrupted: bool = False
 
 
 # The API counts a result's length in UTF-16 units.
@@ -453,6 +458,7 @@ class _LocalTurn:
         self._text = ""
         self._runs = []
         self._stopped = None
+        self._interrupted = False
 
     def read(self, event):
         """The function and input of each call to answer now, by call ID."""
@@ -472,8 +478,13 @@ class _LocalTurn:
         if kind in ("session.status_terminated", "session.archived"):
             self._stopped = kind.removeprefix("session.").removeprefix("status_"), ()
         elif self._running != self._turn:
-            # The queue drops every waiting message of the session at once, and no turn follows.
-            if kind == "session.error" and event["error"]["type"] == "admission_timeout":
+            # The error names the messages the queue dropped; others may still wait. No turn follows.
+            if (
+                kind == "session.error"
+                and event["error"]["type"] == "admission_timeout"
+                and self._message
+                in event["error"]["message"].rpartition("dropped: ")[2].removesuffix(".").split(", ")
+            ):
                 raise RuntimeError("The message waited too long for a running slot and was dropped")
             # An earlier turn that ended before the message was sent does not hold it back.
             if kind == "session.status_idle" and self._logged:
@@ -490,10 +501,11 @@ class _LocalTurn:
         elif kind == "user.custom_tool_result":
             self._answered.add(event["custom_tool_use_id"])
         elif kind == "session.status_idle":
-            return self._idle(event["stop_reason"])
+            return self._idle(event)
         return {}
 
-    def _idle(self, reason):
+    def _idle(self, event):
+        reason = event["stop_reason"]
         if self._requeued is not None and reason["type"] in _STARTS_WAITING_MESSAGE:
             self._turn, self._requeued, self._text = self._requeued, None, ""
             return {}
@@ -503,6 +515,7 @@ class _LocalTurn:
         others = tuple(call for call in waiting if call not in mine)
         if reason["type"] != "requires_action" or others:
             self._stopped = reason["type"], others
+            self._interrupted = event.get("interrupted", False)
         return {call: (self._tools[event["name"]], event["input"]) for call, event in mine.items()}
 
     def answer(self, call, outcome):
@@ -531,7 +544,22 @@ class _LocalTurn:
         if self._stopped is None:
             return None
         reason, pending = self._stopped
-        return LocalToolsResult(self._text, reason, pending, tuple(self._runs))
+        return LocalToolsResult(self._text, reason, pending, tuple(self._runs), self._interrupted)
+
+
+def _items(page):
+    if not isinstance(page, dict):
+        raise TypeError("The answer has no pages. Call the method itself")
+    if "data" not in page:
+        raise TypeError(f"The answer has no pages. Call the method itself: it answers {', '.join(page)}")
+    return page["data"]
+
+
+class _Group(SimpleNamespace):
+    def __getattr__(self, name):
+        known = vars(self)
+        methods = ", ".join(key for key in known if key != "_name")
+        raise AttributeError(f"{known.get('_name')} has no {name}. It has: {methods}")
 
 
 def _setting(name, value):
@@ -543,26 +571,52 @@ def _setting(name, value):
     return value
 
 
+def _bearer(key):
+    key = _setting("api_key", key).strip()
+    if not key.isascii() or not key.isprintable():
+        raise ValueError("Invalid api_key or CHECKFU_API_KEY")
+    return f"Bearer {key}"
+
+
+class _ChangingKey(httpx.Auth):
+    """Asks for the API key before each request, so that a new one is used without a new client."""
+
+    def __init__(self, source):
+        self._source = source
+
+    def sync_auth_flow(self, request):
+        key = self._source()
+        if inspect.isawaitable(key):
+            if inspect.iscoroutine(key):
+                key.close()
+            raise TypeError("The function for api_key is async: use AsyncCheckfu, or give a function that is not")
+        request.headers["Authorization"] = _bearer(key or "")
+        yield request
+
+    async def async_auth_flow(self, request):
+        key = self._source()
+        request.headers["Authorization"] = _bearer((await key if inspect.isawaitable(key) else key) or "")
+        yield request
+
+
 class _Client:
     def __init__(
         self,
         *,
         base_url: str | None = None,
-        api_key: str | None = None,
+        api_key: str | Callable[[], str | Awaitable[str]] | None = None,
         workspace: str | None = None,
         timeout: float | httpx.Timeout | None = 600,
         max_retries: int = 2,
     ) -> None:
         self._max_retries = max_retries
         url = httpx.URL(_setting("base_url", base_url))
-        key = _setting("api_key", api_key).strip()
-        if not key.isascii() or not key.isprintable():
-            raise ValueError("Invalid api_key or CHECKFU_API_KEY")
+        changing = {"auth": _ChangingKey(api_key)} if callable(api_key) else {}
+        headers = {} if changing else {"Authorization": _bearer(api_key)}
         if not url.host or url.userinfo or url.query or url.fragment or not (
             url.scheme == "https" or url.scheme == "http" and url.host in ("localhost", "127.0.0.1", "::1")
         ):
             raise ValueError("Use an HTTPS server or loopback HTTP")
-        headers = {"Authorization": f"Bearer {key}"}
         if workspace is None:
             workspace = os.getenv("CHECKFU_WORKSPACE")
         if workspace is not None:
@@ -576,14 +630,14 @@ class _Client:
                 raise ValueError("Invalid workspace or CHECKFU_WORKSPACE")
             headers["X-Checkfu-Workspace"] = workspace
         base = url.copy_with(raw_path=url.raw_path.rstrip(b"/").removesuffix(b"/v1"))
-        self._http = self._transport(base_url=base, headers=headers, timeout=timeout)
+        self._http = self._transport(base_url=base, headers=headers, timeout=timeout, **changing)
         calls = {"stream": self._stream, "bytes": self._download}
         for name, route in _ROUTES.items():
             *groups, operation = name.split(".")
             resource = self
-            for group in groups:
+            for depth, group in enumerate(groups, 1):
                 if not hasattr(resource, group):
-                    setattr(resource, group, SimpleNamespace())
+                    setattr(resource, group, _Group(_name=".".join(groups[:depth])))
                 resource = getattr(resource, group)
             setattr(resource, operation, partial(calls.get(route[2], self._call), route))
         self.files.upload = self._upload
@@ -622,10 +676,10 @@ class Checkfu(_Client, Resources[Any, Generator[dict[str, Any], None, None], byt
     ) -> Generator[dict[str, Any], None, None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = method(*ids, params=params)
-        yield from page["data"]
+        yield from _items(page)
         while page.get("next_page") is not None:
             page = method(*ids, params={**(params or {}), "page": page["next_page"]})
-            yield from page["data"]
+            yield from _items(page)
 
     def run_with_local_tools(
         self, session_id: str, prompt: str, tools: Mapping[str, Callable[[Any], Any]]
@@ -732,11 +786,11 @@ class AsyncCheckfu(
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Yield every item of a list method, reading its pages as they are needed."""
         page = await method(*ids, params=params)
-        for item in page["data"]:
+        for item in _items(page):
             yield item
         while page.get("next_page") is not None:
             page = await method(*ids, params={**(params or {}), "page": page["next_page"]})
-            for item in page["data"]:
+            for item in _items(page):
                 yield item
 
     async def run_with_local_tools(

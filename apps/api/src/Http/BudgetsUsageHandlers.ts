@@ -24,7 +24,7 @@ import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantWorkspaceBudgetRecord } from "../Tenant/TenantStore.ts"
 import { UsageStore, budgetPeriodKey } from "../Usage/UsageStore.ts"
-import type { UsageStorageCount } from "../Usage/UsageStore.ts"
+import type { UsageListResult, UsageStorageCount } from "../Usage/UsageStore.ts"
 import { CheckfuApi } from "./Api.ts"
 import { callerMay } from "./ApiKeyAuth.ts"
 import { handled, randomId, reject, rejectArchived, reusedKey, sha256Json } from "./HttpHelpers.ts"
@@ -142,30 +142,41 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 
 		const dailyAverage = (budget: BudgetResource, workspaceId: WorkspaceId, nowMs: number) =>
 			Effect.gen(function* () {
-				if (budget.metric === "storage_bytes") {
+				const { metric } = budget
+				if (metric === "storage_bytes") {
 					return null
 				}
 				const target = budget.scope_resource_id
-				const used = yield* usage.list(
-					{
-						workspace_id: workspaceId,
-						from_ms: nowMs - EFFECT_DAYS * DAY_MS,
-						...(budget.scope_kind === "agent" && target !== null
-							? { agent_id: AgentId.make(target) }
-							: {}),
-						...(budget.scope_kind === "session" && target !== null
-							? { session_id: SessionId.make(target) }
-							: {}),
-					},
-					{ limit: 1 },
-				)
-				const units = {
-					total_spend_micro_usd: used.totals.cost_micro_usd,
-					total_tokens: used.totals.total_tokens,
-					machine_ms: used.machine_ms,
-					agent_ms: used.agent_ms,
-				}[budget.metric]
-				return Math.round(units / EFFECT_DAYS)
+				const scope = {
+					workspace_id: workspaceId,
+					...(budget.scope_kind === "agent" && target !== null
+						? { agent_id: AgentId.make(target) }
+						: {}),
+					...(budget.scope_kind === "session" && target !== null
+						? { session_id: SessionId.make(target) }
+						: {}),
+				}
+				const unitsOf = (
+					used: UsageListResult["totals"] & Pick<UsageListResult, "machine_ms" | "agent_ms">,
+				) =>
+					({
+						total_spend_micro_usd: used.cost_micro_usd,
+						total_tokens: used.total_tokens,
+						machine_ms: used.machine_ms,
+						agent_ms: used.agent_ms,
+					})[metric]
+				const from = nowMs - EFFECT_DAYS * DAY_MS
+				const recent = yield* usage.series({ ...scope, from_ms: from }, "day")
+				const units = unitsOf({ ...recent.totals, ...recent })
+				const firstDay = recent.buckets.find((bucket) => unitsOf(bucket) > 0)?.bucket_start_ms
+				const days =
+					firstDay === undefined ? EFFECT_DAYS : Math.floor((nowMs - firstDay) / DAY_MS) + 1
+				if (days >= EFFECT_DAYS) {
+					return Math.round(units / EFFECT_DAYS)
+				}
+				const before = yield* usage.list({ ...scope, to_ms: from - 1 }, { limit: 1 })
+				const usedBefore = unitsOf({ ...before.totals, ...before }) > 0
+				return Math.round(units / (usedBefore ? EFFECT_DAYS : days))
 			})
 
 		const effectOf = (budget: BudgetResource, workspaceId: WorkspaceId, nowMs: number) =>
@@ -514,10 +525,17 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
+						if (query.actor !== undefined && query.group_by === "model") {
+							return yield* reject(
+								400,
+								"group_by=model cannot be used with actor: daily totals are not kept per person and model.",
+							)
+						}
 						const result = yield* usageStore.list(
 							{
 								workspace_id: workspaceId,
 								...(yield* usageRange(query)),
+								...(query.actor === undefined ? {} : { actor: query.actor }),
 								...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 								...(query.session_id === undefined ? {} : { session_id: query.session_id }),
 								...(query.automation_id === undefined
@@ -560,6 +578,7 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 											key: group.key === "" ? null : group.key,
 										})),
 									}),
+							...(result.groups_truncated === undefined ? {} : { groups_truncated: true as const }),
 							data,
 							next_page: result.next_page,
 						}

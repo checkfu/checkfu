@@ -86,17 +86,32 @@ it("previews a budget change without saving it, and keeps the reason of a saved 
 				}
 				const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
 				yield* tenant.recordUsageSettlement(row)
-				yield* (yield* UsageStore).record({ ...row, automation_id: null, automation_run_id: null })
+				const usage = yield* UsageStore
+				const recordAt = (usageId: string, daysAgo: number) =>
+					usage.record({
+						...row,
+						id: usageId,
+						occurred_at_ms: now - daysAgo * 86_400_000,
+						automation_id: null,
+						automation_run_id: null,
+					})
+				yield* recordAt("usage_1", 0)
 				expect((yield* call("GET", path)).spent_units).toBe(700)
 
-				const higher = yield* call("POST", path, { hard_limit: 1400, dry_run: true })
+				const raise = call("POST", path, { hard_limit: 1400, dry_run: true })
+				const higher = yield* raise
 				expect(higher.effect).toMatchObject({
-					daily_average_units: 100,
+					daily_average_units: 700,
 					blocks_now: false,
 					running_sessions: [],
 				})
 				const days = (Date.parse(higher.effect?.reaches_limit_at ?? "") - now) / 86_400_000
-				expect(days).toBeCloseTo(7, 1)
+				expect(days).toBeCloseTo(1, 1)
+				yield* recordAt("usage_2", 2)
+				expect((yield* raise).effect?.daily_average_units).toBe(Math.round(1400 / 3))
+				// Use before the seven days only says that the scope is not new.
+				yield* recordAt("usage_3", 20)
+				expect((yield* raise).effect?.daily_average_units).toBe(200)
 				expect((yield* call("GET", path)).hard_limit).toBe(1_000_000)
 
 				yield* send("slow")

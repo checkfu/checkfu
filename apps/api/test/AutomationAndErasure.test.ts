@@ -28,6 +28,10 @@ import {
 	AUTOMATION_MIGRATIONS,
 	AUTOMATION_RUN_MIGRATIONS,
 } from "../src/Workflow/AutomationMigrations.ts"
+import {
+	INTERNAL_STATS_CURSOR_KEY,
+	parseAutomationStats,
+} from "../src/Workflow/AutomationRunRecords.ts"
 import { makeAutomationModelService } from "../src/Workflow/AutomationModel.ts"
 import {
 	ARCHIVE_JOB,
@@ -375,6 +379,94 @@ describe("AutomationDO and AutomationRunDO", () => {
 		}
 	})
 
+	it("counts each ended run once, from a store of the release before too", () => {
+		const { sql, close } = makeTestDoSql()
+		const automationId = "auto_counted"
+		const ended = { public_status: "started", usage: { steps: 2, tool_calls: 1 } } as const
+		const stats = (auto: ReturnType<typeof makeAutomationStore>) =>
+			parseAutomationStats(auto.getPollingCursor(INTERNAL_STATS_CURSOR_KEY))
+		try {
+			// v0.0.9 has the first seven migrations
+			applyMigrations(sql, AUTOMATION_MIGRATIONS.slice(0, 7))
+			sql.exec(
+				"INSERT INTO admission_runs (run_id, slot_id, status, admitted_at, finished_at) VALUES ('finished', NULL, 'completed', 1, 2), ('running', NULL, 'running', 1, NULL), ('unstarted', NULL, 'unstarted', 1, 2)",
+			)
+			sql.exec(
+				"INSERT INTO polling_cursors (cursor_key, cursor_value, updated_at) VALUES (?, ?, 1)",
+				INTERNAL_STATS_CURSOR_KEY,
+				JSON.stringify({
+					last_run_at: 1,
+					started_count: 4,
+					skipped_count: 1,
+					delivery_erasure_revision: 3,
+					workflow_usage: { metered_runs: 5, steps: 9, tool_calls: 2 },
+				}),
+			)
+			const auto = makeAutomationStore(sql, () => 1000)
+			auto.upsertConfig({
+				automationId,
+				tenantId: "ws_1",
+				name: "Counted",
+				status: "active",
+				graphJson: "{}",
+				maxConcurrency: 3,
+			})
+			for (const run of ["finished", "never admitted"]) {
+				auto.countRun(run, ended)
+			}
+			expect(stats(auto)).toEqual({
+				last_run_at: 1,
+				started_count: 4,
+				skipped_count: 1,
+				workflow_usage: { metered_runs: 5, steps: 9, tool_calls: 2 },
+			})
+			auto.countRun("running", ended)
+			auto.countRun("running", ended)
+			auto.admitRun({ runId: "unstarted" })
+			auto.countRun("unstarted", { ...ended, public_status: "skipped" })
+			expect(stats(auto)).toEqual({
+				last_run_at: 1000,
+				started_count: 5,
+				skipped_count: 2,
+				workflow_usage: { metered_runs: 7, steps: 13, tool_calls: 4 },
+			})
+		} finally {
+			close()
+		}
+	})
+
+	it("holds no more rows of runs that never end than runs may be active at once", () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1_700_000_000_000
+		try {
+			const auto = makeAutomationStore(sql, () => clock)
+			auto.upsertConfig({
+				automationId: "auto_stuck",
+				tenantId: "ws_1",
+				name: "Stuck",
+				status: "active",
+				graphJson: "{}",
+				maxConcurrency: 2,
+			})
+			const rows = () => Array.from(sql.exec("SELECT run_id FROM admission_runs")).length
+			auto.admitRun({ runId: "lost_1" })
+			auto.admitRun({ runId: "lost_2" })
+			clock += ADMISSION_KEPT_MS
+			expect(auto.admitRun({ runId: "next" })).toMatchObject({
+				admitted: false,
+				unchecked: ["lost_1", "lost_2"],
+			})
+			expect(rows()).toBe(2)
+			auto.releaseRun("lost_1", "unstarted")
+			auto.releaseRun("lost_2", "failed")
+			clock += ADMISSION_KEPT_MS + 1
+			expect(auto.admitRun({ runId: "next" })).toMatchObject({ admitted: true })
+			expect(rows()).toBe(1)
+		} finally {
+			close()
+		}
+	})
+
 	it("forgets a finished run's slot after its window, and never a running one", () => {
 		const { sql, close } = makeTestDoSql()
 		let clock = 1_700_000_000_000
@@ -394,6 +486,7 @@ describe("AutomationDO and AutomationRunDO", () => {
 				)
 			auto.admitRun({ runId: "running", slotId: "a" })
 			auto.admitRun({ runId: "done", slotId: "b", platformAttempt: "attempt" })
+			clock += 5
 			auto.releaseRun("done", "completed")
 			clock += ADMISSION_KEPT_MS
 			auto.admitRun({ runId: "last_in_window", slotId: "c" })
@@ -518,12 +611,13 @@ describe("AutomationDO and AutomationRunDO", () => {
 			text: string,
 			listed_price?: { readonly input: number; readonly output: number },
 			output_schema?: Schema.JsonObject,
+			status = 200,
 		) =>
 			Effect.runPromiseExit(
 				makeAutomationModelService({
 					dispatch: () =>
 						Effect.succeed({
-							status: 200,
+							status,
 							text,
 							...(listed_price === undefined ? {} : { listed_price }),
 						}),
@@ -549,13 +643,29 @@ describe("AutomationDO and AutomationRunDO", () => {
 				}),
 				listed_price,
 			)
-		const usage = { prompt_tokens: 10, completion_tokens: 4, cost: 0.002, is_byok: false }
-		const billed = { input_tokens: 10, output_tokens: 4, cost_micro_usd: 2000 }
-		const valid = { finish_reason: "stop", message: { content: "ok" } }
 		const refusal = (result: Awaited<ReturnType<typeof dispatch>>) =>
 			Exit.isFailure(result)
 				? Option.getOrUndefined(Cause.findErrorOption(result.cause))
 				: undefined
+		for (const [status, says] of [
+			[400, "Check the model, prompt and output schema of the step."],
+			[401, "Check the credential."],
+			[402, "Check the credit or billing of the provider account."],
+			[403, "Check the credential."],
+			[404, "Check the model of the step."],
+			[422, "Check the model, prompt and output schema of the step."],
+			[429, "Try again later."],
+			[503, "Try again later. If it keeps failing, check the credential of this step."],
+		] as const) {
+			const refused = refusal(await dispatch("sk-secret", undefined, undefined, status))
+			expect(refused?.error_type).toBe("workflow_model_unavailable")
+			expect(refused?.message).toContain(`(HTTP ${status})`)
+			expect(refused?.message).toContain(says)
+			expect(refused?.message).not.toContain("sk-secret")
+		}
+		const usage = { prompt_tokens: 10, completion_tokens: 4, cost: 0.002, is_byok: false }
+		const billed = { input_tokens: 10, output_tokens: 4, cost_micro_usd: 2000 }
+		const valid = { finish_reason: "stop", message: { content: "ok" } }
 		for (const choices of [
 			[{ finish_reason: "stop", message: { content: "" } }],
 			[{ finish_reason: "stop", message: {} }],

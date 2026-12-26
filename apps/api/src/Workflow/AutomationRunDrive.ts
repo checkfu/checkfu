@@ -70,8 +70,8 @@ export interface ReusedBranch {
 	readonly branch_id?: string
 }
 
-/** Whether its fork has given a branch its inputs: they are stored together with its deadline. */
-export const isBranchSetUp = (position: StoredRunPosition): boolean =>
+/** Whether a run has its details, or a branch its inputs: they are stored together with its deadline. */
+export const isRunSetUp = (position: StoredRunPosition): boolean =>
 	position.execution_deadline !== undefined
 
 /** What starts or goes on with one drive of a run: the run as stored, and the result it waited for. */
@@ -397,12 +397,27 @@ export const makeOpenDrive = ({
 		// the visits whose cursor this drive has begun to read from: an `each` reads once per item
 		const cursorVisits = new Set<string>()
 
+		/** Stores a step's output if it is large, and gives it back as the next steps read it. */
+		const keepOutput = (step: string, output: Schema.Json) =>
+			Effect.gen(function* () {
+				if (outputStorage === undefined) {
+					return { output }
+				}
+				const compacted = yield* outputStorage.compact(step, output)
+				const restored = yield* outputStorage.restore(compacted)
+				if ("stored_output" in compacted) {
+					progress.anyStoredOutputs = true
+				}
+				return restored
+			})
+
 		return {
 			recordedSteps,
 			cursorVisits,
 			persistedInheritedSteps,
 			recordedBranchSteps,
 			outputStorage,
+			keepOutput,
 			hydrateSteps,
 			hydratedInheritedSteps,
 			effectivePriorSteps,

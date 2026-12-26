@@ -65,6 +65,7 @@ import {
 	readAutomationUserState,
 } from "../src/Workflow/AutomationRunRecords.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
+import { previousReleaseRunCalls } from "../src/Workflow/PreviousRelease.ts"
 import type {
 	StartAutomationRunInput,
 	StartAutomationRunResult,
@@ -797,6 +798,110 @@ describe("Automation waits and alarm re-drive correctness", () => {
 		}
 	})
 
+	it.each([
+		["tells its parent", false],
+		["is cut before it tells its parent", true],
+	])("ends a parallel path once when a run of v0.0.9 ends it and %s", async (_, cut) => {
+		let clockMs = 1_700_004_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_path_of_v009")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Old paths", {
+			start: "fork",
+			nodes: {
+				fork: {
+					type: "parallel",
+					branches: {
+						first: { type: "inline", start: "first_end" },
+						second: { type: "inline", start: "second_end" },
+					},
+					then: { out: "joined", error: "err" },
+				},
+				first_end: { type: "end", result: "one" },
+				second_end: { type: "end", result: "two" },
+				joined: {
+					type: "end",
+					result: "{{nodes.fork.output.first.result}} / {{nodes.fork.output.second.result}}",
+				},
+				err: { type: "end", result: "fork-error" },
+			},
+		})
+		const ended: Array<string> = []
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (id) => {
+				const object = cluster.client.forRun(id)
+				const { finishRun } = previousReleaseRunCalls(object)
+				return !id.startsWith("wfbranch_")
+					? object
+					: {
+							...object,
+							// v0.0.9 writes the end and the position in two calls, and clears no settlement.
+							endRun: ({ status, outputsJson, error, positionJson }) =>
+								Effect.gen(function* () {
+									yield* finishRun(status, outputsJson, error)
+									ended.push(id)
+									if (cut) {
+										return false
+									}
+									yield* object.patchDetails({ position_json: positionJson })
+									return true
+								}),
+							settled: () => Effect.void,
+						}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const started = yield* startByHand(executor, automationId)
+					const { controller } = cluster.getRunEntry(started.run_id)
+					yield* waitUntil(() => ended.length === 2, "both paths to end")
+					const paths = ended.map((id) => cluster.getRunEntry(id).controller)
+					const first = paths.map(({ store }) => store.getRun())
+					expect(first).toEqual([
+						expect.objectContaining({ status: "completed", error: null }),
+						expect.objectContaining({ status: "completed", error: null }),
+					])
+					for (const path of paths) {
+						yield* previousReleaseRunCalls(path).finishRun(
+							"failed",
+							JSON.stringify({ public_status: "failed" }),
+							"again",
+						)
+					}
+					expect(paths.map(({ store }) => store.getRun())).toEqual(first)
+					const done = () => controller.store.getRun()?.status === "completed"
+					if (cut) {
+						expect(done()).toBe(false)
+					} else {
+						yield* waitUntil(done, "the run to end")
+					}
+					const atEnd = controller.store.getRun()
+					clockMs += RECOVERY_TICK_INTERVAL_MS
+					for (const path of paths) {
+						yield* Effect.promise(() => path.fireAlarm(clockMs))
+					}
+					yield* waitUntil(done, "the run to end")
+					if (!cut) {
+						expect(controller.store.getRun()).toEqual(atEnd)
+					}
+					expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject({
+						public_status: "succeeded",
+						result: "one / two",
+					})
+					expect(
+						parseRunProgress(controller.store.getDetails().progress_json).steps.map(
+							({ node }) => node,
+						),
+					).toEqual(["fork", "joined"])
+				}),
+			{ client },
+		)
+		cluster.close()
+	})
+
 	it("cancels every child of a cancelled run, one out of reach at the parent's next ring", async () => {
 		let clockMs = 1_700_004_000_000
 		const cluster = makeSharedAutomationCluster(() => clockMs)
@@ -1177,10 +1282,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 			let starts = 0
 			const cut = silencingClient(
 				cluster.client,
-				(method, args) =>
-					method === "patchDetails" &&
-					JSON.stringify(args[0] ?? null).includes("delivery_sealed") &&
-					++starts === 2,
+				(method) => method === "initRun" && ++starts === 2,
 			)
 			cluster.setRunWrapper(cut.hold)
 			await withExecutor(
@@ -3049,7 +3151,156 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
-	for (const cut of ["releasing its slot", "clearing its settlement"] as const) {
+	it("counts two runs that settle at the same moment", async () => {
+		const clockMs = 1_700_012_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_count_together")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Count", {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		})
+		// A read takes long enough for the other run's settlement to read the same totals.
+		const client: AutomationClientService = {
+			...cluster.client,
+			forAutomation: (id) => {
+				const object = cluster.client.forAutomation(id)
+				return {
+					...object,
+					getPollingCursor: (key) => Effect.tap(object.getPollingCursor(key), Effect.sleep(50)),
+				}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const runs = yield* Effect.forEach([1, 2], () => startByHand(executor, automationId), {
+						concurrency: "unbounded",
+					})
+					yield* waitUntil(
+						() =>
+							runs.every(({ run_id }) => {
+								const { controller, listAlarmJobs } = cluster.getRunEntry(run_id)
+								return (
+									controller.store.getRun()?.status === "completed" && listAlarmJobs().length === 0
+								)
+							}),
+						"both runs to settle",
+					)
+					const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
+					expect(stats.workflow_usage).toEqual({ metered_runs: 2, steps: 2, tool_calls: 0 })
+				}),
+			{ client },
+		)
+	})
+
+	it("counts the steps of a run stopped before it goes on", async () => {
+		const clockMs = 1_700_012_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_count_stopped")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Count", {
+			start: "hold",
+			nodes: {
+				hold: { type: "wait", for: 600, then: { out: "last" } },
+				last: { type: "wait", for: 600, then: { out: null } },
+			},
+		})
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { store } = cluster.getRunEntry(run_id).controller
+					yield* waitUntil(() => store.getRun()?.status === "waiting", "the run to wait")
+					yield* executor.resumeAfterWait({
+						runId: run_id,
+						waitId: "hold",
+						resolution: "elapsed",
+						timedOut: true,
+					})
+					yield* waitUntil(
+						() => parseRunProgress(store.getDetails().progress_json).steps.length === 1,
+						"the first step",
+					)
+					yield* executor.requestCancel(run_id)
+					const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
+					expect(stats.workflow_usage).toEqual({ metered_runs: 1, steps: 1, tool_calls: 0 })
+				}),
+		)
+	})
+
+	it("cancels a run while the object of a path it joined is out of reach", async () => {
+		const clockMs = 1_700_012_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_cancel_unread_path")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cancel", {
+			start: "outer",
+			nodes: {
+				outer: {
+					type: "parallel",
+					branches: {
+						left: { type: "inline", start: "inner" },
+						right: { type: "inline", start: "right" },
+					},
+					then: { out: "hold", error: null },
+				},
+				inner: {
+					type: "parallel",
+					branches: {
+						one: { type: "inline", start: "one" },
+						two: { type: "inline", start: "two" },
+					},
+					then: { out: null, error: null },
+				},
+				one: { type: "end", result: "one" },
+				two: { type: "end", result: "two" },
+				right: { type: "end", result: "right" },
+				hold: { type: "wait", for: 600, then: { out: null } },
+			},
+		})
+		let ended = false
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (id) => {
+				const run = cluster.client.forRun(id)
+				return {
+					...run,
+					getDetails: () =>
+						Effect.suspend(() =>
+							ended && id.startsWith("wfbranch_")
+								? Effect.die(new Error("object unreachable"))
+								: run.getDetails(),
+						),
+				}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { store } = cluster.getRunEntry(run_id).controller
+					yield* waitUntil(
+						() =>
+							store.getRun()?.status === "waiting" &&
+							parseRunProgress(store.getDetails().progress_json).steps.length === 1,
+						"the run to wait after its join",
+					)
+					ended = true
+					yield* executor.requestCancel(run_id)
+					expect(store.getRun()?.status).toBe("cancelled")
+					const stats = yield* readAutomationStats(cluster.client.forAutomation(automationId))
+					// the outer fork and one step of each of its paths
+					expect(stats.workflow_usage).toMatchObject({ metered_runs: 1, steps: 3 })
+				}),
+			{ client },
+		)
+	})
+
+	for (const cut of ["releasing its slot", "counting it", "clearing its settlement"] as const) {
 		it(`settles an ended run from its alarm when ${cut} failed, and counts it once`, async () => {
 			let clockMs = 1_700_013_000_000
 			const cluster = makeSharedAutomationCluster(() => clockMs)
@@ -3075,6 +3326,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 						...stub,
 						releaseRun: (runId, status) =>
 							failOnce("releasing its slot", stub.releaseRun(runId, status)),
+						countRun: (...args) => failOnce("counting it", stub.countRun(...args)),
 					}
 				},
 				forRun: (runId) => {
@@ -3517,6 +3769,109 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it.each([
+		{ object: "stores a run with its details", old: false },
+		{ object: "of the release before never got the details", old: true },
+	])("a start cut once its run exists: a run object that $object", async ({ old }) => {
+		let clockMs = 1_700_012_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_cut_start")
+		const store = cluster.getAutomationStore(automationId)
+		registerAutomation(store, automationId, "Cut start", {
+			start: "seed",
+			nodes: {
+				seed: {
+					type: "http",
+					method: "GET",
+					url: "https://example.com/seed",
+					then: { out: "check", error: null },
+				},
+				check: {
+					type: "http",
+					method: "GET",
+					url: "https://example.com/check",
+					then: { out: "order", error: null },
+				},
+				order: {
+					type: "http",
+					method: "POST",
+					url: "https://example.com/orders",
+					body: "{{nodes.seed.output.body}}",
+					then: { out: "done", error: null },
+				},
+				done: { type: "end", result: "ordered" },
+			},
+		})
+		store.patchDetails({ revision: 3 })
+		const sent: Array<unknown> = []
+		const http: WorkflowHttp["Service"] = {
+			send: ({ request }) =>
+				Effect.suspend(() => {
+					sent.push(request.body ?? request.url)
+					return sent.length === 2
+						? Effect.fail(
+								WorkflowHttpRefused.make({
+									error_type: "http_unavailable",
+									message: "The request failed.",
+									unrecoverable: false,
+								}),
+							)
+						: Effect.succeed({ output: { status: 200, body: "seeded" } })
+				}),
+		}
+		let cut = false
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (runId) => {
+				const run = cluster.client.forRun(runId)
+				return {
+					...run,
+					initRun: ({ details, ...input }) =>
+						Effect.tap(
+							run.initRun(old || details === undefined ? input : { ...input, details }),
+							() => (cut ? Effect.die(new Error("the Worker is gone")) : Effect.void),
+						),
+				}
+			},
+		}
+		const failed = automationRunId(automationId, 1)
+		const resumed = automationRunId(automationId, 2)
+		const run = (id: string) => cluster.getRunEntry(id).controller
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					yield* startByHand(executor, automationId)
+					yield* Effect.promise(() => run(failed).fireAlarm(clockMs))
+					yield* waitUntil(() => run(failed).store.getRun()?.status === "failed", "the first run")
+					cut = true
+					const resume = executor.recoverRun({
+						automation_id: automationId,
+						workspace_id: WORKSPACE_ID,
+						run_id: failed,
+					})
+					expect(Exit.isFailure(yield* Effect.exit(resume))).toBe(true)
+					const ended = () => run(resumed).store.getRun()?.finishedAt !== null
+					for (let tick = 0; tick < 3 && !ended(); tick += 1) {
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						yield* Effect.promise(() => run(resumed).fireAlarm(clockMs))
+					}
+					yield* waitUntil(ended, "the resumed run to end")
+					expect(parseRunOutcome(run(resumed).store.getRun()?.outputsJson ?? "")).toMatchObject(
+						old
+							? { public_status: "failed", error: { type: "recovery_exhausted" } }
+							: { public_status: "succeeded", result: "ordered" },
+					)
+					const read = ["https://example.com/seed", "https://example.com/check"]
+					expect(sent).toEqual([...read, ...(old ? [] : [read[1], "seeded"])])
+					expect(run(resumed).store.getDetails().automation_version).toBe(old ? 1 : 3)
+					expect(store.activeRunCount()).toBe(0)
+				}),
+			{ client, http },
+		)
+	})
+
 	it("frees the slot of a start that was cut before its run object had it", async () => {
 		await withStarts("auto_cut_start", ({ store, start, advance }) =>
 			Effect.gen(function* () {
@@ -3560,6 +3915,213 @@ describe("Automation run recovery after its driver goes silent", () => {
 					expect(store.getDetails().runs_count).toBe(1)
 				}),
 			{ send: () => Effect.succeed({ output: { status: 200, headers: [], body } }) },
+		)
+	})
+
+	it.each([
+		[
+			"a parallel path",
+			"Path left, step check: The request failed. The request was GET example.com.",
+		],
+		[
+			"a path whose Session cannot open",
+			"Path left, step ask: The automation's agent or pinned agent version is not available.",
+		],
+		[
+			"a child run",
+			"Child run arun_auto_told_child_1 failed at step check: The request failed. The request was GET example.com.",
+		],
+		[
+			"an error inside Checkfu",
+			"The run stopped because of an error inside Checkfu. Check what its last step did, then rerun it.",
+		],
+	] as const)("tells which step failed after %s", async (kind, message) => {
+		const clockMs = 1_700_008_500_000
+		const cannotOpen = kind === "a path whose Session cannot open"
+		const inPath = cannotOpen || kind === "a parallel path"
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const check = {
+			type: "http",
+			method: "GET",
+			url: "https://example.com/check",
+			then: { out: null, error: null },
+		} as const
+		const childId = AutomationId.make("auto_told_child")
+		registerAutomation(cluster.getAutomationStore(childId), childId, "Child", {
+			start: "check",
+			nodes: { check },
+		})
+		const automationId = AutomationId.make("auto_told")
+		const then = { out: "done", error: null }
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Told", {
+			start: "work",
+			nodes: {
+				work: inPath
+					? {
+							type: "parallel",
+							branches: {
+								left: { type: "inline", start: cannotOpen ? "ask" : "check" },
+								right: { type: "inline", start: "fine" },
+							},
+							then,
+						}
+					: { type: "run", automation_id: childId, timeout: 300, then },
+				...(inPath ? { fine: { type: "end", result: "fine" } } : {}),
+				...(cannotOpen ? { ask: { type: "agent", prompt: "Hello" } } : inPath ? { check } : {}),
+				done: { type: "end", result: "ok" },
+			},
+		})
+		const http: WorkflowHttp["Service"] = {
+			send: () =>
+				Effect.fail(
+					WorkflowHttpRefused.make({
+						error_type: "http_unavailable",
+						message: "The request failed.",
+						unrecoverable: false,
+					}),
+				),
+		}
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (runId) => ({
+				...cluster.client.forRun(runId),
+				...(kind === "an error inside Checkfu"
+					? {
+							claimDispatch: () => Effect.die(new TypeError("reading 'position_json'")),
+							openWait: () => Effect.die(new TypeError("reading 'position_json'")),
+						}
+					: {}),
+			}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { store } = cluster.getRunEntry(run_id).controller
+					yield* waitUntil(() => store.getRun()?.status === "failed", "the run to fail")
+					expect(parseRunOutcome(store.getRun()?.outputsJson ?? "")?.error?.message).toBe(message)
+					if (inPath) {
+						const { branch_steps } = parseRunProgress(store.getDetails().progress_json)
+						const failed = Object.values(branch_steps ?? {}).map((steps) => steps.at(-1)?.error)
+						expect(failed.filter((error) => error !== undefined)).toHaveLength(1)
+					}
+				}),
+			{ client, http },
+		)
+	})
+
+	it.each([
+		"a child run",
+		"an unreadable child run",
+		"a parallel path",
+		"an old parallel path",
+	] as const)("goes on after a step error over the stored limit in %s", async (kind) => {
+		const clockMs = 1_700_008_600_000
+		const inPath = kind === "a parallel path" || kind === "an old parallel path"
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const check = {
+			type: "http",
+			method: "GET",
+			url: "https://example.com/check",
+			then: { out: null, error: null },
+		} as const
+		const childId = AutomationId.make("auto_long_child")
+		registerAutomation(cluster.getAutomationStore(childId), childId, "Child", {
+			start: "check",
+			nodes: { check },
+		})
+		const automationId = AutomationId.make("auto_long")
+		const then = { out: null, error: "ask" }
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Long", {
+			start: "work",
+			nodes: {
+				work: inPath
+					? {
+							type: "parallel",
+							branches: {
+								left: { type: "inline", start: "check" },
+								right: { type: "inline", start: "fine" },
+							},
+							then,
+						}
+					: { type: "run", automation_id: childId, timeout: 300, then },
+				...(inPath ? { check, fine: { type: "end" } } : {}),
+				ask: {
+					type: "approve",
+					message: "Go on?",
+					then: { approved: "done", declined: null, timed_out: null },
+				},
+				done: { type: "end", result: "ok" },
+			},
+		})
+		const http: WorkflowHttp["Service"] = {
+			send: () =>
+				Effect.fail(
+					WorkflowHttpRefused.make({
+						error_type: "http_unavailable",
+						// the names added to it take it over the limit
+						message: "\u{1F600}".repeat(inPath ? 2021 : 2045),
+						unrecoverable: false,
+					}),
+				),
+		}
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (runId) => {
+				const run = cluster.client.forRun(runId)
+				// what the record of a failed child or path holds in place of its own
+				const held =
+					kind === "an unreadable child run" && runId.startsWith("arun_auto_long_child")
+						? "{"
+						: kind === "an old parallel path" && runId.startsWith("wfbranch_")
+							? JSON.stringify({
+									steps: [
+										{
+											node: "check",
+											type: "http",
+											exit: "error",
+											error: { type: "http_unavailable", message: "x".repeat(5000) },
+										},
+									],
+								})
+							: undefined
+				return held === undefined
+					? run
+					: {
+							...run,
+							getDetails: () =>
+								Effect.zipWith(run.getRun(), run.getDetails(), (meta, details) =>
+									meta?.status === "failed" ? { ...details, progress_json: held } : details,
+								),
+						}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { store } = cluster.getRunEntry(run_id).controller
+					const waitId = () =>
+						parseRunPosition(store.getDetails().position_json).active_wait?.wait_id
+					yield* waitUntil(() => waitId() !== undefined, "the error exit's approval")
+					const wait = waitId() ?? ""
+					yield* client.forRun(run_id).resolveWait(wait, "{}")
+					yield* executor.resumeAfterWait({
+						runId: run_id,
+						waitId: wait,
+						resolution: "approved",
+						timedOut: false,
+					})
+					yield* waitUntil(() => store.getRun()?.status === "completed", "the run to end")
+					const [work] = parseRunProgress(store.getDetails().progress_json).steps
+					expect(work?.error?.message.length).toBeLessThanOrEqual(4096)
+					expect(work?.error?.message.isWellFormed()).toBe(true)
+				}),
+			{ client, http },
 		)
 	})
 

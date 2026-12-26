@@ -17,6 +17,7 @@ import {
 	importPiContext,
 	makeScriptedPiModels,
 	pausePiDurableTurn,
+	recordModelRequests,
 	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	replayAnswersExtension,
@@ -27,7 +28,8 @@ import {
 	withAskUser,
 } from "@checkfu/pi/testing/pi"
 import { makeSessionMcp } from "@checkfu/pi/mcp"
-import { decodeAgentTools } from "@checkfu/pi/session-protocol"
+import { makeModelUsageRecorder } from "@checkfu/pi/usage"
+import { canonicalSessionOf, decodeAgentTools } from "@checkfu/pi/session-protocol"
 import type {
 	HarnessTurnRequest,
 	RunVerification,
@@ -86,6 +88,7 @@ import { makeTurnExecutorLayer } from "./TurnExecutorLayer.ts"
 import { HarnessCallFailed, HarnessLimits, harnessCall } from "../../src/HarnessCall.ts"
 import { makeSessionOutputs, SESSION_OUTPUTS_PATH } from "../../src/Workspace/SessionOutputs.ts"
 import { makeOutputsSaver } from "../../src/Files/OutputsSaverLive.ts"
+import { PlatformEvents, ResourceEventsLive, ResourceEventsNoop } from "../../src/ResourceEvents.ts"
 import { SessionInputsLive } from "../../src/Session/SessionInputs.ts"
 import { makeArtifactStoreMemory } from "../../src/Artifacts/ArtifactStoreMemory.ts"
 import {
@@ -96,11 +99,12 @@ import { FileBytesLive } from "../../src/Files/FileBytesLive.ts"
 import { makeFileStoreMemory } from "../../src/Files/FileStoreMemory.ts"
 import { makeRepoClientMemory } from "../../src/Repo/RepoClientMemory.ts"
 import { SessionClient } from "../../src/Session/SessionClient.ts"
+import { acceptsModelRequest } from "../../src/Session/SessionState.ts"
 import type { SessionClientService } from "../../src/Session/SessionClient.ts"
 import { EvalSettlement, makeEvalSettlement } from "../../src/Evals/EvalSettlement.ts"
 import { makeSessionClientMemory } from "../../src/Session/SessionClientMemory.ts"
 import { SessionVersionMoverLive } from "../../src/Http/SessionVersionMoverLive.ts"
-import { SessionEventBusLive } from "../../src/Session/SessionEventBus.ts"
+import { SessionEventBusRemoteLive } from "../../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../../src/Session/SessionRunner.ts"
 import type { WebhookHttpSender } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
 import { makeWebhooksTestSupport } from "./WebhookTestLayer.ts"
@@ -110,7 +114,7 @@ import {
 } from "../../src/Webhooks/WebhookEventsLive.ts"
 import { makeAuditStoreMemory } from "../../src/Audit/AuditStore.ts"
 import { makeTenantClientMemory } from "../../src/Tenant/TenantClientMemory.ts"
-import { TenantListingStore } from "../../src/Tenant/TenantDataStores.ts"
+import { TenantListingStore, TenantUsageStore } from "../../src/Tenant/TenantDataStores.ts"
 import { makeUsageStoreMemory } from "../../src/Usage/UsageStore.ts"
 import { publishBudgetAlerts } from "../../src/Webhooks/BudgetAlerts.ts"
 import { measuredTurn } from "../../src/Harness/TurnExecutor.ts"
@@ -336,9 +340,11 @@ const lateAdmissionRunner = () => {
 				Effect.suspend(() =>
 					runner === undefined ? Effect.succeed(false) : runner.admitQueued(sessionId, workspaceId),
 				),
-			expireAdmission: (sessionId, workspaceId) =>
+			expireAdmission: (sessionId, workspaceId, nowMs) =>
 				Effect.suspend(() =>
-					runner === undefined ? Effect.void : runner.expireAdmission(sessionId, workspaceId),
+					runner === undefined
+						? Effect.void
+						: runner.expireAdmission(sessionId, workspaceId, nowMs),
 				),
 		} satisfies Pick<SessionRunner["Service"], "admitQueued" | "expireAdmission">,
 		capture: <E, R>(layer: Layer.Layer<SessionRunner, E, R>) =>
@@ -376,6 +382,7 @@ export const checkfuWithHarness = <E, R>(
 	const fileStore = makeFileStoreMemory()
 	const artifactStore = makeArtifactStoreMemory()
 	const usageStore = makeUsageStoreMemory()
+	const sessionEventBusLayer = SessionEventBusRemoteLive.pipe(Layer.provide(sessionClient.layer))
 	const auditStore = makeAuditStoreMemory()
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
 	const harnessLayer = late.capture(
@@ -385,7 +392,7 @@ export const checkfuWithHarness = <E, R>(
 				tenantClient.layer,
 				sessionClient.layer,
 				fileStore.layer,
-				SessionEventBusLive,
+				sessionEventBusLayer,
 			]),
 		),
 	)
@@ -395,7 +402,7 @@ export const checkfuWithHarness = <E, R>(
 			sessionClient.layer,
 			tenantClient.layer,
 			repoClient.layer,
-			SessionEventBusLive,
+			sessionEventBusLayer,
 			usageStore.layer,
 			WebhookEventsNoop,
 			OutputsUnsaved,
@@ -422,7 +429,7 @@ export const checkfuWithHarness = <E, R>(
 		tenantClient.layer,
 		repoClient.layer,
 		sessionClient.layer,
-		SessionEventBusLive,
+		sessionEventBusLayer,
 		sessionRunnerLayer,
 		automationClient.layer,
 		automationRunExecutorLayer,
@@ -437,6 +444,7 @@ export const checkfuWithHarness = <E, R>(
 		OutputsUnsaved,
 		SessionInputsUnresolved,
 		WebhookEventsNoop,
+		ResourceEventsNoop,
 		harnessLayer,
 		executor,
 		traceTestLayer,
@@ -515,6 +523,7 @@ export const makePiDurableTestLayer = (
 		verify,
 		processes,
 		machineStatus,
+		metered = false,
 	}: {
 		readonly env?: Record<string, string>
 		readonly registry?: () => Registry
@@ -544,6 +553,8 @@ export const makePiDurableTestLayer = (
 		readonly processes?: (call: ProcessCall, turn: number) => Promise<ProcessAnswer>
 		/** What a session's machine is doing; without it, sessions use none. */
 		readonly machineStatus?: () => MachineStatus
+		/** Admits and settles each model call as production does, so that budgets and usage count it. */
+		readonly metered?: boolean
 	} = {},
 ) => {
 	const fetchMcp = mcpTools === undefined ? undefined : fixtureMcpFetch(mcpTools)
@@ -640,6 +651,19 @@ export const makePiDurableTestLayer = (
 			: parseCustomProvidersManifest(envOverrides[CUSTOM_PROVIDERS_ENV], {
 					allowLoopbackHttp: envOverrides.CHECKFU_LOCAL_DEV === "local-dev",
 				})
+	/** Counts each model call against budgets and usage, as a session does on the server. */
+	const meteredRecorder = (sessionId: string) => {
+		const session = () => sessionClientMem.controllerFor(sessionId)
+		return makeModelUsageRecorder({
+			begin: (input) => Effect.runPromise(session().beginModelUsage(input)),
+			settle: async (input) => {
+				const settled = await Effect.runPromise(session().settleModelUsage(input))
+				// No alarm fires here by itself, and the usage row waits three seconds for one.
+				await session().fireAlarm(Date.now() + 3000)
+				return settled
+			},
+		})
+	}
 	const open = async (
 		sessionId: string,
 		storage?: InMemoryPiDurableBackend["storage"],
@@ -647,8 +671,32 @@ export const makePiDurableTestLayer = (
 		const gone = Deferred.makeUnsafe<never, HarnessCallFailed>()
 		const tools = sessionTools(sessionId)
 		const models = makeScriptedPiModels(handler, customProviders)
-		const backend = await createInMemoryPiDurableBackend(
+		// As on the server, a model is asked only for what the session admits. Only `metered` records it. A test
+		// may hand turns to the executor itself, past the session: that one never started a turn and is not asked.
+		const session = canonicalSessionOf(sessionId) ?? sessionId
+		const admitted = recordModelRequests(
 			models,
+			session,
+			() => sessionClientMem.storeFor(session).getSnapshot()?.state.turn ?? 1,
+			() =>
+				metered
+					? { type: "catalog", source: "test", explicitlyFree: false }
+					: { type: "unknown", reason: "price_unavailable" },
+			metered
+				? meteredRecorder(session)
+				: {
+						begin: async (request) => {
+							const state = sessionClientMem.storeFor(session).getSnapshot()?.state
+							if (state !== undefined && state.turn > 0 && !acceptsModelRequest(state, request)) {
+								throw new Error("The session does not admit this model request.")
+							}
+							return undefined
+						},
+						settle: async () => undefined,
+					},
+		)
+		const backend = await createInMemoryPiDurableBackend(
+			admitted,
 			undefined,
 			tools.registry ?? registry?.() ?? createPiTestRegistry(sessionId),
 			(provider) =>
@@ -818,6 +866,7 @@ export const makePiDurableTestLayer = (
 		readonly sessionId: string
 		readonly paths: ReadonlyArray<string>
 	}> = []
+	let beforeOutputsList: ((sessionId: string) => void | Promise<void>) | undefined
 	let beforeOutputsRead: ((sessionId: string) => void | Promise<void>) | undefined
 	let beforeDiscard: ((sessionId: string) => Promise<void>) | undefined
 	const enteredTurns = new Map<string, number>()
@@ -1179,11 +1228,13 @@ export const makePiDurableTestLayer = (
 							output_excerpt: "This test has no machine.",
 						},
 				),
-			...(machineStatus === undefined ? {} : { machineStatus: () => Effect.sync(machineStatus) }),
+			...(machineStatus === undefined
+				? {}
+				: { machineStatus: () => harnessCall(Effect.sync(machineStatus)) }),
 			workspaceProcess: (_sessionId, token, call) =>
 				processes === undefined
 					? Effect.succeed({ type: "missing" as const })
-					: Effect.promise(() => processes(call, token.turn)),
+					: harnessCall(Effect.promise(() => processes(call, token.turn))),
 			editWorkspaceFile: (sessionId, token, edit) =>
 				Effect.sync(() => {
 					const what =
@@ -1256,10 +1307,12 @@ export const makePiDurableTestLayer = (
 				}),
 			listOutputs: (sessionId, turn) =>
 				Effect.tryPromise({
-					try: async () =>
-						superseded(sessionId, turn)
+					try: async () => {
+						await beforeOutputsList?.(sessionId)
+						return superseded(sessionId, turn)
 							? null
-							: sessionOutputs(sessionId, (file) => outputListReads.push(file)).list(),
+							: sessionOutputs(sessionId, (file) => outputListReads.push(file)).list()
+					},
 					catch: (cause) => new HarnessCallFailed({ cause }),
 				}),
 			readOutputs: (sessionId, turn, files) =>
@@ -1307,6 +1360,9 @@ export const makePiDurableTestLayer = (
 		},
 	})
 	const usageStore = makeUsageStoreMemory()
+	const usageLayer = metered
+		? TenantUsageStore.pipe(Layer.provide(tenantClient.layer))
+		: usageStore.layer
 	const auditStore = makeAuditStoreMemory()
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
 	const webhookSupport = makeWebhooksTestSupport(tenantClient.layer, {
@@ -1337,6 +1393,15 @@ export const makePiDurableTestLayer = (
 						...(events.publishCustom === undefined ? {} : { publishCustom: events.publishCustom }),
 					})),
 				).pipe(Layer.provide(webhookEvents))
+	let runs: AutomationRunExecutor["Service"] | undefined
+	const ResourceEventsRuntimeLive = ResourceEventsLive.pipe(
+		Layer.provide([
+			WebhookEventsRuntimeLive,
+			Layer.succeed(PlatformEvents, (event) =>
+				Effect.suspend(() => runs?.dispatchPlatformEvent(event) ?? Effect.void),
+			),
+		]),
+	)
 	// The run object delivers its usage to the workspace and publishes the alerts the debit raised.
 	const RunUsageDeliveryLive = Layer.effectDiscard(
 		Effect.map(WebhookEvents, (events) => {
@@ -1369,6 +1434,7 @@ export const makePiDurableTestLayer = (
 		return wrapSessionClient === undefined ? baseService : wrapSessionClient(baseService)
 	})()
 	const sessionClientLayer = Layer.succeed(SessionClient, wrappedSessionService)
+	const sessionEventBusLayer = SessionEventBusRemoteLive.pipe(Layer.provide(sessionClientLayer))
 	const skillReaderLayer = Layer.succeed(SkillReader, {
 		read: (markdown) => Effect.promise(() => readSkill(markdown)),
 	})
@@ -1377,7 +1443,7 @@ export const makePiDurableTestLayer = (
 			fileStore.layer,
 			tenantClient.layer,
 			sessionClientLayer,
-			WebhookEventsRuntimeLive,
+			ResourceEventsRuntimeLive,
 		]),
 	)
 	const HarnessLive = late.capture(
@@ -1388,7 +1454,7 @@ export const makePiDurableTestLayer = (
 				sessionClientLayer,
 				fileStore.layer,
 				WebhookEventsRuntimeLive,
-				SessionEventBusLive,
+				sessionEventBusLayer,
 			]),
 		),
 	)
@@ -1398,8 +1464,8 @@ export const makePiDurableTestLayer = (
 			sessionClientLayer,
 			tenantClient.layer,
 			repoClient.layer,
-			SessionEventBusLive,
-			usageStore.layer,
+			sessionEventBusLayer,
+			usageLayer,
 			WebhookEventsRuntimeLive,
 			OutputsSaverLayer,
 			HarnessLive,
@@ -1412,6 +1478,7 @@ export const makePiDurableTestLayer = (
 			skillReaderLayer,
 			fileStore.layer,
 			artifactStore.layer,
+			ResourceEventsRuntimeLive,
 		]),
 	)
 	const WorkflowHttpRuntimeLive = WorkflowHttp.toLayer(makeAutomationHttp()).pipe(
@@ -1419,6 +1486,7 @@ export const makePiDurableTestLayer = (
 	)
 	const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 		Layer.provide([
+			ResourceEventsRuntimeLive,
 			tenantClient.layer,
 			sessionClientLayer,
 			SessionRunnerRuntimeLive,
@@ -1431,7 +1499,8 @@ export const makePiDurableTestLayer = (
 	const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
 		Layer.tap((ctx) =>
 			Effect.sync(() => {
-				automationClient.setDriver(Context.get(ctx, AutomationRunExecutor))
+				runs = Context.get(ctx, AutomationRunExecutor)
+				automationClient.setDriver(runs)
 			}),
 		),
 		Layer.provide([
@@ -1496,13 +1565,14 @@ export const makePiDurableTestLayer = (
 		traceTestLayer,
 		listingStore,
 		repoClient.layer,
-		SessionEventBusLive,
+		sessionEventBusLayer,
 		automationClient.layer,
 		AutomationRunExecutorRuntimeLive,
-		usageStore.layer,
+		usageLayer,
 		auditStore.layer,
 		webhookSupport.layer,
 		WebhookEventsRuntimeLive,
+		ResourceEventsRuntimeLive,
 		RunUsageDeliveryLive,
 		OutputsSaverLayer,
 		SessionInputsRuntimeLive,
@@ -1601,6 +1671,9 @@ export const makePiDurableTestLayer = (
 		failingOutputReads,
 		savedTurns,
 		saveOutputs,
+		setBeforeOutputsList: (run: (sessionId: string) => void | Promise<void>) => {
+			beforeOutputsList = run
+		},
 		setBeforeOutputsRead: (run: (sessionId: string) => void | Promise<void>) => {
 			beforeOutputsRead = run
 		},

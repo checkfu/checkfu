@@ -14,6 +14,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantFailureIssue } from "../Tenant/TenantFailureIssues.ts"
+import { MAX_RUN_GROUPS } from "../Tenant/TenantRunIndex.ts"
 import type { TenantRunIndexFilter, TenantRunIndexRow } from "../Tenant/TenantRunIndex.ts"
 import { reject } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -124,7 +125,13 @@ export const makeListRunIndex = Effect.map(
 					next_page: page.next === null ? null : pageToken(page.next.finished_at, page.next.id),
 					...(groups === undefined || groupBy === undefined
 						? {}
-						: { groups: groups.map((group) => ({ ...group, key: groupKey(groupBy, group.key) })) }),
+						: {
+								groups: groups.slice(0, MAX_RUN_GROUPS).map((group) => ({
+									...group,
+									key: groupKey(groupBy, group.key),
+								})),
+								...(groups.length > MAX_RUN_GROUPS ? { groups_truncated: true as const } : {}),
+							}),
 				} satisfies ListRunIndexResponse
 			}),
 )

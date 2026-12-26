@@ -65,6 +65,22 @@ it("preserves a shareable status across empty pages, navigation and refresh", as
 	expect(calls.at(-1)).toEqual({ status: "idle", page: "older-idle" })
 })
 
+it("starts a session with an agent's version only when the list is filtered to one", async () => {
+	stubApi(({ path }) => {
+		const url = new URL(path, "https://checkfu.example.test")
+		if (url.pathname === "/v1/agents/agent_1") {
+			const version = Number(url.searchParams.get("version") ?? 2)
+			return { body: { id: "agent_1", name: "Reader", version, archived_at: null } }
+		}
+		return { body: url.pathname === "/auth/session" ? {} : { data: [], next_page: null } }
+	})
+	const page = await mountRoute("/sessions?agent=agent_1")
+	const start = () => page.getAllByRole("link", { name: "New session" })[0]?.getAttribute("href")
+	await waitFor(() => expect(start()).toBe("/sessions/new?agent=agent_1"))
+	await page.navigate("/sessions?agent=agent_1&agent_version=1")
+	await waitFor(() => expect(start()).toBe("/sessions/new?agent=agent_1&agent_version=1"))
+})
+
 it("follows a newer cursor from a shared sparse page with its filters intact", async () => {
 	const newer = "newer +/=?&"
 	const deep = "shared-page"
@@ -153,6 +169,9 @@ it("explains a web page response and retries the Session list", async () => {
 		if (path === "/auth/session") {
 			return Response.json({})
 		}
+		if (path === "/v1/auth/verify") {
+			return Response.json({ type: "authentication_verified" })
+		}
 		attempts++
 		return attempts === 1
 			? new Response("<!doctype html><title>Secret login</title>", {
@@ -166,4 +185,24 @@ it("explains a web page response and retries the Session list", async () => {
 	await click(page.getByRole("button", { name: "Try again" }))
 	await page.findByRole("heading", { name: "Start a session" })
 	expect(attempts).toBe(2)
+})
+
+it.each([
+	["/sessions?title=river", "No sessions match this title.", "Archived sessions are not searched."],
+	["/agents?name=river", "No agents match “river”.", "Archived agents are not searched."],
+	[
+		"/automations?name=river",
+		"No automations match “river”.",
+		"Archived automations are not searched.",
+	],
+	["/artifacts?name=river", "No artifacts match “river”.", null],
+])("says when a search without a match left archived ones out: %s", async (path, none, left) => {
+	stubApi(() => ({ body: { data: [], next_page: null } }))
+	const page = await mountRoute(path)
+	expect(await page.findByText(left === null ? none : `${none} ${left}`)).toBeTruthy()
+	if (left === null) {
+		return
+	}
+	await click(page.getByRole("checkbox", { name: "Include archived" }))
+	expect(await page.findByText(none)).toBeTruthy()
 })

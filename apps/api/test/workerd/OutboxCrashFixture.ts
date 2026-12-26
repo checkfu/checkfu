@@ -30,6 +30,7 @@ import { RepoClient, RepoClientLocalLive } from "../../src/Repo/RepoClient.ts"
 import { RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.ts"
 import { RepoLineageDO } from "../../src/Repo/RepoWorkerDef.ts"
 import { lineageBlobKey } from "../../src/Repo/RepoStore.ts"
+import { ResourceEventsNoop } from "../../src/ResourceEvents.ts"
 import {
 	SessionDO,
 	SessionDOLive,
@@ -42,6 +43,7 @@ import { MAX_INLINE_TOOL_RESULT_BYTES } from "../../src/Session/SessionStore.ts"
 import { TenantDOLive, TenantBytePurge, TenantFileExpired } from "../../src/Tenant/Tenant.do.ts"
 import { TenantDO } from "../../src/Tenant/TenantWorkerDef.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 const WORKSPACE_ID = "ws_outbox_crash"
 const SESSION_ID = "sess_outbox_crash_1"
@@ -67,7 +69,7 @@ const REPLIED = {
 	text: "Hi",
 }
 
-export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, Record<never, never>>()(
+export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, WorkerFixture>()(
 	"OutboxCrashWorker",
 ) {}
 
@@ -169,6 +171,7 @@ const RepoDoLayer = RepoLineageDOLive.pipe(
 const RepoLocalRuntimeLive = RepoClientLocalLive.pipe(Layer.provideMerge(RepoDoLayer))
 
 const SessionDoLayer = SessionDOLive.pipe(
+	Layer.provide(ResourceEventsNoop),
 	Layer.provide(TenantLocalRuntimeLive),
 	Layer.provide(RepoLocalRuntimeLive),
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
@@ -1142,7 +1145,7 @@ export default OutboxCrashWorker.make(
 				}
 
 				return HttpServerResponse.empty({ status: 404 })
-			}),
+			}).pipe(Effect.orDie),
 		}
 	}).pipe(
 		Effect.provide([
@@ -1152,6 +1155,7 @@ export default OutboxCrashWorker.make(
 			SessionLocalRuntimeLive,
 			RepoLocalRuntimeLive,
 			FileStoreLayer,
+			ResourceEventsNoop,
 			Cloudflare.R2.ReadWriteBucketBinding,
 		]),
 	),

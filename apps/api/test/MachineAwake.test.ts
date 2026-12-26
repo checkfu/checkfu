@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import { afterEach, vi } from "vitest"
 import { SandboxError } from "../src/Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../src/Sandbox/Sandboxes.ts"
+import type { RunnerSilence } from "../src/SelfHosted/RunnerContact.ts"
 import type { MachineUse } from "../src/Workspace/MachineUse.ts"
 import { PROCESS_DIRECTORY, PROCESS_TIMES_SCRIPT } from "../src/Workspace/ProcessTools.ts"
 import type { SessionWorkspaceShape } from "../src/Workspace/SessionWorkspace.do.ts"
@@ -33,11 +34,17 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 	const machine = {
 		up: true,
 		answers: true,
+		/** Holds the next open until it resolves. */
+		opens: Promise.resolve(),
 		/** Whether anything can be asked of the machine's host. */
 		reachable: true,
 		incarnation: 1,
 		opened: 0,
 		commandMs: 0,
+		/** What its self-hosted runner's environment says of the runner's silence. */
+		silence: null as RunnerSilence | null,
+		/** What the script that starts a process prints. */
+		startAnswer: "started",
 		/** What happens while the next command runs. */
 		during: () => {},
 		processes: [] as Array<FakeProcess>,
@@ -72,7 +79,7 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 				from,
 				...(machine.runsFor === undefined ? {} : { to: from + machine.runsFor }),
 			})
-			return "started"
+			return machine.startAnswer
 		}
 		if (script.includes('.stopped"; kill -TERM')) {
 			machine.stopped += 1
@@ -105,7 +112,12 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 		open: () =>
 			Effect.suspend((): Effect.Effect<Sandbox, SandboxError> => {
 				machine.opened += 1
-				return machine.reachable ? Effect.succeed(sandbox()) : Effect.fail(NO_HOST)
+				return machine.reachable
+					? Effect.as(
+							Effect.promise(() => machine.opens),
+							sandbox(),
+						)
+					: Effect.fail(NO_HOST)
 			}),
 		remove: () =>
 			Effect.suspend(() => {
@@ -119,6 +131,7 @@ const awakeSession = async (sessionId: string, phase: "awake" | "asleep" = "awak
 			machine.reachable
 				? Effect.succeed(incarnation !== String(machine.incarnation))
 				: Effect.fail(NO_HOST),
+		silence: Effect.sync(() => machine.silence),
 	}
 	const harness = makeWorkspaceHarness(sessionId, {
 		sandboxes,
@@ -222,6 +235,23 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		expect(new Set(session.uses.map(({ id }) => id)).size).toBe(session.uses.length)
 	})
 
+	it("does not call a machine working whose runner no longer calls", async () => {
+		using session = await awakeSession("sess_runner_gone")
+		const read = () => Effect.runPromise(session.workspace.machineStatus("sess_runner_gone"))
+		await session.tool("process_start", { command: "serve" })
+		session.machine.reachable = false
+		session.machine.answers = false
+		expect(await read()).toMatchObject({ machine: { state: "awake" }, working: true })
+		session.machine.silence = { seenAt: BEGAN }
+		expect(await read()).toEqual({
+			services: [],
+			machine: { state: "unknown", seenAt: BEGAN },
+			working: false,
+		})
+		session.machine.silence = null
+		expect(await read()).toMatchObject({ machine: { state: "awake" }, working: true })
+	})
+
 	it("says what keeps the machine up and when it stops, without keeping it up", async () => {
 		using session = await awakeSession("sess_says")
 		const read = () => Effect.runPromise(session.workspace.machineStatus("sess_says"))
@@ -252,6 +282,26 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		expect(await read()).toEqual({
 			services: [],
 			machine: { state: "asleep" },
+			working: false,
+		})
+	})
+
+	it("says that a machine starts while it starts ahead of the first command", async () => {
+		using session = await awakeSession("sess_prewarm", "asleep")
+		const read = () => Effect.runPromise(session.workspace.machineStatus("sess_prewarm"))
+		const opens = Promise.withResolvers<void>()
+		session.machine.opens = opens.promise
+		const started = Effect.runPromise(session.workspace.prewarm(TURN, "on_tool_call"))
+		await vi.waitFor(() => expect(session.machine.opened).toBe(1))
+		expect(await read()).toEqual({
+			services: [],
+			machine: { state: "awake", reason: "command", sleepsAt: null },
+			working: true,
+		})
+		opens.resolve()
+		await started
+		expect(await read()).toMatchObject({
+			machine: { state: "awake", reason: "idle_timer" },
 			working: false,
 		})
 	})
@@ -323,6 +373,53 @@ describe("a machine that background processes keep awake", { timeout: 30_000 }, 
 		expect(session.wakes).toHaveLength(1)
 		expect(session.wakes[0]).toContain("exited with code 3.")
 		expect(session.machine.up).toBe(false)
+	})
+
+	it("says why a process did not start, and nothing when it cannot know", async () => {
+		const start = { type: "start", command: "npm test", maxSeconds: 3600 } as const
+		using asleep = await awakeSession("sess_no_start", "asleep")
+		asleep.machine.reachable = false
+		expect(await asleep.process(start)).toEqual({
+			type: "unavailable",
+			reason: "No runner is polling.",
+		})
+		asleep.machine.reachable = true
+		asleep.api.paused = true
+		expect(await asleep.process(start)).toEqual({ type: "paused" })
+		asleep.api.paused = false
+		expect(await asleep.process(start)).toMatchObject({ type: "started" })
+
+		using silent = await awakeSession("sess_silent_runner")
+		silent.machine.silence = { seenAt: BEGAN }
+		expect(await silent.process(start)).toMatchObject({
+			type: "unavailable",
+			reason: expect.stringContaining("No runner is polling"),
+		})
+		expect(silent.machine.processes).toEqual([])
+
+		using replaced = await awakeSession("sess_replaced")
+		replaced.machine.incarnation = 2
+		expect(await replaced.process(start)).toMatchObject({
+			type: "refused",
+			message: expect.stringMatching(
+				/^This call was not run\. The session's machine was replaced/u,
+			),
+		})
+		expect(replaced.machine.processes).toEqual([])
+
+		using lost = await awakeSession("sess_lost_answer")
+		lost.machine.startAnswer = ""
+		await expect(lost.process(start)).rejects.toThrow("may be running")
+
+		using cutOff = await awakeSession("sess_paused_meanwhile")
+		cutOff.machine.during = () => {
+			cutOff.machine.incarnation = 2
+			cutOff.api.paused = true
+			throw new Error("Network connection lost.")
+		}
+		await expect(cutOff.process(start)).rejects.toThrow(
+			/^This call may not have finished: .* workspace_paused: /u,
+		)
 	})
 
 	it("gives up on a report that fails three times, so that an archive can end", async () => {

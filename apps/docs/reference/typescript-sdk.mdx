@@ -76,6 +76,30 @@ await client.sessions.events.send(session.id, {
 const answer = client.sessions.events.stream(session.id, { after: newest?.seq })
 ```
 
+### Wait for a run
+
+`client.sessions.runs.create` with `wait: true`, `client.runs.create` and `client.agents.message` hold the request and return the run. A run that failed, was refused or ran out of time does not throw. Check it before you use its text:
+
+```ts
+const run = await client.sessions.runs.create(session.id, {
+	prompt: "Write a short status report.",
+	wait: true,
+})
+const answered =
+	run.status === "completed" &&
+	run.stop_reason?.type !== "refusal" &&
+	// Only for a run with output_schema or verify.
+	run.output_grade?.status !== "invalid" &&
+	(run.verification === null || run.verification.status === "passed")
+if (answered) {
+	console.log(run.text)
+} else {
+	console.error("No answer:", run.status, run.stop_reason?.type, run.error?.message)
+}
+```
+
+A run that is still `queued` or `running` when `timeout_ms` passes goes on: read it again with `client.sessions.runs.retrieve(session.id, run.id)`. `client.runs.create` stops its run then, with the status `stopped` and an `error` of type `timeout`. The result of `client.agents.message` has no `stop_reason`, so it cannot show a refusal: its status is `completed`.
+
 Promise results are plain JSON objects with ISO 8601 timestamp strings; Effect results decode through Effect `Schema` types (so timestamps are `DateTime.Utc`). Keep `@checkfu/sdk` aligned with your deployed server revision; `VERSION` exports the installed SDK version.
 
 ## Client options
@@ -210,7 +234,7 @@ For operations that support keys, `autoIdempotencyKey: true` reuses a generated 
 
 ## Local tools and crash-safe recovery
 
-- **`defineTool` + `runWithLocalTools`:** Quick in-process execution for scripts and prototypes. The agent must declare each tool too, as the example does: the model does not see a tool that only `tools` holds. `execute(input, ctx)` receives parsed input and a `LocalToolContext`. Pass `parse` to validate inputs before execution. When the turn waits for something no local tool answers, such as an approval or a custom tool that is not in `tools`, it returns with `stopReason: "requires_action"` and the calls in `pendingIds`. Pass `onRequiresAction(pendingIds)` to be told instead and keep following the turn until someone answers. When an earlier turn ends with a refusal or at a spend limit, your message keeps waiting for the Session's next message: the call returns with that turn's `stopReason` and an empty `text`. Do not send the prompt again: the Session still has it, and the next message starts it too.
+- **`defineTool` + `runWithLocalTools`:** Quick in-process execution for scripts and prototypes. The agent must declare each tool too, as the example does: the model does not see a tool that only `tools` holds. `execute(input, ctx)` receives parsed input and a `LocalToolContext`. Pass `parse` to validate inputs before execution. When the turn waits for something no local tool answers, such as an approval or a custom tool that is not in `tools`, it returns with `stopReason: "requires_action"` and the calls in `pendingIds`. Pass `onRequiresAction(pendingIds)` to be told instead and keep following the turn until someone answers. When an interrupt ended the turn, the result has `interrupted: true` and the `stopReason` `end_turn`, as after a reply; a server up to 0.0.9 does not send this, and then the field is missing. When an earlier turn ends with a refusal or at a spend limit, your message keeps waiting for the Session's next message: the call returns with that turn's `stopReason` and an empty `text`. Do not send the prompt again: the Session still has it, and the next message starts it too.
 - **`resumeToolCalls`:** Production-grade, crash-safe tool execution backed by an `ApplicationToolStore` with atomic claims and pause re-validation. See [Add an agent to your app](/guides/add-an-agent-to-your-app).
 
 ```ts
@@ -244,8 +268,14 @@ const result = await runWithLocalTools(client, {
 	prompt: "Where is order 1042?",
 	tools: [lookupOrder],
 })
-console.log(result.text, result.stopReason, result.toolRuns)
+if (result.stopReason === "end_turn" && !result.interrupted) {
+	console.log(result.text, result.toolRuns)
+} else {
+	console.error("No answer:", result.interrupted ? "interrupted" : result.stopReason)
+}
 ```
+
+A turn that failed or was refused does not throw: `stopReason` says how it ended, such as `retries_exhausted` or `refusal`. The call has no time limit of its own; pass a `signal` to stop waiting.
 
 ## Minimal fetch client (`@checkfu/sdk/fetch`)
 

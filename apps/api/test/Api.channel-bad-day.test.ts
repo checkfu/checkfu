@@ -1,0 +1,470 @@
+import * as Effect from "effect/Effect"
+import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
+import { afterEach, expect, it, vi } from "vitest"
+import { channelIn, idIn, inWorld, message, openWorkspace, press } from "./helpers/ChannelWorld.ts"
+import type { World } from "./helpers/ChannelWorld.ts"
+
+const Conversations = Schema.Struct({
+	data: Schema.Array(Schema.Struct({ session_id: Schema.String })),
+})
+const Events = Schema.Struct({
+	data: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			type: Schema.optionalKey(Schema.String),
+			outcome: Schema.optionalKey(Schema.String),
+			reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+			session_id: Schema.optionalKey(Schema.String),
+		}),
+	),
+})
+
+const secret = "signing-secret-of-the-bad-day"
+
+const openChannel = (world: World, more: { readonly senders?: object } = {}) =>
+	Effect.gen(function* () {
+		const { workspace, make, target, vault } = yield* openWorkspace(world, "Bad day")
+		const channel = channelIn(
+			yield* make("/v1/inbound_channels", { ...target, ...more, signing_secret: secret }),
+		)
+		const path = `/v1/inbound_channels/${channel.id}`
+		const call = (method: string, at: string, payload?: unknown, within?: string) =>
+			Effect.map(world.call(method, at, payload, within), ({ status, body }) => {
+				expect(status, JSON.stringify(body)).toBe(200)
+				return body
+			})
+		const read = <A, I>(at: string, schema: Schema.Codec<A, I>) =>
+			Effect.map(call("GET", at, undefined, workspace), (body) =>
+				Schema.decodeUnknownSync(schema)(body),
+			)
+		const now = Date.now
+		let passed = 0
+		vi.spyOn(Date, "now").mockImplementation(() => now() + passed)
+		return {
+			link: (sender: string) =>
+				Effect.map(make(`${path}/identities`, { sender, vault_ids: [vault] }), idIn),
+			unlink: (identity: string) =>
+				Effect.map(
+					world.call("DELETE", `${path}/identities/${identity}`, undefined, workspace),
+					({ status, body }) => {
+						expect(status, JSON.stringify(body)).toBeLessThan(300)
+					},
+				),
+			update: (payload: unknown) => call("POST", path, payload, workspace),
+			admission: (new_work: "paused" | "allowed") =>
+				call("POST", `/v1/workspaces/${workspace}`, { admission: { new_work } }),
+			say: (id: string, user = "UONE", text = `Message ${id}`) =>
+				Effect.map(
+					world.deliver(channel.path, secret, message(`1760000001.00000${id}`, user, text)),
+					(status) => {
+						expect(status).toBe(200)
+					},
+				),
+			/** A message in the thread that message `1` of the same person started. */
+			reply: (id: string, user = "UONE") =>
+				Effect.map(
+					world.deliver(
+						channel.path,
+						secret,
+						message(`1760000001.00000${id}`, user, `Message ${id}`, "1760000001.000001"),
+					),
+					(status) => {
+						expect(status).toBe(200)
+					},
+				),
+			/** `user` presses Approve under the approval request that was sent `nth`. */
+			approve: (nth: number, user = "UONE") =>
+				Effect.map(
+					world.deliver(
+						channel.path,
+						secret,
+						press(user, world.platform.buttons[nth]?.[0] ?? "", `1760000009.0000${10 + nth}`),
+					),
+					(status) => {
+						expect(status).toBe(200)
+					},
+				),
+			/** Someone with access to the workspace approves the first call that waits. */
+			approveBySession: Effect.gen(function* () {
+				const { data } = yield* read(`${path}/conversations`, Conversations)
+				const session = data[0]?.session_id ?? ""
+				const events = yield* read(`/v1/sessions/${session}/events`, Events)
+				yield* Effect.forEach(
+					events.data.filter(({ type }) => type === "agent.mcp_tool_use").slice(0, 1),
+					({ id }) =>
+						call(
+							"POST",
+							`/v1/sessions/${session}/events`,
+							{
+								events: [{ type: "user.tool_confirmation", tool_use_id: id, result: "allow" }],
+							},
+							workspace,
+						),
+				)
+			}),
+			/** The sessions that failed events of the log name. */
+			failedSessions: Effect.map(read(`${path}/events`, Events), ({ data }) =>
+				data.flatMap(({ outcome, session_id }) =>
+					outcome === "failed" && session_id !== undefined ? [session_id] : [],
+				),
+			),
+			sessions: Effect.map(read(`${path}/conversations`, Conversations), ({ data }) =>
+				data.map(({ session_id }) => session_id),
+			),
+			passed: () => passed,
+			/** Lets the channel work while `minutes` of its clock go by. */
+			pass: (minutes: number) =>
+				world.host.fire.pipe(
+					Effect.tap(() =>
+						Effect.sync(() => {
+							passed += 2000
+						}),
+					),
+					Effect.repeat({ times: minutes * 30, schedule: Schedule.spaced("30 millis") }),
+				),
+			log: Effect.map(read(`${path}/events`, Events), ({ data }) =>
+				data.map(({ type, outcome, reason }) =>
+					[outcome ?? type, reason].filter(Boolean).join(" "),
+				),
+			),
+			/** How many messages the agent got, in every conversation. */
+			turns: Effect.gen(function* () {
+				const { data } = yield* read(`${path}/conversations`, Conversations)
+				const events = yield* Effect.forEach(data, ({ session_id }) =>
+					read(`/v1/sessions/${session_id}/events`, Events),
+				)
+				return events.flatMap((page) => page.data.filter(({ type }) => type === "user.message"))
+					.length
+			}),
+		}
+	})
+
+afterEach(() => vi.restoreAllMocks())
+
+it.each([
+	{ status: "throttled" },
+	{ status: "throttled", retryAfterMs: 1000 },
+	{ status: "unavailable" },
+] as const)(
+	"sends a reply once after the platform answers %o for five minutes, and runs a repeated delivery once",
+	{ timeout: 90_000 },
+	(failure) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, passed, log, turns } = yield* openChannel(world)
+				world.platform.answers = () => (passed() < 5 * 60_000 ? failure : undefined)
+				yield* say("1")
+				yield* say("1")
+				yield* pass(4)
+				yield* say("1")
+				yield* pass(6)
+				expect({
+					log: (yield* log).toSorted(),
+					replies: world.replies.length,
+					turns: yield* turns,
+				}).toEqual({
+					log: ["deduplicated", "deduplicated", "received", "replied"],
+					replies: 1,
+					turns: 1,
+				})
+			}),
+		),
+)
+
+it(
+	"answers a conversation in order after an outage of twelve minutes, and the others during it",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, reply, pass, passed, log, turns } = yield* openChannel(world)
+				let answer = 0
+				world.platform.says = () => `Answer ${++answer}`
+				world.platform.answers = (text) =>
+					text === "Answer 1" && passed() < 12 * 60_000 ? { status: "throttled" } : undefined
+				yield* say("1")
+				yield* pass(1)
+				yield* reply("2")
+				yield* pass(1)
+				yield* reply("3")
+				yield* pass(1)
+				yield* say("4", "UTWO")
+				yield* pass(1)
+				expect(world.replies).toEqual(["Answer 4"])
+				yield* pass(11)
+				expect(world.replies).toEqual(["Answer 4", "Answer 1", "Answer 2", "Answer 3"])
+				expect(yield* turns).toBe(4)
+				expect((yield* log).filter((entry) => entry !== "received")).toEqual(
+					Array.from({ length: 4 }, () => "replied"),
+				)
+			}),
+		),
+)
+
+it.each(["listed", "linked"] as const)(
+	"starts nothing for a person whom a channel of %s senders stops admitting while the message waits",
+	{ timeout: 90_000 },
+	(type) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, update, link, unlink, pass, log, turns } = yield* openChannel(world, {
+					senders: type === "linked" ? { type } : { type, ids: ["UONE", "UTWO"] },
+				})
+				const identity = type === "linked" ? yield* link("UONE") : undefined
+				if (type === "linked") {
+					yield* link("UTWO")
+				}
+				yield* say("1", "UONE")
+				yield* say("2", "UTWO")
+				yield* identity === undefined
+					? update({ senders: { type: "listed", ids: ["UTWO"] } })
+					: unlink(identity)
+				yield* pass(1)
+				expect({
+					log: (yield* log).toSorted(),
+					replies: world.replies.length,
+					turns: yield* turns,
+				}).toEqual({
+					log: ["ignored sender_not_admitted", "received", "received", "replied"],
+					replies: 1,
+					turns: 1,
+				})
+			}),
+		),
+)
+
+it(
+	"answers a removed person whose message had already started a turn, though the channel lost the receipt",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, update, pass, log, turns } = yield* openChannel(world, {
+					senders: { type: "listed", ids: ["UONE", "UTWO"] },
+				})
+				let lost = 0
+				world.platform.taken = Effect.suspend(() => {
+					lost += 1
+					return Effect.die(new Error("The receipt was lost."))
+				})
+				yield* say("1", "UONE")
+				yield* world.host.fire.pipe(
+					Effect.repeat({
+						times: 100,
+						schedule: Schedule.spaced("30 millis"),
+						until: () => lost === 1,
+					}),
+				)
+				yield* update({ senders: { type: "listed", ids: ["UTWO"] } })
+				yield* pass(1)
+				expect({
+					lost,
+					log: (yield* log).toSorted(),
+					replies: world.replies.length,
+					turns: yield* turns,
+				}).toEqual({ lost: 1, log: ["received", "replied"], replies: 1, turns: 1 })
+			}),
+		),
+)
+
+it(
+	"keeps a message while its credential cannot be checked, and answers again once an ended one is back",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, log } = yield* openChannel(world)
+				world.platform.access = "unavailable"
+				yield* say("1")
+				yield* pass(3)
+				expect(world.replies).toHaveLength(0)
+				world.platform.access = "active"
+				yield* pass(1)
+				expect(world.replies).toHaveLength(1)
+				world.platform.access = "ended"
+				yield* say("2")
+				yield* pass(1)
+				world.platform.access = "active"
+				yield* say("3")
+				yield* pass(1)
+				expect(world.replies).toHaveLength(2)
+				expect((yield* log).toSorted()).toEqual([
+					"failed credential_unavailable",
+					"received",
+					"received",
+					"received",
+					"replied",
+					"replied",
+				])
+			}),
+		),
+)
+
+it("answers the next message once a paused workspace takes work again", { timeout: 90_000 }, () =>
+	inWorld((world) =>
+		Effect.gen(function* () {
+			const { say, pass, admission, log } = yield* openChannel(world)
+			yield* say("1")
+			yield* pass(1)
+			yield* admission("paused")
+			yield* say("2")
+			yield* pass(1)
+			yield* admission("allowed")
+			yield* say("3")
+			yield* pass(1)
+			expect(world.replies).toHaveLength(2)
+			expect((yield* log).toSorted()).toEqual([
+				"failed session_unavailable",
+				"received",
+				"received",
+				"received",
+				"replied",
+				"replied",
+			])
+		}),
+	),
+)
+
+const asking = "I need approval to use publish"
+
+it.each([{ status: "throttled" }, { status: "unavailable" }] as const)(
+	"asks for approval once the platform stops answering %o, and the first request's button still works",
+	{ timeout: 90_000 },
+	(failure) =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, pass, passed, log } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.answers = () => (passed() < 5 * 60_000 ? failure : undefined)
+				yield* say("1")
+				yield* pass(4)
+				expect(world.replies).toHaveLength(0)
+				yield* pass(6)
+				expect(world.replies).toEqual([expect.stringContaining(asking)])
+				expect(world.platform.buttons.length).toBeGreaterThan(2)
+				expect(new Set(world.platform.buttons.map(String)).size).toBe(1)
+				yield* approve(0)
+				yield* pass(1)
+				expect(world.replies.slice(1)).toEqual(["Approved.", "ok"])
+				expect((yield* log).toSorted()).toEqual(["received", "replied"])
+			}),
+		),
+)
+
+it(
+	"asks for approval once when the platform's answer is lost, and logs that it may not be shown",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, pass, log, failedSessions, sessions } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.answers = (text) =>
+					text.includes(asking) ? { status: "uncertain" } : undefined
+				yield* say("1")
+				yield* pass(3)
+				expect(world.platform.buttons).toHaveLength(1)
+				expect((yield* log).toSorted()).toEqual(["failed reply_unconfirmed", "received"])
+				expect(yield* failedSessions).toEqual(yield* sessions)
+				yield* approve(0)
+				yield* pass(1)
+				expect(world.replies).toEqual(["Approved.", "ok"])
+			}),
+		),
+)
+
+it(
+	"asks for no approval that was given in the session during an outage, and still for the other call",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, approve, approveBySession, pass, passed, log } = yield* openChannel(world)
+				world.platform.asks = 2
+				world.platform.answers = () =>
+					passed() < 3 * 60_000 ? { status: "unavailable" } : undefined
+				yield* say("1")
+				yield* pass(2)
+				yield* approveBySession
+				yield* pass(6)
+				expect(world.replies).toEqual([expect.stringContaining(asking)])
+				yield* approve(world.platform.buttons.length - 1)
+				yield* pass(1)
+				expect(world.replies.slice(1)).toEqual(["Approved.", "ok"])
+				expect((yield* log).toSorted()).toEqual(["received", "replied"])
+			}),
+		),
+)
+
+it(
+	"gives an approval request up after the tries of a reply, and logs which session waits",
+	{ timeout: 120_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, log, failedSessions, sessions } = yield* openChannel(world)
+				world.platform.asks = 1
+				world.platform.answers = () => ({ status: "unavailable" })
+				yield* say("1")
+				yield* pass(25)
+				expect(world.platform.buttons).toHaveLength(11)
+				expect((yield* log).toSorted()).toEqual(["failed reply_unavailable", "received"])
+				expect(yield* failedSessions).toEqual(yield* sessions)
+			}),
+		),
+)
+
+it(
+	"asks in text where the platform refuses buttons, again after an outage, and never after a stop during the send",
+	{ timeout: 90_000 },
+	() =>
+		inWorld((world) =>
+			Effect.gen(function* () {
+				const { say, pass, log } = yield* openChannel(world)
+				world.platform.asks = 1
+				const texts: Array<string> = []
+				world.platform.answers = (text) => {
+					if (world.platform.buttons.length > texts.length && texts.length === 0) {
+						texts.push(text)
+						return { status: "refused" }
+					}
+					texts.push(text)
+					if (texts.length === 2) {
+						return { status: "throttled" }
+					}
+					throw new Error("The channel stopped here.")
+				}
+				yield* say("1")
+				yield* pass(3)
+				expect(world.platform.buttons).toHaveLength(1)
+				expect(texts).toHaveLength(3)
+				expect(texts.at(-1)).toContain("Someone with access to this workspace can approve")
+				expect((yield* log).toSorted()).toEqual(["failed reply_unconfirmed", "received"])
+			}),
+		),
+)
+
+it("asks about two waiting calls in order after an outage, once each", { timeout: 90_000 }, () =>
+	inWorld((world) =>
+		Effect.gen(function* () {
+			const { say, approve, pass, passed, log } = yield* openChannel(world)
+			world.platform.asks = 2
+			world.platform.answers = () =>
+				passed() < 2 * 60_000 ? { status: "throttled", retryAfterMs: 50_000 } : undefined
+			yield* say("1")
+			yield* pass(4)
+			expect(world.replies).toEqual([
+				expect.stringContaining(asking),
+				expect.stringContaining(asking),
+			])
+			expect(world.platform.buttons.length).toBeLessThan(7)
+			expect(new Set(world.platform.buttons.map(String)).size).toBe(2)
+			yield* approve(world.platform.buttons.length - 1)
+			yield* approve(0)
+			yield* pass(1)
+			expect(world.replies.slice(2)).toEqual(["Approved.", "Approved.", "ok"])
+			expect((yield* log).toSorted()).toEqual(["received", "replied"])
+		}),
+	),
+)

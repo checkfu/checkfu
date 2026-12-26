@@ -82,6 +82,7 @@ export default defineConfig({
 				test: {
 					name: "app",
 					globalSetup: ["test/helpers/MachineImages.ts"],
+					setupFiles: ["../api/test/workerd/FailureOutput.ts"],
 					exclude: [...configDefaults.exclude, PRODUCTION_BUILDS, ...BROWSER_TESTS],
 				},
 			},

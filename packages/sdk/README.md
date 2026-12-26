@@ -6,20 +6,64 @@ npm install @checkfu/sdk
 
 Requires Node.js 22.0.0 or later. The published package contains JavaScript and TypeScript declarations; it does not require Bun or a TypeScript runtime loader.
 
-Use `@checkfu/sdk/provenance.json` to identify the package version, source commit, and OpenAPI SHA-256. The tarball includes that schema at `@checkfu/sdk/openapi.json`. Compare its bytes with `GET /openapi.json` on the Checkfu deployment when you need to verify an exact wire match. Candidate builds record whether they used a commit or a working tree.
-
 TypeScript SDK for the Checkfu API: a Promise / `AsyncIterable` client at `@checkfu/sdk` with no runtime dependencies, and an Effect-native client at `@checkfu/sdk/effect` (install `effect` to use it).
 
-Create an agent and an environment, then create a session that references both. Use `client.sessions.events` to send a `user.message` event, list the session's event history, or follow its live event stream.
-
-- **Single-source contract:** shares `CheckfuApi` (`effect/http-api/HttpApi`) and Effect `Schema` definitions directly with the Checkfu API server.
-- **Forge-generated resources:** resource classes (`EffectResources` / `PromiseResources`), `CheckfuOperations` (`Op<Id>` / `BodyOf` / `QueryOf` / `ResultOf`, from `@checkfu/sdk/effect`), the plain `PromiseOperationTypes` and named params types, and `SDK_OPERATION_BINDINGS` are generated directly from `openapi.json` via `@cloudflare/forge` in lockstep with the CLI.
-- **Core clients:** use `effect` and standard Web APIs (`fetch`, `ReadableStream`, `AbortController`, WebCrypto).
-- **Resources:** `agents`, `environments`, `sessions`, `automations`, `automationRuns`, `files`, `artifacts`, `memoryStores`, `vaults`, `webhooks`, and `models`. Creates, updates and archives return the saved resource.
-
-Use `client.inboundBindings` to list, create, check Notion setup, confirm Notion verification, set a Linear signing secret, or revoke an incoming endpoint. Save the create response's signing secret for Standard Webhooks and GitHub. Reconcile a timed-out create before retrying because each accepted create allocates a new binding.
-
 Use a model ID configured for your deployment in the examples below.
+
+## Promise / `AsyncIterable` usage
+
+```ts
+import Checkfu from "@checkfu/sdk"
+
+// Reads CHECKFU_API_KEY and CHECKFU_BASE_URL by default.
+const client = new Checkfu()
+
+const agent = await client.agents.create({ name: "Assistant", model: "your-model-id" })
+// Without environment_id the session uses the workspace's default environment.
+const session = await client.sessions.create({ agent: agent.id })
+
+// The shortest way to an answer: send a prompt and wait up to 30 seconds for the run to end.
+const run = await client.sessions.runs.create(session.id, { prompt: "Hello Checkfu!", wait: true })
+console.log(run.status, run.text, run.cost)
+
+// Or send the message as an event and follow the session live.
+await client.sessions.events.send(session.id, {
+	events: [{ type: "user.message", content: [{ type: "text", text: "What can you do?" }] }],
+})
+
+// Without `after` the stream starts at the session's first event. This one starts after the run above.
+// To follow a later message, pass the `seq` of the newest event read before sending it.
+// Live SSE streaming (supports AbortController via stream.controller.abort(), stream.tee(), and stream.toReadableStream())
+const stream = await client.sessions.events.stream(session.id, { after: run.last_event_seq ?? 0 })
+for await (const event of stream) {
+	if (event.type === "agent.message") {
+		console.log(event.content.map((b) => b.text).join(""))
+	}
+	if (event.type === "session.status_terminated") {
+		break
+	}
+	if (event.type === "session.status_idle") {
+		if (event.stop_reason.type === "requires_action") {
+			console.log("Waiting for tool answers", event.stop_reason.event_ids, "at sequence", event.seq)
+		}
+		break
+	}
+}
+
+// Auto-paginating cursor iteration
+for await (const event of client.sessions.events.list(session.id, { limit: 50 })) {
+	console.log(event.seq, event.type)
+}
+
+// Raw response metadata (single underlying HTTP call)
+const { data, status, request_id, requestId } = await client.agents
+	.retrieve(agent.id)
+	.withResponse()
+```
+
+Pass `agent: agent.id` when creating a session to pin the latest agent version. To pin a specific version, pass `agent: { type: "agent", id: agent.id, version: agent.version }`.
+
+`stream.tee()` lets both branches read the same events independently. Each open branch buffers events that the other branch has read, and a branch that falls behind can grow its buffer without a fixed limit. Consume both branches as they run. If you no longer need a branch, call `return()` on its iterator, or break out of its `for await` loop to release the buffer. Close the client when you are done with all its streams. To resume later, open a new stream with `after` set to the last committed event sequence you processed.
 
 ## Effect-native usage
 
@@ -85,54 +129,14 @@ const { data, status, requestId } = yield* client.agents.retrieve(agent.id, unde
 })
 ```
 
-## Promise / `AsyncIterable` usage
+Use `client.inboundBindings` to list, create, check Notion setup, confirm Notion verification, set a Linear signing secret, or revoke an incoming endpoint. Save the create response's signing secret for Standard Webhooks and GitHub. Reconcile a timed-out create before retrying because each accepted create allocates a new binding.
 
-```ts
-import Checkfu from "@checkfu/sdk"
+- **Single-source contract:** shares `CheckfuApi` (`effect/http-api/HttpApi`) and Effect `Schema` definitions directly with the Checkfu API server.
+- **Forge-generated resources:** resource classes (`EffectResources` / `PromiseResources`), `CheckfuOperations` (`Op<Id>` / `BodyOf` / `QueryOf` / `ResultOf`, from `@checkfu/sdk/effect`), the plain `PromiseOperationTypes` and named params types, and `SDK_OPERATION_BINDINGS` are generated directly from `openapi.json` via `@cloudflare/forge` in lockstep with the CLI.
+- **Core clients:** use `effect` and standard Web APIs (`fetch`, `ReadableStream`, `AbortController`, WebCrypto).
+- **Resources:** `agents`, `environments`, `sessions`, `automations`, `automationRuns`, `files`, `artifacts`, `memoryStores`, `vaults`, `webhooks`, and `models`. Creates, updates and archives return the saved resource.
 
-// Reads CHECKFU_API_KEY and CHECKFU_BASE_URL by default.
-const client = new Checkfu()
-
-const agent = await client.agents.create({ name: "Assistant", model: "your-model-id" })
-const session = await client.sessions.create({ agent: agent.id })
-
-await client.sessions.events.send(session.id, {
-	events: [{ type: "user.message", content: [{ type: "text", text: "Hello Checkfu!" }] }],
-})
-
-// Without `after` the stream starts at the session's first event. To follow a later message once the
-// turn before it has ended, pass the `seq` of the newest event read before sending it.
-// Live SSE streaming (supports AbortController via stream.controller.abort(), stream.tee(), and stream.toReadableStream())
-const stream = await client.sessions.events.stream(session.id)
-for await (const event of stream) {
-	if (event.type === "agent.message") {
-		console.log(event.content.map((b) => b.text).join(""))
-	}
-	if (event.type === "session.status_terminated") {
-		break
-	}
-	if (event.type === "session.status_idle") {
-		if (event.stop_reason.type === "requires_action") {
-			console.log("Waiting for tool answers", event.stop_reason.event_ids, "at sequence", event.seq)
-		}
-		break
-	}
-}
-
-// Auto-paginating cursor iteration
-for await (const event of client.sessions.events.list(session.id, { limit: 50 })) {
-	console.log(event.seq, event.type)
-}
-
-// Raw response metadata (single underlying HTTP call)
-const { data, status, request_id, requestId } = await client.agents
-	.retrieve(agent.id)
-	.withResponse()
-```
-
-Pass `agent: agent.id` when creating a session to pin the latest agent version. To pin a specific version, pass `agent: { type: "agent", id: agent.id, version: agent.version }`.
-
-`stream.tee()` lets both branches read the same events independently. Each open branch buffers events that the other branch has read, and a branch that falls behind can grow its buffer without a fixed limit. Consume both branches as they run. If you no longer need a branch, call `return()` on its iterator, or break out of its `for await` loop to release the buffer. Close the client when you are done with all its streams. To resume later, open a new stream with `after` set to the last committed event sequence you processed.
+Use `@checkfu/sdk/provenance.json` to identify the package version, source commit, and OpenAPI SHA-256. The tarball includes that schema at `@checkfu/sdk/openapi.json`. Compare its bytes with `GET /openapi.json` on the Checkfu deployment when you need to verify an exact wire match. Candidate builds record whether they used a commit or a working tree.
 
 ## Calling from a Cloudflare Worker
 

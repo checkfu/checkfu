@@ -154,6 +154,12 @@ const MISSING =
 
 const missing = (ran: Ran) => ran.exitCode !== 0 && MISSING.test(text.decode(ran.stderr))
 
+/** What the docker command says when it cannot reach Docker. */
+const UNREACHABLE =
+	/^(?:Cannot connect to the Docker daemon|failed to connect to the docker API|error during connect).*/mu
+
+const MAY_HAVE_RUN = new TextEncoder().encode("\nThe command may or may not have run.\n")
+
 /**
  * Runs the command under a shell that leads the process group Docker starts it in, and keeps the
  * group's id in a file, so the command can be stopped: ending `docker exec` leaves it running.
@@ -333,6 +339,7 @@ export const dockerMachines = (options: {
 		const settled = new Set<string>()
 		/** Sessions whose last start was given up, so a container Docker made after all is replaced. */
 		const abandoned = new Set<string>()
+		let toldOfUnknown = false
 		const starts = new Map<string, Semaphore.Semaphore>()
 		const ownLabels = [
 			`checkfu.runner=${options.runnerId}`,
@@ -572,15 +579,29 @@ export const dockerMachines = (options: {
 				Effect.flatMap((ran) =>
 					Effect.gen(function* () {
 						// The command's own stderr can say the same, so Docker is asked.
-						if (!missing(ran)) {
+						const unanswered = ran.exitCode !== 0 && UNREACHABLE.test(text.decode(ran.stderr))
+						if (!missing(ran) && !unanswered) {
 							return ran
 						}
 						const state = yield* docker(["inspect", "-f", "{{.State.Running}}", name(session)])
-						return text.decode(state.stdout).trim() === "true"
-							? ran
-							: yield* new MachineFailed({
-									message: "The session's machine is not running on this runner.",
-								})
+						if (text.decode(state.stdout).trim() === "true") {
+							return unanswered
+								? { ...ran, stderr: Buffer.concat([ran.stderr, MAY_HAVE_RUN]) }
+								: ran
+						}
+						const reason = UNREACHABLE.exec(text.decode(state.stderr))?.[0]
+						if (reason === undefined && !settled.has(session) && !toldOfUnknown) {
+							toldOfUnknown = true
+							yield* waiting.log(
+								`This machine has no container for session ${session}. An earlier runner may have ended with it, or another machine runs a runner with the same name (${options.runnerId}): give each machine its own --runner-id.`,
+							)
+						}
+						return yield* new MachineFailed({
+							message:
+								reason === undefined
+									? "The session's machine is not running on this runner."
+									: `Docker does not answer on the runner's machine: ${reason}`,
+						})
 					}),
 				),
 			)

@@ -282,6 +282,48 @@ describe("Automation branch access and top-level run node validation", () => {
 		)
 	})
 
+	it("lists, reads and erases a run whose step error was stored too long", () =>
+		run((api) =>
+			Effect.gen(function* () {
+				const automation = yield* api.post<{ readonly id: string }>("/v1/automations", {
+					name: "Long error",
+					start: "end",
+					nodes: { end: { type: "end", result: "done" } },
+				})
+				const started = yield* api.post<RunBody>(`/v1/automations/${automation.body.id}/run`)
+				const path = `/v1/automation_runs/${started.body.id}`
+				yield* pollUntil(api.get<RunBody>(path), ({ body }) => body.status === "succeeded")
+				const client = yield* AutomationClient
+				const error = { type: "tool_failed", message: "x".repeat(5000) }
+				const steps = [
+					{ node: "end", type: "end", exit: "error", error: { ...error, message: "" } },
+					{ node: "end", type: "end", exit: "error", output: "private", error },
+				]
+				yield* client
+					.forRun(started.body.id)
+					.patchDetails({ progress_json: JSON.stringify({ steps }) })
+				const cut = { ...error, message: "x".repeat(4096) }
+				const read = yield* api.get<RunBody>(path)
+				expect(read.body.steps?.map((step) => step.error)).toEqual([
+					{ ...error, message: "The step failed." },
+					cut,
+				])
+				// refused because the run did not fail, not because it cannot be read
+				expect((yield* api.post(`${path}/recover`)).status).toBe(409)
+				const runs = `/v1/automations/${automation.body.id}/runs`
+				for (const list of [runs, `${runs}?limit=1`, "/v1/automation_runs"]) {
+					expect(yield* api.get(list)).toMatchObject({
+						status: 200,
+						body: { data: [{ id: started.body.id }] },
+					})
+				}
+				const held = yield* client.forRun(started.body.id).getDetails()
+				expect(held.progress_json).toContain(error.message)
+				expect((yield* api.delete(`${path}/delivery`)).status).toBe(200)
+				expect(JSON.stringify(yield* api.get(path))).not.toContain("private")
+			}),
+		))
+
 	it("deletes a finished run's input, outputs and result, and keeps its history", () =>
 		run((api) =>
 			Effect.gen(function* () {

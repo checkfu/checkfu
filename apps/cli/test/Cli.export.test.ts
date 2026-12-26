@@ -22,6 +22,7 @@ const rows = (result: CliRunResult) => {
 		readonly file: string
 		readonly action?: string
 		readonly kind?: string
+		readonly reason?: string
 		readonly id: string
 	}>
 }
@@ -212,6 +213,173 @@ describe("checkfu export (KIR-876)", () => {
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		))
+
+	it("advises a lockfile for a second workspace that works as printed", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const fileSystem = NodeFileSystem.layer
+					yield* cli.run(["environments", "create", "--name", "Office"])
+					const above = yield* fs.makeTempDirectoryScoped()
+					const project = path.relative(path.resolve(), path.join(above, "project"))
+					rows(yield* cli.run(["export", project, "--include", "environments"], { fileSystem }))
+					const second = yield* cli.run(["workspaces", "create", "--name", "second"])
+					const inSecond = {
+						fileSystem,
+						env: {
+							CHECKFU_API_KEY: TEST_API_KEY,
+							CHECKFU_WORKSPACE: (JSON.parse(second.stdout) as { readonly id: string }).id,
+						},
+					}
+					const printedLock = (text: string) =>
+						JSON.parse(/--lock-file ("[^"]+")/u.exec(text)?.[1] ?? '""') as string
+					const [blocked] = rows(yield* cli.run(["apply", project, "--dry-run"], inSecond))
+					const advised = printedLock(blocked?.reason ?? "")
+					expect(advised).toBe(path.join(project, "checkfu-lock.second.json"))
+					const misplaced = yield* cli.run(
+						[
+							"apply",
+							project,
+							"--lock-file",
+							path.join(above, "checkfu-lock.second.json"),
+							"--dry-run",
+						],
+						inSecond,
+					)
+					expect(misplaced.stderr).toContain("nested project")
+					for (const lock of [advised, printedLock(misplaced.stderr)]) {
+						const plan = rows(
+							yield* cli.run(["apply", project, "--lock-file", lock, "--dry-run"], inSecond),
+						)
+						expect(new Set(plan.map(({ action }) => action))).toEqual(new Set(["create"]))
+					}
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
+	it(
+		"copies a workflow with its agent, environment, vault and child into a second workspace",
+		{ timeout: 20_000 },
+		() =>
+			Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const cli = yield* makeProjectTestServer
+						const fs = yield* FileSystem.FileSystem
+						const path = yield* Path.Path
+						const source = yield* fs.makeTempDirectoryScoped()
+						const write = (file: string, body: Schema.JsonObject) =>
+							Effect.gen(function* () {
+								yield* fs.makeDirectory(path.dirname(path.join(source, file)), { recursive: true })
+								yield* fs.writeFileString(path.join(source, file), stringify(body))
+							})
+						yield* write("agents/writer.yaml", { name: "Writer", model: "fixture-model" })
+						yield* write("environments/base.yaml", { name: "Base" })
+						yield* write("environments/step.yaml", { name: "Step" })
+						yield* write("vaults/ops.yaml", { display_name: "Ops" })
+						yield* write("vaults/step.yaml", { display_name: "Step" })
+						yield* write("automations/child.yaml", {
+							name: "Child",
+							start: "done",
+							nodes: { done: { type: "end", result: "{{trigger.body.title}}" } },
+						})
+						yield* write("automations/parent.yaml", {
+							name: "Parent",
+							start: "write",
+							environment_id: "../environments/base.yaml",
+							vault_ids: ["../vaults/ops.yaml"],
+							nodes: {
+								write: {
+									type: "agent",
+									agent: "../agents/writer.yaml",
+									prompt: "Write about {{trigger.body.title}}",
+									environment_id: "../environments/step.yaml",
+									vault_ids: ["../vaults/ops.yaml", "../vaults/step.yaml"],
+									then: { done: "many", needs_action: null, error: null },
+								},
+								many: {
+									type: "batch",
+									agent: "../agents/writer.yaml",
+									items: "{{trigger.body.titles}}",
+									prompt: "Write about {{trigger.item}}",
+									environment_id: "../environments/step.yaml",
+									then: { out: "delegate", error: null },
+								},
+								delegate: {
+									type: "run",
+									automation_id: "./child.yaml",
+									input: { title: "{{trigger.body.title}}" },
+									then: { out: null, error: null },
+								},
+							},
+						})
+						const fileSystem = NodeFileSystem.layer
+						const made = rows(
+							yield* cli.run(
+								["apply", "--lock-file", path.join(source, "checkfu-lock.json"), "--yes", source],
+								{ fileSystem },
+							),
+						)
+						const target = yield* fs.makeTempDirectoryScoped()
+						const exported = rows(yield* cli.run(["export", target], { fileSystem }))
+						expect(exported).toHaveLength(made.length)
+
+						const second = yield* cli.run(["workspaces", "create", "--name", "second"])
+						expect(second.exitCode, second.stderr).toBe(0)
+						const inSecond = {
+							fileSystem,
+							env: {
+								CHECKFU_API_KEY: TEST_API_KEY,
+								CHECKFU_WORKSPACE: (JSON.parse(second.stdout) as { readonly id: string }).id,
+							},
+						}
+						const lock = path.join(target, "checkfu-lock.second.json")
+						const apply = ["apply", "--lock-file", lock, target]
+						const copied = rows(yield* cli.run([...apply, "--yes"], inSecond))
+						expect(copied.map(({ file, action }) => `${action} ${file}`).sort()).toEqual(
+							exported.map(({ file }) => `create ${file}`).sort(),
+						)
+						const idOf = (all: typeof copied, file: string) =>
+							all.find((row) => row.file === file)?.id ?? file
+						const parent = yield* cli.run(
+							[
+								"automations",
+								"retrieve",
+								"--automation-id",
+								idOf(copied, "./automations/parent.yaml"),
+							],
+							inSecond,
+						)
+						expect(parent.exitCode, parent.stderr).toBe(0)
+						expect(JSON.parse(parent.stdout)).toMatchObject({
+							environment_id: idOf(copied, "./environments/base.yaml"),
+							vault_ids: [idOf(copied, "./vaults/ops.yaml")],
+							nodes: {
+								write: {
+									agent: { id: idOf(copied, "./agents/writer.yaml") },
+									environment_id: idOf(copied, "./environments/step.yaml"),
+									vault_ids: [
+										idOf(copied, "./vaults/ops.yaml"),
+										idOf(copied, "./vaults/step.yaml"),
+									],
+								},
+								many: { environment_id: idOf(copied, "./environments/step.yaml") },
+								delegate: { automation_id: idOf(copied, "./automations/child.yaml") },
+							},
+						})
+						for (const { file, id } of exported) {
+							expect(idOf(copied, file)).not.toBe(id)
+							expect(parent.stdout).not.toContain(id)
+						}
+						const again = rows(yield* cli.run([...apply, "--dry-run"], inSecond))
+						expect(new Set(again.map(({ action }) => action))).toEqual(new Set(["unchanged"]))
+					}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+				),
+			),
+	)
 
 	it("keeps duplicate names distinct, skips archived agents and refuses incomplete lists", () =>
 		Effect.runPromise(
@@ -521,7 +689,7 @@ describe("checkfu export (KIR-876)", () => {
 						unchanged,
 					)
 
-					expect(actions(yield* apply("checkfu-lock.second.json", "--yes"))).toEqual([
+					expect(actions(yield* apply("checkfu-lock.second.json", "--yes", "--force"))).toEqual([
 						"create ./agents/keeper.yaml",
 						"create ./memory_stores/notes.yaml",
 					])
@@ -541,6 +709,20 @@ describe("checkfu export (KIR-876)", () => {
 					expect(missing.exitCode).toBe(USAGE_EXIT_CODE)
 					expect(missing.stderr).toContain(
 						"memory_stores[0].memory_store_id must reference an existing memory_store file inside the project (../memory_stores/missing.yaml)",
+					)
+
+					yield* fs.writeFileString(
+						path.join(root, "agents/other.yaml"),
+						stringify({ type: "agent", name: "Other", model: "gpt-4o-mini" }),
+					)
+					yield* fs.writeFileString(
+						path.join(root, "agents/keeper.yaml"),
+						stringify({ name: "Keeper", model: "gpt-4o-mini", ...mounts("./other.yaml") }),
+					)
+					const wrongKind = yield* apply("checkfu-lock.json", "--dry-run")
+					expect(wrongKind.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(wrongKind.stderr).toContain(
+						"./agents/keeper.yaml: memory_stores[0].memory_store_id must name a file of type memory_store, but ./agents/other.yaml is of type agent.",
 					)
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),

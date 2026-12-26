@@ -1,3 +1,4 @@
+import { joinBytes } from "./JoinBytes.ts"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
@@ -231,13 +232,7 @@ export const readBoundedResponseText = (
 		if (totalBytes === 0) {
 			return ""
 		}
-		const merged = new Uint8Array(totalBytes)
-		let offset = 0
-		for (const chunk of chunks) {
-			merged.set(chunk, offset)
-			offset += chunk.byteLength
-		}
-		const decoded = new TextDecoder().decode(merged)
+		const decoded = new TextDecoder().decode(joinBytes(chunks))
 		return truncated || timedOut ? `${decoded}…` : decoded
 	})
 

@@ -12,7 +12,10 @@ import type {
 	TextBlock,
 	ToolResultContent,
 } from "@checkfu/domain/Session"
+import type { SummaryRefusal } from "./SessionRunner.ts"
 import type {
+	ContextChange,
+	ContextChangeResult,
 	HistoryReadInput,
 	HistorySearchInput,
 	HistorySearchPage,
@@ -65,6 +68,7 @@ import type {
 	SessionRunPage,
 	SessionRunCommits,
 	SessionRunRecord,
+	TakenInput,
 	SessionEventRow,
 	SessionForkExportOptions,
 	SessionForkSnapshot,
@@ -94,6 +98,8 @@ interface RunnerSendInitialMessagesInput {
 		readonly incoming_event?: unknown
 		readonly actor?: string
 		readonly event_id?: string
+		/** The ID v0.0.9 gave this message: one stored under it with the same content is this message. */
+		readonly former_event_id?: string
 		readonly traceparent?: string
 	}>
 	readonly output?: TurnOutputContract
@@ -183,6 +189,27 @@ type RunnerSendSystemMessageResult =
 	| { readonly status: "terminated" }
 	| { readonly status: "awaiting_action" }
 	| { readonly status: "context_full" }
+
+/** Wire-safe input payload for `SessionDO.runnerChangeContext`. */
+interface RunnerChangeContextInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly change: ContextChange
+	readonly idempotency?: { readonly key_hash: string; readonly fingerprint: string }
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerChangeContext`. */
+type RunnerChangeContextResult =
+	| {
+			readonly status:
+				| Exclude<ContextChangeResult, "budget_reached" | "budget_unavailable">
+				| "not_found"
+				| "terminated"
+				| "running"
+				| "unavailable"
+				| "conflict"
+	  }
+	| { readonly status: "spend_refused"; readonly by: SummaryRefusal }
 
 /** Wire-safe input payload for `SessionDO.runnerSendUserInterrupt`. */
 interface RunnerSendUserInterruptInput {
@@ -319,12 +346,12 @@ export type SessionObjectShape = {
 		input: Parameters<SessionStore["initSession"]>[0] & {
 			/** Writes, with the session, a job that undoes the fork unless its events all arrive. */
 			readonly pendingFork?: boolean
-			/** Writes, with a new session, a job that erases it unless `beginPublish` follows. */
-			readonly opening?: boolean
+			/** Names the call that opens the session. Writes, with a new session, a job that erases it unless `beginPublish` follows. */
+			readonly opening?: string
 			/** Writes, with a new session, the jobs that archive it and delete it. */
 			readonly ends?: SessionEnds
 		},
-	) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
+	) => Effect.Effect<ReturnType<SessionStore["initSession"]>>
 	readonly getMeta: () => Effect.Effect<SessionMeta>
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
@@ -415,6 +442,8 @@ export type SessionObjectShape = {
 	readonly readHistory: (input: HistoryReadInput) => Effect.Effect<HistoryTurnPage>
 	readonly getRun: (turn: number) => Effect.Effect<SessionRunRecord | null>
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
+	/** A message the session took before, null for one it does not have. */
+	readonly findInput: (inputId: string) => Effect.Effect<TakenInput | null>
 	/** The actor the turn's first message named, or null. */
 	readonly getTurnActor: (turn: number) => Effect.Effect<string | null>
 	readonly getFirstTurn: () => Effect.Effect<number>
@@ -537,6 +566,8 @@ export type SessionObjectShape = {
 		readonly priced: boolean
 		readonly cost_reported?: boolean
 		readonly cached?: CachedTokens
+		/** Also answers what to report to the Automation run whose budget holds the session. */
+		readonly run_budget?: boolean
 	}) => Effect.Effect<SettledModelRequest | null>
 	readonly getModelRequest: (requestId: string) => Effect.Effect<SessionModelRequestRecord | null>
 	readonly listModelRequests: (options?: {
@@ -577,8 +608,8 @@ export type SessionObjectShape = {
 	readonly finishPublish: () => Effect.Effect<void>
 	/** Undoes a fork whose events never all arrived; its alarm retries what fails. */
 	readonly abandonFork: () => Effect.Effect<boolean>
-	/** Erases a new session that has not reached `beginPublish`; false when there is none to erase. */
-	readonly abandonOpen: () => Effect.Effect<boolean>
+	/** Erases the session `opener` opened when it has not reached `beginPublish`; false when there is none to erase. */
+	readonly abandonOpen: (opener: string) => Effect.Effect<boolean>
 	readonly beginDeletion: (input?: {
 		readonly workspaceId?: string
 	}) => Effect.Effect<BeginDeletionResult>
@@ -591,10 +622,12 @@ export type SessionObjectShape = {
 	 */
 	readonly driveArchiveTeardown: () => Effect.Effect<boolean>
 	readonly erase: () => Effect.Effect<void>
-	/** The opened session, or why none opens. */
+	/** The opened session, or why none opens. An object on the release before leaves `existed` out. */
 	readonly runnerOpenSession: (
 		input: OpenSessionInput,
-	) => Effect.Effect<SessionSnapshot | { readonly refused: string }>
+	) => Effect.Effect<
+		(SessionSnapshot & { readonly existed?: boolean }) | { readonly refused: string }
+	>
 	readonly runnerSendInitialMessages: (
 		input: RunnerSendInitialMessagesInput,
 	) => Effect.Effect<RunnerSendInitialMessagesResult>
@@ -607,6 +640,9 @@ export type SessionObjectShape = {
 	readonly runnerSendSystemMessage: (
 		input: RunnerSendSystemMessageInput,
 	) => Effect.Effect<RunnerSendSystemMessageResult>
+	readonly runnerChangeContext: (
+		input: RunnerChangeContextInput,
+	) => Effect.Effect<RunnerChangeContextResult>
 	readonly runnerSendUserInterrupt: (
 		input: RunnerSendUserInterruptInput,
 	) => Effect.Effect<RunnerSendUserInterruptResult>
@@ -626,8 +662,8 @@ export type SessionObjectShape = {
 	) => Effect.Effect<boolean>
 	/** Starts this session's wait for a running slot, tried every few seconds until that time; null ends it. */
 	readonly awaitAdmission: (expiresAt: number | null) => Effect.Effect<void>
-	/** Drops every message waiting for this session's next turn; answers their input ids. */
-	readonly clearPendingInputs: () => Effect.Effect<ReadonlyArray<string>>
+	/** Drops the messages that waited their hour for a running slot; true while another one still waits for it. */
+	readonly dropLateInputs: (nowMs: number) => Effect.Effect<boolean>
 	readonly runnerWaitForTurnSettlement: (
 		sessionId: string,
 		turn: number,

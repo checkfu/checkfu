@@ -16,9 +16,9 @@ checkfu run "Reply with just the word hello."
 
 On its first run, `checkfu deploy` asks you to sign in to Cloudflare. Choose OAuth, keep **All Scopes**, and switch on **Account API Token Provisioning** in the browser before you approve. It then shows its plan and asks `Deploy Checkfu to "live"?`, where `live` is the name of your first [stage](/self-hosting/deploy#stages-and-safeguards). Answer `y`: Enter alone means no.
 
-When it finishes, it prints the API, MCP, and Dashboard URLs. It also prints the path of the file that holds your connection, by default `~/.config/checkfu/config.json`. In that file, `url` is the API URL and `api_key` is the generated root key. The other `checkfu` commands read it by themselves. To sign in to the [Dashboard](/dashboard), paste the `api_key` value.
+When it finishes, it prints the API, MCP, and Dashboard URLs. It also prints the path of the file that holds your connection, by default `~/.config/checkfu/config.json`. In that file, `url` is the API URL and `api_key` is the generated root key, which may do everything on this deployment. The other `checkfu` commands read it by themselves. To sign in to the [Dashboard](/dashboard), paste the `api_key` value.
 
-Look for `hello` in your terminal. When you pipe the output, the CLI writes JSON with the reply in `text`. On a fresh workspace, `run` takes the first model that `checkfu models list` prints and creates an Agent named `default` with it. To choose the model yourself, pass `--model`. Run the command again to reuse that Agent in a new Session. To continue a conversation, pass `--session` with its Session ID.
+Look for `hello` in your terminal. When you pipe the output, the CLI writes JSON with the reply in `text`. A [Workspace](/concepts/workspaces) keeps Agents, Sessions and credentials apart from other Workspaces; the deploy gives you the first one. In a new one, `run` takes the first model that `checkfu models list` prints and creates an Agent named `default` with it. To choose the model yourself, pass `--model`. Run the command again to reuse that Agent in a new Session. To continue a conversation, pass `--session` with its Session ID.
 
 If the provider reports missing credentials, set its API key in your shell and rerun `checkfu deploy`, or add the key under **Models** in the Dashboard. If the selected model uses a different provider, choose one you have access to, for example `checkfu run --model openai/gpt-6.2-sol "Reply with just the word hello."` with an OpenAI key.
 
@@ -37,7 +37,7 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
     AGENT_ID=$(checkfu agents create --name Assistant --model "$CHECKFU_MODEL_ID" --transform id -r)
     ```
 
-    `--transform id -r` prints only the created ID. An [Environment](/concepts/environments) defines the sandbox and egress policy. A Session that names no `environment_id` uses the workspace's default one, named `default`, which Checkfu creates the first time it is needed.
+    `--transform id -r` prints only the created ID. An [Environment](/concepts/environments) says which packages the Session's Linux machine has and which hosts it can reach. A Session that names no `environment_id` uses the workspace's default one, named `default`, which Checkfu creates the first time it is needed.
 
   </Step>
 
@@ -80,10 +80,14 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
       prompt: "Write a short status report.",
       wait: true,
     })
-    console.log(run.text ?? run.status)
+    if (run.status === "completed" && run.stop_reason?.type !== "refusal") {
+      console.log(run.text)
+    } else {
+      console.error("No answer:", run.status, run.stop_reason?.type, run.error?.message)
+    }
     ```
 
-    `new Checkfu()` reads `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` from the environment automatically. `wait: true` holds the request until the run settles, up to 30 seconds. After that the answer has the run as it stands: read it again with `client.sessions.runs.retrieve(session.id, run.id)`. A run with the status `requires_action` waits for the calls in `run.stop_reason.event_ids`; see [Tools](/concepts/tools). To show progress while the agent works, [stream the Session's events](/guides/resume-a-stream).
+    `new Checkfu()` reads `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` from the environment automatically. A run is one prompt and the work that answers it. `wait: true` holds the request until the run has ended or needs an answer, up to 30 seconds. After that the answer has the run as it stands: read it again with `client.sessions.runs.retrieve(session.id, run.id)`. A run that failed or was refused does not throw either, so check it before you use its text. A run with the status `requires_action` waits for the calls in `run.stop_reason.event_ids`; see [Tools](/concepts/tools). To show progress while the agent works, [stream the Session's events](/guides/resume-a-stream).
 
   </Step>
 </Steps>
@@ -96,6 +100,16 @@ You can use a [Dashboard preset](/dashboard#agent-presets), apply a [starter exa
 	</Card>
 	<Card title="Tools" icon="wrench" href="/concepts/tools">
 		Built-in tools, MCP servers, OpenAPI toolsets, and custom tools.
+	</Card>
+	<Card
+		title="Run on a schedule"
+		icon="clock"
+		href="/concepts/automations#run-an-agent-on-a-schedule"
+	>
+		Let an Automation start your Agent every morning.
+	</Card>
+	<Card title="Add a chat channel" icon="message-circle" href="/guides/add-a-channel">
+		Talk to your Agent in Slack, Telegram, Discord, or another chat app.
 	</Card>
 	<Card title="Agents as code" icon="file-code" href="/guides/agents-as-code">
 		Manage Agents, Automations, and Channels from Git.

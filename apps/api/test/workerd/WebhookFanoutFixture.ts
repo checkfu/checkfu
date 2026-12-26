@@ -56,6 +56,7 @@ import {
 	fanoutWebhookPage,
 	readTenantWebhookPage,
 } from "../../src/Webhooks/WebhookEventsLive.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 const eventId = "evt_fanout_retry_fixture"
 const subscriberId = (index: number): WebhookId =>
@@ -954,7 +955,7 @@ const FixtureLive = FanoutFixture.make(
 	),
 )
 
-export class FanoutTestWorker extends Cloudflare.Worker<FanoutTestWorker, Record<never, never>>()(
+export class FanoutTestWorker extends Cloudflare.Worker<FanoutTestWorker, WorkerFixture>()(
 	"FanoutTestWorker",
 ) {}
 

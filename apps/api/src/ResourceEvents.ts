@@ -1,9 +1,11 @@
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
+import type * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
-import { AutomationRunExecutor } from "./Workflow/AutomationRunExecutorService.ts"
+import * as Layer from "effect/Layer"
+import type { PlatformEventInput } from "./Workflow/AutomationRunExecutorService.ts"
 
 interface ResourceEvent {
 	readonly event_id: string
@@ -27,27 +29,57 @@ export const fileDeletedEvent = (
 	occurred_at: deletedAt,
 })
 
-/** Publishes what happened to a resource to webhooks and automations, whichever this deployment runs. */
-export const makeResourceEvents = Effect.gen(function* () {
-	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
-	const automationExecutor = Option.getOrUndefined(
-		yield* Effect.serviceOption(AutomationRunExecutor),
-	)
-	return (event: ResourceEvent, originSessionId?: string) =>
-		Effect.gen(function* () {
-			if (webhookEvents !== undefined) {
+/** The work that made a resource, so that a chain of Automations ends: a Session's turn, or a run. */
+type ResourceOrigin =
+	| { readonly session_id: string; readonly turn: number }
+	| { readonly automation_id: string; readonly run_id: string }
+
+/** The Automation run that this work belongs to, for a resource made before its Session exists. */
+export const ProducingRun = Context.Reference<
+	Extract<ResourceOrigin, { readonly run_id: string }> | undefined
+>("@checkfu/api/ProducingRun", { defaultValue: () => undefined })
+
+/** Hands an event to the Automations of its workspace. Objects get it before the run executor is built. */
+export class PlatformEvents extends Context.Service<
+	PlatformEvents,
+	(event: PlatformEventInput) => Effect.Effect<void>
+>()("@checkfu/api/PlatformEvents") {}
+
+/** Tells webhooks and Automations what happened to a resource. */
+export class ResourceEvents extends Context.Service<
+	ResourceEvents,
+	(event: ResourceEvent, origin?: ResourceOrigin) => Effect.Effect<void>
+>()("@checkfu/api/ResourceEvents") {}
+
+export const ResourceEventsLive = Layer.effect(
+	ResourceEvents,
+	Effect.gen(function* () {
+		const webhookEvents = yield* WebhookEvents
+		const dispatch = yield* PlatformEvents
+		return (event, given) =>
+			Effect.gen(function* () {
+				const origin = given ?? (yield* ProducingRun)
 				yield* webhookEvents.publish(event)
-			}
-			if (automationExecutor !== undefined) {
-				yield* automationExecutor.dispatchPlatformEvent({
+				yield* dispatch({
 					workspaceId: event.workspace_id,
 					eventId: event.event_id,
 					eventType: event.event_type,
 					resourceId: event.resource_id,
 					resourceType: event.resource_type,
 					occurredAt: event.occurred_at,
-					...(originSessionId === undefined ? {} : { originSessionId }),
+					...(origin === undefined
+						? {}
+						: "run_id" in origin
+							? { automationId: origin.automation_id, originRunId: origin.run_id }
+							: { originSessionId: origin.session_id, originTurn: origin.turn }),
 				})
-			}
-		})
-})
+			})
+	}),
+)
+
+/** For work that is already saved: an event that cannot be sent does not fail it. */
+export const logUnsentEvent = Effect.catchCause((cause: Cause.Cause<never>) =>
+	Effect.logWarning("Resource event not published", cause),
+)
+
+export const ResourceEventsNoop = Layer.succeed(ResourceEvents, () => Effect.void)

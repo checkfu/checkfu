@@ -1,5 +1,7 @@
+import { ADMISSION_WAIT_MS } from "@checkfu/sdk/Limits"
 import { describe, expect, it } from "vitest"
 import {
+	queuedInputEventId,
 	MAX_INLINE_TOOL_RESULT_BYTES,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
@@ -285,22 +287,28 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 
 			// Dropped, or taken back, and the object restarted since.
 			await send("dropped", { awaitingAdmission: true })
-			store.clearPendingInputs()
+			await store.appendEvent({
+				eventId: queuedInputEventId(store.getMeta().sessionId, "dropped"),
+				turn: 1,
+				type: "session.status_queued",
+				payload: {},
+			})
+			expect(store.dropLateInputs(5000 + ADMISSION_WAIT_MS)).toMatchObject({ turn: 1 })
 			await send("taken_back", { awaitingAdmission: true })
 			await store.cancelPendingInput("taken_back")
 			store = makeSessionStore(sql, { now: () => 5000 })
-			expect(await send("bob")).toMatchObject({ status: "started", turn: 3, priorInputs: [] })
-			expect(store.getTurnActor(3)).toBe("bob")
+			expect(await send("bob")).toMatchObject({ status: "started", turn: 4, priorInputs: [] })
+			expect(store.getTurnActor(4)).toBe("bob")
 			end()
 
 			// Waiting across a restart.
 			await send("carol", { awaitingAdmission: true })
 			store = makeSessionStore(sql, { now: () => 5000 })
 			expect(await send("dave", from("carol"))).toMatchObject({
-				turn: 4,
+				turn: 5,
 				priorInputs: [{ event_id: "carol" }],
 			})
-			expect(store.getTurnActor(4)).toBe("carol")
+			expect(store.getTurnActor(5)).toBe("carol")
 			end()
 
 			// Come due just before.
@@ -315,23 +323,23 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 			})
 			store.releaseScheduledInput("due", 5000)
 			expect(await send("erin", from("due"))).toMatchObject({
-				turn: 5,
+				turn: 6,
 				priorInputs: [{ event_id: "due" }],
 			})
-			expect(store.getTurnActor(5)).toBe("due")
+			expect(store.getTurnActor(6)).toBe("due")
 			end()
 
 			// Waiting without an event of its own, so it has no sender and its turn is nobody else's.
 			await send("no_event", { awaitingAdmission: true, eventPayload: undefined })
-			expect(await send("frank")).toMatchObject({ status: "queued", turn: 7, startsWaiting: true })
-			expect(store.getTurnActor(6)).toBeNull()
-			expect(store.getTurnActor(7)).toBe("frank")
+			expect(await send("frank")).toMatchObject({ status: "queued", turn: 8, startsWaiting: true })
+			expect(store.getTurnActor(7)).toBeNull()
+			expect(store.getTurnActor(8)).toBe("frank")
 		} finally {
 			close()
 		}
 	})
 
-	it("reads a fork's cut and spilled results through indexes, not the whole log", async () => {
+	it("reads a fork's cut, and spilled and archived results, through indexes, not the whole log", async () => {
 		const { sql, db, close } = makeCountedDoSql()
 		const plans: Array<string> = []
 		const store = makeSessionStore({
@@ -359,8 +367,14 @@ describe("SessionDO SQLite hot-path statement efficiency", () => {
 				payload: { content: [{ type: "text", text: "hello" }] },
 			})
 			expect(plansOf(() => store.exportForkSnapshot(1))).toContain("events_commit_idx")
-			expect(plansOf(() => store.searchHistory({ terms: ["hello"] }))).toContain(
-				"events_spilled_idx",
+			const search = plansOf(() => store.searchHistory({ terms: ["hello"] }))
+			expect(search).toContain("events_spilled_idx")
+			expect(search).toContain(
+				[
+					"SEARCH e USING INDEX events_turn_idx (turn>? AND turn<?)",
+					"SCALAR SUBQUERY 1",
+					"SEARCH session_meta USING INTEGER PRIMARY KEY (rowid=?)",
+				].join("\n"),
 			)
 		} finally {
 			close()

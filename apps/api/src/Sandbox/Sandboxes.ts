@@ -2,6 +2,7 @@ import * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Duration from "effect/Duration"
 import type { ExecOptions, ExecResult } from "alchemy/Sandbox"
+import type { RunnerSilence } from "../SelfHosted/RunnerContact.ts"
 import * as Context from "effect/Context"
 import * as Predicate from "effect/Predicate"
 import type * as Effect from "effect/Effect"
@@ -107,6 +108,8 @@ export type MachineBoot =
 
 export interface Sandbox {
 	readonly restoredLayer?: string
+	/** The snapshot this machine could not start from, though it started without it. */
+	readonly failedSnapshot?: string
 	readonly snapshot?: () => Effect.Effect<MachineSnapshot, SandboxError>
 	readonly incarnation: string
 	readonly exec: (
@@ -132,5 +135,7 @@ export class Sandboxes extends Context.Service<
 		readonly remove: (key: string) => Effect.Effect<void, SandboxError>
 		/** Whether that machine no longer runs, on a platform that can tell without starting one. */
 		readonly gone?: (key: string, incarnation: string) => Effect.Effect<boolean, SandboxError>
+		/** That the host of the machines, a self-hosted runner, no longer calls; null while it does. */
+		readonly silence?: Effect.Effect<RunnerSilence | null>
 	}
 >()("@checkfu/api/Sandboxes") {}

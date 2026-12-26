@@ -60,7 +60,15 @@ export const USAGE_LEDGER_RETENTION_DAYS = 35
 /** Days of `usage_day_totals` rollup rows kept. */
 export const USAGE_DAILY_RETENTION_DAYS = 400
 /** Most groups one grouped usage read returns. */
-const MAX_USAGE_GROUPS = 100
+export const MAX_USAGE_GROUPS = 100
+/** Most sessions one usage read names; each read walks the workspace's usage of the whole range. */
+export const MAX_USAGE_SESSIONS = 1000
+
+/** Keeps the first `limit` groups, and says when that leaves some out. */
+export const limitUsageGroups = <A>(groups: ReadonlyArray<A>, limit: number) => ({
+	groups: groups.slice(0, limit),
+	...(groups.length > limit ? { groups_truncated: true as const } : {}),
+})
 /** Grace window in milliseconds before soft-deleted `listing` tombstones are pruned (30 days). */
 export const LISTING_TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 /** Retention window in milliseconds for superseded or deleted webhook subscription history rows (30 days). */
@@ -290,6 +298,8 @@ export interface TenantUsageLedgerFilter {
 	readonly to_ms?: number
 	readonly agent_id?: string
 	readonly session_id?: string
+	/** Only these sessions, at most `MAX_USAGE_SESSIONS`. A read grouped by session answers every one of them. */
+	readonly session_ids?: ReadonlyArray<string>
 	readonly automation_id?: string
 }
 
@@ -488,6 +498,8 @@ export interface TenantUsageListResult {
 	readonly storage: TenantStorageCount | null
 	readonly entries: ReadonlyArray<TenantUsageLedgerRow>
 	readonly groups?: ReadonlyArray<TenantUsageGroup>
+	/** The workspace has groups that `groups` leaves out. */
+	readonly groups_truncated?: true
 	readonly next_page: string | null
 }
 
@@ -556,6 +568,7 @@ const STORAGE_SUMS = {
 const isWholeWorkspace = (filter: TenantUsageLedgerFilter): boolean =>
 	filter.agent_id === undefined &&
 	filter.session_id === undefined &&
+	filter.session_ids === undefined &&
 	filter.automation_id === undefined
 
 const bucketStartSql = (sizeMs: number): string =>
@@ -575,6 +588,10 @@ const usageScopePredicates = (filter: TenantUsageLedgerFilter) => {
 	if (filter.session_id !== undefined) {
 		clauses.push("session_id = ?")
 		bindings.push(filter.session_id)
+	}
+	if (filter.session_ids !== undefined) {
+		clauses.push("session_id IN (SELECT value FROM json_each(?))")
+		bindings.push(JSON.stringify(filter.session_ids))
 	}
 	if (filter.automation_id !== undefined) {
 		clauses.push("automation_id = ?")
@@ -661,6 +678,41 @@ const usageDayRange = (filter: TenantUsageLedgerFilter, nowMs: number) => {
 						clauses: [...raw.clauses, `NOT (${covered.join(" AND ")})`],
 						bindings: [...raw.bindings, ...coveredBindings],
 					},
+	}
+}
+
+/** The ledger rows of one person. The other usage tables name no person. */
+const ofActor = (
+	{
+		clauses,
+		bindings,
+	}: { readonly clauses: ReadonlyArray<string>; readonly bindings: ReadonlyArray<SqlBinding> },
+	actor: string | undefined,
+) =>
+	actor === undefined
+		? { clauses, bindings }
+		: { clauses: [...clauses, "actor = ?"], bindings: [...bindings, actor] }
+
+/** One person's usage by day, from the same split as `usageDailySource`. Whole days name no model. */
+const actorDailySource = (filter: TenantUsageLedgerFilter, nowMs: number, actor: string) => {
+	const { daily, edges } = usageDayRange(filter, nowMs)
+	const parts = []
+	if (daily !== null) {
+		const { clauses, bindings } = ofActor(daily, actor)
+		parts.push({
+			sql: `SELECT day_start_ms AS bucket_start_ms, agent_id, session_id, '' AS model, actor,
+				requests, unpriced_requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
+				FROM usage_actor_day_totals WHERE ${clauses.join(" AND ")}`,
+			bindings,
+		})
+	}
+	if (edges !== null) {
+		const { clauses, bindings } = ofActor(edges, actor)
+		parts.push(usageLedgerSource(clauses, bindings, DAY_MS))
+	}
+	return {
+		sql: parts.map((part) => part.sql).join(" UNION ALL "),
+		bindings: parts.flatMap((part) => part.bindings),
 	}
 }
 
@@ -1472,26 +1524,35 @@ ORDER BY 1 LIMIT ?`,
 		})
 	}
 
-	const listUsageLedgerRows = (
+	const readUsage = (
 		filter: TenantUsageLedgerFilter,
-		options?: TenantUsageListOptions,
+		options: TenantUsageListOptions | undefined,
+		actor?: string,
 	): TenantUsageListResult => {
-		const base = usageLedgerPredicates(filter)
+		const base = ofActor(usageLedgerPredicates(filter), actor)
 		const at = now()
-		const time = timeDailySource(filter, at)
-		const timeRow = sqlOne(
-			sql,
-			`SELECT COALESCE(SUM(machine_ms), 0) AS machine_ms, COALESCE(SUM(agent_ms), 0) AS agent_ms
-			FROM (${time.sql})`,
-			...time.bindings,
-		)
-		const source = usageDailySource(filter, at)
+		const time = actor === undefined ? timeDailySource(filter, at) : undefined
+		const timeRow =
+			time === undefined
+				? undefined
+				: sqlOne(
+						sql,
+						`SELECT COALESCE(SUM(machine_ms), 0) AS machine_ms, COALESCE(SUM(agent_ms), 0) AS agent_ms
+						FROM (${time.sql})`,
+						...time.bindings,
+					)
+		const source =
+			actor === undefined ? usageDailySource(filter, at) : actorDailySource(filter, at, actor)
 		const totals = decodeUsageTotals(
 			sqlOne(sql, `SELECT ${USAGE_SUM_COLUMNS} FROM (${source.sql})`, ...source.bindings),
 		)
 		const groupColumn =
 			options?.group_by === undefined ? undefined : USAGE_GROUP_COLUMN[options.group_by]
-		const groupSource = options?.group_by === "actor" ? usageDailySource(filter, at, true) : source
+		const groupSource =
+			actor === undefined && options?.group_by === "actor"
+				? usageDailySource(filter, at, true)
+				: source
+		const groupLimit = filter.session_ids?.length ?? MAX_USAGE_GROUPS
 		const groups =
 			groupColumn === undefined
 				? undefined
@@ -1501,7 +1562,7 @@ ORDER BY 1 LIMIT ?`,
 						GROUP BY ${groupColumn} HAVING SUM(requests) > 0
 						ORDER BY cost_micro_usd DESC, total_tokens DESC, group_key ASC LIMIT ?`,
 						...groupSource.bindings,
-						MAX_USAGE_GROUPS,
+						groupLimit + 1,
 					).map((row) => ({ key: rowString(row, "group_key"), ...decodeUsageTotals(row) }))
 		const cursor = options?.page
 		const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))
@@ -1523,26 +1584,37 @@ ORDER BY 1 LIMIT ?`,
 		const hasMore = fetched.length > limit
 		const entries = fetched.slice(0, limit).map(decodeUsageLedgerRow)
 		const last = entries.at(-1)
-		const storageRow = isWholeWorkspace(filter)
-			? sqlOne(
-					sql,
-					`SELECT ${STORAGE_COLUMNS} FROM storage_usage
+		const storageRow =
+			actor === undefined && isWholeWorkspace(filter)
+				? sqlOne(
+						sql,
+						`SELECT ${STORAGE_COLUMNS} FROM storage_usage
 					WHERE workspace_id = ? AND day_start_ms <= ?
 					ORDER BY day_start_ms DESC LIMIT 1`,
-					filter.workspace_id,
-					filter.to_ms ?? now(),
-				)
-			: undefined
+						filter.workspace_id,
+						filter.to_ms ?? now(),
+					)
+				: undefined
 		return {
 			totals,
 			machine_ms: timeRow === undefined ? 0 : rowNumber(timeRow, "machine_ms"),
 			agent_ms: timeRow === undefined ? 0 : rowNumber(timeRow, "agent_ms"),
 			storage: storageRow === undefined ? null : decodeStorageCount(storageRow),
 			entries,
-			...(groups === undefined ? {} : { groups }),
+			...(groups === undefined ? {} : limitUsageGroups(groups, groupLimit)),
 			next_page: hasMore && last !== undefined ? formatUsageLedgerCursor(last) : null,
 		}
 	}
+
+	const listUsageLedgerRows = (filter: TenantUsageLedgerFilter, options?: TenantUsageListOptions) =>
+		readUsage(filter, options)
+
+	/** The usage of one person's turns. Machine and agent time are not kept per person and answer 0. */
+	const listActorUsageRows = (
+		actor: string,
+		filter: TenantUsageLedgerFilter,
+		options?: TenantUsageListOptions,
+	) => readUsage(filter, options, actor)
 
 	const aggregateUsageLedgerSeries = (
 		filter: TenantUsageLedgerFilter,
@@ -2066,6 +2138,7 @@ ORDER BY 1 LIMIT ?`,
 		}
 	}
 
+	/** A session has one place, which lasts until its last message has waited its hour. */
 	const joinAdmissionQueue = (
 		workspaceId: string,
 		sessionId: string,
@@ -2073,7 +2146,7 @@ ORDER BY 1 LIMIT ?`,
 		expiresAt: number,
 	): TenantAdmissionPlace => {
 		sql.exec(
-			"INSERT OR IGNORE INTO admission_queue (workspace_id, session_id, queued_at, expires_at) VALUES (?, ?, ?, ?)",
+			"INSERT INTO admission_queue (workspace_id, session_id, queued_at, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT (session_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)",
 			workspaceId,
 			sessionId,
 			nowMs,
@@ -2261,6 +2334,7 @@ ORDER BY 1 LIMIT ?`,
 		listAuditChainRowsChronological,
 		recordUsageSettlement,
 		listUsageLedgerRows,
+		listActorUsageRows,
 		recordTimeUsage,
 		recordRunIndex: (row: TenantRunIndexRecord, nowMs: number) => {
 			if (!resources.isErasing(row.workspace_id)) {

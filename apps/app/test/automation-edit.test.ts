@@ -29,6 +29,7 @@ import {
 	stubApi,
 	submit,
 	type,
+	signedInKey,
 } from "./native-dom.ts"
 
 const schedule = { type: "cron" as const, expression: "0 9 * * *", timezone: "UTC" }
@@ -102,6 +103,42 @@ it("links a follow-up Automation to its creating Session", async () => {
 		const configuration = await page.findByRole("region", { name: "Automation configuration" })
 		const creator = await within(configuration).findByRole("link", { name: "Session" })
 		expect(creator.getAttribute("href")).toBe("/sessions/sesn_origin")
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("leads from the list to the last run of an Automation when it failed", async () => {
+	const lastRun = (outcome: string) => ({
+		id: "arun_auto_1_7",
+		run: 7,
+		outcome,
+		ended_at: "2026-01-06T09:00:00.000Z",
+	})
+	stubApi(({ path }) =>
+		path.startsWith("/v1/automations?")
+			? {
+					body: {
+						data: [
+							{ ...automation, last_run: lastRun("failed") },
+							{
+								...automation,
+								id: "auto_2",
+								name: "Weekly review",
+								last_run: lastRun("succeeded"),
+							},
+							{ ...automation, id: "auto_3", name: "Never run" },
+						],
+						next_page: null,
+					},
+				}
+			: scopeFixture,
+	)
+	const page = await mountInventory("/automations")
+	try {
+		const failed = await page.findByRole("link", { name: "Last run failed" })
+		expect(failed.getAttribute("href")).toBe("/automations/auto_1/runs/7")
+		expect(failed.closest("tr")?.textContent).toContain("Morning report")
 	} finally {
 		await page.unmount()
 	}
@@ -207,6 +244,7 @@ const editor = async ({
 	openEditor = true,
 	latestAgentVersion = automation.agent.version,
 	agentArchived = false,
+	experiment,
 	paginateChoices = false,
 	omitRevision,
 	beforeWrite,
@@ -216,6 +254,7 @@ const editor = async ({
 	readonly openEditor?: boolean
 	readonly latestAgentVersion?: number
 	readonly agentArchived?: boolean
+	readonly experiment?: { readonly baseline: number; readonly candidate: number }
 	readonly paginateChoices?: boolean
 	readonly omitRevision?: "opening" | "refresh"
 	readonly beforeWrite?: (
@@ -282,6 +321,20 @@ const editor = async ({
 				return { body: revisionless }
 			}
 			return { body }
+		}
+		if (request.path === "/v1/agents/agent_1/experiment") {
+			return experiment === undefined
+				? { status: 404, body: { error: { type: "not_found_error", message: "Not found." } } }
+				: {
+						body: {
+							id: "exp_1",
+							state: "running",
+							share: 50,
+							confirmation: "confirm_1",
+							baseline: { version: experiment.baseline },
+							candidate: { version: experiment.candidate },
+						},
+					}
 		}
 		if (request.path.split("?")[0] === "/v1/agents/agent_1") {
 			const requested = new URL(request.path, "https://app.test").searchParams.get("version")
@@ -965,6 +1018,7 @@ it("shows guidance for the recorded pause reason and follows the current server 
 			["agent_unavailable", "The selected agent or version is unavailable"],
 			["environment_unavailable", "The selected environment is unavailable"],
 			["resource_unavailable", "An input required to start the session is unavailable"],
+			["graph_unusable", "A step of the workflow leads to a step that does not exist"],
 			["unrecognized_reason", "This automation is paused (unrecognized_reason)"],
 			[null, "This automation is paused. Check its latest run"],
 		] as const) {
@@ -1252,7 +1306,7 @@ it("reuses the manual run key after a lost reply and gives each later run its ow
 	const receipts = new Map<string, Map<string, number>>()
 	vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
 		if (path === "/auth/sign-in" && init.method === "POST") {
-			return new Response(null, { status: 204 })
+			return new Response(null, { status: 204, headers: signedInKey })
 		}
 		if (path.includes("/runs/")) {
 			return Response.json({ error: { message: "History unavailable." } }, { status: 500 })
@@ -1495,6 +1549,29 @@ it.each([{ latestAgentVersion: 2 }, { latestAgentVersion: 3, agentArchived: true
 			await settle()
 			expect(page.container.textContent).toContain("pinned to v2")
 			expect(page.container.textContent).not.toContain("Use v")
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
+it.each([
+	{ baseline: 2, offered: false },
+	{ baseline: 3, offered: true },
+])(
+	"offers the baseline of a running experiment and never its candidate (%j)",
+	async ({ baseline, offered }) => {
+		const page = await editor({
+			openEditor: false,
+			latestAgentVersion: 4,
+			experiment: { baseline, candidate: 4 },
+		})
+		try {
+			await settle()
+			await waitFor(() =>
+				expect(page.container.textContent?.includes("Use v3") ?? false).toBe(offered),
+			)
+			expect(page.container.textContent).not.toContain("Use v4")
 		} finally {
 			await page.unmount()
 		}

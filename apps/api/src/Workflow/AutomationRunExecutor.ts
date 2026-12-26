@@ -3,8 +3,10 @@ import {
 	openWaitOf,
 	decodeResolveWaitPayload,
 	toDomainTrigger,
+	storedTriggerContext,
 	parseRunTrigger,
 	parseRunOutcome,
+	parseRunProgress,
 	parseRunPosition,
 } from "./AutomationRunRecords.ts"
 import {
@@ -23,7 +25,6 @@ import {
 	Judgment,
 	WorkflowOutputs,
 	decodeGraph,
-	triggerContext,
 	walkGraph,
 } from "@checkfu/domain/Automation"
 import type { AutomationGraph } from "@checkfu/domain/Automation"
@@ -109,6 +110,11 @@ const makeDeploymentRunListingRow = (input: {
 	session_status_seq: null,
 	session_requires_action: null,
 })
+
+const INTERNAL_ERROR_MESSAGE =
+	"The run stopped because of an error inside Checkfu. Check what its last step did, then rerun it."
+const INTERRUPTED_MESSAGE =
+	"The run was interrupted three times within 15 minutes, so it was stopped. Check what its last step did, then rerun it."
 
 const isRetryableRpcFailure = Schema.is(
 	Schema.TaggedStruct("RpcCallError", {
@@ -521,12 +527,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				baseGraph.start
 			const graph: AutomationGraph = { ...baseGraph, start: effectiveStart }
 
-			const triggerCtx = () =>
-				triggerContext({
-					trigger: toDomainTrigger(params.trigger.trigger_type),
-					scheduled_at: params.trigger.scheduled_at,
-					...(params.trigger.delivery === undefined ? {} : { delivery: params.trigger.delivery }),
-				})
+			const triggerCtx = () => storedTriggerContext(params.trigger)
 
 			const judge = (
 				node: string,
@@ -642,17 +643,28 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						)
 						return
 					}
-					const message = defect instanceof Error ? defect.message : String(defect)
-					yield* Effect.logError("AutomationRunExecutor defect", params.runId, defect)
+					const last = yield* automations
+						.forRun(params.runId)
+						.getDetails()
+						.pipe(
+							Effect.map(({ progress_json }) => parseRunProgress(progress_json).steps.at(-1)),
+							Effect.catchDefect(() => Effect.undefined),
+						)
+					yield* Effect.logError(
+						"AutomationRunExecutor defect",
+						params.runId,
+						`after step ${last?.node ?? "none"}`,
+						defect,
+					)
 					yield* settleRunOutcome(
 						params,
 						"failed",
 						"failed",
 						{
 							public_status: "failed",
-							error: { type: "workflow_internal_error", message },
+							error: { type: "workflow_internal_error", message: INTERNAL_ERROR_MESSAGE },
 						},
-						message,
+						INTERNAL_ERROR_MESSAGE,
 					)
 				}),
 			),
@@ -817,7 +829,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const { unread_output } = parseRunPosition(position_json)
 			const error =
 				unread_output === undefined
-					? { type: "recovery_exhausted", message: RECOVERY_STRIKE_EXHAUSTED_MESSAGE }
+					? { type: "recovery_exhausted", message: INTERRUPTED_MESSAGE }
 					: outputUnread(unread_output)
 			yield* settleRunOutcome(
 				{

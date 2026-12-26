@@ -1,3 +1,5 @@
+import { DASHBOARD_KEY_HEADER } from "../session-scope.ts"
+import { visitWithKey } from "../src/signed-in-key.ts"
 import { Router } from "effect/ui"
 import { BrowserHost } from "effect/ui/html"
 import { within } from "@testing-library/dom"
@@ -19,10 +21,14 @@ interface ApiReply {
 	readonly headers?: HeadersInit
 }
 
+export const signedInKey = { [DASHBOARD_KEY_HEADER]: "fixture-key-name" }
+
 export const stubApi = (
 	reply: (request: Request) => ApiReply | Promise<ApiReply>,
 ): ReadonlyArray<Request> => {
 	const sent: Array<Request> = []
+	// A page mounted on its own has no Dashboard around it that asked for the session.
+	visitWithKey(new Response(null, { headers: signedInKey }))
 	vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
 		const sentBody: unknown = typeof init.body === "string" ? JSON.parse(init.body) : undefined
 		const request = {
@@ -35,6 +41,9 @@ export const stubApi = (
 		const { status = 200, body, headers } = await reply(request)
 		const replyHeaders = new Headers(headers)
 		replyHeaders.set("content-type", "application/json")
+		if (path === "/auth/session" || path === "/auth/sign-in") {
+			replyHeaders.set(DASHBOARD_KEY_HEADER, signedInKey[DASHBOARD_KEY_HEADER])
+		}
 		return new Response(status === 204 ? null : JSON.stringify(body), {
 			status,
 			headers: replyHeaders,

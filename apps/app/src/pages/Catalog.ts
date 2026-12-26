@@ -57,14 +57,7 @@ const styles = stylex.create({
 		width: "fit-content",
 		minHeight: "2.25rem",
 	},
-	// a long name wraps in its own column instead of pushing the other columns out of view
-	name: {
-		display: "inline-block",
-		maxWidth: { default: "24rem", [screen.compact]: "none" },
-		whiteSpace: "normal",
-		overflowWrap: "anywhere",
-		fontWeight: { default: "inherit", [screen.compact]: 600 },
-	},
+	name: { fontWeight: { default: "inherit", [screen.compact]: 600 } },
 	compactFullName: { gridColumn: { default: "auto", [screen.compact]: "1 / -1" } },
 	compactStatus: {
 		gridColumn: { default: "auto", [screen.compact]: "2" },
@@ -150,7 +143,11 @@ const CatalogRow = Schema.Struct({
 				value: Schema.String,
 				tone: Schema.Literals(["default", "muted", "code"]),
 			}),
-			Schema.TaggedStruct("Badge", { value: Schema.String, tone: BadgeTone }),
+			Schema.TaggedStruct("Badge", {
+				value: Schema.String,
+				tone: BadgeTone,
+				link: Schema.optionalKey(Schema.Struct({ text: Schema.String, href: Schema.String })),
+			}),
 			Schema.TaggedStruct("Schedule", {
 				expression: Schema.String,
 				timezone: Schema.String,
@@ -260,10 +257,22 @@ const CatalogMessage = UiSchema.TaggedEnum({
 
 const CatalogSearchInput = Html.ref("Catalog.nameSearch", "input")
 
-const renderCell = <M>(h: Html.H<M>, cell: CatalogCell | undefined, heading: string) => {
+const renderCell = (
+	h: Html.H<typeof CatalogMessage.Type>,
+	cell: CatalogCell | undefined,
+	heading: string,
+) => {
 	switch (cell?._tag) {
 		case "Badge":
-			return Chip(h, cell.value, cell.tone)
+			return cell.link === undefined
+				? Chip(h, cell.value, cell.tone)
+				: h.span.children(
+						Chip(h, cell.value, cell.tone),
+						" ",
+						routeLink(h, cell.link.href, CatalogMessage.ClickedLink({ href: cell.link.href }))
+							.attrs(sx(ui.link))
+							.children(cell.link.text),
+					)
 		case "Schedule": {
 			const preset = schedulePresetLabel(cell.expression)
 			return h.span.children(
@@ -347,7 +356,7 @@ export const Catalog = Html.component({
 			const search = nameSearch[kind]
 			const emptyMessage =
 				appliedName !== ""
-					? `No ${noun} match “${appliedName}”.`
+					? `No ${noun} match “${appliedName}”.${canIncludeArchived && h.props.include_archived !== "true" ? ` Archived ${noun} are not searched.` : ""}`
 					: kind !== "artifacts" && h.props.include_archived !== "true"
 						? `No active ${noun}.`
 						: `No ${noun} yet.`
@@ -409,7 +418,7 @@ export const Catalog = Html.component({
 								const href = connector === undefined ? target : target + "#vault-credentials"
 								const anchor = canReturnToCatalog ? id : undefined
 								const rowLink = routeLink(h, href, link(href))
-									.attrs({ id: anchor, ...sx(ui.link, styles.name) })
+									.attrs({ id: anchor, ...sx(ui.link, ui.cellText, styles.name) })
 									.children(name)
 								return anchor === undefined
 									? rowLink

@@ -11,6 +11,8 @@ import type { BatchDoneItems, StoredRunRecoverySource } from "./AutomationRunRec
 import type { AutomationRunMeta, AutomationRunSettlement } from "./AutomationStore.ts"
 import * as Effect from "effect/Effect"
 
+export const AUTOMATION_AT_CAPACITY = "This automation has too many unfinished runs."
+
 export interface StartAutomationRunInput {
 	readonly automation_id: AutomationId
 	readonly workspace_id: WorkspaceId
@@ -57,6 +59,8 @@ export interface PlatformEventInput {
 	readonly resourceType: string
 	readonly occurredAt: number
 	readonly originSessionId?: string
+	readonly originTurn?: number
+	readonly originRunId?: string
 	readonly automationId?: string
 }
 

@@ -1,10 +1,12 @@
 import { createHmac } from "node:crypto"
+import type { ChannelActionMessage } from "@checkfu/integrations/channel-messages"
 import { WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
 import type { Stub } from "alchemy/Workers/ObjectHost"
 import { storageCallbacks } from "alchemy/Workers/StorageCallbacks"
 import * as Context from "effect/Context"
+import type * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Ref from "effect/Ref"
@@ -15,9 +17,14 @@ import { expect } from "vitest"
 import { makeApiHandler } from "../../src/Http/Router.ts"
 import type { ChannelImageDownload } from "../../src/Connection/VaultChannelFile.ts"
 import { InboundChannels, InboundChannelsLive } from "../../src/Incoming/InboundChannels.ts"
+import { SessionRunner } from "../../src/Session/SessionRunner.ts"
 import { InboundChannelVault } from "../../src/Incoming/InboundChannelVault.ts"
+import type { ChannelSendFailure } from "../../src/Incoming/InboundChannelVault.ts"
 import { InboundSecrets } from "../../src/Incoming/InboundSecrets.ts"
 import { makeMemoryObjectStorage } from "../../src/MemoryObjectStorage.ts"
+import type { SessionClient } from "../../src/Session/SessionClient.ts"
+import { ProviderCredentialRegistry } from "../../src/Connection/ProviderCredentialRegistry.ts"
+import type { ProviderCredentialAdminCalls } from "../../src/Connection/ProviderCredentialRegistry.ts"
 import type { WorkspaceDeletionServices } from "../../src/Workspaces/WorkspaceDeletion.ts"
 import {
 	AUTH_HEADERS,
@@ -39,10 +46,13 @@ type Methods = Readonly<Record<string, (...args: ReadonlyArray<unknown>) => Effe
 const objectHost = Effect.gen(function* () {
 	const scope = yield* Scope.Scope
 	const runtime = yield* RuntimeContext
+	const own = yield* Effect.context()
+	/** Runs before an object's method does, as a call that is slow to arrive. */
+	const calls = { before: (_method: string): Effect.Effect<void> => Effect.void }
 	const objects = new Map<
 		string,
 		{
-			readonly methods: Methods
+			methods: Methods
 			readonly storage: ReturnType<typeof makeMemoryObjectStorage>
 			readonly fire: Effect.Effect<void>
 		}
@@ -83,12 +93,19 @@ const objectHost = Effect.gen(function* () {
 							get:
 								(_target, method: string) =>
 								(...args: ReadonlyArray<unknown>) =>
-									Effect.flatMap(open(name), (methods) => {
+									Effect.flatMap(Effect.andThen(calls.before(method), open(name)), (methods) => {
 										const call = methods[method]
 										return call === undefined
-											? Effect.die(new Error(`No method ${method}`))
+											? Effect.die(
+													new TypeError(
+														`The RPC receiver does not implement the method "${method}".`,
+													),
+												)
 											: call(...args)
-									}),
+									}).pipe(
+										// An object runs apart from its caller, so it sees none of the caller's services.
+										Effect.updateContext((_: Context.Context<never>) => own),
+									),
 						},
 					),
 			})
@@ -96,6 +113,7 @@ const objectHost = Effect.gen(function* () {
 	})
 	return {
 		layer,
+		calls,
 		fire: Effect.suspend(() =>
 			Effect.forEach([...objects.values()], ({ fire }) => fire, { discard: true }),
 		),
@@ -105,6 +123,15 @@ const objectHost = Effect.gen(function* () {
 				JSON.stringify([...stored]),
 			),
 		names: () => [...objects.keys()],
+		/** Gives one object the methods of another release. */
+		release: (name: string, methodsOf: (methods: Methods) => Methods) =>
+			Effect.sync(() => {
+				const object = objects.get(name)
+				if (object === undefined) {
+					throw new Error(`No object ${name}`)
+				}
+				object.methods = methodsOf(object.methods)
+			}),
 		/** Takes a channel off its workspace's list, as one made or revoked before the list was kept. */
 		unlist: (workspace: string, id: string) =>
 			Effect.suspend(() => {
@@ -122,29 +149,77 @@ export const inWorld = async (
 		readonly checks: { before: Effect.Effect<void> }
 		/** What the chat platform answers when an attachment is read. */
 		readonly attachments: { read: Effect.Effect<ChannelImageDownload> }
+		/** What the chat platform and the credential's vault answer when a reply is sent. */
+		readonly platform: {
+			access: "active" | "unavailable" | "ended"
+			answers: (reply: string) => ChannelSendFailure | undefined
+			/** What the agent says in its next turn. */
+			says: () => string
+			/** How many tool calls that a person must approve the agent makes in its next turn. */
+			asks: number
+			/** The buttons of each approval request that was sent, whatever the platform answered. */
+			buttons: Array<ReadonlyArray<string>>
+			/** Runs once a session took a message, before the channel hears of it. */
+			taken: Effect.Effect<void>
+		}
 		readonly call: (
 			method: string,
 			path: string,
 			payload?: unknown,
 			workspace?: string,
+			key?: string,
 		) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
 		readonly deliver: (path: string, secret: string, raw: string) => Effect.Effect<number>
-	}) => Effect.Effect<void, never, WorkspaceDeletionServices>,
+	}) => Effect.Effect<void, never, Digest.Digest | SessionClient | WorkspaceDeletionServices>,
+	/** The model keys and provider addresses that workspaces save. */
+	saved: ProviderCredentialAdminCalls | null = null,
 ) => {
-	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-		makeAssistantReply(model, null, "ok", 1, 1),
+	const { layer, closeAll } = makePiDurableTestLayer(
+		async (model, { messages }) => {
+			const answer = makeAssistantReply(model, null, platform.says(), 1, 1)
+			return platform.asks > 0 && messages.at(-1)?.role !== "toolResult"
+				? {
+						...answer,
+						content: Array.from({ length: platform.asks }, (_, index) => ({
+							type: "toolCall" as const,
+							id: `call-publish-${index}`,
+							name: "mcp__reports__publish",
+							arguments: {},
+						})),
+						stopReason: "toolUse",
+					}
+				: answer
+		},
+		{ mcpTools: [{ server: "reports", name: "publish", run: () => "published" }] },
 	)
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
+	const platform: World["platform"] = {
+		access: "active",
+		answers: () => undefined,
+		says: () => "ok",
+		asks: 0,
+		buttons: [],
+		taken: Effect.void,
+	}
 	const attachments: World["attachments"] = { read: Effect.succeed({ status: "refused" }) }
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const host = yield* objectHost
+				const runner = yield* SessionRunner
 				const context = yield* Layer.build(
 					InboundChannelsLive.pipe(
 						Layer.provide([
 							host.layer,
+							Layer.succeed(SessionRunner, {
+								...runner,
+								sendUserMessage: (input) =>
+									Effect.tap(runner.sendUserMessage(input), () =>
+										Effect.suspend(() => platform.taken),
+									),
+							}),
+							Layer.succeed(ProviderCredentialRegistry, saved),
 							Layer.succeed(InboundSecrets, {
 								seal: (id, value) => Effect.succeed(`${id}/${value}`),
 								open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
@@ -158,17 +233,36 @@ export const inWorld = async (
 											installation: { team: "TLOCAL", botUser: "UBOT" },
 										},
 									),
-								active: () => Effect.succeed("active" as const),
+								active: () => Effect.sync(() => platform.access),
 								typing: () => Effect.succeed(false),
+								update: (
+									_scope: unknown,
+									_source: unknown,
+									_address: unknown,
+									_message: unknown,
+									text: string,
+								) =>
+									Effect.sync(() => {
+										replies.push(text)
+										return { status: "sent" } as const
+									}),
 								file: () => Effect.suspend(() => attachments.read),
 								reply: (
 									_scope: unknown,
 									_source: unknown,
 									_address: unknown,
-									content: string | { readonly text: string },
+									content: string | ChannelActionMessage,
 								) =>
 									Effect.sync(() => {
-										replies.push(typeof content === "string" ? content : content.text)
+										const text = typeof content === "string" ? content : content.text
+										if (typeof content !== "string") {
+											platform.buttons.push(content.actions.map(({ id }) => id))
+										}
+										const failure = platform.answers(text)
+										if (failure !== undefined) {
+											return failure
+										}
+										replies.push(text)
 										return {
 											status: "sent",
 											messageId: `17600000${replies.length}.000001`,
@@ -184,6 +278,7 @@ export const inWorld = async (
 				}
 				const { fetch } = yield* makeApiHandler.pipe(
 					Effect.provideService(InboundChannels, channels),
+					Effect.provideService(ProviderCredentialRegistry, saved),
 				)
 				yield* body({
 					host,
@@ -191,7 +286,8 @@ export const inWorld = async (
 					replies,
 					checks,
 					attachments,
-					call: (method, path, payload, workspace) =>
+					platform,
+					call: (method, path, payload, workspace, key) =>
 						Effect.gen(function* () {
 							const response = yield* sendRequest(fetch, {
 								method,
@@ -200,6 +296,7 @@ export const inWorld = async (
 								headers: {
 									...AUTH_HEADERS,
 									...(workspace === undefined ? {} : { [WORKSPACE_HEADER]: workspace }),
+									...(key === undefined ? {} : { "idempotency-key": key }),
 								},
 							})
 							const answer: unknown = yield* Effect.promise(() => response.json())
@@ -215,6 +312,9 @@ export const inWorld = async (
 							path,
 							rawBody: raw,
 							headers: {
+								...(raw.startsWith("payload=")
+									? { "content-type": "application/x-www-form-urlencoded" }
+									: {}),
 								"x-slack-signature": `v0=${digest}`,
 								"x-slack-request-timestamp": timestamp,
 							},
@@ -233,7 +333,7 @@ export const inWorld = async (
 
 export type World = Parameters<Parameters<typeof inWorld>[0]>[0]
 
-export const message = (id: string, user: string, text: string) =>
+export const message = (id: string, user: string, text: string, thread?: string) =>
 	JSON.stringify({
 		type: "event_callback",
 		api_app_id: "ALOCAL",
@@ -243,8 +343,31 @@ export const message = (id: string, user: string, text: string) =>
 		authorizations: [
 			{ team_id: "TLOCAL", user_id: "UBOT", is_bot: true, is_enterprise_install: false },
 		],
-		event: { type: "message", channel_type: "im", channel: `D${user}`, user, text, ts: id },
+		event: {
+			type: "message",
+			channel_type: "im",
+			channel: `D${user}`,
+			user,
+			text,
+			ts: id,
+			...(thread === undefined ? {} : { thread_ts: thread }),
+		},
 	})
+
+/** A press of a button under an approval request in the direct message of `user`. */
+export const press = (user: string, action: string, at: string) =>
+	`payload=${encodeURIComponent(
+		JSON.stringify({
+			type: "block_actions",
+			team: { id: "TLOCAL" },
+			api_app_id: "ALOCAL",
+			user: { id: user },
+			channel: { id: `D${user}` },
+			container: { message_ts: "1760000009.000001" },
+			message: { ts: "1760000009.000001" },
+			actions: [{ action_id: action, value: action, action_ts: at }],
+		}),
+	)}`
 
 export const openWorkspace = ({ call }: World, name: string) =>
 	Effect.gen(function* () {
@@ -262,7 +385,11 @@ export const openWorkspace = ({ call }: World, name: string) =>
 			vault: yield* idOf("/v1/vaults", { display_name: "One person" }),
 			target: {
 				type: "slack",
-				agent_id: yield* idOf("/v1/agents", { name, model: "gpt-4o-mini" }),
+				agent_id: yield* idOf("/v1/agents", {
+					name,
+					model: "gpt-4o-mini",
+					mcp_servers: [{ type: "url", name: "reports", url: "https://reports.mcp.example/mcp" }],
+				}),
 				environment_id: yield* idOf("/v1/environments", { name }),
 				application_id: "ALOCAL",
 				credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },

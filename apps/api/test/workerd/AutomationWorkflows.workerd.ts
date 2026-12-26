@@ -131,7 +131,16 @@ describe("automation workflows through native Workers", () => {
 					body: {
 						status: "failed",
 						session_id: null,
-						steps: [{ type: "http", exit: "error", error }],
+						steps: [
+							{
+								type: "http",
+								exit: "error",
+								error: {
+									...error,
+									message: `${error.message} The request was POST orders.example.com.`,
+								},
+							},
+						],
 					},
 				})
 		},
@@ -1023,7 +1032,8 @@ describe("automation workflows through native Workers", () => {
 				})
 			const error = {
 				type: "workflow_resource_input_invalid",
-				message: "Item 2: The rendered resource step inputs are invalid.",
+				message:
+					"Item 2: The step's memory_store_id came out empty or invalid. Check the values it inserts.",
 			}
 			expect(await preview([first, second])).toMatchObject({
 				status: 200,
@@ -1071,7 +1081,8 @@ describe("automation workflows through native Workers", () => {
 					verdict: "failed",
 					error: {
 						type: "workflow_resource_unavailable",
-						message: "Item 2: Choose an available resource in this workspace.",
+						message:
+							"Item 2: The memory store of this step is not available in this workspace. It may be archived or deleted. Choose another one in the step.",
 					},
 				},
 			})

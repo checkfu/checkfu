@@ -1,4 +1,4 @@
-import { isBranchSetUp, isWaitResolution } from "./AutomationRunDrive.ts"
+import { isRunSetUp, isWaitResolution } from "./AutomationRunDrive.ts"
 import type { ReusedBranch, ExecuteGraphRunParams, WaitResolution } from "./AutomationRunDrive.ts"
 import { AutomationId } from "@checkfu/domain/Automation"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -21,6 +21,7 @@ import {
 	parseRunTrigger,
 	parseRunPosition,
 	parseRunProgress,
+	withOpeningError,
 } from "./AutomationRunRecords.ts"
 import type {
 	ChildRunOutcome,
@@ -53,6 +54,7 @@ const childOutcomeToResult = (
 	childRunId: string,
 	outcome: ChildRunOutcome,
 	timedOut: boolean,
+	failedStep?: string,
 ): Result.Result<
 	Schema.Json,
 	{ readonly error_type: string; readonly message: string; readonly unrecoverable: boolean }
@@ -70,7 +72,7 @@ const childOutcomeToResult = (
 			message:
 				outcome.error_type !== undefined && outcome.error !== undefined
 					? outcome.error
-					: `Child run ${childRunId} ${outcome.status}${outcome.error === undefined ? "." : ` (${outcome.error}).`}`,
+					: `Child run ${childRunId} ${outcome.status}${failedStep === undefined ? "" : ` at step ${failedStep}`}${outcome.error === undefined ? "." : `: ${outcome.error}`}`,
 			unrecoverable: outcome.unrecoverable ?? false,
 		})
 	}
@@ -82,7 +84,9 @@ const childOutcomeToResult = (
 }
 
 const inlineOutcomeToResult = (
+	path: string,
 	outcome: ChildRunOutcome,
+	failedStep: string | undefined,
 ): Result.Result<
 	Schema.Json,
 	{ readonly error_type: string; readonly message: string; readonly unrecoverable: boolean }
@@ -90,7 +94,7 @@ const inlineOutcomeToResult = (
 	if (outcome.status === "failed") {
 		return Result.fail({
 			error_type: outcome.error_type ?? "workflow_branch_failed",
-			message: outcome.error ?? "The inline branch failed.",
+			message: `Path ${path}${failedStep === undefined ? "" : `, step ${failedStep}`}: ${outcome.error ?? "The path failed."}`,
 			unrecoverable: outcome.unrecoverable ?? false,
 		})
 	}
@@ -106,6 +110,17 @@ const inlineOutcomeToResult = (
 			? { status: "succeeded", result: outcome.result ?? null }
 			: { status: outcome.status },
 	)
+}
+
+const stepsOf = (progressJson: string, { error, error_type }: ChildRunOutcome) =>
+	withOpeningError(
+		parseRunProgress(progressJson).steps,
+		error === undefined ? undefined : { type: error_type ?? "workflow_error", message: error },
+	)
+
+const failedStepOf = (steps: ReadonlyArray<AutomationRunStep>): string | undefined => {
+	const last = steps.at(-1)
+	return last?.error === undefined ? undefined : last.node
 }
 
 /** Takes a run up again: after what it waited for, or where a drive of it was cut. */
@@ -124,6 +139,22 @@ export const makeRunResume = ({
 	readonly requestCancel: AutomationRunExecutorService["requestCancel"]
 	readonly eraseRun: AutomationRunExecutorService["eraseRun"]
 }) => {
+	const failedStepOfChild = (childRunId: string, outcome: ChildRunOutcome) =>
+		automations
+			.forRun(childRunId)
+			.getDetails()
+			.pipe(
+				Effect.map(({ progress_json }) => failedStepOf(stepsOf(progress_json, outcome))),
+				// The name only adds to the text: an unreachable or unreadable child must not hold its parent.
+				Effect.catchDefect(() => Effect.undefined),
+			)
+
+	const childResult = (childRunId: string, outcome: ChildRunOutcome, timedOut = false) =>
+		Effect.map(
+			outcome.status === "failed" ? failedStepOfChild(childRunId, outcome) : Effect.undefined,
+			(failedStep) => childOutcomeToResult(childRunId, outcome, timedOut, failedStep),
+		)
+
 	const readJoinedBranches = (
 		branches: ReadonlyArray<StoredPendingParallelBranch>,
 		rowByBranchId: ReadonlyMap<string, RunForkBranchRecord>,
@@ -173,17 +204,17 @@ export const makeRunResume = ({
 				const outcome = parsedOutcome ?? (yield* readChildRunOutcome(branch.run_id))
 				if (branch.kind === "inline") {
 					const branchDetails = yield* automations.forRun(branch.run_id).getDetails()
-					const branchProgress = parseRunProgress(branchDetails.progress_json)
-					branchStepsMap[branch.run_id] = branchProgress.steps
+					const branchSteps = stepsOf(branchDetails.progress_json, outcome)
+					branchStepsMap[branch.run_id] = branchSteps
 					resumedBranches.push({
 						name: branch.name,
 						branch_id: branch.run_id,
-						result: inlineOutcomeToResult(outcome),
+						result: inlineOutcomeToResult(branch.name, outcome, failedStepOf(branchSteps)),
 					})
 				} else {
 					resumedBranches.push({
 						name: branch.name,
-						result: childOutcomeToResult(branch.run_id, outcome, false),
+						result: yield* childResult(branch.run_id, outcome),
 					})
 				}
 			}
@@ -273,7 +304,7 @@ export const makeRunResume = ({
 				const childOutcome = input.timedOut
 					? ({ status: "cancelled" } satisfies ChildRunOutcome)
 					: yield* readChildRunOutcome(pendingJoin.child_run_id)
-				const result = childOutcomeToResult(pendingJoin.child_run_id, childOutcome, input.timedOut)
+				const result = yield* childResult(pendingJoin.child_run_id, childOutcome, input.timedOut)
 				yield* driveInBackground({
 					runId: input.runId,
 					rootRunId,
@@ -303,7 +334,7 @@ export const makeRunResume = ({
 				const childOutcome = input.timedOut
 					? ({ status: "cancelled" } satisfies ChildRunOutcome)
 					: yield* readChildRunOutcome(pendingJoin.child_run_id)
-				const currentChildRes = childOutcomeToResult(
+				const currentChildRes = yield* childResult(
 					pendingJoin.child_run_id,
 					childOutcome,
 					input.timedOut,
@@ -490,8 +521,9 @@ export const makeRunResume = ({
 			const sent = position.active_session
 			const progress = parseRunProgress(details.progress_json)
 			const isInlineBranch = trigger.is_inline_branch === true || runId.startsWith("wfbranch_")
-			// its fork was cut before it gave the branch its inputs, and does so when it is taken up
-			if (isInlineBranch && !isBranchSetUp(position)) {
+			// Its start was cut before the run had its details, as v0.0.9 stores them on their own. A
+			// fork gives its branch them when it is taken up; any other run ends by its strikes.
+			if (!isRunSetUp(position)) {
 				return undefined
 			}
 			const marked = position.in_flight

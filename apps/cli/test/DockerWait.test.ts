@@ -16,11 +16,13 @@ import { serve } from "../src/SelfHosted/Serve.ts"
 /**
  * A docker whose containers are files. `docker run` of a name with a `stuck-` file makes the
  * container and never returns, also not on SIGTERM; `docker rm` of it fails. With a `conflict`
- * file, Docker holds a name that `docker inspect` does not show yet.
+ * file, Docker holds a name that `docker inspect` does not show yet. With a `down` file, every
+ * command fails with the text in it, as when Docker does not run; with a `lost` file, only `exec` does.
  */
 const FAKE_DOCKER = `#!/bin/sh
 cd "$(dirname "$0")" || exit 1
 echo "$*" >> calls
+[ -e down ] && echo "$(cat down)" >&2 && exit 1
 for last; do :; done
 case "$1" in
 inspect)
@@ -41,6 +43,9 @@ run)
 		trap '' TERM
 		while :; do sleep 0.1; done
 	fi ;;
+exec)
+	[ -e lost ] && echo "$(cat lost)" >&2 && exit 1
+	[ -e "made-$2" ] || { echo "Error response from daemon: No such container: $2" >&2; exit 1; } ;;
 rm)
 	[ -e "stuck-$last" ] && exit 1
 	rm -f "made-$last" ;;
@@ -242,6 +247,55 @@ describe("a Docker command that does not return", () => {
 			}).pipe(Effect.scoped, Effect.flip)
 			expect(logged.join("\n")).toContain("Docker is pulling the image sandbox:test")
 			expect(failure.message).toContain("pull access denied for sandbox")
+		}).pipe(Effect.provide(NodeServices.layer)),
+	)
+
+	it.live.each([
+		"Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?",
+		"failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct",
+		"error during connect: Get http://docker/v1.51/containers/x/json: EOF",
+	])("is not the session command's own answer when Docker does not run: %s", (said) =>
+		Effect.gen(function* () {
+			writeFileSync(file("down"), said)
+			const machines = yield* makeMachines
+			const failure = yield* Effect.flip(
+				machines.exec("ses_a", { argv: ["true"], cwd: null, env: {}, stdin: undefined }),
+			)
+			expect(failure.message).toBe(`Docker does not answer on the runner's machine: ${said}`)
+		}).pipe(Effect.provide(NodeServices.layer)),
+	)
+
+	it.live("says that a command may have run when Docker went away only while it ran", () =>
+		Effect.gen(function* () {
+			writeFileSync(file("lost"), "error during connect: EOF")
+			const machines = yield* makeMachines
+			yield* machines.start("ses_a")
+			const ran = yield* machines.exec("ses_a", {
+				argv: ["true"],
+				cwd: null,
+				env: {},
+				stdin: undefined,
+			})
+			expect(ran.exitCode).toBe(1)
+			expect(new TextDecoder().decode(ran.stderr)).toBe(
+				"error during connect: EOF\n\nThe command may or may not have run.\n",
+			)
+		}).pipe(Effect.provide(NodeServices.layer)),
+	)
+
+	it.live("says once when it is asked for a session whose container it never had", () =>
+		Effect.gen(function* () {
+			const machines = yield* makeMachines
+			const command = { argv: ["true"], cwd: null, env: {}, stdin: undefined }
+			yield* machines.start("ses_own")
+			rmSync(file("made-checkfu-env_1-ses_own"))
+			yield* Effect.flip(machines.exec("ses_own", command))
+			expect(logged).toEqual([])
+			yield* Effect.flip(machines.exec("ses_a", command))
+			yield* Effect.flip(machines.exec("ses_b", command))
+			expect(logged).toEqual([
+				"This machine has no container for session ses_a. An earlier runner may have ended with it, or another machine runs a runner with the same name (r1): give each machine its own --runner-id.",
+			])
 		}).pipe(Effect.provide(NodeServices.layer)),
 	)
 

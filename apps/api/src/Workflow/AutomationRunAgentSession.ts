@@ -16,7 +16,6 @@ import {
 	erasedOutputRead,
 	renderStartingMessage,
 	startingMessage,
-	triggerContext,
 } from "@checkfu/domain/Automation"
 import type { MessageRefusal } from "../Session/SessionDoDef.ts"
 import type { AutomationId } from "@checkfu/domain/Automation"
@@ -35,7 +34,7 @@ import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AutomationClientService } from "./AutomationClient.ts"
 import type { AutomationConfigRecord, AutomationDetailsRecord } from "./AutomationStore.ts"
-import { toDomainTrigger, parseRunPosition } from "./AutomationRunRecords.ts"
+import { storedTriggerContext, parseRunPosition } from "./AutomationRunRecords.ts"
 import type { StoredRunTrigger, StoredRunPosition } from "./AutomationRunRecords.ts"
 import type { makeRunUsage } from "./AutomationRunUsage.ts"
 
@@ -48,6 +47,30 @@ const SETTLEMENT_EVENTS = [
 	"session.status_idle",
 	"session.status_terminated",
 ]
+
+const stoppedTurns = new Map([
+	[
+		"interrupted",
+		"The agent's turn was interrupted before it finished. Rerun it if that was not intended.",
+	],
+	["retries_exhausted", "The agent's turn failed. Open its Session for the error."],
+	[
+		"budget_reached",
+		"A budget that applies to the agent's turn is spent, so the turn was stopped. Raise the budget or wait for its next period.",
+	],
+	[
+		"budget_unavailable",
+		"The spend of the agent's turn could not be checked against its budget, so the turn was stopped. Try again later.",
+	],
+	[
+		"refusal",
+		"The model refused the request, or the agent repeated one tool call too often. Open its Session to see which.",
+	],
+	[
+		"tool_limit",
+		"The agent's turn made as many tool calls as the agent allows, so it was stopped.",
+	],
+])
 
 /** What a step says that found no free slot in time. */
 export const runningLimitMessage = (limit: number) =>
@@ -136,6 +159,8 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		readonly itemSpendLimit?: number
 		readonly itemOutputSchema?: Schema.JsonObject
 		readonly budgeted: boolean
+		/** The run ends here, so it ends as this Session's first turn does. */
+		readonly endsRun?: boolean
 	}): Effect.fn.Return<
 		| {
 				readonly opened: true
@@ -188,7 +213,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 			return {
 				opened: false as const,
 				error_type: "graph_unusable",
-				message: "The agent node has no prompt.",
+				message: `Step ${params.nodeId} has no prompt. Write one in the step, or a default prompt for the automation.`,
 				unrecoverable: false,
 			}
 		}
@@ -197,12 +222,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		if (erased !== undefined) {
 			return { opened: false as const, ...erased }
 		}
-		const context = () =>
-			triggerContext({
-				trigger: toDomainTrigger(params.trigger.trigger_type),
-				scheduled_at: params.trigger.scheduled_at,
-				...(params.trigger.delivery === undefined ? {} : { delivery: params.trigger.delivery }),
-			})
+		const context = () => storedTriggerContext(params.trigger)
 		const rendered =
 			params.itemPrompt === undefined
 				? renderStartingMessage(promptText, context, params.steps)
@@ -252,6 +272,8 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		// A Session reused by key spends for several runs, so no one run's budget holds it.
 		const budgetedRun =
 			params.budgeted && sessionKey === undefined ? { budget_run_id: params.rootRunId } : {}
+		const endedRun =
+			params.endsRun === true && sessionKey === undefined ? { ends_run_id: params.runId } : {}
 		// The same for every drive of the step, so the Session keeps one message.
 		const eventId = `workflow-message/${params.candidateSessionId}`
 		const sessionName = sessionKey === undefined ? "session" : "reused session"
@@ -439,6 +461,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 							node: params.nodeId,
 						},
 						...budgetedRun,
+						...endedRun,
 						agent_id: agentId,
 						agent_version: agentVersion,
 						environment_id: environmentId,
@@ -548,6 +571,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 					node: params.nodeId,
 				},
 				...budgetedRun,
+				...endedRun,
 			})
 			.pipe(Effect.result)
 		if (Result.isFailure(opened)) {
@@ -641,7 +665,7 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				...(output === undefined ? {} : { output }),
 				error: errorPayload ?? {
 					type: stopType ?? "workflow_agent_error",
-					message: "The agent did not finish the turn.",
+					message: stoppedTurns.get(stopType ?? "") ?? "The agent did not finish the turn.",
 				},
 			}
 		}

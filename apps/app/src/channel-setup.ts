@@ -274,7 +274,14 @@ type ChannelEventReason = NonNullable<
 	FetchResult<"inboundChannels.listEvents">["data"][number]["reason"]
 >
 
-export const channelEventReasons: Record<ChannelEventReason | "message_too_long", string> = {
+export const channelEventReasons: Record<
+	| ChannelEventReason
+	| "agent_archived"
+	| "workspace_paused"
+	| "turn_failed"
+	| "not_in_conversation",
+	string
+> = {
 	sender_not_admitted: "the sender is not admitted",
 	not_covered: "no rule covers the message",
 	queue_full: "too many messages were waiting",
@@ -286,4 +293,8 @@ export const channelEventReasons: Record<ChannelEventReason | "message_too_long"
 	message_too_long: `the message was over ${MAX_MESSAGE_TEXT_LENGTH.toLocaleString("en-US")} characters`,
 	message_expired: "the message expired before the agent answered",
 	session_unavailable: "the session could not take the message",
+	agent_archived: "the agent is archived",
+	workspace_paused: "the workspace is paused",
+	turn_failed: "the agent's turn failed or was stopped before it finished",
+	not_in_conversation: "the bot is not in the chat",
 }

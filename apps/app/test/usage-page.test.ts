@@ -6,7 +6,7 @@ import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
 import { Usage } from "../src/pages/Usage.ts"
 import { durationLabel, usageWindowOf, usageWindowStart } from "../src/usage-format.ts"
-import { click, mountView, stubApi } from "./native-dom.ts"
+import { click, mountRoute, mountView, settle, stubApi } from "./native-dom.ts"
 
 afterEach(() => {
 	vi.unstubAllGlobals()
@@ -113,9 +113,99 @@ it("shows the workspace's model, machine and agent usage for the window, by day 
 	expect(agents.textContent).toContain("$2.80 + 1 unpriced")
 	expect(agents.textContent).toContain("$0.20")
 	expect(agents.textContent).toContain("No agent")
+	expect(page.queryByText(/highest cost/u)).toBeNull()
 
 	await click(page.getByRole("button", { name: "Last 30 days" }))
 	await waitFor(() => expect(page.location().url).toBe("/usage?days=30"))
+})
+
+it.each(["answers", "fails"] as const)(
+	"shows no figures of the last window while the next one loads, also when it %s late",
+	async (outcome) => {
+		vi.useFakeTimers({ now: Date.parse("2026-12-19T15:00:00.000Z"), toFake: ["Date"] })
+		const held = Promise.withResolvers<void>()
+		const sent = stubApi(async ({ path }) => {
+			const url = new URL(path, "https://example.test")
+			if (url.pathname === "/auth/session") {
+				return { status: 204, body: null }
+			}
+			if (!url.pathname.startsWith("/v1/usage")) {
+				return { body: { data: [], next_page: null } }
+			}
+			const next = url.searchParams.get("from") !== "2026-12-13T00:00:00.000Z"
+			const series = url.pathname === "/v1/usage/series"
+			// The next window's totals are answered at once and only its days are held.
+			if (next && series) {
+				await held.promise
+				if (outcome === "fails") {
+					return {
+						status: 503,
+						body: { error: { type: "upstream_error", message: "The days were lost." } },
+					}
+				}
+			}
+			const summary = {
+				workspace_id: "wrk_1",
+				totals: totals(1, 200, next ? 7_000_000 : 3_000_000),
+				machine: { duration_ms: 0 },
+				agent: { duration_ms: 0 },
+			}
+			return {
+				body: series
+					? { ...summary, granularity: "day", buckets: [] }
+					: { ...summary, groups: [], data: [], next_page: null },
+			}
+		})
+		const page = await mountRoute("/usage")
+		await page.findByText("$3.00", { selector: "dd" })
+		await click(page.getByRole("button", { name: "Last 30 days" }))
+		await waitFor(() =>
+			expect(sent.filter(({ path }) => path.startsWith("/v1/usage"))).toHaveLength(4),
+		)
+		await settle()
+		expect(page.getByText("Loading usage…").getAttribute("role")).toBe("status")
+		expect(page.container.querySelectorAll("dl, table")).toHaveLength(0)
+		held.resolve()
+		if (outcome === "fails") {
+			await page.findByText(/The days were lost/u, {}, { timeout: 10_000 })
+			expect(page.container.querySelectorAll("dl, table")).toHaveLength(0)
+			return
+		}
+		await page.findByText("$7.00", { selector: "dd" })
+		expect(page.queryByText("$3.00")).toBeNull()
+	},
+)
+
+it("says when the agent table leaves agents out of the totals above it", async () => {
+	const summary = {
+		workspace_id: "wrk_1",
+		totals: totals(101, 101, 1_010_000),
+		machine: { duration_ms: 0 },
+		agent: { duration_ms: 0 },
+	}
+	stubApi(({ path }) => ({
+		body: path.startsWith("/v1/usage/series?")
+			? { ...summary, granularity: "day", buckets: [] }
+			: path.startsWith("/v1/usage?")
+				? {
+						...summary,
+						groups: Array.from({ length: 100 }, (_, n) => ({
+							key: `agent_${n}`,
+							...totals(1, 1, 10_000),
+						})),
+						groups_truncated: true,
+						data: [],
+						next_page: null,
+					}
+				: { data: [], next_page: null },
+	}))
+	const page = await mountView("/usage", (container) =>
+		BrowserHost.mountEffect(Usage, Effect.succeed({}), container),
+	)
+	const note = await page.findByText(
+		"Only the 100 agents with the highest cost are listed. The totals above include every agent.",
+	)
+	expect(note.closest("section")?.getAttribute("aria-label")).toBe("By agent")
 })
 
 it("reads a window from the address, 7 days when it names none, and starts it at midnight UTC", () => {

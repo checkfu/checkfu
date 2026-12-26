@@ -393,17 +393,20 @@ class MachineReplaced extends Data.TaggedError("MachineReplaced")<{
 		return `${REPLACED_CALL[this.call]} ${RESTORED[this.restored]} Check the files, then run the call again if it is still needed.`
 	}
 }
-const isMachineReplaced = (error: unknown): error is MachineReplaced =>
+export const isMachineReplaced = (error: unknown): error is MachineReplaced =>
 	Predicate.isTagged(error, "MachineReplaced")
 const SAVE_FAILED_NOTICE =
 	"Note: the last automatic save of this workspace failed, so recent changes in /workspace and /mnt/session/outputs exist only on the running machine until a save succeeds. Check the files if the machine restarts."
+
+const DISK_FULL_NOTICE =
+	"Note: the machine cannot write to /tmp, usually because its disk has no room left, and the workspace cannot be saved until it can. Delete files that are not needed, such as build output, caches or downloads."
 
 const HISTORY_FAILING_NOTICE = (count: number): string =>
 	`Note: the last ${count} saves of this workspace could not be committed to its history, so its files, restores and forks show an older save. Tell the user if their changes need to be kept.`
 
 const INTERRUPTED = "[Stopped: the turn was interrupted.]"
 const MACHINE_UNREACHABLE =
-	"The session's machine stopped answering during this call and could not be reached again. Try the call again; the workspace is restored from its last save if the machine was replaced."
+	"The session's machine stopped answering during this call and could not be reached again. The call may or may not have run: check the files before you run it again. The workspace is restored from its last save if the machine was replaced."
 // How long a call whose machine went away waits before each new look for it, such as while its host restarts. The
 // looks stop once the time spent looking reaches what these add up to, so a look that itself waits long is made once.
 const REOPEN_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000]
@@ -421,6 +424,9 @@ export const isMachineStartFailed = (error: unknown): error is MachineStartFaile
 /** The error a call gets when its machine may not start because the workspace is paused. */
 const MACHINE_START_PAUSED =
 	"workspace_paused: the workspace is paused and is not starting new work."
+
+export const isMachineStartPaused = (error: unknown): boolean =>
+	error instanceof Error && error.message === MACHINE_START_PAUSED
 
 export interface MachineStore {
 	readonly get: <A>(key: string) => A | undefined
@@ -559,6 +565,7 @@ export const makeWorkspaceMachine = (options: {
 	let attached: Sandbox | undefined
 	const calls = new Set<Promise<unknown>>()
 	let active = 0
+	let prewarming = false
 	const liveCommands = (incarnation: string) => {
 		const now = clock()
 		return (options.store.get<ReadonlyArray<ActiveCommand>>(COMMANDS) ?? []).filter(
@@ -1086,8 +1093,8 @@ export const makeWorkspaceMachine = (options: {
 				if (isMachineReplaced(error)) {
 					throw new MachineReplaced({ restored: error.restored, call: "stopped" })
 				}
-				if (error instanceof Error && error.message === MACHINE_START_PAUSED) {
-					throw error
+				if (isMachineStartPaused(error)) {
+					throw new Error(`${REPLACED_CALL.stopped} ${MACHINE_START_PAUSED}`, { cause: error })
 				}
 				failure = error
 			}
@@ -1298,7 +1305,12 @@ export const makeWorkspaceMachine = (options: {
 				) {
 					return false
 				}
-				attached = (await settle(signal, true)).sandbox
+				prewarming = true
+				try {
+					attached = (await settle(signal, true)).sandbox
+				} finally {
+					prewarming = false
+				}
 				return active === 0
 			}),
 		inMachine: ((call, signal?: AbortSignal, access?: SandboxCallOptions) =>
@@ -1363,6 +1375,8 @@ export const makeWorkspaceMachine = (options: {
 		engaged: (): boolean => record().phase !== "local",
 		asleep: (): boolean => record().phase === "asleep",
 		busy,
+		/** Whether it starts ahead of the first command. */
+		prewarming: (): boolean => prewarming,
 		gone,
 		awake: (): boolean => record().phase === "awake" && record().incarnation !== "",
 		command: async (
@@ -1426,7 +1440,7 @@ export const makeWorkspaceMachine = (options: {
 			) {
 				await commitCommand(ranIn)
 			}
-			const { timedOut, cut } = commandReport(exitCode, stderr)
+			const { timedOut, cut, killed, diskFull, problem } = commandReport(exitCode, stderr)
 			const text = [
 				...(stdout.trimEnd() === "" ? [] : [stdout.trimEnd()]),
 				...(interrupted()
@@ -1435,12 +1449,23 @@ export const makeWorkspaceMachine = (options: {
 						? [`[Stopped after ${settings.seconds} seconds.]`]
 						: exitCode === 0
 							? []
-							: [`[Exit code ${exitCode}.]`]),
+							: killed
+								? [
+										diskFull
+											? "[Exit code 137: killed.]"
+											: "[Exit code 137: killed, usually because the machine ran out of memory.]",
+									]
+								: [...(problem === "" ? [] : [problem]), `[Exit code ${exitCode}.]`]),
 			].join("\n")
 			const notice =
 				settings.internal === true || interrupted()
 					? []
-					: [...takeSaveFailedNotice(), ...takeHistoryFailingNotice(), ...takeSetupNotice()]
+					: [
+							...(diskFull ? [DISK_FULL_NOTICE] : []),
+							...takeSaveFailedNotice(),
+							...takeHistoryFailingNotice(),
+							...takeSetupNotice(),
+						]
 			return {
 				content: [{ type: "text", text: [...notice, text || "(no output)"].join("\n") }],
 				isError: exitCode !== 0 || interrupted(),
