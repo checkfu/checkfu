@@ -1,3 +1,4 @@
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -193,6 +194,160 @@ describe("Eval runs in a workspace that starts no work", () => {
 				}
 				expect.soft(ran).toEqual(["a", "a"])
 				expect.soft(asked).toBe(2)
+			}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll)))
+		},
+		30_000,
+	)
+
+	it.live(
+		"shows a run as it is stored to a key with sessions:read, and finishes it for one with sessions:write",
+		() => {
+			const gate = Promise.withResolvers<void>()
+			const ran: Array<string> = []
+			let asked = 0
+			const { layer, closeAll } = makePiDurableTestLayer(
+				async (model, context) => {
+					const text = extractLastUserText(context)
+					ran.push(text)
+					if (text === "slow") {
+						await gate.promise
+					}
+					return makeAssistantReply(model, null, "yes", 1, 1)
+				},
+				{
+					systemOneNetwork: async () => {
+						asked += 1
+						return Response.json({
+							answers: { answer: { type: "noul", noul: 0.9 } },
+							usage: { input_tokens: 9 },
+						})
+					},
+					env: {
+						CHECKFU_API_KEY: TEST_API_KEY,
+						OPENAI_API_KEY: "sk-openai-test",
+						TYPESAFE_API_KEY: "eval-fixture",
+					},
+				},
+			)
+			return Effect.gen(function* () {
+				const tenants = yield* TenantClient
+				let cut = false
+				const { fetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(TenantClient, {
+						...tenants,
+						forTenant: (workspace) => {
+							const client = tenants.forTenant(workspace)
+							return {
+								...client,
+								createEvalRun: (input, key) =>
+									Effect.tap(client.createEvalRun(input, key), () =>
+										cut ? Effect.die(new Error("The Worker was stopped")) : Effect.void,
+									),
+							}
+						},
+					}),
+				)
+				const call = <A>(method: string, path: string, body?: unknown, key = TEST_API_KEY) =>
+					Effect.gen(function* () {
+						const response = yield* sendRequest(fetch, {
+							method,
+							path,
+							headers: { ...AUTH_HEADERS, authorization: `Bearer ${key}` },
+							...(body === undefined ? {} : { body }),
+						})
+						return {
+							status: response.status,
+							body: (yield* Effect.promise(() => response.json())) as A,
+						}
+					})
+				const keyWith = (scopes: ReadonlyArray<string>) =>
+					Effect.map(
+						call<{ readonly secret: string }>("POST", "/v1/api_keys", {
+							name: scopes.join(" "),
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							scopes,
+						}),
+						({ body }) => body.secret,
+					)
+				const reader = yield* keyWith(["sessions:read"])
+				const writer = yield* keyWith(["sessions:read", "sessions:write"])
+				const agent = (yield* call<Created>("POST", "/v1/agents", {
+					name: "Diner",
+					model: "gpt-4o-mini",
+					replies_only: true,
+				})).body.id
+				const set = (yield* call<Created>("POST", "/v1/eval_sets", {
+					name: "Manners",
+					cases: ["fast", "slow"].map((id) => ({ id, input: id })),
+					graders: [{ type: "rubric", rubric: "Does the reply ask politely?" }],
+				})).body.id
+				const start = call<EvalRun>("POST", "/v1/eval_runs", { eval_set_id: set, agent_id: agent })
+				const read = (id: string, key: string) =>
+					call<EvalRun>("GET", `/v1/eval_runs/${id}`, undefined, key)
+				const until = (done: () => boolean) =>
+					Effect.sleep("20 millis").pipe(Effect.repeat({ times: 250, until: done }))
+
+				// One run has a case that answered and one that still runs; the other's messages were never sent.
+				const half = (yield* start).body.id
+				yield* until(() => ran.length === 2)
+				for (let attempt = 0; attempt < 200; attempt++) {
+					if ((yield* read(half, reader)).body.results[0]?.run_status === "completed") {
+						break
+					}
+					yield* Effect.sleep("20 millis")
+				}
+				cut = true
+				expect((yield* start).status).toBe(500)
+				cut = false
+				const stored = Effect.map(
+					tenants.forTenant(DEFAULT_WORKSPACE_ID).listEvalRuns(DEFAULT_WORKSPACE_ID, set, {
+						limit: 10,
+					}),
+					(rows) =>
+						rows.map(({ id, cases_json, results_json }) => ({ id, cases_json, results_json })),
+				)
+				const before = yield* stored
+				const unsent = before.find(({ id }) => id !== half)?.id ?? "none"
+				const askedBefore = asked
+
+				expect.soft((yield* read(half, reader)).body).toMatchObject({
+					status: "running",
+					results: [
+						{ run_status: "completed", passed: null, grades: [] },
+						{ run_status: "running", passed: null, grades: [] },
+					],
+				})
+				expect.soft((yield* read(unsent, reader)).body).toMatchObject({
+					status: "running",
+					completed_at: null,
+					results: [{ run_status: "queued" }, { run_status: "queued" }],
+				})
+				for (const path of [
+					`/v1/eval_sets/${set}/runs`,
+					`/v1/eval_runs/${unsent}/compare?with=${half}`,
+					`/v1/agents/${agent}/instruction_suggestions?eval_set_id=${set}`,
+				]) {
+					expect.soft((yield* call("GET", path, undefined, reader)).status).toBe(200)
+				}
+				yield* Effect.sleep("200 millis")
+				expect.soft(ran).toHaveLength(2)
+				expect.soft([askedBefore, asked]).toEqual([0, 0])
+				expect.soft(yield* stored).toEqual(before)
+
+				yield* read(half, writer)
+				expect.soft(asked).toBe(1)
+				gate.resolve()
+				for (const id of [half, unsent]) {
+					let run = (yield* read(id, writer)).body
+					for (let attempt = 0; attempt < 200 && run.status !== "completed"; attempt++) {
+						yield* Effect.sleep("25 millis")
+						run = (yield* read(id, writer)).body
+					}
+					expect.soft(run).toMatchObject({ status: "completed", summary: { passed: 2, failed: 0 } })
+					expect.soft((yield* read(id, reader)).body).toEqual(run)
+				}
+				expect.soft(ran).toHaveLength(4)
+				expect.soft(asked).toBe(4)
 			}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll)))
 		},
 		30_000,

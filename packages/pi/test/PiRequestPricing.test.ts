@@ -82,6 +82,25 @@ describe("PiRequestPricing usage accounting", () => {
 		).toBeUndefined()
 	})
 
+	it("prices cached tokens as input where a list has no cache price, and keeps an operator's zero", () => {
+		const cost = {
+			input: 3,
+			output: 15,
+			cacheRead: 0,
+			cacheWrite: 0,
+			tiers: [{ inputTokensAbove: 100_000, input: 6, output: 30, cacheRead: 0, cacheWrite: 0 }],
+		}
+		const priced = (source: string) =>
+			snapshotRequestPricing({ cost }, { type: "catalog", source, explicitlyFree: false })
+		const cached = (cacheRead: number) =>
+			makeUsage({ input: 0, output: 0, cacheRead, cacheWrite: 1000 })
+		const listed = priced("builtin_catalog")
+		expect(requestCost(listed, cached(1000)).micro_usd).toBe(6000)
+		expect(requestCost(listed, cached(200_000)).micro_usd).toBe(1_206_000)
+		expect(possibleRequestCost(listed, 1000, 0)).toBe(3000)
+		expect(requestCost(priced("operator"), cached(1000)).micro_usd).toBe(0)
+	})
+
 	it("snapshots catalog pricing immutably and rejects unpriced or invalid rate tables", () => {
 		const model = makeModel()
 		const snapshot = snapshotRequestPricing(model, {

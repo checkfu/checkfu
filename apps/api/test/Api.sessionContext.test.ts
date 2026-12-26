@@ -194,6 +194,49 @@ describe("Session context", () => {
 		}
 	})
 
+	it("says why the model wrote no summary, and compacts with the same key once it can", async () => {
+		let failure: string | undefined = "400: max_tokens is too large"
+		const { layer, closeAll } = makePiDurableTestLayer((model, context) => {
+			const asked = extractLastUserText(context)
+			const reply = makeAssistantReply(model, null, `Noted: ${asked.slice(0, 40)}`, 4, 2)
+			return Promise.resolve(
+				failure !== undefined && asked.includes("Additional focus:")
+					? { ...reply, content: [], stopReason: "error" as const, errorMessage: failure }
+					: reply,
+			)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const compact = post(
+						apiFetch,
+						`/v1/sessions/${session.id}/compact`,
+						{ instructions: "Keep the color." },
+						{ "idempotency-key": "why" },
+					)
+					for (const part of ["one", "two", "three", "four", "five", "six"]) {
+						yield* ask(apiFetch, session.id, `Part ${part}: ${"filler words ".repeat(1200)}`)
+					}
+					expect(yield* compact).toMatchObject({
+						status: 409,
+						body: { error: { message: expect.stringContaining("max_tokens is too large") } },
+					})
+					failure = "529: Overloaded"
+					expect(yield* compact).toMatchObject({
+						status: 503,
+						body: { error: { message: expect.stringContaining("Compact again.") } },
+					})
+					failure = undefined
+					expect(yield* compact).toMatchObject({ status: 200, body: { changed: true } })
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("refuses both changes while a turn runs", async () => {
 		const entered = Promise.withResolvers<void>()
 		const resume = Promise.withResolvers<void>()
