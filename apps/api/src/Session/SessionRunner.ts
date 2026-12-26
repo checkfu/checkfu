@@ -404,6 +404,8 @@ export interface SessionRunnerService {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
 		readonly event_id?: string
+		/** Stops only this turn: when the session is at another one, the answer is `not_found` and nothing is stored. */
+		readonly expected_turn?: number
 		readonly actor?: string
 	}) => Effect.Effect<
 		| { readonly status: "ok"; readonly event: SessionEventRow }
@@ -2810,6 +2812,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return { result: { status: "not_found" as const }, after: null }
 					}
 					const { state, details } = snapshot
+					if (input.expected_turn !== undefined && state.turn !== input.expected_turn) {
+						return { result: { status: "not_found" as const }, after: null }
+					}
 					const runnerKey =
 						input.event_id === undefined ? undefined : `runner:evt:${input.event_id}`
 					if (runnerKey !== undefined && input.event_id !== undefined) {

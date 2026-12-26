@@ -2838,9 +2838,11 @@ describe("Automation run recovery after its driver goes silent", () => {
 	)
 
 	it.each([
-		["stops a revision that runs before its run has stored it", true],
-		["leaves another person's turn running after its own", false],
-	] as const)("a cancel of an agent step %s", async (_, revision) => {
+		["stops a revision that runs before its run has stored it", "revision"],
+		["leaves another person's turn running after its own", "after"],
+		["leaves another person's turn running that starts as it stops its own", "during"],
+	] as const)("a cancel of an agent step %s", async (_, next) => {
+		const revision = next === "revision"
 		const clockMs = 1_700_008_500_000
 		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 		const automationId = AutomationId.make("auto_cancel_turn")
@@ -2884,17 +2886,34 @@ describe("Automation run recovery after its driver goes silent", () => {
 					expect(sent?.turn).toBe(1)
 					const session_id = SessionId.make(sent?.session_id ?? "")
 					const session = sessionMem.storeFor(session_id)
-					gates[0]?.resolve()
-					yield* waitUntil(() => session.getState().status === "idle", "the first turn to end")
+					const endFirstTurn = () => {
+						gates[0]?.resolve()
+						return waitUntil(
+							() => session.getState().turn === 2 || session.getState().status === "idle",
+							"the first turn to end",
+						)
+					}
+					if (next === "during") {
+						const interrupt = runner.sendUserInterrupt
+						vi.spyOn(runner, "sendUserInterrupt").mockImplementationOnce((input) =>
+							Effect.andThen(endFirstTurn(), interrupt(input)),
+						)
+					} else {
+						yield* endFirstTurn()
+					}
 					yield* runner.sendUserMessage({
 						session_id,
 						workspace_id: WORKSPACE_ID,
 						text: "Next",
 						...(revision ? { event_id: `workflow-revision/${run_id}/ask/1` } : { actor: "bob" }),
 					})
-					expect(session.getState()).toMatchObject({ status: "running", turn: 2 })
+					expect(session.getState()).toMatchObject({
+						status: "running",
+						turn: next === "during" ? 1 : 2,
+					})
 					yield* executor.requestCancel(run_id)
 					expect(controller.store.getRun()?.status).toBe("cancelled")
+					expect(session.getState().turn).toBe(2)
 					expect(
 						session.listEvents({ types: ["user.interrupt"] }).data.map(({ turn }) => turn),
 					).toEqual(revision ? [2] : [])
@@ -2903,6 +2922,155 @@ describe("Automation run recovery after its driver goes silent", () => {
 			{ harness },
 		)
 	})
+
+	it.each([
+		["an agent step", "its workspace is paused"],
+		["an agent step", "its run's budget is spent"],
+		["a batch item", "its workspace is paused"],
+		["a batch item", "its run's budget is spent"],
+	] as const)(
+		"keeps the turn %s sent when the run is cut before it stores it and then %s",
+		async (step, then) => {
+			const kind = step === "an agent step" ? "agent" : "batch"
+			let clockMs = 1_700_008_500_000
+			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+			const automationId = AutomationId.make("auto_cut_then_refused")
+			const agent = {
+				agent: { type: "agent", id: "agnt_own", version: 1 },
+				environment_id: "env_own",
+				prompt: "From the run",
+			} as const
+			registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cut", {
+				start: "ask",
+				run_budget_micro_usd: 1000,
+				nodes: {
+					ask:
+						kind === "agent"
+							? { type: "agent", ...agent, then: { done: "done", needs_action: null, error: null } }
+							: {
+									type: "batch",
+									...agent,
+									items: "{{trigger.body.list}}",
+									then: { out: "done", error: null },
+								},
+					done: {
+						type: "end",
+						result:
+							kind === "agent" ? "{{nodes.ask.output.text}}" : "{{nodes.ask.output.done}} done",
+					},
+				},
+			})
+			const gate = Promise.withResolvers<void>()
+			let turns = 0
+			const harness: Harness["Service"] = {
+				...noopHarness,
+				runTurn: () =>
+					Effect.promise(async () => {
+						turns += 1
+						await gate.promise
+						return {
+							thinking: null,
+							text: "Answer",
+							stop_reason: { type: "end_turn" as const },
+							input_tokens: 1,
+							output_tokens: 1,
+						}
+					}),
+			}
+			// The first piece is cut at the call that would store the turn it sent.
+			let cut = false
+			cluster.setRunWrapper((run) => {
+				let silent = false
+				const stop = Effect.suspend(() => {
+					cut = true
+					silent = true
+					return Effect.never
+				})
+				return new Proxy(run, {
+					get: (object, key) => {
+						const value = object[key as keyof AutomationRunObjectShape]
+						if (typeof value !== "function") {
+							return value
+						}
+						if (silent) {
+							return () => Effect.never
+						}
+						if (cut) {
+							return value
+						}
+						if (key === "putBatchItem") {
+							return () => stop
+						}
+						if (key === "patchDetails") {
+							return (details: Parameters<typeof object.patchDetails>[0]) =>
+								JSON.stringify(details).includes(String.raw`\"active_session\":{`)
+									? stop
+									: object.patchDetails(details)
+						}
+						return value
+					},
+				})
+			})
+			await withExecutor(
+				cluster,
+				() => clockMs,
+				({ executor, tenantMem }) =>
+					Effect.gen(function* () {
+						seedAgent(tenantMem, clockMs, "agnt_own", "env_own")
+						const { directory } = tenantMem.service
+						yield* directory.createWorkspace({
+							id: WORKSPACE_ID,
+							name: "Own",
+							description: "",
+							metadata_json: "{}",
+						})
+						const { run_id } = yield* startByHand(executor, automationId, '{"list":["one"]}')
+						const { controller } = cluster.getRunEntry(run_id)
+						void controller.fireAlarm(clockMs)
+						yield* waitUntil(() => cut && turns === 1, "the piece to be cut")
+						const position = parseRunPosition(controller.store.getDetails().position_json)
+						expect(position.active_session ?? null).toBeNull()
+						expect(controller.store.listBatchItems({ node: "ask", visit: 1, limit: 1 })).toEqual([])
+						if (then === "its workspace is paused") {
+							yield* directory.updateWorkspace({
+								id: WORKSPACE_ID,
+								name: null,
+								description: null,
+								metadata_json: null,
+								admission: { paused: true, reason: "" },
+							})
+						} else {
+							controller.store.reportBudgetSpend({
+								payer_id: "another_step",
+								spent_micro_usd: 1000,
+								unpriced_requests: 0,
+							})
+						}
+						const ring = Effect.promise(() => {
+							clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
+							return controller.fireAlarm(clockMs)
+						})
+						yield* ring
+						expect(controller.store.getRun()?.status).toBe("running")
+						gate.resolve()
+						for (
+							let piece = 0;
+							piece < 5 && controller.store.getRun()?.status === "running";
+							piece += 1
+						) {
+							yield* Effect.sleep("10 millis")
+							yield* ring
+						}
+						expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject({
+							public_status: "succeeded",
+							result: kind === "agent" ? "Answer" : "1 done",
+						})
+						expect(turns).toBe(1)
+					}),
+				{ harness },
+			)
+		},
+	)
 
 	it("ends an agent step whose turn is over while another person's next turn runs", async () => {
 		let clockMs = 1_700_008_500_000

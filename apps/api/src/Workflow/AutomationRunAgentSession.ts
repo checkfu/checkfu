@@ -94,7 +94,11 @@ export const stopStepTurn = Effect.fnUntraced(function* (
 		newest !== undefined &&
 		(newest === turn || (yield* startedByStep(session, sessionId, newest)))
 	) {
-		yield* sessionRunner.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
+		yield* sessionRunner.sendUserInterrupt({
+			session_id: sessionId,
+			workspace_id: workspaceId,
+			expected_turn: newest,
+		})
 	}
 })
 
@@ -187,6 +191,17 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 	const sessionRunner = yield* SessionRunner
 	const sessionInputsOpt = yield* Effect.serviceOption(SessionInputs)
 
+	/** The turn of a step's first message, when its session has it: a run can be cut before it stores that turn. */
+	const sentTurn = Effect.fnUntraced(function* (sessionId: SessionId, workspaceId: WorkspaceId) {
+		if ((yield* sessionRunner.getSession(sessionId, workspaceId)) === null) {
+			return undefined
+		}
+		const run = yield* sessions
+			.forSession(sessionId)
+			.getRunForEvent(submittedSessionEventId(sessionId, "evt_initial_0"))
+		return run?.turn
+	})
+
 	const openAgentSession = Effect.fnUntraced(function* (params: {
 		readonly workspaceId: WorkspaceId
 		readonly automationId: AutomationId
@@ -222,22 +237,29 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				readonly unrecoverable: boolean
 		  }
 	> {
-		if (yield* tenants.workspacePaused(params.workspaceId)) {
-			return {
-				opened: false as const,
-				error_type: ERROR_CODES.workspacePaused,
-				message: "The workspace is paused and is not starting new work.",
-				unrecoverable: false,
-			}
-		}
-		const refused = params.budgeted ? yield* refusedByRunBudget(params.rootRunId) : undefined
-		if (refused !== undefined) {
-			return { opened: false as const, ...refused, unrecoverable: false }
-		}
 		const agentId = params.node?.agent?.id ?? (params.details.agent_id || null)
 		const agentVersion =
 			params.node?.agent?.version ??
 			(params.details.agent_version > 0 ? params.details.agent_version : null)
+		const refused = (yield* tenants.workspacePaused(params.workspaceId))
+			? {
+					error_type: ERROR_CODES.workspacePaused,
+					message: "The workspace is paused and is not starting new work.",
+				}
+			: params.budgeted
+				? yield* refusedByRunBudget(params.rootRunId)
+				: undefined
+		if (refused !== undefined) {
+			const turn = yield* sentTurn(params.candidateSessionId, params.workspaceId)
+			return turn === undefined || agentId === null || agentVersion === null
+				? { opened: false as const, ...refused, unrecoverable: false }
+				: {
+						opened: true as const,
+						session_id: params.candidateSessionId,
+						turn,
+						agent: { id: agentId, version: agentVersion },
+					}
+		}
 		if (agentId === null || agentVersion === null) {
 			return {
 				opened: false as const,
