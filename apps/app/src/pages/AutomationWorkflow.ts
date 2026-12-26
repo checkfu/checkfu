@@ -501,7 +501,10 @@ function invalidHttpStep(graph: Graph, drafts: Readonly<Record<string, typeof Ht
 	return undefined
 }
 
-/** The step and the empty field that a refused save names. */
+const isDefaultGraph = (graph: Graph) =>
+	canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
+
+/** The empty field that a refused save names, and its step. The starting message has none. */
 const refusedField = (
 	error: string | null,
 	graph: Graph,
@@ -511,6 +514,9 @@ const refusedField = (
 		readonly prompt: string
 	},
 ) => {
+	if (defaults.prompt === "" && error?.includes("initial_events[0]") === true) {
+		return { id: undefined, field: "workflow-prompt" }
+	}
 	for (const [id, node] of Object.entries(graph.nodes)) {
 		if (node.type !== "agent" || error?.includes(`${id}: `) !== true) {
 			continue
@@ -522,7 +528,8 @@ const refusedField = (
 			return { id, field: "workspace-environment" }
 		}
 		if (node.prompt === undefined && defaults.prompt === "") {
-			return { id, field: `workflow-${id}-prompt` }
+			// The one-step default graph has no step form: its task is the starting message.
+			return { id, field: isDefaultGraph(graph) ? "workflow-prompt" : `workflow-${id}-prompt` }
 		}
 	}
 	return undefined
@@ -2861,11 +2868,15 @@ const AutomationWorkflow = Html.component({
 					environment,
 					prompt: $.model.prompt,
 				})
-				return refused === undefined
-					? $.evolve(failed)
+				if (refused === undefined) {
+					return $.evolve(failed)
+				}
+				const focus = FocusRefusedField.make({ field: refused.field })
+				return refused.id === undefined
+					? $.evolve(failed).run(focus)
 					: $.evolve({ ...failed, selected: refused.id, map: true, removalReview: null }).run(
 							revealWorkflowCard(refused.id),
-							FocusRefusedField.make({ field: refused.field }),
+							focus,
 						)
 			},
 			Failed: ($, { error }) => $.evolve({ busy: false, error }),
@@ -2936,8 +2947,9 @@ const AutomationWorkflow = Html.component({
 							Object.values(step.tools ?? {}).some(({ target }) => target.type === "mcp")
 			})
 			const order = simpleChain(graph)
-			const defaultGraph = canonicalJson(graph) === canonicalJson(DEFAULT_AUTOMATION_GRAPH)
-			const showMap = order === null || (model.map && !defaultGraph)
+			const defaultGraph = isDefaultGraph(graph)
+			const lacksDefault = h.props.agent === null || h.props.environment === null
+			const showMap = order === null || (model.map && (!defaultGraph || lacksDefault))
 			const selected = Object.hasOwn(graph.nodes, model.selected) ? model.selected : graph.start
 			const selectedNode = graph.nodes[selected]
 			const placements = stepPlacements(graph, selected, showMap, model.stepInsertKind)

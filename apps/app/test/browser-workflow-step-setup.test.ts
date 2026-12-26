@@ -62,6 +62,36 @@ it.skipIf(!required && !chrome)(
 								})
 							: response
 					}
+					const defaults = {
+						agent: agent.id,
+						environment_id: desk.id,
+						initial_events: [
+							{
+								type: "user.message" as const,
+								content: [{ type: "text" as const, text: "Hello." }],
+							},
+						],
+					}
+					const lone = await owner.automations.create({ name: "One step", ...defaults })
+					const listed = await owner.automations.create({
+						name: "A list",
+						agent: agent.id,
+						environment_id: desk.id,
+						start: "check",
+						nodes: {
+							check: {
+								type: "if",
+								cases: [
+									{
+										when: { all: [{ value: "{{trigger.body.paid}}", op: "equals", to: true }] },
+										then: "agent",
+									},
+								],
+								else: null,
+							},
+							agent: { type: "agent", prompt: "Hello." },
+						},
+					})
 					await withDashboard(answer, (origin) =>
 						withChrome(chrome, async (browser) => {
 							const { send, evaluate } = browser
@@ -221,23 +251,29 @@ it.skipIf(!required && !chrome)(
 							expect(restored).not.toHaveProperty("agent")
 							expect(restored).not.toHaveProperty("environment_id")
 
-							// The list has no field for the step's task, so a refusal opens the map.
-							await click("Edit workflow")
-							await click("Show map")
-							await open("agent_1")
-							await text("Runs in the Automation's Environment.")
-							await fill("#workflow-agent_1-prompt", " ")
-							const erase = { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }
-							await send("Input.dispatchKeyEvent", { type: "keyDown", ...erase })
-							await send("Input.dispatchKeyEvent", { type: "keyUp", ...erase })
-							await click("Show list")
-							await until(
-								() =>
-									evaluate<boolean>(`document.getElementById("workflow-agent_1-prompt") === null`),
-								"the list",
-							)
-							await pressSave()
-							await focused("workflow-agent_1-prompt")
+							// Without its task the step is a list again, which has no form for it: a refusal opens the map.
+							const emptied = async (id: string, field: string) => {
+								await send("Page.navigate", { url: `${origin}/automations/${id}` })
+								await click("Edit workflow")
+								await open("agent")
+								await fill(`#${field}`, " ")
+								const erase = { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }
+								await send("Input.dispatchKeyEvent", { type: "keyDown", ...erase })
+								await send("Input.dispatchKeyEvent", { type: "keyUp", ...erase })
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector('[aria-label="Workflow map"] button') === null`,
+										),
+									"no map",
+								)
+								await pressSave()
+								await focused(field)
+								await click("Cancel")
+								await click("Discard changes")
+							}
+							await emptied(listed.id, "workflow-agent-prompt")
+							await emptied(lone.id, "workflow-prompt")
 						}),
 					)
 				})
