@@ -571,8 +571,8 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 
 		/**
 		 * Refuses a version that uses a skill, subagent or memory store that is gone or archived. With
-		 * the agent it is to replace, also one whose model an update could not set. What that agent has
-		 * already is not checked, as in an update.
+		 * the agent it is to replace, also one whose model an update could not set. A memory
+		 * store or the model settings that agent has already are not checked, as in an update.
 		 */
 		const requireParts = (
 			source: TenantAgentVersionRecord,
