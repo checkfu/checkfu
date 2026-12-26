@@ -224,6 +224,33 @@ def session_with_file(agent_id, path):
 
 `client.sessions.resources.add(session_id, body={...})` takes the same entry for a Session that exists.
 
+Tell the agent to write its results to `/mnt/session/outputs`. When its turn has ended, Checkfu saves them as [Files](/concepts/files#files-from-session-outputs). The save can end after `session.status_idle`, so wait until the outputs are of that turn:
+
+```python
+import time
+from checkfu import Checkfu
+
+def output_files(client, session_id, turn, seconds=240):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        outputs = client.sessions.outputs.retrieve(session_id)
+        if outputs["turn"] == turn and outputs["status"] == "saved":
+            return outputs["files"]
+        if outputs["turn"] >= turn:
+            raise RuntimeError(outputs["reason"] or f"Turn {outputs['turn']} has replaced the outputs of turn {turn}")
+        time.sleep(1)
+    raise TimeoutError(f"No outputs were saved for turn {turn}")
+
+def download_outputs(session_id, turn):
+    with Checkfu() as client:
+        return {
+            file["origin"]["path"]: client.files.download(file["id"])
+            for file in output_files(client, session_id, turn)
+        }
+```
+
+`turn` is in the `session.status_idle` event and in the run that `client.sessions.runs.create` returns. The answer holds every file in the directory, also those of earlier turns; `file["origin"]["turn"]` says when each was made. A turn that failed or was interrupted saves nothing, so check how it ended before you wait. The stop reason alone does not tell: after an interrupt it is `end_turn` too, and the event has `"interrupted": true`.
+
 Two more calls return the bytes of what an agent made:
 
 - `client.artifacts.versions.download(artifact_id, version, params={"file": "report.pdf"})` for one file of an [Artifact](/concepts/artifacts) version.
