@@ -4,7 +4,7 @@ import {
 	encodePersistedMountState,
 	hasMaterializedMounts,
 	materializeSandboxMounts,
-	memoryLeftOut,
+	mountsLeftOut,
 	syncMemoryMountsBack,
 } from "./MountMaterializer.ts"
 import type {
@@ -140,7 +140,7 @@ export const makeMachineMounts = (options: {
 			return [...unsaved, KEPT]
 		}
 		const plan = await options.load(signal)
-		leftOut = memoryLeftOut(plan)
+		leftOut = mountsLeftOut(plan)
 		const hasAny = hasMaterializedMounts(plan)
 		const { materialized } = state()
 		if (!hasAny && !materialized) {
@@ -184,7 +184,7 @@ export const makeMachineMounts = (options: {
 		},
 		/**
 		 * Runs `work` with the mounts in place; it is told which earlier memory changes were not
-		 * saved and which memory the machine lacks, and the next is told again when `work` fails.
+		 * saved and which mounted files the machine lacks, and the next is told again when `work` fails.
 		 */
 		use: async <A>(
 			signal: AbortSignal,
