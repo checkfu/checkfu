@@ -1125,6 +1125,7 @@ export type TenantObjectShape = {
 		readonly content_sha256: string
 		readonly content_size_bytes: number
 		readonly precondition: TenantMemoryWritePrecondition
+		readonly redaction?: true
 		readonly max_memories: number
 		readonly commit_id?: string | null
 		readonly session_id?: string | null
@@ -1162,6 +1163,7 @@ export type TenantObjectShape = {
 		readonly workspace_id: string
 		readonly agent_ids: ReadonlyArray<string>
 		readonly environment_ids: ReadonlyArray<string>
+		readonly saved?: ReadonlyArray<string>
 		readonly memory_stores?: ReadonlyArray<AutomationMemoryStoreRef>
 		readonly epoch?: number
 		readonly reserve?: boolean

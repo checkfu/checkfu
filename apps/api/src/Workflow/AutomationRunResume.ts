@@ -42,13 +42,19 @@ const priorItemsOf = (join: Extract<StoredPendingJoin, { readonly kind: "each_ch
 				}),
 	)
 
-const runDefaults = (
+/** The Automation as the run's start read it, whatever was edited since. */
+const detailsAtStart = (
 	current: AutomationDetailsRecord,
-	trigger: StoredRunTrigger | null,
-): AutomationDetailsRecord =>
-	trigger?.agent_id
-		? { ...current, agent_id: trigger.agent_id, agent_version: trigger.agent_version ?? 0 }
-		: current
+	trigger: StoredRunTrigger,
+): AutomationDetailsRecord => ({
+	...current,
+	revision: trigger.automation_revision,
+	agent_id: trigger.agent_id ?? "",
+	agent_version: trigger.agent_version ?? 0,
+	environment_id: trigger.environment_id ?? "",
+	text: trigger.text ?? "",
+	session_inputs_json: trigger.session_inputs ?? "{}",
+})
 
 const childOutcomeToResult = (
 	childRunId: string,
@@ -244,10 +250,10 @@ export const makeRunResume = ({
 			const trigger = parseRunTrigger(meta.triggerJson)
 			const autoStub = automations.forAutomation(meta.automationId)
 			const config = yield* autoStub.getConfig()
-			const autoDetails = runDefaults(yield* autoStub.getDetails(), trigger)
 			if (trigger === null || config === null) {
 				return
 			}
+			const autoDetails = detailsAtStart(yield* autoStub.getDetails(), trigger)
 			const isInlineBranch =
 				trigger.is_inline_branch === true || input.runId.startsWith("wfbranch_")
 			const rootRunId = trigger.root_run_id ?? input.runId
@@ -515,7 +521,7 @@ export const makeRunResume = ({
 			if (trigger === null) {
 				return undefined
 			}
-			const autoDetails = runDefaults(yield* autoStub.getDetails(), trigger)
+			const autoDetails = detailsAtStart(yield* autoStub.getDetails(), trigger)
 			// read last: a piece starts from these details without reading them again
 			const details = yield* runStub.getDetails()
 			const position = parseRunPosition(details.position_json)

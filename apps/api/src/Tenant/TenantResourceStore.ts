@@ -432,6 +432,8 @@ export interface TenantMemoryWriteInput {
 	readonly content_sha256: string
 	readonly content_size_bytes: number
 	readonly precondition: TenantMemoryWritePrecondition
+	/** The write puts a redaction marker in place of a memory's content, which an archived store takes too. */
+	readonly redaction?: true
 	readonly max_memories: number
 	readonly commit_id?: string | null
 	readonly session_id?: string | null
@@ -2328,7 +2330,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		if (store === null || store.status === "deleted") {
 			return { status: "store_not_found" as const }
 		}
-		if (store.status === "archived") {
+		if (store.status === "archived" && input.redaction !== true) {
 			return { status: "store_archived" as const }
 		}
 		const existingRow = sqlOne(
@@ -2554,6 +2556,8 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		readonly workspace_id: string
 		readonly agent_ids: ReadonlyArray<string>
 		readonly environment_ids: ReadonlyArray<string>
+		/** Agents and Environments the saved Automation names already, so their state is not checked again. */
+		readonly saved?: ReadonlyArray<string>
 		readonly memory_stores?: ReadonlyArray<AutomationMemoryStoreRef>
 		readonly epoch?: number
 		readonly reserve?: boolean
@@ -2574,7 +2578,11 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 			}
 			const agentIds = Array.from(new Set(input.agent_ids.filter((id) => id !== "")))
 			const envIds = Array.from(new Set(input.environment_ids.filter((id) => id !== "")))
+			const saved = new Set(input.saved)
 			for (const agentId of agentIds) {
+				if (saved.has(agentId)) {
+					continue
+				}
 				const agent = getAgentV2(agentId)
 				if (agent === null || agent.workspace_id !== input.workspace_id) {
 					return { status: "agent_not_found" as const, id: agentId }
@@ -2584,6 +2592,9 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 				}
 			}
 			for (const envId of envIds) {
+				if (saved.has(envId)) {
+					continue
+				}
 				const env = getEnvironmentV2(envId)
 				if (env === null || env.workspace_id !== input.workspace_id || env.status === "deleted") {
 					return { status: "environment_not_found" as const, id: envId }

@@ -453,7 +453,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			agentId: string | null,
 			agentVersion: number | null,
 			environmentId: string | null,
-			allowArchived = false,
+			/** `saved` is for what the Automation names already: an Environment of it may even be deleted. */
+			accept: "live" | "archived" | "saved",
 		) {
 			const tenant = tenants.forTenant(workspaceId)
 			let resolvedAgentVersion = agentVersion
@@ -462,7 +463,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (agent === null || agent.workspace_id !== workspaceId) {
 					return yield* rejectUnavailableReference(404, `Agent ${agentId} not found.`)
 				}
-				if (!allowArchived && agent.status === "archived") {
+				if (accept === "live" && agent.status === "archived") {
 					return yield* rejectUnavailableReference(409, `Agent ${agentId} is archived.`)
 				}
 				const pinned = agentVersion ?? settledVersion(agent)
@@ -471,12 +472,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}
 				resolvedAgentVersion = pinned
 			}
-			if (environmentId !== null && environmentId !== "") {
+			if (environmentId !== null && environmentId !== "" && accept !== "saved") {
 				const env = yield* tenant.getEnvironmentV2(environmentId)
 				if (env === null || env.workspace_id !== workspaceId || env.status === "deleted") {
 					return yield* rejectUnavailableReference(404, "Environment does not exist.")
 				}
-				if (!allowArchived && env.status === "archived") {
+				if (accept === "live" && env.status === "archived") {
 					return yield* rejectUnavailableReference(409, `Environment ${environmentId} is archived.`)
 				}
 			}
@@ -1342,7 +1343,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				agent_id === "" ? null : agent_id,
 				agent_version === 0 ? null : agent_version,
 				environment_id === "" ? null : environment_id,
-				true,
+				"archived",
 			)
 			yield* checkWorkflowResources(graph, workspaceId)
 			yield* checkWorkflowCredentials(
@@ -1592,7 +1593,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				definition.agent_id || null,
 				definition.agent_version || null,
 				definition.environment_id || null,
-				false,
+				"live",
 			).pipe(
 				Effect.catch(() =>
 					rejectUnavailableReference(409, "A default Agent or Environment is no longer available."),
@@ -1728,7 +1729,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					? yield* profileVersion(tenants, workspaceId, agent_id, agent_profile, agent_version)
 					: agent_version,
 				environment_id,
-				false,
+				"live",
 			)
 			yield* checkWorkflowAgents(
 				graph,
@@ -1936,7 +1937,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						)
 					: nextAgentVersionInput,
 				nextEnvId,
-				agent === undefined && environment_id === undefined,
+				agent === undefined && environment_id === undefined ? "saved" : "live",
 			)
 
 			if (
@@ -2399,6 +2400,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				agent_id,
 				agent_version,
 				environment_id,
+				"live",
 			)
 			const graph: AutomationGraph = {
 				start: BATCH_NODE,
