@@ -633,6 +633,75 @@ it("isolates failed dead-letter deliveries from succeeded FIFO eviction and supp
 	}
 }, 240_000)
 
+it("tells another webhook once, through the real objects, that a redirect turned one off", async () => {
+	const moved = "https://receiver.example.test/moved"
+	const heard: Array<string> = []
+	const receiver = createServer((request, response) => {
+		const target = request.headers[WEBHOOK_EGRESS_TARGET_HEADER]
+		let body = ""
+		request.setEncoding("utf8")
+		request.on("data", (chunk: string) => {
+			body += chunk
+		})
+		request.on("end", () => {
+			if (target !== moved) {
+				heard.push(body)
+			}
+			response.writeHead(200, { "content-type": "application/json" })
+			response.end(JSON.stringify({ kind: "response", status: target === moved ? 302 : 204 }))
+		})
+	})
+	try {
+		await new Promise<void>((resolveListen, rejectListen) => {
+			receiver.once("error", rejectListen)
+			receiver.listen(0, "127.0.0.1", resolveListen)
+		})
+		const address = receiver.address()
+		if (address === null || typeof address === "string") {
+			throw new Error("The local webhook receiver has no port.")
+		}
+		const unusedProvider = "http://127.0.0.1:1"
+		const worker = await startAlchemyDev(unusedProvider, unusedProvider, undefined, {
+			webhookEgressUrl: `http://127.0.0.1:${address.port}/egress`,
+		})
+		try {
+			const { apiJson } = apiAt(() => worker.baseUrl)
+			const register = async (url: string, eventType: string) => {
+				const created = await apiJson<{ readonly id: string }>("/v1/webhooks", {
+					method: "POST",
+					body: { url, event_types: [eventType] },
+				})
+				expect(created.status).toBe(201)
+				return created.body.id
+			}
+			const listener = await register("https://receiver.example.test/listener", "*")
+			const redirected = await register(moved, "webhook.disabled")
+			const tested = await apiJson(`/v1/webhooks/${redirected}/test`, { method: "POST" })
+			expect(tested.status).toBe(201)
+			await expect.poll(() => heard.length, { timeout: 30_000 }).toBeGreaterThan(0)
+			await pauseMs(2000)
+			expect(heard.map((body) => decodeEnvelope(body).data)).toEqual([
+				{ type: "webhook.disabled", id: redirected, reason: "redirect" },
+			])
+			const statusOf = async (id: string) =>
+				(await apiJson<{ readonly status: string }>(`/v1/webhooks/${id}`)).body.status
+			expect(await statusOf(redirected)).toBe("disabled_redirect")
+			expect(await statusOf(listener)).toBe("active")
+			const audit = await apiJson<{
+				readonly data: ReadonlyArray<{ readonly resource_id: string }>
+			}>("/v1/audit?action=webhook.disabled")
+			expect(audit.body.data.map(({ resource_id }) => resource_id)).toEqual([redirected])
+		} finally {
+			await worker.stop()
+		}
+	} finally {
+		receiver.closeAllConnections()
+		await new Promise<void>((resolveClose) => {
+			receiver.close(() => resolveClose())
+		})
+	}
+}, 240_000)
+
 it("bounds webhook_outcome_dedup with 14d TTL pruning, late-outcome guard, delete cleanup, and restart durability on TenantDO SQLite", async () => {
 	const unusedProvider = "http://127.0.0.1:1"
 	const dayMs = 24 * 60 * 60 * 1000

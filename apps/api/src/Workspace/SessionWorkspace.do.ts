@@ -73,6 +73,8 @@ import {
 	codingArtifacts,
 	githubApiBaseUrl,
 	githubBaseUrl,
+	keepClone,
+	outputOf,
 	repositoryEnvironment,
 	REPOSITORY_TOKEN_MISSING,
 	repositoryTokenGate,
@@ -1306,7 +1308,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						if (signal.aborted) {
 							return INTERRUPTED
 						}
-						if (repository.requires_token && isAllowedHost(allowedHosts(), GITHUB_HOST)) {
+						const needsToken =
+							repository.requires_token === true && isAllowedHost(allowedHosts(), GITHUB_HOST)
+						const withoutToken =
+							needsToken && repository.token_not_copied === true && !hasRepoToken(repository.id)
+						if (needsToken && !withoutToken) {
 							const ready = await runPromise(tokens.awaitToken(repository.id), {
 								signal,
 							}).catch((error: unknown) => {
@@ -1343,9 +1349,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 										{ cwd: repository.mount_path, seconds: 30 },
 										signal,
 									)
-								: cloneRepository(machine, repository, signal, {
-										depth: cloneDepthOf(repository.depth),
-									})
+								: withoutToken
+									? keepClone(machine, repository, signal)
+									: cloneRepository(machine, repository, signal, {
+											depth: cloneDepthOf(repository.depth),
+										})
 						).catch((error: unknown) => {
 							if (signal.aborted) {
 								return null
@@ -1365,7 +1373,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							unavailable.push({
 								resource_id: repository.id,
 								message: isAllowedHost(allowedHosts(), GITHUB_HOST)
-									? cloned.content.map((part) => (part.type === "text" ? part.text : "")).join("")
+									? outputOf(cloned)
 									: notAllowed(GITHUB_HOST),
 							})
 						}

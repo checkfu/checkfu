@@ -160,6 +160,7 @@ import {
 	environmentOf,
 	givesSessionInputs,
 	isDefaultSessionInputs,
+	requireBranchNames,
 	sameSessionInputs,
 	sessionInputsOf,
 	sessionInputsOfSnapshot,
@@ -173,6 +174,7 @@ import {
 	idempotentCommandId,
 	rateLimited,
 	reject,
+	RetryHint,
 	requireEmptyBody,
 	rejectWorkspacePaused,
 	reusedKey,
@@ -186,6 +188,7 @@ import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { settledVersion } from "../Session/UnpinnedVersion.ts"
 import { sha256Hex } from "../Sha256Hex.ts"
+import { announceSaved } from "../ResourceEvents.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
@@ -346,7 +349,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			webhookEvents === undefined
 				? Effect.void
 				: Effect.flatMap(Clock.currentTimeMillis, (occurred_at) =>
-						webhookEvents.publish({
+						announceSaved(webhookEvents.publish)({
 							event_id: `evt_automation_${id}_${change ?? `${event_type.slice("automation.".length)}_${occurred_at}`}`,
 							event_type,
 							resource_type: "automation",
@@ -355,8 +358,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							automation_id: id,
 							occurred_at,
 						}),
-					).pipe(
-						Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
 					)
 		const random = yield* SecureRandom.SecureRandom
 		const budgeted = makeBudgetedJudgment({ tenants, random, webhookEvents })
@@ -525,6 +526,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				...nodes.flatMap(([, node]) => (node.type === "agent" ? (node.resources ?? []) : [])),
 			]
 			yield* requireMountScopes(resources)
+			yield* requireBranchNames(resources)
 			if (
 				nodes.some(([, node]) => {
 					const step = node.type === "each" ? node.do : node
@@ -1287,6 +1289,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return { run, expected_exit, probabilities: known, asked: false }
 				}
 				yield* mayAsk
+				// The answer is paid when it is given and kept only afterwards.
+				;(yield* RetryHint).retry = false
 				const result = yield* judge
 					.ask({
 						automation_id: id,
@@ -2655,7 +2659,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* reject(400, "A branch or step visit requires a node.")
 			}
 			const { meta, details } = yield* loadRunRecord(raw)
-			if (meta.status === "completed" || meta.status === "failed" || meta.status === "cancelled") {
+			if (meta.status === "completed" || meta.status === "failed") {
 				return yield* reject(409, runStanding("run", meta, details))
 			}
 			const res = yield* executor.requestCancel(raw)

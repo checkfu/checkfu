@@ -98,8 +98,14 @@ export interface RunModelSpend {
 	readonly unpriced_requests: number
 }
 
+/** What counts toward a run's budget. A request of unknown cost counts at the most it was expected to cost. */
+interface RunBudgetSpend extends RunModelSpend {
+	/** That most, for all unpriced requests. Null when it is not known for one of them. */
+	readonly unpriced_micro_usd: number | null
+}
+
 /** What a run has spent of its own budget, with the Sessions and runs its steps started. */
-export interface RunBudgetUse extends RunModelSpend {
+export interface RunBudgetUse extends RunBudgetSpend {
 	readonly limit_micro_usd: number
 }
 
@@ -109,11 +115,14 @@ export interface RecordedModelRequest extends RunModelSpend {
 }
 
 /**
- * Everything a Session or a child run has spent so far for a run. The totals only grow, so a report
- * sent twice or late does no harm.
+ * Everything a payer has spent so far for a run: one turn of a Session, or a child run. The totals only grow, so a
+ * report sent twice or late does no harm.
  */
 export interface RunBudgetReport extends RunModelSpend {
 	readonly payer_id: string
+	/** Left out by an object on older code, which cannot say. */
+	readonly unpriced_micro_usd?: number | null
+	/** The first turn of a Session still counts once the run has ended, with the turns it starts in a subagent. */
 	readonly turn?: number
 }
 
@@ -1347,17 +1356,21 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			: { spent_micro_usd: rowNumber(row, "spent"), unpriced_requests: rowNumber(row, "unpriced") }
 	}
 
-	const getTotalSpend = (): RunModelSpend => {
+	const getTotalSpend = (): RunBudgetSpend => {
 		const steps = getModelSpend()
 		const reported = sqlOne(
 			sql,
-			"SELECT COALESCE(SUM(spent_micro_usd), 0) AS spent, COALESCE(SUM(unpriced_requests), 0) AS unpriced FROM run_budget_spend",
+			"SELECT COALESCE(SUM(spent_micro_usd), 0) AS spent, COALESCE(SUM(unpriced_requests), 0) AS unpriced, COALESCE(SUM(unpriced_micro_usd), 0) AS unpriced_spend, COALESCE(SUM(unpriced_requests > 0 AND unpriced_micro_usd IS NULL), 0) AS unbounded FROM run_budget_spend",
 		)
+		// A step's request has no known maximum.
+		const unbounded =
+			steps.unpriced_requests + (reported === undefined ? 0 : rowNumber(reported, "unbounded"))
 		return reported === undefined
-			? steps
+			? { ...steps, unpriced_micro_usd: unbounded > 0 ? null : 0 }
 			: {
 					spent_micro_usd: steps.spent_micro_usd + rowNumber(reported, "spent"),
 					unpriced_requests: steps.unpriced_requests + rowNumber(reported, "unpriced"),
+					unpriced_micro_usd: unbounded > 0 ? null : rowNumber(reported, "unpriced_spend"),
 				}
 	}
 
@@ -1389,19 +1402,20 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			}
 			if (report !== undefined) {
 				sql.exec(
-					"INSERT INTO run_budget_spend (payer_id, spent_micro_usd, unpriced_requests) VALUES (?, ?, ?) ON CONFLICT (payer_id) DO UPDATE SET spent_micro_usd = MAX(spent_micro_usd, excluded.spent_micro_usd), unpriced_requests = MAX(unpriced_requests, excluded.unpriced_requests)",
+					"INSERT INTO run_budget_spend (payer_id, spent_micro_usd, unpriced_requests, unpriced_micro_usd) VALUES (?, ?, ?, ?) ON CONFLICT (payer_id) DO UPDATE SET spent_micro_usd = MAX(spent_micro_usd, excluded.spent_micro_usd), unpriced_requests = MAX(unpriced_requests, excluded.unpriced_requests), unpriced_micro_usd = CASE WHEN excluded.unpriced_micro_usd IS NULL OR (unpriced_requests > 0 AND unpriced_micro_usd IS NULL) THEN NULL ELSE MAX(COALESCE(unpriced_micro_usd, 0), excluded.unpriced_micro_usd) END",
 					report.payer_id,
 					report.spent_micro_usd,
 					report.unpriced_requests,
+					report.unpriced_micro_usd ?? (report.unpriced_requests > 0 ? null : 0),
 				)
 			}
 			const spend = getTotalSpend()
 			const standing =
 				budget === null
 					? "open"
-					: spend.spent_micro_usd >= budget
+					: spend.spent_micro_usd + (spend.unpriced_micro_usd ?? 0) >= budget
 						? "budget_reached"
-						: spend.unpriced_requests > 0
+						: spend.unpriced_micro_usd === null
 							? "budget_unavailable"
 							: "within"
 			return {

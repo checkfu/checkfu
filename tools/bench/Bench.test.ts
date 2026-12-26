@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
-import { checkCodebaseMetricsAgainstBaseline, collectCodebaseMetrics } from "./CodebaseMetrics.ts"
+import { checkCodebaseMetricsAgainstBaseline } from "./CodebaseMetrics.ts"
 import { benchmarkFanInSettlement, benchmarkStatWalk } from "./Run.ts"
 import { benchmarkRepoGc } from "./RepoGc.ts"
 import { BenchmarkBaselineJson, RepoGcSample } from "./Schema.ts"
@@ -45,11 +45,8 @@ describe("Checkfu benchmark suite", () => {
 		expect(parsed.fan_in_50_sessions.sessions).toBe(50)
 		expect(parsed.prompt_cache).toBeDefined()
 		expect(parsed.prompt_cache?.min_cached_token_share).toBeGreaterThan(0.5)
+		// `bun run bench:metrics:check`, a check of its own in CI, holds the repository to these numbers.
 		expect(parsed.codebase).toBeDefined()
-		if (parsed.codebase !== undefined) {
-			const measured = collectCodebaseMetrics()
-			expect(checkCodebaseMetricsAgainstBaseline(measured, parsed.codebase)).toEqual([])
-		}
 	})
 
 	it("flags regressions in codebase baseline ratchets", () => {

@@ -3221,7 +3221,7 @@ const automationRunsCancelCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsCancelCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
+		"Cancel a queued, running, or waiting workflow. A run that is already cancelled gets the same answer again; one that succeeded or failed answers 409. Pass node when the cancellation should apply only to a specific active wait.",
 	),
 )
 
@@ -4310,7 +4310,9 @@ const automationsCreateCommand = CommandMake(
 		),
 		environmentId: FlagString("environment-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Default Environment for agent nodes"),
+			FlagWithDescription(
+				"Default Environment for agent nodes. An agent or batch node needs one, here or of its own: an automation does not use the workspace's default Environment.",
+			),
 			FlagOptional,
 		),
 		initialEvents: FlagString("initial-event").pipe(
@@ -6650,7 +6652,9 @@ const codingTasksDelegateTaskCommand = CommandMake(
 			FlagOptional,
 		),
 		repository: FlagString("repository").pipe(
-			FlagWithDescription("Required. HTTPS repository URL to clone"),
+			FlagWithDescription(
+				"Required. Repository URL, https://github.com/<owner>/<repository>. A trailing .git or / is accepted and left out.",
+			),
 			FlagOptional,
 		),
 		checkout: FlagString("checkout").pipe(
@@ -7574,7 +7578,7 @@ const evalRunsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(evalRunsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. (accepts flags and/or JSON/YAML on stdin)",
+		"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. These sessions get no vault, so a tool that needs a credential from one fails. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -13322,7 +13326,7 @@ const sessionsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an agent instance in an environment. Include initial user messages to start work immediately, and resources to give the agent GitHub repositories, files or memory stores. The whole request body can contain up to 2097152 UTF-8 bytes. (accepts flags and/or JSON/YAML on stdin; resources is read only from stdin because it carries a secret)",
+		"Create an agent instance in an environment. Include initial user messages to start work immediately, resources to give the agent GitHub repositories, files or memory stores, and vault_ids to let it use the credentials of a vault with its tools. The whole request body can contain up to 2097152 UTF-8 bytes. (accepts flags and/or JSON/YAML on stdin; resources is read only from stdin because it carries a secret)",
 	),
 	CommandWithExamples([
 		{
@@ -13634,7 +13638,7 @@ const sessionsImportHistoryCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsImportHistoryCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, at most 16 exchanges and 32,768 characters; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. (accepts flags and/or JSON/YAML on stdin)",
+		"Bring an existing conversation into a session that has no turn yet. The messages are written as user.message and agent.message events marked imported, at their original times, and all stay readable. The agent's next turn continues from the newest of them, about 80,000 characters with the summary, and fewer in a script that takes several bytes a character; give a summary to tell the agent what came before. A large conversation is imported 1000 messages a call: the first with append false, each next with append true and the cursor the previous call answered. Repeating a call returns its first answer without importing twice; a call that contradicts what was imported, or comes after the session's first turn, is refused with 409. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -16472,7 +16476,9 @@ const usageListCommand = CommandMake(
 		),
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Filter to one automation ID."),
+			FlagWithDescription(
+				"Filter to one automation ID: its own model and decide steps, and the machine and agent time of its Sessions. What those Sessions spent on models is not in it: read that by session_id, which the run's agent steps name.",
+			),
 			FlagOptional,
 		),
 		actor: FlagString("actor").pipe(
@@ -16499,7 +16505,7 @@ const usageListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(usageListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day.",
+		"List what the current workspace spent on models: the cost and tokens of each request, with totals and groups. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. They do not depend on limit: send limit=1 when you need only them. automation_id counts what an automation's own model and decide steps spent; for what a Session it opened spent, use session_id.",
 	),
 )
 
@@ -16587,7 +16593,9 @@ const usageSeriesCommand = CommandMake(
 		),
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("Filter to one automation ID."),
+			FlagWithDescription(
+				"Filter to one automation ID: its own model and decide steps, and the machine and agent time of its Sessions. What those Sessions spent on models is not in it: read that by session_id, which the run's agent steps name.",
+			),
 			FlagOptional,
 		),
 		granularity: FlagLiterals("granularity", ["hour", "day"]).pipe(
@@ -17092,7 +17100,7 @@ const vaultsConnectSessionsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(vaultsConnectSessionsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser. (accepts flags and/or JSON/YAML on stdin)",
+		"Create a short-lived link that lets a person store a credential in this vault for agents to use. The page behind it lists services of the catalog, asks for the chosen one's key or sign-in, checks it with the service and saves it into this vault. For a server that is not in the catalog, a person adds the credential in the Dashboard, the CLI or over the HTTP API. Your API key never reaches the browser. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

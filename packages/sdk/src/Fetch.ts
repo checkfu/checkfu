@@ -306,7 +306,12 @@ export const operationUrl = <Op extends OperationId>(
 export const createFetchClient = (options: FetchClientOptions = {}): FetchClient => {
 	const send: typeof globalThis.fetch =
 		options.fetch ?? ((input, init) => globalThis.fetch(input, init))
-	const defaults = new Headers(options.headers)
+	let defaults: Headers
+	try {
+		defaults = new Headers(options.headers)
+	} catch {
+		throw new Error("Invalid headers. Check them for line breaks and special characters.")
+	}
 	if (defaults.has("idempotency-key")) {
 		throw new Error(
 			"An idempotency key identifies one request; pass idempotencyKey with each call, not in the client's headers.",

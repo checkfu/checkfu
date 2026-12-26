@@ -128,12 +128,7 @@ export const WorkflowStepSetup = Html.component({
 			const page = valueOf(list)
 			const selected = lookup?.id ?? h.props.selected
 			const named = valueOf(agent)
-			const saved =
-				lookup !== null
-					? undefined
-					: kind === "agent"
-						? named && agentItem(named)
-						: valueOf(environment)
+			const saved = kind === "agent" ? named && agentItem(named) : valueOf(environment)
 			const read = kind === "agent" ? agent : environment
 			const readError = kind === "agent" ? errorOf(agent) : errorOf(environment)
 			const items = (page?.items ?? []).filter(({ archived }) => !archived)

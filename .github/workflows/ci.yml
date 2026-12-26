@@ -191,15 +191,29 @@ jobs:
         run: bun x turbo run test:docs --affected --filter=@checkfu/release
       - if: ${{ !cancelled() && matrix.leg.name == 'api' }}
         run: bun run test:bun
-      # Not in static: a red one there would keep every test from running.
-      - if: ${{ !cancelled() && matrix.leg.name == 'rest' }}
-        run: bun run bench:metrics:check
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
+  # Its own check, so that a red one hides no test. Not in static, where it would keep every test
+  # from running. The required test check fails with it.
+  codebase-metrics:
+    name: codebase metrics
+    needs: [static, typecheck]
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'push' ||
+      (needs.static.result == 'success' && needs.typecheck.result == 'success')) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: bun run bench:metrics:check
+
   test:
-    needs: [static, typecheck, test-packages, journeys]
+    needs: [static, typecheck, test-packages, codebase-metrics, journeys]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 2
@@ -210,6 +224,10 @@ jobs:
           fi
           test "$TYPECHECK" = success
           test "$PACKAGES" = success
+          if [ "$METRICS" != success ]; then
+            echo "::error::The codebase metrics check ended in $METRICS."
+            exit 1
+          fi
           if [ "$EVENT" != push ] && [ "$DASHBOARD" = false ]; then exit 0; fi
           test "$JOURNEYS" = success
         env:
@@ -217,6 +235,7 @@ jobs:
           STATIC: ${{ needs.static.result }}
           TYPECHECK: ${{ needs.typecheck.result }}
           PACKAGES: ${{ needs.test-packages.result }}
+          METRICS: ${{ needs.codebase-metrics.result }}
           DASHBOARD: ${{ needs.static.outputs.dashboard }}
           JOURNEYS: ${{ needs.journeys.result }}
 
@@ -487,6 +506,7 @@ jobs:
         static,
         typecheck,
         test-packages,
+        codebase-metrics,
         journeys,
         domain,
         domain-checkfu,

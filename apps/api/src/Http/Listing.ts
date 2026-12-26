@@ -150,6 +150,41 @@ export const hydratePage = <Entry, A extends object, E, R>(
 		return { data, lastHandled, firstOmitted }
 	})
 
+/** A page of saved resources whose names match, ended before it passes the byte limit. */
+export const readNamedPage = <Row, A extends object, E, R>(
+	workspaceId: string,
+	query: ListQuery & { readonly name?: string },
+	read: (options: {
+		readonly workspace_id: string
+		readonly include_archived: boolean
+		readonly name_contains?: string
+		readonly order: "asc" | "desc"
+		readonly cursor?: string
+		readonly limit: number
+	}) => Effect.Effect<{ readonly data: ReadonlyArray<Row>; readonly next_cursor: string | null }>,
+	render: (row: Row) => Effect.Effect<A, E, R>,
+) =>
+	Effect.gen(function* () {
+		const name = query.name?.trim() ?? ""
+		const options = {
+			workspace_id: workspaceId,
+			include_archived: query.include_archived ?? false,
+			...(name === "" ? {} : { name_contains: name }),
+			order: query.order ?? ("desc" as const),
+			...(query.page === undefined ? {} : { cursor: query.page }),
+			limit: query.limit ?? 50,
+		}
+		const page = yield* read(options)
+		const rendered = yield* Effect.forEach(page.data, render)
+		const { data, firstOmitted } = yield* hydratePage(rendered, Effect.succeed)
+		if (firstOmitted === undefined) {
+			return listPage(data, page.next_cursor)
+		}
+		// Read again, so that the cursor names the last row of the shorter page.
+		const shorter = yield* read({ ...options, limit: data.length })
+		return listPage(yield* Effect.forEach(shorter.data, render), shorter.next_cursor)
+	})
+
 const scanListingPage = <A extends object, E, R>(
 	page: PageResult<ListingEntry>,
 	input: Pick<ScanQuery, "include_archived" | "agent_id" | "name_contains" | "most">,

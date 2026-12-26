@@ -72,16 +72,26 @@ Apart from spend, a turn is bounded by 500 tool calls and by a deadline of 60 mi
 | Mechanism                                 | Scope                                                                                                      | Best for                                                                                    |
 | :---------------------------------------- | :--------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
 | **Budget** (`/v1/budgets`)                | Workspace, Agent, or Session (`daily`, `monthly`, `lifetime`)                                              | Team/tenant caps, Automations, alerting webhooks, token or USD limits.                      |
-| **Session `model_spend_limit_micro_usd`** | Single Session (lifetime USD)                                                                              | Per-conversation guard set directly on `POST /v1/sessions` or updated live (`null` clears). |
-| **Run `model_spend_limit_micro_usd`**     | One run (`POST /v1/sessions/{id}/runs` or `POST /v1/runs`)                                                 | A strict cap: requests in flight count at their most, and an unpriced request is not sent.  |
+| **Session `model_spend_limit_micro_usd`** | One Session with its subagents (lifetime USD)                                                              | Per-conversation guard set directly on `POST /v1/sessions` or updated live (`null` clears). |
+| **Run `model_spend_limit_micro_usd`**     | One run (`POST /v1/sessions/{id}/runs` or `POST /v1/runs`) with its subagents                              | A strict cap: requests in flight count at their most, and an unpriced request is not sent.  |
 | **Automation `run_budget_micro_usd`**     | One run of an [Automation](/concepts/automations#model-spend-limits), with the Sessions and runs it starts | A cap on each run of a workflow, whichever steps it takes.                                  |
 
-A run's cap is checked before each model request: what the run has spent, its requests in flight at the most they may cost, and the new request at its most (its input plus its largest output at the saved price) must fit under the cap, or the request is not sent and the run ends with stop reason `budget_reached`. A request with no price is not sent under a run cap (`budget_unavailable`). The next run on the Session starts without the cap. A Session's own cap keeps its rule above: confirmed spend is checked, and a request already in flight may pass it.
+A run's cap is checked before each model request: what the run has spent, its requests in flight at the most they are expected to cost, and the new request at its most (its input plus its largest output at the saved price) must fit under the cap, or the request is not sent and the run ends with stop reason `budget_reached`. A request with no price is not sent under a run cap (`budget_unavailable`). The next run on the Session starts without the cap. A Session's own cap keeps its rule above: confirmed spend is checked, and a request already in flight may pass it.
+
+Subagents spend from the limits of the Session that started them:
+
+- That Session keeps the count. A subagent asks it before each model request, so subagents that ask at the same time cannot both take the last of a run's cap. A Session's limit counts settled spend only: requests in flight when it is reached still finish and count.
+- A run's cap holds every turn that the run's messages start in a subagent, also after the run has ended. A subagent that gets a message from a later run counts toward that run from then on. A turn that you start yourself in the subagent's Session is held by the parent Session's limit only.
+- If that Session cannot be reached, the request is not sent, and Checkfu asks again for a few minutes before the subagent's turn fails with `harness_unavailable`.
+- A subagent's request whose cost never became known counts toward both limits at the most it was expected to cost, and the parent can go on. If no maximum was known, it stops a Session that has a limit with `budget_unavailable`, as the Session's own request does.
+
+A model request whose cost never became known, for example after a lost connection, stays counted under a run's cap at the most it was expected to cost, because the provider may have charged for it. So a run can stop with `budget_reached` while its known cost is still below the cap. A run's cap cannot be raised: send another message or start a new run, with a higher cap if it needs one.
 
 About an Automation's `run_budget_micro_usd`:
 
 - A Session the run did not start is not held by it, also when a `message` step writes to that Session. Its spend counts toward the workspace's budgets.
-- Once the run has ended, later turns of its Sessions count toward the workspace's budgets, not toward the run's. A subagent that such a Session starts later is still held by the run's budget.
+- A request of a Session or subagent whose cost never becomes known counts at the most it was expected to cost, when that is known. When it is not known, which includes a stopped request of a free model, further requests are refused with `budget_unavailable`.
+- A workflow's budget holds every turn its runs start in a subagent, also a second message; work a person starts afterwards is not held by it. Once the run has ended, such a turn and the subagents it starts count toward the workspace's budgets only.
 - If the run's total cannot be read, the model request is refused with `budget_unavailable`.
 - If the report of a Session's last request is lost, the total is short by that request, so one request too many can be sent.
 - A run that you resume or rerun is a new run. It starts from zero, and outside the budget of a run that had started the first one.

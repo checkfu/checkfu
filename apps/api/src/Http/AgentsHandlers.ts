@@ -104,12 +104,13 @@ import {
 	rejectStaleVersion,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
-import { LIST_PAGE_BYTES, hydratePage, listPage, pageBytesWith } from "./Listing.ts"
+import { hydratePage, listPage, readNamedPage } from "./Listing.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
+import { announceSaved } from "../ResourceEvents.ts"
 
 export { IsSupportedAgentModel } from "./ModelCheck.ts"
 
@@ -141,7 +142,6 @@ const refuseUnknownHandoffTools = (
 
 const NO_AGENT_SKILLS = "[]"
 const NO_SKILL_HISTORY = "[]"
-const utf8 = new TextEncoder()
 
 const versionPage = (id: AgentId, version: number): string =>
 	`page_${encodeURIComponent(id)}:${version}`
@@ -408,16 +408,14 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				if (webhookEvents === undefined) {
 					return
 				}
-				yield* webhookEvents
-					.publish({
-						event_id: `evt_agent_${input.resource_id}_${input.change}`,
-						event_type: input.event_type,
-						resource_type: "agent",
-						resource_id: input.resource_id,
-						workspace_id: input.workspace_id,
-						occurred_at: input.occurred_at,
-					})
-					.pipe(Effect.ignore)
+				yield* announceSaved(webhookEvents.publish)({
+					event_id: `evt_agent_${input.resource_id}_${input.change}`,
+					event_type: input.event_type,
+					resource_type: "agent",
+					resource_id: input.resource_id,
+					workspace_id: input.workspace_id,
+					occurred_at: input.occurred_at,
+				})
 			})
 
 		const declaredMemoryStores = Effect.fnUntraced(function* (
@@ -1487,37 +1485,14 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
-					const tenant = tenants.forTenant(workspaceId)
-					const name = query.name?.trim() ?? ""
-					const listOptions = {
-						workspace_id: workspaceId,
-						include_archived: query.include_archived ?? false,
-						...(name === "" ? {} : { name_contains: name }),
-						order: query.order ?? ("desc" as const),
-						...(query.page === undefined ? {} : { cursor: query.page }),
-						limit: query.limit ?? 50,
-					}
-					const page = yield* tenant.listAgentsV2(listOptions)
-					const rendered = page.data.map(render)
-					let bytes = 0
-					let fitCount = rendered.length
-					for (const [index, resource] of rendered.entries()) {
-						const size = utf8.encode(JSON.stringify(resource)).length
-						const next = pageBytesWith(bytes, index, size)
-						if (index > 0 && next > LIST_PAGE_BYTES) {
-							fitCount = index
-							break
-						}
-						bytes = next
-					}
-					if (fitCount < rendered.length) {
-						const capped = yield* tenant.listAgentsV2({ ...listOptions, limit: fitCount })
-						return listPage(capped.data.map(render), capped.next_cursor)
-					}
-					return listPage(rendered, page.next_cursor)
-				}).pipe(handled),
+				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
+					readNamedPage(
+						workspaceId,
+						query,
+						(options) => tenants.forTenant(workspaceId).listAgentsV2(options),
+						(agent) => Effect.succeed(render(agent)),
+					),
+				).pipe(handled),
 			)
 			.handle("get", ({ params, query }) =>
 				Effect.gen(function* () {

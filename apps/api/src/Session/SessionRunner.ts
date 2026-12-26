@@ -110,22 +110,28 @@ import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
 import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLive.ts"
 import { AutomationClient, runBudgetStanding } from "../Workflow/AutomationClient.ts"
 import { parseRunTrigger } from "../Workflow/AutomationRunRecords.ts"
-import type { RunBudgetReport, RunBudgetStanding } from "../Workflow/AutomationStore.ts"
+import type { RunBudgetStanding } from "../Workflow/AutomationStore.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { WorkspaceModelUnset, workspaceModelToOpen } from "../Workspaces/WorkspaceModels.ts"
+import { announceSaved } from "../ResourceEvents.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService, SessionStub } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
 import {
 	SessionRecoveryTickMs,
 	acceptsModelRequest,
-	budgetReportTurn,
 	checkSpendAdmission,
 	isStoppedBySpend,
 	isAutoDrainableStopReason,
 } from "./SessionState.ts"
-import type { OpenSessionInput, SessionCoreState } from "./SessionState.ts"
-import { subagentsSettledSpend } from "./SubagentSpend.ts"
+import type { OpenSessionInput } from "./SessionState.ts"
+import {
+	admitUnderLimits,
+	admitWithParent,
+	reportToParent,
+	startedByParent,
+	subagentParentOf,
+} from "./SubagentSpend.ts"
 import { mountsForCopy } from "./SessionMountChange.ts"
 import {
 	DEFAULT_EXTENDED_CONTEXT,
@@ -143,6 +149,7 @@ import { MAX_EVENT_PAGE_LIMIT, queuedInputEventId } from "./SessionStore.ts"
 import type {
 	EndTurnSegmentInput,
 	SessionEventRow,
+	SessionRunBudgetReport,
 	SessionSnapshot,
 	SubmitUserInputResult,
 } from "./SessionStore.ts"
@@ -586,16 +593,17 @@ const decodeStoredSystemMessage = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
 		Schema.Struct({
 			content: Schema.optionalKey(Schema.Array(Schema.Unknown)),
-			original_bytes: Schema.optionalKey(Schema.Finite),
 		}),
 	),
 )
 
-const systemContextLength = (event: SessionEventRow): number => {
-	const stored = Option.getOrUndefined(decodeStoredSystemMessage(event.payloadJson))
-	return event.spilloverR2Key === null
-		? JSON.stringify(stored?.content ?? []).length
-		: (stored?.original_bytes ?? MAX_AGENT_SYSTEM_LENGTH)
+/** The characters a system message counts for. One too large for its row is counted by the text the session keeps. */
+const systemContextLength = (event: SessionEventRow, text: string): number => {
+	const content =
+		event.spilloverR2Key === null
+			? Option.getOrUndefined(decodeStoredSystemMessage(event.payloadJson))?.content
+			: [{ type: "text", text }]
+	return JSON.stringify(content ?? []).length
 }
 
 const resolveAutomationUnattended = (
@@ -636,25 +644,17 @@ const resolveAutomationUnattended = (
  */
 const noopEnsureTurnActive: SessionRunnerService["ensureTurnActive"] = () => Effect.void
 
-const runSpendReport = (sessionId: string, spend: SessionCoreState["spend"], turn: number) => ({
-	payer_id: sessionId,
-	turn,
-	spent_micro_usd: spend.settledMicroUsd,
-	unpriced_requests: spend.unpricedRequests,
-})
-
 /** Tells the Automation run whose budget holds a Session what it has spent, and asks whether it may go on. */
-const reportToRun = (
-	runId: string | undefined,
-	report: RunBudgetReport,
+export const reportToRun = (
+	held: SessionRunBudgetReport | null,
 ): Effect.Effect<RunBudgetStanding> =>
-	runId === undefined
+	held === null
 		? Effect.succeed("open")
 		: Effect.gen(function* () {
 				const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
 				return automations === undefined
 					? "budget_unavailable"
-					: yield* runBudgetStanding(automations, runId, report)
+					: yield* runBudgetStanding(automations, held.runId, held.report)
 			}).pipe(Effect.catchDefect(() => Effect.succeed("budget_unavailable" as const)))
 
 // Names the budget a budget stop came from, read when the stop is written. None blocking means the
@@ -716,18 +716,15 @@ const summaryRefusal = (
 		if (workspace.budget !== null) {
 			return { limit: "workspace" as const, reason: workspace.reason, budget: workspace.budget }
 		}
-		const runId = decodeSessionExtendedContext(details.system_context_json).budget_run_id
+		const held =
+			decodeSessionExtendedContext(details.system_context_json).budget_run_id === undefined
+				? null
+				: yield* deps.sessions
+						.forSession(sessionId)
+						.getRunBudgetReport(CONTEXT_CHANGE_REQUEST_PREFIX, state.turn)
 		const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
-		if (runId !== undefined && automations !== undefined) {
-			const run = yield* runBudgetStanding(
-				automations,
-				runId,
-				runSpendReport(
-					sessionId,
-					state.spend,
-					budgetReportTurn(CONTEXT_CHANGE_REQUEST_PREFIX, state.turn),
-				),
-			)
+		if (held !== null && automations !== undefined) {
+			const run = yield* runBudgetStanding(automations, held.runId, held.report)
 			if (run === "budget_reached" || run === "budget_unavailable") {
 				return {
 					limit: "automation_run" as const,
@@ -736,19 +733,13 @@ const summaryRefusal = (
 				}
 			}
 		}
-		const children = yield* deps.sessions.forSession(sessionId).listSubagentSessions()
-		const own = checkSpendAdmission({
-			...state.spend,
-			tenantBudgetBlocked: false,
-			settledMicroUsd:
-				state.spend.settledMicroUsd + (yield* subagentsSettledSpend(deps.sessions, children)),
-		})
-		return own.ok
+		const own = yield* deps.sessions.forSession(sessionId).spentLimit(state.turn)
+		return own?.limit !== "session"
 			? { limit: "unknown" as const }
 			: {
 					limit: "session" as const,
 					reason:
-						own.stopReason === "budget_reached"
+						own.reason === "budget_reached"
 							? ("limit_reached" as const)
 							: ("unpriced_request" as const),
 				}
@@ -889,7 +880,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		if (webhookEvents === undefined) {
 			return Effect.void
 		}
-		const pub = webhookEvents.publish(
+		const pub = announceSaved(webhookEvents.publish)(
 			sessionWebhookEvent(
 				workspaceId,
 				sessionId,
@@ -897,11 +888,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				eventType,
 			),
 		)
-		return (
-			preloadedPage === undefined
-				? pub
-				: pub.pipe(Effect.provideService(PreloadedWebhookFirstPage, preloadedPage))
-		).pipe(Effect.ignore)
+		return preloadedPage === undefined
+			? pub
+			: pub.pipe(Effect.provideService(PreloadedWebhookFirstPage, preloadedPage))
 	}
 
 	/** The workspace's running-session limit; null lets the workspace's own object read it. */
@@ -2038,6 +2027,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				vault_ids: input.vault_ids,
 				...(input.automation_run === undefined ? {} : { automation_run: input.automation_run }),
 				...(input.budget_run_id === undefined ? {} : { budget_run_id: input.budget_run_id }),
+				...(input.parent_turn === undefined ? {} : { parent_turn: input.parent_turn }),
 				...(input.ends_run_id === undefined ? {} : { ends_run_id: input.ends_run_id }),
 				...(input.key === undefined ? {} : { key: input.key }),
 				...(input.channel_conversation === undefined
@@ -3406,23 +3396,31 @@ export const makeSessionRunner = Effect.gen(function* () {
 				return yield* refuse(budget === "blocked" ? "budget_reached" : "budget_unavailable")
 			}
 			const run = yield* reportToRun(
-				decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id,
-				runSpendReport(
-					input.session_id,
-					snapshot.state.spend,
-					budgetReportTurn(input.request_id, snapshot.state.turn),
-				),
+				decodeSessionExtendedContext(snapshot.details.system_context_json).budget_run_id ===
+					undefined
+					? null
+					: yield* stub.getRunBudgetReport(input.request_id, input.turn),
 			)
 			if (run === "budget_reached" || run === "budget_unavailable") {
 				return yield* refuse(run)
 			}
-			const subagentsSpent =
-				snapshot.state.spend.limitMicroUsd === undefined
-					? 0
-					: yield* subagentsSettledSpend(sessions, yield* stub.listSubagentSessions())
+			const parent = subagentParentOf(snapshot)
+			const held =
+				parent === undefined
+					? undefined
+					: yield* admitWithParent(sessions, parent, {
+							session_id: input.session_id,
+							request_id: input.request_id,
+							from_parent: yield* startedByParent(stub, input),
+							...(input.max_cost_micro_usd === undefined
+								? {}
+								: { max_cost_micro_usd: input.max_cost_micro_usd }),
+						})
+			if (held?.allowed === false) {
+				return held.reason === "turn_ended" ? held : yield* refuse(held.reason)
+			}
 			// Admission is checked again with the request recorded in one step, after the await above.
-			return yield* stub.admitModelRequest({
-				...(subagentsSpent === 0 ? {} : { subagents_spent_micro_usd: subagentsSpent }),
+			const request = {
 				request_id: input.request_id,
 				turn: input.turn,
 				provider: input.provider,
@@ -3431,9 +3429,23 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.max_cost_micro_usd === undefined
 					? {}
 					: { max_cost_micro_usd: input.max_cost_micro_usd }),
-				workspace_budget: run === "within" ? "guarded" : budget,
+				workspace_budget: budget,
 				unpriced_acks: snapshot.unpricedAcks ?? 0,
-			})
+			}
+			const own = yield* admitUnderLimits(sessions, stub, (checked) =>
+				stub.admitModelRequest({ ...request, checked }),
+			)
+			if (parent !== undefined && !own.allowed) {
+				yield* reportToParent(sessions, parent, {
+					type: "released",
+					session_id: input.session_id,
+					request_id: input.request_id,
+				})
+			}
+			if (!own.allowed) {
+				return own.reason === "turn_ended" ? own : yield* refuse(own.reason)
+			}
+			return held?.capped === true || run === "within" ? { ...own, capped: true as const } : own
 		})
 
 	const settleModelUsage: SessionRunnerService["settleModelUsage"] = (input) =>
@@ -3454,6 +3466,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (settledRequest === null) {
 				// An unknown request may only be closed as failed; one settled already changes nothing.
 				const existing = yield* stub.getModelRequest(input.request_id)
+				const snapshot = existing === null ? yield* stub.getSnapshot() : null
+				const parent = snapshot === null ? undefined : subagentParentOf(snapshot)
+				if (parent !== undefined) {
+					yield* reportToParent(sessions, parent, {
+						type: "released",
+						session_id: input.session_id,
+						request_id: input.request_id,
+					})
+				}
 				return {
 					ok: existing !== null || input.status === "failed",
 					abortRunaway: isStoppedBySpend(yield* stub.getState()),
@@ -3463,7 +3484,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const stateAfter = transition.state
 			// A report that is lost is sent again with the request's debit.
 			if (settledRequest.runBudget) {
-				yield* reportToRun(settledRequest.runBudget.runId, settledRequest.runBudget.report)
+				yield* reportToRun(settledRequest.runBudget)
+			}
+			if (settledRequest.subagentOf !== null) {
+				yield* reportToParent(sessions, settledRequest.subagentOf, {
+					type: "settled",
+					session_id: input.session_id,
+					request_id: input.request_id,
+					cost_micro_usd: input.priced ? input.cost_micro_usd : null,
+				})
 			}
 			const recordSpend = input.record_workspace_budgets === true
 			const checkRunaway = stateAfter.status === "running" && !isStoppedBySpend(stateAfter)
@@ -3734,8 +3763,11 @@ const executeForkSession = (
 			for (;;) {
 				for (const event of page.events) {
 					if (event.type === "system.message") {
+						systemLength += systemContextLength(
+							event,
+							sourceExt.system_messages?.[systemMessages] ?? "",
+						)
 						systemMessages += 1
-						systemLength += systemContextLength(event)
 					}
 				}
 				const nextAfterSeq = page.nextAfterSeq

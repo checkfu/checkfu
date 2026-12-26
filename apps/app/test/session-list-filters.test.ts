@@ -206,3 +206,48 @@ it.each([
 	await click(page.getByRole("checkbox", { name: "Include archived" }))
 	expect(await page.findByText(none)).toBeTruthy()
 })
+
+it("follows sessions that change while the list stays open", async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
+	const at = "2026-12-26T00:00:00.000Z"
+	let now: "running" | "failing" | "waiting" = "running"
+	stubApi(({ path }) =>
+		path.startsWith("/v1/sessions?")
+			? now === "failing"
+				? { status: 503, body: { error: { message: "Unavailable." } } }
+				: {
+						body: {
+							data: [
+								{
+									id: "sess_1",
+									title: "Nightly report",
+									status: now === "running" ? "running" : "idle",
+									requires_action: now === "waiting",
+									archived_at: null,
+									agent: { id: "agent_1", name: "Reader", version: 1 },
+									turn: 1,
+									updated_at: at,
+								},
+							],
+							next_page: null,
+						},
+					}
+			: { body: {} },
+	)
+	const page = await mountRoute("/sessions")
+	const row = () => page.getByRole("row", { name: /Nightly report/u }).textContent
+	try {
+		await page.findByRole("row", { name: /Nightly report/u }, { timeout: 10_000 })
+		expect(row()).toContain("Running")
+		now = "failing"
+		await vi.advanceTimersByTimeAsync(15_000)
+		expect(row()).toContain("Running")
+		now = "waiting"
+		await vi.advanceTimersByTimeAsync(15_000)
+		await waitFor(() => expect(row()).toContain("Waiting on you"))
+		expect(page.queryByText("Unavailable.")).toBeNull()
+	} finally {
+		await page.unmount()
+		vi.useRealTimers()
+	}
+})

@@ -233,7 +233,7 @@ export const buildSdkPackage = async (
 					"./provenance.json": "./provenance.json",
 				},
 				files: ["dist", "README.md", "LICENSE", "openapi.json", "provenance.json"],
-				peerDependencies: { effect: workspace.workspaces.catalog.effect },
+				peerDependencies: { effect: `~${workspace.workspaces.catalog.effect}` },
 				peerDependenciesMeta: { effect: { optional: true } },
 			},
 			null,

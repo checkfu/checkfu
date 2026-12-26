@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
+import { makeAuditStoreMemory } from "../src/Audit/AuditStore.ts"
 import { FileStore } from "../src/Files/FileStore.ts"
 import { makeFileStoreMemory } from "../src/Files/FileStoreMemory.ts"
 import { SessionHarnessLive, ToolEventsPollInterval } from "../src/Harness/SessionHarness.ts"
@@ -322,7 +323,14 @@ const runDoFixture = async <E>(
 					const tLayer = Layer.succeed(TenantClient, counted.service)
 					const macLayer = Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))
 					const delLayer = makeWebhookDeliveryStoreMemory().layer.pipe(
-						Layer.provide([tLayer, WebhookSigningMasterKeyTest, macLayer]),
+						Layer.provide([
+							tLayer,
+							WebhookSigningMasterKeyTest,
+							macLayer,
+							makeAuditStoreMemory().layer,
+							Digest.layerWebCrypto,
+							SecureRandom.layerWebCrypto,
+						]),
 					)
 					const contLayer = InlineWebhookFanoutContinuationLive.pipe(
 						Layer.provide([tLayer, delLayer, Digest.layerWebCrypto]),

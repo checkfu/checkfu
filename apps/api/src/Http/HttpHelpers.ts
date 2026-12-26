@@ -234,9 +234,11 @@ export const rejectWorkspaceErasing = (workspaceId: string) =>
 
 /** Refuses a request that would start new work in a workspace its operator paused. */
 export const rejectWorkspacePaused = (workspaceId: string) =>
-	reject(409, `Workspace ${workspaceId} is paused and is not starting new work.`, {
-		code: ERROR_CODES.workspacePaused,
-	})
+	reject(
+		409,
+		`Workspace ${workspaceId} is paused and is not starting new work. To resume it, send {"admission":{"new_work":"allowed"}} to POST /v1/workspaces/${workspaceId} with the root key.`,
+		{ code: ERROR_CODES.workspacePaused },
+	)
 
 /** Refuses a request that would start one more running session than the workspace allows. */
 export const rejectConcurrencyLimited = (workspaceId: string, limit: number) =>
@@ -287,7 +289,10 @@ export const handled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 			}),
 	)
 
-/** What a 503 says about sending the request again; without `retry` it says nothing. */
+/**
+ * What a 503 says about sending the request again; without `retry` it says nothing. `false` stands
+ * whatever fails later, and every 5xx says it.
+ */
 export interface RetryHintState {
 	retry?: boolean
 	after?: number
