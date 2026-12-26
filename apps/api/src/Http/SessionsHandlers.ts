@@ -829,7 +829,7 @@ const rejectSummarySpend = (sessionId: SessionId, by: SummaryRefusal) => {
 }
 
 const noWaitingMessage = (sessionId: string, inputId: string) =>
-	`No message ${inputId} waits in session ${sessionId}; it may have joined a turn.`
+	`No message ${inputId} waits in session ${sessionId}. It joined a turn, was cancelled or was dropped after an hour in the queue, or was never sent to this session.`
 
 const NO_MACHINE: MachineStatus = { services: [], machine: null, working: false }
 const UNREAD_MACHINE: MachineStatus = {
