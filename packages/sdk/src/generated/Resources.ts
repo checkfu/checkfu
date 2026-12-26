@@ -4305,7 +4305,7 @@ export class EffectAutomationRunsResource {
 		})
 	}
 
-	/** Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait. */
+	/** Cancel a queued, running, or waiting workflow. A run that is already cancelled gets the same answer again; one that succeeded or failed answers 409. Pass node when the cancellation should apply only to a specific active wait. */
 	cancel(
 		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
 		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">> | undefined,
