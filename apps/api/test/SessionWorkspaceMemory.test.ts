@@ -85,6 +85,9 @@ const sessionWithMemory = async (sessionId: string) => {
 		for (const [text, run] of machine.commands) {
 			if (argv.includes(text)) {
 				await run()
+				if (argv.at(-1) === "0") {
+					return { exitCode: 0, stdout: "started\n", stderr: "" }
+				}
 			}
 		}
 		const packed = argv[2]?.includes("tar -c") === true
@@ -177,6 +180,21 @@ const sessionWithMemory = async (sessionId: string) => {
 					taskId,
 				),
 			),
+		/** Starts a background process, as the agent's tool or as the API does. */
+		start: async (by: string, command: string, taskId = 1): Promise<string> =>
+			JSON.stringify(
+				by === "the agent"
+					? await Effect.runPromise(
+							workspace.runTool(
+								{ id: `call_${taskId}`, name: "process_start", arguments: { command } },
+								TURN,
+								taskId,
+							),
+						)
+					: await Effect.runPromise(
+							workspace.process(TURN, { type: "start", command, maxSeconds: 0 }),
+						),
+			),
 		restart: async () => {
 			workspace = await harness.boot()
 		},
@@ -262,6 +280,42 @@ describe("the memory folders of a session's machine", { timeout: 30_000 }, () =>
 			"/d.md": "a",
 		})
 	})
+
+	it.each(["the agent", "the API"])(
+		"are there for a process that %s starts, and stay as they are for the next one",
+		async (by) => {
+			using session = await sessionWithMemory(`sess_memory_start_${by === "the API"}`)
+			const seen: Array<Record<string, string>> = []
+			const looks = async () => void seen.push(Object.fromEntries(session.folder))
+			for (const name of ["first", "second", "third"]) {
+				session.machine.commands.set(name, looks)
+			}
+			const mounted = { [`${FOLDER}a.md`]: "a", [`${FOLDER}b.md`]: "b" }
+			await session.start(by, "first")
+			expect(seen).toEqual([mounted])
+
+			// The first process writes on while the store changes and the second one starts.
+			session.folder.set(`${FOLDER}a.md`, "written by the first")
+			session.store.set("/b.md", "theirs")
+			await session.start(by, "second", 2)
+			expect(seen[1]).toEqual({ ...mounted, [`${FOLDER}a.md`]: "written by the first" })
+			await session.endTurn()
+			expect(Object.fromEntries(session.store)).toEqual({
+				"/a.md": "written by the first",
+				"/b.md": "theirs",
+			})
+
+			session.machine.incarnation = 2
+			session.folder.clear()
+			expect(await session.start(by, "third", 3)).toContain("was not run")
+			await session.start(by, "third", 4)
+			expect(seen[2]).toEqual({
+				[`${FOLDER}a.md`]: "written by the first",
+				[`${FOLDER}b.md`]: "theirs",
+			})
+			expect(JSON.stringify((await session.bash("true", 5)).content)).toContain("went with it")
+		},
+	)
 
 	it("name a change that the end of a turn could not save in the next command's result", async () => {
 		using session = await sessionWithMemory("sess_memory_turn_end")
