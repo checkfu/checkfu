@@ -227,6 +227,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.keepRunAnswer is new",
 			"TenantDO.keepSessionImages is new",
 			"TenantDO.keyedRun is new",
+			"TenantDO.listActorUsageRows is new",
 			"TenantDO.pageEnvironmentIds is new",
 			"TenantDO.pendingSessionCleanup is new",
 			"TenantDO.platformPage is new",
