@@ -2124,7 +2124,7 @@ export const SessionRunResource = Schema.Struct({
 	context: Schema.optionalKey(
 		Schema.NullOr(TurnContext).annotate({
 			description:
-				"How full the conversation's context is after the run, as on its session.status_idle event. Null while the run is queued or running, and when none of its model requests reported its tokens.",
+				"How full the conversation's context is after the run, as on its session.status_idle event. Null while the run is queued or running, when none of its model requests reported its tokens, when the session was terminated, and for a run that ended before the server was upgraded to a version that records it.",
 		}),
 	),
 	tool_calls: Schema.Array(SessionRunToolCall).annotate({

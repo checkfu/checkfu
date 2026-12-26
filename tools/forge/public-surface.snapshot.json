@@ -23511,6 +23511,7 @@
 					"actor",
 					"budget_stop",
 					"completed_at",
+					"context",
 					"cost",
 					"error",
 					"first_event_seq",
@@ -23552,7 +23553,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "6aed6588d62c8daf428ea93d4cea9f34652490812bde6dc54552d3c6a43fa20b"
+				"schemaHash": "fad74a76351775673358591a8837a5710de03fb95dae5e0145bc2b9359eae19b"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
