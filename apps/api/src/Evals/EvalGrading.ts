@@ -38,10 +38,13 @@ export interface GradedReply {
 	readonly reply: string
 }
 
-/** A model's or a script's verdict, or Later when it could not answer now and is asked again. */
+/**
+ * A model's or a script's verdict, or Later with why when it could not answer now and is asked again. The
+ * reason is null when it was not asked because another pass asks it.
+ */
 export type Judged =
 	| { readonly _tag: "Graded"; readonly grade: EvalGrade }
-	| { readonly _tag: "Later" }
+	| { readonly _tag: "Later"; readonly reason: string | null }
 
 /** Who answers the graders that are not text checks. */
 export interface EvalJudges {
@@ -89,10 +92,14 @@ export const gradeRun = (
 	judges: EvalJudges,
 	answered: ReadonlyArray<EvalGrade>,
 	keep: (answered: ReadonlyArray<EvalGrade>) => Effect.Effect<unknown>,
-): Effect.Effect<{
-	readonly _tag: "Graded" | "Later"
-	readonly grades: ReadonlyArray<EvalGrade>
-}> => {
+): Effect.Effect<
+	| { readonly _tag: "Graded"; readonly grades: ReadonlyArray<EvalGrade> }
+	| {
+			readonly _tag: "Later"
+			readonly grades: ReadonlyArray<EvalGrade>
+			readonly reason: string | null
+	  }
+> => {
 	if (run.status !== "completed") {
 		return Effect.succeed({
 			_tag: "Graded",
@@ -124,7 +131,7 @@ export const gradeRun = (
 		for (const grader of graders.slice(answered.length)) {
 			const judged = yield* judge(grader)
 			if (judged._tag === "Later") {
-				return { _tag: "Later" as const, grades }
+				return { _tag: "Later" as const, grades, reason: judged.reason }
 			}
 			grades.push(judged.grade)
 			if (grades.length < graders.length && (grader.type === "rubric" || grader.type === "code")) {
@@ -135,13 +142,14 @@ export const gradeRun = (
 	})
 }
 
-/** Where one case of an eval run stands: its run and grades when it started, or why it could not. */
+/** Where one case of an eval run stands: its run and grades when it started, still to be sent, or why it could not. */
 export type EvalCaseStart =
 	| {
 			readonly _tag: "Started"
 			readonly run: SessionRunResource
 			readonly grades: ReadonlyArray<EvalGrade> | null
 	  }
+	| { readonly _tag: "Unsent" }
 	| { readonly _tag: "Refused"; readonly reason: string }
 
 /** One case's result from where its run stands and what its session spent. */
@@ -150,8 +158,11 @@ export const caseResult = (input: {
 	readonly sessionId: EvalCaseResult["session_id"]
 	readonly start: EvalCaseStart
 	readonly costMicroUsd: number | null
+	/** Why the case has no verdict yet, for one that waits. */
+	readonly waitingReason?: string | undefined
 }): EvalCaseResult => {
 	const { evalCase, sessionId, start } = input
+	const waiting = input.waitingReason === undefined ? {} : { waiting_reason: input.waitingReason }
 	if (start._tag === "Refused") {
 		return {
 			case_id: evalCase.id,
@@ -166,13 +177,13 @@ export const caseResult = (input: {
 			unpriced_requests: 0,
 		}
 	}
-	const { run, grades } = start
-	if (!settled(run)) {
+	if (start._tag === "Unsent" || !settled(start.run)) {
 		return {
 			case_id: evalCase.id,
 			session_id: sessionId,
-			run_status: run.status,
+			run_status: start._tag === "Unsent" ? "queued" : start.run.status,
 			passed: null,
+			...waiting,
 			grades: [],
 			text: null,
 			latency_ms: null,
@@ -181,12 +192,14 @@ export const caseResult = (input: {
 			unpriced_requests: 0,
 		}
 	}
+	const { run, grades } = start
 	return {
 		case_id: evalCase.id,
 		session_id: sessionId,
 		run_status: run.status,
 		// The reply is there before its grades when a grader has to wait.
 		passed: grades === null ? null : grades.every((grade) => grade.passed),
+		...(grades === null ? waiting : {}),
 		grades: grades ?? [],
 		text: run.text,
 		latency_ms:

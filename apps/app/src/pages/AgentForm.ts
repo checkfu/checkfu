@@ -36,7 +36,8 @@ import {
 	RefreshModels,
 } from "../effect-ui/AgentData.ts"
 import { ReasoningEffort } from "../effect-ui/AgentReads.ts"
-import { blockDraftNavigation, hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { blockDraftNavigation } from "../effect-ui/DraftNavigation.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { agentEffortLabels } from "../effort-labels.ts"
 import { AgentToolFields } from "./AgentToolFields.ts"
@@ -1078,7 +1079,7 @@ export const AgentForm = Html.component({
 										},
 									})
 								: null,
-							h.div.attrs(sx(styles.formActions)).children(
+							h.div.attrs({ "data-form-buttons": "", ...sx(styles.formActions) }).children(
 								base === null && hasDraft && model.submission === null
 									? Button(h, { variant: "ghost" })
 											.on("click", Message.DiscardCreateDraft())

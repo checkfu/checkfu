@@ -82,6 +82,8 @@ The second workspace gets its own Agents, Environments, Vaults and workflows, an
 
 Before you apply, look for a Vault credential (`vault_id` and `credential_id`) in the workflow's steps. `export` leaves its IDs as they are. They belong to the first workspace, and the second one refuses them. Create the Vault and its credential in the second workspace first, then put their IDs in the step.
 
+Look also for an Agent `version`, which `export` writes when a workflow or another Agent runs an older one. The second workspace starts its copy at version 1 and refuses a later one, so name the Agent there without a version, as in `agent: ../agents/support.yaml`.
+
 Vaults are created without credentials, because secrets are never exported. Add the credentials that Agents need before the first run.
 
 ## Files and schemas
@@ -89,7 +91,10 @@ Vaults are created without credentials, because secrets are never exported. Add 
 Each file defines one resource following its create-request schema. Unknown fields are rejected.
 
 - **Markdown files:** YAML frontmatter holds structured fields; the body populates `system` (Agent), `description` (Environment), or a single `user.message` in `initial_events` (Automation).
-- **Discovery:** `checkfu apply` infers each file's kind from a `type` field, its parent directory (`agents/`, `environments/`, `automations/`, `memory_stores/`, `vaults/`, `webhooks/`, `budgets/`, or `channels/`), or a filename prefix. Unclassified files like `README.md` are skipped. For `channels/*.yaml`, see [Add a chat channel](/guides/add-a-channel#from-a-project-file).
+- **Discovery:** `checkfu apply` infers each file's kind from a `type` field, its parent directory (`agents/`, `environments/`, `automations/`, `memory_stores/`, `vaults/`, `webhooks/`, `budgets/`, or `channels/`), or a filename prefix. Unclassified files like `README.md` are skipped, and so is a file in a folder with another name, such as `agent/`: check that the dry run lists every file you wrote. For `channels/*.yaml`, see [Add a chat channel](/guides/add-a-channel#from-a-project-file).
+- **No project file:** Skills and eval sets. A Skill is an [Artifact](/concepts/artifacts#skills) that an Agent file names by ID in `skills`. Create an [eval set](/concepts/evals) with `checkfu eval-sets create`.
+- **No variables:** Values are used as written, so `${NAME}` stays text. Only a Channel file reads secrets from environment variables, which it names in `token_env` and similar fields.
+- **Checked only by the deployment:** The dry run checks each file's fields. The deployment also checks values such as an Agent's model and a webhook's URL when the resource is created or changed.
 - **Editor schemas:** Your deployment serves JSON Schemas at `$CHECKFU_BASE_URL/schemas/apply/` for `agent.json`, `environment.json`, `automation.json`, `memory_store.json`, `vault.json`, `webhook.json`, `budget.json`, and `channel.json`.
 
 Validate an Agent file offline before applying:
@@ -123,7 +128,9 @@ Automations, Channels and Agents can reference sibling files by relative path in
 - **Multiple deployments or workspaces:** Each lockfile belongs to one `base_url` and to the workspace it was made in. Pass `--lock-file checkfu-lock.staging.json` for a second deployment or workspace. The same files then create resources of their own there.
 - **No lockfile:** `apply` stops with exit code `2` before it changes anything when the workspace already has a resource of the same name (for a webhook, the same URL), because it cannot tell whether your file stands for that one. Restore the lockfile, or run `checkfu export <new folder>` to write the existing resources as files with one. Pass `--force` to create new resources beside them. If the key may not read a kind of resource, `apply` says so and creates that kind without this check.
 - **Drift protection:** If a resource is edited outside git (such as in the Dashboard), `apply` stops with `Remote configuration changed`. Run it with `--dry-run` to see both values, then copy the edit into git or pass `--force`.
-- **Memory Stores and Vaults:** Archive them explicitly via the CLI or API; after archival, `apply --prune` drops the stale lock entry.
+- **Renamed files:** `checkfu-lock.json` knows a resource by its file's path. When you rename or move a file, rename its key under `resources` in the lockfile too, and every path in other files that names it. The resource then keeps its ID. Without that, `apply` creates a new resource, and `--prune` archives the old one. Changing `name` inside a file only updates the resource.
+- **Environment settings:** Without `config.networking`, config settings the file leaves out keep their saved values, and the plan row lists them in `reason`. With it, the file's `config` replaces the saved one.
+- **Memory Stores and Vaults:** Archive them explicitly via the CLI or API; after archival, `apply --prune` drops the stale lock entry. A Memory Store that an Automation uses is archived only after you change or archive that Automation.
 - **Webhooks:** `filters.agent_ids` and `filters.automation_ids` take file paths or IDs. Apply does not print the signing secret of a webhook it creates. Run the `checkfu webhooks rotate-secret` command it prints to get one.
 - **Budgets:** `scope_resource_id` takes an Agent's file path or ID. `scope_kind`, `scope_resource_id`, `metric` and `window_kind` cannot change after a budget is created, because a new budget starts its count at zero. Put the new budget in another file and remove the old one with `--prune`. Export leaves out budgets that cover one Session.
 - **Stale process lock:** Only one `checkfu apply` can touch a lockfile at once. If a crashed run leaves an empty mutex file under `.checkfu-apply-locks/` next to `checkfu-lock.json`, confirm no apply is running, remove that empty lock file, and retry.

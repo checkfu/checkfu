@@ -45,7 +45,8 @@ describe("error hierarchy", () => {
 			expect(failure).toBeInstanceOf(CheckfuError)
 			expect(isAPIError(failure)).toBe(true)
 			expect(isAPIStatusError(failure)).toBe(false)
-			expect([failure.status, failure.headers, failure.requestId]).toEqual([
+			expect([failure.status, failure.code, failure.headers, failure.requestId]).toEqual([
+				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -101,13 +102,52 @@ describe("error hierarchy", () => {
 describe("errors for a non-2xx response", () => {
 	const fields = { message: "m", requestId: "req_1", body: "raw body" }
 
-	it("recognizes response codes from the API registry", () => {
+	it("recognizes every well-formed response code, also one newer than the SDK", () => {
 		const error = { type: "invalid_request_error", message: "m" }
 		expect(isApiErrorEnvelope({ type: "error", error })).toBe(true)
 		for (const code of Object.values(ERROR_CODES)) {
 			expect(isApiErrorEnvelope({ type: "error", error: { ...error, code } })).toBe(true)
 		}
-		expect(isApiErrorEnvelope({ type: "error", error: { ...error, code: "other" } })).toBe(false)
+		expect(isApiErrorEnvelope({ type: "error", error: { ...error, code: "newer_code" } })).toBe(
+			true,
+		)
+		for (const code of [404, "", "Not a code"]) {
+			expect(isApiErrorEnvelope({ type: "error", error: { ...error, code } })).toBe(false)
+		}
+	})
+
+	it.each([
+		{ sent: "resource_not_found", code: "resource_not_found" },
+		{ sent: "newer_code", code: "newer_code" },
+		{ sent: 7, code: undefined },
+		{ sent: undefined, code: undefined },
+	])("answers the code $sent as error.code in both clients", async ({ sent, code }) => {
+		const options = {
+			apiKey: "ck_test",
+			baseURL: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: async () =>
+				Response.json(
+					{ type: "error", error: { type: "not_found_error", message: "missing", code: sent } },
+					{ status: 404 },
+				),
+		}
+		const client = new Checkfu(options)
+		const promised: unknown = await client.agents
+			.retrieve("agent_1")
+			.catch((error: unknown) => error)
+		await client.close()
+		const failed = await Effect.runPromise(
+			Effect.flatMap(CheckfuClient, (effect) =>
+				Effect.flip(effect.agents.retrieve("agent_1")),
+			).pipe(Effect.provide(CheckfuClient.layerFetch(options))),
+		)
+		for (const error of [promised, failed]) {
+			if (!(error instanceof APIError)) {
+				throw new Error("expected an API error")
+			}
+			expect([error.status, error.message, error.code]).toEqual([404, "missing", code])
+		}
 	})
 
 	it("preserves the Automation blocking a reviewed archive in the SDK error body", async () => {
@@ -131,6 +171,71 @@ describe("errors for a non-2xx response", () => {
 			})
 		} finally {
 			await client.close()
+		}
+	})
+
+	const bothFail = async (
+		fetch: () => Promise<Response>,
+		call: "retrieve" | "pause",
+	): Promise<ReadonlyArray<unknown>> => {
+		const options = { apiKey: "ck_test", baseURL: "http://localhost:1337", maxRetries: 0, fetch }
+		const client = new Checkfu(options)
+		const promised: unknown = await (
+			call === "pause" ? client.automations.pause("auto_1") : client.agents.retrieve("agent_1")
+		).catch((error: unknown) => error)
+		await client.close()
+		const request = Effect.gen(function* () {
+			const effect = yield* CheckfuClient
+			return call === "pause"
+				? yield* Effect.flip(effect.automations.pause("auto_1"))
+				: yield* Effect.flip(effect.agents.retrieve("agent_1"))
+		})
+		const failed = await Effect.runPromise(
+			Effect.provide(request, CheckfuClient.layerFetch(options)),
+		)
+		return [promised, failed]
+	}
+
+	it.each([
+		["retrieve", "GET http://localhost:1337/v1/agents/agent_1", ""],
+		[
+			"pause",
+			"POST http://localhost:1337/v1/automations/auto_1/pause",
+			" It may have been done: look before you repeat it.",
+		],
+	] as const)(
+		"says that the connection failed when the answer to a %s stops half-way",
+		async (call, sent, warning) => {
+			const cut = async () =>
+				new Response(
+					new ReadableStream({
+						start: (body) => body.enqueue(new TextEncoder().encode('{"id":')),
+						pull: (body) => body.error(Object.assign(new Error("no"), { code: "ECONNRESET" })),
+					}),
+					{ headers: { "content-type": "application/json" } },
+				)
+			for (const error of await bothFail(cut, call)) {
+				expect(error).toMatchObject({
+					_tag: "APIConnectionError",
+					retryable: true,
+					message: `The connection failed with ECONNRESET (${sent}). Check the address and your network.${warning}`,
+				})
+			}
+		},
+	)
+
+	it.each([
+		[
+			"<!doctype html>\n<html>\n<head><title>502 Bad Gateway</title></head></html>",
+			"502 Bad Gateway",
+		],
+		["<html><body>Sorry</body></html>", "a web page answered instead of the API"],
+	])("says what a gateway's web page is about", async (page, said) => {
+		for (const error of await bothFail(
+			async () => new Response(page, { status: 502 }),
+			"retrieve",
+		)) {
+			expect(error).toMatchObject({ status: 502, message: `HTTP 502: ${said}`, body: page })
 		}
 	})
 
@@ -502,5 +607,46 @@ describe("errors for a declared status whose body is not an error envelope", () 
 		)
 		expect(error).toMatchObject({ status: 307 })
 		expect(String(error)).toContain("redirects are not followed")
+	})
+})
+
+describe("messages of a request that got no API answer", () => {
+	it.each([
+		{ status: 500, message: "HTTP 500 (GET https://api.example.test/v1/agents)" },
+		{
+			status: 302,
+			message:
+				"HTTP 302 redirect (GET https://api.example.test/v1/agents): redirects are not followed. Check baseURL.",
+		},
+	])("names the request for an empty $status", async ({ status, message }) => {
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "https://api.example.test",
+			maxRetries: 0,
+			fetch: async () =>
+				new Response(null, { status, headers: { location: "https://example.test/" } }),
+		})
+		await expect(client.agents.list()).rejects.toMatchObject({ status, message })
+		await client.close()
+	})
+
+	it("says that the client was closed, before a request and during one", async () => {
+		const sent = Promise.withResolvers<void>()
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseURL: "https://api.example.test",
+			fetch: (_input, init) => {
+				const answer = Promise.withResolvers<Response>()
+				init?.signal?.addEventListener("abort", () => answer.reject(init.signal?.reason))
+				sent.resolve()
+				return answer.promise
+			},
+		})
+		const closed = { _tag: "APIUserAbortError", message: "This client was closed." }
+		const running = expect(client.agents.retrieve("agent_1")).rejects.toMatchObject(closed)
+		await sent.promise
+		await client.close()
+		await running
+		await expect(client.agents.retrieve("agent_1")).rejects.toMatchObject(closed)
 	})
 })

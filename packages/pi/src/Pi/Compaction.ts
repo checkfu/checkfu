@@ -5,10 +5,12 @@ import type {
 	AssistantMessage,
 	Message,
 	Model,
+	ModelThinkingLevel,
 	TextContent,
 } from "@earendil-works/pi-ai"
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/models"
 import type { Models } from "@earendil-works/pi-ai/models"
-import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
+import { isContextOverflow, isRecoverableLength } from "@earendil-works/pi-ai/utils/overflow"
 import {
 	AgentDoc,
 	CompactionTask,
@@ -17,8 +19,15 @@ import {
 	hook,
 } from "@earendil-works/pi-durable"
 import type { Extension, Registry } from "@earendil-works/pi-durable"
+import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
 import { truncateText } from "../Protocol/TextBounds.ts"
+import {
+	isUnderSpendCap,
+	providerFailureOf,
+	providerFailureStatus,
+} from "../Providers/ProviderFailures.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
+import { withSummaryFailure } from "./SummaryFailure.ts"
 
 /** Maximum character length kept for a single transcript item during compaction. */
 const COMPACTION_MAX_ITEM_CHARS = 8000
@@ -361,11 +370,47 @@ const normalizeFailedSummaryMessage = (message: AssistantMessage): AssistantMess
 	return message
 }
 
-const extractSummaryOrThrow = (message: AssistantMessage): string => {
+const outputLimit = (model: Model<Api>): number =>
+	model.maxTokens > 0 ? Math.min(MAX_MODEL_OUTPUT_TOKENS, model.maxTokens) : MAX_MODEL_OUTPUT_TOKENS
+
+/** The least thinking `model` allows. `minimal` counts only where the model's own list names it: elsewhere it may be refused. */
+const leastThinkingOf = (model: Model<Api>): ModelThinkingLevel =>
+	getSupportedThinkingLevels(model).find(
+		(level) => level !== "minimal" || typeof model.thinkingLevelMap?.minimal === "string",
+	) ?? "off"
+
+/**
+ * Whether a failed answer says something about the level it was asked at, so the answer before it counts. A text that
+ * does not fit, a refusal, an ended turn and a request that was never paid for say the same at every level. Under a
+ * spend cap, a request that got no answer has an unknown cost, so nothing more may be sent.
+ */
+const isLevelRefused = (message: AssistantMessage, contextWindow: number): boolean => {
 	if (
-		(message.stopReason === "error" && isContextOverflow(message)) ||
-		message.stopReason === "length"
+		message.stopReason !== "error" ||
+		isContextOverflow(message, contextWindow) ||
+		isRefusalAssistantMessage(message) ||
+		(isUnderSpendCap(message) && providerFailureStatus(message) === undefined)
 	) {
+		return false
+	}
+	const { error_type } = providerFailureOf(message)
+	return error_type !== "billing_error" && error_type !== "harness_unavailable"
+}
+
+/**
+ * Whether a shorter text can help: it did not fit the window, the window cut the summary off, or
+ * the summary itself was longer than the limit. Thinking that uses up the whole limit does so for
+ * a shorter text too.
+ */
+const isTextTooLong = (message: AssistantMessage, model: Model<Api>): boolean =>
+	message.stopReason !== "stop" &&
+	(isContextOverflow(message, model.contextWindow) ||
+		isRecoverableLength(message, outputLimit(model)) ||
+		(message.stopReason === "length" &&
+			message.content.some((block) => block.type === "text" && block.text.trim().length > 0)))
+
+const extractSummaryOrThrow = (message: AssistantMessage, model: Model<Api>): string => {
+	if (isTextTooLong(message, model)) {
 		throw new CompactionChunkOverflowError(message)
 	}
 	if (isRefusalAssistantMessage(message) || message.stopReason !== "stop") {
@@ -389,7 +434,8 @@ const extractSummaryOrThrow = (message: AssistantMessage): string => {
  * Pi Durable extension wiring bounded, chunk-folding compaction into `CompactionTask.beforeCompact`:
  * - Always uses the conversation's configured model and its real `model.contextWindow` (never switches model).
  * - Clips each item with an explicit truncation marker, folds summaries forward across window-sized chunks,
- *   and halves chunks rejected for context overflow or output length.
+ *   and halves chunks that do not fit the window or whose summary is cut off while it is written.
+ * - Asks once more with the least thinking when a summary stops for length, once per compaction.
  * - Rejects refusals and non-overflow provider errors without halving or storing refusal text.
  */
 export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit): Extension =>
@@ -416,11 +462,10 @@ export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit)
 					const reserveTokens =
 						agent.compaction?.reserveTokens ?? DEFAULT_COMPACTION_POLICY.reserveTokens
 					const maxChunkChars = maxChunkCharsForWindow(model.contextWindow, reserveTokens)
-					const maxTokens = Math.min(
-						Math.floor(0.8 * reserveTokens),
-						model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
-					)
-					const thinkingLevel = agent.thinkingLevel
+					const maxTokens = outputLimit(model)
+					const leastThinking = leastThinkingOf(model)
+					let thinkingLevel = agent.thinkingLevel ?? "off"
+					let canThinkLess = thinkingLevel !== leastThinking
 
 					try {
 						const summary = await foldEntries({
@@ -450,17 +495,32 @@ export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit)
 										},
 									],
 								} satisfies Context & { [compactionRequest]: "idle" | "turn" }
-								const response = await api.models.completeSimple(model, request, {
-									cacheRetention: "none",
-									maxTokens,
-									...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
-									...(context.telemetry === undefined ? {} : { telemetry: context.telemetry }),
-									...(thinkingLevel !== undefined && thinkingLevel !== "off"
-										? { reasoning: thinkingLevel }
-										: {}),
-								})
-								context.abortSignal?.throwIfAborted()
-								return extractSummaryOrThrow(response)
+								const ask = async (level: ModelThinkingLevel) => {
+									const response = await api.models.completeSimple(model, request, {
+										cacheRetention: "none",
+										maxTokens,
+										...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
+										...(context.telemetry === undefined ? {} : { telemetry: context.telemetry }),
+										...(level === "off" ? {} : { reasoning: level }),
+									})
+									context.abortSignal?.throwIfAborted()
+									return response
+								}
+								let response = await ask(thinkingLevel)
+								if (
+									canThinkLess &&
+									response.stopReason === "length" &&
+									!isContextOverflow(response, model.contextWindow)
+								) {
+									canThinkLess = false
+									const second = await ask(leastThinking)
+									if (!isLevelRefused(second, model.contextWindow)) {
+										thinkingLevel = leastThinking
+										response = second
+									}
+								}
+								const answering = api.models.getModel(response.provider, response.model) ?? model
+								return extractSummaryOrThrow(response, answering)
 							},
 						})
 						return { kind: "summary", summary }
@@ -472,7 +532,10 @@ export const boundedCompactionExtension = (shortCircuit: CompactionShortCircuit)
 							error instanceof CompactionFatalMessageError ||
 							error instanceof CompactionChunkOverflowError
 						) {
-							shortCircuit.stash(model, error.assistantMessage)
+							shortCircuit.stash(
+								model,
+								withSummaryFailure(error.assistantMessage, model.contextWindow),
+							)
 							return undefined
 						}
 						throw error

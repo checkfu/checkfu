@@ -11,9 +11,11 @@ import * as Schema from "effect/Schema"
 import { WorkflowCode } from "@checkfu/domain/Automation"
 import { AgentId, DEFAULT_WORKSPACE_ID, SessionId } from "@checkfu/sdk/Schemas"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import type { EvalRunClaim } from "../src/Tenant/TenantEvalStore.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeMetrics } from "../src/Metrics.ts"
 import {
 	AUTH_HEADERS,
 	extractLastUserText,
@@ -23,6 +25,7 @@ import {
 	sendRequest,
 	TEST_API_KEY,
 } from "./helpers/ApiHarness.ts"
+import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
 
 type ApiFetch = Parameters<typeof sendRequest>[0]
 
@@ -63,6 +66,7 @@ interface EvalRun {
 		readonly case_id: string
 		readonly session_id: string | null
 		readonly passed: boolean | null
+		readonly waiting_reason?: string
 		readonly grades: ReadonlyArray<{ readonly type: string; readonly passed: boolean }>
 		readonly text: string | null
 		readonly cost_micro_usd: number | null
@@ -895,6 +899,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 			answers: { answer: { type: "noul", noul: 0.9 } },
 			usage: { input_tokens: 9 },
 		})
+	const waits = ({ passed, waiting_reason }: EvalRun["results"][number]) => [passed, waiting_reason]
 	const eventually = (done: () => boolean) =>
 		Effect.sleep("20 millis").pipe(
 			Effect.repeat({ times: 250, until: done }),
@@ -917,6 +922,8 @@ describe("Eval runs that settle with nobody reading them", () => {
 				/** Deliveries still to be made, with why one failed. */
 				readonly pending: Effect.Effect<ReadonlyArray<unknown>>
 				readonly announced: Effect.Effect<ReadonlyArray<string>>
+				/** The kinds of delivery an operator was told are stuck. */
+				readonly stuck: ReadonlyArray<string>
 			}) => Effect.Effect<void>,
 			/** Called when grading reads another case's session; it may throw. */
 			beforeCaseRead: () => void = () => undefined,
@@ -927,6 +934,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 		async () => {
 			const gate = Promise.withResolvers<void>()
 			const asked: Array<string> = []
+			const stuck: Array<string> = []
 			let replying = 0
 			const network: typeof fetch = async (input, init) => {
 				const sent = await new Request(input, init).text()
@@ -951,6 +959,13 @@ describe("Eval runs that settle with nobody reading them", () => {
 				},
 				{
 					systemOneNetwork: network,
+					sessionMetrics: makeMetrics(({ indexes, blobs }) =>
+						Effect.sync(() => {
+							if (indexes?.[0] === "outbox_delivery_stuck") {
+								stuck.push(String(blobs?.[2]))
+							}
+						}),
+					),
 					webhookPublicationCompleted: (event) => published(event),
 					wrapSessionClient: (client) => ({
 						forSession: (id) => {
@@ -1038,6 +1053,7 @@ describe("Eval runs that settle with nobody reading them", () => {
 							apiFetch,
 							run: run.body,
 							asked,
+							stuck,
 							settle: (until = () => false) =>
 								Effect.gen(function* () {
 									yield* reply
@@ -1133,9 +1149,70 @@ describe("Eval runs that settle with nobody reading them", () => {
 				const read = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
 				expect(read.body.status).toBe("running")
 				expect(asked).toHaveLength(requests + 9)
+				expect(read.body.results.map(waits)).toEqual(
+					cases.map(() => [null, "The decision model could not be reached."]),
+				)
 			}),
 		),
 		15_000,
+	)
+
+	it("waits while the model refuses the key, says so, and completes once the key works", () => {
+		let status = 401
+		return settling(
+			() => (status === 200 ? yes() : refusals(status)()),
+			({ apiFetch, run, asked, settle, later, announced }) =>
+				Effect.gen(function* () {
+					yield* settle(() => asked.length >= cases.length)
+					status = 403
+					yield* later(HOUR / 4)
+					const waiting = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
+					expect(waiting.body.status).toBe("running")
+					expect(waiting.body.results.map(waits)).toEqual(
+						cases.map(() => [null, "The decision model refused TYPESAFE_API_KEY."]),
+					)
+					expect(yield* announced).toEqual([])
+
+					status = 200
+					yield* later(HOUR / 4)
+					const done = yield* settledRun(apiFetch, run.id)
+					expect(done.results.map(waits)).toEqual(cases.map(() => [true, undefined]))
+					expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+				}),
+		)()
+	}, 15_000)
+
+	it(
+		"asks nothing while the workspace is paused, and completes by itself after a pause of hours",
+		settling(yes, ({ apiFetch, run, asked, settle, later, announced, stuck }) =>
+			Effect.gen(function* () {
+				const admission = (new_work: string) =>
+					Effect.gen(function* () {
+						const set = yield* call(apiFetch, "POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, {
+							admission: { new_work },
+						})
+						expect(set.status).toBe(200)
+					})
+				yield* admission("paused")
+				let flushes = 0
+				yield* settle(() => ++flushes > 20)
+				for (let hour = 0; hour < 14; hour++) {
+					yield* later(HOUR)
+				}
+				expect(asked).toEqual([])
+				expect(yield* announced).toEqual([])
+				expect(stuck).toEqual([])
+				const paused = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
+				expect(paused.body.results.map(waits)).toEqual(
+					cases.map(() => [null, "The workspace is paused."]),
+				)
+				yield* admission("allowed")
+				yield* later(HOUR)
+				expect(asked.toSorted()).toEqual(cases)
+				expect(yield* announced).toEqual([`evt_eval_run_completed_${run.id}`])
+			}),
+		),
+		20_000,
 	)
 
 	it("keeps the grades a stalled pass was given, so the next one asks only for the rest", () => {
@@ -1270,6 +1347,12 @@ describe("Eval runs that settle with nobody reading them", () => {
 					yield* settle(() => ++looks > 40)
 					const waiting = yield* call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.id}`)
 					expect(waiting.body.results.map(({ text }) => text)).toEqual(cases)
+					expect(waiting.body.results.map(waits)).toEqual(
+						cases.map(() => [
+							null,
+							"A budget that applies to the workspace is spent, so the decision model was not asked.",
+						]),
+					)
 					expect(waiting.body.status).toBe("running")
 					expect(asked).toEqual(["spend"])
 
@@ -1384,6 +1467,110 @@ describe("Eval runs that settle with nobody reading them", () => {
 		),
 		15_000,
 	)
+
+	it("waits for a saved credential the model refuses, and fails the case once it is deleted", async () => {
+		const credentials = makeProviderCredentialTestStore(async () => Response.json({ data: [] }))
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Salt, please.", 5, 2),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const saved = yield* call<{ readonly id: string }>(
+						apiFetch,
+						"POST",
+						"/v1/provider_credentials",
+						{ provider: "typesafe", display_name: "Judge", key: "judge-fixture" },
+					)
+					expect(saved.status).toBe(201)
+					const agent = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/agents", {
+						name: "Diner",
+						model: "gpt-4o-mini",
+						replies_only: true,
+					})
+					const set = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/eval_sets", {
+						name: "Manners",
+						cases: [{ id: "salt", input: "Ask for the salt." }],
+						graders: [
+							{ type: "rubric", rubric: "Is it polite?", provider_credential_id: saved.body.id },
+						],
+					})
+					const hook = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/webhooks", {
+						url: "https://hooks.example.com/evals",
+						event_types: ["eval_run.completed"],
+					})
+					const run = yield* call<EvalRun>(apiFetch, "POST", "/v1/eval_runs", {
+						eval_set_id: set.body.id,
+						agent_id: agent.body.id,
+					})
+					const read = call<EvalRun>(apiFetch, "GET", `/v1/eval_runs/${run.body.id}`)
+					const waiting = yield* read.pipe(
+						Effect.repeat({
+							until: ({ body }) => body.results[0]?.waiting_reason !== undefined,
+							schedule: Schedule.spaced("20 millis"),
+							times: 200,
+						}),
+					)
+					expect(waiting.body).toMatchObject({
+						status: "running",
+						results: [
+							{
+								passed: null,
+								waiting_reason: "The stored decision credential is no longer usable.",
+								grades: [],
+							},
+						],
+					})
+
+					const reader = yield* call<{ readonly secret: string }>(
+						apiFetch,
+						"POST",
+						"/v1/api_keys",
+						{ name: "Reader", workspace_id: DEFAULT_WORKSPACE_ID, scopes: ["sessions:read"] },
+					)
+					const seen = yield* call<EvalRun>(
+						apiFetch,
+						"GET",
+						`/v1/eval_runs/${run.body.id}`,
+						undefined,
+						{ authorization: `Bearer ${reader.body.secret}` },
+					)
+					expect(seen.body.results.map(waits)).toEqual(waiting.body.results.map(waits))
+
+					const gone = yield* call(apiFetch, "DELETE", `/v1/provider_credentials/${saved.body.id}`)
+					expect(gone.status).toBe(200)
+					const done = yield* settledRun(apiFetch, run.body.id)
+					expect(done.results[0]?.grades).toEqual([
+						{
+							type: "rubric",
+							passed: false,
+							reason: `The saved credential ${saved.body.id} was deleted. Name another in the grader and start a new run.`,
+						},
+					])
+					expect(done.results[0]?.waiting_reason).toBeUndefined()
+					const sent = yield* call<{ readonly data: ReadonlyArray<{ readonly event_id: string }> }>(
+						apiFetch,
+						"GET",
+						`/v1/webhooks/${hook.body.id}/deliveries`,
+					)
+					expect(sent.body.data.map(({ event_id }) => event_id)).toEqual([
+						`evt_eval_run_completed_${run.body.id}`,
+					])
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						layer.pipe(
+							Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, credentials.registry)),
+						),
+					),
+				),
+			)
+		} finally {
+			await closeAll()
+			credentials.close()
+		}
+	})
 })
 
 describe("Eval mistakes", () => {
@@ -1481,6 +1668,35 @@ describe("Eval mistakes", () => {
 				expect((yield* send("POST", "/v1/eval_sets", rubric)).status).toBe(201)
 			}),
 		),
+	)
+
+	it.each([
+		[
+			{ type: "rubric", rubric: "Is it polite?" },
+			400,
+			"Set TYPESAFE_API_KEY on the deployment or select a saved credential with provider_credential_id.",
+		],
+		[{ type: "code", script: "return true" }, 503, "The script sandbox is unavailable."],
+	])(
+		"refuses a run whose grader nothing can answer, before a case starts: %o",
+		(grader, status, message) =>
+			inWorld((send) =>
+				Effect.gen(function* () {
+					const { set, start } = yield* prepare(send, [one("a", "yes")])
+					const earlier = yield* start(undefined, "earlier")
+					expect(earlier.status).toBe(201)
+					const sessions = Effect.map(send("GET", "/v1/sessions"), ({ body }) => body.data?.length)
+					expect(yield* sessions).toBe(1)
+					expect((yield* send("POST", `/v1/eval_sets/${set}`, { graders: [grader] })).status).toBe(
+						200,
+					)
+					expect(yield* start()).toMatchObject({ status, body: { error: { message } } })
+					expect(yield* sessions).toBe(1)
+					const runs = yield* send("GET", `/v1/eval_sets/${set}/runs`)
+					expect(runs.body.data).toHaveLength(1)
+					expect((yield* start(undefined, "earlier")).body.id).toBe(earlier.body.id)
+				}),
+			)(),
 	)
 
 	it(

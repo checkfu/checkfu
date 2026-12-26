@@ -1117,7 +1117,7 @@ it("refuses to archive a changed automation until the operator sees its new revi
 	}
 })
 
-it("names each history action by run and replays the selected run", async () => {
+it("names each history action by run and replays the selected run, but not for a viewer", async () => {
 	const rows = [2, 1].map(
 		(run) =>
 			({
@@ -1134,9 +1134,15 @@ it("names each history action by run and replays the selected run", async () => 
 				created_at: automation.created_at,
 			}) satisfies JsonAutomationRun,
 	)
+	let role = "member"
+	let roleReads = 0
 	const sent = stubApi(({ method, path }) => {
 		if (path === "/auth/session") {
 			return scopeFixture
+		}
+		if (path === "/v1/auth/verify") {
+			roleReads += 1
+			return { body: { role } }
 		}
 		if (method === "POST") {
 			return { status: 202, body: { id: "arun_auto_1_3", automation_id: automation.id, run: 3 } }
@@ -1152,7 +1158,7 @@ it("names each history action by run and replays the selected run", async () => 
 		for (const { run, session_id } of rows) {
 			const link = page.getByRole("link", { name: "Open session for run #" + run })
 			expect(link.getAttribute("href")).toContain("/sessions/" + session_id)
-			expect(page.getByRole("button", { name: "Rerun #" + run })).toBeDefined()
+			expect(await page.findByRole("button", { name: "Rerun #" + run })).toBeDefined()
 		}
 		await click(page.getByRole("button", { name: "Rerun #1" }))
 		await waitFor(() =>
@@ -1162,6 +1168,19 @@ it("names each history action by run and replays the selected run", async () => 
 		)
 	} finally {
 		await page.unmount()
+	}
+	role = "viewer"
+	const readsAsMember = roleReads
+	const viewed = await openAutomation()
+	try {
+		await viewed.findByRole("link", { name: "Open session for run #2" })
+		await waitFor(() => expect(roleReads).toBeGreaterThan(readsAsMember))
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50)
+		})
+		expect(viewed.queryByRole("button", { name: "Rerun #2" })).toBeNull()
+	} finally {
+		await viewed.unmount()
 	}
 })
 
@@ -1868,110 +1887,6 @@ it("asks before a link drops an unsaved edit, and not when nothing is unsaved", 
 		await page.unmount()
 	}
 })
-
-it.each([
-	{ page: "edit", leave: "link", saves: true },
-	{ page: "edit", leave: "back", saves: true },
-	{ page: "edit", leave: "filter", saves: true },
-	{ page: "edit", leave: "back", saves: false },
-	{ page: "new", leave: "link", saves: true },
-	{ page: "new", leave: "back", saves: true },
-	{ page: "new", leave: "link", saves: false },
-] as const)(
-	"goes where the person went during a save once it is saved, and asks when it failed (%j)",
-	async ({ page: form, leave, saves }) => {
-		const answer = Promise.withResolvers<void>()
-		let saved: JsonAutomation = automation
-		const sent = stubApi(async ({ path, method, body }) => {
-			if (path === "/auth/session") {
-				return scopeFixture
-			}
-			if (method === "POST") {
-				await answer.promise
-				if (!saves) {
-					return { status: 400, body: { error: { type: "api_error", message: "Not saved." } } }
-				}
-				saved = { ...saved, name: (body as { readonly name: string }).name, revision: 2 }
-				return { status: form === "new" ? 201 : 200, body: saved }
-			}
-			if (path.startsWith("/v1/agents/agent_1")) {
-				return { body: { ...agentFixture, version: 2 } }
-			}
-			if (path === "/v1/environments/env_1") {
-				return { body: { id: "env_1", name: "Cloud", version: 1, archived_at: null } }
-			}
-			if (path.startsWith("/v1/agents?")) {
-				return { body: { ...emptyPage, data: [{ ...agentFixture, version: 2 }] } }
-			}
-			if (path.startsWith("/v1/environments?")) {
-				return {
-					body: {
-						...emptyPage,
-						data: [{ id: "env_1", name: "Cloud", version: 1, archived_at: null }],
-					},
-				}
-			}
-			return { body: path === endpoint ? saved : emptyPage }
-		})
-		const start = form === "new" ? "/automations/new" : "/automations/auto_1"
-		const page = await mountInventory("/agents")
-		try {
-			await page.navigate(start)
-			if (form === "edit") {
-				await click(await page.findByRole("button", { name: "Edit" }, { timeout: 10_000 }))
-			}
-			const name = await page.findByLabelText<HTMLInputElement>("Name", undefined, {
-				timeout: 10_000,
-			})
-			if (form === "new") {
-				for (const label of ["Agent", "Environment"]) {
-					const picker = page.getByRole("combobox", { name: label })
-					const option = await within(picker).findByRole<HTMLOptionElement>("option", {
-						name: label === "Agent" ? /Reporter/u : /Cloud/u,
-					})
-					fireEvent.change(picker, { target: { value: option.value } })
-				}
-				await type(page.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }), "Go.")
-			}
-			await type(name, "Evening report")
-			const save = form === "new" ? "Create automation" : "Save"
-			await waitFor(() =>
-				expect(page.getByRole<HTMLButtonElement>("button", { name: save }).disabled).toBe(false),
-			)
-			await click(page.getByRole("button", { name: save }))
-			await waitFor(() => expect(sent.some(({ method }) => method === "POST")).toBe(true))
-			if (leave === "back") {
-				// The router lives in memory here. In a browser the address is back at the form by now.
-				window.history.replaceState(null, "", start)
-				await page.back()
-			} else if (leave === "filter") {
-				await page.navigate(`${start}?runs=failed`)
-			} else {
-				page.container
-					.querySelector<HTMLElement>('nav[aria-label="Main"] a[href="/agents"]')
-					?.click()
-			}
-			await page.findByText("Leave without saving?", undefined, { timeout: 10_000 })
-			expect(page.location().url).toBe(start)
-
-			answer.resolve()
-			if (leave === "filter") {
-				await page.findByRole("button", { name: "Edit" }, { timeout: 10_000 })
-				expect(page.location().url).toBe(`${start}?runs=failed`)
-			} else if (saves) {
-				await page.findByRole("heading", { level: 1, name: "Agents" }, { timeout: 10_000 })
-				expect(page.location().url).toBe("/agents")
-			} else {
-				await page.findByText("Not saved.")
-				page.getByText("Leave without saving?")
-				expect(page.location().url).toBe(start)
-				expect(page.getByLabelText("Name")).toHaveProperty("value", "Evening report")
-			}
-		} finally {
-			await page.unmount()
-		}
-	},
-)
 
 it("expires a replaced one-time schedule exactly at its new deadline without another edit", async () => {
 	const page = await editor({

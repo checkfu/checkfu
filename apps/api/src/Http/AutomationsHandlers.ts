@@ -22,6 +22,7 @@ import {
 	encodePlatformAutomationConfig,
 	hasAutomationSessionInputs,
 	hasWorkflowTemplateReference,
+	absentReferences,
 	automationScheduleProblem,
 	isWorkflowResource,
 	overrideAutomationSessionInputs,
@@ -30,6 +31,7 @@ import {
 	runProbabilities,
 	scheduleFromPublic,
 	sessionIdOfNextRun,
+	triggerContext,
 } from "@checkfu/domain/Automation"
 import type {
 	AutomationDelivery,
@@ -178,7 +180,7 @@ import {
 } from "./HttpHelpers.ts"
 import { byResourceName, creationTimeRange, hydratePage, listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
-import { requireMountScopes } from "./ApiKeyAuth.ts"
+import { requireMountScopes, requireScope } from "./ApiKeyAuth.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeSessionInputs } from "../Session/SessionInputs.ts"
 import { settledVersion } from "../Session/UnpinnedVersion.ts"
@@ -193,6 +195,8 @@ const AutomationReadWaitTimeout = Context.Reference<Duration.Input>(
 const MAX_LIVE_AUTOMATIONS = 100
 const MAX_DECISION_LABELS = 500
 const CALIBRATION_GROUP = 20
+const ASKING_AGAIN_NEEDS_WRITE =
+	"Asking the decision model again needs automations:write; saved answers can be read with automations:read. A workspace member, admin or owner, or an API key with automations:write, can ask."
 const CREATE_CMD_KEY = "$internal:create_cmd"
 const BATCH_NODE = "batch"
 const DONE_ITEMS_PAGE = 200
@@ -317,6 +321,8 @@ const IdleTurnPayload = Schema.fromJsonString(
 	}),
 )
 const decodeIdleTurnPayload = Schema.decodeUnknownOption(IdleTurnPayload)
+const pausedTurn = (payloadJson: string): boolean =>
+	Option.getOrUndefined(decodeIdleTurnPayload(payloadJson))?.stop_reason.type === "requires_action"
 
 const decisionFeedbackKey = (id: AutomationId, node: string): string => `${id}:${node}`
 
@@ -435,6 +441,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return yield* rejectUnavailableReference(404, "Environment does not exist.")
 				case "environment_archived":
 					return yield* rejectUnavailableReference(409, `Environment ${claimed.id} is archived.`)
+				case "memory_store_not_found":
+					return yield* rejectUnavailableReference(404, `Memory store ${claimed.id} not found.`)
+				case "memory_store_archived":
+					return yield* rejectUnavailableReference(409, `Memory store ${claimed.id} is archived.`)
 			}
 		})
 
@@ -443,7 +453,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			agentId: string | null,
 			agentVersion: number | null,
 			environmentId: string | null,
-			allowArchived = false,
+			/** `saved` is for what the Automation names already: an Environment of it may even be deleted. */
+			accept: "live" | "archived" | "saved",
 		) {
 			const tenant = tenants.forTenant(workspaceId)
 			let resolvedAgentVersion = agentVersion
@@ -452,7 +463,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (agent === null || agent.workspace_id !== workspaceId) {
 					return yield* rejectUnavailableReference(404, `Agent ${agentId} not found.`)
 				}
-				if (!allowArchived && agent.status === "archived") {
+				if (accept === "live" && agent.status === "archived") {
 					return yield* rejectUnavailableReference(409, `Agent ${agentId} is archived.`)
 				}
 				const pinned = agentVersion ?? settledVersion(agent)
@@ -461,12 +472,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}
 				resolvedAgentVersion = pinned
 			}
-			if (environmentId !== null && environmentId !== "") {
+			if (environmentId !== null && environmentId !== "" && accept !== "saved") {
 				const env = yield* tenant.getEnvironmentV2(environmentId)
 				if (env === null || env.workspace_id !== workspaceId || env.status === "deleted") {
 					return yield* rejectUnavailableReference(404, "Environment does not exist.")
 				}
-				if (!allowArchived && env.status === "archived") {
+				if (accept === "live" && env.status === "archived") {
 					return yield* rejectUnavailableReference(409, `Environment ${environmentId} is archived.`)
 				}
 			}
@@ -572,7 +583,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				.listEvents({
 					turn: 1,
 					order: "desc",
-					limit: 1,
+					limit: 2,
 					types: ["session.status_running", "session.status_idle", "session.status_terminated"],
 				})
 				.pipe(
@@ -580,7 +591,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						Effect.succeed({ data: [], nextAfterSeq: null, hasMore: false }),
 					),
 				)
-			const latest = page.data.find((ev) => ev.turn === 1)
+			const [last, before] = page.data.filter((ev) => ev.turn === 1)
+			// Archiving a session adds a termination to its latest turn, also when that turn had ended.
+			const latest =
+				last?.type === "session.status_terminated" &&
+				before?.type === "session.status_idle" &&
+				!pausedTurn(before.payloadJson)
+					? before
+					: last
 			if (latest === undefined) {
 				return undefined
 			}
@@ -1201,6 +1219,21 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const labels = parseDecisionLabels(yield* stub.getDecisionFeedback(key))
 			const exits = new Set(questionExits(decision.question))
 			const judge = budgeted(yield* Judgment, workspaceId)
+			const mayAsk = yield* Effect.cached(
+				Effect.gen(function* () {
+					yield* requireScope("automations:write", ASKING_AGAIN_NEEDS_WRITE)
+					const workspace = yield* tenants.directory.getWorkspace(workspaceId)
+					if (workspace?.status === "archived") {
+						return yield* rejectArchived(
+							`Workspace ${workspaceId} is archived, so the decision model is not asked again until it is restored.`,
+							workspaceId,
+						)
+					}
+					if (yield* tenants.workspacePaused(workspaceId)) {
+						return yield* rejectWorkspacePaused(workspaceId)
+					}
+				}),
+			)
 			const identity = (item: typeof decision) => {
 				const { sure_at: _threshold, ...question } = item.question
 				return canonicalJson({
@@ -1229,6 +1262,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				if (known !== null) {
 					return { run, expected_exit, probabilities: known, asked: false }
 				}
+				yield* mayAsk
 				const result = yield* judge
 					.ask({
 						automation_id: id,
@@ -1309,7 +1343,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				agent_id === "" ? null : agent_id,
 				agent_version === 0 ? null : agent_version,
 				environment_id === "" ? null : environment_id,
-				true,
+				"archived",
 			)
 			yield* checkWorkflowResources(graph, workspaceId)
 			yield* checkWorkflowCredentials(
@@ -1559,7 +1593,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				definition.agent_id || null,
 				definition.agent_version || null,
 				definition.environment_id || null,
-				false,
+				"live",
 			).pipe(
 				Effect.catch(() =>
 					rejectUnavailableReference(409, "A default Agent or Environment is no longer available."),
@@ -1695,7 +1729,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					? yield* profileVersion(tenants, workspaceId, agent_id, agent_profile, agent_version)
 					: agent_version,
 				environment_id,
-				false,
+				"live",
 			)
 			yield* checkWorkflowAgents(
 				graph,
@@ -1900,7 +1934,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						)
 					: nextAgentVersionInput,
 				nextEnvId,
-				agent === undefined && environment_id === undefined,
+				agent === undefined && environment_id === undefined ? "saved" : "live",
 			)
 
 			if (
@@ -2365,11 +2399,9 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				agent_id,
 				agent_version,
 				environment_id,
+				"live",
 			)
-			const definition: CreateAutomationBody = {
-				name,
-				agent,
-				environment_id,
+			const graph: AutomationGraph = {
 				start: BATCH_NODE,
 				nodes: {
 					[BATCH_NODE]: {
@@ -2379,6 +2411,25 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						then: { out: null, error: null },
 					},
 				},
+			}
+			const context = triggerContext({
+				trigger: "manual",
+				scheduled_at: null,
+				delivery: { source: "manual", body: JSON.stringify({ items }) },
+			})
+			const [absent] = absentReferences(graph, context, [{ node: BATCH_NODE, steps: [] }])
+			if (absent !== undefined) {
+				return yield* reject(
+					400,
+					`The prompt reads {{${absent.path}}}, which neither an item nor the request has. Correct the name, leave it out, or send the field as null.`,
+					{ code: ERROR_CODES.automationGraphUnusable },
+				)
+			}
+			const definition: CreateAutomationBody = {
+				name,
+				agent,
+				environment_id,
+				...graph,
 				...(run_budget_micro_usd === undefined ? {} : { run_budget_micro_usd }),
 			}
 			const definitionKey = yield* idempotentCommandId(digest, "batch-run", [

@@ -59,9 +59,13 @@ interface Lock {
 	readonly resources: Readonly<Record<string, LockedChannel>>
 }
 
-const errorEnvelope = (type: string, message: string, status: number) =>
+const errorEnvelope = (type: string, message: string, status: number, code?: string) =>
 	Response.json(
-		{ type: "error", error: { type, message }, request_id: "req_project_channels" },
+		{
+			type: "error",
+			error: { type, message, ...(code === undefined ? {} : { code }) },
+			request_id: "req_project_channels",
+		},
 		{ status },
 	)
 
@@ -443,6 +447,36 @@ describe("checkfu apply with channel files", () => {
 			}).pipe(Effect.provide(layer)),
 		),
 	)
+	it.live("asks for another token only when the vendor refused the one it was given", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				for (const [message, code, copy] of [
+					["Unauthorized", "credential_refused", true],
+					["The service could not be reached for a credential check.", undefined, false],
+				] as const) {
+					const result = yield* cli.run(
+						["apply", "--lock-file", files.lockFile, "--yes", files.root],
+						{
+							fileSystem: NodeFileSystem.layer,
+							env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+							interceptFetch: (next, request) =>
+								new URL(request.url).pathname.endsWith("/catalog_credentials")
+									? Promise.resolve(errorEnvelope("invalid_request_error", message, 400, code))
+									: fake.intercept(next, request),
+						},
+					)
+					expect(result.exitCode).not.toBe(0)
+					expectNoSecrets(result.stdout, result.stderr)
+					expect(result.stderr).toContain(message)
+					expect(result.stderr.includes("Copy it again from Telegram and apply again.")).toBe(copy)
+				}
+				expect(fake.calls("POST", /^\/v1\/inbound_channels$/u)).toEqual([])
+			}).pipe(Effect.provide(layer)),
+		),
+	)
 	it.live("creates, keeps, updates, replaces and revokes a channel from its file", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -496,6 +530,17 @@ describe("checkfu apply with channel files", () => {
 				expect(again.stderr).toBe("")
 				expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(1)
 				expect(fake.calls("POST", /^\/v1\/inbound_channels$/u)).toHaveLength(1)
+
+				const agentFile = "./agents/support.md"
+				const dashboardEdit = yield* cli.run(
+					["agents", "update", "--agent-id", row(again, agentFile)?.id ?? ""],
+					{ stdin: JSON.stringify({ version: 1, description: "Edited in the Dashboard" }) },
+				)
+				expect(dashboardEdit.exitCode, dashboardEdit.stderr).toBe(0)
+				const drifted = yield* apply(["--dry-run"])
+				expect(row(drifted, agentFile)).toMatchObject({ action: "blocked" })
+				expect(row(drifted, file)).toMatchObject({ action: "unchanged", id: created?.id })
+				yield* apply(["--force"])
 
 				yield* files.write(
 					"channels/support.yaml",

@@ -55,7 +55,7 @@ import { makeParkingSteps } from "./AutomationRunParking.ts"
 import { makeRunResume } from "./AutomationRunResume.ts"
 import { makeRunSettlement } from "./AutomationRunSettlement.ts"
 import { makeRunStart } from "./AutomationRunStart.ts"
-import { makeAgentSessions } from "./AutomationRunAgentSession.ts"
+import { makeAgentSessions, stopStepTurn } from "./AutomationRunAgentSession.ts"
 import { makeAgentSteps } from "./AutomationRunAgentSteps.ts"
 import { makeStepRecording } from "./AutomationRunRecording.ts"
 import { makeGraphOutcome } from "./AutomationRunOutcome.ts"
@@ -944,12 +944,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				)
 			}
 			if (pos.active_session !== undefined && pos.active_session !== null) {
-				yield* sessionRunner
-					.sendUserInterrupt({
-						session_id: SessionId.make(pos.active_session.session_id),
-						workspace_id: WorkspaceId.make(meta.tenantId),
-					})
-					.pipe(Effect.ignore)
+				yield* stopStepTurn(
+					sessions,
+					sessionRunner,
+					WorkspaceId.make(meta.tenantId),
+					SessionId.make(pos.active_session.session_id),
+					pos.active_session.turn,
+				)
 			}
 			if (pos.active_batch !== undefined && pos.active_batch !== null) {
 				const items = yield* runStub.listBatchItems({
@@ -962,14 +963,15 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					items,
 					({ state }) =>
 						state.type === "running"
-							? sessionRunner
-									.sendUserInterrupt({
-										session_id: SessionId.make(state.sessionId),
-										workspace_id: WorkspaceId.make(meta.tenantId),
-									})
-									.pipe(Effect.ignore)
+							? stopStepTurn(
+									sessions,
+									sessionRunner,
+									WorkspaceId.make(meta.tenantId),
+									SessionId.make(state.sessionId),
+									state.turn,
+								)
 							: Effect.void,
-					{ discard: true },
+					{ concurrency: 10, discard: true },
 				)
 			}
 			const fiber = activeRunFibers.get(runId)

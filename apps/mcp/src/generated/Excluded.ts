@@ -289,7 +289,8 @@ export const EXCLUDED_OPERATIONS: ReadonlyArray<ExcludedOperation> = [
 		method: "POST",
 		path: "/v1/inbound_channels",
 		title: "Bind an agent to an incoming channel",
-		description: "Bind an agent to an incoming channel",
+		description:
+			"Connect an agent to a bot in Slack, Discord, Telegram, WhatsApp, Microsoft Teams or another chat app, so that it answers the messages people send there. The integration catalog lists every channel type.",
 	},
 	{
 		name: "inboundChannels_revoke",

@@ -22,6 +22,7 @@ import { GenerationTask, createRegistry, defineExtension, hook } from "@earendil
 
 import type { HarnessTurnOutcome } from "../Harness/TurnContract.ts"
 import { boundedCompactionExtension, compactionShortCircuitFor } from "./Compaction.ts"
+import { storedSummaryFailure, summaryFailureText } from "./SummaryFailure.ts"
 import { resultBoundsExtension } from "./PiResultBounds.ts"
 import { rejectionProvenanceExtension } from "./PiRejection.ts"
 import { promptCacheExtension } from "./PromptCache.ts"
@@ -256,7 +257,7 @@ const nextStep = (
 	if (failure.error_type === "prompt_too_long") {
 		return toolsRan
 			? `Ask for a smaller part of the work, so that its tool results fit, or switch this session to a model with a larger context window with ${SWITCH_MODEL}.`
-			: `Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with ${SWITCH_MODEL}, or shorten them on the agent and start a new session.`
+			: `Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with ${SWITCH_MODEL}, or shorten them or choose a larger model on the agent, and start a new session.`
 	}
 	if (isModelUnavailable(failed)) {
 		return `If the provider does not offer "${failed.model}" to this key, choose another model on the agent, and switch this session with ${SWITCH_MODEL}.`
@@ -278,12 +279,13 @@ const unansweredFailure = (failed: AssistantMessage): ProviderFailure => {
 		: failure
 }
 
-/** Maps an unanswered Pi turn reason and optional failed assistant message into a `TurnFailed` error. `toolsRan`: the turn called tools before it failed. */
+/** Maps an unanswered Pi turn reason and optional failed assistant message into a `TurnFailed` error. `toolsRan`: the turn called tools before it failed; `detail`: Pi's own text, which names a failed summary. */
 export const mapUnansweredToError = (
 	reason: string | undefined,
 	failed?: AssistantMessage,
 	toolsRan = false,
 	savedCredential?: (provider: string) => string | null | undefined,
+	detail?: string,
 ): TurnFailed => {
 	if (reason === "no_model") {
 		return {
@@ -294,10 +296,14 @@ export const mapUnansweredToError = (
 		}
 	}
 	if (reason !== "model_error" || failed === undefined) {
+		const summary = reason === "model_error" ? storedSummaryFailure(detail) : undefined
 		return {
 			_tag: "TurnFailed",
 			error_type: "model_request_failed_error",
-			message: PROVIDER_FAILURE_MESSAGE,
+			message:
+				summary === undefined
+					? PROVIDER_FAILURE_MESSAGE
+					: withSentence(summaryFailureText(summary, "turn"), toolsRan ? TOOLS_RAN : undefined),
 			terminal: false,
 		}
 	}

@@ -184,6 +184,48 @@ it("creates, updates and removes the webhooks and budgets a project declares", (
 		}),
 	))
 
+it("leaves the budget and the webhook of an agent alone when only the agent was edited elsewhere", () =>
+	provided(
+		Effect.gen(function* () {
+			const { root } = yield* declare
+			const server = onServer(yield* testServer)
+			const created = yield* server.apply(root, "--yes")
+			const agent = created.find(({ file }) => file === "./agents/triage.yaml")?.id ?? ""
+			yield* server.read(["agents", "update", "--agent-id", agent], {
+				version: 1,
+				description: "Edited in the Dashboard",
+			})
+			expect(actions(yield* server.apply(root, "--dry-run")).toSorted()).toEqual([
+				"blocked ./agents/triage.yaml",
+				"unchanged ./budgets/all.yaml",
+				"unchanged ./budgets/triage.yaml",
+				"unchanged ./webhooks/alerts.yaml",
+			])
+		}),
+	))
+
+it("says in an empty folder where it looked, and how a Markdown resource starts", () =>
+	provided(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const { root, lock } = yield* project
+			const server = onServer(yield* testServer)
+			const apply = (path: string) =>
+				Effect.map(
+					server.run("apply", "--lock-file", lock, "--dry-run", path),
+					({ stderr }) => stderr,
+				)
+			expect(yield* apply(root)).toContain(
+				`No resource definitions found in ${JSON.stringify(root)}. Add a file`,
+			)
+			yield* fs.makeDirectory(`${root}/agents`)
+			yield* fs.writeFileString(`${root}/agents/helper.md`, "Answer questions.\n")
+			expect(yield* apply(`${root}/agents/helper.md`)).toContain(
+				"./agents/helper.md: a Markdown resource starts with a --- line",
+			)
+		}),
+	))
+
 it("warns at the default of a project budget that sets no soft limit, and moves it with the limit", () =>
 	provided(
 		Effect.gen(function* () {

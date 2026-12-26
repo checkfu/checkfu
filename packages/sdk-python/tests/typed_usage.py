@@ -16,6 +16,8 @@ def sync() -> None:
         print([item["id"] for item in client.pages(client.sessions.events.list, session["id"])])
         assert_type(client.files.download("file_1"), bytes)
         client.files.upload(bytearray(b"a"), filename="a.txt")
+        with open("a.txt", "rb") as file:
+            client.files.upload(file, filename="a.txt")
         result = client.run_with_local_tools("sess_1", "Add 1 and 2.", {"add": lambda value: value["a"] + value["b"]})
         assert_type(result, LocalToolsResult)
         print(result.text, [run.output for run in result.tool_runs])
@@ -24,6 +26,7 @@ def sync() -> None:
         except APIError as error:
             assert_type(error.status, int)
             assert_type(error.code, str | None)
+            assert_type(error.message, str | None)
         client.agents.crate(body={})  # type: ignore[attr-defined]
         client.agents.retrieve()  # type: ignore[call-arg]
         client.agents.list(body={})  # type: ignore[call-arg]

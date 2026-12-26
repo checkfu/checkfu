@@ -142,3 +142,7 @@ export const toolFormStyles = stylex.create({
 		padding: space.xl,
 	},
 })
+
+/** A new row takes the focus from the button that added it. */
+export const addServerId = "agent-add-server"
+export const addCustomToolId = "agent-add-custom-tool"

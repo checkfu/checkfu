@@ -13,6 +13,7 @@ import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { apiRequest, errorMessage } from "../api.ts"
 import { CollectionError, collectionError } from "../effect-ui/Collection.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { retryButton } from "../effect-ui/RetryButton.ts"
 import { errorOf, listOf } from "../effect-ui/query-result.ts"
 import { getActiveWorkspaceId } from "../workspace-selection.ts"
@@ -96,6 +97,7 @@ class Reload extends Command.Service<Reload>()("dashboard/ReloadMembers", {
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
+const questionId = "member-change-question"
 export const Members = Html.component({
 	name: "Members",
 	props: Schema.Struct({}),
@@ -177,19 +179,30 @@ export const Members = Html.component({
 									heading: "Access",
 									cell: ({ id, identifier }) =>
 										pending?.id === id
-											? h.div.children(
-													h.p.children(
-														pending._tag === "Remove"
-															? "Remove " + identifier + " and disable their member keys?"
-															: "Change " + identifier + " to " + roleLabels[pending.role] + "?",
-													),
-													Button(h, { size: "sm" })
-														.on("click", Message.Save())
-														.children(pending._tag === "Remove" ? "Confirm removal" : "Save role"),
-													Button(h, { size: "sm", variant: "outline" })
-														.on("click", Message.Cancel())
-														.children("Cancel"),
-												)
+											? h.div
+													.attrs({ role: "group", tabindex: "-1", "aria-labelledby": questionId })
+													.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
+													.children(
+														h.p
+															.attr("id", questionId)
+															.children(
+																pending._tag === "Remove"
+																	? "Remove " + identifier + " and disable their member keys?"
+																	: "Change " +
+																			identifier +
+																			" to " +
+																			roleLabels[pending.role] +
+																			"?",
+															),
+														Button(h, { size: "sm" })
+															.on("click", Message.Save())
+															.children(
+																pending._tag === "Remove" ? "Confirm removal" : "Save role",
+															),
+														Button(h, { size: "sm", variant: "outline" })
+															.on("click", Message.Cancel())
+															.children("Cancel"),
+													)
 											: Button(h, { size: "sm", variant: "outline" })
 													.disabled(busy || pending !== null)
 													.on("click", Message.Remove({ id }))

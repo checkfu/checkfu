@@ -28,6 +28,20 @@ export const ModelPricingSnapshot = Schema.Union([
 ])
 export type ModelPricingSnapshot = typeof ModelPricingSnapshot.Type
 
+/** The pricing source of a model whose price the operator set on its custom provider. */
+export const OPERATOR_PRICE_SOURCE = "operator"
+
+/** A list's rates. Many lists say zero for a cache price they do not have: those tokens count as input. */
+export const withListedCachePrices = <
+	Rates extends { readonly input: number; readonly cacheRead: number; readonly cacheWrite: number },
+>(
+	rates: Rates,
+): Rates => ({
+	...rates,
+	cacheRead: rates.cacheRead === 0 ? rates.input : rates.cacheRead,
+	cacheWrite: rates.cacheWrite === 0 ? rates.input : rates.cacheWrite,
+})
+
 /** Per-million-token USD rates of one model in a refreshed price table. */
 export const RefreshedModelRates = Schema.Struct(Rates)
 export type RefreshedModelRates = typeof RefreshedModelRates.Type

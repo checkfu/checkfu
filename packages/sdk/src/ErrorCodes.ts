@@ -3,6 +3,7 @@ export const ERROR_CODES = {
 	sessionQueueFull: "session_queue_full",
 	modelRetired: "model_retired",
 	admissionTimeout: "admission_timeout",
+	messageCancelled: "message_cancelled",
 	idempotencyKeyReused: "idempotency_key_reused",
 	agentModelUnavailable: "agent_model_unavailable",
 	automationReferenceUnavailable: "automation_reference_unavailable",
@@ -13,6 +14,7 @@ export const ERROR_CODES = {
 	automationCapacityReached: "automation_capacity_reached",
 	automationDependencyInUse: "automation_dependency_in_use",
 	credentialUrlTaken: "credential_url_taken",
+	credentialRefused: "credential_refused",
 	mcpServerBlocked: "mcp_server_blocked",
 	mcpServerCredentialInvalid: "mcp_server_credential_invalid",
 	mcpServerCredentialsAmbiguous: "mcp_server_credentials_ambiguous",
@@ -29,6 +31,12 @@ export const ERROR_CODES = {
 } as const
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES]
+
+/** The code of an API error: one of {@link ErrorCode}, or one a newer server added. */
+export type ApiErrorCode = ErrorCode | (string & Record<never, never>)
+
+export const isApiErrorCode = (value: unknown): value is ApiErrorCode =>
+	typeof value === "string" && /^[a-z][a-z0-9_]*$/u.test(value)
 
 /** Mapping from handler-produced HTTP error status codes to API error type strings. */
 export const HANDLER_ERROR_TYPES = {

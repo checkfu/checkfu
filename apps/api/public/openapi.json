@@ -3806,7 +3806,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "See who changed what in the current workspace, and when: list its hash-chained audit records, newest first.",
+				"description": "See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed.",
 				"summary": "List audit records",
 				"x-forge-group-name": "audit",
 				"x-forge-method-name": "list",
@@ -5931,7 +5931,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
+				"description": "Change an agent's name, model, system prompt, tools, attached memory stores or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 				"summary": "Update an agent",
 				"requestBody": {
 					"content": {
@@ -10731,6 +10731,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
+				"description": "Connect an agent to a bot in Slack, Discord, Telegram, WhatsApp, Microsoft Teams or another chat app, so that it answers the messages people send there. The integration catalog lists every channel type.",
 				"summary": "Bind an agent to an incoming channel",
 				"requestBody": {
 					"content": {
@@ -12460,7 +12461,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
+				"description": "List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. When the agent did not answer in Slack, Telegram or another chat app, the event's reason says why; for turn_failed, read the error at GET /v1/sessions/{session_id}/runs.",
 				"summary": "List a channel's events",
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "listEvents",
@@ -14066,7 +14067,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size.",
+				"description": "Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list.",
 				"summary": "Create an environment",
 				"requestBody": {
 					"content": {
@@ -14241,18 +14242,19 @@
 																"timeout_seconds": {
 																	"type": "integer",
 																	"minimum": 1,
-																	"maximum": 60
+																	"maximum": 60,
+																	"description": "Seconds the first command waits for the service, up to 60. Defaults to 30."
 																}
 															},
-															"required": ["timeout_seconds"],
 															"additionalProperties": false
 														},
 														"restart": {
 															"type": "string",
-															"enum": ["never", "on_failure", "always"]
+															"enum": ["never", "on_failure", "always"],
+															"description": "When the service starts again after it ends. Defaults to on_failure."
 														}
 													},
-													"required": ["command", "name", "ready", "restart"],
+													"required": ["command", "name", "ready"],
 													"additionalProperties": false
 												},
 												"maxItems": 8
@@ -14266,7 +14268,7 @@
 										},
 										"required": ["type"],
 										"additionalProperties": false,
-										"description": "Environment configuration. Omitted networking uses the default policy."
+										"description": "Environment configuration. Omitted networking uses the default policy. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead."
 									}
 								},
 								"required": ["name"],
@@ -14970,18 +14972,19 @@
 																	"timeout_seconds": {
 																		"type": "integer",
 																		"minimum": 1,
-																		"maximum": 60
+																		"maximum": 60,
+																		"description": "Seconds the first command waits for the service, up to 60. Defaults to 30."
 																	}
 																},
-																"required": ["timeout_seconds"],
 																"additionalProperties": false
 															},
 															"restart": {
 																"type": "string",
-																"enum": ["never", "on_failure", "always"]
+																"enum": ["never", "on_failure", "always"],
+																"description": "When the service starts again after it ends. Defaults to on_failure."
 															}
 														},
-														"required": ["command", "name", "ready", "restart"],
+														"required": ["command", "name", "ready"],
 														"additionalProperties": false
 													},
 													"maxItems": 8
@@ -16146,18 +16149,19 @@
 																"timeout_seconds": {
 																	"type": "integer",
 																	"minimum": 1,
-																	"maximum": 60
+																	"maximum": 60,
+																	"description": "Seconds the first command waits for the service, up to 60. Defaults to 30."
 																}
 															},
-															"required": ["timeout_seconds"],
 															"additionalProperties": false
 														},
 														"restart": {
 															"type": "string",
-															"enum": ["never", "on_failure", "always"]
+															"enum": ["never", "on_failure", "always"],
+															"description": "When the service starts again after it ends. Defaults to on_failure."
 														}
 													},
-													"required": ["command", "name", "ready", "restart"],
+													"required": ["command", "name", "ready"],
 													"additionalProperties": false
 												},
 												"maxItems": 8
@@ -16170,7 +16174,7 @@
 											}
 										},
 										"additionalProperties": false,
-										"description": "The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup."
+										"description": "The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead."
 									}
 								},
 								"additionalProperties": false
@@ -19765,7 +19769,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group.",
+				"description": "List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group.",
 				"summary": "List runs across sessions",
 				"x-forge-group-name": "runs",
 				"x-forge-method-name": "list",
@@ -20599,7 +20603,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran.",
+				"description": "Rename an eval set, or give it new cases or graders, which makes its next version. To add a case, send it with the cases the set has. Runs keep the version they ran.",
 				"summary": "Change an eval set",
 				"requestBody": {
 					"content": {
@@ -20781,7 +20785,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
+				"description": "Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 				"summary": "Run an eval set",
 				"requestBody": {
 					"content": {
@@ -21908,7 +21912,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
+				"description": "Retrieve one run of a session: its status, the agent's last message, why it stopped, the error that made it fail, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 				"summary": "Retrieve a session run",
 				"x-forge-group-name": "sessions.runs",
 				"x-forge-method-name": "retrieve",
@@ -23689,7 +23693,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
+				"description": "Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. When the model cannot write the summary, the answer is 409 and says why, or 503 when its provider may answer later. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
 				"summary": "Compact a session's context",
 				"requestBody": {
 					"content": {
@@ -26002,7 +26006,7 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "automations_testAutomation",
-					"readOnly": true
+					"destructive": false
 				},
 				"x-checkfu-access": {
 					"principals": ["root_key", "named_key"],
@@ -34320,7 +34324,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one.",
+				"description": "Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`.",
 				"summary": "Compare thresholds for a workflow decision",
 				"x-forge-group-name": "automations",
 				"x-forge-method-name": "calibration",
@@ -35191,7 +35195,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
+				"description": "Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
 				"summary": "Create an artifact",
 				"requestBody": {
 					"content": {
@@ -35707,7 +35711,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
+				"description": "Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
 				"summary": "Create an artifact version",
 				"requestBody": {
 					"content": {
@@ -42039,7 +42043,110 @@
 						"$ref": "#/components/responses/NotFoundError"
 					},
 					"409": {
-						"$ref": "#/components/responses/ConflictError"
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["error"]
+												},
+												"error": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["conflict_error"]
+														},
+														"message": {
+															"type": "string"
+														},
+														"code": {
+															"$ref": "#/components/schemas/ErrorCode"
+														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
+														},
+														"automation_id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														}
+													},
+													"required": ["type", "message"],
+													"additionalProperties": false
+												},
+												"request_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"accepted": {
+													"type": "array"
+												},
+												"failed_index": {
+													"type": "number"
+												},
+												"unconfirmed_index": {
+													"type": "number"
+												}
+											},
+											"required": ["type", "error", "request_id"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["error"]
+												},
+												"error": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["conflict_error"]
+														},
+														"message": {
+															"type": "string"
+														},
+														"code": {
+															"$ref": "#/components/schemas/ErrorCode"
+														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
+														}
+													},
+													"required": ["type", "message"],
+													"additionalProperties": false
+												},
+												"request_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"accepted": {
+													"type": "array"
+												},
+												"failed_index": {
+													"type": "number"
+												},
+												"unconfirmed_index": {
+													"type": "number"
+												}
+											},
+											"required": ["type", "error", "request_id"],
+											"additionalProperties": false
+										}
+									]
+								}
+							}
+						}
 					},
 					"429": {
 						"$ref": "#/components/responses/RateLimitError"
@@ -42051,7 +42158,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Delete a memory store and make its memories unreachable",
+				"description": "Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it.",
 				"summary": "Delete a memory store",
 				"x-forge-group-name": "memoryStores",
 				"x-forge-method-name": "delete",
@@ -42127,7 +42234,110 @@
 						"$ref": "#/components/responses/NotFoundError"
 					},
 					"409": {
-						"$ref": "#/components/responses/ConflictError"
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["error"]
+												},
+												"error": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["conflict_error"]
+														},
+														"message": {
+															"type": "string"
+														},
+														"code": {
+															"$ref": "#/components/schemas/ErrorCode"
+														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
+														},
+														"automation_id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														}
+													},
+													"required": ["type", "message"],
+													"additionalProperties": false
+												},
+												"request_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"accepted": {
+													"type": "array"
+												},
+												"failed_index": {
+													"type": "number"
+												},
+												"unconfirmed_index": {
+													"type": "number"
+												}
+											},
+											"required": ["type", "error", "request_id"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["error"]
+												},
+												"error": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["conflict_error"]
+														},
+														"message": {
+															"type": "string"
+														},
+														"code": {
+															"$ref": "#/components/schemas/ErrorCode"
+														},
+														"resource_id": {
+															"type": "string",
+															"description": "ID of the resource the error is about, when the request named one."
+														}
+													},
+													"required": ["type", "message"],
+													"additionalProperties": false
+												},
+												"request_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"accepted": {
+													"type": "array"
+												},
+												"failed_index": {
+													"type": "number"
+												},
+												"unconfirmed_index": {
+													"type": "number"
+												}
+											},
+											"required": ["type", "error", "request_id"],
+											"additionalProperties": false
+										}
+									]
+								}
+							}
+						}
 					},
 					"429": {
 						"$ref": "#/components/responses/RateLimitError"
@@ -42139,7 +42349,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Make a memory store read-only and stop new sessions from attaching it",
+				"description": "Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it.",
 				"summary": "Archive a memory store",
 				"x-forge-group-name": "memoryStores",
 				"x-forge-method-name": "archive",
@@ -42573,7 +42783,7 @@
 						"$ref": "#/components/responses/ServiceUnavailable"
 					}
 				},
-				"description": "Correct or replace a memory's content, optionally only if it is unchanged since it was read",
+				"description": "Change a memory: correct or replace its content, optionally only if it is unchanged since it was read",
 				"summary": "Update a memory",
 				"requestBody": {
 					"content": {
@@ -45629,6 +45839,7 @@
 					"session_queue_full",
 					"model_retired",
 					"admission_timeout",
+					"message_cancelled",
 					"idempotency_key_reused",
 					"agent_model_unavailable",
 					"automation_reference_unavailable",
@@ -45639,6 +45850,7 @@
 					"automation_capacity_reached",
 					"automation_dependency_in_use",
 					"credential_url_taken",
+					"credential_refused",
 					"mcp_server_blocked",
 					"mcp_server_credential_invalid",
 					"mcp_server_credentials_ambiguous",
@@ -46747,6 +46959,12 @@
 							"maxLength": 256
 						},
 						"description": "Trace IDs for inline branches, indexed by branch name."
+					},
+					"child_run_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256,
+						"description": "The run that a `run` step started in the other automation, also when it failed. Left out when none was started, and on steps recorded before this field existed."
 					},
 					"reused_branches": {
 						"type": "array",
@@ -53824,7 +54042,7 @@
 								"type": "null"
 							}
 						],
-						"description": "Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated."
+						"description": "Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated. For a failed run, error holds the reason."
 					},
 					"held_by": {
 						"anyOf": [
@@ -61863,7 +62081,11 @@
 								"type": "null"
 							}
 						],
-						"description": "True when the run completed and every grader passed. Null while the run is queued or running."
+						"description": "True when the run completed and every grader passed. Null while the run is queued or running, or a grader is still to answer."
+					},
+					"waiting_reason": {
+						"type": "string",
+						"description": "Why passed is still null: what kept a grader from answering when it was last asked, such as a refused key or a spent budget, or that the workspace is paused or archived. Left out otherwise."
 					},
 					"grades": {
 						"type": "array",

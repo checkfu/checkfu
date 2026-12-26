@@ -1110,6 +1110,9 @@ export const makePiSession = (
 				Effect.suspend(() => {
 					summaryRefused = undefined
 					return changePiContext(backend, change).pipe(
+						Effect.map((result) =>
+							typeof result === "string" ? result : (summaryRefused ?? result),
+						),
 						Effect.catchDefect((defect) =>
 							summaryRefused === undefined ? Effect.die(defect) : Effect.succeed(summaryRefused),
 						),

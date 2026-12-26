@@ -9,7 +9,10 @@ import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as PlatformError from "effect/PlatformError"
 import type * as Schema from "effect/Schema"
+import * as Sink from "effect/Sink"
+import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import * as YAML from "yaml"
 import {
@@ -23,10 +26,12 @@ import {
 	escapeTerminalControlCharacters,
 	hasUnsafeTerminalCodePoint,
 	stringifyTerminalSafeJson,
+	writeStdoutLine,
 } from "../src/TerminalOutput.ts"
 import { evaluateTransform, formatOutput, parseTransform } from "../src/Transform.ts"
 import { configurationChanges, desiredBody } from "../src/Project/Resources.ts"
 import type { Agent, Automation, Environment } from "@checkfu/sdk/Api"
+import { EnvironmentConfigInput } from "@checkfu/sdk/Schemas"
 
 const toWebRequest = (input: RequestInfo | URL, init?: RequestInit): Request =>
 	typeof input === "string" || "href" in input ? new Request(input, init) : input
@@ -1022,6 +1027,24 @@ describe("normalizeApiUrl", () => {
 })
 
 describe("TerminalOutput", () => {
+	it.effect("says why the output could not be written", () =>
+		Effect.gen(function* () {
+			const full = PlatformError.systemError({
+				_tag: "Unknown",
+				module: "Stdio",
+				method: "stdout",
+				cause: new Error("ENOSPC: no space left on device, write"),
+			})
+			const error = yield* Effect.flip(writeStdoutLine("{}")).pipe(
+				Effect.provide(Stdio.layerTest({ stdout: () => Sink.fail(full) })),
+			)
+			expect(error.exitCode).toBe(1)
+			expect(error.message).toBe(
+				"Could not write the output: ENOSPC: no space left on device, write. What the command changed on the server stays changed.",
+			)
+		}),
+	)
+
 	it("escapes ANSI sequences, control chars, C1, line separators, and bidi overrides", () => {
 		const dangerous = "hello\u001b]52;c;evil\u0007\r\nworld\u007f\u009b31m\u202e\u2028ok\t!"
 		const safe = escapeTerminalControlCharacters(dangerous)
@@ -1748,6 +1771,25 @@ describe("environment desiredBody", () => {
 		)
 		expect(unchanged.body).toMatchObject({ config: { machine } })
 		expect(configurationChanges(current, unchanged.body)).toEqual({})
+	})
+
+	it("carries over every config field a file can set when networking is omitted", () => {
+		const existing = saved({ type: "cloud", networking: { type: "unrestricted" } })
+		for (const field of Object.keys(EnvironmentConfigInput.fields)) {
+			if (field === "type" || field === "networking") {
+				continue
+			}
+			const value = field === "services" ? [] : { set: field }
+			const desired = desiredBody(
+				{
+					kind: "environment",
+					body: { name: "Cloud", config: { type: "cloud", [field]: value } },
+				},
+				existing,
+			)
+			expect(desired.body).toMatchObject({ config: { [field]: value } })
+			expect(Object.keys(configurationChanges(existing, desired.body))).toEqual(["config"])
+		}
 	})
 
 	it("clears browser when networking is explicitly specified without browser", () => {

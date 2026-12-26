@@ -175,7 +175,6 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 						}),
 					),
 				recordStep: w1("recordStep", c.recordStep),
-				rebuildSeedForContainer: w1("rebuildSeedForContainer", c.rebuildSeedForContainer),
 				exportForkSnapshot: w2("exportForkSnapshot", c.exportForkSnapshot),
 				importForkEvents: w3("importForkEvents", c.importForkEvents),
 				receiveTenantBudgetStop: w0("receiveTenantBudgetStop", c.receiveTenantBudgetStop),
@@ -1978,6 +1977,101 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						expect(calls).toEqual([])
 						expect(yield* controller.countPendingInputs()).toBe(1)
 						expect(controller.store.listEvents({ limit: 100 }).data).toEqual(events)
+					}).pipe(Effect.scoped),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
+
+	it.each([
+		["works", "keeps it"],
+		["fails", "keeps it"],
+		["hangs", "keeps it"],
+		["fails", "deletes it"],
+	] as const)(
+		"names the turn that ended a session in each send of its webhook when the first send %s and its owner %s",
+		async (first, owner) => {
+			const db = new DatabaseSync(":memory:")
+			let clockMs = 1_701_200_000_000
+			const now = () => clockMs
+			const tenantMem = makeTenantClientMemory(now)
+			const repoMem = makeRepoClientMemory(now)
+			const sessionId = SessionId.make("sesn_terminal")
+			const sends: Array<{ readonly id: string; readonly turn: number | undefined }> = []
+			const accepted = new Set<string>()
+			const controller: ReturnType<typeof makeSessionObjectController> =
+				makeSessionObjectController({
+					sql: makeNodeDoSql(db),
+					now,
+					alarmPlatform: NOOP_ALARM,
+					tenants: tenantMem.service,
+					repos: repoMem.service,
+					harness: {
+						...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+						runTurn: () =>
+							Effect.fail({
+								_tag: "TurnFailed" as const,
+								error_type: "api_error",
+								message: "Failed.",
+								terminal: true,
+							}),
+					},
+					webhookEvents: {
+						publish: (event) =>
+							Effect.suspend(() => {
+								if (event.event_type !== "session.status_terminated") {
+									return Effect.void
+								}
+								sends.push({ id: event.event_id, turn: event.turn })
+								if (sends.length === 1 && first === "fails") {
+									return Effect.die(new Error("The delivery queue is down"))
+								}
+								if (sends.length === 1 && first === "hangs") {
+									return Effect.never
+								}
+								accepted.add(event.event_id)
+								return Effect.void
+							}),
+					},
+				})
+			const rpc = makeSimulatedDoRpcClient(() => controller)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, yield* Effect.scope)
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* runner.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							text: "one",
+						})
+						yield* Effect.sync(() => sends.length).pipe(
+							Effect.repeat({
+								until: (count) => count > 0,
+								times: 400,
+								schedule: Schedule.spaced("5 millis"),
+							}),
+						)
+						const ended = controller.store
+							.listEvents({ limit: 100 })
+							.data.find(({ type }) => type === "session.status_terminated")
+						if (owner === "deletes it") {
+							yield* controller.beginDeletion({ workspaceId: WORKSPACE_ID })
+						}
+						for (let tick = 0; tick < 4; tick += 1) {
+							clockMs += 60_000
+							yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						}
+						const id = `evt_session_${sessionId}_${ended?.seq}`
+						expect([...accepted]).toEqual([id])
+						expect(sends).toEqual([
+							{ id, turn: 1 },
+							{ id, turn: 1 },
+						])
 					}).pipe(Effect.scoped),
 				)
 			} finally {

@@ -27,13 +27,8 @@ import { retryButton } from "../effect-ui/RetryButton.ts"
 import { byteSize } from "../artifact-view.ts"
 import { loadFailure } from "../effect-ui/LoadFailure.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
-import { draftDiscardDialog } from "../effect-ui/DraftDiscardDialog.ts"
-import {
-	blockDraftNavigation,
-	hrefWith,
-	Navigate,
-	RetryDiscardedNavigation,
-} from "../effect-ui/Navigation.ts"
+import { AfterSave, holdDraft } from "../effect-ui/DraftGuard.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { DashboardRoute } from "../effect-ui/routes.ts"
 import { editorOf, rebaseOnto } from "../memory-edit.ts"
 import { signInSearch } from "../return-to.ts"
@@ -227,10 +222,7 @@ const Mutation = UiSchema.TaggedEnum({
 })
 const MemoryMessage = UiSchema.TaggedEnum({
 	ClickedLink: { href: Schema.String },
-	ReviewNavigation: { attempt: Router.Attempt },
-	KeepEditing: {},
-	DiscardAndLeave: {},
-	RetryBlocked: {},
+	DiscardedDraft: {},
 	ChangedDetails: { signedOut: Schema.Boolean },
 	Authenticated: {},
 	ClickedRetryRead: {},
@@ -253,7 +245,10 @@ const MemoryMessage = UiSchema.TaggedEnum({
 	CanceledDelete: {},
 	ConfirmedDelete: {},
 	AddedMemory: { id: Schema.String },
-	SucceededWriteMemory: { operation: Schema.Literals(["Archive", "Save", "Delete"]) },
+	SucceededWriteMemory: {
+		operation: Schema.Literals(["Archive", "Save", "Delete"]),
+		saved: Schema.optionalKey(MemoryRecord),
+	},
 	FailedWriteMemory: {
 		operation: Schema.Literals(["Archive", "Add", "Save", "Delete"]),
 		error: CollectionError,
@@ -266,6 +261,11 @@ class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory"
 	success: MemoryMessage,
 	invalidates: ({ mutation }) =>
 		mutation._tag === "Add" || mutation._tag === "Delete" ? [MemoryListingChanged] : [],
+	// Coming back at once shows what was saved, also before it is read again.
+	writes: (result) =>
+		result._tag === "SucceededWriteMemory" && result.saved !== undefined
+			? [GetMemory.set({ store: result.saved.memory_store_id, id: result.saved.id }, result.saved)]
+			: [],
 }) {
 	static readonly layer = this.toLayer(({ store, mutation }) =>
 		Effect.promise(async () => {
@@ -282,8 +282,10 @@ class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory"
 						return MemoryMessage.AddedMemory({ id: memory.id })
 					}
 					case "Save":
-						await memoryEntries.updateMemory(store, mutation.base, mutation.content)
-						break
+						return MemoryMessage.SucceededWriteMemory({
+							operation: "Save",
+							saved: await memoryEntries.updateMemory(store, mutation.base, mutation.content),
+						})
 					case "Delete":
 						await memoryEntries.deleteMemory(store, mutation.base)
 						break
@@ -326,8 +328,6 @@ const MemoryModel = Schema.Struct({
 	signInRequired: Schema.Boolean,
 	error: Schema.NullOr(Schema.String),
 	deleteError: Schema.NullOr(Schema.String),
-	exit: Schema.NullOr(Router.Attempt),
-	leaving: Schema.Boolean,
 })
 
 const value = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
@@ -377,6 +377,7 @@ const archiveConfirmationId = "memory-archive-confirmation"
 const SignIn = Component.lazy("MemorySignIn", () =>
 	import("./SignIn.ts").then(({ SignIn }) => SignIn),
 )
+const draftKey = "memory-draft"
 const silent = () => Component.noop
 
 const Memory = Html.component({
@@ -436,44 +437,20 @@ const Memory = Html.component({
 			signInRequired: false,
 			error: null,
 			deleteError: null,
-			exit: null,
-			leaving: false,
 		}),
-		subscriptions: ({
-			model: { edit, path, content, pending, leaving },
-			props: { id },
-			queries,
-		}) => [
-			!leaving &&
-				(id === undefined
-					? pending === "Add" ||
-						(!value(queries.store)?.archived_at && (Boolean(path) || content !== ""))
-					: edit !== null && (pending !== null || edit.text !== edit.base.content)) &&
-				blockDraftNavigation("memory-draft", (attempt) =>
-					MemoryMessage.ReviewNavigation({ attempt }),
+		subscriptions: ({ model: { edit, path, content, pending }, props: { id }, queries }) => [
+			(id === undefined
+				? pending === "Add" ||
+					(!value(queries.store)?.archived_at && (Boolean(path) || content !== ""))
+				: edit !== null && (pending !== null || edit.text !== edit.base.content)) &&
+				holdDraft(draftKey, { resource: "memory", saving: pending !== null }, () =>
+					MemoryMessage.DiscardedDraft(),
 				),
 		],
 		update: {
 			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
-			ReviewNavigation: ($, { attempt }) => $.evolve({ exit: attempt }),
-			KeepEditing: ($) => $.evolve({ exit: null }),
-			DiscardAndLeave: ($) => {
-				const { exit, pending } = $.model
-				return pending !== null || exit === null
-					? $.model
-					: $.evolve({
-							exit: null,
-							leaving: true,
-							...($.props.id === undefined ? { path: null, content: "" } : {}),
-						}).run(
-							RetryDiscardedNavigation.make({ attempt: exit }).pipe(
-								Command.map((outcome) =>
-									outcome === "navigated" ? Component.noop : MemoryMessage.RetryBlocked(),
-								),
-							),
-						)
-			},
-			RetryBlocked: ($) => $.evolve({ leaving: false }),
+			// The store page stays when only its folder changes.
+			DiscardedDraft: ($) => $.evolve({ path: null, content: "", edit: null }),
 			ChangedDetails: ($, { signedOut }) => {
 				const { model } = $
 				if (!signedOut || model.signInRequired) {
@@ -601,18 +578,25 @@ const Memory = Html.component({
 						)
 			},
 			AddedMemory: ($, { id }) =>
-				$.evolve({ pending: null, content: "", path: null, exit: null }).run(
-					Navigate.make({ href: detailPath($.props.store, id, $.props.folder) }),
+				$.evolve({ pending: null, content: "", path: null }).run(
+					AfterSave.make({ key: draftKey, href: detailPath($.props.store, id, $.props.folder) }),
 				),
 			SucceededWriteMemory: ($, { operation }) => {
 				const next = $.evolve({
 					pending: null,
 					...(operation === "Archive" ? { archiveReview: false } : {}),
-					...(operation === "Save" || operation === "Delete" ? { edit: null, exit: null } : {}),
+					...(operation === "Save" || operation === "Delete" ? { edit: null } : {}),
 				})
-				return operation === "Delete"
-					? next.run(Navigate.make({ href: storePath($.props.store, $.props.folder) }))
-					: next.run(RefreshMemory.make($.props))
+				if (operation === "Delete") {
+					const href = storePath($.props.store, $.props.folder)
+					return next.run(
+						$.model.edit === null
+							? Navigate.make({ href })
+							: AfterSave.make({ key: draftKey, href }),
+					)
+				}
+				const refreshed = next.run(RefreshMemory.make($.props))
+				return operation === "Save" ? refreshed.run(AfterSave.make({ key: draftKey })) : refreshed
 			},
 			FailedWriteMemory: ($, { operation, error }) => {
 				if (error.signedOut) {
@@ -626,19 +610,8 @@ const Memory = Html.component({
 		},
 		view: (h, model) => {
 			const frame = h.div.attrs(sx(styles.root))
-			const reviewExit =
-				model.exit === null
-					? null
-					: draftDiscardDialog(h, {
-							resource: "memory",
-							closing: false,
-							pending: model.pending !== null,
-							keepEditing: MemoryMessage.KeepEditing(),
-							confirm: MemoryMessage.DiscardAndLeave(),
-						})
 			if (model.signInRequired) {
 				return frame.children(
-					reviewExit,
 					SignIn(h, {
 						props: {
 							embedded: true,
@@ -675,7 +648,6 @@ const Memory = Html.component({
 			) {
 				const href = storePath(store.id, folder)
 				return frame.children(
-					reviewExit,
 					PageHeader(h, {
 						title: missingEntryTitle,
 						breadcrumb: [memoryLink(h, "/memory-stores").children("Memory")],
@@ -689,7 +661,6 @@ const Memory = Html.component({
 			}
 			if (store === undefined || (id !== undefined && memory === undefined)) {
 				return frame.children(
-					reviewExit,
 					readError === undefined
 						? h.p.attr("role", "status").children("Loading memory…")
 						: loadFailure(h, {
@@ -710,7 +681,6 @@ const Memory = Html.component({
 				const sessionHref = hrefWith("/sessions/new", { memory_store: store.id })
 				const automationHref = hrefWith("/automations/new", { memory_store: store.id })
 				return frame.children(
-					reviewExit,
 					PageHeader(h, {
 						title: store.name,
 						id: store.id,
@@ -901,7 +871,6 @@ const Memory = Html.component({
 			}
 			const { text, base, overtaken, canSave } = editorOf(memory, model.edit ?? undefined)
 			return frame.children(
-				reviewExit,
 				PageHeader(h, {
 					title: memory.path,
 					titleStyle: ui.code,
@@ -1003,7 +972,7 @@ const Memory = Html.component({
 			RefreshMemory.layer,
 			WriteMemory.layer,
 			Router.PatchSearch.layer,
-			RetryDiscardedNavigation.layer,
+			AfterSave.layer,
 		]),
 	)
 

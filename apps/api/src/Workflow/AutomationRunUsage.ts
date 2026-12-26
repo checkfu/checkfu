@@ -34,6 +34,11 @@ const RUN_BUDGET_REACHED = {
 	error_type: "budget_reached",
 	message: "The run has spent its budget, so the model call was refused.",
 }
+const BUDGET_PRICE_UNKNOWN = {
+	error_type: "budget_unavailable",
+	message:
+		"A model call that a blocking budget covers has no known price, so the budget refused this one. The earlier call may be from another run or a Session. Raise or pause the budget to go on.",
+}
 const MODEL_PRICE_UNKNOWN = {
 	error_type: "budget_unavailable",
 	message:
@@ -100,10 +105,10 @@ export const makeRunUsage = ({
 			if (admission === "unavailable") {
 				return yield* Effect.fail(MODEL_BUDGETS_UNREADABLE)
 			}
-			if (
-				admission === "unpriced" ||
-				(admission === "guarded" && (yield* rootStub.getModelSpend()).unpriced_requests > 0)
-			) {
+			if (admission === "unpriced") {
+				return yield* Effect.fail(BUDGET_PRICE_UNKNOWN)
+			}
+			if (admission === "guarded" && (yield* rootStub.getModelSpend()).unpriced_requests > 0) {
 				return yield* Effect.fail(MODEL_PRICE_UNKNOWN)
 			}
 			const refused = budgeted ? yield* refusedByRunBudget(params.rootRunId) : undefined

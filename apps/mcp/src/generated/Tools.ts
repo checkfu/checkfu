@@ -247,7 +247,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "agents_updateAgent",
 		title: "Update an agent",
 		description:
-			"Change an agent's name, model, system prompt, tools or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
+			"Change an agent's name, model, system prompt, tools, attached memory stores or other configuration. Changes create a new version for future sessions, or with target \"draft\" save a draft to publish later or to try in an experiment. An open session keeps the version it has: to move it, send agent_version to POST /v1/sessions/{session_id}. An Automation keeps the version it was given: to move it to the new one, update the Automation with this agent's ID.",
 		method: "POST",
 		path: "/v1/agents/{agent_id}",
 		readOnly: false,
@@ -261,7 +261,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "artifacts_createArtifact",
 		title: "Create an artifact",
 		description:
-			"Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
+			"Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
 		method: "POST",
 		path: "/v1/artifacts",
 		readOnly: false,
@@ -276,7 +276,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "artifacts_createArtifactVersion",
 		title: "Create an artifact version",
 		description:
-			"Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
+			"Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id.",
 		method: "POST",
 		path: "/v1/artifacts/{artifact_id}/versions",
 		readOnly: false,
@@ -369,7 +369,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "audit_listAuditRecords",
 		title: "List audit records",
 		description:
-			"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first.",
+			"See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed.",
 		method: "GET",
 		path: "/v1/audit",
 		readOnly: true,
@@ -539,7 +539,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automations_calibration",
 		title: "Compare thresholds for a workflow decision",
 		description:
-			"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one.",
+			"Compare labelled examples at candidate thresholds. When the question, its model or its credential changes, the decision model is asked again for each example, which counts as usage. The answers are kept, so a later call asks only for examples without one. Asking the decision model again needs `automations:write`; saved answers can be read with `automations:read`.",
 		method: "GET",
 		path: "/v1/automations/{automation_id}/nodes/{node}/calibration",
 		readOnly: true,
@@ -767,7 +767,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"Try a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. For a selected Model step, model_prompt shows the rendered prompt. For a selected HTTP step or OpenAPI operation, http_request shows the rendered method, URL, header names and body before Vault credentials are applied. For each can show a selected item’s HTTP request or tool arguments with a one-based step.item.",
 		method: "POST",
 		path: "/v1/automations/test",
-		readOnly: true,
+		readOnly: false,
 		body: '{ connections?: Record<string, string>, run_budget_micro_usd?: integer, start: string, nodes: Record<string, { type: "model", model: string, provider_credential_id: string, prompt: string, output_schema?: Record<string, unknown>, then: { out: string | null, error: string | null } } | { type: "consolidate", agent_id: string, memory_store_id: string, path: string, model: string, provider_credential_id: string, max_cost_micro_usd?: integer, then: { out: string | null, none: string | null, conflict: string | null, error: string | null } } | { type: "agent", agent?: { type: "agent", id: string, version: integer }, environment_id?: string, resources?: ({ type: "github_repository", url: string, access?: "read_write" | "read_only", checkout?: { type: "branch", name: string } | { type: "commit", sha: string } | { type: "pull_request", number: integer } | null, depth?: integer, sparse_paths?: string[], mount_path?: string } | { type: "memory_store", memory_store_id: string, access?: "read_write" | "read_only", instructions?: string | null } | { type: "artifact", artifact_id: string, version?: integer, access?: "read_only" | "read_write", mount_path?: string } | { type: "skill", artifact_id: string, version?: integer } | { type: "file", file_id: string, mount_path?: string })[], vault_ids?: string[], mcp_server_credentials?: { mcp_server_name: string, credential_id: string }[], machine_credentials?: { credential_id: string, env?: string }[], custom_tools?: "refuse" | "wait", approvals?: "refuse" | "wait", prompt?: string, criteria?: { checks: { name: string, ask: string }[], max_attempts?: integer, on_unsure?: "accept" | "revise", sure_at?: number, provider_credential_id?: string, source?: { type: "artifact", artifact_id: string, path: string, revision_prompt: string } }, timeout?: integer, then?: { done: string | null, needs_action: string | null, error: string | null, not_met?: string | null } } | { type: "http", method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, headers?: Record<string, unknown>, body?: string, credential?: { vault_id: string, credential_id: string }, retry?: { max_attempts: integer, backoff_seconds: integer }, guard?: { ask: string, sure_at?: number, provider_credential_id?: string }, then: { out: string | null, error: string | null, refused?: string | null } } | { type: "tool", target: { type: "mcp", url: string, name: string } | { type: "openapi", url: string, operation: { name: string, description: string, method: "get" | "put" | "post" | "delete" | "options" | "head" | "patch", path: string, parameters: ({ name: string, in: "path" | "query" | "header", required: boolean, style: "simple" | "form" | "spaceDelimited" | "pipeDelimited" | "deepObject" | "json", explode: boolean })[], body?: { content_type: string, required: boolean }, input_schema: Record<string, unknown>, output_schema?: Record<string, unknown>, effect?: "read" | "write" | "destructive" } }, vault_id: string, credential_id: string, arguments: Record<string, unknown>, argument_fields?: Record<string, ("array" | "boolean" | "integer" | "null" | "number" | "object" | "string")[]>, idempotent?: boolean, retry?: { max_attempts: integer, backoff_seconds: integer }, guard?: { ask: string, sure_at?: number, provider_credential_id?: string }, then: { out: string | null, error: string | null, refused?: string | null } } | { type: "code", script: string, timeout?: integer, tools?: Record<string, unknown>, max_calls?: integer, guard?: { ask: string, sure_at?: number, provider_credential_id?: string }, then: { out: string | null, error: string | null, refused?: string | null } } | { type: "each", items: string, max_items?: integer, concurrency?: integer, do: { type: "http", method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, headers?: Record<string, unknown>, body?: string, credential?: { vault_id: string, credential_id: string }, retry?: { max_attempts: integer, backoff_seconds: integer } } | { type: "tool", target: { type: "mcp", url: string, name: string } | { type: "openapi", url: string, operation: { name: string, description: string, method: "get" | "put" | "post" | "delete" | "options" | "head" | "patch", path: string, parameters: ({ name: string, in: "path" | "query" | "header", required: boolean, style: "simple" | "form" | "spaceDelimited" | "pipeDelimited" | "deepObject" | "json", explode: boolean })[], body?: { content_type: string, required: boolean }, input_schema: Record<string, unknown>, output_schema?: Record<string, unknown>, effect?: "read" | "write" | "destructive" } }, vault_id: string, credential_id: string, arguments: Record<string, unknown>, argument_fields?: Record<string, ("array" | "boolean" | "integer" | "null" | "number" | "object" | "string")[]>, idempotent?: boolean, retry?: { max_attempts: integer, backoff_seconds: integer } } | { type: "code", script: string, timeout?: integer, tools?: Record<string, unknown>, max_calls?: integer } | { type: "run", automation_id: string, input?: unknown, timeout?: integer } | { type: "memory", memory_store_id: string, path: string, action: "read" } | { type: "memory", memory_store_id: string, path: string, action: "write", content: string, precondition: { type: "absent" } | { type: "content_sha256", content_sha256: string } } | { type: "memory", memory_store_id: string, path: string, action: "delete", expected_content_sha256: string } | { type: "file", action: "read", file_id: string } | { type: "file", action: "write", name: string, mime_type: string, content: string } | { type: "artifact", artifact_id: string, action: "read", version?: integer, path: string } | { type: "artifact", artifact_id: string, action: "save", expected_version: integer | string, files: { path: string, content: string }[] } | { type: "sessions", agent_id: string, limit: integer, status?: "idle" | "running" | "terminated" } | { type: "message", session_id: string, text: string }, then: { out: string | null, error: string | null } } | { type: "batch", items: string, max_items?: integer, agent?: { type: "agent", id: string, version: integer }, environment_id?: string, prompt: string, concurrency?: integer, timeout?: integer, item_spend_limit_micro_usd?: integer, output_schema?: Record<string, unknown>, then: { out: string | null, error: string | null } } | { type: "transform", items: string, operation: { type: "map", fields: Record<string, string | number | boolean | null> } | { type: "filter", where: { all: ({ value: string, op: "equals" | "not_equals" | "contains" | "exists" | "gt" | "gte" | "lt" | "lte", to?: string | number | boolean })[] } | { any: ({ value: string, op: "equals" | "not_equals" | "contains" | "exists" | "gt" | "gte" | "lt" | "lte", to?: string | number | boolean })[] } }, then: { out: string | null, error: string | null } } | { type: "memory", memory_store_id: string, path: string, action: "read", then: { out: string | null, error: string | null, missing: string | null } } | { type: "memory", memory_store_id: string, path: string, action: "write", content: string, precondition: { type: "absent" } | { type: "content_sha256", content_sha256: string }, then: { out: string | null, error: string | null, conflict: string | null } } | { type: "memory", memory_store_id: string, path: string, action: "delete", expected_content_sha256: string, then: { out: string | null, error: string | null, conflict: string | null } } | { type: "file", action: "read", file_id: string, then: { out: string | null, error: string | null } } | { type: "file", action: "write", name: string, mime_type: string, content: string, then: { out: string | null, error: string | null } } | { type: "artifact", artifact_id: string, action: "read", version?: integer, path: string, then: { out: string | null, error: string | null, missing: string | null } } | { type: "artifact", artifact_id: string, action: "save", expected_version: integer | string, files: { path: string, content: string }[], then: { out: string | null, error: string | null, conflict: string | null } } | { type: "sessions", agent_id: string, limit: integer, status?: "idle" | "running" | "terminated", then: { out: string | null, error: string | null, none: string | null } } | { type: "message", session_id: string, text: string, then: { out: string | null, error: string | null } } | { type: "run", automation_id: string, input?: unknown, timeout?: integer, then: { out: string | null, error: string | null } } | { type: "parallel", branches: Record<string, { type: "inline", start: string } | { automation_id: string, input?: unknown, timeout?: integer }>, then: { out: string | null, error: string | null } } | { type: "end", result?: string } | { type: "wait", for: integer, then: { out: string | null } } | { type: "wait", until: { signal: string, timeout: integer }, then: { out: string | null, timed_out: string | null } } | { type: "approve", message: string, timeout?: integer, then: { approved: string | null, declined: string | null, timed_out: string | null } } | { type: "if", cases: ({ when: { all: ({ value: string, op: "equals" | "not_equals" | "contains" | "exists" | "gt" | "gte" | "lt" | "lte", to?: string | number | boolean })[] } | { any: ({ value: string, op: "equals" | "not_equals" | "contains" | "exists" | "gt" | "gte" | "lt" | "lte", to?: string | number | boolean })[] }, then: string | null })[], else: string | null, repeat?: { exit: string, max_attempts: integer, exhausted: string | null } } | { type: "decide", input: string, question: { type: "yes_no", ask: string, yes?: string, no?: string, sure_at?: number } | { type: "choose", ask: string, options: Record<string, string>, sure_at?: number } | { type: "score", ask: string, levels: string[], pass_at: integer, sure_at?: number }, provider_credential_id?: string, model?: string, then: Record<string, string | null>, repeat?: { exit: string, max_attempts: integer, exhausted: string | null } }>, automation_id?: string, step?: { node: string, samples?: Record<string, { answer?: string, probability?: number, output?: unknown }>, item?: integer }, text?: string, trigger: { type?: "manual" | "schedule" | "incoming" | "platform" | "poll", source?: string, event?: string, scheduled_at?: string, body: unknown } }',
 		bodyFields:
 			"connections: Named public HTTPS servers used by workflow tools.\nrun_budget_micro_usd: Millionths of one US dollar\nstart: Name of the first workflow node. Supply start and nodes together.\nnodes: Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. An each, batch or transform step reads its current item at {{trigger.item}}, or a field of it such as {{trigger.item.id}}.\nautomation_id: Saved Automation whose stored state scripts without declared tools may read.\nstep: Preview one step with supplied sample outputs. This mode never calls a model or a workflow tool.\ntext: Default prompt for agent nodes without one. When the test reaches an agent node, the response shows it rendered against the sample.\ntrigger: Sample delivery to evaluate against: body is the trigger data, with optional type, source, event and scheduled_at.",
@@ -933,13 +933,13 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "environments_createEnvironment",
 		title: "Create an environment",
 		description:
-			"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size.",
+			"Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list.",
 		method: "POST",
 		path: "/v1/environments",
 		readOnly: false,
-		body: '{ name: string, description?: string | null, metadata?: Record<string, string>, config?: { type: "cloud" | "self_hosted", networking?: { type: "unrestricted" } | { type: "limited", allow_mcp_servers?: boolean, allow_package_managers?: boolean, allowed_hosts: string[] }, packages?: { apt?: string[], npm?: string[], pip?: string[], cargo?: string[], go?: string[] }, env?: Record<string, string>, files?: { path: string, content: string, executable?: boolean }[], setup?: { script?: string, steps?: { command: string, cwd?: string, env?: Record<string, string> }[] }, services?: ({ command: string, cwd?: string, env?: Record<string, string>, name: string, ready: { command?: string, tcp_port?: integer, timeout_seconds: integer }, restart: "never" | "on_failure" | "always" })[], browser?: { type: "cloud" } | { type: "cdp", url: string }, machine?: { instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4", idle_timeout_seconds?: integer, max_awake_seconds?: integer } } }',
+		body: '{ name: string, description?: string | null, metadata?: Record<string, string>, config?: { type: "cloud" | "self_hosted", networking?: { type: "unrestricted" } | { type: "limited", allow_mcp_servers?: boolean, allow_package_managers?: boolean, allowed_hosts: string[] }, packages?: { apt?: string[], npm?: string[], pip?: string[], cargo?: string[], go?: string[] }, env?: Record<string, string>, files?: { path: string, content: string, executable?: boolean }[], setup?: { script?: string, steps?: { command: string, cwd?: string, env?: Record<string, string> }[] }, services?: ({ command: string, cwd?: string, env?: Record<string, string>, name: string, ready: { command?: string, tcp_port?: integer, timeout_seconds?: integer }, restart?: "never" | "on_failure" | "always" })[], browser?: { type: "cloud" } | { type: "cdp", url: string }, machine?: { instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4", idle_timeout_seconds?: integer, max_awake_seconds?: integer } } }',
 		bodyFields:
-			"name: Human-readable environment name\ndescription: Environment description\nmetadata: Up to 16 string key/value pairs\nconfig: Environment configuration. Omitted networking uses the default policy.",
+			"name: Human-readable environment name\ndescription: Environment description\nmetadata: Up to 16 string key/value pairs\nconfig: Environment configuration. Omitted networking uses the default policy. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead.",
 		idempotencyKey: "optional",
 		idempotent: false,
 		destructive: false,
@@ -1021,9 +1021,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "POST",
 		path: "/v1/environments/{environment_id}",
 		readOnly: false,
-		body: '{ version?: integer, name?: string, description?: string | null, metadata?: Record<string, string | null>, config?: { type?: "cloud" | "self_hosted", networking?: { type: "unrestricted" } | { type: "limited", allow_mcp_servers?: boolean, allow_package_managers?: boolean, allowed_hosts: string[] }, packages?: { apt?: string[], npm?: string[], pip?: string[], cargo?: string[], go?: string[] }, env?: Record<string, string>, files?: { path: string, content: string, executable?: boolean }[], setup?: { script?: string, steps?: { command: string, cwd?: string, env?: Record<string, string> }[] }, services?: ({ command: string, cwd?: string, env?: Record<string, string>, name: string, ready: { command?: string, tcp_port?: integer, timeout_seconds: integer }, restart: "never" | "on_failure" | "always" })[], browser?: { type: "cloud" } | { type: "cdp", url: string }, machine?: { instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4", idle_timeout_seconds?: integer, max_awake_seconds?: integer } } }',
+		body: '{ version?: integer, name?: string, description?: string | null, metadata?: Record<string, string | null>, config?: { type?: "cloud" | "self_hosted", networking?: { type: "unrestricted" } | { type: "limited", allow_mcp_servers?: boolean, allow_package_managers?: boolean, allowed_hosts: string[] }, packages?: { apt?: string[], npm?: string[], pip?: string[], cargo?: string[], go?: string[] }, env?: Record<string, string>, files?: { path: string, content: string, executable?: boolean }[], setup?: { script?: string, steps?: { command: string, cwd?: string, env?: Record<string, string> }[] }, services?: ({ command: string, cwd?: string, env?: Record<string, string>, name: string, ready: { command?: string, tcp_port?: integer, timeout_seconds?: integer }, restart?: "never" | "on_failure" | "always" })[], browser?: { type: "cloud" } | { type: "cdp", url: string }, machine?: { instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4", idle_timeout_seconds?: integer, max_awake_seconds?: integer } } }',
 		bodyFields:
-			"version: Apply the update only if the environment is still at this version\nname: Updated environment name\ndescription: Updated environment description\nmetadata: Set or update keys. A null or empty value removes a key.\nconfig: The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup.",
+			"version: Apply the update only if the environment is still at this version\nname: Updated environment name\ndescription: Updated environment description\nmetadata: Set or update keys. A null or empty value removes a key.\nconfig: The type, when given, must match the saved type; left out, the saved type is kept. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup. Reading an environment returns env, so keep an API key or other secret in a vault's environment_variable credential instead.",
 		idempotent: false,
 		destructive: true,
 	},
@@ -1043,7 +1043,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "evalRuns_create",
 		title: "Run an eval set",
 		description:
-			"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
+			"Score an agent on a set of test cases: run every case of an eval set version against one agent version, each in a session of its own pinned to that version. To try other instructions before you publish them, pass them as system. Cases wait in the workspace's admission queue for a running slot. Read the run to see its results as cases settle. Retry with the same Idempotency-Key within 24 hours to get the run the first request started, not a second paid one.",
 		method: "POST",
 		path: "/v1/eval_runs",
 		readOnly: false,
@@ -1129,7 +1129,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "evalSets_update",
 		title: "Change an eval set",
 		description:
-			"Rename an eval set, or give it new cases or graders, which makes its next version. Runs keep the version they ran.",
+			"Rename an eval set, or give it new cases or graders, which makes its next version. To add a case, send it with the cases the set has. Runs keep the version they ran.",
 		method: "POST",
 		path: "/v1/eval_sets/{eval_set_id}",
 		readOnly: false,
@@ -1247,7 +1247,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "inboundChannels_listEvents",
 		title: "List a channel's events",
 		description:
-			"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content.",
+			"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days, the newest 1,000 at most, and never carry message content. When the agent did not answer in Slack, Telegram or another chat app, the event's reason says why; for turn_failed, read the error at GET /v1/sessions/{session_id}/runs.",
 		method: "GET",
 		path: "/v1/inbound_channels/{channel_id}/events",
 		readOnly: true,
@@ -1411,7 +1411,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "memoryStores_archiveMemoryStore",
 		title: "Archive a memory store",
-		description: "Make a memory store read-only and stop new sessions from attaching it",
+		description:
+			"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it.",
 		method: "POST",
 		path: "/v1/memory_stores/{memory_store_id}/archive",
 		readOnly: false,
@@ -1462,7 +1463,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "memoryStores_deleteMemoryStore",
 		title: "Delete a memory store",
-		description: "Delete a memory store and make its memories unreachable",
+		description:
+			"Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it.",
 		method: "DELETE",
 		path: "/v1/memory_stores/{memory_store_id}",
 		readOnly: false,
@@ -1554,7 +1556,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "memoryStores_updateMemory",
 		title: "Update a memory",
 		description:
-			"Correct or replace a memory's content, optionally only if it is unchanged since it was read",
+			"Change a memory: correct or replace its content, optionally only if it is unchanged since it was read",
 		method: "POST",
 		path: "/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
 		readOnly: false,
@@ -1711,7 +1713,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "runs_list",
 		title: "List runs across sessions",
 		description:
-			"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. With group_by, also return counts, cost and latency per group.",
+			"List the workspace's settled runs with what each cost, newest first, filtered by session, agent, version, status, stop reason, error type, actor and time. A run is listed within seconds of its turn's end and kept for 90 days. For why one failed, read error at GET /v1/sessions/{session_id}/runs/{run_id}. With group_by, also return counts, cost and latency per group.",
 		method: "GET",
 		path: "/v1/runs",
 		readOnly: true,
@@ -1759,7 +1761,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_compact",
 		title: "Compact a session's context",
 		description:
-			"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
+			"Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. When the model cannot write the summary, the answer is 409 and says why, or 503 when its provider may answer later. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary.",
 		method: "POST",
 		path: "/v1/sessions/{session_id}/compact",
 		readOnly: false,
@@ -1898,7 +1900,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_getRun",
 		title: "Retrieve a session run",
 		description:
-			"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
+			"Retrieve one run of a session: its status, the agent's last message, why it stopped, the error that made it fail, the tokens it used and the tool calls it made. The run ID of a message that was handed to the running turn answers with the run that holds the message.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/runs/{run_id}",
 		readOnly: true,

@@ -22,6 +22,7 @@ import {
 	attemptMayBeDone,
 	computeRetryDelayMs,
 	connectionFailureMessage,
+	errorBodyLine,
 	hasRequestKey,
 	idempotencyKeyRefusal,
 	invalidRequest,
@@ -361,16 +362,11 @@ export const errorFromResponse = async (
 			requestId: requestIdOf(headers),
 		})
 	}
-	const firstLine = detail.split(/\r?\n/u, 1)[0] ?? detail
-	return makeApiStatusError(
-		response.status,
-		`HTTP ${response.status}: ${firstLine.slice(0, 300)}`,
-		{
-			headers,
-			requestId: requestIdOf(headers),
-			body: detail,
-		},
-	)
+	return makeApiStatusError(response.status, `HTTP ${response.status}: ${errorBodyLine(detail)}`, {
+		headers,
+		requestId: requestIdOf(headers),
+		body: detail,
+	})
 }
 
 /** An error thrown while a response is read, as the SDK error it stands for. */
@@ -576,7 +572,7 @@ export const fetchOnce = async (
 		cancelBody(response)
 		throw makeApiStatusError(
 			response.status,
-			`HTTP ${response.status}: StatusCode: Unexpected HTTP ${response.status} redirect (redirects are not followed). Check baseURL. (${response.status} ${describe})`,
+			`HTTP ${response.status} redirect (${describe}): redirects are not followed. Check baseURL.`,
 			{ headers: responseHeaders, requestId: requestIdOf(responseHeaders) },
 		)
 	}
@@ -602,6 +598,10 @@ export const sendRequest = async <A>(
 	// The caller can repeat a write with its own key. It never sees a generated one.
 	const callerKeyed = hasRequestKey(options)
 	const uncertainMethod = callerKeyed ? undefined : request.method
+	const aborted = () =>
+		lifecycle.aborted
+			? new APIUserAbortError({ message: "This client was closed." })
+			: abortedError()
 
 	const attempt = async (): Promise<SentResponse<A>> => {
 		const { controller, release } = linkSignals([signal, lifecycle])
@@ -616,7 +616,7 @@ export const sendRequest = async <A>(
 			if (!accept(response.status)) {
 				throw await errorFromResponse(
 					response,
-					`HTTP ${response.status}: StatusCode: non 2xx status code (${response.status} ${describe})`,
+					`HTTP ${response.status} (${describe})`,
 					ERROR_BODY_TIMEOUT_MS,
 					controller.signal,
 					request.errorBodyBytes,
@@ -645,9 +645,17 @@ export const sendRequest = async <A>(
 				})
 			}
 			if (controller.signal.aborted) {
-				throw abortedError()
+				throw aborted()
 			}
-			throw isTransportFailure(error) ? error.error : asSdkError(error)
+			if (isTransportFailure(error)) {
+				throw error.error
+			}
+			throw isCheckfuError(error)
+				? error
+				: new APIConnectionError({
+						message: connectionFailureMessage(error, describe, callerKeyed),
+						cause: error,
+					})
 		} finally {
 			clearTimeout(timer)
 			release()
@@ -659,7 +667,7 @@ export const sendRequest = async <A>(
 	try {
 		for (let attemptNumber = 0; ;) {
 			if (cancelled.controller.signal.aborted) {
-				throw abortedError()
+				throw aborted()
 			}
 			try {
 				return await attempt()

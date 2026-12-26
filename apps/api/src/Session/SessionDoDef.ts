@@ -16,6 +16,7 @@ import type { SummaryRefusal } from "./SessionRunner.ts"
 import type {
 	ContextChange,
 	ContextChangeResult,
+	ContextSummaryFailed,
 	HistoryReadInput,
 	HistorySearchInput,
 	HistorySearchPage,
@@ -33,7 +34,6 @@ import type * as Stream from "effect/Stream"
 import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
 import type { SessionMountChange } from "./SessionMountChange.ts"
 import type {
-	ContainerRebuildSeed,
 	JournalStepSummary,
 	ModelAdmission,
 	OpenSessionInput,
@@ -202,13 +202,16 @@ interface RunnerChangeContextInput {
 type RunnerChangeContextResult =
 	| {
 			readonly status:
-				| Exclude<ContextChangeResult, "budget_reached" | "budget_unavailable">
+				| Exclude<
+						ContextChangeResult,
+						ContextSummaryFailed | "budget_reached" | "budget_unavailable"
+				  >
 				| "not_found"
 				| "terminated"
 				| "running"
-				| "unavailable"
 				| "conflict"
 	  }
+	| { readonly status: "unavailable"; readonly summary?: ContextSummaryFailed }
 	| { readonly status: "spend_refused"; readonly by: SummaryRefusal }
 
 /** Wire-safe input payload for `SessionDO.runnerSendUserInterrupt`. */
@@ -468,7 +471,6 @@ export type SessionObjectShape = {
 		readonly compactionSummary?: string | null
 		readonly stepSchemaVersion?: number
 	}) => Effect.Effect<JournalStepSummary>
-	readonly rebuildSeedForContainer: (maxRecentSteps?: number) => Effect.Effect<ContainerRebuildSeed>
 	readonly exportForkSnapshot: (
 		atSeq?: number,
 		options?: SessionForkExportOptions,

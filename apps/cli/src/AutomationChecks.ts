@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
+import { EnvironmentBuild } from "@checkfu/sdk/Schemas"
 import { failure } from "./Errors.ts"
 import { writeStderrLine } from "./TerminalOutput.ts"
 
@@ -18,12 +19,19 @@ const isTest = Schema.is(
 	}),
 )
 
-/** Ends a command that checks an automation as its answer says: with exit code 1 when the check found a fault. */
+const isBuild = Schema.is(EnvironmentBuild)
+
+/** Ends a command as its answer says: with exit code 1 when a check found a fault or a build failed. */
 export const endWithCheck = Effect.fnUntraced(function* (
 	command: string,
 	payload: unknown,
 	answer: unknown,
 ) {
+	if (command === "environments rebuild" && isBuild(answer) && answer.state === "failed") {
+		return yield* failure(
+			`The setup failed (${answer.error_code}). log_tail holds the end of its output.`,
+		)
+	}
 	if (command === "automations test-tools" && isToolCheck(answer)) {
 		const { checked, problems } = answer
 		if (problems.length > 0) {

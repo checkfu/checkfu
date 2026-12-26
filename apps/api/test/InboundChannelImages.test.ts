@@ -1,12 +1,19 @@
+import { FileId } from "@checkfu/domain/File"
+import type { SessionViewSnapshot } from "@checkfu/domain/Session"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as TestClock from "effect/testing/TestClock"
 import { describe, expect, it } from "vitest"
 import type { ChannelFile } from "@checkfu/integrations/channel-messages"
 import {
 	MAX_CHANNEL_DOCUMENTS,
 	channelDocuments,
 	channelFileName,
+	makeAttachments,
 	mountedAttachment,
 	undeliveredAttachments,
 } from "../src/Incoming/InboundChannelImages.ts"
+import type { ChannelAttachments } from "../src/Incoming/InboundChannelImages.ts"
 
 const file = (
 	id: string,
@@ -77,4 +84,155 @@ describe("chat attachments", () => {
 		expect(channelFileName("..")).toBe("attachment")
 		expect(channelFileName(null)).toBe("attachment")
 	})
+})
+
+describe("waiting for a message's attachments", () => {
+	const MINUTE = 60_000
+	type Readers = Parameters<typeof makeAttachments>[0]
+	const chart = { url: "https://files.slack.com/1", mediaType: "image/png" as const, size: 9 }
+	const notes = (name: string) => ({
+		kind: "document" as const,
+		url: `https://files.slack.com/${name}`,
+		mediaType: "text/plain",
+		size: 9,
+		name: channelFileName(name),
+	})
+	const picture = { file_id: FileId.make("file_1"), media_type: "image/png" as const }
+	const late = "It could not be prepared in time.]"
+	const arrived = (more: Partial<ChannelAttachments>): ChannelAttachments => ({
+		deliveryId: "delivery",
+		receivedAt: 0,
+		...more,
+	})
+	/** One message's tries: `image` and `document` say what reading gives each time. */
+	const tries = (
+		{ image, document }: { image?: Readers["prepare"]; document?: Readers["prepareDocument"] },
+		body: (
+			attempt: (
+				job: ChannelAttachments,
+			) => Effect.Effect<{ readonly status: string; readonly job: ChannelAttachments }>,
+		) => Effect.Effect<void>,
+	) => {
+		const unexpected = () => Effect.die(new Error("Not read in this test."))
+		const attachments = makeAttachments({
+			prepare: image ?? unexpected,
+			prepareDocument: document ?? unexpected,
+		})
+		const session: Pick<SessionViewSnapshot, "resources"> = { resources: [] }
+		return Effect.runPromise(
+			body((job) =>
+				attachments(
+					{
+						workspaceId: DEFAULT_WORKSPACE_ID,
+						credential: { vault_id: "vlt_1", credential_id: "vcrd_1" },
+						authorization: "bound",
+						channel: { id: "channel" },
+					},
+					"slack",
+					job,
+					Effect.succeed(session as SessionViewSnapshot),
+					job.receivedAt + 10 * MINUTE,
+				),
+			).pipe(Effect.provide(TestClock.layer())),
+		)
+	}
+
+	it("waits two minutes for an image, then names it, and changes the message only when it must", () =>
+		tries({ image: () => Effect.succeed("retry") }, (attempt) =>
+			Effect.gen(function* () {
+				const first = yield* attempt(arrived({ file: chart }))
+				expect(first).toEqual({
+					status: "wait",
+					job: arrived({ file: chart, unreadSince: 0 }),
+				})
+				yield* TestClock.adjust(2 * MINUTE - 1)
+				const second = yield* attempt(first.job)
+				expect(second.status).toBe("wait")
+				expect(second.job).toBe(first.job)
+				yield* TestClock.adjust(1)
+				const third = yield* attempt(second.job)
+				expect(third.status).toBe("ready")
+				expect(third.job).toMatchObject({
+					image: null,
+					imageLine: `[Attachment not delivered: an unnamed file, image/png, 9 B. ${late}`,
+				})
+			}),
+		))
+
+	it("gives a message that waited in line a second try, unless its own time is nearly over", () =>
+		tries({ image: () => Effect.succeed("retry") }, (attempt) =>
+			Effect.gen(function* () {
+				yield* TestClock.adjust(3 * MINUTE)
+				const first = yield* attempt(arrived({ file: chart }))
+				expect(first.status).toBe("wait")
+				expect((yield* attempt(first.job)).status).toBe("ready")
+				yield* TestClock.adjust(6 * MINUTE)
+				expect((yield* attempt(arrived({ file: chart }))).status).toBe("ready")
+			}),
+		))
+
+	it("gives the files behind a slow one five seconds each", () => {
+		const limits: Array<number | undefined> = []
+		return tries(
+			{
+				document: (_scope, _source, { name }, _session, _delivery, _index, readMs) => {
+					limits.push(readMs)
+					return name === "slow"
+						? Effect.as(TestClock.adjust(MINUTE), "retry" as const)
+						: Effect.succeed({ line: `[${name}]` })
+				},
+			},
+			(attempt) =>
+				Effect.gen(function* () {
+					yield* TestClock.adjust(2 * MINUTE)
+					const { status, job } = yield* attempt(
+						arrived({ documents: [notes("one"), notes("slow"), notes("two")] }),
+					)
+					expect(status).toBe("ready")
+					expect(limits).toEqual([undefined, undefined, 5000])
+					expect(job.documentLines).toEqual([
+						"[one]",
+						`[Attachment not delivered: slow, text/plain, 9 B. ${late}`,
+						"[two]",
+					])
+				}),
+		)
+	})
+
+	it("keeps the image it read while a document still waits, and logs a defect once", () => {
+		let images = 0
+		return tries(
+			{
+				image: () =>
+					Effect.sync(() => {
+						images += 1
+						return { image: picture }
+					}),
+				document: () => Effect.die(new Error("The object restarted.")),
+			},
+			(attempt) =>
+				Effect.gen(function* () {
+					const first = yield* attempt(arrived({ file: chart, documents: [notes("one")] }))
+					expect(first.status).toBe("wait")
+					expect(first.job).toMatchObject({ image: picture, unreadSince: 0, defectLogged: true })
+					const second = yield* attempt(first.job)
+					expect(second.job).toBe(first.job)
+					expect(images).toBe(1)
+				}),
+		)
+	})
+
+	it("reads nothing again for a message that is prepared", () =>
+		tries({}, (attempt) =>
+			Effect.gen(function* () {
+				const job = arrived({
+					file: chart,
+					image: null,
+					imageLine: "[line]",
+					documents: [notes("one")],
+					documentLines: ["[one]"],
+				})
+				expect((yield* attempt(job)).job).toBe(job)
+			}),
+		))
 })
