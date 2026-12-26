@@ -11,7 +11,12 @@ import { AsyncResult } from "effect/reactivity"
 import { automationZone, firingLabel } from "../automation-firing-label.ts"
 import { automationLinks } from "../automation-catalog-navigation.ts"
 import { readRunHistoryFilter } from "../automation-run-filter.ts"
-import { missingValues, runResult, runSourceLabel } from "../automation-run-label.ts"
+import {
+	runSessionStopIssue,
+	missingValues,
+	runResult,
+	runSourceLabel,
+} from "../automation-run-label.ts"
 import {
 	automationRunHistoryAnchor,
 	automationRunPath,
@@ -32,7 +37,6 @@ import {
 	ReloadRunToolOutcome,
 	RunSessionActivity,
 	runSessionActivityOf,
-	runSessionStopIssue,
 } from "../effect-ui/AutomationRunSessionReads.ts"
 import { actionLink, CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate, vaultCredentialPath, withAnchor } from "../effect-ui/Navigation.ts"
