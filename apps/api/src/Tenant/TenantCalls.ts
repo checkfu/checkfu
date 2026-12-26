@@ -114,6 +114,7 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 	groupRunIndex: (filter, groupBy) => Effect.sync(() => s().groupRunIndex(filter, groupBy)),
 	listUsageLedgerRows: (filter, options) =>
 		Effect.sync(() => s().listUsageLedgerRows(filter, options)),
+	listActorUsageRows: (...args) => Effect.sync(() => s().listActorUsageRows(...args)),
 	aggregateUsageLedgerSeries: (filter, granularity) =>
 		Effect.sync(() => s().aggregateUsageLedgerSeries(filter, granularity)),
 	eraseWorkspaceRecords: (wsId) => Effect.sync(() => s().eraseWorkspaceRecords(wsId)),
@@ -138,8 +139,8 @@ export const tenantCalls = (s: () => TenantStore): Omit<TenantObjectShape, Tenan
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().beginWorkspaceErasure(id, allowDefault, nowMs),
 		),
-	completeWorkspaceErasure: (id) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) => s().completeWorkspaceErasure(id, nowMs)),
+	completeWorkspaceErasure: (id, done) =>
+		Effect.map(Clock.currentTimeMillis, (nowMs) => s().completeWorkspaceErasure(id, done, nowMs)),
 	listWorkspaces: (options) =>
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
 			s().listWorkspaces({ ...options, now_ms: nowMs }),

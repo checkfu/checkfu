@@ -7,6 +7,7 @@ import { TURN_WORKER_PROPS } from "../../src/Compatibility.ts"
 import { Connection, ConnectionLive } from "../../src/Connection/Connection.do.ts"
 import { CustodyCipherLive } from "../../src/Connection/CustodyCipherLive.ts"
 import { placedStub } from "../../src/Placement.ts"
+import type { WorkerFixture } from "./WorkerFixture.ts"
 
 // A sign-in stays open for five minutes. The clock runs behind only while one is opened, so that it
 // ends sooner; the object's alarm and everything that reads the time afterwards use the real time.
@@ -16,10 +17,9 @@ let behindMs = 0
 Date.now = () => realNow() - behindMs
 
 /** The production Connection object, without the harness around it. */
-export class SignInExpiryWorker extends Cloudflare.Worker<
-	SignInExpiryWorker,
-	Record<never, never>
->()("SignInExpiryWorker") {}
+export class SignInExpiryWorker extends Cloudflare.Worker<SignInExpiryWorker, WorkerFixture>()(
+	"SignInExpiryWorker",
+) {}
 
 export default SignInExpiryWorker.make(
 	{ ...TURN_WORKER_PROPS, main: import.meta.url },

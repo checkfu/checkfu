@@ -314,6 +314,7 @@ class Errors(unittest.IsolatedAsyncioTestCase):
             ({}, 'Expected "active" | "archived"\n  at status'),
             ({}, "Unknown query parameter limt; did you mean limit?"),
             ({}, "Expected an RFC 3339 time such as 2026-12-20T09:00:00Z\n  at events[0].scheduled_for"),
+            ({}, "Expected a time in the future, at most 30 days ahead\n  at events[0].scheduled_for"),
             ({}, "Expected an RFC 3339 time with a time zone, such as 2026-12-18T00:00:00Z, or a date, such as 2026-12-18\n  at from"),
         ):
             envelope = {
@@ -495,7 +496,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                         result = await result
                     elif hasattr(result, "__next__"):
                         result = list(result)
-                except (APIError, TypeError, RuntimeError, httpx.TransportError) as error:
+                except (APIError, AttributeError, TypeError, RuntimeError, httpx.TransportError) as error:
                     result = error
                 runs.append((result, sent, waits))
         return runs
@@ -580,6 +581,19 @@ class Calls(BothClients):
             self.assertEqual([item["id"] for item in result], ["e1", "e2", "e3"])
             self.assertEqual([request.url.params.get("page") for request in sent], [None, "p2", "p3"])
             self.assertEqual({request.url.params["limit"] for request in sent}, {"2"})
+
+    async def test_says_when_an_answer_has_no_pages(self):
+        answer = dict(status_code=200, json={"members": []})
+        for result, _, _ in await self.both([answer], lambda api: api.pages(api.workspaces.members.list, "ws_1")):
+            self.assertIsInstance(result, TypeError)
+            self.assertEqual(str(result), "The answer has no pages. Call the method itself: it answers members")
+
+    async def test_names_the_methods_there_are(self):
+        for result, sent, _ in await self.both([], lambda api: api.agents.get("agent_1")):
+            self.assertIsInstance(result, AttributeError)
+            self.assertIn("agents has no get. It has: ", str(result))
+            self.assertIn("retrieve", str(result))
+            self.assertEqual(sent, [])
 
     async def test_leaves_out_a_none_parameter(self):
         page = dict(status_code=200, json={"data": [], "next_page": None})

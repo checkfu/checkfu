@@ -225,7 +225,8 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 						verdict: "failed",
 						error: {
 							type: "workflow_resource_unavailable",
-							message: "Item 2: Choose an available resource in this workspace.",
+							message:
+								"Item 2: The memory store of this step is not available in this workspace. It may be archived or deleted. Choose another one in the step.",
 						},
 					},
 				})

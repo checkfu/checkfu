@@ -1282,10 +1282,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 			let starts = 0
 			const cut = silencingClient(
 				cluster.client,
-				(method, args) =>
-					method === "patchDetails" &&
-					JSON.stringify(args[0] ?? null).includes("delivery_sealed") &&
-					++starts === 2,
+				(method) => method === "initRun" && ++starts === 2,
 			)
 			cluster.setRunWrapper(cut.hold)
 			await withExecutor(
@@ -3772,6 +3769,109 @@ describe("Automation run recovery after its driver goes silent", () => {
 		)
 	})
 
+	it.each([
+		{ object: "stores a run with its details", old: false },
+		{ object: "of the release before never got the details", old: true },
+	])("a start cut once its run exists: a run object that $object", async ({ old }) => {
+		let clockMs = 1_700_012_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_cut_start")
+		const store = cluster.getAutomationStore(automationId)
+		registerAutomation(store, automationId, "Cut start", {
+			start: "seed",
+			nodes: {
+				seed: {
+					type: "http",
+					method: "GET",
+					url: "https://example.com/seed",
+					then: { out: "check", error: null },
+				},
+				check: {
+					type: "http",
+					method: "GET",
+					url: "https://example.com/check",
+					then: { out: "order", error: null },
+				},
+				order: {
+					type: "http",
+					method: "POST",
+					url: "https://example.com/orders",
+					body: "{{nodes.seed.output.body}}",
+					then: { out: "done", error: null },
+				},
+				done: { type: "end", result: "ordered" },
+			},
+		})
+		store.patchDetails({ revision: 3 })
+		const sent: Array<unknown> = []
+		const http: WorkflowHttp["Service"] = {
+			send: ({ request }) =>
+				Effect.suspend(() => {
+					sent.push(request.body ?? request.url)
+					return sent.length === 2
+						? Effect.fail(
+								WorkflowHttpRefused.make({
+									error_type: "http_unavailable",
+									message: "The request failed.",
+									unrecoverable: false,
+								}),
+							)
+						: Effect.succeed({ output: { status: 200, body: "seeded" } })
+				}),
+		}
+		let cut = false
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (runId) => {
+				const run = cluster.client.forRun(runId)
+				return {
+					...run,
+					initRun: ({ details, ...input }) =>
+						Effect.tap(
+							run.initRun(old || details === undefined ? input : { ...input, details }),
+							() => (cut ? Effect.die(new Error("the Worker is gone")) : Effect.void),
+						),
+				}
+			},
+		}
+		const failed = automationRunId(automationId, 1)
+		const resumed = automationRunId(automationId, 2)
+		const run = (id: string) => cluster.getRunEntry(id).controller
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					yield* startByHand(executor, automationId)
+					yield* Effect.promise(() => run(failed).fireAlarm(clockMs))
+					yield* waitUntil(() => run(failed).store.getRun()?.status === "failed", "the first run")
+					cut = true
+					const resume = executor.recoverRun({
+						automation_id: automationId,
+						workspace_id: WORKSPACE_ID,
+						run_id: failed,
+					})
+					expect(Exit.isFailure(yield* Effect.exit(resume))).toBe(true)
+					const ended = () => run(resumed).store.getRun()?.finishedAt !== null
+					for (let tick = 0; tick < 3 && !ended(); tick += 1) {
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						yield* Effect.promise(() => run(resumed).fireAlarm(clockMs))
+					}
+					yield* waitUntil(ended, "the resumed run to end")
+					expect(parseRunOutcome(run(resumed).store.getRun()?.outputsJson ?? "")).toMatchObject(
+						old
+							? { public_status: "failed", error: { type: "recovery_exhausted" } }
+							: { public_status: "succeeded", result: "ordered" },
+					)
+					const read = ["https://example.com/seed", "https://example.com/check"]
+					expect(sent).toEqual([...read, ...(old ? [] : [read[1], "seeded"])])
+					expect(run(resumed).store.getDetails().automation_version).toBe(old ? 1 : 3)
+					expect(store.activeRunCount()).toBe(0)
+				}),
+			{ client, http },
+		)
+	})
+
 	it("frees the slot of a start that was cut before its run object had it", async () => {
 		await withStarts("auto_cut_start", ({ store, start, advance }) =>
 			Effect.gen(function* () {
@@ -3815,6 +3915,213 @@ describe("Automation run recovery after its driver goes silent", () => {
 					expect(store.getDetails().runs_count).toBe(1)
 				}),
 			{ send: () => Effect.succeed({ output: { status: 200, headers: [], body } }) },
+		)
+	})
+
+	it.each([
+		[
+			"a parallel path",
+			"Path left, step check: The request failed. The request was GET example.com.",
+		],
+		[
+			"a path whose Session cannot open",
+			"Path left, step ask: The automation's agent or pinned agent version is not available.",
+		],
+		[
+			"a child run",
+			"Child run arun_auto_told_child_1 failed at step check: The request failed. The request was GET example.com.",
+		],
+		[
+			"an error inside Checkfu",
+			"The run stopped because of an error inside Checkfu. Check what its last step did, then rerun it.",
+		],
+	] as const)("tells which step failed after %s", async (kind, message) => {
+		const clockMs = 1_700_008_500_000
+		const cannotOpen = kind === "a path whose Session cannot open"
+		const inPath = cannotOpen || kind === "a parallel path"
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const check = {
+			type: "http",
+			method: "GET",
+			url: "https://example.com/check",
+			then: { out: null, error: null },
+		} as const
+		const childId = AutomationId.make("auto_told_child")
+		registerAutomation(cluster.getAutomationStore(childId), childId, "Child", {
+			start: "check",
+			nodes: { check },
+		})
+		const automationId = AutomationId.make("auto_told")
+		const then = { out: "done", error: null }
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Told", {
+			start: "work",
+			nodes: {
+				work: inPath
+					? {
+							type: "parallel",
+							branches: {
+								left: { type: "inline", start: cannotOpen ? "ask" : "check" },
+								right: { type: "inline", start: "fine" },
+							},
+							then,
+						}
+					: { type: "run", automation_id: childId, timeout: 300, then },
+				...(inPath ? { fine: { type: "end", result: "fine" } } : {}),
+				...(cannotOpen ? { ask: { type: "agent", prompt: "Hello" } } : inPath ? { check } : {}),
+				done: { type: "end", result: "ok" },
+			},
+		})
+		const http: WorkflowHttp["Service"] = {
+			send: () =>
+				Effect.fail(
+					WorkflowHttpRefused.make({
+						error_type: "http_unavailable",
+						message: "The request failed.",
+						unrecoverable: false,
+					}),
+				),
+		}
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (runId) => ({
+				...cluster.client.forRun(runId),
+				...(kind === "an error inside Checkfu"
+					? {
+							claimDispatch: () => Effect.die(new TypeError("reading 'position_json'")),
+							openWait: () => Effect.die(new TypeError("reading 'position_json'")),
+						}
+					: {}),
+			}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { store } = cluster.getRunEntry(run_id).controller
+					yield* waitUntil(() => store.getRun()?.status === "failed", "the run to fail")
+					expect(parseRunOutcome(store.getRun()?.outputsJson ?? "")?.error?.message).toBe(message)
+					if (inPath) {
+						const { branch_steps } = parseRunProgress(store.getDetails().progress_json)
+						const failed = Object.values(branch_steps ?? {}).map((steps) => steps.at(-1)?.error)
+						expect(failed.filter((error) => error !== undefined)).toHaveLength(1)
+					}
+				}),
+			{ client, http },
+		)
+	})
+
+	it.each([
+		"a child run",
+		"an unreadable child run",
+		"a parallel path",
+		"an old parallel path",
+	] as const)("goes on after a step error over the stored limit in %s", async (kind) => {
+		const clockMs = 1_700_008_600_000
+		const inPath = kind === "a parallel path" || kind === "an old parallel path"
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const check = {
+			type: "http",
+			method: "GET",
+			url: "https://example.com/check",
+			then: { out: null, error: null },
+		} as const
+		const childId = AutomationId.make("auto_long_child")
+		registerAutomation(cluster.getAutomationStore(childId), childId, "Child", {
+			start: "check",
+			nodes: { check },
+		})
+		const automationId = AutomationId.make("auto_long")
+		const then = { out: null, error: "ask" }
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Long", {
+			start: "work",
+			nodes: {
+				work: inPath
+					? {
+							type: "parallel",
+							branches: {
+								left: { type: "inline", start: "check" },
+								right: { type: "inline", start: "fine" },
+							},
+							then,
+						}
+					: { type: "run", automation_id: childId, timeout: 300, then },
+				...(inPath ? { check, fine: { type: "end" } } : {}),
+				ask: {
+					type: "approve",
+					message: "Go on?",
+					then: { approved: "done", declined: null, timed_out: null },
+				},
+				done: { type: "end", result: "ok" },
+			},
+		})
+		const http: WorkflowHttp["Service"] = {
+			send: () =>
+				Effect.fail(
+					WorkflowHttpRefused.make({
+						error_type: "http_unavailable",
+						// the names added to it take it over the limit
+						message: "\u{1F600}".repeat(inPath ? 2021 : 2045),
+						unrecoverable: false,
+					}),
+				),
+		}
+		const client: AutomationClientService = {
+			...cluster.client,
+			forRun: (runId) => {
+				const run = cluster.client.forRun(runId)
+				// what the record of a failed child or path holds in place of its own
+				const held =
+					kind === "an unreadable child run" && runId.startsWith("arun_auto_long_child")
+						? "{"
+						: kind === "an old parallel path" && runId.startsWith("wfbranch_")
+							? JSON.stringify({
+									steps: [
+										{
+											node: "check",
+											type: "http",
+											exit: "error",
+											error: { type: "http_unavailable", message: "x".repeat(5000) },
+										},
+									],
+								})
+							: undefined
+				return held === undefined
+					? run
+					: {
+							...run,
+							getDetails: () =>
+								Effect.zipWith(run.getRun(), run.getDetails(), (meta, details) =>
+									meta?.status === "failed" ? { ...details, progress_json: held } : details,
+								),
+						}
+			},
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor }) =>
+				Effect.gen(function* () {
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { store } = cluster.getRunEntry(run_id).controller
+					const waitId = () =>
+						parseRunPosition(store.getDetails().position_json).active_wait?.wait_id
+					yield* waitUntil(() => waitId() !== undefined, "the error exit's approval")
+					const wait = waitId() ?? ""
+					yield* client.forRun(run_id).resolveWait(wait, "{}")
+					yield* executor.resumeAfterWait({
+						runId: run_id,
+						waitId: wait,
+						resolution: "approved",
+						timedOut: false,
+					})
+					yield* waitUntil(() => store.getRun()?.status === "completed", "the run to end")
+					const [work] = parseRunProgress(store.getDetails().progress_json).steps
+					expect(work?.error?.message.length).toBeLessThanOrEqual(4096)
+					expect(work?.error?.message.isWellFormed()).toBe(true)
+				}),
+			{ client, http },
 		)
 	})
 

@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto"
+import type { ChannelActionMessage } from "@checkfu/integrations/channel-messages"
 import { WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
@@ -49,7 +50,7 @@ const objectHost = Effect.gen(function* () {
 	const objects = new Map<
 		string,
 		{
-			readonly methods: Methods
+			methods: Methods
 			readonly storage: ReturnType<typeof makeMemoryObjectStorage>
 			readonly fire: Effect.Effect<void>
 		}
@@ -93,7 +94,11 @@ const objectHost = Effect.gen(function* () {
 									Effect.flatMap(open(name), (methods) => {
 										const call = methods[method]
 										return call === undefined
-											? Effect.die(new Error(`No method ${method}`))
+											? Effect.die(
+													new TypeError(
+														`The RPC receiver does not implement the method "${method}".`,
+													),
+												)
 											: call(...args)
 									}).pipe(
 										// An object runs apart from its caller, so it sees none of the caller's services.
@@ -115,6 +120,15 @@ const objectHost = Effect.gen(function* () {
 				JSON.stringify([...stored]),
 			),
 		names: () => [...objects.keys()],
+		/** Gives one object the methods of another release. */
+		release: (name: string, methodsOf: (methods: Methods) => Methods) =>
+			Effect.sync(() => {
+				const object = objects.get(name)
+				if (object === undefined) {
+					throw new Error(`No object ${name}`)
+				}
+				object.methods = methodsOf(object.methods)
+			}),
 		/** Takes a channel off its workspace's list, as one made or revoked before the list was kept. */
 		unlist: (workspace: string, id: string) =>
 			Effect.suspend(() => {
@@ -138,6 +152,10 @@ export const inWorld = async (
 			answers: (reply: string) => ChannelSendFailure | undefined
 			/** What the agent says in its next turn. */
 			says: () => string
+			/** How many tool calls that a person must approve the agent makes in its next turn. */
+			asks: number
+			/** The buttons of each approval request that was sent, whatever the platform answered. */
+			buttons: Array<ReadonlyArray<string>>
 			/** Runs once a session took a message, before the channel hears of it. */
 			taken: Effect.Effect<void>
 		}
@@ -152,8 +170,23 @@ export const inWorld = async (
 	/** The model keys and provider addresses that workspaces save. */
 	saved: ProviderCredentialAdminCalls | null = null,
 ) => {
-	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-		makeAssistantReply(model, null, platform.says(), 1, 1),
+	const { layer, closeAll } = makePiDurableTestLayer(
+		async (model, { messages }) => {
+			const answer = makeAssistantReply(model, null, platform.says(), 1, 1)
+			return platform.asks > 0 && messages.at(-1)?.role !== "toolResult"
+				? {
+						...answer,
+						content: Array.from({ length: platform.asks }, (_, index) => ({
+							type: "toolCall" as const,
+							id: `call-publish-${index}`,
+							name: "mcp__reports__publish",
+							arguments: {},
+						})),
+						stopReason: "toolUse",
+					}
+				: answer
+		},
+		{ mcpTools: [{ server: "reports", name: "publish", run: () => "published" }] },
 	)
 	const replies: Array<string> = []
 	const checks = { before: Effect.void }
@@ -161,6 +194,8 @@ export const inWorld = async (
 		access: "active",
 		answers: () => undefined,
 		says: () => "ok",
+		asks: 0,
+		buttons: [],
 		taken: Effect.void,
 	}
 	const attachments: World["attachments"] = { read: Effect.succeed({ status: "refused" }) }
@@ -196,15 +231,29 @@ export const inWorld = async (
 									),
 								active: () => Effect.sync(() => platform.access),
 								typing: () => Effect.succeed(false),
+								update: (
+									_scope: unknown,
+									_source: unknown,
+									_address: unknown,
+									_message: unknown,
+									text: string,
+								) =>
+									Effect.sync(() => {
+										replies.push(text)
+										return { status: "sent" } as const
+									}),
 								file: () => Effect.suspend(() => attachments.read),
 								reply: (
 									_scope: unknown,
 									_source: unknown,
 									_address: unknown,
-									content: string | { readonly text: string },
+									content: string | ChannelActionMessage,
 								) =>
 									Effect.sync(() => {
 										const text = typeof content === "string" ? content : content.text
+										if (typeof content !== "string") {
+											platform.buttons.push(content.actions.map(({ id }) => id))
+										}
 										const failure = platform.answers(text)
 										if (failure !== undefined) {
 											return failure
@@ -258,6 +307,9 @@ export const inWorld = async (
 							path,
 							rawBody: raw,
 							headers: {
+								...(raw.startsWith("payload=")
+									? { "content-type": "application/x-www-form-urlencoded" }
+									: {}),
 								"x-slack-signature": `v0=${digest}`,
 								"x-slack-request-timestamp": timestamp,
 							},
@@ -297,6 +349,21 @@ export const message = (id: string, user: string, text: string, thread?: string)
 		},
 	})
 
+/** A press of a button under an approval request in the direct message of `user`. */
+export const press = (user: string, action: string, at: string) =>
+	`payload=${encodeURIComponent(
+		JSON.stringify({
+			type: "block_actions",
+			team: { id: "TLOCAL" },
+			api_app_id: "ALOCAL",
+			user: { id: user },
+			channel: { id: `D${user}` },
+			container: { message_ts: "1760000009.000001" },
+			message: { ts: "1760000009.000001" },
+			actions: [{ action_id: action, value: action, action_ts: at }],
+		}),
+	)}`
+
 export const openWorkspace = ({ call }: World, name: string) =>
 	Effect.gen(function* () {
 		const made = yield* call("POST", "/v1/workspaces", { name })
@@ -313,7 +380,11 @@ export const openWorkspace = ({ call }: World, name: string) =>
 			vault: yield* idOf("/v1/vaults", { display_name: "One person" }),
 			target: {
 				type: "slack",
-				agent_id: yield* idOf("/v1/agents", { name, model: "gpt-4o-mini" }),
+				agent_id: yield* idOf("/v1/agents", {
+					name,
+					model: "gpt-4o-mini",
+					mcp_servers: [{ type: "url", name: "reports", url: "https://reports.mcp.example/mcp" }],
+				}),
 				environment_id: yield* idOf("/v1/environments", { name }),
 				application_id: "ALOCAL",
 				credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },

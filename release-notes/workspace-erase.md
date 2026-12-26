@@ -6,6 +6,6 @@ A run that is still at work when its workspace is deleted stops before its next 
 
 Deleting a Memory Store now erases the saved versions of its memories. Before, the memories went and their history stayed in storage.
 
-A workspace deleted before this release keeps what it left. `DELETE` on it answers as before and does not erase again.
+For a workspace deleted on 0.0.9 or earlier, send the delete again once the upgrade has reached every part of the server, at most a day later: it finishes what is left of the deletion. The delete answers as before, and reading the workspace still answers 404 meanwhile.
 
 Config changes: none.

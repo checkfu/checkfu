@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { setTimeout as realTime } from "node:timers/promises"
 import * as Effect from "effect/Effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LayerObjects } from "../src/Workspace/EnvironmentLayers.ts"
@@ -218,7 +219,7 @@ describe("environment build reporting", () => {
 			return { session, memory, prefix, counts: () => ({ builds, most }) }
 		}
 
-		/** Moves the clock on until the sessions are done; their digests take real time. */
+		/** Moves the clock only to the next timer, so that work which takes real time never adds to a wait. */
 		const settled = async <A>(work: Promise<A>): Promise<A> => {
 			let done = false
 			const end = () => {
@@ -226,7 +227,7 @@ describe("environment build reporting", () => {
 			}
 			void work.then(end, end)
 			while (!done) {
-				await vi.advanceTimersByTimeAsync(1000)
+				await vi.advanceTimersToNextTimerAsync()
 				await new Promise<void>((resolve) => {
 					setImmediate(resolve)
 				})
@@ -307,8 +308,15 @@ describe("environment build reporting", () => {
 		it("stops waiting after ten minutes when no claim can be written", async () => {
 			fakeClock()
 			const good = memoryLayerObjects()
+			let reads = 0
 			const { session, counts } = await setup(damaged, {
 				...good.layerObjects,
+				read: async (key) => {
+					reads += 1
+					// The first read is slow, as on a busy machine; nobody waits for a claim yet.
+					await (reads === 1 ? realTime(300) : undefined)
+					return good.layerObjects.read(key)
+				},
 				writeIf: () => Promise.reject(new Error("claims are refused")),
 			})
 			const since = Date.now()

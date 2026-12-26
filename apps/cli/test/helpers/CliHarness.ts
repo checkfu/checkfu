@@ -375,6 +375,7 @@ export const makeTestServer = (
 		)
 		const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 			Layer.provide([
+				ResourceEventsNoop,
 				tenantClient.layer,
 				repoClient.layer,
 				sessionClient.layer,

@@ -52,6 +52,8 @@ const pauseGuidance = (reason: string | null): string => {
 			return "Choose a working TypeSafe credential on the decision step or set a valid deployment key, then resume the automation."
 		case "schedule_exhausted":
 			return "The schedule has no upcoming runs. Update the schedule, then resume the automation."
+		case "graph_unusable":
+			return "A step of the workflow leads to a step that does not exist. Correct the workflow, then resume the automation."
 		case null:
 			return "This automation is paused. Check its latest run for details before resuming."
 		default:

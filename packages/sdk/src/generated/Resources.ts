@@ -4765,7 +4765,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
+	/** Get a run of an automation or its workflow by ID, with its steps and the error that made it fail. When the run only opened a session, error stays null and first_turn says how the session's turn ended: read why at GET /v1/sessions/{session_id}/runs, in error or in stop_reason, such as refusal, tool_limit or budget_reached. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
 	retrieve(
 		automationRunId: PathParam<"automations", "getRunById", "automation_run_id">,
 		params: RelaxOptionalProps<EndpointQuery<"automations", "getRunById">> | undefined,
@@ -12963,7 +12963,7 @@ export class EffectSessionsRunsResource {
 		)
 	}
 
-	/** List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	/** List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null. */
 	list(
 		sessionId: PathParam<"sessions", "listRuns", "session_id">,
 		params: RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">> | undefined,
@@ -13013,7 +13013,7 @@ export class EffectSessionsRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	/** Auto-paginate pages for List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null. */
 	listPages(
 		sessionId: PathParam<"sessions", "listRuns", "session_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">>,
@@ -13034,7 +13034,7 @@ export class EffectSessionsRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	/** Auto-paginate items for List a session's runs, one for each turn, oldest first by default, each with its status, why it stopped and the error that made it fail. Continue with next_page until it is null. */
 	listStream(
 		sessionId: PathParam<"sessions", "listRuns", "session_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">>,
@@ -14478,6 +14478,7 @@ export class EffectUsageResource {
 							...(params?.["automation_id"] === undefined
 								? {}
 								: { automation_id: params["automation_id"] }),
+							...(params?.["actor"] === undefined ? {} : { actor: params["actor"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 							...(params?.["group_by"] === undefined ? {} : { group_by: params["group_by"] }),

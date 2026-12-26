@@ -45,6 +45,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import * as SchemaIssue from "effect/SchemaIssue"
 import type { AutomationStepStart, AutomationWaitResolution } from "./AutomationTypes.ts"
 import type { WorkflowCodeOutput, WorkflowCodeRequest } from "./WorkflowCode.external.ts"
 import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
@@ -338,7 +339,7 @@ export const startingMessage = (text: string) => {
 		return {
 			ok: false as const,
 			error_type: "prompt_empty",
-			message: "The rendered starting message is empty.",
+			message: "The step's prompt came out empty. Check the values it inserts.",
 		}
 	}
 	if (text.length <= MAX_MESSAGE_TEXT_LENGTH) {
@@ -1464,7 +1465,8 @@ const JUDGMENT_INVALID = "judgment_invalid"
 const GRAPH_UNUSABLE = "graph_unusable"
 const WORKFLOW_DEADLINE = {
 	error_type: "workflow_deadline",
-	message: "The workflow exceeded its run deadline.",
+	message:
+		"The run took longer than a run may: 24 hours, plus its longest wait or child timeout. Shorten its steps or split the workflow.",
 	unrecoverable: false,
 } as const
 const WORKFLOW_BUDGET_EXCEEDED = {
@@ -1539,7 +1541,8 @@ export const isWorkflowResource = <Node extends AutomationNode | ActionNode>(
 	node.type === "sessions" ||
 	node.type === "message"
 
-const decodeResourceNode = Schema.decodeUnknownOption(AutomationResourceNode)
+const decodeResourceNode = Schema.decodeUnknownResult(AutomationResourceNode)
+const schemaIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
 const renderResource = (node: ResourceNode, render: (value: string) => string) => {
 	switch (node.type) {
@@ -1595,16 +1598,24 @@ const renderResource = (node: ResourceNode, render: (value: string) => string) =
 	}
 }
 
+const invalidResourceInput = (field: unknown) =>
+	({
+		error_type: "workflow_resource_input_invalid",
+		message: `The step's ${typeof field === "string" ? field : "input"} came out empty or invalid. Check the values it inserts.`,
+		unrecoverable: false,
+	}) satisfies JudgmentFailure
+
 const resourceRequest = (
 	node: ResourceNode,
 	delivery: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 ) =>
-	Option.getOrUndefined(
+	Result.mapError(
 		decodeResourceNode({
 			...renderResource(node, (value) => renderTemplate(value, delivery, steps)),
 			then: node.then ?? { out: null, error: null, missing: null, conflict: null, none: null },
 		}),
+		({ issue }) => invalidResourceInput(schemaIssues(issue).issues[0]?.path?.[0]),
 	)
 
 export const WORKFLOW_PARKED: unique symbol = Symbol.for(
@@ -1966,12 +1977,6 @@ type WorkflowActionFailure = JudgmentFailure &
 	Pick<WorkflowActionResult, "script_calls" | "attempts" | "item_exits">
 type EachItemResult = WorkflowActionResult & { readonly resource_exit?: ResourceExit }
 
-const invalidResourceInput = {
-	error_type: "workflow_resource_input_invalid",
-	message: "The rendered resource step inputs are invalid.",
-	unrecoverable: false,
-} satisfies JudgmentFailure
-
 const unavailableAction = {
 	error_type: "workflow_action_unavailable",
 	message: "The workflow action is unavailable.",
@@ -2231,12 +2236,13 @@ const runEach = <R>(
 					const delivery = { ...context, item, index }
 					if (isWorkflowResource(actionDo)) {
 						const request = resourceRequest(actionDo, delivery, steps)
-						if (request === undefined) {
-							return Effect.succeed(Result.fail(invalidResourceInput))
+						if (Result.isFailure(request)) {
+							return Effect.succeed(Result.fail(request.failure))
 						}
 						return Effect.result(
 							(
-								effects.resource?.(nodeId, activity, request) ?? Effect.fail(unavailableAction)
+								effects.resource?.(nodeId, activity, request.success) ??
+								Effect.fail(unavailableAction)
 							).pipe(
 								Effect.map(({ exit, output }): EachItemResult => ({
 									output: { exit, output },
@@ -2636,10 +2642,10 @@ export const walkGraph = <R>(
 				} satisfies JudgmentFailure),
 			}
 		}
-		const checkResourceRequest = (request: AutomationResourceNode | undefined) =>
-			request === undefined
-				? Effect.fail(invalidResourceInput)
-				: (inherited?.checkResource?.(request) ?? Effect.void)
+		const checkResourceRequest = (request: ReturnType<typeof resourceRequest>) =>
+			Result.isFailure(request)
+				? Effect.fail(request.failure)
+				: (inherited?.checkResource?.(request.success) ?? Effect.void)
 		const effects = previewNode === undefined ? liveEffects : undefined
 		const sharedStepBudget =
 			inherited !== undefined ||
@@ -3131,10 +3137,9 @@ export const walkGraph = <R>(
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				}
 				const rendered = resourceRequest(node, context(), inputs)
-				const result =
-					rendered === undefined
-						? Result.fail(invalidResourceInput)
-						: yield* Effect.result(resource(id, activity, rendered))
+				const result = Result.isFailure(rendered)
+					? Result.fail(rendered.failure)
+					: yield* Effect.result(resource(id, activity, rendered.success))
 				if (Result.isFailure(result)) {
 					const failure = result.failure
 					yield* append({
@@ -3633,7 +3638,7 @@ export const walkGraph = <R>(
 				kind: "failed",
 				steps,
 				error_type: GRAPH_UNUSABLE,
-				message: "The automation's nodes cannot be followed.",
+				message: `The workflow leads to step ${at}, which does not exist. Correct the workflow, then run it again.`,
 				unrecoverable: true,
 			} satisfies GraphOutcome
 		}

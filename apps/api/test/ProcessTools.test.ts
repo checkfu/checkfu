@@ -1,6 +1,7 @@
 import { execFile, execFileSync, spawn } from "node:child_process"
 import {
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	readdirSync,
@@ -251,6 +252,48 @@ describe("background process tools", () => {
 		} finally {
 			sleeper.kill("SIGKILL")
 			rmSync(folder, { recursive: true, force: true })
+		}
+	})
+
+	it("leaves no process whose id could not be kept, and does not say that it never started", async () => {
+		const machine = makeLocalMachine()
+		const { signal } = new AbortController()
+		const folder = join(machine.workspace, ".checkfu", "processes")
+		const ran = join(machine.workspace, "ran")
+		const start = (run: MachineScript) =>
+			startProcess(
+				run,
+				{
+					id: "p0123456789ab",
+					cwd: machine.workspace,
+					command: `echo $$ > "${ran}"; sleep 60`,
+					startedBy: "api",
+					maxSeconds: 60,
+				},
+				signal,
+			)
+		try {
+			// Only the write of the id fails, once the command runs.
+			mkdirSync(join(folder, "p0123456789ab.pid"), { recursive: true })
+			const refused = await start((script, ...rest) =>
+				machine.run(
+					script.replace("p=$!;", `p=$!; until [ -s "${ran}" ]; do sleep 0.05; done;`),
+					...rest,
+				),
+			)
+			expect(refused).toMatch(/^The process started and was stopped at once, .*directory/su)
+			expect(readdirSync(folder)).toEqual(["p0123456789ab.pid"])
+			await expect.poll(() => isAlive(Number(readFileSync(ran, "utf8")))).toBe(false)
+
+			rmSync(join(folder, "p0123456789ab.pid"), { recursive: true })
+			const late: MachineScript = async (...call) => ({
+				...(await machine.run(...call)),
+				ok: false,
+			})
+			expect(await start(late)).toBeUndefined()
+			expect(await stopProcess(machine.run, "p0123456789ab", signal)).toBe("stopped")
+		} finally {
+			machine.remove()
 		}
 	})
 

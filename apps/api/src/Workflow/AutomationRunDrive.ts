@@ -70,8 +70,8 @@ export interface ReusedBranch {
 	readonly branch_id?: string
 }
 
-/** Whether its fork has given a branch its inputs: they are stored together with its deadline. */
-export const isBranchSetUp = (position: StoredRunPosition): boolean =>
+/** Whether a run has its details, or a branch its inputs: they are stored together with its deadline. */
+export const isRunSetUp = (position: StoredRunPosition): boolean =>
 	position.execution_deadline !== undefined
 
 /** What starts or goes on with one drive of a run: the run as stored, and the result it waited for. */
