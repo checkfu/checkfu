@@ -18,6 +18,8 @@ Limits are identical across deployments, except where a row names a deployment s
 | `POST /v1/sessions/{session_id}/workspace/files`, `POST /v1/sessions/{session_id}/workspace/restore`                                                                     | 2,097,152 (2 MiB)              |
 | `POST /v1/agents/{agent_id}/message`, `POST /v1/agents/{agent_id}/instruction_suggestions/test`                                                                          | 2,097,152 (2 MiB)              |
 | `POST /v1/eval_sets`, `POST /v1/eval_sets/{eval_set_id}`                                                                                                                 | 2,097,152 (2 MiB)              |
+| `POST /v1/automations`, `POST /v1/automations/{automation_id}`, `PUT /v1/automations/{automation_id}/draft`                                                              | 2,097,152 (2 MiB)              |
+| `POST /v1/automations/test`, `POST /v1/automations/test_tools`                                                                                                           | 2,097,152 (2 MiB)              |
 | `POST /v1/sessions/{session_id}/events`                                                                                                                                  | 802,816 (784 KiB)              |
 | `POST /v1/artifacts`, `POST /v1/artifacts/{artifact_id}/versions`                                                                                                        | 16,183,296                     |
 | `POST /v1/files` (raw / multipart)                                                                                                                                       | 104,857,600 (100 MiB) / 16 MiB |
