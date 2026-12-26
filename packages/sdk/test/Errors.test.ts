@@ -45,7 +45,8 @@ describe("error hierarchy", () => {
 			expect(failure).toBeInstanceOf(CheckfuError)
 			expect(isAPIError(failure)).toBe(true)
 			expect(isAPIStatusError(failure)).toBe(false)
-			expect([failure.status, failure.headers, failure.requestId]).toEqual([
+			expect([failure.status, failure.code, failure.headers, failure.requestId]).toEqual([
+				undefined,
 				undefined,
 				undefined,
 				undefined,
@@ -101,13 +102,52 @@ describe("error hierarchy", () => {
 describe("errors for a non-2xx response", () => {
 	const fields = { message: "m", requestId: "req_1", body: "raw body" }
 
-	it("recognizes response codes from the API registry", () => {
+	it("recognizes every well-formed response code, also one newer than the SDK", () => {
 		const error = { type: "invalid_request_error", message: "m" }
 		expect(isApiErrorEnvelope({ type: "error", error })).toBe(true)
 		for (const code of Object.values(ERROR_CODES)) {
 			expect(isApiErrorEnvelope({ type: "error", error: { ...error, code } })).toBe(true)
 		}
-		expect(isApiErrorEnvelope({ type: "error", error: { ...error, code: "other" } })).toBe(false)
+		expect(isApiErrorEnvelope({ type: "error", error: { ...error, code: "newer_code" } })).toBe(
+			true,
+		)
+		for (const code of [404, "", "Not a code"]) {
+			expect(isApiErrorEnvelope({ type: "error", error: { ...error, code } })).toBe(false)
+		}
+	})
+
+	it.each([
+		{ sent: "resource_not_found", code: "resource_not_found" },
+		{ sent: "newer_code", code: "newer_code" },
+		{ sent: 7, code: undefined },
+		{ sent: undefined, code: undefined },
+	])("answers the code $sent as error.code in both clients", async ({ sent, code }) => {
+		const options = {
+			apiKey: "ck_test",
+			baseURL: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: async () =>
+				Response.json(
+					{ type: "error", error: { type: "not_found_error", message: "missing", code: sent } },
+					{ status: 404 },
+				),
+		}
+		const client = new Checkfu(options)
+		const promised: unknown = await client.agents
+			.retrieve("agent_1")
+			.catch((error: unknown) => error)
+		await client.close()
+		const failed = await Effect.runPromise(
+			Effect.flatMap(CheckfuClient, (effect) =>
+				Effect.flip(effect.agents.retrieve("agent_1")),
+			).pipe(Effect.provide(CheckfuClient.layerFetch(options))),
+		)
+		for (const error of [promised, failed]) {
+			if (!(error instanceof APIError)) {
+				throw new Error("expected an API error")
+			}
+			expect([error.status, error.message, error.code]).toEqual([404, "missing", code])
+		}
 	})
 
 	it("preserves the Automation blocking a reviewed archive in the SDK error body", async () => {

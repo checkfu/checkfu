@@ -24234,6 +24234,7 @@
 					"AgentUpdateParams",
 					"AgentVersionsListParams",
 					"ApiErrorBody",
+					"ApiErrorCode",
 					"ApiErrorEnvelope",
 					"ApiKeyCreateParams",
 					"ApiKeyListParams",
