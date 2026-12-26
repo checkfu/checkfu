@@ -13,7 +13,7 @@ import { apiRequest } from "../api.ts"
 import { channelEventReasons } from "../channel-setup.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
-import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { errorOf, listOf } from "../effect-ui/query-result.ts"
 
 const PAGE_SIZE = 20
 
@@ -136,7 +136,7 @@ export const ChannelEvents = Html.component({
 			Refresh: ($) => $.run(RefreshEvents.make({ id: $.props.id })),
 		},
 		view: (h) => {
-			const page = valueOf(h.queries.events)
+			const page = listOf(h.queries.events, ({ items }) => items)
 			const rows = page?.items
 			const more = page?.more
 			const error = errorOf(h.queries.events)

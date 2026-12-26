@@ -15,6 +15,9 @@ it.each([
 	["/runs", "No runs yet."],
 	["/issues", "No issues yet."],
 	["/automations/approvals", "No pending approvals."],
+	["/automations/runs", "No workflow runs yet."],
+	["/files", "No saved Files yet."],
+	["/api-keys", "No active API keys."],
 	["/budgets", /^No budgets\./u],
 	["/models", "No model credentials yet."],
 	["/vaults", "No active vaults."],
@@ -37,7 +40,7 @@ it.each([
 	await page.back()
 	await waitFor(() =>
 		expect(page.container.textContent).toMatch(
-			/The list failed\.|[Cc]ould not (?:be loaded|load incoming)/u,
+			/The list failed\.|[Cc]ould not (?:be loaded|load)/u,
 		),
 	)
 	expect(page.queryByText(none)).toBeNull()
