@@ -7129,6 +7129,20 @@ describe("headers that cannot be sent", () => {
 			expectNamed(stream, names, fetch.mock.calls.length)
 		}),
 	)
+	it.live("an event stream asks for the key once when it cannot be sent", () =>
+		Effect.gen(function* () {
+			const apiKey = vi.fn(() => Promise.resolve(value))
+			const layer = CheckfuClient.layerFetch({ apiKey, baseURL: "http://localhost:1337" })
+			const error = yield* Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				return yield* Stream.runDrain(
+					client.sessions.events.stream("sess_1", undefined, { baseReconnectDelayMs: 1 }),
+				)
+			}).pipe(Effect.provide(layer), Effect.flip)
+			expect(error._tag).toBe("CheckfuConfigError")
+			expect(apiKey).toHaveBeenCalledTimes(1)
+		}),
+	)
 	it("joins the values of default header pairs with one name", async () => {
 		const seen: Array<string | null> = []
 		const client = new Checkfu({
