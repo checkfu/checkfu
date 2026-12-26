@@ -34,7 +34,7 @@ const failure = (status: number | undefined, text: string, settle = true, toolsR
 const CHOOSE =
 	'If the provider does not offer "gpt-4.1" to this key, choose another model on the agent, and switch this session with POST /v1/sessions/{session_id}/runtime.'
 const SHORTEN =
-	"Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with POST /v1/sessions/{session_id}/runtime, or change the agent's model or shorten them, and start a new session."
+	"Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with POST /v1/sessions/{session_id}/runtime, or shorten them or choose a larger model on the agent, and start a new session."
 const TOOLS_RAN =
 	"What this turn's tools did is not undone, but the model no longer sees this turn: say in the next message what is already done."
 

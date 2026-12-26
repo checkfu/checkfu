@@ -262,7 +262,7 @@ const nextStep = (
 	if (failure.error_type === "prompt_too_long") {
 		return toolsRan
 			? `Ask for a smaller part of the work, so that its tool results fit, or switch this session to a model with a larger context window with ${SWITCH_MODEL}.`
-			: `Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with ${SWITCH_MODEL}, or change the agent's model or shorten them, and start a new session.`
+			: `Send a shorter message. If a short one does not fit either, the agent's instructions and tools are too large for this model: switch this session to a model with a larger context window with ${SWITCH_MODEL}, or shorten them or choose a larger model on the agent, and start a new session.`
 	}
 	if (isModelUnavailable(failed)) {
 		return `If the provider does not offer "${failed.model}" to this key, choose another model on the agent, and switch this session with ${SWITCH_MODEL}.`
