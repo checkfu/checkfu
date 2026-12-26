@@ -3546,8 +3546,9 @@ it(
 			.export({ format: "der", type: "spki" })
 			.subarray(-32)
 			.toString("hex")
-		const answers: Array<Response | null> = []
-		const calls: Array<{ readonly buttons: boolean; readonly text: string }> = []
+		// Keyed by the token of the interaction asked about, because one that is put off is sent again later.
+		const answers = new Map<string, Response | null>()
+		const calls: Array<{ readonly buttons: boolean; readonly token: string }> = []
 		const { layer, closeAll } = makePiDurableTestLayer(
 			async (model) => ({
 				...makeAssistantReply(model, null, "", 1, 1),
@@ -3581,13 +3582,15 @@ it(
 							Layer.provide([
 								host.layer,
 								Layer.succeed(ChannelNetwork, async (input, init) => {
-									const body = (await new Request(input, init).json()) as {
-										readonly content?: string
-										readonly components?: unknown
-									}
+									const request = new Request(input, init)
+									const body = (await request.json()) as { readonly components?: unknown }
 									const buttons = body.components !== undefined
-									calls.push({ buttons, text: body.content ?? "" })
-									const answer = buttons ? answers.shift() : undefined
+									const token = /interaction-token-\d+/u.exec(request.url)?.[0] ?? ""
+									calls.push({ buttons, token })
+									const answer = buttons ? answers.get(token) : undefined
+									if (buttons) {
+										answers.delete(token)
+									}
 									if (answer === null) {
 										throw new Error("The answer was lost.")
 									}
@@ -3630,9 +3633,10 @@ it(
 					let asked = 0
 					/** What the chat sees for one call that waits for a person, when Discord answers the buttons so. */
 					const ask = Effect.fnUntraced(function* (answer: Response | null) {
-						answers.push(answer)
-						calls.length = 0
 						asked += 1
+						const token = `interaction-token-${asked}`
+						answers.set(token, answer)
+						const sent = () => calls.filter((call) => call.token === token)
 						const body = JSON.stringify({
 							type: 2,
 							id: `140000000000000000${asked}`,
@@ -3640,7 +3644,7 @@ it(
 							guild_id: "1200000000000000001",
 							channel_id: `130000000000000000${asked}`,
 							context: 0,
-							token: "interaction-token",
+							token,
 							data: { type: 1, name: "ask", options: [{ name: "text", type: 3, value: "Report" }] },
 						})
 						const timestamp = String(Math.floor((yield* Clock.currentTimeMillis) / 1000))
@@ -3658,13 +3662,13 @@ it(
 							},
 						})
 						expect(yield* Effect.promise(() => response.json())).toEqual({ type: 5 })
-						for (let step = 0; step < 100 && calls.length === 0; step += 1) {
+						for (let step = 0; step < 100 && sent().length === 0; step += 1) {
 							yield* host.fire
 							yield* Effect.sleep("50 millis")
 						}
 						// The text that stands in for refused buttons follows them in the same job.
 						yield* host.fire
-						return calls.map(({ buttons }) => (buttons ? "buttons" : "text"))
+						return sent().map(({ buttons }) => (buttons ? "buttons" : "text"))
 					})
 					const posted = { id: "1500000000000000001" }
 					expect(yield* ask(Response.json(posted))).toEqual(["buttons"])
