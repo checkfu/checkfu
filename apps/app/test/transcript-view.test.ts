@@ -59,7 +59,7 @@ describe("transcript view", () => {
 		expect(lines).toEqual([
 			"Turn 1 ended · The agent budget “Team spend” stopped it: a request of unknown price settled under it this window. Raise its limit or pause it on the Budgets page, then send a message to continue.",
 			"Turn 2 ended · The workspace budget “All spend” reached its hard limit. Raise its limit or pause it on the Budgets page, then send a message to continue.",
-			"Turn 3 ended · The spend limit of this session, its run or its parent session was reached. A run's limit also counts requests of unknown cost, at the most they were expected to cost. Raise the session's limit if it has one, then send a message to continue; a run's limit ends with the run.",
+			"Turn 3 ended · A spend limit of this session, its run or its parent session was reached. Raise the session's limit, or start a new run.",
 			"Turn 4 ended · Model spend could not be confirmed. Review Model usage before continuing.",
 		])
 	})
