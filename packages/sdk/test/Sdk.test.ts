@@ -6939,6 +6939,27 @@ describe("requests the SDK sends", () => {
 		}
 	})
 
+	it("refuse a parameter the event stream does not take, before sending", async () => {
+		const { client, requests } = recordingClient(() => new Response(null, { status: 204 }))
+		try {
+			const failure: unknown = await client.sessions.events
+				.stream("sess_1", { after: 5, from: 3, limit: undefined } as never)
+				.then(
+					() => undefined,
+					(error: unknown) => error,
+				)
+			expect(failure).toBeInstanceOf(BadRequestError)
+			expect(failure).toMatchObject({
+				status: 400,
+				message:
+					"sessions.events.stream takes no query parameter from. It takes after, event_deltas, include.",
+			})
+			expect(requests).toEqual([])
+		} finally {
+			await client.close()
+		}
+	})
+
 	it("raise the SDK base error for a page that has no next page", async () => {
 		const { client } = recordingClient(() => jsonResponse({ data: [], next_page: null }))
 		try {
