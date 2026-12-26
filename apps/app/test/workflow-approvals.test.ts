@@ -194,6 +194,49 @@ it("shows until when each approval can be answered, and an expired one without i
 	}
 })
 
+it("shows an approval as expired within a minute after the computer slept past its deadline", async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true })
+	const deadline = Date.now() + 2 * 60 * 60_000
+	vi.stubGlobal("fetch", () =>
+		Promise.resolve(
+			Response.json({
+				data: [
+					{
+						id: "run1",
+						automation_name: "Refunds",
+						automation_id: "automation1",
+						run: 1,
+						created_at: "2026-11-24T00:00:00.000Z",
+						wait: {
+							node: "ask",
+							kind: "approval",
+							message: "Go on?",
+							expires_at: new Date(deadline).toISOString(),
+						},
+					},
+				],
+				next_page: null,
+			}),
+		),
+	)
+	const page = await mountView("/automations/approvals", (container) =>
+		BrowserHost.mountEffect(WorkflowApprovals, {}, container),
+	)
+	try {
+		await page.findByRole("button", { name: /^Approve /u })
+		await vi.advanceTimersByTimeAsync(3 * 60_000)
+		expect(page.queryByText("Expired")).toBeNull()
+		// A sleeping computer's clock goes on while its timers stand still.
+		vi.setSystemTime(deadline + 1)
+		await vi.advanceTimersByTimeAsync(60_000)
+		await page.findByText("Expired")
+		expect(page.queryByRole("button", { name: /^Approve /u })).toBeNull()
+	} finally {
+		await page.unmount()
+		vi.useRealTimers()
+	}
+})
+
 it("allows a refused visit to be retried while the list reloads", async () => {
 	const held = Promise.withResolvers<Response>()
 	let submits = 0

@@ -33,6 +33,22 @@ export const runCost = (micro: number, unpriced: number) =>
 			? `${unpriced} unpriced`
 			: `${usd(micro)} + ${unpriced} unpriced`
 
+/** What counts toward a run's budget: known spend, and the most its requests of unknown cost were expected to cost. */
+export const runBudgetUse = (budget: {
+	readonly limit_micro_usd: number
+	readonly spent_micro_usd: number
+	readonly unpriced_requests: number
+	readonly unpriced_micro_usd?: number | null
+}) => {
+	const known = `${usd(budget.spent_micro_usd)} of ${usd(budget.limit_micro_usd)}`
+	const most = budget.unpriced_micro_usd ?? null
+	return budget.unpriced_requests === 0
+		? known
+		: most === null
+			? `${known}, ${budget.unpriced_requests} unpriced`
+			: `${known}, and up to ${usd(most)} for ${budget.unpriced_requests} unpriced`
+}
+
 export const seconds = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(1)} s`)
 
 export const providerReceiptScope = "Provider requests made outside Checkfu are excluded."

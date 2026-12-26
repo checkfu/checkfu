@@ -103,17 +103,16 @@ export const requireCredentialReconnect = (
 			return true
 		}
 		if (webhookEvents !== undefined) {
-			yield* webhookEvents
-				.publish({
-					event_id: `evt_vault_credential_reconnect_${credentialId}_${epoch}_${reason}`,
-					event_type: "vault_credential.reconnect_required",
-					resource_type: "vault_credential",
-					resource_id: credentialId,
-					vault_id: vaultId,
-					workspace_id: WorkspaceId.make(vault.workspace_id),
-					occurred_at: yield* Clock.currentTimeMillis,
-				})
-				.pipe(Effect.ignore)
+			// A failure fails this call, so the credential stays untold and is announced again.
+			yield* webhookEvents.publish({
+				event_id: `evt_vault_credential_reconnect_${credentialId}_${epoch}_${reason}`,
+				event_type: "vault_credential.reconnect_required",
+				resource_type: "vault_credential",
+				resource_id: credentialId,
+				vault_id: vaultId,
+				workspace_id: WorkspaceId.make(vault.workspace_id),
+				occurred_at: yield* Clock.currentTimeMillis,
+			})
 		}
 		return true
 	})

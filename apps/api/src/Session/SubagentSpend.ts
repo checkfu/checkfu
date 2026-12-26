@@ -1,28 +1,166 @@
+import { isContextChangeRequest } from "@checkfu/pi/session-protocol"
+import { resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import * as Effect from "effect/Effect"
 import { isObjectUpdating } from "../Placement.ts"
 import type { SessionClientService } from "./SessionClient.ts"
-import type { SubagentSessionRow } from "./SessionStore.ts"
+import type { SessionObjectShape } from "./SessionDoDef.ts"
+import type { ModelAdmission } from "./SessionState.ts"
+import type { SessionSnapshot } from "./SessionStore.ts"
+import {
+	SUBAGENT_MESSAGE_PREFIX,
+	SUBAGENT_PARENT_KEY,
+	SUBAGENT_TASK_PREFIX,
+	parentTurnOfSubagentMessage,
+} from "./SubagentIds.ts"
+import type { SubagentSpendCheck, SubagentSpendReport } from "./SubagentSpendStore.ts"
 
-/** What the given subagent sessions have settled together, in millionths of a dollar. */
-export const subagentsSettledSpend = (
+/** The session that started this one as a subagent. A fork names its parent too, but not in its metadata. */
+export const subagentParentOf = ({ meta, details }: SessionSnapshot): string | undefined =>
+	meta.parentSessionId !== null &&
+	resourceMetadataFields(details.metadata_json).metadata[SUBAGENT_PARENT_KEY] ===
+		meta.parentSessionId
+		? meta.parentSessionId
+		: undefined
+
+/**
+ * The turn that decides whether an Automation run that has ended still counts a session's turn: the parent's, when its
+ * message started a subagent's turn. A context change, named by a null turn, is no first turn.
+ */
+export const runBudgetTurn = (
+	turn: number | null,
+	opener: string | null,
+	parentTurn: number | null,
+): number => {
+	if (turn === null) {
+		return 2
+	}
+	return opener?.startsWith(SUBAGENT_TASK_PREFIX) === true
+		? (parentTurn ?? 1)
+		: ((opener === null ? undefined : parentTurnOfSubagentMessage(opener)) ?? turn)
+}
+
+type SessionStub = ReturnType<SessionClientService["forSession"]>
+
+/** Whether a message of the parent started the turn a subagent's request belongs to. A person can start one too. */
+export const startedByParent = (
+	subagent: SessionStub,
+	request: { readonly request_id: string; readonly turn: number },
+): Effect.Effect<boolean> =>
+	isContextChangeRequest(request.request_id)
+		? Effect.succeed(false)
+		: Effect.map(
+				subagent.getTurnOpener(request.turn),
+				(opener) =>
+					opener !== null &&
+					(opener.startsWith(SUBAGENT_TASK_PREFIX) || opener.startsWith(SUBAGENT_MESSAGE_PREFIX)),
+			)
+
+/** What a subagent settled without telling its parent: fixed once its object runs the code that reports. */
+const readUnreported = (
+	session_id: string,
+	child: SessionStub,
+): Effect.Effect<SubagentSpendReport> => {
+	const report = (final: boolean) => (micro_usd: number) => ({
+		type: "unreported" as const,
+		session_id,
+		micro_usd,
+		final,
+	})
+	return child.getUnreportedSpend().pipe(
+		Effect.map(report(true)),
+		// The object's code lags. v0.0.9 has only the whole snapshot to read the amount from.
+		Effect.catchDefect((defect) =>
+			isObjectUpdating(defect)
+				? Effect.map(child.getSnapshot(), (snapshot) =>
+						report(false)(snapshot?.state.spend.settledMicroUsd ?? 0),
+					)
+				: Effect.die(defect),
+		),
+	)
+}
+
+const readHeld = (
+	{ session_id, request_id }: SubagentSpendCheck["held"][number],
+	child: SessionStub,
+): Effect.Effect<SubagentSpendReport | null> =>
+	Effect.map(child.getModelRequest(request_id), (request) =>
+		request === null
+			? { type: "released" as const, session_id, request_id }
+			: request.status === "started"
+				? null
+				: {
+						type: "settled" as const,
+						session_id,
+						request_id,
+						cost_micro_usd: request.priced ? request.cost_micro_usd : null,
+					},
+	)
+
+/** Asks a session whether a request fits its limits, once more after it read from its subagents what it lacked. */
+export const admitUnderLimits = (
 	sessions: SessionClientService,
-	children: ReadonlyArray<SubagentSessionRow>,
-): Effect.Effect<number> =>
-	Effect.forEach(
-		children,
-		({ sessionId }) => {
-			const child = sessions.forSession(sessionId)
-			return child.getSettledSpend().pipe(
-				// A session object still on v0.0.9 has only the whole snapshot to read it from.
+	holder: SessionStub,
+	ask: (checked: boolean) => Effect.Effect<ModelAdmission | { readonly check: SubagentSpendCheck }>,
+): Effect.Effect<ModelAdmission> =>
+	Effect.gen(function* () {
+		const first = yield* ask(false)
+		if (!("check" in first)) {
+			return first
+		}
+		const { unread, held } = first.check
+		yield* Effect.forEach(
+			[
+				...unread.map((id) => readUnreported(id, sessions.forSession(id))),
+				...held.map((request) => readHeld(request, sessions.forSession(request.session_id))),
+			],
+			Effect.flatMap((report) =>
+				report === null ? Effect.void : holder.recordSubagentSpend(report),
+			),
+			{ concurrency: 8, discard: true },
+		)
+		const second = yield* ask(true)
+		return "check" in second
+			? yield* Effect.die(new Error("A checked model request was not decided."))
+			: second
+	})
+
+/**
+ * Asks the session that started a subagent whether its limits leave room for the subagent's next request, and holds
+ * the most it is expected to cost. A parent object whose code lacks the call lets the request go. Any other failure
+ * is the harness's to retry: nothing was sent.
+ */
+export const admitWithParent = (
+	sessions: SessionClientService,
+	parentId: string,
+	input: Omit<Parameters<SessionObjectShape["admitSubagentRequest"]>[0], "checked">,
+): Effect.Effect<ModelAdmission> => {
+	const parent = sessions.forSession(parentId)
+	return admitUnderLimits(sessions, parent, (checked) =>
+		parent
+			.admitSubagentRequest({ ...input, checked })
+			.pipe(
 				Effect.catchDefect((defect) =>
 					isObjectUpdating(defect)
-						? Effect.map(
-								child.getSnapshot(),
-								(snapshot) => snapshot?.state.spend.settledMicroUsd ?? 0,
-							)
+						? Effect.succeed({ allowed: true as const })
 						: Effect.die(defect),
 				),
-			)
-		},
-		{ concurrency: 8 },
-	).pipe(Effect.map((spent) => spent.reduce((sum, micro) => sum + micro, 0)))
+			),
+	)
+}
+
+/** Tells the parent what a subagent's request cost. The outbox tells it again with the request's debit. */
+export const reportToParent = (
+	sessions: SessionClientService,
+	parentId: string,
+	report: SubagentSpendReport,
+): Effect.Effect<void> =>
+	sessions
+		.forSession(parentId)
+		.recordSubagentSpend(report)
+		.pipe(
+			Effect.catchDefect((defect) =>
+				isObjectUpdating(defect)
+					? Effect.void
+					: Effect.logWarning("Subagent spend not reported", { defect }),
+			),
+		)

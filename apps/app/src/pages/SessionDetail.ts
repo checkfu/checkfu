@@ -454,9 +454,17 @@ export const SessionDetail = Html.component({
 				return [Head.title("Sign in · Checkfu")]
 			}
 			const session = valueOf(queries.session)
-			return session === undefined
-				? []
-				: [Head.title(`${sessionTitle(session) ?? "Untitled session"} · Checkfu`)]
+			if (session === undefined) {
+				return []
+			}
+			const title = `${sessionTitle(session) ?? "Untitled session"} · Checkfu`
+			return [
+				Head.title(
+					session.requires_action === true && session.archived_at === null
+						? `Waiting on you: ${title}`
+						: title,
+				),
+			]
 		},
 		init: () => ({
 			tail: [],

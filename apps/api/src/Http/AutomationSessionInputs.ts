@@ -12,6 +12,7 @@ import {
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
+import { namesBranchByRef } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import type { HandlerError, UpdateAutomationBody } from "./Api.ts"
 import { reject } from "./HttpHelpers.ts"
@@ -78,6 +79,14 @@ export const givesSessionInputs = (payload: SessionInputsPayload) =>
 		payload.custom_tools,
 		payload.approvals,
 	].some((given) => given !== undefined)
+
+/** Refuses a new branch named with refs/heads/; the stored form still reads one that was saved before. */
+export const requireBranchNames = (resources: AutomationSessionInputs["resources"]) =>
+	resources.some(
+		(resource) => resource.type === "github_repository" && namesBranchByRef(resource.checkout),
+	)
+		? reject(400, "Expected a branch name without refs/heads/, such as main")
+		: Effect.void
 
 export const sessionInputsOf = (payload: SessionInputsPayload, current: AutomationSessionInputs) =>
 	Schema.decodeEffect(AutomationSessionInputs)({

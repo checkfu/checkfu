@@ -145,6 +145,7 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 					limit_micro_usd: Schema.Finite,
 					spent_micro_usd: Schema.Finite,
 					unpriced_requests: Schema.Finite,
+					unpriced_micro_usd: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 				}),
 			),
 		}),

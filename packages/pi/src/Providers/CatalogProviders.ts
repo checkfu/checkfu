@@ -1,5 +1,6 @@
 import { providers } from "@checkfu/integrations/providers"
 import type { ProviderDefinition } from "@checkfu/integrations/providers"
+import { hasPublicHost } from "@checkfu/sdk/WebhookUrl"
 import type { StoredProviderAddress } from "./Credentials.ts"
 import { isWireFormat } from "./Types.ts"
 import type { ProviderAuthSpec, ProviderSpec, WireFormat } from "./Types.ts"
@@ -176,12 +177,16 @@ export const deriveStoredProvider = (
 
 /**
  * The provider an address saved with a credential defines. The credential store sends the key
- * its own way, so the key placement of this provider is never used.
+ * its own way, so the key placement of this provider is never used. An address without a public
+ * host defines none, so the other providers of its workspace and session stay usable.
  */
 export const storedProviderSpec = (
 	id: string,
 	address: StoredProviderAddress,
-): ProviderSpec | undefined => deriveStoredProvider(id, { ...address, ...BEARER_KEY_ROUTE })?.spec
+): ProviderSpec | undefined =>
+	hasPublicHost(address.base_url)
+		? deriveStoredProvider(id, { ...address, ...BEARER_KEY_ROUTE })?.spec
+		: undefined
 
 const CHAT_COMPLETIONS_PATH = WIRE_REQUEST_PATHS["openai-completions"][0]
 

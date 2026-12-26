@@ -159,6 +159,7 @@ export interface AutomationRunExecutorService {
 		readonly meta: AutomationRunMeta
 		readonly recovering: boolean
 	}) => Effect.Effect<void>
+	/** Whether the run stands cancelled, by this request or by whatever ended it before. */
 	readonly requestCancel: (runId: string) => Effect.Effect<{ readonly cancelled: boolean }>
 	/** Erases an automation's record and every step output its runs stored, and refuses a later output. */
 	readonly eraseAutomation: (automationId: string, workspaceId: WorkspaceId) => Effect.Effect<void>

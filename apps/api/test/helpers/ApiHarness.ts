@@ -1260,7 +1260,9 @@ export const makePiDurableTestLayer = (
 					for (const repository of repositories) {
 						if (
 							repository.requires_token &&
-							!(yield* tokens.awaitToken(repositoryKey(sessionId, repository.id)))
+							!(repository.token_not_copied
+								? repositoryTokens.has(repositoryKey(sessionId, repository.id))
+								: yield* tokens.awaitToken(repositoryKey(sessionId, repository.id)))
 						) {
 							return {
 								ok: false,
@@ -1443,10 +1445,14 @@ export const makePiDurableTestLayer = (
 		: usageStore.layer
 	const auditStore = makeAuditStoreMemory()
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
-	const webhookSupport = makeWebhooksTestSupport(tenantClient.layer, {
-		...(webhookSender === undefined ? {} : { sender: webhookSender }),
-		...(webhookAutoDrain === undefined ? {} : { autoDrain: webhookAutoDrain }),
-	})
+	const webhookSupport = makeWebhooksTestSupport(
+		tenantClient.layer,
+		{
+			...(webhookSender === undefined ? {} : { sender: webhookSender }),
+			...(webhookAutoDrain === undefined ? {} : { autoDrain: webhookAutoDrain }),
+		},
+		auditStore.layer,
+	)
 	const WebhookFanoutRuntimeLive = InlineWebhookFanoutContinuationLive.pipe(
 		Layer.provide(tenantClient.layer),
 		Layer.provide(webhookSupport.deliveriesLayer),

@@ -14,11 +14,13 @@ import traceback
 import unittest
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from operator import attrgetter
 from pathlib import Path
 from unittest.mock import patch
 
 import httpx
 
+import checkfu
 from checkfu import (
     APIError,
     AsyncCheckfu,
@@ -163,13 +165,15 @@ class Configuration(unittest.TestCase):
         for client in (Checkfu, AsyncCheckfu):
             with patch.dict("os.environ", env, clear=True), patch.object(client, "_transport") as transport:
                 client(base_url=None, api_key=None)
-                transport.assert_called_once_with(
-                    base_url="https://server.test", headers={"Authorization": "Bearer ambient"}, timeout=600
-                )
+                given = transport.call_args.kwargs
+                self.assertEqual(given["base_url"], "https://server.test")
+                self.assertEqual(given["headers"], {"Authorization": "Bearer ambient"})
+                self.assertEqual(given["timeout"], 600)
                 client(base_url="http://localhost", api_key="\texplicit ", timeout=10)
-                transport.assert_called_with(
-                    base_url="http://localhost", headers={"Authorization": "Bearer explicit"}, timeout=10
-                )
+                given = transport.call_args.kwargs
+                self.assertEqual(given["base_url"], "http://localhost")
+                self.assertEqual(given["headers"], {"Authorization": "Bearer explicit"})
+                self.assertEqual(given["timeout"], 10)
 
     def test_invalid_api_key_never_reaches_transport(self):
         for client in (Checkfu, AsyncCheckfu):
@@ -510,7 +514,7 @@ class BothClients(unittest.IsolatedAsyncioTestCase):
                         result = await result
                     elif hasattr(result, "__next__"):
                         result = list(result)
-                except (APIError, AttributeError, TypeError, RuntimeError, httpx.TransportError) as error:
+                except (APIError, AttributeError, TypeError, ValueError, RuntimeError, httpx.TransportError) as error:
                     result = error
                 runs.append((result, sent, waits))
         return runs
@@ -664,6 +668,55 @@ class Calls(BothClients):
             self.assertIn("retrieve", str(result))
             self.assertEqual(sent, [])
 
+    async def test_refuses_a_query_parameter_the_operation_does_not_take(self):
+        newer = " For a parameter this SDK version does not know, install a newer version."
+        for call, told in (
+            (
+                lambda api: api.sessions.events.list("ses_1", params={"after": 3, "turn": 2, "limit": 1}),
+                "sessions.events.list takes no query parameter after, turn. It takes page, limit, types, ",
+            ),
+            (
+                lambda api: api.sessions.events.stream("ses_1", params={"limit": 3}),
+                "sessions.events.stream takes no query parameter limit. It takes event_deltas[], include, after.",
+            ),
+            (
+                lambda api: api.webhooks.pause("wh_1", params={"force": True}),
+                "webhooks.pause takes no query parameter force. It takes none.",
+            ),
+            (
+                lambda api: api.artifacts.versions.download("art_1", 2, params={"path": "a"}),
+                "artifacts.versions.download takes no query parameter path. It takes file.",
+            ),
+            (
+                lambda api: api.pages(api.agents.list, params={"nme": "a"}),
+                "agents.list takes no query parameter nme. It takes ",
+            ),
+        ):
+            for result, sent, _ in await self.both([], call):
+                self.assertIsInstance(result, TypeError)
+                self.assertTrue(str(result).startswith(told), result)
+                self.assertTrue(str(result).endswith(newer), result)
+                self.assertEqual(sent, [])
+        gone = dict(status_code=200, json={})
+        for _, sent, _ in await self.both([gone], lambda api: api.agents.list(params={"nme": None})):
+            self.assertEqual(sent[0].url.query, b"")
+
+    async def test_pages_through_every_list(self):
+        table = json.loads(Path(checkfu.__file__).with_name("routes.json").read_text("utf-8"))
+        lists = {name: route for name, route in table.items() if "page" in route[5]}
+        self.assertGreater(len(lists), 30)
+        answers = [
+            dict(status_code=200, json={"data": [1], "next_page": "p2"}),
+            dict(status_code=200, json={"data": [2], "next_page": None}),
+        ]
+        for name, (_, path, *_, takes) in lists.items():
+            ids = ["id"] * path.count("{")
+            every = {parameter: "1" for parameter in takes if parameter != "page"}
+            walk = lambda api: api.pages(attrgetter(name)(api), *ids, params=every)
+            for result, sent, _ in await self.both(answers, walk):
+                self.assertEqual(result, [1, 2], name)
+                self.assertEqual([dict(request.url.params) for request in sent], [every, {**every, "page": "p2"}])
+
     async def test_leaves_out_a_none_parameter(self):
         page = dict(status_code=200, json={"data": [], "next_page": None})
         listed = lambda api: api.agents.list(params={"limit": 1, "page": None, "include_archived": False})
@@ -726,6 +779,28 @@ class Calls(BothClients):
             for result, sent, _ in await self.both([lost, *done], lambda api: api.files.upload(b"abc", filename="a")):
                 self.assertEqual(result, {"id": "file_1"})
                 self.assertEqual([r.url.path.rpartition("/")[2] for r in sent], ["uploads", "uploads", "1", "complete"])
+
+    async def test_uploads_an_empty_file_in_one_request(self):
+        answers = [dict(status_code=503), dict(status_code=201, json={"id": "file_1"})]
+        for source in (lambda: b"", io.BytesIO):
+            upload = lambda api: api.files.upload(source(), filename="a.csv", content_type="text/csv")
+            for result, sent, _ in await self.both(answers, upload):
+                self.assertEqual(result, {"id": "file_1"})
+                self.assertEqual({(r.method, r.url.path, r.content) for r in sent}, {("POST", "/v1/files", b"")})
+                self.assertEqual(dict(sent[0].url.params), {"filename": "a.csv", "content_type": "text/csv"})
+                self.assertEqual(len({request.headers["idempotency-key"] for request in sent}), 1)
+
+    async def test_says_when_an_open_file_was_already_read(self):
+        def read():
+            file = io.BytesIO(b"abc")
+            file.read()
+            return file
+
+        for result, sent, _ in await self.both([], lambda api: api.files.upload(read(), filename="a")):
+            self.assertIsInstance(result, ValueError)
+            self.assertIn("nothing left to read", str(result))
+            self.assertIn("seek(0)", str(result))
+            self.assertEqual(sent, [])
 
     async def test_uploads_any_buffer(self):
         answers = [
@@ -929,6 +1004,28 @@ class Calls(BothClients):
         for result, _, _ in await self.both([begun], lambda api: api.files.upload(Stuck(b"abc"), filename="a")):
             self.assertIsInstance(result, RuntimeError)
             self.assertIn("cannot seek", " ".join(getattr(result, "__notes__", [])))
+
+    async def test_sends_while_many_streams_are_open(self):
+        async def answer(reader, writer):
+            opened.append(writer)
+            while line := await reader.readline():
+                if line.startswith(b"GET /v1/sessions/"):
+                    event = b'data: {"seq": 1, "type": "agent.message"}\n\n'
+                    writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n" + event)
+                elif line.startswith(b"GET /v1/agents"):
+                    writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n" + b'{"data": []}')
+
+        opened = []
+        server = await asyncio.start_server(answer, "127.0.0.1", 0)
+        url = "http://127.0.0.1:{}".format(server.sockets[0].getsockname()[1])
+        async with AsyncCheckfu(base_url=url, api_key="test", timeout=5) as api:
+            streams = [api.sessions.events.stream(f"ses_{number}") for number in range(120)]
+            await asyncio.gather(*(anext(stream) for stream in streams))
+            self.assertEqual(await api.agents.list(), {"data": []})
+            await asyncio.gather(*(stream.aclose() for stream in streams))
+        for writer in opened:
+            writer.close()
+        server.close()
 
     async def test_holds_no_part_of_a_file_that_has_arrived(self):
         part = 1 << 20

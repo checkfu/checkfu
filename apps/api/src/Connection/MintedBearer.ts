@@ -1,5 +1,6 @@
 import { clientCredentials } from "@checkfu/sdk/CredentialTarget"
 import type { CredentialSend } from "@checkfu/sdk/CredentialTarget"
+import { hasPublicHost } from "@checkfu/sdk/WebhookUrl"
 import * as Base64Url from "effect/encoding/Base64Url"
 import { jwtBearerForm } from "./JwtBearer.ts"
 import { readBearer } from "./TokenResponse.ts"
@@ -79,6 +80,9 @@ const mint = async (
 	fetchFn: typeof fetch,
 	nowMs: number,
 ): Promise<Bearer | null> => {
+	if (!hasPublicHost(rule.token_url)) {
+		return null
+	}
 	const request = await tokenRequest(rule, token, nowMs)
 	if (request === null) {
 		return null

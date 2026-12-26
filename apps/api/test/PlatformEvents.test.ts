@@ -333,6 +333,14 @@ const causes: Record<
 		),
 	"budget.threshold_reached": ({ spend }) => spend(2000, 6000),
 	"budget.exceeded": ({ spend }) => spend(1000, 2000),
+	"webhook.disabled": ({ call }) =>
+		call("POST", "/v1/webhooks", {
+			url: "https://hooks.example.com/moved",
+			event_types: ["agent.created"],
+		}).pipe(
+			Effect.tap(({ id }) => call("POST", `/v1/webhooks/${id}/test`)),
+			Effect.map(idOf),
+		),
 	"webhook.test": ({ call }, webhook) =>
 		Effect.as(call("POST", `/v1/webhooks/${webhook}/test`), webhook),
 	"session.status_idled": ({ apiFetch, session }) =>
@@ -411,9 +419,13 @@ const inWorld = async (
 		seen: {
 			readonly published: ReadonlyArray<WebhookEventPublication>
 			readonly sent: ReadonlyArray<string>
+			readonly refused: ReadonlyArray<string>
 		},
 	) => Effect.Effect<void, never, RuntimeContext | Layer.Success<Harness["layer"]>>,
+	unsent?: Event,
+	times = Number.POSITIVE_INFINITY,
 ) => {
+	const refused: Array<string> = []
 	const published: Array<WebhookEventPublication> = []
 	const sent: Array<string> = []
 	const credentials = makeProviderCredentialTestStore()
@@ -421,13 +433,22 @@ const inWorld = async (
 		async (model) => makeAssistantReply(model, null, "Done.", 4, 2),
 		{
 			automationHttpNetwork: async () => new Response("", { status: 503 }),
-			webhookPublicationCompleted: (publication) => void published.push(publication),
+			webhookPublicationCompleted: (publication) => {
+				if (publication.event_type === unsent && refused.length < times) {
+					refused.push(publication.event_id)
+					throw new Error("The delivery queue is down")
+				}
+				published.push(publication)
+			},
 			webhookAutoDrain: true,
 			webhookSender: {
 				send: (request) =>
 					Effect.sync(() => {
 						const { data } = JSON.parse(request.body) as {
 							readonly data: { readonly type: string; readonly id: string }
+						}
+						if (request.url.endsWith("/moved")) {
+							return { kind: "response" as const, status: 302 }
 						}
 						sent.push(`${data.type} ${data.id}`)
 						return { kind: "response" as const, status: 200 }
@@ -447,7 +468,7 @@ const inWorld = async (
 		await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch } = yield* makeApiHandler
-				yield* body(yield* makeWorld(fetch, harness), { published, sent })
+				yield* body(yield* makeWorld(fetch, harness), { published, sent, refused })
 			}).pipe(
 				Effect.scoped,
 				Effect.provide(
@@ -489,6 +510,77 @@ it.for(WEBHOOK_EVENT_TYPES.filter(isCaused))(
 				expect(sent).toEqual([`${event} ${resource}`])
 			}),
 		),
+)
+
+/**
+ * These fail with their event. Its client has to repeat the creation of a File, an Artifact or a version and a fork
+ * that has a key, the credential's object asks again for a new sign-in, and the webhook's object says again that
+ * it turned off, as WebhookDisabledEvent.test.ts shows.
+ */
+const FAILS_UNANNOUNCED = new Set([
+	"file.created",
+	"artifact.created",
+	"artifact.version_added",
+	"session.forked",
+	"vault_credential.reconnect_required",
+	"webhook.disabled",
+])
+
+it.for(
+	WEBHOOK_EVENT_TYPES.filter(isCaused).filter(
+		(event) => event !== "webhook.test" && !FAILS_UNANNOUNCED.has(event),
+	),
+)("answers a saved change as saved when %s cannot be sent", { timeout: 30_000 }, (event) =>
+	inWorld(
+		(world, { refused }) =>
+			Effect.gen(function* () {
+				yield* causes[event](world, "")
+				yield* Effect.sync(() => refused.length).pipe(
+					Effect.repeat({
+						until: (count) => count > 0,
+						schedule: Schedule.spaced("20 millis"),
+						times: 100,
+					}),
+				)
+				expect(refused.length).toBeGreaterThan(0)
+			}),
+		event,
+	),
+)
+
+it.for([
+	["with a key fails until its repeat sends the event", { "idempotency-key": "fork-once" }],
+	["without a key is answered as saved", {}],
+] as const)("a fork whose event cannot be sent %s", { timeout: 30_000 }, ([, key]) =>
+	inWorld(
+		({ apiFetch, session }, { published, refused }) =>
+			Effect.gen(function* () {
+				const { id } = yield* session
+				const fork = sendRequest(apiFetch, {
+					method: "POST",
+					path: `/v1/sessions/${id}/fork`,
+					headers: { ...AUTH_HEADERS, ...key },
+					body: {},
+				})
+				const first = yield* fork
+				const keyed = "idempotency-key" in key
+				expect(first.status).toBe(keyed ? 500 : 201)
+				const answer = keyed ? yield* fork : first
+				expect(answer.status).toBe(201)
+				const forked = yield* Effect.promise(
+					() => answer.json() as Promise<{ readonly id: string }>,
+				)
+				const eventId = `evt_session_forked_${forked.id}`
+				expect(refused).toEqual([eventId])
+				expect(
+					published
+						.filter(({ event_type }) => event_type === "session.forked")
+						.map(({ event_id }) => event_id),
+				).toEqual(keyed ? [eventId] : [])
+			}),
+		"session.forked",
+		1,
+	),
 )
 
 /** Hands published events to Automations, as the API Worker does with those of a Session. */

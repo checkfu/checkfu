@@ -6,6 +6,10 @@ export const acceptedCallChanges: ReadonlyArray<{
 	{
 		reason: "Only the session's own object calls it, so caller and method are of one release.",
 		changes: [
+			"SessionDO.admitModelRequest answer may now be { readonly check: SubagentSpendCheck }",
+			"SessionDO.admitModelRequest answer.capped is new and optional",
+			"SessionDO.admitModelRequest argument 1.checked is new and optional",
+			"SessionDO.admitModelRequest argument 1.subagents_spent_micro_usd is gone",
 			"SessionDO.admitModelRequest argument 1.unpriced_acks is new and optional",
 			"SessionDO.beginPublish argument 1 (fork) is new and optional",
 			"SessionDO.clearPendingInputs is gone",
@@ -26,6 +30,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionDO.settleModelRequest answer.settled_at is gone",
 			"SessionDO.settleModelRequest answer.started_at is gone",
 			"SessionDO.settleModelRequest answer.status is gone",
+			"SessionDO.settleModelRequest answer.subagentOf is new",
 			"SessionDO.settleModelRequest answer.total_tokens is gone",
 			"SessionDO.settleModelRequest answer.transition is new",
 			"SessionDO.settleModelRequest answer.turn is gone",
@@ -40,6 +45,13 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SubmitUserInputRequest.verify is new and optional",
 			"SubmitUserInputResult.earlierEvents is new",
 			"SubmitUserInputResult.startsWaiting is new and optional",
+		],
+	},
+	{
+		reason: "The previous release leaves it out and waits 30 seconds for the token, as it did.",
+		changes: [
+			"RepositoryMount.token_not_copied is new and optional",
+			"SessionMount.token_not_copied is new and optional",
 		],
 	},
 	{
@@ -250,7 +262,12 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"SessionDO.failInterruptedTurn is new",
 			"SessionDO.forkAttempt is new",
 			"SessionDO.getFirstTurn is new",
-			"SessionDO.getSettledSpend is new",
+			"SessionDO.admitSubagentRequest is new",
+			"SessionDO.getRunBudgetReport is new",
+			"SessionDO.getTurnOpener is new",
+			"SessionDO.getUnreportedSpend is new",
+			"SessionDO.recordSubagentSpend is new",
+			"SessionDO.spentLimit is new",
 			"SessionDO.moveAgentVersion is new",
 			"SessionDO.patchSettings is new",
 			"SessionDO.resultTakenBy is new",
@@ -318,11 +335,11 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"HarnessTurnRequest.maxToolCalls is new and optional",
 			"InboundChannels.get argument 2 (listing) is new and optional",
 			"InboundChannels.withdraw argument 2 (revoked) is new and optional",
-			"ModelAdmission.capped is new and optional",
 			"OpenSessionInput.budget_run_id is new and optional",
 			"OpenSessionInput.connect_link is new and optional",
 			"OpenSessionInput.ends is new and optional",
 			"OpenSessionInput.ends_run_id is new and optional",
+			"OpenSessionInput.parent_turn is new and optional",
 			"OpenSessionInput.workspace_model is new and optional",
 			"PendingInput.agent_updates is new and optional",
 			"RepoLineageDO.commitChanges argument 1.localSaveId is new and optional",
@@ -405,6 +422,12 @@ export const acceptedCallChanges: ReadonlyArray<{
 		changes: [
 			"AutomationRunDO.initRun answer.detailsStored is new and optional",
 			"AutomationRunDO.initRun argument 1.details is new and optional",
+		],
+	},
+	{
+		reason: "Both releases send the URL in its stored form, which each of them accepts.",
+		changes: [
+			'AutomationRepositoryParams.url was Schema.String.check( Schema.isMaxLength(MAX_MOUNT_PATH_LE..., is Schema.String.annotate({ description: "Repository URL, ht...',
 		],
 	},
 	{
@@ -564,6 +587,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			'PROJECT_WEBHOOK_EVENT_TYPES may now be "eval_run.completed"',
 			'PROJECT_WEBHOOK_EVENT_TYPES may now be "inbound_channel.identity_created"',
 			'PROJECT_WEBHOOK_EVENT_TYPES may now be "model.retiring"',
+			'PROJECT_WEBHOOK_EVENT_TYPES may now be "webhook.disabled"',
 			"SessionEventFields.session.agent_updated is new",
 			"SessionEventFields.session.machine_used is new",
 			"SessionEventFields.session.model_fallback is new",
@@ -672,5 +696,13 @@ export const acceptedCallChanges: ReadonlyArray<{
 		reason:
 			"The Connection object asks it after a service refused to refresh a sign-in. An API Worker of the previous release has no such method: the object then keeps the sign-in and refreshes it again later, as it did before.",
 		changes: ["ApiWorker.currentOAuthClientSecrets is new"],
+	},
+	{
+		reason:
+			"The same rule in other words: provider credentials, OAuth clients and inbound integrations still hold at most 16 pairs. A session's metadata, which a fork or replay may take past 16, crosses these calls as JSON text, stored as it came. The session's own object decodes it when a turn starts, and a fork made by this release has an object of this release.",
+		changes: [
+			"ResourceMetadata was Schema.Record(Schema.String, MetadataValue), is Schema.Record(Schema.String, MetadataValue).check(Metadat...",
+			"ResourceMetadata was Schema.Record(Schema.String, MetadataValue).check( Metada..., is MetadataPairs.check(Schema.isMaxProperties(MAX_METADATA_P...",
+		],
 	},
 ]
