@@ -24,6 +24,7 @@ import type { SessionViewSnapshot } from "@checkfu/domain/Session"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { WorkspaceId, AutomationRunStep, AutomationNode } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
+import * as Clock from "effect/Clock"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -649,9 +650,13 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 							waits ? WAITING_MESSAGE_POLL_SECONDS : Infinity,
 						)
 					: 0
+			const askedAt = yield* Clock.currentTimeMillis
 			const waited: Effect.Success<ReturnType<typeof sessionRunner.waitForTurnSettlement>> =
 				yield* sessionRunner.waitForTurnSettlement(sessionId, turn, Duration.seconds(seconds))
-			waitedSeconds += seconds
+			// A turn can settle long before the time asked for, and its message can go on to another turn.
+			waitedSeconds += waited.settled
+				? Math.max(0, (yield* Clock.currentTimeMillis) - askedAt) / 1000
+				: seconds
 			snapshot = waited.snapshot
 			const over: boolean = waited.settled || (snapshot?.turn ?? 0) > turn
 			if (over) {
@@ -694,7 +699,11 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 			if (ask?.overdue === false) {
 				return undefined
 			}
-			if (ask === undefined && waitedSeconds < timeoutSeconds) {
+			if (
+				ask === undefined &&
+				waitedSeconds < timeoutSeconds &&
+				snapshot?.status !== "terminated"
+			) {
 				continue
 			}
 			const updating = yield* sessionRunner

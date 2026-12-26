@@ -37,6 +37,7 @@ import type { AutomationQuestion } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -45,7 +46,7 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
-import { isRetryableRpcFailure } from "../Placement.ts"
+import { isObjectUpdating, isRetryableRpcFailure } from "../Placement.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "./AutomationClient.ts"
@@ -115,6 +116,9 @@ const INTERNAL_ERROR_MESSAGE =
 	"The run stopped because of an error inside Checkfu. Check what its last step did, then rerun it."
 const INTERRUPTED_MESSAGE =
 	"The run was interrupted three times within 15 minutes, so it was stopped. Check what its last step did, then rerun it."
+
+/** How soon a run asks again to stop work that a session's object could not stop yet. */
+const CANCEL_RETRY_MS = 15_000
 
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const remoteAutomations = yield* AutomationClient
@@ -846,7 +850,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const drivePiece: AutomationRunExecutorService["drivePiece"] = ({ runId, meta, recovering }) =>
 		Effect.flatMap(continueRun(runId, { fresh: true, recovering, meta }), (resume) =>
 			resume === undefined
-				? Effect.void
+				? finishCancel(runId)
 				: executeGraphRun({ ...resume.params, runDetails: resume.details }),
 		)
 
@@ -917,6 +921,19 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		})
 	})
 
+	// A cancel that was cut before the run ended, or that a session's object could not take yet, is
+	// finished by the run's next ring.
+	const finishCancel = Effect.fnUntraced(function* (runId: string) {
+		if ((yield* automations.forRun(runId).getDetails()).cancel_requested) {
+			yield* requestCancel(runId).pipe(
+				Effect.asVoid,
+				Effect.catchDefect((defect) =>
+					isObjectUpdating(defect) ? Effect.void : Effect.die(defect),
+				),
+			)
+		}
+	})
+
 	const requestCancel: AutomationRunExecutorService["requestCancel"] = (runId) =>
 		Effect.gen(function* () {
 			const runStub = automations.forRun(runId)
@@ -944,17 +961,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					JSON.stringify({ resolution: "cancelled" }),
 				)
 			}
+			const stops: Array<Effect.Effect<void>> = []
 			if (pos.active_session !== undefined && pos.active_session !== null) {
-				yield* sessionRunner
-					.stopMessage({
-						session_id: SessionId.make(pos.active_session.session_id),
+				const { session_id, turn, message_id } = pos.active_session
+				stops.push(
+					sessionRunner.stopMessage({
+						session_id: SessionId.make(session_id),
 						workspace_id: WorkspaceId.make(meta.tenantId),
-						turn: pos.active_session.turn,
-						...(pos.active_session.message_id === undefined
-							? {}
-							: { message_id: pos.active_session.message_id }),
-					})
-					.pipe(Effect.ignore)
+						turn,
+						...(message_id === undefined ? {} : { message_id }),
+					}),
+				)
 			}
 			if (pos.active_batch !== undefined && pos.active_batch !== null) {
 				const items = yield* runStub.listBatchItems({
@@ -963,20 +980,23 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					status: "running",
 					limit: MAX_AUTOMATION_BATCH_CONCURRENCY,
 				})
-				yield* Effect.forEach(
-					items,
-					({ state }) =>
-						state.type === "running"
-							? sessionRunner
-									.stopMessage({
-										session_id: SessionId.make(state.sessionId),
-										workspace_id: WorkspaceId.make(meta.tenantId),
-										turn: state.turn,
-									})
-									.pipe(Effect.ignore)
-							: Effect.void,
-					{ discard: true },
-				)
+				for (const { state } of items) {
+					if (state.type === "running") {
+						stops.push(
+							sessionRunner.stopMessage({
+								session_id: SessionId.make(state.sessionId),
+								workspace_id: WorkspaceId.make(meta.tenantId),
+								turn: state.turn,
+							}),
+						)
+					}
+				}
+			}
+			const stopped = Exit.asVoidAll(yield* Effect.forEach(stops, Effect.exit))
+			if (Exit.isFailure(stopped)) {
+				// The run stays open, so that its next ring or another cancel can stop what still works.
+				yield* runStub.armDrive(CANCEL_RETRY_MS)
+				return yield* Effect.failCause(stopped.cause)
 			}
 			const fiber = activeRunFibers.get(runId)
 			if (fiber !== undefined) {

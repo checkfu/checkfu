@@ -53,6 +53,7 @@ import type {
 	Unattended,
 } from "@checkfu/pi/session-protocol"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
+import { isObjectUpdating } from "../Placement.ts"
 import type {
 	CustomToolResultSource,
 	MessageRefusal,
@@ -2805,7 +2806,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const interruptTurn = <L = never>(
 		input: Parameters<SessionRunnerService["sendUserInterrupt"]>[0],
 		/** Asked under the session's lock; an answer leaves the turn alone. */
-		leave?: (stub: SessionStub, turn: number) => Effect.Effect<L | null>,
+		leave?: (stub: SessionStub, state: SessionCoreState) => Effect.Effect<L | null>,
 	) =>
 		Effect.gen(function* () {
 			const outcome = yield* withSessionLock(
@@ -2838,7 +2839,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (details.archived || state.status === "terminated") {
 						return { result: { status: "terminated" as const }, after: null }
 					}
-					const left = leave === undefined ? null : yield* leave(stub, state.turn)
+					const left = leave === undefined ? null : yield* leave(stub, state)
 					if (left !== null) {
 						return { result: left, after: null }
 					}
@@ -2950,12 +2951,28 @@ export const makeSessionRunner = Effect.gen(function* () {
 		turn,
 		message_id,
 	}) =>
-		interruptTurn({ session_id, workspace_id }, (stub, current) =>
+		interruptTurn({ session_id, workspace_id }, (stub, { turn: current, status }) =>
 			Effect.gen(function* () {
+				if (
+					message_id !== undefined &&
+					(yield* stub.cancelPendingInput(message_id)).type !== "gone"
+				) {
+					return "left" as const
+				}
+				if (status !== "running" && status !== "paused") {
+					return "left" as const
+				}
 				if (message_id === undefined) {
 					return current === turn ? null : ("left" as const)
 				}
-				if ((yield* stub.cancelPendingInput(message_id)).type !== "gone") {
+				// A message keeps its place in the log when it is handed to a turn, so it can stand before the one
+				// that started the turn.
+				const steered = yield* stub.listEvents({
+					types: ["user.message_steered"],
+					order: "desc",
+					limit: 100,
+				})
+				if (steered.data.some(({ eventId }) => eventId === `${message_id}_steered_${current}`)) {
 					return "left" as const
 				}
 				const page = yield* stub.listEvents({ turn: current, types: ["user.message"], limit: 32 })
@@ -3893,7 +3910,28 @@ export const makeSessionRunnerRemote = (
 			sessions.forSession(input.session_id).runnerSendSystemMessage(input),
 		sendUserInterrupt: (input) =>
 			sessions.forSession(input.session_id).runnerSendUserInterrupt(input),
-		stopMessage: (input) => sessions.forSession(input.session_id).runnerStopMessage(input),
+		stopMessage: (input) => {
+			const session = sessions.forSession(input.session_id)
+			return session.runnerStopMessage(input).pipe(
+				Effect.catchDefect((defect) =>
+					Effect.gen(function* () {
+						const snapshot = isObjectUpdating(defect) ? yield* session.getSnapshot() : null
+						// Without a key the session is the step's own, so the object's older call stops no other work.
+						if (
+							snapshot === null ||
+							snapshot.state.turn !== input.turn ||
+							decodeSessionExtendedContext(snapshot.details.system_context_json).key !== undefined
+						) {
+							return yield* Effect.die(defect)
+						}
+						yield* session.runnerSendUserInterrupt({
+							session_id: input.session_id,
+							workspace_id: input.workspace_id,
+						})
+					}),
+				),
+			)
+		},
 		answerToolConfirmation: (input) =>
 			sessions.forSession(input.session_id).runnerAnswerToolConfirmation(input),
 		returnCustomToolResult: (input) =>

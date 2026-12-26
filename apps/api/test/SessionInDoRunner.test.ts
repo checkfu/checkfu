@@ -23,6 +23,7 @@ import type { SessionObjectController, SessionObjectShape } from "../src/Session
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService, SessionStub } from "../src/Session/SessionClient.ts"
 import { SessionEventBus, SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
+import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionRunner, SessionRunnerRemoteLive } from "../src/Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { MAX_OUTBOX_FLUSH_BATCH } from "../src/Session/SessionStore.ts"
@@ -660,6 +661,114 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			for (const db of databases.values()) {
 				db.close()
 			}
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it.each([
+		["stops the turn of a session without a key", undefined, 1, "idle"],
+		["leaves the turn of a session with a key", "triage", 1, "running"],
+		["leaves a turn the message was not sent for", undefined, 2, "running"],
+	] as const)(
+		"%s when its object has no call to stop one message",
+		async (_, key, turn, status) => {
+			const db = new DatabaseSync(":memory:")
+			const tenantMem = makeTenantClientMemory()
+			const repoMem = makeRepoClientMemory()
+			const turnStarted = Latch.makeUnsafe(false)
+			const releaseTurn = Latch.makeUnsafe(false)
+			const controller = makeSessionObjectController({
+				sql: makeNodeDoSql(db),
+				alarmPlatform: NOOP_ALARM,
+				tenants: tenantMem.service,
+				repos: repoMem.service,
+				harness: makeStubHarness(() =>
+					Effect.gen(function* () {
+						yield* turnStarted.open
+						yield* releaseTurn.await
+						return makeReply("done")
+					}),
+				),
+			})
+			const remote = makeSimulatedDoRpcClient(() => ({
+				...controller,
+				runnerStopMessage: () => Effect.die(new ObjectUpdating({ method: "runnerStopMessage" })),
+			}))
+			const session_id = SessionId.make("sesn_in_do_stop_01")
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const scope = yield* Scope.make()
+						const runner = yield* buildRemoteRunner(remote.layer, repoMem.layer, scope)
+						yield* runner.openSession({
+							...makeOpenSessionInput(session_id),
+							...(key === undefined ? {} : { key }),
+						})
+						yield* runner.sendUserMessage({ session_id, workspace_id: WORKSPACE_ID, text: "work" })
+						yield* turnStarted.await
+						const stopped = yield* Effect.exit(
+							runner.stopMessage({ session_id, workspace_id: WORKSPACE_ID, turn }),
+						)
+						expect(Exit.isSuccess(stopped)).toBe(status === "idle")
+						expect(remote.countOf("runnerSendUserInterrupt")).toBe(status === "idle" ? 1 : 0)
+						yield* releaseTurn.open
+						yield* runner.waitForTurnSettlement(session_id, 1)
+						yield* Scope.close(scope, Exit.void)
+					}),
+				)
+			} finally {
+				db.close()
+				tenantMem.close()
+				repoMem.close()
+			}
+		},
+	)
+
+	it("records no interrupt when the message to stop has had its turn", async () => {
+		const db = new DatabaseSync(":memory:")
+		const tenantMem = makeTenantClientMemory()
+		const repoMem = makeRepoClientMemory()
+		const controller = makeSessionObjectController({
+			sql: makeNodeDoSql(db),
+			alarmPlatform: NOOP_ALARM,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: makeStubHarness(() => Effect.succeed(makeReply("done"))),
+		})
+		const session_id = SessionId.make("sesn_in_do_stop_02")
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const runner = yield* buildRemoteRunner(
+						makeSimulatedDoRpcClient(() => controller).layer,
+						repoMem.layer,
+						scope,
+					)
+					yield* runner.openSession(makeOpenSessionInput(session_id))
+					yield* runner.sendUserMessage({
+						session_id,
+						workspace_id: WORKSPACE_ID,
+						text: "work",
+						event_id: "message-1",
+					})
+					expect((yield* runner.waitForTurnSettlement(session_id, 1)).settled).toBe(true)
+					for (const message_id of [undefined, "message-1"]) {
+						yield* runner.stopMessage({
+							session_id,
+							workspace_id: WORKSPACE_ID,
+							turn: 1,
+							...(message_id === undefined ? {} : { message_id }),
+						})
+					}
+					const { data } = yield* controller.listEvents({ types: ["user.interrupt"] })
+					expect(data).toEqual([])
+					yield* Scope.close(scope, Exit.void)
+				}),
+			)
+		} finally {
+			db.close()
 			tenantMem.close()
 			repoMem.close()
 		}

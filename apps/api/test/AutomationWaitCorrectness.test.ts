@@ -282,12 +282,18 @@ const makeIsolatedExecutor = (
 	webhooks?: WebhookEvents["Service"],
 	/** what answers the run's resource steps */
 	resources?: WorkflowResources["Service"],
+	/** stands between the executor and its sessions, as a deploy would */
+	wrapRunner: (runner: SessionRunner["Service"]) => SessionRunner["Service"] = (runner) => runner,
 ) =>
 	Effect.gen(function* () {
 		const scope = yield* Scope.make()
 		const tenantMem = makeTenantClientMemory(readNow)
 		const sessionMem = makeSessionClientMemory(readNow)
-		const sessionRunnerLayer = SessionRunnerLive.pipe(
+		const sessionRunnerLayer = Layer.effect(
+			SessionRunner,
+			Effect.map(SessionRunner, wrapRunner),
+		).pipe(
+			Layer.provide(SessionRunnerLive),
 			Layer.provide([
 				sessionMem.layer,
 				tenantMem.layer,
@@ -344,6 +350,7 @@ const withExecutor = (
 		readonly code?: WorkflowCode["Service"]
 		readonly webhooks?: WebhookEvents["Service"]
 		readonly resources?: WorkflowResources["Service"]
+		readonly wrapRunner?: (runner: SessionRunner["Service"]) => SessionRunner["Service"]
 	} = {},
 ): Promise<void> =>
 	Effect.runPromise(
@@ -359,6 +366,7 @@ const withExecutor = (
 					options.code,
 					options.webhooks,
 					options.resources,
+					options.wrapRunner,
 				)
 				cluster.setDriver(iso.executor)
 				yield* body(iso).pipe(
@@ -1458,6 +1466,15 @@ describe("Automation run recovery after its driver goes silent", () => {
 		["leaves another sender's turn running at its timeout and takes its message back", "timeout"],
 		["leaves another sender's turn running at its timeout, driven whole", "timeout, whole"],
 		["leaves another sender's turn running when its run is cancelled", "cancel"],
+		[
+			"is stopped by a later ring when its session is being updated as its run is cancelled",
+			"updating",
+		],
+		[
+			"leaves a turn running that a later message started and its own was handed to",
+			"handed later",
+		],
+		["waits on, driven whole, when the turn it was handed to is interrupted", "handed over, whole"],
 		["fails when its message is taken back and nothing follows", "taken back"],
 		["fails when its message is taken back and a later turn ends", "taken back, later turn"],
 		["fails when its message is taken back and one that waited with it runs", "taken back, shared"],
@@ -1470,7 +1487,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 	] as const)("an agent step in a session it reuses %s", async (_, when) => {
 		let clockMs = 1_700_008_500_000
 		const cluster = makeSharedAutomationCluster(() => clockMs, {
-			pieces: when !== "timeout, whole",
+			pieces: !when.endsWith("whole"),
 		})
 		const automationId = AutomationId.make("auto_own_turn")
 		registerAutomation(
@@ -1499,6 +1516,9 @@ describe("Automation run recovery after its driver goes silent", () => {
 			gates.set(turn, known)
 			return known
 		}
+		let updating = when === "updating"
+		const handedOver = Promise.withResolvers<void>()
+		let looks = 0
 		const harness: Harness["Service"] = {
 			...noopHarness,
 			runTurn: ({ turn }) =>
@@ -1524,7 +1544,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 					const session_id = yield* keyedSessionId("triage", WORKSPACE_ID)
 					const session = sessionMem.storeFor(session_id)
 					const drive = (run: number) =>
-						when === "timeout, whole"
+						when.endsWith("whole")
 							? Effect.void
 							: Effect.promise(() =>
 									cluster
@@ -1618,6 +1638,47 @@ describe("Automation run recovery after its driver goes silent", () => {
 							expect(session.listPendingInputs()).toEqual([])
 							break
 						}
+						case "updating": {
+							const run_id = automationRunId(automationId, 2)
+							expect(Exit.isFailure(yield* Effect.exit(executor.requestCancel(run_id)))).toBe(true)
+							yield* later(16_000)
+							expect(controller.store.getRun()?.status).toBe("running")
+							updating = false
+							yield* later(16_000)
+							expect(controller.store.getRun()?.status).toBe("cancelled")
+							expect(session.listPendingInputs()).toEqual([])
+							expect(interrupts()).toEqual([])
+							break
+						}
+						case "handed later": {
+							yield* send("Kim's next question")
+							expect(session.steerPendingInput(messageId, 2)).not.toBeNull()
+							yield* runner.sendUserInterrupt({ session_id, workspace_id: WORKSPACE_ID })
+							gate(2).resolve()
+							yield* waitUntil(() => session.getState().turn > 2, "Kim's next turn")
+							const { turn } = session.getState()
+							expect(session.steerPendingInput(messageId, turn)).not.toBeNull()
+							yield* later(61_000)
+							expect(outcome()).toMatchObject(timedOut)
+							expect(interrupts()).toEqual([2])
+							break
+						}
+						case "handed over, whole": {
+							expect(session.steerPendingInput(messageId, 2)).not.toBeNull()
+							const seen = looks
+							handedOver.resolve()
+							yield* waitUntil(() => looks > seen, "the step to follow its message")
+							yield* runner.sendUserInterrupt({ session_id, workspace_id: WORKSPACE_ID })
+							gate(2).resolve()
+							yield* waitUntil(() => session.getState().turn > 2, "the message's own turn", 5000)
+							yield* waitUntil(() => looks > seen + 1, "the step to follow its message again")
+							// the turn outlasts a look that has no time left
+							yield* Effect.sleep("100 millis")
+							gate(session.getState().turn).resolve()
+							yield* waitUntil(() => outcome() !== null, "the run to end", 20_000)
+							expect(outcome()).toMatchObject({ public_status: "succeeded" })
+							break
+						}
 						case "taken back":
 						case "no ID, taken back": {
 							yield* takeBack
@@ -1681,7 +1742,27 @@ describe("Automation run recovery after its driver goes silent", () => {
 						gate(turn).resolve()
 					}
 				}),
-			{ harness },
+			{
+				harness,
+				wrapRunner: (sessionRunner) => ({
+					...sessionRunner,
+					stopMessage: (input) =>
+						Effect.suspend(() =>
+							updating
+								? Effect.die(new ObjectUpdating({ method: "runnerStopMessage" }))
+								: sessionRunner.stopMessage(input),
+						),
+					waitForTurnSettlement: (id, turn, timeout) =>
+						when === "handed over, whole" && turn === 3
+							? Effect.promise(() => handedOver.promise).pipe(
+									Effect.andThen(sessionRunner.waitForTurnSettlement(id, turn, 0)),
+								)
+							: Effect.suspend(() => {
+									looks += 1
+									return sessionRunner.waitForTurnSettlement(id, turn, timeout)
+								}),
+				}),
+			},
 		)
 	})
 
