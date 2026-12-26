@@ -1,17 +1,21 @@
 import type { ProjectLockfile } from "@checkfu/authoring/lockfile"
 import type { ProjectKind } from "@checkfu/authoring/project"
+import { upcomingOccurrences } from "@checkfu/domain/Automation"
 import { normalizeAgentModel } from "@checkfu/sdk/AgentInput"
+import { isWorkspaceModelAlias } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Prompt from "effect/cli/Prompt"
+import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Stdio from "effect/Stdio"
 import { channelStatusLines } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
-import { AUTH_EXIT_CODE, CliFailure, usageError } from "../Errors.ts"
+import { AUTH_EXIT_CODE, CliFailure, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import { executePlan } from "../Project/Execute.ts"
 import {
 	inheritedLockfileNote,
@@ -20,9 +24,9 @@ import {
 	readLockfile,
 	withProjectLock,
 } from "../Project/Lockfile.ts"
-import { detailedPlan, planProject } from "../Project/Plan.ts"
+import { archiveFirst, detailedPlan, planProject } from "../Project/Plan.ts"
 import type { PlanRow, ProjectPlan } from "../Project/Plan.ts"
-import { listResources } from "../Project/Resources.ts"
+import { listResources, matchesConfiguration } from "../Project/Resources.ts"
 import type { Resource } from "../Project/Resources.ts"
 import { directories, loadProject, movedCandidates, probablyResource } from "../Project/Source.ts"
 import type { Definition, SkippedSource } from "../Project/Source.ts"
@@ -74,26 +78,61 @@ const flags = {
 	),
 }
 
-/** One line for each Agent and model whose provider named the day it stops serving the model. */
-const retirementLines = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
+const modelIds = (model: Parameters<typeof normalizeAgentModel>[0]): [string, ...Array<string>] => {
+	const { id, fallbacks = [] } = normalizeAgentModel(model)
+	return [id, ...fallbacks.map((fallback) => fallback.id)]
+}
+
+/**
+ * What the deployment says about the Agents' models: a line for each one whose provider named the day
+ * it stops serving the model, and the files whose new model it refuses or does not list.
+ */
+const checkModels = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
 	Effect.gen(function* () {
 		const files = new Map<string, Array<string>>()
-		for (const { row, desired } of resources) {
+		const chosen = new Map<string, Array<string>>()
+		for (const { row, desired, current, pending } of resources) {
 			if (desired.kind !== "agent") {
 				continue
 			}
-			const { id, fallbacks = [] } = normalizeAgentModel(desired.body.model)
-			for (const model of new Set([id, ...fallbacks.map((fallback) => fallback.id)])) {
+			const models = modelIds(desired.body.model)
+			const [id] = models
+			if (
+				pending === undefined &&
+				(row.action === "create" || row.action === "update") &&
+				!isWorkspaceModelAlias(id) &&
+				!(current?.type === "agent" && modelIds(current.model).includes(id))
+			) {
+				chosen.set(id, [...(chosen.get(id) ?? []), row.file])
+			}
+			for (const model of new Set(models)) {
 				files.set(model, [...(files.get(model) ?? []), row.file])
 			}
 		}
+		const refused = new Map<string, string>()
+		const unlisted = new Map<string, string>()
 		const lines = yield* Effect.forEach(
 			files,
 			([id, users]) =>
-				// A model the deployment does not list has no known day, and a failed read must not stop the apply.
-				Effect.map(Effect.option(api.models.get({ params: { model_id: id } })), (found) => {
-					const model = Option.getOrUndefined(found)
-					if (model?.retires_on === undefined) {
+				// A failed read must not stop the apply. The API can accept a model it does not list, one of a
+				// provider without a key, so a missing model is only a warning.
+				Effect.map(Effect.result(api.models.get({ params: { model_id: id } })), (found) => {
+					if (found._tag === "Failure") {
+						if (
+							isApiErrorEnvelope(found.failure) &&
+							found.failure.error.type === "not_found_error"
+						) {
+							for (const file of chosen.get(id) ?? []) {
+								unlisted.set(
+									file,
+									`The deployment does not list the model "${id}", so it may refuse it. \`${COMMAND} models list\` shows the models you can use.`,
+								)
+							}
+						}
+						return []
+					}
+					const model = found.success
+					if (model.retires_on === undefined) {
 						return []
 					}
 					const when =
@@ -102,11 +141,18 @@ const retirementLines = (api: CheckfuClient["api"], { resources }: ProjectPlan) 
 							: `retires on ${model.retires_on}`
 					const instead =
 						model.replaced_by === undefined ? "" : ` Use ${model.replaced_by} instead.`
-					return users.map((file) => `${file}: ${id} ${when}.${instead}`)
+					if (model.unusable_reason === "model_retired") {
+						for (const file of chosen.get(id) ?? []) {
+							refused.set(file, `${id} ${when}.${instead}`)
+						}
+					}
+					return users.flatMap((file) =>
+						refused.has(file) ? [] : [`${file}: ${id} ${when}.${instead}`],
+					)
 				}),
 			{ concurrency: 4 },
 		)
-		return lines.flat()
+		return { lines: lines.flat(), refused, unlisted }
 	})
 
 /** A webhook goes by its URL: its description is optional, and a second one for the same URL delivers every event twice. */
@@ -117,10 +163,14 @@ const labelOf = (resource: Resource | Definition["body"]): string =>
  * Why each resource that would be the second of its name should not be created, by its file, and what
  * could not be checked. A lock file would say which existing resource a file stands for.
  */
-const sameNames = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
+const sameNames = (
+	api: CheckfuClient["api"],
+	{ resources }: ProjectPlan,
+	tracked: ReadonlySet<string>,
+) =>
 	Effect.gen(function* () {
 		const creates = Map.groupBy(
-			resources.filter(({ row }) => row.action === "create"),
+			resources.filter(({ row, pending }) => row.action === "create" && pending === undefined),
 			({ desired }) => desired.kind,
 		)
 		const checks = yield* Effect.forEach(
@@ -128,7 +178,9 @@ const sameNames = (api: CheckfuClient["api"], { resources }: ProjectPlan) =>
 			([kind, planned]) =>
 				listResources(api, kind).pipe(
 					Effect.map((listed) => {
-						const live = listed.filter(({ archived_at }) => archived_at === null)
+						const live = listed.filter(
+							({ id, archived_at }) => archived_at === null && !tracked.has(id),
+						)
 						return {
 							reasons: planned.flatMap(({ row, desired }) => {
 								const label = labelOf(desired.body)
@@ -183,9 +235,104 @@ const blockRows = (plan: ProjectPlan, reasons: ReadonlyMap<string, string>): Pro
 	}
 }
 
+/** Adds what a person should know to the rows it concerns, and leaves their action as it is. */
+const warnRows = (plan: ProjectPlan, warnings: ReadonlyMap<string, string>): ProjectPlan => {
+	const warn = (row: PlanRow): PlanRow => {
+		const warning = row.action === "blocked" ? undefined : warnings.get(row.file)
+		return warning === undefined
+			? row
+			: { ...row, reason: row.reason === undefined ? warning : `${row.reason} ${warning}` }
+	}
+	return {
+		...plan,
+		resources: plan.resources.map((resource) => ({ ...resource, row: warn(resource.row) })),
+		rows: plan.rows.map(warn),
+	}
+}
+
+/** What starts an automation without a person, as the end of "It is active at once: …". */
+const ownStarts = (
+	{ schedule, platform_triggers, polling }: Extract<Definition, { kind: "automation" }>["body"],
+	now: number,
+): ReadonlyArray<string> => {
+	const scheduled = () => {
+		if (schedule === undefined || schedule === null) {
+			return []
+		}
+		if (schedule.type === "once") {
+			return [`it runs at ${schedule.at}`]
+		}
+		const { expression, timezone } = schedule
+		return upcomingOccurrences(expression, timezone, now, 1).map((at) => {
+			const local = DateTime.formatIsoZoned(DateTime.makeZonedUnsafe(at, { timeZone: timezone }))
+			return `its next run is ${local.slice(0, 16).replace("T", " ")} (${timezone})`
+		})
+	}
+	const events = (platform_triggers ?? []).map(({ event }) => event)
+	return [
+		...scheduled(),
+		...(events.length === 0 ? [] : [`it runs on ${events.join(", ")}`]),
+		...(polling === undefined || polling === null
+			? []
+			: [`it polls every ${polling.every_seconds} seconds`]),
+	]
+}
+
+/** A new automation starts by itself even when its workspace is not ready, so its row says so. */
+const startWarnings = ({ resources }: ProjectPlan, now: number): ReadonlyMap<string, string> =>
+	new Map(
+		resources.flatMap(({ row, desired, pending }) => {
+			const starts =
+				row.action === "create" && pending === undefined && desired.kind === "automation"
+					? ownStarts(desired.body, now)
+					: []
+			return starts.length === 0
+				? []
+				: [
+						[
+							row.file,
+							`It is active at once: ${starts.join(", and ")}. To hold it, run \`${COMMAND} automations pause --automation-id ID\` after it is created.`,
+						] as const,
+					]
+		}),
+	)
+
 const removals: ReadonlySet<PlanRow["action"]> = new Set(["archive", "delete", "revoke"])
 
-/** Why --prune must not remove a resource: a file that apply skipped may be its file, moved. */
+/**
+ * The new files that may be the missing file of a resource: those that say the same as the resource,
+ * or else those of its name. A channel has no name, so its service and token variable stand for it.
+ */
+const newFilesFor = (
+	plan: ProjectPlan,
+	missing: string,
+	tracked: ReadonlyMap<string, ProjectKind>,
+): ReadonlyArray<string> => {
+	const channel = plan.channels.removed.find(({ row }) => row.file === missing)
+	if (channel !== undefined) {
+		return plan.channels.channels.flatMap(({ row, source: { definition } }) =>
+			!tracked.has(row.file) &&
+			definition.channel === channel.remote?.type &&
+			definition.token_env === channel.lock.token_env
+				? [row.file]
+				: [],
+		)
+	}
+	const remote = plan.removed.find(({ row }) => row.file === missing)?.remote
+	if (remote === undefined || remote === null) {
+		return []
+	}
+	const named = plan.resources.filter(
+		({ row, desired }) =>
+			!tracked.has(row.file) &&
+			desired.kind === remote.type &&
+			labelOf(desired.body) === labelOf(remote),
+	)
+	const same = named.filter(({ desired }) => matchesConfiguration(remote, desired))
+	return (same.length > 0 ? same : named).map(({ row }) => row.file)
+}
+
+/** Why --prune must not remove a resource: a new file, or one that apply skipped, may be its file, moved. */
 const movedSources = (
 	plan: ProjectPlan,
 	skipped: ReadonlyArray<SkippedSource>,
@@ -193,21 +340,37 @@ const movedSources = (
 	lockFileName: string,
 ) =>
 	new Map(
-		plan.rows.flatMap(({ file, action }) => {
+		plan.rows.flatMap(({ file, action, id }) => {
 			const kind = tracked.get(file)
+			const byHand =
+				action === "blocked" && id !== undefined && (kind === "memory_store" || kind === "vault")
+					? archiveFirst(kind, id)
+					: undefined
+			if (kind === undefined || (byHand === undefined && !removals.has(action))) {
+				return []
+			}
+			const created = newFilesFor(plan, file, tracked)
 			const found =
-				kind === undefined || !removals.has(action)
-					? []
-					: movedCandidates(skipped, file, kind).map(({ key }) => key)
+				created.length > 0 ? created : movedCandidates(skipped, file, kind).map(({ key }) => key)
 			const [only, ...others] = found
 			if (only === undefined) {
 				return []
 			}
+			const otherwise =
+				byHand === undefined
+					? created.length === 0
+						? `If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`
+						: `If it is another resource, run \`${COMMAND} apply .\` without --prune first, then with it.`
+					: `If it is another resource: ${byHand}`
 			const newKey = others.length === 0 ? JSON.stringify(only) : "the path it has now"
 			return [
 				[
 					file,
-					`The file is missing, but apply skipped ${found.join(", ")}, which may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${newKey} in ${lockFileName}. If not, remove this one alone with \`${COMMAND} apply ${file} --prune\`.`,
+					`The file is missing, but ${
+						created.length === 0
+							? `apply skipped ${found.join(", ")}, which`
+							: `${found.join(", ")} ${others.length === 0 ? "is" : "are"} new and`
+					} may be the same resource. If you moved it, rename the key ${JSON.stringify(file)} to ${newKey} in ${lockFileName}. ${otherwise}`,
 				] as const,
 			]
 		}),
@@ -262,13 +425,20 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			options,
 			path.join(path.relative(path.resolve(), root), "checkfu-lock.second.json"),
 		)
-		for (const line of yield* retirementLines(client.api, planned)) {
+		const models = yield* checkModels(client.api, planned)
+		for (const line of models.lines) {
 			yield* writeStderrLine(line)
 		}
-		const { reasons, unread } =
-			locked === undefined
-				? yield* sameNames(client.api, planned)
-				: { reasons: new Map<string, string>(), unread: [] }
+		const none = { reasons: new Map<string, string>(), unread: [] }
+		const names = sameNames(
+			client.api,
+			planned,
+			new Set(Object.values(state.resources).map(({ id }) => id)),
+		)
+		const { reasons, unread } = locked === undefined ? yield* names : none
+		// With a lock file a second resource of one name can be meant, so it only gets a warning, and a
+		// list that cannot be read does not stop the apply.
+		const beside = locked === undefined ? none : yield* names.pipe(Effect.orElseSucceed(() => none))
 		for (const line of unread) {
 			yield* writeStderrLine(line)
 		}
@@ -284,8 +454,20 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			}
 		}
 		const plan = blockRows(
-			planned,
+			warnRows(
+				warnRows(
+					warnRows(planned, models.unlisted),
+					startWarnings(planned, yield* Clock.currentTimeMillis),
+				),
+				new Map(
+					Array.from(beside.reasons, ([file, reason]) => [
+						file,
+						`${reason} ${lockFileName} does not list it, so this makes a second one. If the file stands for the existing one, first copy its entry under the key ${JSON.stringify(file)} from the lock file it was applied with, or from \`${COMMAND} export <new folder>\`.`,
+					]),
+				),
+			),
 			new Map([
+				...models.refused,
 				...(options.force ? [] : reasons),
 				...movedSources(planned, project.skipped, tracked, lockFileName),
 			]),

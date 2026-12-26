@@ -11,7 +11,7 @@ import type {
 import type { ProviderSpec } from "../Providers/Types.ts"
 import { extractLastUserText, makeScriptedPiModels } from "./PiModels.ts"
 
-export interface ScriptedToolInvocation {
+interface ScriptedToolInvocation {
 	readonly name: string
 	readonly arguments: JsonObject
 }
@@ -264,7 +264,7 @@ const makeUsage = (inputTokens: number, outputTokens: number, costUsd: number | 
 	},
 })
 
-export const scriptedDirectiveHandler = async (
+const scriptedDirectiveHandler = async (
 	model: Model<Api>,
 	context: TranscriptContext,
 	signal?: AbortSignal,

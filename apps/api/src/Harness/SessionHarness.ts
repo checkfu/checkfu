@@ -108,7 +108,7 @@ import { FileStore } from "../Files/FileStore.ts"
 import type { FileStoreService } from "../Files/FileStore.ts"
 import { resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { SessionClient } from "../Session/SessionClient.ts"
-import { SUBAGENT_PARENT_KEY } from "../Session/SessionSubagents.ts"
+import { SUBAGENT_PARENT_KEY } from "../Session/SubagentSpend.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { PreloadedTurnReads } from "../Session/SessionRunner.ts"
 import {
@@ -168,12 +168,32 @@ import {
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
-const imageUnavailable = (file_id: string): TurnFailed => ({
+const imageUnavailable = (message: string): TurnFailed => ({
 	_tag: "TurnFailed",
 	error_type: "image_unavailable",
-	message: `Image file ${file_id} is no longer available. Send the image again.`,
+	message,
 	terminal: false,
 })
+
+const imageUnread = (file_id: string, cause: unknown) =>
+	Effect.andThen(
+		Effect.logWarning("Image not read", file_id, cause),
+		Effect.fail(
+			imageUnavailable(
+				`Image file ${file_id} could not be read. Send the message again. If it fails again, upload the image again.`,
+			),
+		),
+	)
+
+const withRetry = <A, E>(call: Effect.Effect<A, E>, again: (error: E) => boolean = () => true) =>
+	Effect.gen(function* () {
+		const { attempts, baseDelay } = yield* HarnessLimits
+		return yield* Effect.retry(call, {
+			times: attempts - 1,
+			while: again,
+			schedule: Schedule.exponential(baseDelay).pipe(Schedule.jittered),
+		})
+	})
 
 const readTurnImages = (
 	store: FileStoreService,
@@ -181,24 +201,49 @@ const readTurnImages = (
 	images: ReadonlyArray<MessageImage>,
 	text: string,
 	where: string,
-): Effect.Effect<ReadonlyArray<HarnessImage>, TurnFailed> =>
+	interrupted: Effect.Effect<boolean>,
+): Effect.Effect<ReadonlyArray<HarnessImage>, TurnFailed | TurnInterrupted> =>
 	Effect.gen(function* () {
+		const stopIfInterrupted = Effect.flatMap(interrupted, (stop) =>
+			stop ? Effect.fail<TurnInterrupted>({ _tag: "TurnInterrupted" }) : Effect.void,
+		)
 		const read = yield* Effect.forEach(
 			images,
 			({ file_id, media_type }) =>
 				Effect.gen(function* () {
-					const state = yield* tenants.getFileById(file_id)
-					const body =
-						state !== null && state.status === "ready" ? yield* store.content(file_id) : null
-					if (body === null) {
-						return yield* Effect.fail(imageUnavailable(file_id))
+					let failed = false
+					const bytes = yield* withRetry(
+						Effect.gen(function* () {
+							if (failed) {
+								yield* stopIfInterrupted
+							}
+							const state = yield* tenants.getFileById(file_id)
+							if (state === null || state.status !== "ready") {
+								return null
+							}
+							const body = yield* store.content(file_id)
+							return body === null
+								? yield* imageUnread(file_id, "The file has no bytes.")
+								: yield* Stream.mkUint8Array(body)
+						}).pipe(
+							Effect.catchTag("FileStoreError", (error) => imageUnread(file_id, error)),
+							Effect.catchDefect((defect) => imageUnread(file_id, defect)),
+							Effect.tapError(() => {
+								failed = true
+								return stopIfInterrupted
+							}),
+						),
+						(error) => error._tag !== "TurnInterrupted",
+					)
+					if (bytes === null) {
+						return yield* Effect.fail(
+							imageUnavailable(
+								`Image file ${file_id} is no longer available. Send the image again.`,
+							),
+						)
 					}
-					const bytes = yield* Stream.mkUint8Array(body)
 					return { media_type, data: Base64.encode(bytes), size: bytes.byteLength }
-				}).pipe(
-					Effect.catchTag("FileStoreError", () => Effect.fail(imageUnavailable(file_id))),
-					Effect.catchDefect(() => Effect.fail(imageUnavailable(file_id))),
-				),
+				}),
 			{ concurrency: 4 },
 		)
 		const bytes = imageInputBytes(
@@ -238,15 +283,6 @@ const machineUnavailable = (preparation: WorkspacePreparation): MachineUnavailab
 		message: machineStarted(preparation)
 			? "The session's machine could not be started."
 			: preparation.message,
-	})
-
-const withRetry = <A, E>(call: Effect.Effect<A, E>) =>
-	Effect.gen(function* () {
-		const { attempts, baseDelay } = yield* HarnessLimits
-		return yield* Effect.retry(call, {
-			times: attempts - 1,
-			schedule: Schedule.exponential(baseDelay).pipe(Schedule.jittered),
-		})
 	})
 
 const retryRecording = <A, E, R>(write: Effect.Effect<A, E, R>, session_id: SessionId) =>
@@ -825,6 +861,15 @@ export const SessionHarnessLive = boundedHarness(
 				}),
 			)
 
+		const interruptedTurn = (session_id: SessionId) =>
+			sessionClient
+				.forSession(session_id)
+				.getDetails()
+				.pipe(
+					Effect.map((details) => details.interrupted),
+					Effect.catchDefect(() => Effect.succeed(false)),
+				)
+
 		const waitOn = (args: TurnArgs, calls: ReadonlyArray<HarnessParkedCall>) =>
 			Effect.gen(function* () {
 				const stub = sessionClient.forSession(args.session_id)
@@ -951,6 +996,7 @@ export const SessionHarnessLive = boundedHarness(
 										attached,
 										resultText,
 										`The result of ${call.name}`,
+										interruptedTurn(args.session_id),
 									)
 						answers.push({
 							tool_use_id: call.tool_use_id,
@@ -1362,6 +1408,7 @@ export const SessionHarnessLive = boundedHarness(
 									args.images,
 									userText,
 									`Turn ${args.turn}'s input`,
+									interruptedTurn(args.session_id),
 								)
 
 					const token = { turn: args.turn }
@@ -1553,12 +1600,16 @@ export const SessionHarnessLive = boundedHarness(
 								},
 							}
 
-					const declaredTools = harnessTools(configured.tools)
-					const tools = repliesOnly ? undefined : encodeAgentTools(declaredTools)
-					const builtins = repliesOnly ? undefined : builtinToolsOf(configured.tools)
 					// A subagent session runs its parent's agent, so its own turns would otherwise start subagents too.
 					const isSubagent =
 						resourceMetadataFields(sessionView.metadata).metadata[SUBAGENT_PARENT_KEY] !== undefined
+					const declaredTools = harnessTools(
+						isSubagent
+							? configured.tools.filter((tool) => tool.type !== "custom" || tool.url !== undefined)
+							: configured.tools,
+					)
+					const tools = repliesOnly ? undefined : encodeAgentTools(declaredTools)
+					const builtins = repliesOnly ? undefined : builtinToolsOf(configured.tools)
 					const subagents =
 						harness !== "pi" || repliesOnly || version.subagents === null || isSubagent
 							? undefined

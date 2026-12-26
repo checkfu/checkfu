@@ -44,6 +44,7 @@ const workerdGroups = {
 		"HarnessAutomationTriggers",
 		"InboundIntegrations",
 		"ConnectSignInDeadGrant",
+		"ConnectSignInClientSecret",
 		"OAuthCustody",
 		"ApiRoles",
 		"TurnBudget",

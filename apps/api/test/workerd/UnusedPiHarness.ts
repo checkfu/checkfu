@@ -23,6 +23,7 @@ export const unusedPiHarnessRoutes = {
 	updateOAuthClient: unavailable,
 	deleteOAuthClient: unavailable,
 	oauthClientForService: unavailable,
+	recordConnectSignIn: unavailable,
 	beginConnectSignIn: unavailable,
 	takeConnectSignIn: unavailable,
 	dispatchJudgment: unavailable,

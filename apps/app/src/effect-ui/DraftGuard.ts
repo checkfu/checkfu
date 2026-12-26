@@ -132,25 +132,29 @@ export const holdDraft = <Message = never>(
 	)
 
 /**
- * Follows a successful save: the person goes where they wanted to go meanwhile, or else to `href`.
+ * Follows a successful save, or an edit the person closed: the person goes where they wanted to go meanwhile, or else to `href`.
  * Another form's unsaved draft on the same page still asks first.
  * A form that closes with its save closes after this: a closed form runs no commands.
  */
 export class AfterSave extends Command.Service<AfterSave>()("dashboard/AfterSave", {
-	args: { key: Schema.String, href: Schema.optionalKey(Schema.String) },
+	args: {
+		key: Schema.String,
+		href: Schema.optionalKey(Schema.String),
+		replace: Schema.optionalKey(Schema.Boolean),
+	},
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			Router.Router,
 			(router) =>
-				({ key, href }) =>
+				({ key, href, replace }) =>
 					Effect.suspend(() => {
 						const hold = holds.get(key)
 						if (hold !== undefined) {
 							forget(key, hold)
 						}
 						if (held.current === null) {
-							return href === undefined ? Effect.void : router.navigate(href)
+							return href === undefined ? Effect.void : router.navigate(href, { replace })
 						}
 						return holds.size === 0 ? goOn : Effect.void
 					}),

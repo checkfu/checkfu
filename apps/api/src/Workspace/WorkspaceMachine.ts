@@ -36,7 +36,7 @@ import type { ProcessRan } from "./ProcessTools.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./RepoWorkspaceDisk.ts"
 import type { Archive, WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
-import { failedDepRestore } from "./WorkspaceAgentBridge.ts"
+import { failedDepRestore, tooLargeToSave } from "./WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentClient } from "./WorkspaceAgentBridge.ts"
 import { DEFAULT_GIT_IDENTITY, gitEnvironment } from "./WorkspacePolicy.ts"
 import { COMMAND_HEAD_BYTES, COMMAND_OUTPUT_LINES, COMMAND_TAIL_BYTES } from "./WorkspaceTools.ts"
@@ -180,6 +180,8 @@ marked() {
 }
 for signal in STOP STOP KILL; do for pid in $(marked); do kill -"$signal" "$pid" 2>/dev/null; done; done
 sleep 0.2`
+// Processes go on writing during a checkpoint. GNU tar then exits 1, also for a file cut short, which it
+// fills with zeros: only a file that grew, was rewritten or is gone leaves an archive worth keeping.
 const SAVE = `directory=$1; staging=$2; bytes=$3
 mkdir -p -- "$directory" "$staging" || exit 1
 paths=("\${directory#/}"); shift 3
@@ -187,8 +189,10 @@ for extra; do
 	[ -e "$extra" ] || [ -L "$extra" ] || mkdir -p -- "$extra" || exit 1
 	paths+=("\${extra#/}")
 done
-tar -c -C / -- "\${paths[@]}" | zstd -q -1 | split -b "$bytes" -a 6 -d - "$staging/"
+LC_ALL=C tar -c -C / -- "\${paths[@]}" 2>"$staging/.tar" | zstd -q -1 | split -b "$bytes" -a 6 -d - "$staging/"
 codes=("\${PIPESTATUS[@]}")
+cat "$staging/.tar" >&2
+if [ "\${codes[0]}" -eq 1 ] && [ "$running" = 1 ] && [ -s "$staging/.tar" ] && ! grep -qvE '(: file changed as we read it|: File removed before we read it|: socket ignored)$' "$staging/.tar"; then codes[0]=0; fi
 [ "\${#codes[@]}" -eq 3 ] && [ "\${codes[0]}" -eq 0 ] && [ "\${codes[1]}" -eq 0 ] && [ "\${codes[2]}" -eq 0 ] || exit 1
 ls "$staging" | wc -l`
 const ARCHIVE_MS = 15 * 60 * 1000
@@ -264,8 +268,10 @@ export async function* archiveOf(
 	const script =
 		mode === "sleep"
 			? `${STOP_COMMANDS}
+running=0
 ${SAVE}`
-			: SAVE
+			: `running=1
+${SAVE}`
 	try {
 		signal?.throwIfAborted()
 		const saved = await run(
@@ -341,6 +347,7 @@ interface StoredSaveState {
 	readonly failedCount: number
 	readonly noticePending: boolean
 	readonly lastFailure: string | null
+	readonly advice?: string
 }
 
 export interface WorkspaceMachineEvent {
@@ -403,6 +410,17 @@ export const isMachineReplaced = (error: unknown): error is MachineReplaced =>
 	Predicate.isTagged(error, "MachineReplaced")
 const SAVE_FAILED_NOTICE =
 	"Note: the last automatic save of this workspace failed, so recent changes in /workspace and /mnt/session/outputs exist only on the running machine until a save succeeds. Check the files if the machine restarts."
+
+/** What the agent can do about a failed save, for the causes it can remove itself. */
+const saveAdvice = (error: unknown): string | undefined => {
+	const tooLarge = tooLargeToSave(error)
+	if (tooLarge !== undefined) {
+		return `The reason: ${tooLarge}. Delete it or make it smaller, or move it to /tmp when it need not be kept. Until then only the save made when the machine sleeps can hold the changes, and that one needs free disk space for a packed copy of the workspace.`
+	}
+	return /no space left on device/iu.test(errorMessage(error))
+		? "The reason: the machine's disk has too little free space to save the workspace. Delete files that are not needed, such as build output, caches or downloads."
+		: undefined
+}
 
 const DEPENDENCIES_LOST_NOTICE =
 	"Note: the dependency folders of this workspace, such as node_modules or .venv, were not restored completely. Delete the ones that are there and install the dependencies again. All other files were restored."
@@ -909,11 +927,13 @@ export const makeWorkspaceMachine = (options: {
 		const previous = storedSave()
 		const failedCount = (previous?.failedCount ?? 0) + 1
 		const cause = errorMessage(error)
+		const advice = saveAdvice(error)
 		options.store.put(SAVE_STATE, {
 			lastSavedAt: previous?.lastSavedAt ?? null,
 			failedCount,
 			noticePending,
 			lastFailure: cause,
+			...(advice === undefined ? {} : { advice }),
 		} satisfies StoredSaveState)
 		emit({
 			level: "warning",
@@ -1326,7 +1346,7 @@ export const makeWorkspaceMachine = (options: {
 			return []
 		}
 		options.store.put(SAVE_STATE, { ...save, noticePending: false } satisfies StoredSaveState)
-		return [SAVE_FAILED_NOTICE]
+		return [save.advice === undefined ? SAVE_FAILED_NOTICE : `${SAVE_FAILED_NOTICE} ${save.advice}`]
 	}
 
 	return {

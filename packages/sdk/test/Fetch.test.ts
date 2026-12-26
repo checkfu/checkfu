@@ -432,7 +432,7 @@ describe("the fetch client", () => {
 			operationUrl(agentsList),
 			operationUrl(sessionsEventsStream, {
 				path: { session_id: "s" },
-				query: { after: 1, include: "thinking" },
+				query: { after: 1, include: "thinking", "event_deltas[]": ["agent.message"] },
 			}),
 		]
 		expectTypeOf(accepted).toBeFunction()
@@ -453,6 +453,10 @@ describe("the fetch client", () => {
 				Stream & { query: { after: string } },
 				UrlInput<"sessions.events.stream">
 			>
+			refusedPreviewName: Assignable<
+				Stream & { query: { event_deltas: ["agent.message"] } },
+				UrlInput<"sessions.events.stream">
+			>
 			agentPathForStream: Assignable<Agent, UrlInput<"sessions.events.stream">>
 		}>().toEqualTypeOf<{
 			noPath: false
@@ -465,6 +469,7 @@ describe("the fetch client", () => {
 			secretBody: false
 			streamAsJson: false
 			textAsPosition: false
+			refusedPreviewName: false
 			agentPathForStream: false
 		}>()
 		expectTypeOf<Awaited<FetchResult<"agents.retrieve">>["name"]>().toEqualTypeOf<string>()

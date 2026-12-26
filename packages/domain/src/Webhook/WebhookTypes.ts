@@ -2,16 +2,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import {
-	DEFAULT_WORKSPACE_ID,
-	MAX_WEBHOOK_DESCRIPTION_LENGTH,
-	MAX_WEBHOOK_EVENT_TYPES,
-	MAX_WEBHOOK_URL_LENGTH,
-	NonEmptyString,
-	NonNegativeInt,
-	PositiveInt,
-	WebhookFilters,
-} from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, NonNegativeInt, WebhookFilters } from "@checkfu/sdk/Schemas"
 
 export const WebhookEndpointState = Schema.Struct({
 	status: Schema.Literals([
@@ -42,27 +33,12 @@ export const WebhookEndpointState = Schema.Struct({
 })
 export type WebhookEndpointState = typeof WebhookEndpointState.Type
 
-export {
-	MAX_WEBHOOK_DESCRIPTION_LENGTH,
-	MAX_WEBHOOK_EVENT_TYPES,
-	MAX_WEBHOOK_URL_LENGTH,
-	NonEmptyString,
-	NonNegativeInt,
-	PositiveInt,
-}
+export { NonNegativeInt }
 
-export const WEBHOOK_SECRET_ROTATION_GRACE_MS = 86_400_000
 export const SUSTAINED_FAILURE_DISABLE_WINDOW_MS = 86_400_000
 
-export const WebhookUrl = NonEmptyString.check(Schema.isMaxCodePoints(MAX_WEBHOOK_URL_LENGTH))
-export const WebhookDescription = Schema.String.check(
-	Schema.isMaxCodePoints(MAX_WEBHOOK_DESCRIPTION_LENGTH),
-)
 export const WebhookOutcomeKind = Schema.Literals(["delivered", "redirect", "failed"])
 export type WebhookOutcomeKind = typeof WebhookOutcomeKind.Type
-
-export const WebhookDisableReason = Schema.Literals(["redirect", "sustained_failure"])
-export type WebhookDisableReason = typeof WebhookDisableReason.Type
 
 export const encodeWebhookEventTypes = (eventTypes: ReadonlyArray<string>): string => {
 	const unique = new Set<string>()

@@ -535,12 +535,12 @@ export const makeSessionRuntimeStore = (
 		return row === undefined ? null : decodeModelRequest(row)
 	}
 
-	/** What a turn's model requests have cost so far, counting each one still in flight at the most it may cost. */
+	/** What a turn's model requests have cost so far, counting each one in flight or of unknown cost at the most it may cost. */
 	const turnModelSpend = (turn: number): number =>
 		rowNumber(
 			sqlOne(
 				sql,
-				`SELECT COALESCE(SUM(CASE WHEN status = 'started' THEN reserved_micro_usd ELSE cost_micro_usd END), 0) AS spent FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
+				`SELECT COALESCE(SUM(CASE WHEN status = 'started' OR priced = 0 THEN reserved_micro_usd ELSE cost_micro_usd END), 0) AS spent FROM session_model_requests WHERE turn = ? AND ${MADE_BY_ITS_TURN}`,
 				turn,
 			) ?? { spent: 0 },
 			"spent",
@@ -589,7 +589,7 @@ export const makeSessionRuntimeStore = (
 	const getUsageSummary = (): SessionUsageSummaryRecord => {
 		const row = sqlOne(
 			sql,
-			"SELECT COUNT(*) AS requests_started, SUM(CASE WHEN status IN ('settled', 'failed') THEN 1 ELSE 0 END) AS requests_settled, SUM(CASE WHEN status = 'settled' AND priced = 0 THEN 1 ELSE 0 END) AS unpriced_requests, SUM(CASE WHEN status = 'settled' AND total_tokens = 0 AND input_tokens = 0 AND output_tokens = 0 THEN 1 ELSE 0 END) AS unreported_usage_requests, COALESCE(SUM(CASE WHEN status = 'settled' AND priced = 1 THEN cost_micro_usd ELSE 0 END), 0) AS known_cost_micro_usd, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens, COALESCE(SUM(cache_write_5m_tokens), 0) AS cache_write_5m_tokens, COALESCE(SUM(cache_write_1h_tokens), 0) AS cache_write_1h_tokens, COALESCE(MIN(started_at), 0) AS recorded_since FROM session_model_requests",
+			"SELECT COUNT(*) AS requests_started, SUM(CASE WHEN status IN ('settled', 'failed') THEN 1 ELSE 0 END) AS requests_settled, SUM(CASE WHEN status = 'settled' AND priced = 0 THEN 1 ELSE 0 END) AS unpriced_requests, SUM(CASE WHEN status = 'settled' AND total_tokens = 0 AND input_tokens = 0 AND output_tokens = 0 AND (priced = 0 OR cost_reported = 1) THEN 1 ELSE 0 END) AS unreported_usage_requests, COALESCE(SUM(CASE WHEN status = 'settled' AND priced = 1 THEN cost_micro_usd ELSE 0 END), 0) AS known_cost_micro_usd, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens, COALESCE(SUM(cache_write_5m_tokens), 0) AS cache_write_5m_tokens, COALESCE(SUM(cache_write_1h_tokens), 0) AS cache_write_1h_tokens, COALESCE(MIN(started_at), 0) AS recorded_since FROM session_model_requests",
 		)
 		if (row === undefined) {
 			return {

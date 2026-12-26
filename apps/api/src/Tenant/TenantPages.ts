@@ -79,6 +79,10 @@ export const positionPage = <A extends { readonly created_at: number; readonly i
 	}
 }
 
+/** The cursor after a row of a list ordered by time and row ID. */
+export const rowCursor = (row: SqlRow, rowid: "rowid" | "_rowid"): string =>
+	`${rowNumber(row, "created_at")}:${rowNumber(row, rowid)}`
+
 /** The cursor after a page of rows ordered by time and row ID, read with one row more than the page holds. */
 export const nextRowCursor = (
 	rows: ReadonlyArray<SqlRow>,
@@ -86,7 +90,29 @@ export const nextRowCursor = (
 	rowid: "rowid" | "_rowid",
 ): string | null => {
 	const last = rows[limit - 1]
-	return rows.length > limit && last !== undefined
-		? `${rowNumber(last, "created_at")}:${rowNumber(last, rowid)}`
-		: null
+	return rows.length > limit && last !== undefined ? rowCursor(last, rowid) : null
+}
+
+/** Text one page reads: with the row that passes it, still under what one call between Durable Objects carries. */
+const MAX_PAGE_LENGTH = 8_000_000
+
+interface RowPage {
+	readonly rows: ReadonlyArray<SqlRow>
+	readonly has_more: boolean
+}
+
+/** The rows of a page of up to `limit`, fewer when they hold much text, and whether more follow. */
+export const readPage = (cursor: Iterable<SqlRow>, limit: number): RowPage => {
+	const rows: Array<SqlRow> = []
+	let length = 0
+	for (const row of cursor) {
+		if (rows.length === limit || length > MAX_PAGE_LENGTH) {
+			return { rows, has_more: true }
+		}
+		rows.push(row)
+		for (const value of Object.values(row)) {
+			length += typeof value === "string" ? value.length : 0
+		}
+	}
+	return { rows, has_more: false }
 }

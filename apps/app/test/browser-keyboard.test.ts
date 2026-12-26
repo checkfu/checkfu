@@ -38,6 +38,13 @@ it.skipIf(!required && !chrome)(
 						start: "finish",
 						nodes: { finish: { type: "end", result: "Done" } },
 					})
+					const pause = await owner.automations.create({
+						name: "Refused save",
+						agent: agent.id,
+						environment_id: environment.id,
+						start: "pause",
+						nodes: { pause: { type: "wait", for: 60, then: { out: null } } },
+					})
 					await owner.workspaces.members.create("ws_default", {
 						identifier: "reader@example.test",
 						display_name: "Reader",
@@ -46,7 +53,7 @@ it.skipIf(!required && !chrome)(
 					await withDashboard(apiFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
 							const { send, evaluate } = browser
-							const { click, text } = connectionControls(browser)
+							const { click, choose, fill, text } = connectionControls(browser)
 							const press = async (key: "Tab" | "Enter") => {
 								const input = { key, code: key, windowsVirtualKeyCode: key === "Tab" ? 9 : 13 }
 								await send("Input.dispatchKeyEvent", {
@@ -137,6 +144,36 @@ it.skipIf(!required && !chrome)(
 							await open("Cancel", "Edit workflow")
 							await open("Edit triggers", "Platform events")
 							await open("Cancel", "Edit triggers")
+							await open("Draft workflow", "Workflow draft")
+							await open("Close draft panel", "Draft workflow")
+
+							// The API refuses a reference to a step that the workflow does not have.
+							await visit(`/automations/${pause.id}`, "Refused save")
+							await open("Edit workflow", "Workflow")
+							await click("Add step", "summary")
+							await choose("workflow-step-kind", "agent")
+							await choose("workflow-step-position", "route:pause:out")
+							await click("Insert step")
+							await fill("#workflow-agent_1-prompt", "Use {{nodes.missing.output.text}}")
+							await focusOn("Save workflow")
+							await press("Enter")
+							await text("is not a node")
+							await until(
+								() =>
+									evaluate<boolean>(`document.activeElement.innerText.includes("is not a node")`),
+								"the reason of the refused save",
+								5000,
+							).catch(async () => {})
+							expect.soft(await focused()).toContain("is not a node")
+							const gap = await evaluate<number>(`(() => {
+								const save = [...document.querySelectorAll("button")].find((at) => at.textContent.trim() === "Save workflow")
+								const reason = [...document.querySelectorAll("[role=alert]")].find((at) => at.innerText.includes("is not a node"))
+								return Math.round(save.getBoundingClientRect().top - reason.getBoundingClientRect().bottom)
+							})()`)
+							expect.soft(gap).toBeGreaterThanOrEqual(0)
+							expect.soft(gap).toBeLessThan(60)
+							await click("Cancel")
+							await click("Discard changes")
 
 							await visit("/members", "Members")
 							await until(
@@ -157,6 +194,20 @@ it.skipIf(!required && !chrome)(
 								5000,
 							).catch(async () => {})
 							expect.soft(await focused()).toContain("Change reader@example.test to Admin?")
+							const said = (words: string) =>
+								until(
+									() =>
+										evaluate<boolean>(
+											`[...document.querySelectorAll("[role=status]")].some((at) => at.innerText === ${JSON.stringify(words)})`,
+										),
+									words,
+									5000,
+								)
+							await click("Save role")
+							await said("reader@example.test is now Admin.")
+							await click("Remove")
+							await click("Confirm removal")
+							await said("Removed reader@example.test.")
 						}),
 					)
 				})

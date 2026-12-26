@@ -91,13 +91,13 @@ it("projects collector URLs before caching and refreshes delivery after a refusa
 		{ error: { type: "api_error", message: "Try again" } },
 		503,
 	)
-	await page.findByText("Try again")
+	await page.findByText("Test of Reports: Try again")
 	;(await page.request(3)).respond(list)
 	await click(send())
 	;(await page.request(4, "POST", probe)).respond(delivery)
 	;(await page.request(5)).respond({ data: [{ ...destination, last_delivery: delivery }] })
 	await page.findByText("Delivered · attempt 1 · HTTP 200")
-	expect(page.queryByText("Try again")).toBeNull()
+	expect(page.queryByText(/Try again/)).toBeNull()
 	const recorded = JSON.stringify(page.log.entries())
 	expect(recorded).toContain("collector.example.test")
 	for (const output of [page.container.innerHTML, recorded]) {
@@ -117,4 +117,14 @@ it("recovers from a malformed collector and cancels a pending test on exit", asy
 	expect(signal?.aborted).toBe(false)
 	await page.unmount()
 	await waitFor(() => expect(signal?.aborted).toBe(true))
+})
+
+it.each([
+	[0.07, "7%"],
+	[0.3333, "33.33%"],
+	[0.0005, "0.05%"],
+])("shows a sampling rate of %s as %s", async (sample_rate, shown) => {
+	const page = await mount()
+	;(await page.request(0)).respond({ data: [{ ...destination, sample_rate }] })
+	expect(await page.findByText(shown)).toBeTruthy()
 })

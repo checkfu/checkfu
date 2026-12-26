@@ -1,4 +1,4 @@
-import { Button, ButtonLink } from "@checkfu/ui/controls"
+import { Button } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -6,8 +6,8 @@ import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { vaultCredentialPath } from "../effect-ui/Navigation.ts"
 import { isModelKeyError, modelKeysLink } from "./ModelKeyError.ts"
+import { VaultAccount, VaultAccountLink } from "./VaultAccountLink.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.xs },
@@ -28,9 +28,7 @@ export const SessionError = Html.component({
 		type: Schema.String,
 		message: Schema.String,
 		server: Schema.NullOr(Schema.String),
-		account: Schema.NullOr(
-			Schema.Struct({ vault_id: Schema.String, credential_id: Schema.String }),
-		),
+		account: Schema.NullOr(VaultAccount),
 		reviewRepositories: Schema.Boolean,
 	}),
 	model: Schema.Null,
@@ -48,19 +46,7 @@ export const SessionError = Html.component({
 				.children(`The turn continued without ${server}: ${message}`)
 			return account === null
 				? warning
-				: h.div.attrs(sx(styles.turnFooter)).children(
-						warning,
-						ButtonLink(h, vaultCredentialPath(account.vault_id, account.credential_id), {
-							size: "sm",
-							variant: "outline",
-						})
-							.attrs({
-								target: "_blank",
-								rel: "noopener",
-								"aria-label": `Open current account in Vault (new tab) for ${server}`,
-							})
-							.children("Open current account in Vault (new tab)"),
-					)
+				: h.div.attrs(sx(styles.turnFooter)).children(warning, VaultAccountLink(h, server, account))
 		}
 		return h.div
 			.attrs(sx(styles.stack, styles.errorPanel))

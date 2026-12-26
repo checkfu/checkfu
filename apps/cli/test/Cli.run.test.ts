@@ -822,6 +822,107 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("says that a write answered with a web page may have been done", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				let pages = 0
+				const page = async () => {
+					pages++
+					return new Response("<!doctype html><title>Sign in</title>", {
+						headers: { "content-type": "text/html; charset=utf-8" },
+					})
+				}
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const run = (...args: Array<string>) => cli.run(args, { env, interceptFetch: page })
+				const address = ["--base-url", "http://localhost:1337"]
+				const create = ["agents", "create", "--name", "A", "--model", "gpt-4o-mini", ...address]
+				const write = yield* run(...create)
+				expect(write.exitCode).toBe(1)
+				expect(write.stderr).toContain(
+					"The server answered, but not like a Checkfu API (POST http://localhost:1337/v1/agents",
+				)
+				expect(write.stderr).toContain("It may have been done: look before you repeat it.")
+				expect(write.stderr).toContain("The server is http://localhost:1337 (from --base-url).")
+				expect(write.stderr).not.toContain("run the command again")
+				const keyed = yield* run(...create, "--idempotency-key", "mine")
+				expect(keyed.stderr).toContain("Then try again with the same --idempotency-key.")
+				expect(keyed.stderr).not.toContain("may have been done")
+				const read = yield* run("agents", "list", ...address)
+				expect(read.stderr).toContain("did not answer like a Checkfu API")
+				expect(read.stderr).not.toContain("may have been done")
+				expect(pages).toBe(3)
+
+				const prompt = yield* cli.run(["run", "hello"], {
+					env,
+					interceptFetch: async (next, request) =>
+						request.method === "POST" && new URL(request.url).pathname.endsWith("/runs")
+							? page()
+							: next(request),
+				})
+				expect(prompt.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
+			}),
+		),
+	)
+
+	it.live("says that a write answered in a shape this CLI does not know may have been done", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const newer = (path: string) => ({
+					env,
+					interceptFetch: async (next: (request: Request) => Promise<Response>, request: Request) =>
+						request.method === "POST" && new URL(request.url).pathname.endsWith(path)
+							? Response.json({ type: "newer" }, { status: 201 })
+							: next(request),
+				})
+				const create = ["agents", "create", "--name", "A", "--model", "gpt-4o-mini"]
+				const write = yield* cli.run(create, newer("/agents"))
+				expect(write.exitCode).toBe(1)
+				expect(write.stderr).toContain("The server answered, but not like a Checkfu API (POST ")
+				expect(write.stderr).toContain("that this CLI is as new as the deployment")
+				expect(write.stderr).toContain("It may have been done: look before you repeat it.")
+				expect(write.stderr).not.toContain("run the command again")
+				const prompt = yield* cli.run(["run", "hello"], newer("/runs"))
+				expect(prompt.stderr).toMatch(/may still be running.*sess_.*before retrying/u)
+			}),
+		),
+	)
+
+	it.live("names the server of a lost write without telling to run it again", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const run = (code: string) =>
+					cli.run(
+						[
+							"agents",
+							"create",
+							"--name",
+							"A",
+							"--model",
+							"m",
+							"--base-url",
+							"http://localhost:1337",
+						],
+						{
+							env: { CHECKFU_API_KEY: TEST_API_KEY },
+							interceptFetch: async () => {
+								throw Object.assign(new TypeError("fetch failed"), { code })
+							},
+						},
+					)
+				const lost = yield* run("ECONNRESET")
+				expect(lost.stderr).toContain("It may have been done: look before you repeat it.")
+				expect(lost.stderr).toContain("The server is http://localhost:1337 (from --base-url).")
+				expect(lost.stderr).not.toContain("run the command again")
+				const unsent = yield* run("ECONNREFUSED")
+				expect(unsent.stderr).toContain("Correct the address and run the command again.")
+			}),
+		),
+	)
+
 	it.live("gives up on a silent server, and says that a write may have been done", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

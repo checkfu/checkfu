@@ -41,7 +41,6 @@ export type {
 	ProviderRuntimeConfig,
 	ProviderSpec,
 	ResolvedModelSpecifier,
-	WireFormat,
 } from "./Types.ts"
 
 const splitModelSpecifier = (specifier: string) => {

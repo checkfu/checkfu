@@ -18,6 +18,12 @@
 		"apps/mcp": {
 			"includeEntryExports": true
 		},
+		"packages/domain": {
+			"includeEntryExports": true
+		},
+		"packages/pi": {
+			"includeEntryExports": true
+		},
 		"tools/release": {
 			"ignoreDependencies": ["@checkfu/cli", "@checkfu/mcp"]
 		},

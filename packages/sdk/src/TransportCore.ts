@@ -48,9 +48,37 @@ export const toHeaderMap = (headers: HeadersLike | undefined): HeaderMap | undef
 		return Object.fromEntries(headers)
 	}
 	if (isHeaderPairs(headers)) {
-		return Object.fromEntries(
-			new Headers(headers.map(([name, value]): [string, string] => [name, value])),
-		)
+		const joined = new Map<string, string>()
+		for (const [name, value] of headers) {
+			const key = name.toLowerCase()
+			const earlier = joined.get(key)
+			joined.set(key, earlier === undefined ? value : `${earlier}, ${value}`)
+		}
+		return Object.fromEntries(joined)
+	}
+	return headers
+}
+
+/** The headers of a request, where a later map wins, or the configuration error that names the one the runtime refuses. It has no cause. */
+export const makeHeaders = (
+	...maps: ReadonlyArray<HeadersLike | undefined>
+): Headers | CheckfuConfigError => {
+	const headers = new Headers()
+	for (const [name, value] of maps.flatMap((map) => Object.entries(toHeaderMap(map) ?? {}))) {
+		let refused = "header name"
+		try {
+			if (value !== undefined) {
+				headers.delete(name)
+			}
+			refused = `value for the ${name} header`
+			if (typeof value === "string") {
+				headers.set(name, value)
+			}
+		} catch {
+			return new CheckfuConfigError({
+				message: `Invalid ${refused}. Check it for line breaks and special characters.`,
+			})
+		}
 	}
 	return headers
 }
@@ -169,14 +197,24 @@ export const attemptMayBeDone = (error: CheckfuSdkError, method: string | undefi
 	)
 }
 
+const warnMayBeDone = ({ message, cause, transient }: APIConnectionError): APIConnectionError =>
+	new APIConnectionError({
+		message: `${message}${message.endsWith(".") ? "" : "."} ${MAY_BE_DONE}`,
+		cause,
+		transient,
+	})
+
 /** The failure of a request whose earlier attempt may have been done, when its last one was never sent. */
 export const afterUncertainAttempt = (error: CheckfuSdkError): CheckfuSdkError =>
-	error._tag === "APIConnectionError" && wasNeverSent(error)
-		? new APIConnectionError({
-				message: `${error.message} ${MAY_BE_DONE}`,
-				cause: error.cause,
-				transient: error.transient,
-			})
+	error._tag === "APIConnectionError" && wasNeverSent(error) ? warnMayBeDone(error) : error
+
+/** The failure of a request whose good answer could not be read. `method` is undefined when repeating is safe. */
+export const afterUnreadAnswer = (
+	error: CheckfuSdkError,
+	method: string | undefined,
+): CheckfuSdkError =>
+	error._tag === "APIConnectionError" && method !== undefined && isWrite(method)
+		? warnMayBeDone(error)
 		: error
 
 export const isRedirectStatus = (status: number): boolean =>

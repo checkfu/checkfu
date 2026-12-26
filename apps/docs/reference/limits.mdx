@@ -7,19 +7,25 @@ Limits are identical across deployments, except where a row names a deployment s
 
 ## Request bodies
 
-| Endpoint                                                            | Max bytes                      |
-| :------------------------------------------------------------------ | :----------------------------- |
-| Default                                                             | 163,840 (160 KiB)              |
-| `POST /v1/agents`, `POST /v1/agents/{agent_id}`                     | 2,960,128                      |
-| `POST /v1/sessions`                                                 | 2,097,152 (2 MiB)              |
-| `POST /v1/sessions/{session_id}/events`                             | 802,816 (784 KiB)              |
-| `POST /v1/artifacts`, `POST /v1/artifacts/{artifact_id}/versions`   | 16,183,296                     |
-| `POST /v1/files` (raw / multipart)                                  | 104,857,600 (100 MiB) / 16 MiB |
-| `POST /v1/files/uploads` (in parts of 8 MiB, completed within 24 h) | 524,288,000 (500 MiB)          |
-| `PUT /v1/environments/{environment_id}/work/{item_id}/output`       | 16,777,216 (16 MiB)            |
-| `POST /v1/incoming/{binding_id}` (incoming bindings and Channels)   | 65,536 (64 KiB)                |
-| Memory create and update                                            | 616,384                        |
-| MCP `POST /mcp`                                                     | 16,248,832                     |
+| Endpoint                                                                                                                                                                 | Max bytes                      |
+| :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------- |
+| Default                                                                                                                                                                  | 163,840 (160 KiB)              |
+| `POST /v1/agents`, `POST /v1/agents/{agent_id}`, `PUT /v1/agents/by-key/{key}`                                                                                           | 2,960,128                      |
+| `POST /v1/environments`, `POST /v1/environments/{environment_id}`, `POST /v1/environments/import-dockerfile`                                                             | 2,097,152 (2 MiB)              |
+| `POST /v1/sessions`, `POST /v1/runs`, `POST /v1/sessions/{session_id}/runs`                                                                                              | 2,097,152 (2 MiB)              |
+| `POST /v1/sessions/{session_id}/runtime`, `POST /v1/sessions/{session_id}/token`, `POST /v1/sessions/{session_id}/import-history`                                        | 2,097,152 (2 MiB)              |
+| `POST /v1/sessions/{session_id}/fork`, `POST /v1/sessions/{session_id}/replay`, `POST /v1/sessions/{session_id}/compact`, `POST /v1/sessions/{session_id}/reset-context` | 2,097,152 (2 MiB)              |
+| `POST /v1/sessions/{session_id}/workspace/files`, `POST /v1/sessions/{session_id}/workspace/restore`                                                                     | 2,097,152 (2 MiB)              |
+| `POST /v1/agents/{agent_id}/message`, `POST /v1/agents/{agent_id}/instruction_suggestions/test`                                                                          | 2,097,152 (2 MiB)              |
+| `POST /v1/eval_sets`, `POST /v1/eval_sets/{eval_set_id}`                                                                                                                 | 2,097,152 (2 MiB)              |
+| `POST /v1/sessions/{session_id}/events`                                                                                                                                  | 802,816 (784 KiB)              |
+| `POST /v1/artifacts`, `POST /v1/artifacts/{artifact_id}/versions`                                                                                                        | 16,183,296                     |
+| `POST /v1/files` (raw / multipart)                                                                                                                                       | 104,857,600 (100 MiB) / 16 MiB |
+| `POST /v1/files/uploads` (in parts of 8 MiB, completed within 24 h)                                                                                                      | 524,288,000 (500 MiB)          |
+| `PUT /v1/environments/{environment_id}/work/{item_id}/output`                                                                                                            | 16,777,216 (16 MiB)            |
+| `POST /v1/incoming/{binding_id}` (incoming bindings and Channels)                                                                                                        | 65,536 (64 KiB)                |
+| `POST /v1/memory_stores/{memory_store_id}/memories`, `POST /v1/memory_stores/{memory_store_id}/memories/{memory_id}`                                                     | 616,384                        |
+| MCP `POST /mcp`                                                                                                                                                          | 16,248,832                     |
 
 ## Lists and metadata
 

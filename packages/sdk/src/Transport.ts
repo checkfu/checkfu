@@ -32,6 +32,7 @@ import {
 	checkWorkspaceId,
 	errorBodyLine,
 	idempotencyKeyRefusal,
+	makeHeaders,
 	makeLogger,
 	isRedirectStatus,
 	keyFunctionAnswerError,
@@ -552,7 +553,16 @@ export const makeAuthorizedHttpClient = (
 				let next = HttpClientRequest.bearerToken(request, bearer)
 				next = applyHeaders(next, defaultHeaders)
 				next = applyHeaders(next, meta?.headers)
-				return next
+				const refused = makeHeaders(next.headers)
+				return refused instanceof CheckfuConfigError
+					? yield* new HttpClientError.HttpClientError({
+							reason: new HttpClientError.TransportError({
+								request,
+								cause: refused,
+								description: refused.message,
+							}),
+						})
+					: next
 			}),
 		),
 	)

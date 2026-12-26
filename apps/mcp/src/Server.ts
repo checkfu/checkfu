@@ -717,6 +717,14 @@ const makeCodeMode = (
 					}
 					const files = yield* read(`${path}/artifacts`, { kind: changes })
 					const file = isFileList(files) ? files.data[0] : undefined
+					if (file === undefined && changes === "patch") {
+						return yield* Effect.fail(
+							toolError(
+								"invalid_request_error",
+								'This task has no patch, as when its history has a merge. Ask for changes: "diff".',
+							),
+						)
+					}
 					return {
 						...task,
 						changes: file === undefined ? null : yield* readFileText(client, file.id),
