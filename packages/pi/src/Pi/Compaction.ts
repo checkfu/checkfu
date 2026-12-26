@@ -21,7 +21,7 @@ import {
 	hook,
 	ROOT_CONVERSATION_ID,
 } from "@earendil-works/pi-durable"
-import type { Extension, Harness, Registry } from "@earendil-works/pi-durable"
+import type { ContextView, Extension, Harness, Registry } from "@earendil-works/pi-durable"
 import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
 import { truncateText } from "../Protocol/TextBounds.ts"
 import {
@@ -82,36 +82,68 @@ const requestTokens = (message: Message): number =>
 		? message.usage.input + message.usage.cacheRead + message.usage.cacheWrite
 		: 0
 
+const estimatedTokens = (messages: ReadonlyArray<Message>): number =>
+	messages.reduce((tokens, message) => tokens + estimateMessageTokens(message), 0)
+
+/** Pi's estimate of a part of the context over what the provider counted for it, once a request took more than `budget`. */
+const estimatePerCounted = (
+	view: ContextView,
+	systemContext: string,
+	budget: number,
+): number | undefined => {
+	const { entries, contributions, head, messages } = view
+	const counts = messages.map(requestTokens)
+	const newest = counts.findLastIndex((tokens) => tokens > 0)
+	const answer = messages[newest]
+	const counted = counts[newest]
+	if (answer === undefined || counted === undefined || counted <= budget) {
+		return undefined
+	}
+	const entry = entries.findLast((_, index) => contributions[index]?.includes(answer))
+	if (entry !== undefined && (head === undefined || entry.id > head.id)) {
+		const estimated = estimatedTokens(messages.slice(0, newest)) + estimateTextTokens(systemContext)
+		return estimated / counted
+	}
+	// Kept and copied answers were counted with what stood before them then. Two counts differ by what is between them.
+	let first = newest
+	let start = counted
+	for (let index = newest - 1; index >= 0; index -= 1) {
+		const tokens = counts[index] ?? 0
+		if (tokens >= start) {
+			break
+		}
+		if (tokens > 0) {
+			first = index
+			start = tokens
+		}
+	}
+	return first === newest
+		? undefined
+		: estimatedTokens(messages.slice(first, newest)) / (counted - start)
+}
+
 /**
  * The kept tail of the conversation in Pi's estimate, which counts 3.5 characters a token. Text that takes more tokens
- * gets a smaller number, by what the provider counted for the newest request, so that the tail stays within
- * `compactionTailBudgetTokens`. A request within that budget says little about the text: the last tail stays then.
+ * gets a smaller number, by what the provider counted, so that the tail stays within `compactionTailBudgetTokens`.
+ * The last tail stays when nothing was counted, and when `lastTurnTokens`, all that the last turn's requests took, is
+ * within that budget: the context is then too small to summarize, and is not read.
  */
-export const keptTailTokens = async (pi: Harness, contextWindowTokens: number): Promise<number> => {
+export const keptTailTokens = async (
+	pi: Harness,
+	contextWindowTokens: number,
+	lastTurnTokens = 0,
+): Promise<number> => {
 	const budget = compactionTailBudgetTokens(contextWindowTokens)
 	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
 	if (conversation === undefined) {
 		return budget
 	}
-	const current = await conversation.context(BACKGROUND_CONTEXT)
-	const newest = current.entries.findLast((_, index) =>
-		current.contributions[index]?.some((message) => requestTokens(message) > 0),
-	)
-	if (newest !== undefined) {
-		// A summary changes what came before the answer, so the request is read as it was then.
-		const { messages } = await conversation.context(BACKGROUND_CONTEXT, { at: newest.id })
-		const answer = messages.findLastIndex((message) => requestTokens(message) > 0)
-		const answered = messages[answer]
-		const counted = answered === undefined ? 0 : requestTokens(answered)
-		if (counted > budget) {
-			const system = await pi.snapshot(SessionSystemContext, BACKGROUND_CONTEXT)
-			const estimated = messages
-				.slice(0, answer)
-				.reduce(
-					(tokens, message) => tokens + estimateMessageTokens(message),
-					estimateTextTokens(system?.text ?? ""),
-				)
-			return Math.max(1, Math.floor(budget * Math.min(1, estimated / counted)))
+	if (lastTurnTokens === 0 || lastTurnTokens > budget) {
+		const system = await pi.snapshot(SessionSystemContext, BACKGROUND_CONTEXT)
+		const view = await conversation.context(BACKGROUND_CONTEXT)
+		const share = estimatePerCounted(view, system?.text ?? "", budget)
+		if (share !== undefined) {
+			return Math.max(1, Math.floor(budget * Math.min(1, share)))
 		}
 	}
 	const last = (await conversation.agent(BACKGROUND_CONTEXT)).compaction?.keepRecentTokens

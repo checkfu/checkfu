@@ -455,11 +455,11 @@ const admitPiTurnUnderWay = (
 					if (submitted) {
 						return true
 					}
-					const configureRoot = async () => {
+					const configureRoot = async (lastTurnTokens?: number) => {
 						const tail =
 							resolvedModel === undefined
 								? undefined
-								: await keptTailTokens(pi, resolvedModel.contextWindow)
+								: await keptTailTokens(pi, resolvedModel.contextWindow, lastTurnTokens)
 						await backend.ensureRoot(agentWith(tail))
 					}
 					const hasRoot =
@@ -470,6 +470,7 @@ const admitPiTurnUnderWay = (
 					if (backend.isCancelled(operationId)) {
 						return false
 					}
+					let lastTurnTokens: number | undefined
 					while (true) {
 						const turnState = await beginTurnUsage(
 							pi,
@@ -492,10 +493,11 @@ const admitPiTurnUnderWay = (
 							finalizedPrevious = turnState.operationId
 							continue
 						}
+						lastTurnTokens = turnState.lastTurnTokens
 						break
 					}
 					if (hasRoot) {
-						await configureRoot()
+						await configureRoot(lastTurnTokens)
 					}
 					if (backend.isCancelled(operationId)) {
 						await settleTurnUsage(pi, operationId)
