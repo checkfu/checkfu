@@ -668,7 +668,7 @@ it.skipIf(!required && !chrome)(
 						await withDashboard(
 							forward,
 							(origin) =>
-								withChrome(chrome, async ({ evaluate, send, onEvent }) => {
+								withChrome(chrome, async ({ evaluate, send, onEvent, reload }) => {
 									const click = (label: string) =>
 										until(
 											() =>
@@ -804,14 +804,14 @@ it.skipIf(!required && !chrome)(
 									onEvent("Page.javascriptDialogOpening", (event) => {
 										beforeUnload = event
 									})
-									const reload = send("Page.reload")
+									const reloading = reload()
 									expect(
 										await until(() => beforeUnload, "the unsaved Session warning"),
 									).toMatchObject({
 										type: "beforeunload",
 									})
 									await send("Page.handleJavaScriptDialog", { accept: true })
-									await reload
+									await reloading
 									await until(
 										() =>
 											evaluate<boolean>(`performance.timeOrigin !== ${originalDocument} && (${archivedNotice}) &&

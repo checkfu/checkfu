@@ -139,7 +139,7 @@ it.skipIf(!required && !chrome).each([
 				return Response.json({ data: readRows.get(pathname) ?? [], next_page: null })
 			},
 			(origin) =>
-				withChrome(chrome, async ({ evaluate, send }) => {
+				withChrome(chrome, async ({ evaluate, send, reload }) => {
 					await send("Page.navigate", {
 						url: `${origin}/integrations?view=catalog&category=channel`,
 					})
@@ -213,7 +213,7 @@ it.skipIf(!required && !chrome).each([
 					await receipt()
 					expect(await evaluate<string>("document.body.innerText")).not.toContain(signingSecret)
 					expect(await evaluate<string>("document.body.innerText")).not.toContain(replySecret)
-					await send("Page.reload")
+					await reload()
 					await receipt()
 					await click("Revoke")
 					await click("Revoke channel")

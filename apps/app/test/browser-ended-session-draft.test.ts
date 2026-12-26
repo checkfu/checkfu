@@ -16,7 +16,7 @@ it.skipIf(!required && !chrome)(
 			async () => Response.json({ data: [], next_page: null }),
 			(origin) =>
 				withChrome(chrome, async (browser) => {
-					const { evaluate, onEvent, send } = browser
+					const { evaluate, onEvent, send, reload } = browser
 					const questions: Array<unknown> = []
 					await send("Page.navigate", { url: origin + "/environments/new" })
 					await enterDashboardKey(browser, key)
@@ -33,10 +33,10 @@ it.skipIf(!required && !chrome)(
 					await send("Input.insertText", { text: "Unsaved environment" })
 
 					onEvent("Page.javascriptDialogOpening", (question) => questions.push(question))
-					const reload = send("Page.reload")
+					const reloading = reload()
 					await until(() => questions.length === 1, "the question before a reload")
 					await send("Page.handleJavaScriptDialog", { accept: false })
-					await reload
+					await reloading
 					expect(await evaluate<string>(`document.getElementById("environment-name").value`)).toBe(
 						"Unsaved environment",
 					)

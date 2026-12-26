@@ -180,7 +180,7 @@ it.skipIf(!required && !chrome)(
 					}
 					await withDashboard(dashboardFetch, (origin) =>
 						withChrome(chrome, async (browser) => {
-							const { send, evaluate } = browser
+							const { send, evaluate, reload } = browser
 							const { saveWorkflow } = connectionControls(browser)
 							const click = (label: string) =>
 								until(
@@ -653,7 +653,7 @@ it.skipIf(!required && !chrome)(
 							})
 							const queued = await client.automations.run(automation.id)
 							expect((await client.automationRuns.retrieve(queued.id)).steps[0]?.exit).toBe("no")
-							await send("Page.reload")
+							await reload()
 							await until(
 								() =>
 									evaluate<boolean>(`(() => {
@@ -842,7 +842,7 @@ it.skipIf(!required && !chrome)(
 									saved.polling.cursor_parameter === "offset"
 								)
 							}, "saving the event and polling triggers")
-							await send("Page.reload")
+							await reload()
 							await see("memory_store.created")
 							await see("Every 86400 seconds")
 							const beforeCatalog = await client.automations.retrieve(automation.id)
@@ -871,7 +871,7 @@ it.skipIf(!required && !chrome)(
 								revision: beforeCatalog.revision,
 								polling: catalogPoll,
 							})
-							await send("Page.reload")
+							await reload()
 							await click("Edit triggers")
 							await until(
 								() =>

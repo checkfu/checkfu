@@ -139,7 +139,7 @@ it.skipIf(!required && !chrome)(
 								browserFetch,
 								(origin) =>
 									withChrome(chrome, async (browser) => {
-										const { send, evaluate, onDownloadProgress } = browser
+										const { send, evaluate, onDownloadProgress, reload } = browser
 										const { fill } = connectionControls(browser)
 										const contains = (text: string) =>
 											until(
@@ -474,7 +474,7 @@ it.skipIf(!required && !chrome)(
 										expect(transcriptPages.slice(since).some((cursor) => cursor !== null)).toBe(
 											true,
 										)
-										await send("Page.reload")
+										await reload()
 										await focusProducingTurn()
 										await until(
 											() =>

@@ -74,7 +74,7 @@ it.skipIf(!required && !chrome)(
 				forward,
 				(origin) =>
 					withChrome(chrome, async (browser) => {
-						const { send, evaluate } = browser
+						const { send, evaluate, reload } = browser
 						await send("Emulation.setDeviceMetricsOverride", {
 							width: 390,
 							height: 844,
@@ -189,7 +189,7 @@ it.skipIf(!required && !chrome)(
 						await click("main a", "Sessions")
 						await click(sessionRow, name)
 						await renamedHeading()
-						await send("Page.reload")
+						await reload()
 						await renamedHeading()
 						await transcript("Waiting on you")
 						await click("main button", "Archive")

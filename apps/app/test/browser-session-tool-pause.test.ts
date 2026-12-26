@@ -63,7 +63,7 @@ it.skipIf(!required && !chrome)(
 				forward,
 				(origin) =>
 					withChrome(chrome, async (browser) => {
-						const { send, evaluate } = browser
+						const { send, evaluate, reload } = browser
 						await send("Emulation.setDeviceMetricsOverride", {
 							width: 390,
 							height: 844,
@@ -107,14 +107,6 @@ it.skipIf(!required && !chrome)(
 								label,
 							)
 							await send("Input.insertText", { text: value })
-						}
-						const reload = async () => {
-							const before = await evaluate<number>("performance.timeOrigin")
-							await send("Page.reload", { ignoreCache: true })
-							await until(
-								() => evaluate<boolean>(`performance.timeOrigin !== ${before}`),
-								"new page",
-							)
 						}
 						await send("Page.navigate", { url: `${origin}/sessions/${session.id}` })
 						await enterDashboardKey(browser, TEST_API_KEY)
@@ -169,7 +161,7 @@ it.skipIf(!required && !chrome)(
 							() => evaluate<boolean>(`location.pathname === '/sessions/${session.id}'`),
 							"the selected Session",
 						)
-						await reload()
+						await reload({ ignoreCache: true })
 						await see("Waiting on you")
 						expect(await read()).not.toContain(preamble)
 						expect(await read()).not.toContain("Turn 1 ended")
@@ -304,7 +296,7 @@ it.skipIf(!required && !chrome)(
 								tool_results: [{ ...call, text: result, is_error: false }],
 							},
 						])
-						await reload()
+						await reload({ ignoreCache: true })
 						await see(reply)
 						await see("Turn 1 ended")
 						const saved = await read()
