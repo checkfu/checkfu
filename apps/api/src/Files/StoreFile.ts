@@ -102,6 +102,10 @@ export const makeCommitFile = Effect.gen(function* () {
 		if (created.status === "reservation_lapsed") {
 			return busy
 		}
+		if (created.status === "session_deleted") {
+			yield* releaseReservation(workspaceId, id, reservation)
+			return busy
+		}
 		if (created.status === "origin_incomplete") {
 			yield* releaseReservation(workspaceId, id, reservation)
 			return yield* Effect.die(new Error(`File ${id} origin is incomplete.`))

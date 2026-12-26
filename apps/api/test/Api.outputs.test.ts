@@ -61,6 +61,9 @@ interface SessionBody {
 
 const OUTPUTS = "/mnt/session/outputs"
 
+const PNG =
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
 const ATTEMPTS = 2
 const SAVE_CUT_OFF = "400 millis"
 
@@ -1222,5 +1225,77 @@ describe("A session's outputs", () => {
 					}
 					expect(yield* outputs(session.id)).toMatchObject({ turn: 1, status: "saved" })
 				}),
+		))
+
+	it.each([
+		["a delete", ["DELETE"]],
+		["an archive and a delete", ["POST", "DELETE"]],
+	])("stores no output of a session after %s, when its save was still running", (_, methods) =>
+		withSessions((apiFetch, { workspaceFiles, fileStore, savedTurns, onTurn, createSession }) =>
+			Effect.gen(function* () {
+				const session = yield* createSession
+				onTurn(() => void workspaceFiles(session.id).set(`${OUTPUTS}/a.txt`, "late"))
+				const storing = Promise.withResolvers<void>()
+				const release = Promise.withResolvers<void>()
+				fileStore.setBeforeStore(
+					Effect.promise(() => {
+						storing.resolve()
+						return release.promise
+					}),
+				)
+				yield* sendAndSettle(apiFetch, session.id, ["Write it."], 1)
+				yield* Effect.promise(() => storing.promise)
+				for (const method of methods) {
+					const path = `/v1/sessions/${session.id}${method === "POST" ? "/archive" : ""}`
+					expect((yield* request(apiFetch, method, path)).status).toBe(200)
+				}
+				release.resolve()
+				while (savedTurns.length === 0) {
+					yield* Effect.sleep("5 millis")
+				}
+				for (const query of ["", `?session_id=${session.id}`]) {
+					const listed = yield* json<{ data: ReadonlyArray<unknown> }>(
+						yield* request(apiFetch, "GET", `/v1/files${query}`),
+					)
+					expect(listed.data).toEqual([])
+				}
+				expect(fileStore.objects.size).toBe(0)
+			}),
+		),
+	)
+
+	it("stores no image of a message that arrives while its session is deleted", () =>
+		withSessions((apiFetch, { fileStore, createSession }) =>
+			Effect.gen(function* () {
+				const session = yield* createSession
+				const storing = Promise.withResolvers<void>()
+				const release = Promise.withResolvers<void>()
+				fileStore.setBeforeStore(
+					Effect.promise(() => {
+						storing.resolve()
+						return release.promise
+					}),
+				)
+				const send = request(apiFetch, "POST", `/v1/sessions/${session.id}/events`, {
+					events: [
+						{
+							type: "user.message",
+							content: [
+								{
+									type: "image",
+									source: { type: "base64", media_type: "image/png", data: PNG },
+								},
+							],
+						},
+					],
+				})
+				const sending = yield* Effect.forkChild(send)
+				yield* Effect.promise(() => storing.promise)
+				expect((yield* request(apiFetch, "DELETE", `/v1/sessions/${session.id}`)).status).toBe(200)
+				release.resolve()
+				expect((yield* Fiber.join(sending)).status).toBe(503)
+				expect((yield* send).status).toBe(404)
+				expect(fileStore.objects.size).toBe(0)
+			}),
 		))
 })
