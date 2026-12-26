@@ -56,6 +56,7 @@
 	"scripts": {
 		"generate": "bun tools/forge/src/Generate.ts",
 		"generate:check": "bun tools/forge/src/Generate.ts --check",
+		"openapi:size": "bun tools/forge/src/OpenApiSize.ts",
 		"surface:check": "bun tools/forge/src/CheckPublicSurface.ts",
 		"surface:update": "bun tools/forge/src/CheckPublicSurface.ts --update && oxfmt tools/forge/public-surface.snapshot.json",
 		"checkfu": "BUN_OPTIONS= bun --no-env-file --config=apps/cli/bunfig.toml apps/cli/src/main.ts",
