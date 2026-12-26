@@ -282,6 +282,19 @@ export const SessionOutput = Html.component({
 				files.length === 0
 					? null
 					: h.div.attrs(sx(styles.stack)).children(
+							files.length <= FILES_SHOWN
+								? null
+								: h.p
+										.attrs(sx(ui.hint))
+										.children(
+											`The first ${FILES_SHOWN} of ${files.length} files. `,
+											actionLink(
+												h,
+												library,
+												Message.Navigate({ href: library }),
+												"outline",
+											).children("See all files of this session"),
+										),
 							h.ul.attrs(sx(styles.files)).children(
 								files.slice(0, FILES_SHOWN).map((file) => {
 									const sessionHref = hrefWith("/sessions/new", {
@@ -384,19 +397,6 @@ export const SessionOutput = Html.component({
 										)
 								}),
 							),
-							files.length <= FILES_SHOWN
-								? null
-								: h.p
-										.attrs(sx(ui.hint))
-										.children(
-											`The first ${FILES_SHOWN} of ${files.length} files. `,
-											actionLink(
-												h,
-												library,
-												Message.Navigate({ href: library }),
-												"outline",
-											).children("See all files of this session"),
-										),
 						)
 			return h.div.attrs(sx(styles.stack)).children(
 				h.props.heading === null &&
