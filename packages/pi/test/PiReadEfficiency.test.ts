@@ -1323,6 +1323,9 @@ describe("settleOrPause event-driven observeTaskGraph", () => {
 				const recovered = await Effect.runPromise(recoverPiDurableTurn(backend, operationId))
 				expect(recovered).toMatchObject({ ok: "paused", calls: paused.calls })
 				const call = paused.calls[0]
+				if (call === undefined) {
+					throw new Error("Expected the paused turn to name its call.")
+				}
 				await Effect.runPromise(
 					answerPiDurableCall(backend, call.tool_use_id, {
 						type: "result",

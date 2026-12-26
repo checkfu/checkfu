@@ -281,6 +281,19 @@ export const renderTemplate = (
 	steps: ReadonlyArray<AutomationRunStep> = [],
 ): string => textOf(resolveTemplate(template, context, steps))
 
+/** The template's references, as written, that name no field. One that finds null or empty text is not listed. */
+const absentIn = (
+	template: string,
+	context: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+): ReadonlyArray<string> => [
+	...new Set(
+		(parseTemplate(template) ?? []).flatMap((part) =>
+			part.kind === "reference" && find(context, steps, part) === undefined ? [part.written] : [],
+		),
+	),
+]
+
 /** Why a step cannot run: these templates read an output that was erased. A step kept without its output still has the reference. */
 export const erasedOutputRead = (
 	templates: ReadonlyArray<string>,
@@ -1348,7 +1361,9 @@ export const graphProblems = (
 	}
 	const { order, reached, cyclic } = graphOrder(graph)
 	if (cyclic) {
-		return ["A node cannot lead back to itself."]
+		return [
+			'A node cannot lead back to itself. To repeat steps, lead back from the exit that "repeat" names on an if or decide node.',
+		]
 	}
 	const unreachable = ids.filter((id) => !reached.has(id))
 	if (unreachable.length > 0) {
@@ -1487,6 +1502,8 @@ interface RenderedAutomationWait {
 	readonly kind: "delay" | "approval" | "signal"
 	readonly seconds: number
 	readonly message: string | null
+	/** The message's references that had no value, left out when there are none. */
+	readonly absent_references?: ReadonlyArray<string>
 }
 
 interface RenderedAutomationChild {
@@ -3009,6 +3026,7 @@ export const walkGraph = <R>(
 					yield* append({ node: id, type: node.type, exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				}
+				const absent = node.type === "approve" ? absentIn(node.message, context(), inputs) : []
 				const request: RenderedAutomationWait =
 					node.type === "wait"
 						? "for" in node
@@ -3018,6 +3036,7 @@ export const walkGraph = <R>(
 								kind: "approval" as const,
 								seconds: node.timeout ?? DEFAULT_WORKFLOW_WAIT_SECONDS,
 								message: renderTemplate(node.message, context(), inputs),
+								...(absent.length === 0 ? {} : { absent_references: absent }),
 							}
 				if (request.message !== null && !fitsResult(request.message)) {
 					return {

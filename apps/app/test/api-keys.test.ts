@@ -66,6 +66,7 @@ it("creates a key, shows its secret once, and archives a key after confirmation"
 	await click(page.getByRole("button", { name: "Archive key" }))
 	await waitFor(() => expect(page.queryByText("Deploy bot")).toBeNull())
 	expect(sent.some(({ path }) => path === "/v1/api_keys/key_0001/archive")).toBe(true)
+	expect(page.getByRole("status").textContent).toBe("Archived “Deploy bot”.")
 })
 
 it("tells a named key that only the root key can manage API keys", async () => {

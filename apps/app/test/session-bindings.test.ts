@@ -75,8 +75,7 @@ const chosen = (picked: JsonVaultCredential) => ({
 	vault_id: picked.vault_id,
 })
 
-const AMBIGUOUS =
-	'More than one credential matches MCP server "github". Name one in mcp_server_credentials.'
+const AMBIGUOUS = String.raw`More than one credential matches MCP server "github": vcrd_work ("MCP server \"linear\""), vcrd_personal (needs a new sign-in). Archive the one that needs a new sign-in, or name one in mcp_server_credentials.`
 const NETWORK =
 	'MCP server "linear" (mcp.linear.app) is not allowed by the environment\'s network rules.'
 

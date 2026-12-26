@@ -6,10 +6,12 @@ import type {
 } from "@checkfu/sdk/Api"
 import { decodeApiErrorEnvelope, isAPIStatusError, isApiErrorEnvelope } from "@checkfu/sdk/Errors"
 import type { CheckfuSdkError } from "@checkfu/sdk/Errors"
+import { requestSchemaMessage } from "@checkfu/sdk/RequestFields"
 import {
 	streamApiSse as sdkStreamApiSse,
 	streamSessionEvents as sdkStreamSessionEvents,
 } from "@checkfu/sdk/Sse"
+import { SseFollow } from "@checkfu/sdk/SseFollow"
 import type {
 	ApiSseStreamConfig,
 	StreamSessionEventsOptions,
@@ -40,6 +42,7 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
+import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import {
 	NOT_FOUND_EXIT_CODE,
@@ -51,11 +54,13 @@ import {
 	formatClientError,
 	httpFailure,
 	interrupted,
+	isWrite,
 	networkFailure,
 } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
 import { COMMAND, LOGIN_COMMAND } from "./Invocation.ts"
 import type { SavedConnection } from "./SavedConnection.ts"
+import { writeStderrLine } from "./TerminalOutput.ts"
 
 export { DEFAULT_API_URL }
 export type { SessionEvent as SessionStreamEvent, UnknownSessionEvent }
@@ -147,17 +152,20 @@ export const serverHint = (
 	failure: CliFailure,
 	{ url, from, keyFrom }: ServerInUse,
 ): string | undefined => {
+	const said = `The server is ${url} (${ADDRESS_SOURCE[from]}).`
 	switch (failure.server) {
 		case undefined:
 			return undefined
+		case "address_of_write":
+			return said
 		case "address":
-			return `The server is ${url} (${ADDRESS_SOURCE[from]}). ${
+			return `${said} ${
 				from === "flag" || from === "env"
 					? "Correct the address and run the command again."
 					: `Run \`${LOGIN_COMMAND}\` to use another one.`
 			}`
 		case "refused_key":
-			return `The server is ${url} (${ADDRESS_SOURCE[from]}). ${
+			return `${said} ${
 				keyFrom === "env"
 					? "It refused the key in CHECKFU_API_KEY. Export a key of that server."
 					: `It refused the saved key. Run \`${COMMAND} --base-url ${url} login\` to save a new one.`
@@ -352,7 +360,11 @@ export interface CheckfuClient {
 const mapSdkStreamError = (err: CheckfuSdkError): CliFailure => {
 	if (isAPIStatusError(err)) {
 		if (isApiErrorEnvelope(err.body)) {
-			return formatApiErrorEnvelope(err.body, err.status)
+			// The error's own message also says how to resume.
+			return formatApiErrorEnvelope(
+				{ ...err.body, error: { ...err.body.error, message: err.message } },
+				err.status,
+			)
 		}
 		return httpFailure(err.status, err.message)
 	}
@@ -364,6 +376,23 @@ const mapSdkStreamError = (err: CheckfuSdkError): CliFailure => {
 	}
 	return err.retryable ? networkFailure(err.message) : failure(err.message)
 }
+
+/** Tells a person or a log that a stream reconnects, and how to go on with `command` once it gives up. */
+export const followedBy =
+	(command: string) =>
+	<A, E, R>(events: Stream.Stream<A, E, R>): Stream.Stream<A, E, R | Stdio.Stdio> =>
+		Stream.unwrap(
+			Effect.map(Effect.service(Stdio.Stdio), (stdio) =>
+				Stream.provideService(events, SseFollow, {
+					onLost: writeStderrLine("No connection to the event stream. Trying again.").pipe(
+						Effect.provideService(Stdio.Stdio, stdio),
+						Effect.ignore,
+					),
+					resumeAdvice: (sessionId, seq) =>
+						`To go on after the last event, run ${COMMAND} ${command} --session-id ${sessionId} --after ${seq}.`,
+				}),
+			),
+		)
 
 const streamApiSse = <Event>(config: ApiSseStreamConfig<Event>): Stream.Stream<Event, CliFailure> =>
 	sdkStreamApiSse(config).pipe(Stream.mapError(mapSdkStreamError))
@@ -415,6 +444,42 @@ const withFirstAnswerLimit = (http: HttpClient.HttpClient, limit: Duration.Durat
 		})
 	})
 
+/**
+ * Makes a write whose good answer does not decode fail with that answer, since a schema error names no
+ * request. The client decodes an answer in the fiber that got it.
+ */
+const makeWriteAnswers = () => {
+	const answers = new WeakMap<object, HttpClientResponse.HttpClientResponse>()
+	return {
+		keep: <E, R>(http: HttpClient.HttpClient.With<E, R>) =>
+			HttpClient.tap(http, (response) =>
+				Effect.withFiber((fiber) => {
+					answers.set(fiber, response)
+					return Effect.void
+				}),
+			),
+		name: <A, E, R>(
+			decoded: Effect.Effect<A, E, R>,
+		): Effect.Effect<A, E | HttpClientError.HttpClientError, R> =>
+			Effect.withFiber((fiber) => {
+				const response = answers.get(fiber)
+				return response === undefined || !isWrite(response.request)
+					? decoded
+					: Effect.mapError(decoded, (error) =>
+							Schema.isSchemaError(error)
+								? new HttpClientError.HttpClientError({
+										reason: new HttpClientError.DecodeError({
+											request: response.request,
+											response,
+											description: requestSchemaMessage(error),
+										}),
+									})
+								: error,
+						)
+			}),
+	}
+}
+
 export const makeCheckfuClient = <R = never>(
 	baseUrlFlag: Option.Option<string>,
 	loadSaved: LoadSaved<R> = Effect.succeedNone,
@@ -449,9 +514,11 @@ export const makeCheckfuClient = <R = never>(
 				`Unexpected HTTP ${status} redirect (redirects are not followed). Check --base-url.`,
 		})
 
+		const writeAnswers = makeWriteAnswers()
 		const api = yield* makeCheckfuHttpApiClientWith({
 			baseUrl,
-			httpClient: authedHttpClient,
+			httpClient: writeAnswers.keep(authedHttpClient),
+			transformResponse: writeAnswers.name,
 		})
 
 		const generateIdempotencyKey = sdkGenerateIdempotencyKey(random, "cli")

@@ -1103,7 +1103,7 @@ describe("Memory stores in a session", () => {
 					expect(yield* normal.memoryMounts(empty.id)).toEqual([])
 					expect(reads).toEqual([])
 					expect(yield* normal.memoryMounts(single.id)).toEqual([
-						{ name: "team-notes", access: "read_write" },
+						{ name: "team-notes", id: store.id, access: "read_write" },
 					])
 					expect(reads).toEqual([store.id])
 
@@ -1169,8 +1169,9 @@ describe("Memory stores in a session", () => {
 					expect(reads.toSorted()).toEqual(stores.map(({ id }) => id).toSorted())
 					expect(completed).toEqual(reversed.map(({ id }) => id))
 					expect(mounts).toEqual(
-						stores.map(({ name }, index) => ({
+						stores.map(({ id, name }, index) => ({
 							name: index === 0 ? "team-notes" : name,
+							id,
 							access: index >= 1 && index <= 3 ? "read_only" : "read_write",
 						})),
 					)
@@ -1696,6 +1697,72 @@ describe("Memory stores in a session", () => {
 					expect(await paths()).toEqual(["/a.md"])
 				})
 				expect(pending).toEqual({})
+			}),
+		))
+
+	it("saves files to the store they came from, or not at all, when the Agent version changes", () =>
+		withSessions((apiFetch, { sessionMemoryCalls }) =>
+			Effect.gen(function* () {
+				const post = <A>(path: string, body: Parameters<typeof request>[3]) =>
+					Effect.flatMap(request(apiFetch, "POST", path, body), json<A>)
+				const makeStore = post<StoreBody>("/v1/memory_stores", { name: "Notes" })
+				const [first, second] = [yield* makeStore, yield* makeStore]
+				const stores = (store: StoreBody) => [{ type: "memory_store", memory_store_id: store.id }]
+				const agent = yield* post<{ id: string }>("/v1/agents", {
+					name: "Agent",
+					model: "gpt-4o-mini",
+					memory_stores: stores(first),
+				})
+				const environment = yield* post<{ id: string }>("/v1/environments", { name: "Env" })
+				const session = yield* post<{ id: string }>("/v1/sessions", {
+					agent: agent.id,
+					environment_id: environment.id,
+				})
+				const memory = sessionMemoryCalls(session.id)
+				const mounted = yield* Effect.promise(() => memory.mounts())
+				expect(mounted).toMatchObject([{ name: "notes", id: first.id }])
+				const paths = (store: StoreBody) =>
+					Effect.map(
+						Effect.flatMap(
+							request(apiFetch, "GET", `/v1/memory_stores/${store.id}/memories`),
+							json<{ data: ReadonlyArray<{ path: string }> }>,
+						),
+						({ data }) => data.map(({ path }) => path),
+					)
+				const save = (path: string) =>
+					Effect.promise(() => memory.write("notes", path, "text", true, first.id))
+				expect(yield* save("/before.md")).toMatchObject({ ok: true })
+
+				yield* post(`/v1/agents/${agent.id}`, { memory_stores: stores(second) })
+				yield* post(`/v1/sessions/${session.id}`, { agent_version: 2 })
+				expect(yield* Effect.promise(() => memory.mounts())).toMatchObject([
+					{ name: "notes", id: second.id },
+				])
+				const gone = {
+					ok: false,
+					code: "EROFS",
+					message: "The session no longer has the memory store that the files in notes came from.",
+				}
+				expect(yield* save("/after.md")).toEqual(gone)
+				yield* Effect.promise(() => memory.write("notes", "/same.md", "text", true))
+				const hash = sha256("text")
+				expect(
+					yield* Effect.promise(async () => [
+						await memory.replace?.("notes", "/same.md", "other", hash, first.id),
+						await memory.remove("notes", "/same.md", hash, first.id),
+					]),
+				).toEqual([gone, gone])
+				expect(yield* paths(first)).toEqual(["/before.md"])
+				expect(yield* paths(second)).toEqual(["/same.md"])
+
+				yield* post(`/v1/memory_stores/${first.id}`, { name: "Diary" })
+				yield* post(`/v1/agents/${agent.id}`, {
+					memory_stores: [...stores(first), ...stores(second)],
+				})
+				yield* post(`/v1/sessions/${session.id}`, { agent_version: 3 })
+				expect(yield* save("/renamed.md")).toMatchObject({ ok: true })
+				expect(yield* paths(first)).toEqual(["/before.md", "/renamed.md"])
+				expect(yield* paths(second)).toEqual(["/same.md"])
 			}),
 		))
 

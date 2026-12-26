@@ -18,7 +18,6 @@ import {
 	ModelUsage,
 	ResourceId,
 	SessionEventFields,
-	SessionModelSpendLimit,
 	SessionSnapshot,
 	ToolDisplay,
 	ToolKind,
@@ -47,7 +46,6 @@ export {
 	MAX_THINKING_TEXT_LENGTH,
 	MessageText,
 	ModelUsage,
-	NonEmptyString,
 	NonNegativeInt,
 	PositiveInt,
 	ResourceId,
@@ -86,19 +84,11 @@ export const ToolCall = Schema.Struct({
 })
 export type ToolCall = typeof ToolCall.Type
 
-export const sessionModelSpendLimitFields = {
-	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),
-}
-
 export const sessionModelSpendLimitOf = ({
 	model_spend_limit_micro_usd,
 }: {
 	readonly model_spend_limit_micro_usd?: number
 }) => (model_spend_limit_micro_usd === undefined ? {} : { model_spend_limit_micro_usd })
-
-export const ModelSpendLimitChange = Schema.NullOr(SessionModelSpendLimit)
-export const ModelSpendStopReason = Schema.Literals(["budget_reached", "budget_unavailable"])
-export type ModelSpendStopReason = typeof ModelSpendStopReason.Type
 
 export const isMessageLength = (length: number): boolean =>
 	length >= 1 && length <= MAX_MESSAGE_TEXT_LENGTH
@@ -195,7 +185,7 @@ export const isToolResultJson = (value: string): boolean => Option.isSome(readCo
 export const TurnId = Schema.String.check(Schema.isMinLength(1)).pipe(Schema.brand("TurnId"))
 export type TurnId = typeof TurnId.Type
 
-export const turnKey = (session_id: SessionId, turn: number): TurnId =>
+const turnKey = (session_id: SessionId, turn: number): TurnId =>
 	TurnId.make(`${session_id}:turn:${turn}`)
 
 export const segmentKey = (session_id: SessionId, turn: number, segment: number): TurnId =>
@@ -203,13 +193,13 @@ export const segmentKey = (session_id: SessionId, turn: number, segment: number)
 		? turnKey(session_id, turn)
 		: TurnId.make(`${session_id}:turn:${turn}:seg:${segment}`)
 
-export const SessionPreviewState = Schema.Struct({
+const SessionPreviewState = Schema.Struct({
 	request_id: Schema.NullOr(Schema.String),
 	stopped_request_id: Schema.NullOr(Schema.String),
 	finished_message_id: Schema.NullOr(Schema.String),
 	finished_thinking_id: Schema.NullOr(Schema.String),
 })
-export type SessionPreviewState = typeof SessionPreviewState.Type
+type SessionPreviewState = typeof SessionPreviewState.Type
 
 /** The newest agent version the session's channel could not move it to, and when it last tried, in epoch milliseconds. */
 export const RefusedAgentUpdate = Schema.Struct({
@@ -231,10 +221,3 @@ export const SessionViewSnapshot = Schema.Struct({
 	refused_agent_update: Schema.optionalKey(RefusedAgentUpdate),
 })
 export type SessionViewSnapshot = typeof SessionViewSnapshot.Type
-
-export const emptySessionPreview: SessionPreviewState = {
-	request_id: null,
-	stopped_request_id: null,
-	finished_message_id: null,
-	finished_thinking_id: null,
-}

@@ -31,6 +31,7 @@ export const makeOAuthClientTestStore = (now: () => number = Date.now) => {
 		updateOAuthClient: (...args) => Effect.sync(() => store.update(...args)),
 		deleteOAuthClient: (...args) => Effect.sync(() => store.remove(...args)),
 		oauthClientForService: (...args) => Effect.sync(() => store.forService(...args)),
+		recordConnectSignIn: (...args) => Effect.sync(() => store.recordSignIn(...args)),
 		beginConnectSignIn: (vaultId, attempt) => Effect.sync(() => signIns(vaultId).begin(attempt)),
 		takeConnectSignIn: (vaultId, id, nonce) => Effect.sync(() => signIns(vaultId).take(id, nonce)),
 	}

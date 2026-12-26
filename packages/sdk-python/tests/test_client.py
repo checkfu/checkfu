@@ -715,6 +715,14 @@ class Calls(BothClients):
         # A second try has to send the whole file, not what the first one left.
         self.assertEqual([file.tell() for file in files], [2, 2])
 
+    async def test_starts_an_upload_again_when_the_first_answer_is_lost(self):
+        begun = dict(status_code=201, json={"id": "file_1", "part_size": 3})
+        done = [begun, dict(status_code=200, json={}), dict(status_code=201, json={"id": "file_1"})]
+        for lost in (dict(status_code=503), httpx.ReadError("cut")):
+            for result, sent, _ in await self.both([lost, *done], lambda api: api.files.upload(b"abc", filename="a")):
+                self.assertEqual(result, {"id": "file_1"})
+                self.assertEqual([r.url.path.rpartition("/")[2] for r in sent], ["uploads", "uploads", "1", "complete"])
+
     async def test_uploads_any_buffer(self):
         answers = [
             dict(status_code=201, json={"id": "file_1", "part_size": 3}),
@@ -730,6 +738,12 @@ class Calls(BothClients):
         released = threading.Event()
 
         class Server(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.do_GET()
+
+            do_PUT = do_POST
+
             def do_GET(self):
                 self.send_response(404)
                 self.send_header("Content-Type", "application/json")
@@ -752,7 +766,24 @@ class Calls(BothClients):
         async def first(events):
             return await anext(events)
 
+        async def notes(call):
+            with self.assertRaises(NotFoundError) as caught:
+                result = await asyncio.to_thread(call)
+                if inspect.isawaitable(result):
+                    await result
+            return " ".join(getattr(caught.exception, "__notes__", []))
+
         with patch("checkfu._ERROR_BODY_SECONDS", 0.2):
+            # Only the body says that the first events of a refused batch were taken.
+            for client in (Checkfu, AsyncCheckfu):
+                api = client(**config)
+                send = partial(api.sessions.events.send, "cut", body={"events": []})
+                self.assertRegex(await notes(send), "may have made this change.*pass idempotency_key='[^']+'")
+                self.assertIn("idempotency_key='mine'", await notes(partial(send, idempotency_key="mine")))
+                self.assertEqual(await notes(partial(api.automations.save_draft, "cut", body={})), "")
+                closed = api.aclose() if client is AsyncCheckfu else api.close()
+                if closed is not None:
+                    await closed
             for agent in ("stalled", "cut"):
                 with self.subTest(agent):
                     with Checkfu(**config) as api:
@@ -766,6 +797,112 @@ class Calls(BothClients):
                         with self.assertRaises(NotFoundError):
                             await asyncio.wait_for(first(api.sessions.events.stream(agent)), 5)
 
+    async def test_opens_a_silent_stream_again_after_the_last_event(self):
+        released = threading.Event()
+        asked = []
+
+        def frame(seq, kind="agent.message"):
+            return f"id: {seq}\ndata: {json.dumps({'seq': seq, 'type': kind})}\n\n".encode()
+
+        class Server(BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(httpx.URL(self.path).params.get("after"))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                if asked[-1] is not None:
+                    self.wfile.write(frame(3) + frame(4, "session.archived"))
+                    return
+                self.wfile.write(frame(1))
+                # Longer than the limit without an event, but never silent.
+                for _ in range(8):
+                    self.wfile.write(b": keepalive\n\n")
+                    released.wait(0.2)
+                self.wfile.write(frame(2) + frame(3)[:12])
+                released.wait(20)
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(released.set)
+
+        async def follow(client, config):
+            api = client(base_url=f"http://127.0.0.1:{server.server_port}", api_key="test", **config)
+            events = api.sessions.events.stream("ses_1")
+            if client is AsyncCheckfu:
+                async with api:
+                    return [event["seq"] async for event in events]
+            with api:
+                return await asyncio.to_thread(lambda: [event["seq"] for event in events])
+
+        for silence, config in ((0.8, {}), (60, {"timeout": 0.8})):
+            for client in (Checkfu, AsyncCheckfu):
+                with self.subTest(client=client.__name__, **config), patch("checkfu._STREAM_SILENCE_SECONDS", silence):
+                    asked.clear()
+                    released.clear()
+                    # Ends the silence in the server, so a client that never notices it fails here.
+                    late = threading.Timer(6, released.set)
+                    late.start()
+                    try:
+                        self.assertEqual(await follow(client, config), [1, 2, 3, 4])
+                        self.assertFalse(released.is_set(), "the client waited for the server to close")
+                    finally:
+                        late.cancel()
+                    self.assertEqual(asked, [None, "2"])
+
+    async def test_opens_a_stream_again_when_no_answer_comes(self):
+        released = threading.Event()
+        asked = []
+
+        class Server(BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(httpx.URL(self.path).params.get("after"))
+                if len(asked) == 2:
+                    released.wait(20)
+                    return
+                kind = "agent.message" if len(asked) == 1 else "session.archived"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(f"data: {json.dumps({'seq': len(asked), 'type': kind})}\n\n".encode())
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(released.set)
+
+        async def follow(client, config):
+            api = client(base_url=f"http://127.0.0.1:{server.server_port}", api_key="test", **config)
+            events = api.sessions.events.stream("ses_1")
+            if client is AsyncCheckfu:
+                async with api:
+                    return [event["seq"] async for event in events]
+            with api:
+                return await asyncio.to_thread(lambda: [event["seq"] for event in events])
+
+        for limit, config in ((0.8, {}), (0.8, {"timeout": None}), (60, {"timeout": 0.8})):
+            for client in (Checkfu, AsyncCheckfu):
+                with self.subTest(client=client.__name__, **config), patch("checkfu._STREAM_SILENCE_SECONDS", limit):
+                    asked.clear()
+                    released.clear()
+                    # Ends the wait in the server, so a client that never gives up on it fails here.
+                    late = threading.Timer(6, released.set)
+                    late.start()
+                    try:
+                        self.assertEqual(await follow(client, config), [1, 3])
+                        self.assertFalse(released.is_set(), "the client waited for the server to close")
+                    finally:
+                        late.cancel()
+                    self.assertEqual(asked, [None, "1", "1"])
+
     async def test_names_the_failure_of_an_upload_whose_file_was_closed(self):
         class Closing(io.BytesIO):
             def read(self, size=-1):
@@ -775,6 +912,19 @@ class Calls(BothClients):
         begun = dict(status_code=201, json={"id": "file_1", "part_size": 3})
         for result, _, _ in await self.both([begun], lambda api: api.files.upload(Closing(b"abc"), filename="a")):
             self.assertIsInstance(result, RuntimeError)
+            self.assertFalse(hasattr(result, "__notes__"))
+
+        class Stuck(io.BytesIO):
+            def read(self, size=-1):
+                self.seek = self.fail
+                raise RuntimeError("the disk went away")
+
+            def fail(self, *_):
+                raise OSError("cannot seek")
+
+        for result, _, _ in await self.both([begun], lambda api: api.files.upload(Stuck(b"abc"), filename="a")):
+            self.assertIsInstance(result, RuntimeError)
+            self.assertIn("cannot seek", " ".join(getattr(result, "__notes__", [])))
 
     async def test_holds_no_part_of_a_file_that_has_arrived(self):
         part = 1 << 20
@@ -1080,6 +1230,28 @@ class Reconnects(BothClients):
             self.assertEqual((result.status, len(sent)), (404, 2))
         for result, sent, _ in await self.both([dict(status_code=503)] * 6, self.follow):
             self.assertEqual((result.status, len(sent)), (503, 6))
-        for result, sent, _ in await self.both([events()] * 6, self.follow):
-            self.assertIsInstance(result, httpx.TransportError)
-            self.assertEqual(len(sent), 6)
+
+    async def test_tries_for_about_a_minute_once_open_and_then_says_how_to_resume(self):
+        advice = "To go on after the last event, call client.sessions.events.stream('ses_1', params={'after': 7})."
+        for failure in (httpx.ReadError("gone"), dict(status_code=503), events()):
+            for result, sent, waits in await self.both([numbered(7)] + [failure] * 12, self.follow):
+                self.assertIsInstance(result, (APIError, httpx.TransportError))
+                self.assertEqual(result.__notes__, [advice])
+                self.assertEqual(len(sent), 13)
+                self.assertTrue(45 < sum(waits) <= 63.5, waits)
+        for result, sent, waits in await self.both([httpx.ReadError("gone")] * 6, self.follow):
+            self.assertEqual((getattr(result, "__notes__", []), len(sent)), ([], 6))
+            self.assertLess(sum(waits), 16)
+
+    async def test_fails_at_once_when_asked_to(self):
+        def once(api):
+            return api.sessions.events.stream("ses_1", max_reconnect_attempts=0)
+
+        for result, sent, _ in await self.both([numbered(7), httpx.ReadError("gone")], once):
+            self.assertIn("params={'after': 7}", result.__notes__[0])
+            self.assertEqual(len(sent), 2)
+        for result, sent, _ in await self.both([httpx.ConnectError("refused")], once):
+            self.assertIsInstance(result, httpx.ConnectError)
+            self.assertEqual(len(sent), 1)
+        for result, _, _ in await self.both([numbered(1), numbered(2), self.ended], once):
+            self.assertEqual(self.seqs(result), [1, 2])

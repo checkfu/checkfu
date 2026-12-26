@@ -127,6 +127,7 @@ interface RunBody {
 	readonly result?: string
 	readonly steps?: ReadonlyArray<AutomationRunStep>
 	readonly first_turn?: { readonly status: string; readonly event_seq: number }
+	readonly wait?: { readonly message: string | null }
 }
 
 interface ErrorBody {
@@ -1756,8 +1757,73 @@ it(
 	},
 )
 
+it("lists only ids in a run whose session matches two credentials", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { environmentId } = yield* prerequisites(apiFetch)
+			const url = "https://tracker.example.com/v1"
+			const agent = yield* call<{ id: string }>(apiFetch, "POST", "/v1/agents", {
+				name: "Tracker",
+				model: "gpt-4o-mini",
+				tools: [
+					{
+						type: "openapi_toolset",
+						name: "tracker",
+						document: {
+							openapi: "3.1.0",
+							info: { title: "Tracker", version: "1" },
+							servers: [{ url }],
+							paths: {
+								"/issues": {
+									get: { operationId: "listIssues", responses: { "200": { description: "ok" } } },
+								},
+							},
+						},
+					},
+				],
+			})
+			expect(agent.status, JSON.stringify(agent.body)).toBe(201)
+			const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+				display_name: "Tracker",
+			})
+			const save = (display_name: string) =>
+				call<{ id: string }>(apiFetch, "POST", `/v1/vaults/${vault.body.id}/credentials`, {
+					display_name,
+					auth: {
+						type: "static_secret",
+						scope: { match: "prefix", targets: [url] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: "tracker-fixture",
+					},
+				})
+			const first = yield* save("Private account")
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Read the tracker",
+				agent: agent.body.id,
+				environment_id: environmentId,
+				initial_events: message("Read the open issues."),
+				vault_ids: [vault.body.id],
+			})
+			expect(created.status, JSON.stringify(created.body)).toBe(201)
+			const second = yield* save("Work account")
+			const fired = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${created.body.id}/run`)
+			const settled = yield* readSettledRun(
+				call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${fired.body.id}`),
+			)
+			expect(settled.body).toMatchObject({
+				status: "failed",
+				error: { type: "mcp_server_credentials_ambiguous" },
+			})
+			const told = settled.body.error?.message ?? ""
+			expect(told).toContain(first.body.id)
+			expect(told).toContain(second.body.id)
+			expect(told).not.toContain("account")
+		}),
+	))
+
 it("says in a step why its credential was refused before anything was sent", async () => {
-	const reconnect = "needs to be reconnected: its sign-in no longer works. Sign in again"
+	const reconnect =
+		"needs to be reconnected: its sign-in does not work. Replace its tokens, or sign in again and choose the credential you get in this step."
 	const busy = "The connection could not be refreshed. Try again."
 	const refusal = (type: string, message: string) => ({
 		type,
@@ -4365,6 +4431,89 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 		}),
 	))
 
+it.each(["agent", "batch"])(
+	"refuses a version the Agent of a workflow's %s step does not have",
+	(type) =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const graph = (version: number) => ({
+					start: "work",
+					nodes: {
+						work: {
+							type,
+							...(type === "batch" ? { items: "[1,2]" } : {}),
+							prompt: "Handle the item",
+							agent: { type: "agent", id: agentId, version },
+							environment_id: environmentId,
+							then:
+								type === "batch"
+									? { out: null, error: null }
+									: { done: null, needs_action: null, error: null },
+						},
+					},
+				})
+				const save = (path: string, body: unknown) =>
+					call<ErrorBody & { readonly id: string }>(apiFetch, "POST", path, body)
+				const refused = yield* save("/v1/automations", { name: "Pinned", ...graph(2) })
+				expect([refused.status, refused.body.error]).toMatchObject([
+					404,
+					{ message: `${type === "batch" ? "work: " : ""}Agent ${agentId} has no version 2.` },
+				])
+				const created = yield* save("/v1/automations", { name: "Pinned", ...graph(1) })
+				expect(created.status).toBe(201)
+				const updated = yield* save(`/v1/automations/${created.body.id}`, graph(2))
+				expect([updated.status, updated.body.error]).toEqual([404, refused.body.error])
+			}),
+		),
+)
+
+it("renames, pauses and archives an automation stored with a batch step's version its Agent does not have", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const nodes = {
+				work: {
+					type: "batch",
+					items: "[1,2]",
+					prompt: "Handle the item",
+					agent: { type: "agent", id: agentId, version: 1 },
+					environment_id: environmentId,
+					then: { out: null, error: null },
+				},
+			}
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Older",
+				start: "work",
+				nodes,
+			})
+			expect(created.status).toBe(201)
+			// An earlier release saved the step without asking whether the Agent has the version.
+			const stored = (yield* AutomationClient).forAutomation(created.body.id)
+			const config = yield* stored.getConfig()
+			if (config === null) {
+				throw new Error("The automation has no configuration.")
+			}
+			yield* stored.upsertConfig({
+				...config,
+				graphJson: config.graphJson.replace('"version":1', '"version":7'),
+			})
+
+			const path = `/v1/automations/${created.body.id}`
+			const renamed = yield* call<AutomationBody>(apiFetch, "POST", path, { name: "Newer" })
+			expect([renamed.status, renamed.body.name]).toEqual([200, "Newer"])
+			expect(renamed.body).toMatchObject({ nodes: { work: { agent: { version: 7 } } } })
+			const schedule = { type: "cron", expression: "0 9 * * *", timezone: "UTC" }
+			expect((yield* call(apiFetch, "POST", path, { schedule })).status).toBe(200)
+			for (const action of ["pause", "unpause", "archive"]) {
+				expect([action, (yield* call(apiFetch, "POST", `${path}/${action}`)).status]).toEqual([
+					action,
+					200,
+				])
+			}
+		}),
+	))
+
 it("refuses to archive or delete an agent or environment only a batch step names, until the automation is archived", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
@@ -5129,6 +5278,78 @@ it("cancels a running workflow without starting any later nodes", { timeout: 60_
 		fetch,
 	)
 })
+
+it("lists the references that left an approval message without a value", { timeout: 30_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const review = (message: string) => ({
+				type: "approve" as const,
+				message,
+				then: { approved: "done", declined: "done", timed_out: "done" },
+			})
+			const graph = {
+				start: "review",
+				nodes: {
+					review: review(
+						"Pay {{trigger.body.amount}} EUR, {{ trigger.body.amount }}, to {{trigger.body.customer.name}} for {{trigger.body.reason}}{{trigger.body.note}}?",
+					),
+					done: { type: "end" },
+				},
+			} satisfies AutomationGraph
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Refund",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Session."),
+				...graph,
+			})
+			expect(saved.status).toBe(201)
+			const automationPath = `/v1/automations/${saved.body.id}`
+			const waitOf = Effect.fnUntraced(function* (input: Schema.Json) {
+				const fired = yield* call<RunBody>(apiFetch, "POST", `${automationPath}/run_with_input`, {
+					input,
+				})
+				const path = `/v1/automation_runs/${fired.body.id}`
+				const read = yield* call<RunBody>(apiFetch, "GET", path)
+				return { path, wait: read.body.wait }
+			})
+
+			const empty = yield* waitOf({ reason: null, note: "" })
+			const wait = {
+				node: "review",
+				kind: "approval",
+				message: "Pay  EUR, , to  for ?",
+				absent_references: ["trigger.body.amount", "trigger.body.customer.name"],
+			}
+			expect(empty.wait).toMatchObject(wait)
+
+			const complete = yield* waitOf({
+				amount: 12,
+				customer: { name: "Ada" },
+				reason: "a late parcel",
+				note: null,
+			})
+			expect(complete.wait?.message).toBe("Pay 12 EUR, 12, to Ada for a late parcel?")
+			expect(complete.wait).not.toHaveProperty("absent_references")
+
+			const edited = yield* call(apiFetch, "POST", automationPath, {
+				start: "review",
+				nodes: { ...graph.nodes, review: review("Pay {{trigger.body.other}}?") },
+			})
+			expect(edited.status).toBe(200)
+			expect((yield* call<RunBody>(apiFetch, "GET", empty.path)).body.wait).toMatchObject(wait)
+
+			const approved = yield* call(apiFetch, "POST", `${empty.path}/approval`, {
+				node: "review",
+				resolution: "approved",
+			})
+			expect(approved.status).toBe(200)
+			const settled = yield* readSettledRun(call<RunBody>(apiFetch, "GET", empty.path))
+			expect(settled.body.status).toBe("succeeded")
+		}),
+	),
+)
 
 it.each(["parent cancellation", "node timeout"] as const)(
 	"stops the child waiting for approval on %s",

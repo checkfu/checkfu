@@ -17,6 +17,7 @@ import { errorMessage } from "../api.ts"
 import { readAutomationScope, scopedAutomationClient } from "../automation-write-scope.ts"
 import { WorkflowDraftEditorContext } from "../workflow-draft.ts"
 import { workflowGraph } from "../workflow-overview.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { AutomationWorkflowEditor } from "./AutomationWorkflow.ts"
 
 const styles = stylex.create({
@@ -284,6 +285,7 @@ export const AutomationWorkflowDraft = Html.component({
 							typeof definition.agent === "object" && definition.agent.version !== undefined
 								? { id: definition.agent.id, version: definition.agent.version }
 								: null,
+						environment: definition.environment_id ?? null,
 						archived: stale,
 						map: true,
 						selected: graph.start,
@@ -297,7 +299,13 @@ export const AutomationWorkflowDraft = Html.component({
 				})
 			}
 			return h.div
-				.attrs(sx(styles.stack))
+				.attrs({
+					role: "group",
+					tabindex: "-1",
+					"aria-label": "Workflow draft",
+					...sx(styles.stack),
+				})
+				.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
 				.children(
 					model.published === null
 						? null

@@ -40,8 +40,21 @@ const assets =
 		})
 	}
 
+/** Pages show a failed read at once; dashboard-fetch.test.ts covers the repeated one. */
+const notRepeated =
+	(apiFetch: typeof globalThis.fetch): typeof globalThis.fetch =>
+	async (input, init) => {
+		const answer = await apiFetch(input, init)
+		if (answer.status < 500) {
+			return answer
+		}
+		const headers = new Headers(answer.headers)
+		headers.set("x-should-retry", "false")
+		return new Response(answer.body, { status: answer.status, headers })
+	}
+
 export const withDashboard = async <A>(
-	apiFetch: typeof globalThis.fetch,
+	answers: typeof globalThis.fetch,
 	run: (origin: string) => Promise<A>,
 	apiKey = TEST_API_KEY,
 	publicApiUrl = "https://api.test",
@@ -54,6 +67,7 @@ export const withDashboard = async <A>(
 			cause: error,
 		})
 	})
+	const apiFetch = notRepeated(answers)
 	const binding = currentDashboardBinding()
 	const api =
 		binding === undefined

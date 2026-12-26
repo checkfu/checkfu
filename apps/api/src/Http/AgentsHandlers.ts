@@ -6,6 +6,7 @@ import {
 	MAX_AGENT_SKILLS_TEXT_LENGTH,
 	MAX_AGENT_SUBAGENTS_TEXT_LENGTH,
 	NO_AGENT_SUBAGENTS,
+	decodeAgentMemoryStores,
 	decodeAgentSkills,
 	encodeAgentMemoryStores,
 	decodeAgentSubagents,
@@ -83,7 +84,7 @@ import {
 	toolsetsNameServers,
 	validateBuiltinToolset,
 } from "./AgentToolInputs.ts"
-import { CheckfuApi } from "./Api.ts"
+import { CheckfuApi, statusOf } from "./Api.ts"
 import { callerMay } from "./ApiKeyAuth.ts"
 import { LIST_MODELS, makeModelCheck } from "./ModelCheck.ts"
 import { requireBackupKey } from "./ModelFallbacks.ts"
@@ -371,6 +372,9 @@ const agentVersionResource =
 		archived_at: head.archived_at === null ? null : recordedAt(head.archived_at),
 	})
 
+const memoryStoreIdOf = (store: AgentMemoryStores[number]) =>
+	store.type === "default" ? null : store.memory_store_id
+
 export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -492,16 +496,21 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			return text
 		})
 
+		const activeSubagent = Effect.fnUntraced(function* (id: string, workspaceId: WorkspaceId) {
+			const head = yield* tenants.forTenant(workspaceId).getAgentV2(AgentId.make(id))
+			if (head === null || head.status !== "active" || head.workspace_id !== workspaceId) {
+				return yield* reject(400, `Subagent ${id} is not an active agent.`)
+			}
+			return head
+		})
+
 		const listedVersion = Effect.fnUntraced(function* (
 			entry: NonNullable<AgentSubagents["agents"]>[number],
 			workspaceId: WorkspaceId,
 		) {
 			const tenant = tenants.forTenant(workspaceId)
 			const agentId = AgentId.make(entry.agent_id)
-			const head = yield* tenant.getAgentV2(agentId)
-			if (head === null || head.status !== "active" || head.workspace_id !== workspaceId) {
-				return yield* reject(400, `Subagent ${entry.agent_id} is not an active agent.`)
-			}
+			const head = yield* activeSubagent(entry.agent_id, workspaceId)
 			const version = entry.version ?? settledVersion(head)
 			if (version > head.version) {
 				return yield* reject(400, `Subagent ${entry.agent_id} has no version ${version}.`)
@@ -598,6 +607,34 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			}
 			return text
 		})
+
+		/** Refuses a version that uses a skill, subagent or memory store that is gone or archived. */
+		const requireParts = (
+			source: TenantAgentVersionRecord,
+			workspaceId: WorkspaceId,
+			refusal: string,
+			/** Stores the agent names already, which an update keeps unchecked too. */
+			keptStores: AgentMemoryStores = [],
+		) =>
+			Effect.gen(function* () {
+				yield* declaredSkills(decodeAgentSkills(source.skills), workspaceId)
+				for (const { agent_id } of decodeAgentSubagents(source.subagents)?.agents ?? []) {
+					yield* activeSubagent(agent_id, workspaceId)
+				}
+				const kept = new Set(keptStores.map(memoryStoreIdOf))
+				yield* declaredMemoryStores(
+					decodeAgentMemoryStores(source.memory_stores).filter(
+						(store) => !kept.has(memoryStoreIdOf(store)),
+					),
+					workspaceId,
+				)
+			}).pipe(
+				handled,
+				Effect.catchIf(
+					(error) => [400, 404, 409].includes(statusOf(error)),
+					(error) => reject(400, `Version ${source.version} ${refusal}. ${error.error.message}`),
+				),
+			)
 
 		/** An agent's own model, checked; or the workspace's, which must be set and brings its own credential. */
 		const validateAgentModel = (
@@ -978,6 +1015,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return yield* reject(400, "Choose either a version or follow latest.")
 			}
 			const tenant = tenants.forTenant(workspace)
+			if (target.version !== undefined) {
+				const source = yield* tenant.getAgentVersionV2(id, target.version)
+				if (source?.workspace_id === workspace) {
+					yield* requireParts(source, workspace, `cannot be used by profile ${name}`)
+				}
+			}
 			const result = yield* tenant.saveAgentProfile(
 				workspace,
 				id,
@@ -1605,6 +1648,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (source === null || source.workspace_id !== workspace) {
 						return yield* reject(404, "Agent version not found.")
 					}
+					yield* requireParts(
+						source,
+						workspace,
+						"cannot be restored",
+						decodeAgentMemoryStores(head.memory_stores),
+					)
 					return render(yield* publish(workspace, id, head, source))
 				}).pipe(handled),
 			)

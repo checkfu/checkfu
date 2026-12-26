@@ -75,3 +75,20 @@ export const retainInWorkerContext = (effect: Effect.Effect<void>): Effect.Effec
 			)
 		}
 	})
+
+/** Runs `work` to its end also when the caller is interrupted. The caller then ends at once, without waiting for it, and a failure is logged. */
+export const outliveInterrupt = <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+	Effect.gen(function* () {
+		const fiber = yield* Effect.forkDetach(work, { startImmediately: true })
+		yield* retainInWorkerContext(Fiber.await(fiber).pipe(Effect.asVoid))
+		return yield* Fiber.join(fiber).pipe(
+			Effect.onInterrupt(() =>
+				Fiber.join(fiber).pipe(
+					Effect.catchCause((cause) =>
+						Effect.logWarning("Work that outlived its caller failed", cause),
+					),
+					Effect.forkDetach,
+				),
+			),
+		)
+	})

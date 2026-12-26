@@ -124,7 +124,7 @@ export class CheckfuSdkClient extends EffectResources {
 	readonly baseURL: string
 	readonly raw: CheckfuHttpApiClient
 	readonly generateIdempotencyKey: Effect.Effect<string>
-	readonly [INTERNAL_EFFECT_RUNTIME]: EffectSdkRuntime
+	declare readonly [INTERNAL_EFFECT_RUNTIME]: EffectSdkRuntime
 	readonly #withOptionsImpl: (
 		overrides: CheckfuClientEnvConfig,
 	) => Effect.Effect<CheckfuClientService, CheckfuConfigError>
@@ -141,7 +141,8 @@ export class CheckfuSdkClient extends EffectResources {
 		this.sessions = new EffectSessionsWithDownload(runtime)
 		this.webhooks = new EffectWebhooks(runtime, webhookSecret)
 		this.artifacts = new EffectArtifactsWithContent(runtime)
-		this[INTERNAL_EFFECT_RUNTIME] = runtime
+		// Internal, so not enumerable.
+		Object.defineProperty(this, INTERNAL_EFFECT_RUNTIME, { value: runtime })
 		this.baseURL = runtime.baseUrl
 		this.raw = runtime.raw
 		this.generateIdempotencyKey = runtime.generateIdempotencyKey

@@ -1,4 +1,5 @@
 import type { PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile"
+import { agentProjectDefinition } from "@checkfu/authoring/project"
 import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type { CheckfuClient } from "../Client.ts"
@@ -21,7 +22,7 @@ import {
 	remoteChanged,
 } from "./Resources.ts"
 import type { Resource } from "./Resources.ts"
-import { withReferenceIds } from "./Source.ts"
+import { pinnedVersion, withReferenceIds } from "./Source.ts"
 import type { AppliedReference, Definition, ProjectResource, loadProject } from "./Source.ts"
 
 export interface PlanRow {
@@ -57,6 +58,21 @@ interface PlannedResource {
 }
 
 export const hashOf = (remote: Resource): string => fingerprint(remoteBody(remote))
+
+/** What changed on the server since the last apply. Only an Agent keeps the versions that say it. */
+const editedSince = (api: CheckfuClient["api"], current: Resource, hash: string) =>
+	current.type !== "agent"
+		? Effect.succeed([])
+		: api.agents.listVersions({ params: { agent_id: current.id }, query: { limit: 100 } }).pipe(
+				Effect.map(({ data }) => {
+					const applied = data.find((version) => hashOf(version) === hash)
+					return applied === undefined
+						? []
+						: Object.keys(configurationChanges(applied, agentProjectDefinition(current).body))
+				}),
+				// The plan is blocked either way, and says less without it.
+				Effect.orElseSucceed(() => []),
+			)
 
 const agentPin = (definition: Definition | undefined): AgentPin | undefined => {
 	const agent = definition?.kind === "automation" ? definition.body.agent : undefined
@@ -122,16 +138,28 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 	return fingerprint(resolved) === pending.hash ? resolved : undefined
 }
 
-const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
+export const archiveFirst = (kind: "memory_store" | "vault", id: string) =>
 	`--prune does not archive a ${kind === "vault" ? "vault" : "memory store"}. If it is no longer needed, run \`checkfu ${
 		kind === "vault"
 			? `vaults archive --vault-id ${id}`
 			: `memory-stores archive --memory-store-id ${id}`
 	}\`, then apply with --prune.${
 		kind === "vault"
-			? ""
-			: " If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`."
+			? " Archiving erases its secrets."
+			: " Archiving makes it read-only, and no new Session can mount it. If an Automation still uses it, first change it and apply without --prune, or run `checkfu automations archive --automation-id <id>`."
 	}`
+
+/** Why a create or an update that pins an Agent version of the project is refused: the Agent will have no such version. */
+const missingVersion = (source: ProjectResource, versionOf: (file: string) => number | undefined) =>
+	source.references.flatMap((reference) => {
+		const pinned = pinnedVersion(source, reference)
+		const newest = versionOf(reference.target)
+		return pinned === undefined || newest === undefined || pinned.version <= newest
+			? []
+			: [
+					`${pinned.field} pins version ${pinned.version} of ${reference.target}, whose newest version in this workspace will be ${newest}. Name the Agent without a version.`,
+				]
+	})[0]
 
 export const planProject = (
 	client: CheckfuClient,
@@ -144,6 +172,7 @@ export const planProject = (
 		const { api } = client
 		const applied = new Map<string, AppliedReference>()
 		const blockedFiles = new Map<string, string | undefined>()
+		const createdAgents = new Set<string>()
 		const pinAutomationAgent = yield* makeAutomationAgentPinResolver(api, project.resources.length)
 		const resources: Array<PlannedResource> = []
 		for (const source of project.resources) {
@@ -234,7 +263,11 @@ export const planProject = (
 									file,
 									action: "blocked",
 									id: current.id,
-									reason: remoteChanged(fields, definition),
+									reason: remoteChanged(
+										fields,
+										definition,
+										yield* editedSince(api, current, entry.hash),
+									),
 									fields,
 								}
 							: { file, action: "update", id: current.id, fields }
@@ -255,6 +288,14 @@ export const planProject = (
 						...row,
 						reason: `The file leaves out ${kept.map((field) => `config.${field}`).join(", ")}, so the saved values stay. Set config.networking to replace the whole config.`,
 					}
+				}
+			}
+			if (pending === undefined && (row.action === "create" || row.action === "update")) {
+				const reason = missingVersion(source, (target) =>
+					createdAgents.has(target) ? 1 : applied.get(target)?.version,
+				)
+				if (reason !== undefined) {
+					row = { ...row, action: "blocked", reason }
 				}
 			}
 			const blockedTarget = deferredReferences.find(({ target }) => blockedFiles.has(target))
@@ -302,6 +343,9 @@ export const planProject = (
 						? { id: current.id, version: current.version + Number(row.action === "update") }
 						: { id: current.id },
 				)
+			}
+			if (pending === undefined && row.action === "create" && definition.kind === "agent") {
+				createdAgents.add(file)
 			}
 			resources.push({
 				row,

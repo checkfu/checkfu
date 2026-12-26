@@ -25,7 +25,6 @@ import * as Fiber from "effect/Fiber"
 import * as Latch from "effect/Latch"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
-import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
 import { compactionTailBudgetTokens } from "./Compaction.ts"
 import { PI_HARNESS_SETTINGS } from "./PiContextBudget.ts"
 import { deliverAnswer, mayHaveParkedActions, parkedActions } from "./PiActions.ts"
@@ -83,7 +82,7 @@ export interface PiDurableBackend {
 	readonly hasApiKey: (provider: string) => boolean
 	readonly hasModelCredential?: (id: CredentialReference, provider: string) => Promise<boolean>
 	readonly model?: (provider: string, modelId: string) => Model<Api> | undefined
-	readonly missingCredentialsMessage?: (provider: string) => string
+	readonly missingCredentialsMessage: (provider: string) => string
 	readonly isCancelled: (operationId: string) => boolean
 	readonly enterWorkspace: (
 		turn: number,
@@ -116,7 +115,7 @@ export interface PiDurableBackend {
 	readonly turnTiming?: TurnTimingLog
 	readonly publishMcp?: (request: HarnessTurnRequest) => Promise<boolean>
 	readonly discoverMcp?: (request: HarnessTurnRequest, signal: AbortSignal) => Promise<void>
-	readonly untilCancelled?: <A>(
+	readonly untilCancelled: <A>(
 		operationId: string,
 		work: (cancelled: AbortSignal) => Promise<A>,
 	) => Promise<A>
@@ -549,14 +548,11 @@ const admitPiTurnUnderWay = (
 			)
 			if (admitted === "discover") {
 				const discover = backend.discoverMcp
-				const untilCancelled = backend.untilCancelled
 				if (discover !== undefined) {
 					yield* Effect.promise((interrupted) =>
-						untilCancelled === undefined
-							? discover(request, interrupted)
-							: untilCancelled(operationId, (cancelled) =>
-									discover(request, AbortSignal.any([interrupted, cancelled])),
-								),
+						backend.untilCancelled(operationId, (cancelled) =>
+							discover(request, AbortSignal.any([interrupted, cancelled])),
+						),
 					)
 				}
 				discovered = true
@@ -926,18 +922,12 @@ export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
 		return unavailableModelCredential()
 	}
 	if (admitted === "missing_key") {
-		const fallbackCheck = checkCatalogProviderCredentials(request.provider, { env: {} })
-		const message =
-			backend.missingCredentialsMessage?.(request.provider) ??
-			(fallbackCheck.ok
-				? `Missing credentials for provider "${request.provider}".`
-				: fallbackCheck.message)
 		return {
 			ok: false,
 			error: {
 				_tag: "TurnFailed",
 				error_type: "missing_api_key_error",
-				message,
+				message: backend.missingCredentialsMessage(request.provider),
 				terminal: false,
 			},
 		}

@@ -205,6 +205,15 @@ function entry<M>(
 	timedOutTurns: ReadonlySet<number>,
 	mcpAccounts: JsonSession["mcp_server_credentials"] | undefined,
 ): View.Content<M> | null {
+	const accountFor = (server: string | undefined) => {
+		const bound =
+			server === undefined
+				? undefined
+				: mcpAccounts?.find(({ mcp_server_name }) => mcp_server_name === server)
+		return bound?.vault_id === undefined
+			? undefined
+			: { vault_id: bound.vault_id, credential_id: bound.credential_id }
+	}
 	switch (event.type) {
 		case "system.message":
 			return h.p.attrs(sx(ui.controlHint, ui.preserveLines)).children(textOf(event.content, "\n"))
@@ -234,10 +243,6 @@ function entry<M>(
 			return h.p.attrs(sx(ui.controlHint)).children("The turn was interrupted.")
 		case "session.error": {
 			const { type, message, mcp_server_name: server } = event.error
-			const account =
-				type === "mcp_authentication_failed_error" && server !== undefined
-					? mcpAccounts?.find(({ mcp_server_name }) => mcp_server_name === server)
-					: undefined
 			return SessionError(h, {
 				key: String(event.seq),
 				props: {
@@ -245,9 +250,7 @@ function entry<M>(
 					message,
 					server: server ?? null,
 					account:
-						account?.vault_id === undefined
-							? null
-							: { vault_id: account.vault_id, credential_id: account.credential_id },
+						(type === "mcp_authentication_failed_error" ? accountFor(server) : undefined) ?? null,
 					reviewRepositories: reviewRepositories !== undefined,
 				},
 				onEmit: { Review: () => reviewRepositories },
@@ -330,6 +333,7 @@ function entry<M>(
 				return null
 			}
 			const edit = answer(call.id)
+			const account = accountFor(call.server)
 			return SessionToolCall(h, {
 				key: String(event.seq),
 				props: {
@@ -348,6 +352,7 @@ function entry<M>(
 								},
 							}),
 					elapsed: timing.tools.get(call.id) ?? null,
+					...(account === undefined ? {} : { account }),
 					answer:
 						edit === undefined
 							? null

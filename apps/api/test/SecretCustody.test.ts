@@ -161,4 +161,24 @@ describe("What a held secret is sent to", () => {
 		)
 		expect(custody.read("vcrd_api")).toEqual({ auth, token: "token-api-two" })
 	})
+
+	it("sends a replacement for the same targets by the rule that came with it", () => {
+		const { custody } = vault()
+		const scope = { match: "prefix", targets: ["https://api.example.com/v1"] } as const
+		custody.put(
+			"vcrd_api",
+			{ auth: { type: "static_secret", scope, send: BEARER_SEND }, token: "token-api-one" },
+			"create",
+		)
+		const next = {
+			auth: {
+				type: "static_secret",
+				scope,
+				send: { type: "header", name: "X-Key", value: "{token}" },
+			},
+			token: "token-api-two",
+		} as const
+		custody.put("vcrd_api", next, "replace")
+		expect(custody.read("vcrd_api")).toEqual(next)
+	})
 })

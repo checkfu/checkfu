@@ -141,6 +141,14 @@ export const shapesHelp = (type: Type, name: string, bounds: Bounds): string | u
 		: `Shape, with the required fields: ${examples}`
 }
 
+/** A list with one object, for a type that is a list of objects. */
+export const objectListExample = (type: Type, bounds: Bounds): string | undefined => {
+	const list = shapesOf(type, bounds).find(
+		({ example }) => Array.isArray(example) && Predicate.isObject(example[0]),
+	)
+	return list === undefined ? undefined : JSON.stringify(list.example)
+}
+
 /** How to write one field of a request body: an example for each of its shapes, or the types it takes. */
 export const bodyFieldHelp = (name: string, type: Type, bounds: Bounds): string => {
 	const shapes = shapesOf(type, bounds)

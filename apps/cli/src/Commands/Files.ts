@@ -23,7 +23,7 @@ import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "../Hoo
 import { getClient, renderOutput } from "../RootCommand.ts"
 import { downloadTarget, downloadTo, requireFullDownload } from "./Download.ts"
 
-const USABLE_FILE_NAME = String.raw`one name, without / or \, not . or ..`
+const USABLE_FILE_NAME = String.raw`one name, without /, \ or control characters, not . or ..`
 
 const uploadCommand = Command.make(
 	"upload",
