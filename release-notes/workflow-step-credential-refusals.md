@@ -4,4 +4,6 @@ When the sign-in behind a credential no longer works, an Automation `tool` step 
 
 When a credential was refused and the request had no effect, `http` steps and OpenAPI `tool` steps now give the reason instead of asking you to check the destination. The error types stay `http_failed` and `tool_failed`. An OpenAPI `tool` step with `idempotent: true` and `retry` now tries again after such a refusal.
 
+Breaking: if your code compares a `tool` step's `error.type`, handle `tool_credential_reconnect_required` as well as `tool_failed` and `tool_unavailable`.
+
 Config changes: none
