@@ -114,7 +114,7 @@ it("restores a historical version without changing drafts or pinned sessions", a
 	}
 })
 
-it("refuses to restore a version whose skill, subagent or memory store is gone", async () => {
+it("refuses to restore or pin a version whose skill, subagent or memory store is gone", async () => {
 	const world = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "Done", 1, 1),
 	)
@@ -192,6 +192,20 @@ it("refuses to restore a version whose skill, subagent or memory store is gone",
 					expect(refused.status, names).toBe(400)
 					expect(refused.body.error?.message).toContain(names)
 					expect((yield* call("GET", path)).body.version).toBe(4)
+
+					const pinned = yield* call("POST", `${path}/profiles`, { name: "stable", version: 1 })
+					expect(pinned.status, names).toBe(400)
+					expect(pinned.body.error?.message).toContain(names)
+					expect((yield* call("GET", `${path}/profiles/stable`)).status).toBe(404)
+					expect(
+						(yield* call("POST", `${path}/profiles`, { name: "stable", version: 2 })).status,
+					).toBe(201)
+					const moved = yield* call("POST", `${path}/profiles/stable`, {
+						generation: 1,
+						version: 1,
+					})
+					expect(moved.status, names).toBe(400)
+					expect((yield* call("GET", `${path}/profiles/stable`)).body.version).toBe(2)
 				}
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)

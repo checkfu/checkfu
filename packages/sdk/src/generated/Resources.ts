@@ -2639,7 +2639,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Create a named profile for an agent version. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
+	/** Create a named profile for an agent version. Choose a fixed version or follow latest. A fixed version is refused with 400 if a skill, subagent or memory store of it is gone or archived. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
 	createProfile(
 		agentId: PathParam<"agents", "createProfile", "agent_id">,
 		params: RequestBody<"agents", "createProfile">,
@@ -2957,7 +2957,7 @@ export class EffectAgentsResource {
 		)
 	}
 
-	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
+	/** Move a profile if its generation is still current. Choose a fixed version or follow latest. A fixed version is refused with 400 if a skill, subagent or memory store of it is gone or archived. While an experiment runs, a profile that follows latest stays on the version from before it. Every move and every followed publication advances the generation. */
 	moveProfile(
 		agentId: PathParam<"agents", "moveProfile", "agent_id">,
 		name: PathParam<"agents", "moveProfile", "name">,

@@ -606,7 +606,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		})
 
 		/** Refuses a version that uses a skill, subagent or memory store that is gone or archived. */
-		const restorable = (source: TenantAgentVersionRecord, workspaceId: WorkspaceId) =>
+		const requireParts = (
+			source: TenantAgentVersionRecord,
+			workspaceId: WorkspaceId,
+			refusal: string,
+		) =>
 			Effect.gen(function* () {
 				yield* declaredSkills(decodeAgentSkills(source.skills), workspaceId)
 				for (const { agent_id } of decodeAgentSubagents(source.subagents)?.agents ?? []) {
@@ -617,8 +621,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				handled,
 				Effect.catchIf(
 					(error) => [400, 404, 409].includes(statusOf(error)),
-					(error) =>
-						reject(400, `Version ${source.version} cannot be restored. ${error.error.message}`),
+					(error) => reject(400, `Version ${source.version} ${refusal}. ${error.error.message}`),
 				),
 			)
 
@@ -1001,6 +1004,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return yield* reject(400, "Choose either a version or follow latest.")
 			}
 			const tenant = tenants.forTenant(workspace)
+			if (target.version !== undefined) {
+				const source = yield* tenant.getAgentVersionV2(id, target.version)
+				if (source?.workspace_id === workspace) {
+					yield* requireParts(source, workspace, `cannot be used by profile ${name}`)
+				}
+			}
 			const result = yield* tenant.saveAgentProfile(
 				workspace,
 				id,
@@ -1628,7 +1637,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (source === null || source.workspace_id !== workspace) {
 						return yield* reject(404, "Agent version not found.")
 					}
-					yield* restorable(source, workspace)
+					yield* requireParts(source, workspace, "cannot be restored")
 					return render(yield* publish(workspace, id, head, source))
 				}).pipe(handled),
 			)
