@@ -593,7 +593,7 @@ const sessionState = (
 		spendLimit,
 		overrides,
 		// Rows without their rules still differ from a start that had none.
-		mounts: resources.map(rules === undefined ? ({ key }) => key : rules.resourceIdentity),
+		mounts: resources.map((row) => (rules === undefined ? row.key : rules.resourceIdentity(row))),
 		vaultIds: workspace.vaultIds,
 		explicit: workspace.explicit,
 		forMachine: workspace.forMachine,
