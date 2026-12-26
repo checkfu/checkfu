@@ -135,13 +135,14 @@ export const gradeRun = (
 	})
 }
 
-/** Where one case of an eval run stands: its run and grades when it started, or why it could not. */
+/** Where one case of an eval run stands: its run and grades when it started, still to be sent, or why it could not. */
 export type EvalCaseStart =
 	| {
 			readonly _tag: "Started"
 			readonly run: SessionRunResource
 			readonly grades: ReadonlyArray<EvalGrade> | null
 	  }
+	| { readonly _tag: "Unsent" }
 	| { readonly _tag: "Refused"; readonly reason: string }
 
 /** One case's result from where its run stands and what its session spent. */
@@ -166,12 +167,11 @@ export const caseResult = (input: {
 			unpriced_requests: 0,
 		}
 	}
-	const { run, grades } = start
-	if (!settled(run)) {
+	if (start._tag === "Unsent" || !settled(start.run)) {
 		return {
 			case_id: evalCase.id,
 			session_id: sessionId,
-			run_status: run.status,
+			run_status: start._tag === "Unsent" ? "queued" : start.run.status,
 			passed: null,
 			grades: [],
 			text: null,
@@ -181,6 +181,7 @@ export const caseResult = (input: {
 			unpriced_requests: 0,
 		}
 	}
+	const { run, grades } = start
 	return {
 		case_id: evalCase.id,
 		session_id: sessionId,

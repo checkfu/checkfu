@@ -23,12 +23,26 @@ const capped = <TApi extends Api>(model: Model<TApi>): Model<TApi> =>
 		? model
 		: { ...model, maxTokens: PI_DEFAULT_MAX_OUTPUT_TOKENS }
 
-/** pi-ai reserves `model.maxTokens` for every request; Pi asks for at most the default output cap. */
+/** A request moved to a backup model keeps the first model's limit, which the backup may refuse. */
+const withinModelMaximum = <O extends { readonly maxTokens?: number | undefined }>(
+	model: Model<Api>,
+	options: O | undefined,
+): O | undefined =>
+	options?.maxTokens !== undefined && model.maxTokens > 0 && options.maxTokens > model.maxTokens
+		? { ...options, maxTokens: model.maxTokens }
+		: options
+
+/**
+ * pi-ai reserves `model.maxTokens` for every request; Pi asks for at most the default output cap,
+ * and never for more than the model can write.
+ */
 export const capOutputTokens = <M extends Models>(models: M): M => {
 	const bounded: M = {
 		...models,
-		stream: (model, context, options) => models.stream(capped(model), context, options),
-		streamSimple: (model, context, options) => models.streamSimple(capped(model), context, options),
+		stream: (model, context, options) =>
+			models.stream(capped(model), context, withinModelMaximum(model, options)),
+		streamSimple: (model, context, options) =>
+			models.streamSimple(capped(model), context, withinModelMaximum(model, options)),
 		complete: (model, context, options) => bounded.stream(model, context, options).result(),
 		completeSimple: (model, context, options) =>
 			bounded.streamSimple(model, context, options).result(),

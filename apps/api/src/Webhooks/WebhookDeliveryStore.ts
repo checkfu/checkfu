@@ -81,24 +81,7 @@ export interface ListWebhookDeliveriesPage {
 	readonly next_page: string | null
 }
 
-export interface RetainedWebhookImportReceipt {
-	readonly deliveryId: WebhookDeliveryId
-	readonly digest: string
-}
-
 export interface WebhookDeliveryStoreService {
-	readonly importRetained?: (
-		webhookId: WebhookId,
-		rows: ReadonlyArray<unknown>,
-		hold?: boolean,
-	) => Effect.Effect<number, WebhookDeliveryStoreError>
-	readonly activateRetained?: (
-		webhookId: WebhookId,
-	) => Effect.Effect<void, WebhookDeliveryStoreError>
-	readonly verifyRetainedImport?: (
-		webhookId: WebhookId,
-		rows: ReadonlyArray<unknown>,
-	) => Effect.Effect<ReadonlyArray<RetainedWebhookImportReceipt>, WebhookDeliveryStoreError>
 	readonly enqueue: (
 		webhookId: WebhookId,
 		input: EnqueueWebhookDeliveryInput,

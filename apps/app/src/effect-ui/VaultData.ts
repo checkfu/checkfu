@@ -1,7 +1,6 @@
 import { vaultWrites } from "../resource-writes-api.ts"
 import type { JsonVaultCredential } from "@checkfu/sdk/client"
 import { scopedCredentialAuth } from "@checkfu/sdk/CredentialRepresentation"
-import { CredentialSend } from "@checkfu/sdk/CredentialTarget"
 import { BEARER_SEND } from "@checkfu/sdk/CredentialTargetUrl"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { Command, Query, UiSchema } from "effect/ui"
@@ -30,6 +29,17 @@ const DraftSend = Schema.Union([
 		password: Schema.String,
 	}),
 ])
+/** What the pages read of a send rule. The SDK's own schema would load its address checks with them. */
+const ShownSend = Schema.Union([
+	...DraftSend.members,
+	Schema.Struct({ type: Schema.Literal("path_prefix"), prefix: Schema.String }),
+	Schema.Struct({ type: Schema.Literal("query"), name: Schema.String }),
+	Schema.Struct({
+		type: Schema.Literal("jwt_bearer"),
+		token_url: Schema.optionalKey(Schema.String),
+	}),
+	Schema.Struct({ type: Schema.Literal("client_credentials"), token_url: Schema.String }),
+])
 export const Custody = Schema.Literals(["storing", "held", "erasing", "erased"])
 export const Credential = Schema.Struct({
 	id: Schema.String,
@@ -44,7 +54,7 @@ export const Credential = Schema.Struct({
 			match: Schema.Literals(["exact", "prefix"]),
 			targets: Schema.Array(Schema.String),
 		}),
-		send: CredentialSend,
+		send: ShownSend,
 	}),
 	updated_at: Schema.String,
 	archived_at: Schema.NullOr(Schema.String),

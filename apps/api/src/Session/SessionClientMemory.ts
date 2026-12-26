@@ -17,6 +17,7 @@ import type { SessionSpilloverR2Port, SessionStore } from "./SessionStore.ts"
 /** Optional collaborator services wired into in-memory `SessionDO` controllers for tests. */
 export interface SessionClientMemoryOptions {
 	readonly evalSettlement?: SessionObjectControllerOptions["evalSettlement"]
+	readonly metrics?: SessionObjectControllerOptions["metrics"]
 	readonly tenants?: TenantClientService
 	readonly repos?: RepoClientService
 	readonly teardown?: SessionTeardownService
@@ -85,6 +86,7 @@ export const makeSessionClientMemory = (
 					? {}
 					: { evalSettlement: options.evalSettlement }),
 				now,
+				...(options?.metrics === undefined ? {} : { metrics: options.metrics }),
 				...(options?.tenants === undefined ? {} : { tenants: options.tenants }),
 				...(options?.repos === undefined ? {} : { repos: options.repos }),
 				...(options?.teardown === undefined ? {} : { teardown: options.teardown }),

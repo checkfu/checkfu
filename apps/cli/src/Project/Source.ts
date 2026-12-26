@@ -236,6 +236,11 @@ export const readSource = (
 		if (expected !== undefined && kind !== expected) {
 			return yield* wrongKind(key, expected, kind, referencedBy)
 		}
+		if (markdown && !hasFrontmatter) {
+			return yield* usageError(
+				`${key}: a Markdown resource starts with a --- line, its fields such as name, and another --- line. The text comes after them.`,
+			)
+		}
 		const field =
 			kind === "agent" ? "system" : kind === "automation" ? "initial_events" : "description"
 		if ((kind === "vault" || kind === "budget" || kind === "channel") && prose.trim().length > 0) {

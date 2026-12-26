@@ -108,9 +108,14 @@ export const acceptedCallChanges: ReadonlyArray<{
 		],
 	},
 	{
+		reason: "No code of the previous release sends it.",
+		changes: ["RepoLineageDO.grepRef argument 1.maxScanBytes is gone"],
+	},
+	{
 		reason: "No code of the previous release calls it from outside the object.",
 		changes: [
 			"AutomationRunDO.erase is gone",
+			"SessionDO.rebuildSeedForContainer is gone",
 			"AutomationRunDO.listSteps is gone",
 			"TenantDO.deleteAgentDirectory is gone",
 			"TenantDO.deleteArtifactDirectory is gone",

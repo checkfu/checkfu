@@ -15,7 +15,7 @@ import {
 	automationRunId,
 	sessionIdOfNextRun,
 } from "@checkfu/domain/Automation"
-import { Harness } from "@checkfu/domain/Session"
+import { Harness, SessionId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -31,7 +31,7 @@ import { describe, expect, it, vi } from "vitest"
 import { ObjectUpdating } from "../src/Placement.ts"
 import { SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
-import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
+import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { makeNodeDoSql } from "../src/Sqlite/NodeSqlStorage.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
@@ -311,8 +311,12 @@ const makeIsolatedExecutor = (
 				SecureRandom.layerWebCrypto,
 			]),
 		)
-		const services = yield* Layer.buildWithScope(executorLayer, scope)
+		const services = yield* Layer.buildWithScope(
+			Layer.merge(executorLayer, sessionRunnerLayer),
+			scope,
+		)
 		const executor = yield* AutomationRunExecutor.pipe(Effect.provide(services))
+		const runner = yield* SessionRunner.pipe(Effect.provide(services))
 		const close = () =>
 			Scope.close(scope, Exit.void).pipe(
 				Effect.ensuring(
@@ -322,7 +326,7 @@ const makeIsolatedExecutor = (
 					}),
 				),
 			)
-		return { executor, close, tenantMem, sessionMem }
+		return { executor, runner, close, tenantMem, sessionMem }
 	})
 
 /** Runs `body` with an executor that the cluster's alarms drive too, then closes both. */
@@ -2832,6 +2836,141 @@ describe("Automation run recovery after its driver goes silent", () => {
 			)
 		},
 	)
+
+	it.each([
+		["stops a revision that runs before its run has stored it", true],
+		["leaves another person's turn running after its own", false],
+	] as const)("a cancel of an agent step %s", async (_, revision) => {
+		const clockMs = 1_700_008_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_cancel_turn")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cancel turn", {
+			start: "ask",
+			nodes: {
+				ask: {
+					type: "agent",
+					agent: { type: "agent", id: "agnt_own", version: 1 },
+					environment_id: "env_own",
+					prompt: "From the run",
+					then: { done: null, needs_action: null, error: null },
+				},
+			},
+		})
+		const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+		const harness: Harness["Service"] = {
+			...noopHarness,
+			runTurn: ({ turn }) =>
+				Effect.promise(async () => {
+					await gates[turn - 1]?.promise
+					return {
+						thinking: null,
+						text: `Answer ${turn}`,
+						stop_reason: { type: "end_turn" as const },
+						input_tokens: 1,
+						output_tokens: 1,
+					}
+				}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor, runner, sessionMem, tenantMem }) =>
+				Effect.gen(function* () {
+					seedAgent(tenantMem, clockMs, "agnt_own", "env_own")
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { controller } = cluster.getRunEntry(run_id)
+					yield* Effect.promise(() => controller.fireAlarm(clockMs))
+					const sent = parseRunPosition(controller.store.getDetails().position_json).active_session
+					expect(sent?.turn).toBe(1)
+					const session_id = SessionId.make(sent?.session_id ?? "")
+					const session = sessionMem.storeFor(session_id)
+					gates[0]?.resolve()
+					yield* waitUntil(() => session.getState().status === "idle", "the first turn to end")
+					yield* runner.sendUserMessage({
+						session_id,
+						workspace_id: WORKSPACE_ID,
+						text: "Next",
+						...(revision ? { event_id: `workflow-revision/${run_id}/ask/1` } : { actor: "bob" }),
+					})
+					expect(session.getState()).toMatchObject({ status: "running", turn: 2 })
+					yield* executor.requestCancel(run_id)
+					expect(controller.store.getRun()?.status).toBe("cancelled")
+					expect(
+						session.listEvents({ types: ["user.interrupt"] }).data.map(({ turn }) => turn),
+					).toEqual(revision ? [2] : [])
+					gates[1]?.resolve()
+				}),
+			{ harness },
+		)
+	})
+
+	it("ends an agent step whose turn is over while another person's next turn runs", async () => {
+		let clockMs = 1_700_008_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_own_turn")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Own turn", {
+			start: "ask",
+			nodes: {
+				ask: {
+					type: "agent",
+					agent: { type: "agent", id: "agnt_own", version: 1 },
+					environment_id: "env_own",
+					prompt: "From the run",
+					timeout: 60,
+					then: { done: "done", needs_action: null, error: null },
+				},
+				done: { type: "end", result: "{{nodes.ask.output.text}}" },
+			},
+		})
+		const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+		const harness: Harness["Service"] = {
+			...noopHarness,
+			runTurn: ({ turn }) =>
+				Effect.promise(async () => {
+					await gates[turn - 1]?.promise
+					return {
+						thinking: null,
+						text: `Answer ${turn}`,
+						stop_reason: { type: "end_turn" as const },
+						input_tokens: 1,
+						output_tokens: 1,
+					}
+				}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor, runner, sessionMem, tenantMem }) =>
+				Effect.gen(function* () {
+					seedAgent(tenantMem, clockMs, "agnt_own", "env_own")
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { controller } = cluster.getRunEntry(run_id)
+					const drive = Effect.promise(() => controller.fireAlarm(clockMs))
+					yield* drive
+					const sent = parseRunPosition(controller.store.getDetails().position_json).active_session
+					const session_id = SessionId.make(sent?.session_id ?? "")
+					const session = sessionMem.storeFor(session_id)
+					expect(session.getState()).toMatchObject({ status: "running", turn: 1 })
+					yield* runner.sendUserMessage({
+						session_id,
+						workspace_id: WORKSPACE_ID,
+						text: "Note from Bob",
+						actor: "bob",
+					})
+					gates[0]?.resolve()
+					yield* waitUntil(() => session.getState().turn === 2, "Bob's turn")
+					clockMs += 5000
+					yield* drive
+					expect(parseRunOutcome(controller.store.getRun()?.outputsJson ?? "")).toMatchObject({
+						public_status: "succeeded",
+						result: "Answer 1",
+					})
+					expect(session.getState()).toMatchObject({ status: "running", turn: 2 })
+					gates[1]?.resolve()
+				}),
+			{ harness },
+		)
+	})
 
 	/**
 	 * An automation with one slot whose run's every piece is cut mid-action, taken to the tick

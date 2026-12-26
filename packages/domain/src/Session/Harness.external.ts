@@ -49,7 +49,6 @@ export type TurnPaused = typeof TurnPaused.Type
 export const HARNESS_UNAVAILABLE = "harness_unavailable"
 export const HARNESS_UNAVAILABLE_MESSAGE = "The agent runtime could not be reached."
 export const TURN_TIMEOUT = "model_request_timeout"
-export const TURN_TIMEOUT_MESSAGE = "Model request timed out."
 export const HarnessUnavailable = Schema.TaggedStruct("HarnessUnavailable", {})
 export type HarnessUnavailable = typeof HarnessUnavailable.Type
 

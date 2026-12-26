@@ -197,7 +197,7 @@ it(
 					const error: unknown = await response.json()
 					const message =
 						type === "memory_store"
-							? `Memory store ${id} is archived.`
+							? `Memory store ${id} is archived. Remove it from resources, or from the agent's memory_stores if the agent names it.`
 							: `${type === "file" ? "File" : "Artifact"} ${id} not found.`
 					expect(response.status, `${type} slot ${slot + 1} of ${count}`).toBe(
 						type === "memory_store" ? 409 : 404,

@@ -4,17 +4,26 @@ import * as Schema from "effect/Schema"
 import type { ModelRequestCost } from "../Protocol/ProtocolSchemas.ts"
 import type { ModelPriceEvidence } from "../Providers/Runtime.ts"
 import { MAX_QUERY_INTEGER } from "../Protocol/Limits.ts"
+import { OPERATOR_PRICE_SOURCE } from "../Protocol/Pricing.ts"
 import type { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
 import type { Api, Model, Usage } from "@earendil-works/pi-ai"
 
 const validPrice = (value: number) => Number.isFinite(value) && value >= 0
 
-const rate = (cost: Model<Api>["cost"]) => ({
+const statedRates = (cost: Model<Api>["cost"]) => ({
 	input: cost.input,
 	output: cost.output,
 	cache_read: cost.cacheRead,
 	cache_write: cost.cacheWrite,
 })
+
+// Many lists say zero for a cache price they do not have: those tokens count as input.
+const listedRates = (cost: Model<Api>["cost"]) =>
+	statedRates({
+		...cost,
+		cacheRead: cost.cacheRead === 0 ? cost.input : cost.cacheRead,
+		cacheWrite: cost.cacheWrite === 0 ? cost.input : cost.cacheWrite,
+	})
 
 // Copy every rate before dispatch. Never retain a mutable catalog/model object
 // or recalculate an old request using the catalog available when it is read.
@@ -28,6 +37,8 @@ export const snapshotRequestPricing = (
 	}
 
 	const refreshed = evidence.refreshed
+	// An operator states all four rates, so a zero there is meant.
+	const rate = evidence.source === OPERATOR_PRICE_SOURCE ? statedRates : listedRates
 	const prices = {
 		type: "catalog" as const,
 		currency: "USD" as const,
@@ -207,14 +218,15 @@ export const possibleRequestCost = (
 		totalTokens: input + output,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 	}
-	const shapes: ReadonlyArray<Usage> =
-		pricing.per_million_tokens.cache_write === 0
-			? [uncached]
-			: [
-					uncached,
-					{ ...uncached, input: 0, cacheWrite: input },
-					{ ...uncached, input: 0, cacheWrite: input, cacheWrite1h: input },
-				]
+	const shapes: ReadonlyArray<Usage> = [0, pricing.per_million_tokens.input].includes(
+		pricing.per_million_tokens.cache_write,
+	)
+		? [uncached]
+		: [
+				uncached,
+				{ ...uncached, input: 0, cacheWrite: input },
+				{ ...uncached, input: 0, cacheWrite: input, cacheWrite1h: input },
+			]
 	const costs = shapes.map((usage) => requestCost(pricing, usage).micro_usd)
 	return costs.every((cost) => cost !== null) ? Math.max(...costs) : undefined
 }

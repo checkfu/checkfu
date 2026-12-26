@@ -1,3 +1,5 @@
+import type { JsonSession } from "@checkfu/sdk/client"
+import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -9,7 +11,41 @@ import { routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith } from "../effect-ui/Navigation.ts"
 import { SessionSnapshot } from "../effect-ui/SessionData.ts"
 import { sessionPath } from "../session-navigation.ts"
-import { machineLabel, serviceLabel, sessionModelId } from "../session-summary.ts"
+import { sessionModelId } from "../session-summary.ts"
+
+const clock = (iso: string) =>
+	new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+
+const machineLabel = (machine: NonNullable<JsonSession["machine"]>): string => {
+	switch (machine.state) {
+		case "asleep":
+			return "Asleep"
+		case "unknown":
+			return machine.runner_seen_at === null
+				? "Unknown: no call of its runner is known"
+				: `Unknown: its runner last called ${timeAgo(machine.runner_seen_at)}`
+		case "unreadable":
+			return "Unreadable: its state could not be read"
+		case "awake": {
+			const until = machine.sleeps_at === null ? undefined : clock(machine.sleeps_at)
+			switch (machine.reason) {
+				case "command":
+					return "Awake: starting or running a command"
+				case "background_process":
+					return `Awake: a background process holds it${until === undefined ? "" : `, until ${until} at the latest`}`
+				case "idle_timer":
+					return `Awake: waits for more work${until === undefined ? "" : `, sleeps at ${until}`}`
+			}
+		}
+	}
+}
+
+const serviceLabel = ({
+	name,
+	state,
+	restarts,
+}: NonNullable<JsonSession["services"]>[number]): string =>
+	`${name}: ${state}${restarts === 0 ? "" : `, restarted ${restarts === 1 ? "once" : `${restarts} times`}`}`
 
 const wide = "@media (min-width: 62rem)"
 const styles = stylex.create({

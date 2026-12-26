@@ -144,7 +144,6 @@ describe("MCP tool projection", () => {
 		expect(
 			tools.filter((tool) => tool.readOnly && !tool.idempotent).map(({ name }) => name),
 		).toEqual([
-			"automations_testAutomation",
 			"automations_testTools",
 			"environments_importDockerfile",
 			"inbound_bindings_discoverMcpEvents",
@@ -162,6 +161,7 @@ describe("MCP tool projection", () => {
 			"automations_createAutomation",
 			"automations_restoreDraft",
 			"automations_saveDraft",
+			"automations_testAutomation",
 			"environments_createEnvironment",
 			"evalRuns_create",
 			"evalSets_create",
