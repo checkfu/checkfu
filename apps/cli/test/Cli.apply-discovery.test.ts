@@ -238,6 +238,23 @@ it("does not prune a tracked file that was renamed in, or moved into, a Skill's 
 		}),
 	))
 
+it("recognizes an Environment with a type field that was renamed and moved into a Skill's folder", () =>
+	inProject(({ fs, at, write, run, rows }) =>
+		Effect.gen(function* () {
+			yield* write({
+				"environments/cloud.yaml": "type: environment\nname: Cloud\n",
+				"skills/triage/SKILL.md": "---\nname: triage\ndescription: Sort\n---\nSort them.\n",
+			})
+			yield* rows(["."], "--yes")
+			yield* fs.rename(at("environments/cloud.yaml"), at("skills/triage/machine.yaml"))
+			const refused = yield* run(["."], "--yes", "--prune")
+			expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+			expect(refused.stderr).toContain(
+				'rename the key "./environments/cloud.yaml" to "./skills/triage/machine.yaml"',
+			)
+		}),
+	))
+
 it("recognizes a moved Automation whose prompt is the Markdown text", () =>
 	inProject(({ fs, at, write, run, rows }) =>
 		Effect.gen(function* () {
