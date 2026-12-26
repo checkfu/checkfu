@@ -10706,7 +10706,7 @@ const memoryStoresArchiveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(memoryStoresArchiveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
+		"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it.",
 	),
 )
 
@@ -10814,7 +10814,11 @@ const memoryStoresDeleteCommand = CommandMake(
 		),
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresDeleteCommandSpec, flags),
-).pipe(CommandWithDescription("Delete a memory store and make its memories unreachable"))
+).pipe(
+	CommandWithDescription(
+		"Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it.",
+	),
+)
 
 const memoryStoresListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores list",

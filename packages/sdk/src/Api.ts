@@ -13207,12 +13207,12 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 				),
 			},
 			success: MemoryStoreSnapshot,
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Archive a memory store")
 			.annotate(
 				OpenApi.Description,
-				"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
+				"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores",
@@ -13226,10 +13226,13 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 		HttpApiEndpoint.delete("delete", "/v1/memory_stores/:memory_store_id", {
 			params: memoryStoreParams,
 			success: Schema.Struct({ id: Schema.String, type: Schema.Literal("memory_store_deleted") }),
-			error: HandlerErrors,
+			error: GuardedArchiveErrors,
 		})
 			.annotate(OpenApi.Summary, "Delete a memory store")
-			.annotate(OpenApi.Description, "Delete a memory store and make its memories unreachable")
+			.annotate(
+				OpenApi.Description,
+				"Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "memoryStores",
 				"x-forge-method-name": "delete",

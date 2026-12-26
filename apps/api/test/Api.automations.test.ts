@@ -45,6 +45,7 @@ import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { RepoClient } from "../src/Repo/RepoClient.ts"
 import {
 	DEFAULT_WORKSPACE_ID,
 	MAX_AUTOMATION_DESCRIPTION_LENGTH,
@@ -6886,6 +6887,271 @@ it("refuses to archive an agent or environment used only by a workflow node, wit
 		}),
 	))
 
+const memoryStore = (apiFetch: ApiFetch, name: string) =>
+	Effect.map(
+		call<{ readonly id: string }>(apiFetch, "POST", "/v1/memory_stores", { name }),
+		({ body }) => body.id,
+	)
+
+const dropStore = (apiFetch: ApiFetch, id: string) =>
+	call<ErrorBody>(apiFetch, "DELETE", `/v1/memory_stores/${id}`)
+const archiveStore = (apiFetch: ApiFetch, id: string) =>
+	call<ErrorBody>(apiFetch, "POST", `/v1/memory_stores/${id}/archive`)
+
+const storeInUse = (automation_id: string) => ({
+	status: 409,
+	body: {
+		error: {
+			type: "conflict_error",
+			message: `Automation ${automation_id} still references this resource. Change or archive that Automation first.`,
+			code: "automation_dependency_in_use",
+			automation_id,
+		},
+	},
+})
+
+const storeMount = (memory_store_id: string) => ({ type: "memory_store", memory_store_id })
+
+const memoryStep = (memory_store_id: string) => ({
+	type: "memory",
+	action: "write",
+	memory_store_id,
+	path: "/notes.md",
+	content: "Done",
+	precondition: { type: "absent" },
+})
+
+it.each([
+	["mounts for every run", (id: string) => ({ resources: [storeMount(id)] })],
+	[
+		"mounts in an agent step",
+		(id: string) => ({
+			start: "worker",
+			nodes: { worker: { type: "agent", resources: [storeMount(id)] } },
+		}),
+	],
+	[
+		"writes in a step",
+		(id: string) => ({
+			start: "notes",
+			nodes: { notes: { ...memoryStep(id), then: { out: null, error: null, conflict: null } } },
+		}),
+	],
+	[
+		"writes once for each item",
+		(id: string) => ({
+			start: "notes",
+			nodes: {
+				notes: {
+					type: "each",
+					items: "{{trigger.body.items}}",
+					do: memoryStep(id),
+					then: { out: null, error: null },
+				},
+			},
+		}),
+	],
+] as const)("keeps a memory store that a live automation %s", (_, uses) =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const id = yield* memoryStore(apiFetch, "Notes")
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Keeps notes",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Go"),
+				...uses(id),
+			})
+			expect(created).toMatchObject({ status: 201 })
+			const path = `/v1/automations/${created.body.id}`
+			const expectRefused = Effect.gen(function* () {
+				expect(yield* dropStore(apiFetch, id)).toMatchObject(storeInUse(created.body.id))
+				expect(yield* archiveStore(apiFetch, id)).toMatchObject(storeInUse(created.body.id))
+				expect(yield* call(apiFetch, "GET", `/v1/memory_stores/${id}`)).toMatchObject({
+					status: 200,
+					body: { archived_at: null },
+				})
+			})
+			yield* expectRefused
+			expect((yield* call(apiFetch, "POST", `${path}/pause`)).status).toBe(200)
+			yield* expectRefused
+			expect((yield* call(apiFetch, "POST", `${path}/archive`)).status).toBe(200)
+			expect((yield* archiveStore(apiFetch, id)).status).toBe(200)
+			expect((yield* dropStore(apiFetch, id)).status).toBe(200)
+		}),
+	),
+)
+
+it("archives a memory store that automations only read, and keeps it from deletion", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const id = yield* memoryStore(apiFetch, "Guide")
+			yield* call(apiFetch, "POST", `/v1/memory_stores/${id}/memories`, {
+				path: "/notes.md",
+				content: "Be brief",
+			})
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Reads the guide",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Go"),
+				start: "guide",
+				nodes: {
+					guide: {
+						type: "memory",
+						action: "read",
+						memory_store_id: id,
+						path: "/notes.md",
+						then: { out: null, error: null, missing: null },
+					},
+				},
+			})
+			expect(created).toMatchObject({ status: 201 })
+			expect((yield* archiveStore(apiFetch, id)).status).toBe(200)
+			expect(yield* dropStore(apiFetch, id)).toMatchObject(storeInUse(created.body.id))
+			const path = `/v1/automations/${created.body.id}`
+			const ran = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
+			const result = yield* call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${ran.body.id}`)
+			expect(result.body.status).not.toBe("failed")
+			expect(
+				(yield* call(apiFetch, "POST", path, {
+					start: "over",
+					nodes: { over: { type: "end" } },
+				})).status,
+			).toBe(200)
+			expect((yield* dropStore(apiFetch, id)).status).toBe(200)
+		}),
+	))
+
+it("refuses an automation whose memory store is deleted while it is saved", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const tenants = yield* TenantClient
+			const racing = (before: Effect.Effect<unknown>) =>
+				Effect.map(
+					makeApiHandler.pipe(
+						Effect.provideService(TenantClient, {
+							...tenants,
+							forTenant: (workspace) => {
+								const tenant = tenants.forTenant(workspace)
+								return {
+									...tenant,
+									archiveMemoryStoreV2: (input) =>
+										Effect.andThen(before, tenant.archiveMemoryStoreV2(input)),
+								}
+							},
+						}),
+					),
+					({ fetch }) => fetch,
+				)
+			const id = yield* memoryStore(apiFetch, "Raced")
+			yield* call(apiFetch, "POST", `/v1/memory_stores/${id}/memories`, {
+				path: "/notes.md",
+				content: "Keep me",
+			})
+			const saved: Array<string> = []
+			const save = Effect.map(
+				call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Saved meanwhile",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Go"),
+					resources: [storeMount(id)],
+				}),
+				({ body }) => saved.push(body.id),
+			)
+			const refused = yield* dropStore(yield* racing(save), id)
+			expect(refused).toMatchObject(storeInUse(saved[0] ?? "none"))
+			expect(
+				(yield* (yield* RepoClient).forLineage(`mem:${id}`).listRefs()).length,
+			).toBeGreaterThan(0)
+			expect(
+				yield* (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID).claimAutomationResourceRefs({
+					automation_id: "auto_late",
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					agent_ids: [],
+					environment_ids: [],
+					memory_stores: [{ id: "memstore_gone", read_only: false, saved: false }],
+				}),
+			).toEqual({ status: "memory_store_not_found", id: "memstore_gone" })
+		}),
+	))
+
+it("finishes the deletion of a memory store when an automation that reads it is saved midway", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const tenants = yield* TenantClient
+			const id = yield* memoryStore(apiFetch, "Read late")
+			yield* call(apiFetch, "POST", `/v1/memory_stores/${id}/memories`, {
+				path: "/notes.md",
+				content: "Old",
+			})
+			const saved: Array<number> = []
+			const save = Effect.map(
+				call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Reads late",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Go"),
+					start: "guide",
+					nodes: {
+						guide: {
+							type: "memory",
+							action: "read",
+							memory_store_id: id,
+							path: "/notes.md",
+							then: { out: null, error: null, missing: null },
+						},
+					},
+				}),
+				({ status }) => saved.push(status),
+			)
+			const { fetch } = yield* makeApiHandler.pipe(
+				Effect.provideService(TenantClient, {
+					...tenants,
+					forTenant: (workspace) => {
+						const tenant = tenants.forTenant(workspace)
+						return {
+							...tenant,
+							deleteMemoryStoreV2: (store) =>
+								Effect.andThen(Effect.orDie(save), tenant.deleteMemoryStoreV2(store)),
+						}
+					},
+				}),
+			)
+			const dropped = yield* dropStore(fetch, id)
+			expect(saved).toEqual([201])
+			expect(dropped.status, JSON.stringify(dropped.body)).toBe(200)
+			expect((yield* call(apiFetch, "GET", `/v1/memory_stores/${id}`)).status).toBe(404)
+			expect(yield* (yield* RepoClient).forLineage(`mem:${id}`).listRefs()).toEqual([])
+		}),
+	))
+
+it("renames an automation whose memory store was deleted before stores were kept", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const id = yield* memoryStore(apiFetch, "Gone")
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Older",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Go"),
+				resources: [storeMount(id)],
+			})
+			yield* (yield* TenantClient)
+				.forTenant(DEFAULT_WORKSPACE_ID)
+				.deleteMemoryStorePage(DEFAULT_WORKSPACE_ID, null, 10)
+			const path = `/v1/automations/${created.body.id}`
+			expect((yield* call(apiFetch, "POST", path, { name: "Newer" })).status).toBe(200)
+			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ name: "Newer" })
+		}),
+	))
+
 it("archives an agent and environment claimed only by an archived automation", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
@@ -8338,6 +8604,10 @@ it("replays committed Automation creation after a saved input is removed", () =>
 				})
 			const created = yield* send("saved-input-replay")
 			expect(created.status).toBe(201)
+			const released = yield* call(apiFetch, "POST", `/v1/automations/${created.body.id}`, {
+				resources: [],
+			})
+			expect(released.status).toBe(200)
 			const deleted = yield* call(apiFetch, "DELETE", `/v1/memory_stores/${memory.body.id}`)
 			expect(deleted.status).toBe(200)
 			const replayed = yield* send("saved-input-replay")

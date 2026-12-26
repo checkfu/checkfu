@@ -1412,7 +1412,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "memoryStores_archiveMemoryStore",
 		title: "Archive a memory store",
 		description:
-			"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there.",
+			"Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it.",
 		method: "POST",
 		path: "/v1/memory_stores/{memory_store_id}/archive",
 		readOnly: false,
@@ -1463,7 +1463,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "memoryStores_deleteMemoryStore",
 		title: "Delete a memory store",
-		description: "Delete a memory store and make its memories unreachable",
+		description:
+			"Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it.",
 		method: "DELETE",
 		path: "/v1/memory_stores/{memory_store_id}",
 		readOnly: false,

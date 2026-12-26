@@ -439,6 +439,10 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					return yield* rejectUnavailableReference(404, "Environment does not exist.")
 				case "environment_archived":
 					return yield* rejectUnavailableReference(409, `Environment ${claimed.id} is archived.`)
+				case "memory_store_not_found":
+					return yield* rejectUnavailableReference(404, `Memory store ${claimed.id} not found.`)
+				case "memory_store_archived":
+					return yield* rejectUnavailableReference(409, `Memory store ${claimed.id} is archived.`)
 			}
 		})
 
