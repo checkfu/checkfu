@@ -73,7 +73,7 @@ it.skipIf(!required && !chrome)(
 					if (sendMessage && requests.length === 1 && response.ok) {
 						await response.body?.cancel()
 						return Response.json(
-							{ error: { message: "Retry the image message." } },
+							{ error: { type: "upstream_error", message: "Retry the image message." } },
 							{ status: 503 },
 						)
 					}
