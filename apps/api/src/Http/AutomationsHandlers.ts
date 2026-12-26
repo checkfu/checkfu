@@ -517,6 +517,17 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				...nodes.flatMap(([, node]) => (node.type === "agent" ? (node.resources ?? []) : [])),
 			]
 			yield* requireMountScopes(resources)
+			if (
+				nodes.some(([, node]) => {
+					const step = node.type === "each" ? node.do : node
+					return step.type === "artifact" && step.action === "save"
+				})
+			) {
+				yield* requireScope(
+					"artifacts:write",
+					"Saving an Artifact version in a workflow step needs artifacts:write.",
+				)
+			}
 			yield* Effect.forEach(
 				resources,
 				(resource) =>
