@@ -28,6 +28,9 @@ export const ModelPricingSnapshot = Schema.Union([
 ])
 export type ModelPricingSnapshot = typeof ModelPricingSnapshot.Type
 
+/** The pricing source of a model whose price the operator set on its custom provider. */
+export const OPERATOR_PRICE_SOURCE = "operator"
+
 /** Per-million-token USD rates of one model in a refreshed price table. */
 export const RefreshedModelRates = Schema.Struct(Rates)
 export type RefreshedModelRates = typeof RefreshedModelRates.Type

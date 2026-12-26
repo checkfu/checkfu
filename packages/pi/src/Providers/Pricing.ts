@@ -5,12 +5,9 @@ import type { ResolvedProviderModelPlan } from "./ModelPlans.ts"
 import { isFreeVariantId, resolveProviderModelPlan } from "./ModelResolution.ts"
 import { correctedPriceSource } from "./PriceCorrections.ts"
 import { allProviders, findProvider } from "./Providers.ts"
-import { refreshedRates } from "../Protocol/Pricing.ts"
+import { OPERATOR_PRICE_SOURCE, refreshedRates } from "../Protocol/Pricing.ts"
 import type { RefreshedModelRates, RefreshedPriceTable } from "../Protocol/Pricing.ts"
 import type { ProviderRuntimeConfig } from "./Types.ts"
-
-/** The pricing source of a model whose price the operator set on its custom provider. */
-const OPERATOR_PRICE_SOURCE = "operator"
 
 export type ModelPriceEvidence =
 	| {
