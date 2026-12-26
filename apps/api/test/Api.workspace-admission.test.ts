@@ -190,7 +190,15 @@ it(
 				expect((yield* pause(call, alpha, "incident")).status).toBe(200)
 
 				for (const [path, payload] of paused.starts()) {
-					expect(yield* paused.post(path, payload), path).toMatchObject(PAUSED)
+					expect(yield* paused.post(path, payload), path).toMatchObject({
+						status: 409,
+						body: {
+							error: {
+								code: "workspace_paused",
+								message: `Workspace ${alpha} is paused and is not starting new work. To resume it, send {"admission":{"new_work":"allowed"}} to POST /v1/workspaces/${alpha} with the root key.`,
+							},
+						},
+					})
 				}
 				const session = `/v1/sessions/${paused.sessionId}`
 				const decisions = [{ input: "Paid.", question: { type: "yes_no", ask: "Was it paid?" } }]
