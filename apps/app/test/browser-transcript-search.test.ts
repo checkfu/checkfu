@@ -122,7 +122,7 @@ it.skipIf(!required && !chrome)(
 							: apiFetch(page)
 					}
 					await withDashboard(dashboardFetch, (origin) =>
-						withChrome(chrome, async ({ send, evaluate }) => {
+						withChrome(chrome, async ({ send, evaluate, reload }) => {
 							await send("Page.addScriptToEvaluateOnNewDocument", {
 								source: `Object.defineProperty(navigator, 'clipboard', { value: {
 									writeText(text) { window.clipboardText = text; return Promise.resolve() }
@@ -391,12 +391,7 @@ it.skipIf(!required && !chrome)(
 							)
 							latestPageLimit = limit - 1
 							earlierPageLimit = limit + 1
-							const timeOrigin = await evaluate<number>("performance.timeOrigin")
-							await send("Page.reload")
-							await until(
-								() => evaluate<boolean>(`performance.timeOrigin !== ${timeOrigin}`),
-								"a reload with only the newest page",
-							)
+							await reload()
 							await click("Inspect turn 2")
 							await until(
 								() =>

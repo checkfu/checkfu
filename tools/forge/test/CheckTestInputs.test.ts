@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { covers, pathsNamed } from "../src/CheckTestInputs.ts"
+import { covers, pathsNamed, taskOf } from "../src/CheckTestInputs.ts"
 
 it("reads the repository paths that a test names", () => {
 	const source = `
@@ -27,4 +27,15 @@ it("takes a folder of inputs for everything in it, and a file for itself", () =>
 	expect(covers("a-folder/**", "a-folder-too/a.mdx")).toBe(false)
 	expect(covers("a-folder/file.json", "a-folder/file.json")).toBe(true)
 	expect(covers("a-folder/file.json", "a-folder")).toBe(false)
+})
+
+it("checks a test file against the task whose script names it", () => {
+	const scripts = {
+		test: "vitest run --exclude Package.test.ts",
+		"test:package": "vitest run Package.test.ts",
+		"test:once": "vitest run Other.test.ts",
+	}
+	const task = (file: string) => taskOf(file, scripts, (name) => name !== "test:once")
+	expect(task("packages/sample/Package.test.ts")).toBe("test:package")
+	expect(task("packages/sample/Other.test.ts")).toBe("test")
 })

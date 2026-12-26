@@ -245,7 +245,7 @@ const open = async ({ path: start, saved }: Pick<Form, "path" | "saved">) => {
 				? { status: 401, body: { error: { type: "authentication_error", message: "Sign in." } } }
 				: { status: 400, body: { error: { type: "invalid_request_error", message: "Not saved." } } }
 		}
-		return { body: reads.get(pathname) ?? { data: [], next_page: null } }
+		return { body: (await reads.get(pathname)) ?? { data: [], next_page: null } }
 	})
 	const page = await mountRoute("/agents")
 	await page.navigate(start)
@@ -351,6 +351,34 @@ it("stays with the error when a save with nothing unsaved fails, and asks nothin
 	await page.findByText("Not saved.", undefined, wait)
 	await waitFor(() => expect(page.queryByText("Leave without saving?")).toBeNull(), wait)
 	expect(page.location().url).toBe(start)
+})
+
+it.each([
+	["environment edit", "/v1/environments/env_1"],
+	["memory edit", "/v1/memory_stores/mstore_1/memories/mem_1"],
+])("shows the saved version on coming back at once after an %s", async (name, read) => {
+	const edit = forms.find(({ form }) => form === name)
+	if (edit === undefined) {
+		throw new Error(`${name} is not a form.`)
+	}
+	const { page, answer, writes } = await open(edit)
+	const before = reads.get(read) ?? {}
+	onTestFinished(() => {
+		reads.set(read, before)
+	})
+	await edit.fill(page)
+	await savePressed(page, edit.save, writes)
+	follow(page, "/agents")
+	await page.findByText("Leave without saving?", undefined, wait)
+	reads.set(read, new Promise(() => undefined))
+	answer("saved")
+	await waitFor(() => expect(page.location().url).toBe("/agents"), wait)
+	await page.navigate(edit.path)
+	if (name === "environment edit") {
+		await press(page, "Edit")
+	}
+	expect(await field(page, edit.kept[0])).toHaveProperty("value", edit.kept[1])
+	expect(writes()).toBe(1)
 })
 
 it("never goes on later to a place that was held for another draft", async () => {

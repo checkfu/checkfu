@@ -2982,6 +2982,9 @@ FROM session_meta WHERE id=1`,
 	// The actor of the turn's first message, without reading the rest of the turn.
 	const TURN_ACTOR_SQL =
 		"SELECT json_extract(payload_json, '$.actor') AS actor FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1"
+	// Whom a turn's usage counts for. Never who may answer in it: a subagent's message has no author.
+	const TURN_USAGE_ACTOR_SQL =
+		"SELECT COALESCE(json_extract(payload_json, '$.actor'), json_extract(payload_json, '$.started_for')) FROM events WHERE turn = ? AND type = 'user.message' ORDER BY seq ASC LIMIT 1"
 	// A fork also names a parent session, but its metadata does not name the same one.
 	const resultTakenBy = (turn: number): ResultTaker | null => {
 		if (
@@ -3784,7 +3787,7 @@ FROM session_meta WHERE id=1`,
 		dueAt: number,
 	): void => {
 		sql.exec(
-			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
+			`INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('actor', (${TURN_USAGE_ACTOR_SQL}), 'requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1`,
 			request.turn,
 			request.request_id,
 			usageModelId(request.provider, request.model),

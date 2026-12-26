@@ -62,7 +62,7 @@ it.skipIf(!required && !chrome)(
 					await withChrome(
 						chrome,
 						async (browser) => {
-							const { send, evaluate } = browser
+							const { send, evaluate, reload } = browser
 							const { click, text, link } = connectionControls(browser)
 							const labels = (id: string) =>
 								evaluate<ReadonlyArray<string>>(
@@ -100,7 +100,7 @@ it.skipIf(!required && !chrome)(
 							await text("2 tools")
 							expect(fixture.mcp.lists).toEqual([replacement])
 							expect(await evaluate<string>("document.body.innerText")).not.toContain(replacement)
-							await send("Page.reload")
+							await reload()
 							await text("Connected · Managed through the Vault API")
 							expect(fixture.starts).toHaveLength(0)
 						},

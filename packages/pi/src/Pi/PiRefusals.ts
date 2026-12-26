@@ -21,11 +21,7 @@ import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow"
 import { GenerationTask, createRegistry, defineExtension, hook } from "@earendil-works/pi-durable"
 
 import type { HarnessTurnOutcome } from "../Harness/TurnContract.ts"
-import {
-	bindCompactionShortCircuit,
-	boundedCompactionExtension,
-	createCompactionShortCircuit,
-} from "./Compaction.ts"
+import { boundedCompactionExtension, compactionShortCircuitFor } from "./Compaction.ts"
 import { resultBoundsExtension } from "./PiResultBounds.ts"
 import { rejectionProvenanceExtension } from "./PiRejection.ts"
 import { promptCacheExtension } from "./PromptCache.ts"
@@ -60,9 +56,7 @@ const refusalFallbackText = (message: AssistantMessage): string => {
 
 /** Creates the standard Pi Durable extension registry with bounds, compaction, caching, refusal, and validation hooks. */
 export const createCheckfuRegistry = (sessionId?: string) => {
-	const shortCircuit = createCompactionShortCircuit()
 	const registry = createRegistry()
-	bindCompactionShortCircuit(registry, shortCircuit)
 	registry.install(
 		resultBoundsExtension(() =>
 			registry
@@ -74,7 +68,7 @@ export const createCheckfuRegistry = (sessionId?: string) => {
 	registry.install(rejectionProvenanceExtension)
 	registry.install(promptCacheExtension())
 	registry.install(runningTurnExtension)
-	registry.install(boundedCompactionExtension(shortCircuit))
+	registry.install(boundedCompactionExtension(compactionShortCircuitFor(registry)))
 
 	registry.install(
 		defineExtension({

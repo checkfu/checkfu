@@ -34,7 +34,7 @@ it.skipIf(!required && !chrome)(
 
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { send, evaluate } = browser
+								const { send, evaluate, reload } = browser
 								const signIn = async () => {
 									await enterDashboardKey(browser, TEST_API_KEY)
 									await until(
@@ -82,7 +82,7 @@ it.skipIf(!required && !chrome)(
 										'fetch("/auth/sign-out", { method: "POST" }).then(response => response.status)',
 									),
 								).toBe(204)
-								await send("Page.reload")
+								await reload()
 								await signIn()
 								await until(
 									() =>

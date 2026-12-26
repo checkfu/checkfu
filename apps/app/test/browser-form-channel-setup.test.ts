@@ -127,7 +127,7 @@ it.skipIf(!required && !chrome)(
 		await withDashboard(
 			forward,
 			(origin) =>
-				withChrome(chrome, async ({ evaluate, send }) => {
+				withChrome(chrome, async ({ evaluate, send, reload }) => {
 					await send("Page.navigate", {
 						url: `${origin}/integrations?view=catalog&category=channel&q=twilio&setup=true`,
 					})
@@ -194,7 +194,7 @@ it.skipIf(!required && !chrome)(
 					expect(
 						await evaluate<boolean>(`document.body.innerText.includes(${JSON.stringify(secret)})`),
 					).toBe(false)
-					await send("Page.reload")
+					await reload()
 					await revealed()
 					await click("Revoke")
 					await click("Cancel")

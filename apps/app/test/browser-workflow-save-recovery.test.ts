@@ -53,7 +53,7 @@ it.skipIf(!required && !chrome)(
 						}
 						await withDashboard(apiFetch, (origin) =>
 							withChrome(chrome, async (browser) => {
-								const { evaluate, send } = browser
+								const { evaluate, send, reload } = browser
 								const { click, fill } = connectionControls(browser)
 								const settings = () =>
 									evaluate<boolean>(
@@ -126,12 +126,12 @@ it.skipIf(!required && !chrome)(
 								browser.onEvent("Page.javascriptDialogOpening", (event) => {
 									unload = event
 								})
-								const reload = send("Page.reload")
+								const reloading = reload()
 								expect(
 									await until(() => unload, "Chrome's beforeunload review", 5000),
 								).toMatchObject({ type: "beforeunload" })
 								await send("Page.handleJavaScriptDialog", { accept: false })
-								await reload
+								await reloading
 								expect(await prompt()).toBe(draft)
 								await send("Emulation.setDeviceMetricsOverride", {
 									width: 390,

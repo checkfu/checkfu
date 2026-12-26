@@ -36,7 +36,7 @@ it.skipIf(!required && !chrome)(
 				},
 				(origin) =>
 					withChrome(chrome, async (browser, version) => {
-						const { evaluate, send } = browser
+						const { evaluate, send, reload } = browser
 						const button = (label: string) =>
 							`[...document.querySelectorAll("button")].find(button => button.textContent.trim() === ${JSON.stringify(label)})`
 						const click = (label: string) =>
@@ -111,7 +111,7 @@ it.skipIf(!required && !chrome)(
 							},
 						})
 						await shows(completedReply)
-						await send("Page.reload")
+						await reload()
 						await until(
 							() =>
 								evaluate<boolean>(

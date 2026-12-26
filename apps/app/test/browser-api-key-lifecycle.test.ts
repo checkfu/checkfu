@@ -40,7 +40,7 @@ it.skipIf(!required && !chrome)(
 							const oldSecret = previous.secret
 							await withDashboard(apiFetch, (origin) =>
 								withChrome(chrome, async (browser) => {
-									const { evaluate, send } = browser
+									const { evaluate, send, reload } = browser
 									const { click, fill, text } = connectionControls(browser)
 									await send("Browser.grantPermissions", {
 										origin,
@@ -119,7 +119,7 @@ it.skipIf(!required && !chrome)(
 									)
 									expect(await authorizedAt(oldSecret, "/v1/agents")).toBe(401)
 									expect(await authorizedAt(replacement, "/v1/agents")).toBe(200)
-									await send("Page.reload")
+									await reload()
 									await text(name)
 									expect(
 										await evaluate<boolean>(

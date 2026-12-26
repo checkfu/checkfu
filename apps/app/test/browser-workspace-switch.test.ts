@@ -44,7 +44,7 @@ it.skipIf(!required && !chrome)(
 							})
 							await withDashboard(apiFetch, (origin) =>
 								withChrome(chrome, async (browser) => {
-									const { send, evaluate } = browser
+									const { send, evaluate, reload } = browser
 									const click = (label: string) =>
 										until(
 											() =>
@@ -102,7 +102,7 @@ it.skipIf(!required && !chrome)(
 									await select("Default", destinationOption)
 									await click("Discard and leave")
 									await waitWorkspace(destination.name)
-									await send("Page.reload")
+									await reload()
 									await waitWorkspace(destination.name)
 									expect(await agentIds()).toEqual([isolatedAgent.id])
 									await openDashboardLink(evaluate, "/agents")

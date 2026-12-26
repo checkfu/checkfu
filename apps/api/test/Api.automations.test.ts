@@ -514,7 +514,6 @@ it(
 												status: "paused",
 												graphJson: config.graphJson,
 												maxConcurrency: config.maxConcurrency,
-												reuseKey: config.reuseKey,
 												scheduleCron: config.scheduleCron,
 											})
 											yield* stub.patchDetails({ pause_reason: PAUSED_MANUALLY })
@@ -2587,7 +2586,7 @@ it(
 						})
 					}
 					const original = `arun_${id}_1`
-					const replayPath = `/v1/automation_runs/${original}/rerun`
+					const replayPath = `/v1/automation_runs/${original}/rerun?start=agent`
 					const runOnce = { "idempotency-key": "replay-noise" }
 					const callsBefore = sent.length
 					const replay = yield* call<RunBody>(apiFetch, "POST", replayPath, undefined, runOnce)
@@ -6322,6 +6321,56 @@ it(
 		),
 )
 
+it("names the items of a for each step that failed, without their contents", () =>
+	run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Send each order",
+					start: "send",
+					nodes: {
+						send: {
+							type: "each",
+							items: "{{trigger.body.items}}",
+							do: { type: "http", method: "POST", url: "https://example.com/{{trigger.item}}" },
+							then: { out: "done", error: null },
+						},
+						done: { type: "end" },
+					},
+				})
+				expect(created.status).toBe(201)
+				const errorOf = (items: ReadonlyArray<string>) =>
+					Effect.gen(function* () {
+						const queued = yield* call<RunBody>(
+							apiFetch,
+							"POST",
+							`/v1/automations/${created.body.id}/run_with_input`,
+							{ input: { items } },
+						)
+						const { body } = yield* readSettledRun(
+							call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+						)
+						expect(body.steps?.at(-1)?.error).toEqual(body.error)
+						return body.error
+					})
+				const reason = "The server returned HTTP 401. The request was POST example.com."
+				expect(yield* errorOf(["ok", "ok", "refused"])).toEqual({
+					type: "http_status_refused",
+					message: `Item 3 of 3: ${reason}`,
+				})
+				expect(yield* errorOf(["ok", "refused", "ok", "refused"])).toMatchObject({
+					message: `2 of 4 items failed: 2, 4. Item 2: ${reason}`,
+				})
+				expect(yield* errorOf(Array.from({ length: 13 }, () => "refused"))).toMatchObject({
+					message: `13 of 13 items failed: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 3 more. Item 1: ${reason}`,
+				})
+			}),
+		undefined,
+		undefined,
+		async (input) =>
+			new Response("{}", { status: new Request(input).url.endsWith("refused") ? 401 : 200 }),
+	))
+
 it("reruns a model-free workflow from its published start with the original delivery", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
@@ -6361,6 +6410,61 @@ it("reruns a model-free workflow from its published start with the original deli
 			})
 			expect((yield* call(apiFetch, "POST", `${replay}?start=old_end`)).status).toBe(400)
 			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ run_count: 2 })
+		}),
+	))
+
+it("reruns a workflow from its entry also when a later step is its only agent", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Review what is open",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Review"),
+				start: "open",
+				nodes: {
+					open: {
+						type: "if",
+						cases: [
+							{
+								when: { all: [{ value: "{{trigger.body.open}}", op: "equals", to: "yes" }] },
+								then: "agent",
+							},
+						],
+						else: null,
+					},
+					agent: { type: "agent" },
+				},
+			})
+			expect(created.status).toBe(201)
+			const original = yield* call<RunBody>(
+				apiFetch,
+				"POST",
+				`/v1/automations/${created.body.id}/run_with_input`,
+				{ input: { open: "no" } },
+			)
+			const rerun = (query: string) =>
+				Effect.gen(function* () {
+					const queued = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automation_runs/${original.body.id}/rerun${query}`,
+					)
+					expect(queued.status).toBe(201)
+					return yield* readSettledRun(
+						call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${queued.body.id}`),
+					)
+				})
+			expect((yield* rerun("")).body).toMatchObject({
+				status: "skipped",
+				session_id: null,
+				steps: [{ node: "open" }],
+			})
+			expect((yield* rerun("?start=agent")).body).toMatchObject({
+				status: "started",
+				steps: [{ node: "agent" }],
+			})
 		}),
 	))
 

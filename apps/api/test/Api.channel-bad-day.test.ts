@@ -237,7 +237,7 @@ it(
 	() =>
 		inWorld((world) =>
 			Effect.gen(function* () {
-				const { say, reply, pass, passed } = yield* openChannel(world)
+				const { say, reply, pass, passed, held } = yield* openChannel(world)
 				const paragraphs = ["a", "b", "c"].map((letter) => letter.repeat(3000))
 				let answer = 0
 				world.platform.says = () => (++answer === 1 ? paragraphs.join("\n\n") : "Answer 2")
@@ -251,6 +251,7 @@ it(
 				expect(world.replies.map((text) => text.trim())).toEqual(paragraphs.slice(0, 1))
 				yield* pass(9)
 				expect(world.replies.map((text) => text.trim())).toEqual([...paragraphs, "Answer 2"])
+				expect((yield* held).match(/"state":"\w+"/gu)).toEqual(['"state":"done"', '"state":"done"'])
 			}),
 		),
 )
@@ -696,7 +697,7 @@ it.each([
 	({ reason, answer }) =>
 		inWorld((world) =>
 			Effect.gen(function* () {
-				const { say, pass, skip, log, failedSessions, sessions } = yield* openChannel(world)
+				const { say, pass, skip, log, failedSessions, sessions, held } = yield* openChannel(world)
 				if (answer === "ended" || answer === "expired") {
 					world.platform.taken = Effect.sync(() => {
 						world.platform.access = answer === "ended" ? "ended" : "unavailable"
@@ -718,6 +719,7 @@ it.each([
 				expect((yield* log).toSorted()).toEqual([`failed ${reason}`, "received"])
 				const [session = "none"] = yield* sessions
 				expect(yield* failedSessions).toEqual([session])
+				expect(yield* held).not.toContain('"state":"sending"')
 			}),
 		),
 )

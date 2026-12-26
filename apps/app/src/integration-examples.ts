@@ -23,13 +23,14 @@ export const integrationExamples = ({
 	readonly baseUrl: string
 	readonly agentId: string
 	readonly version: number
-	readonly environmentId: string
+	/** Left out, the session runs in the workspace's default environment. */
+	readonly environmentId?: string
 	readonly task: string
 }): Readonly<Record<IntegrationLanguage, string>> => {
 	const url = normalizeIntegrationUrl(baseUrl)
 	const body = {
 		agent: { type: "agent", id: agentId, version },
-		environment_id: environmentId,
+		...(environmentId === undefined ? {} : { environment_id: environmentId }),
 		initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
 	} satisfies CreateSessionBody
 	const json = JSON.stringify(body, null, 2)
@@ -56,8 +57,7 @@ curl --fail-with-body --silent --show-error \\
 `,
 		CLI: `# Set CHECKFU_API_KEY in your shell before running this command.
 checkfu --base-url ${shell(baseUrl)} --format json sessions create \\
-  --agent ${shell(JSON.stringify(body.agent))} \\
-  --environment-id ${shell(environmentId)} \\
+  --agent ${shell(JSON.stringify(body.agent))} \\${environmentId === undefined ? "" : `\n  --environment-id ${shell(environmentId)} \\`}
   --initial-event ${shell(JSON.stringify(body.initial_events[0]))}
 `,
 	}

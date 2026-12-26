@@ -91,7 +91,6 @@ const Submission = Schema.Struct({
 const NewEnvironmentMessage = UiSchema.TaggedEnum({
 	ClickedEnvironments: {},
 	FocusedDraft: {},
-	Cancelled: {},
 	ChangedName: { name: Schema.String },
 	ChangedDescription: { description: Schema.String },
 	ChangedExecution: { execution: Execution },
@@ -101,15 +100,13 @@ const NewEnvironmentMessage = UiSchema.TaggedEnum({
 	ToggledPackageManagers: { allowed: Schema.Boolean },
 	ChangedSetup: { field: PackageField, value: Schema.String },
 	SubmittedEnvironment: {},
-	SucceededCreateEnvironment: { id: Schema.String, archived: Schema.Boolean },
+	SucceededCreateEnvironment: { id: Schema.String },
 	FailedCreateEnvironment: { message: Schema.String, previous: Schema.NullOr(Submission) },
 	LostSession: {},
 	Authenticated: {},
 })
 
 const Events = UiSchema.TaggedEnum({
-	Created: { id: Schema.String },
-	Cancelled: {},
 	ChangedCreate: { pending: Schema.Boolean, refresh: Schema.optionalKey(Schema.Boolean) },
 })
 
@@ -137,7 +134,6 @@ class CreateEnvironment extends Command.Service<CreateEnvironment>()(
 				const saved = await environmentWrites.create(body, key)
 				return NewEnvironmentMessage.SucceededCreateEnvironment({
 					id: saved.id,
-					archived: saved.archived_at !== null,
 				})
 			} catch (error) {
 				if (isSignedOut(error)) {
@@ -159,7 +155,6 @@ const EnvironmentName = Html.ref("NewEnvironmentName", "input")
 export const NewEnvironment = Html.component({
 	name: "NewEnvironment",
 	props: Schema.Struct({
-		embedded: Schema.optionalKey(Schema.Boolean),
 		signedOut: Schema.optionalKey(Schema.Boolean),
 	}),
 	events: Events,
@@ -167,7 +162,6 @@ export const NewEnvironment = Html.component({
 		draft: Draft,
 		saving: Schema.Boolean,
 		previous: Schema.NullOr(Submission),
-		archived: Schema.NullOr(Schema.String),
 		error: Schema.NullOr(Schema.String),
 		requiresSignIn: Schema.Boolean,
 		draftOpen: Schema.Boolean,
@@ -177,24 +171,17 @@ export const NewEnvironment = Html.component({
 	restore: false,
 })
 	.make({
-		init: ($) => {
-			const initial = {
-				draft: emptyDraft,
-				saving: false,
-				previous: null,
-				archived: null,
-				error: null,
-				requiresSignIn: false,
-				draftOpen: false,
-				leaving: false,
-			}
-			return $.props.embedded === true
-				? $.set(initial).run(HtmlCommand.focus(EnvironmentName, () => Component.noop))
-				: initial
-		},
-		subscriptions: ({ model, props }) => [
-			props.embedded !== true &&
-				!model.leaving &&
+		init: () => ({
+			draft: emptyDraft,
+			saving: false,
+			previous: null,
+			error: null,
+			requiresSignIn: false,
+			draftOpen: false,
+			leaving: false,
+		}),
+		subscriptions: ({ model }) => [
+			!model.leaving &&
 				(model.saving ||
 					model.draft.execution !== emptyDraft.execution ||
 					!sameEnvironmentDraft(model.draft, emptyDraft)) &&
@@ -206,9 +193,6 @@ export const NewEnvironment = Html.component({
 				$.model.draftOpen
 					? $.model
 					: $.evolve({ draftOpen: true }).emit(Events.ChangedCreate({ pending: true })),
-			Cancelled: ($) => {
-				return $.model.saving ? $.model : $.emit(Events.Cancelled())
-			},
 			ChangedName: ($, { name }) => $.evolve({ draft: (draft) => ({ ...draft, name }) }),
 			ChangedDescription: ($, { description }) =>
 				$.evolve({ draft: (draft) => ({ ...draft, description }) }),
@@ -229,9 +213,8 @@ export const NewEnvironment = Html.component({
 			ChangedSetup: ($, { field, value }) =>
 				$.evolve({ draft: (draft) => ({ ...draft, setup: { ...draft.setup, [field]: value } }) }),
 			SubmittedEnvironment: ($) => {
-				const { saving, archived, draft, previous, requiresSignIn } = $.model
+				const { saving, draft, previous, requiresSignIn } = $.model
 				return saving ||
-					archived !== null ||
 					requiresSignIn ||
 					draft.name.trim() === "" ||
 					(draft.execution === "cloud" && setupNetworkingProblem(draft) !== undefined)
@@ -240,16 +223,10 @@ export const NewEnvironment = Html.component({
 							.emit(Events.ChangedCreate({ pending: true }))
 							.run(CreateEnvironment.make({ draft, previous }))
 			},
-			SucceededCreateEnvironment: ($, { id, archived }) => {
-				if (!$.props.embedded) {
-					return $.evolve({ saving: false, previous: null, leaving: true }).run(
-						AfterSave.make({ key: draftKey, href: `/environments/${encodeURIComponent(id)}` }),
-					)
-				}
-				return archived
-					? $.evolve({ saving: false, previous: null, archived: id })
-					: $.evolve({ saving: false, previous: null }).emit(Events.Created({ id }))
-			},
+			SucceededCreateEnvironment: ($, { id }) =>
+				$.evolve({ saving: false, previous: null, leaving: true }).run(
+					AfterSave.make({ key: draftKey, href: `/environments/${encodeURIComponent(id)}` }),
+				),
 			FailedCreateEnvironment: ($, { message, previous }) =>
 				$.evolve({ previous, saving: false, error: message }),
 			LostSession: ($) => $.evolve({ saving: false, requiresSignIn: true }),
@@ -258,9 +235,9 @@ export const NewEnvironment = Html.component({
 					.emit(Events.ChangedCreate({ pending: true, refresh: true }))
 					.run(HtmlCommand.focus(EnvironmentName, () => Component.noop)),
 		},
-		view: (h, { draft, archived, saving, error, requiresSignIn, draftOpen }) => {
+		view: (h, { draft, saving, error, requiresSignIn, draftOpen }) => {
 			const frame = h.div.attrs(sx(styles.root))
-			if (requiresSignIn || (archived === null && draftOpen && h.props.signedOut === true)) {
+			if (requiresSignIn || (draftOpen && h.props.signedOut === true)) {
 				return frame.children(
 					SignIn(h, {
 						props: {
@@ -274,34 +251,20 @@ export const NewEnvironment = Html.component({
 				)
 			}
 			const { execution, network, setup } = draft
-			const blocked = saving || archived !== null
 			const setupProblem = execution === "cloud" ? setupNetworkingProblem(draft) : undefined
-			const sectionTitle = h.props.embedded ? h.h4 : h.h2
 			const submit = Button(h, { type: "submit" })
-				.disabled(blocked || setupProblem !== undefined)
+				.disabled(saving || setupProblem !== undefined)
 				.children("Create environment")
 			return frame.children(
-				archived === null
-					? null
-					: Callout(h, "info", [
-							h.p
-								.attr("role", "status")
-								.children(
-									h.code.attrs(sx(ui.breakAnywhere)).children(archived),
-									": This environment is archived. Close setup to choose or create another environment.",
-								),
-						]),
-				h.props.embedded
-					? h.h3.attrs(sx(ui.label)).children("New environment")
-					: PageHeader(h, {
-							title: "New environment",
-							description: "Configure the machines Sessions use for tools and code.",
-							breadcrumb: [
-								routeLink(h, "/environments", NewEnvironmentMessage.ClickedEnvironments()).children(
-									"Environments",
-								),
-							],
-						}),
+				PageHeader(h, {
+					title: "New environment",
+					description: "Configure the machines Sessions use for tools and code.",
+					breadcrumb: [
+						routeLink(h, "/environments", NewEnvironmentMessage.ClickedEnvironments()).children(
+							"Environments",
+						),
+					],
+				}),
 				h.form
 					.attrs(sx(styles.form))
 					.on("focusin", NewEnvironmentMessage.FocusedDraft())
@@ -309,7 +272,7 @@ export const NewEnvironment = Html.component({
 					.children(
 						h.fieldset
 							.attrs(sx(styles.fields))
-							.disabled(blocked)
+							.disabled(saving)
 							.children(
 								h.section
 									.attrs({
@@ -317,7 +280,7 @@ export const NewEnvironment = Html.component({
 										...sx(styles.section, styles.details),
 									})
 									.children(
-										sectionTitle
+										h.h2
 											.attrs({ id: "environment-details-title", ...sx(styles.sectionTitle) })
 											.children("Details"),
 										h.div.attrs(sx(styles.columns)).children(
@@ -343,7 +306,7 @@ export const NewEnvironment = Html.component({
 								h.section
 									.attrs({ "aria-labelledby": "environment-machines-title", ...sx(styles.section) })
 									.children(
-										sectionTitle
+										h.h2
 											.attrs({ id: "environment-machines-title", ...sx(styles.sectionTitle) })
 											.children("Machines"),
 										h.div.attrs(sx(styles.columns)).children(
@@ -432,26 +395,18 @@ export const NewEnvironment = Html.component({
 												NewEnvironmentMessage.ChangedSetup({ field, value }),
 										}),
 									),
-								error === null || archived !== null ? null : Callout(h, "error", [error]),
-								h.props.embedded
-									? submit
-									: h.div
-											.attrs(sx(styles.actions))
-											.children(
-												Button(h, { type: "button", variant: "outline" })
-													.disabled(saving)
-													.on("click", NewEnvironmentMessage.ClickedEnvironments())
-													.children("Cancel"),
-												submit,
-											),
+								error === null ? null : Callout(h, "error", [error]),
+								h.div
+									.attrs(sx(styles.actions))
+									.children(
+										Button(h, { type: "button", variant: "outline" })
+											.disabled(saving)
+											.on("click", NewEnvironmentMessage.ClickedEnvironments())
+											.children("Cancel"),
+										submit,
+									),
 							),
 					),
-				h.props.embedded
-					? Button(h, { variant: "ghost" })
-							.disabled(saving)
-							.on("click", NewEnvironmentMessage.Cancelled())
-							.children("Cancel environment setup")
-					: null,
 			)
 		},
 	})

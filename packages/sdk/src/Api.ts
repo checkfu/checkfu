@@ -9980,7 +9980,8 @@ const Sessions = HttpApiGroup.make("sessions")
 				),
 				actor: Schema.optionalKey(
 					Schema.String.annotate({
-						description: "Only the runs for this person: the actor their opening message named.",
+						description:
+							"Only the runs this person started: the actor their opening message named. The runs of subagents name no person; what they used is in GET /v1/usage with actor.",
 					}),
 				),
 				handed_off: Schema.optionalKey(
@@ -11650,7 +11651,7 @@ const Automations = HttpApiGroup.make("automations")
 				start: Schema.optionalKey(
 					AutomationNodeId.annotate({
 						description:
-							"The node to run from; left out, the workflow's entry or its one default agent node.",
+							"The step to run from; left out, the workflow's entry. References to steps before it render empty.",
 					}),
 				),
 				items: Schema.optionalKey(
@@ -11667,7 +11668,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Run a workflow again with its original delivery")
 			.annotate(
 				OpenApi.Description,
-				"Queue a new run using the original delivery and current published workflow. Omit start to use the workflow entry when it has no agent nodes, or to run its default agent node. If there is no unambiguous default agent node, choose a node with start. Reuse an Idempotency-Key to retry the same request.",
+				"Queue a new run using the original delivery and current published workflow. It begins at the workflow's entry and repeats every step, also those the original run finished. To begin at a later step, such as an agent, name it in start. Reuse an Idempotency-Key to retry the same request.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",
@@ -14687,7 +14688,7 @@ const Usage = HttpApiGroup.make("usage")
 				actor: Schema.optionalKey(
 					Schema.String.annotate({
 						description:
-							'Only the usage of the turns this person opened: the actor their opening message named. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
+							'Only the usage of the turns this person opened: the actor their opening message named, and what subagents used on messages from those turns. Usage recorded before v0.0.9 names no person and is not in this answer; group_by "actor" shows it under the null key. Machine and agent time are not kept per person and are 0 with it. Not with group_by "model".',
 					}),
 				),
 				limit: Schema.optionalKey(ListLimitFromString),
@@ -14695,7 +14696,7 @@ const Usage = HttpApiGroup.make("usage")
 				group_by: Schema.optionalKey(
 					UsageGroupBy.annotate({
 						description:
-							'Also return totals per "agent", "model", "session" or "actor". Actor is the person named by the opening message of the turn. Requests without a recorded actor share the null group.',
+							'Also return totals per "agent", "model", "session" or "actor". Actor is the person named by the opening message of the turn, or for a subagent by that of the turn that sent it the message. Requests without a recorded actor share the null group.',
 					}),
 				),
 			},

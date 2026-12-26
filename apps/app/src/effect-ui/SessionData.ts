@@ -6,9 +6,16 @@ import type { JsonSessionOutputs } from "../session-details-api.ts"
 import { checkfu } from "../api.ts"
 import { EventBatch } from "../event-tail.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
+import { valueOf } from "./query-result.ts"
 import { SessionKey, SessionQueueChanged, SessionsChanged } from "./SessionCache.ts"
 
 export { SessionKey } from "./SessionCache.ts"
+
+/** Whether the session can change without a new event: something runs, or its machine is not asleep. */
+const changesWithoutEvents = ({ archived_at, settled, machine }: JsonSession): boolean =>
+	archived_at === null &&
+	(settled === false || (machine !== undefined && machine.state !== "asleep"))
+
 export const SessionOutputsChanged = Query.Tag("dashboard/SessionOutputsChanged")
 export const SessionUsageChanged = Query.Tag("dashboard/SessionUsageChanged")
 export const LatestOutputs = Schema.declare<JsonSessionOutputs>(
@@ -81,6 +88,10 @@ export class ReadSession extends Query.Service<ReadSession>()("dashboard/ReadSes
 	success: SessionSnapshot,
 	error: CollectionError,
 	staleTime: 0,
+	refetchInterval: (result) => {
+		const session = valueOf(result)
+		return session !== undefined && changesWithoutEvents(session) ? "15 seconds" : undefined
+	},
 }) {
 	static readonly layer = this.toLayer(({ sessionId }) =>
 		Effect.tryPromise({

@@ -279,7 +279,7 @@ const Message = UiSchema.TaggedEnum({
 	ChooseHosts: { choice: Choice },
 	ChooseSetup: { field: SetupKey, choice: Choice },
 	Review: {},
-	Succeeded: {},
+	Succeeded: { saved: Schema.optionalKey(Environment) },
 	Failed: { error: ArchiveFailure, conflicted: Schema.Boolean, signedOut: Schema.Boolean },
 })
 
@@ -309,7 +309,7 @@ class RebuildEnvironment extends Command.Service<RebuildEnvironment>()(
 		Effect.promise(async () => {
 			try {
 				await environmentWrites.rebuild(id)
-				return Message.Succeeded()
+				return Message.Succeeded({})
 			} catch (error) {
 				return Message.Failed({
 					error: archiveFailureOf(error),
@@ -323,16 +323,20 @@ class RebuildEnvironment extends Command.Service<RebuildEnvironment>()(
 class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/WriteEnvironment", {
 	args: { base: Environment, draft: Schema.NullOr(Draft) },
 	success: Message,
+	// Coming back at once shows what was saved, also before it is read again.
+	writes: (result) =>
+		result._tag === "Succeeded" && result.saved !== undefined
+			? [GetEnvironment.set({ id: result.saved.id }, result.saved)]
+			: [],
 }) {
 	static readonly layer = this.toLayer(({ base, draft }) =>
 		Effect.promise(async () => {
 			try {
-				if (draft === null) {
-					await environmentWrites.archive(base.id, base.version)
-				} else {
-					await environmentWrites.update(base.id, changesOf(base, draft))
-				}
-				return Message.Succeeded()
+				return Message.Succeeded({
+					saved: await (draft === null
+						? environmentWrites.archive(base.id, base.version)
+						: environmentWrites.update(base.id, changesOf(base, draft))),
+				})
 			} catch (error) {
 				return Message.Failed({
 					error: archiveFailureOf(error),

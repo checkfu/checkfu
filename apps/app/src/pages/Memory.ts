@@ -245,7 +245,10 @@ const MemoryMessage = UiSchema.TaggedEnum({
 	CanceledDelete: {},
 	ConfirmedDelete: {},
 	AddedMemory: { id: Schema.String },
-	SucceededWriteMemory: { operation: Schema.Literals(["Archive", "Save", "Delete"]) },
+	SucceededWriteMemory: {
+		operation: Schema.Literals(["Archive", "Save", "Delete"]),
+		saved: Schema.optionalKey(MemoryRecord),
+	},
 	FailedWriteMemory: {
 		operation: Schema.Literals(["Archive", "Add", "Save", "Delete"]),
 		error: CollectionError,
@@ -258,6 +261,11 @@ class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory"
 	success: MemoryMessage,
 	invalidates: ({ mutation }) =>
 		mutation._tag === "Add" || mutation._tag === "Delete" ? [MemoryListingChanged] : [],
+	// Coming back at once shows what was saved, also before it is read again.
+	writes: (result) =>
+		result._tag === "SucceededWriteMemory" && result.saved !== undefined
+			? [GetMemory.set({ store: result.saved.memory_store_id, id: result.saved.id }, result.saved)]
+			: [],
 }) {
 	static readonly layer = this.toLayer(({ store, mutation }) =>
 		Effect.promise(async () => {
@@ -274,8 +282,10 @@ class WriteMemory extends Command.Service<WriteMemory>()("dashboard/WriteMemory"
 						return MemoryMessage.AddedMemory({ id: memory.id })
 					}
 					case "Save":
-						await memoryEntries.updateMemory(store, mutation.base, mutation.content)
-						break
+						return MemoryMessage.SucceededWriteMemory({
+							operation: "Save",
+							saved: await memoryEntries.updateMemory(store, mutation.base, mutation.content),
+						})
 					case "Delete":
 						await memoryEntries.deleteMemory(store, mutation.base)
 						break

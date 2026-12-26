@@ -65,7 +65,7 @@
 		"deploy:production": "bun run checkfu deploy --stage production",
 		"destroy": "bun run checkfu destroy",
 		"typecheck": "turbo run typecheck --output-logs=errors-only --continue && effect-tsgo tsc --noEmit -p tsconfig.stack.json",
-		"test": "turbo run test --output-logs=errors-only --continue",
+		"test": "turbo run test test:package --output-logs=errors-only --continue",
 		"test:hooks": "node --test .githooks/install.test.mjs",
 		"test:bun": "bun --cwd apps/api test:bun",
 		"test:workerd": "bun --cwd apps/api test:workerd",
