@@ -89,16 +89,23 @@ export const stopStepTurn = Effect.fnUntraced(function* (
 			yield* session.cancelPendingInput(inputId)
 		}
 	}
-	const newest = (yield* session.getSnapshot())?.state.turn
-	if (
-		newest !== undefined &&
-		(newest === turn || (yield* startedByStep(session, sessionId, newest)))
-	) {
-		yield* sessionRunner.sendUserInterrupt({
+	// The turn can end as it is stopped, and the step's own revision can start the next one.
+	for (let attempt = 0; attempt < 2; attempt += 1) {
+		const newest = (yield* session.getSnapshot())?.state.turn
+		if (
+			newest === undefined ||
+			(newest !== turn && !(yield* startedByStep(session, sessionId, newest)))
+		) {
+			return
+		}
+		const stopped = yield* sessionRunner.sendUserInterrupt({
 			session_id: sessionId,
 			workspace_id: workspaceId,
 			expected_turn: newest,
 		})
+		if (stopped.status !== "not_found") {
+			return
+		}
 	}
 })
 
@@ -191,14 +198,18 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 	const sessionRunner = yield* SessionRunner
 	const sessionInputsOpt = yield* Effect.serviceOption(SessionInputs)
 
-	/** The turn of a step's first message, when its session has it: a run can be cut before it stores that turn. */
-	const sentTurn = Effect.fnUntraced(function* (sessionId: SessionId, workspaceId: WorkspaceId) {
+	/** The turn of a step's prompt, when its session has it: a run can be cut before it stores that turn. */
+	const sentTurn = Effect.fnUntraced(function* (
+		sessionId: SessionId,
+		workspaceId: WorkspaceId,
+		promptIndex: number,
+	) {
 		if ((yield* sessionRunner.getSession(sessionId, workspaceId)) === null) {
 			return undefined
 		}
 		const run = yield* sessions
 			.forSession(sessionId)
-			.getRunForEvent(submittedSessionEventId(sessionId, "evt_initial_0"))
+			.getRunForEvent(submittedSessionEventId(sessionId, `evt_initial_${promptIndex}`))
 		return run?.turn
 	})
 
@@ -241,6 +252,10 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 		const agentVersion =
 			params.node?.agent?.version ??
 			(params.details.agent_version > 0 ? params.details.agent_version : null)
+		const incomingEvent =
+			params.itemPrompt === undefined
+				? Option.getOrUndefined(decodeIncomingEvent(params.trigger.trigger_payload))
+				: undefined
 		const refused = (yield* tenants.workspacePaused(params.workspaceId))
 			? {
 					error_type: ERROR_CODES.workspacePaused,
@@ -250,7 +265,12 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 				? yield* refusedByRunBudget(params.rootRunId)
 				: undefined
 		if (refused !== undefined) {
-			const turn = yield* sentTurn(params.candidateSessionId, params.workspaceId)
+			// An event's own text comes before the prompt, and can have another turn.
+			const turn = yield* sentTurn(
+				params.candidateSessionId,
+				params.workspaceId,
+				incomingEvent === undefined ? 0 : 1,
+			)
 			return turn === undefined || agentId === null || agentVersion === null
 				? { opened: false as const, ...refused, unrecoverable: false }
 				: {
@@ -296,10 +316,6 @@ export const makeAgentSessions = Effect.fnUntraced(function* ({
 			params.itemPrompt === undefined
 				? renderStartingMessage(promptText, context, params.steps)
 				: startingMessage(params.itemPrompt)
-		const incomingEvent =
-			params.itemPrompt === undefined
-				? Option.getOrUndefined(decodeIncomingEvent(params.trigger.trigger_payload))
-				: undefined
 		if (!rendered.ok) {
 			return {
 				opened: false as const,

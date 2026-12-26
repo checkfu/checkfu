@@ -15,7 +15,7 @@ import {
 	automationRunId,
 	sessionIdOfNextRun,
 } from "@checkfu/domain/Automation"
-import { Harness, SessionId } from "@checkfu/domain/Session"
+import { Harness, SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -2841,8 +2841,10 @@ describe("Automation run recovery after its driver goes silent", () => {
 		["stops a revision that runs before its run has stored it", "revision"],
 		["leaves another person's turn running after its own", "after"],
 		["leaves another person's turn running that starts as it stops its own", "during"],
+		["stops a revision that starts as it stops the turn before", "revision during"],
 	] as const)("a cancel of an agent step %s", async (_, next) => {
-		const revision = next === "revision"
+		const revision = next.startsWith("revision")
+		const during = next.endsWith("during")
 		const clockMs = 1_700_008_500_000
 		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
 		const automationId = AutomationId.make("auto_cancel_turn")
@@ -2893,23 +2895,29 @@ describe("Automation run recovery after its driver goes silent", () => {
 							"the first turn to end",
 						)
 					}
-					if (next === "during") {
-						const interrupt = runner.sendUserInterrupt
-						vi.spyOn(runner, "sendUserInterrupt").mockImplementationOnce((input) =>
-							Effect.andThen(endFirstTurn(), interrupt(input)),
-						)
-					} else {
-						yield* endFirstTurn()
-					}
-					yield* runner.sendUserMessage({
+					const sendNext = runner.sendUserMessage({
 						session_id,
 						workspace_id: WORKSPACE_ID,
 						text: "Next",
 						...(revision ? { event_id: `workflow-revision/${run_id}/ask/1` } : { actor: "bob" }),
 					})
+					if (during) {
+						const interrupt = runner.sendUserInterrupt
+						vi.spyOn(runner, "sendUserInterrupt").mockImplementationOnce((input) =>
+							endFirstTurn().pipe(
+								Effect.andThen(revision ? sendNext : Effect.void),
+								Effect.andThen(interrupt(input)),
+							),
+						)
+					} else {
+						yield* endFirstTurn()
+					}
+					if (!during || !revision) {
+						yield* sendNext
+					}
 					expect(session.getState()).toMatchObject({
 						status: "running",
-						turn: next === "during" ? 1 : 2,
+						turn: during ? 1 : 2,
 					})
 					yield* executor.requestCancel(run_id)
 					expect(controller.store.getRun()?.status).toBe("cancelled")
@@ -2918,6 +2926,169 @@ describe("Automation run recovery after its driver goes silent", () => {
 						session.listEvents({ types: ["user.interrupt"] }).data.map(({ turn }) => turn),
 					).toEqual(revision ? [2] : [])
 					gates[1]?.resolve()
+				}),
+			{ harness },
+		)
+	})
+
+	it("stops a revision that is sent after the cancel looked for the step's turn", async () => {
+		let clockMs = 1_700_008_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_late_revision")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Late", {
+			start: "ask",
+			nodes: {
+				ask: {
+					type: "agent",
+					agent: { type: "agent", id: "agnt_own", version: 1 },
+					environment_id: "env_own",
+					prompt: "From the run",
+					criteria: { checks: [{ name: "ready", ask: "Is it ready?" }], max_attempts: 2 },
+					then: { done: null, not_met: null, needs_action: null, error: null },
+				},
+			},
+		})
+		const gate = Promise.withResolvers<void>()
+		const harness: Harness["Service"] = {
+			...noopHarness,
+			runTurn: ({ turn }) =>
+				Effect.promise(async () => {
+					if (turn > 1) {
+						await gate.promise
+					}
+					return {
+						thinking: null,
+						text: `Answer ${turn}`,
+						stop_reason: { type: "end_turn" as const },
+						input_tokens: 1,
+						output_tokens: 1,
+					}
+				}),
+		}
+		const judgment: Judgment["Service"] = {
+			ask: () => Effect.die("Unexpected question"),
+			askMany: () => Effect.succeed({ probabilities: { ready: [0.05] } }),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor, runner, sessionMem, tenantMem }) =>
+				Effect.gen(function* () {
+					seedAgent(tenantMem, clockMs, "agnt_own", "env_own")
+					const { run_id } = yield* startByHand(executor, automationId)
+					const { controller } = cluster.getRunEntry(run_id)
+					const send = runner.sendUserMessage
+					const sent: Array<SessionId> = []
+					vi.spyOn(runner, "sendUserMessage").mockImplementation((input) => {
+						sent.push(input.session_id)
+						return executor.requestCancel(run_id).pipe(
+							// An interrupt is named by its millisecond, and this clock stands still.
+							Effect.tap(() => Effect.sync(() => (clockMs += 1))),
+							Effect.andThen(send(input)),
+						)
+					})
+					for (let piece = 0; piece < 20 && sent.length === 0; piece += 1) {
+						clockMs += 2000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						yield* Effect.sleep("10 millis")
+					}
+					expect(sent).toHaveLength(1)
+					expect(controller.store.getRun()?.status).toBe("cancelled")
+					const session = sessionMem.storeFor(sent[0] ?? "")
+					expect(session.getState().turn).toBe(2)
+					expect(
+						session.listEvents({ types: ["user.interrupt"] }).data.map(({ turn }) => turn),
+					).toContain(2)
+					gate.resolve()
+				}),
+			{ harness, judgment },
+		)
+	})
+
+	it("does not take the turn of a trigger's event for the step's, when the run is cut before it sends its prompt", async () => {
+		let clockMs = 1_700_008_500_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_event_only")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Event", {
+			start: "ask",
+			nodes: {
+				ask: {
+					type: "agent",
+					agent: { type: "agent", id: "agnt_own", version: 1 },
+					environment_id: "env_own",
+					prompt: "From the run",
+					then: { done: "done", needs_action: null, error: null },
+				},
+				done: { type: "end", result: "{{nodes.ask.output.text}}" },
+			},
+		})
+		const harness: Harness["Service"] = {
+			...noopHarness,
+			runTurn: () =>
+				Effect.succeed({
+					thinking: null,
+					text: "Answer to the event",
+					stop_reason: { type: "end_turn" as const },
+					input_tokens: 1,
+					output_tokens: 1,
+				}),
+		}
+		await withExecutor(
+			cluster,
+			() => clockMs,
+			({ executor, runner, tenantMem }) =>
+				Effect.gen(function* () {
+					seedAgent(tenantMem, clockMs, "agnt_own", "env_own")
+					const { directory } = tenantMem.service
+					yield* directory.createWorkspace({
+						id: WORKSPACE_ID,
+						name: "Own",
+						description: "",
+						metadata_json: "{}",
+					})
+					const { run_id } = yield* startByHand(executor, automationId, "{}", {
+						source: "linear",
+						event: "Issue.create",
+						issue_id: "issue-1",
+					})
+					const { controller } = cluster.getRunEntry(run_id)
+					// Another message took the session's first turn, so the two are sent one by one, and it is cut between.
+					let cut = false
+					vi.spyOn(runner, "sendInitialMessages").mockImplementationOnce((input) =>
+						Effect.gen(function* () {
+							expect(input.messages).toHaveLength(2)
+							yield* runner.sendUserMessage({
+								session_id: input.session_id,
+								workspace_id: input.workspace_id,
+								text: input.messages[0]?.text ?? "",
+								event_id: submittedSessionEventId(input.session_id, "evt_initial_0"),
+							})
+							cut = true
+							return yield* Effect.never
+						}),
+					)
+					void controller.fireAlarm(clockMs)
+					yield* waitUntil(() => cut, "the piece to be cut")
+					yield* directory.updateWorkspace({
+						id: WORKSPACE_ID,
+						name: null,
+						description: null,
+						metadata_json: null,
+						admission: { paused: true, reason: "" },
+					})
+					for (
+						let piece = 0;
+						piece < 5 && controller.store.getRun()?.status === "running";
+						piece += 1
+					) {
+						clockMs += RECOVERY_TICK_INTERVAL_MS + 2000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						yield* Effect.sleep("10 millis")
+					}
+					expect(controller.store.getRun()?.outputsJson).not.toContain("Answer to the event")
+					expect(parseRunProgress(controller.store.getDetails().progress_json).steps).toMatchObject(
+						[{ node: "ask", exit: "error", error: { type: "workspace_paused" } }],
+					)
 				}),
 			{ harness },
 		)

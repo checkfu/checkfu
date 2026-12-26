@@ -44,6 +44,7 @@ import type { RunUsage } from "./AutomationRunUsage.ts"
 import {
 	RUNNING_SLOT_POLL,
 	runningLimitMessage,
+	stopStepTurn,
 	whenRunningSlotFrees,
 } from "./AutomationRunAgentSession.ts"
 import type { AgentSessions } from "./AutomationRunAgentSession.ts"
@@ -598,6 +599,16 @@ export const makeAgentSteps = Effect.fnUntraced(function* ({
 						}
 						turn = sent.turn
 						sentAt = undefined
+						// A cancel that looked for the step's turn before this one was sent leaves it to the step.
+						if ((yield* runStub.getDetails()).cancel_requested) {
+							yield* stopStepTurn(
+								sessions,
+								sessionRunner,
+								params.workspaceId,
+								sessionId,
+								turn,
+							).pipe(Effect.ignoreCause)
+						}
 					}
 				}).pipe(
 					Effect.tap((result) =>
