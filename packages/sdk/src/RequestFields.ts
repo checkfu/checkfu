@@ -160,7 +160,7 @@ const fieldMessage = (
 		case "AnyOf": {
 			const tag =
 				issue._tag === "AnyOf" && issue.issues.length === 0 ? discriminator(issue.ast) : undefined
-			if (tag !== undefined) {
+			if (tag !== undefined && SchemaAST.isUnion(issue.ast)) {
 				const [form, ...otherForms] = objectForms(issue.ast)
 				const { annotations } = otherForms.length === 0 && form !== undefined ? form : issue.ast
 				const advice = annotations?.["otherKind"]
