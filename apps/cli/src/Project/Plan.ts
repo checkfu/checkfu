@@ -10,8 +10,10 @@ import {
 	matchesConfiguration,
 	configurationFields,
 	desiredBody,
+	environmentProblem,
 	fingerprint,
 	invalidAutomationSkill,
+	keptSettings,
 	listLiveAutomations,
 	makeAutomationAgentPinResolver,
 	readRemote,
@@ -217,6 +219,24 @@ export const planProject = (
 									fields,
 								}
 							: { file, action: "update", id: current.id, fields }
+			}
+			if (
+				pending === undefined &&
+				(row.action === "create" || (row.action === "update" && row.fields?.includes("config")))
+			) {
+				const reason = environmentProblem(desired, row.action === "update" ? current : null)
+				if (reason !== undefined) {
+					row = { ...row, action: "blocked", reason }
+				}
+			}
+			if (current !== null && (row.action === "unchanged" || row.action === "update")) {
+				const kept = keptSettings(source.definition, current)
+				if (kept.length > 0) {
+					row = {
+						...row,
+						reason: `The file leaves out ${kept.map((field) => `config.${field}`).join(", ")}, so the saved values stay. Set config.networking to replace the whole config.`,
+					}
+				}
 			}
 			const blockedTarget = deferredReferences.find(({ target }) => blockedFiles.has(target))
 			if (blockedTarget !== undefined && row.action !== "blocked" && row.action !== "unchanged") {
