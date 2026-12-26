@@ -503,14 +503,16 @@ fi`,
 
 const CLONE_SECONDS = 600
 
+interface CloneMachine {
+	readonly command: (
+		argv: ReadonlyArray<string>,
+		settings: { readonly cwd: string; readonly seconds: number; readonly internal: true },
+		signal: AbortSignal | undefined,
+	) => Promise<WorkspaceToolResult>
+}
+
 export const cloneRepository = (
-	machine: {
-		readonly command: (
-			argv: ReadonlyArray<string>,
-			settings: { readonly cwd: string; readonly seconds: number; readonly internal: true },
-			signal: AbortSignal | undefined,
-		) => Promise<WorkspaceToolResult>
-	},
+	machine: CloneMachine,
 	repository: RepositoryMount,
 	signal: AbortSignal | undefined,
 	options?: { readonly depth?: RepositoryCloneDepth | undefined },
@@ -520,3 +522,24 @@ export const cloneRepository = (
 		{ cwd: "/", seconds: CLONE_SECONDS, internal: true },
 		signal,
 	)
+
+export const outputOf = ({ content }: WorkspaceToolResult): string =>
+	content.map((part) => (part.type === "text" ? part.text : "")).join("")
+
+const NOT_CLONED = "not cloned"
+
+/** Keeps the clone a copied session has. Only a check that ran says that its token is missing. */
+export const keepClone = async (
+	machine: CloneMachine,
+	{ mount_path }: Pick<RepositoryMount, "mount_path">,
+	signal: AbortSignal | undefined,
+): Promise<WorkspaceToolResult> => {
+	const checked = await machine.command(
+		["sh", "-c", `[ -e "$1/.git" ] || echo "${NOT_CLONED}"`, "sh", mount_path],
+		{ cwd: "/", seconds: 30, internal: true },
+		signal,
+	)
+	return !checked.isError && outputOf(checked) === NOT_CLONED
+		? { content: [{ type: "text", text: REPOSITORY_TOKEN_MISSING }], isError: true }
+		: checked
+}
