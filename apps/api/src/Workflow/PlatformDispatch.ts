@@ -121,14 +121,14 @@ export const collectAutomationResourceRefs = (
 	}
 	for (const step of Object.values(graph.nodes)) {
 		const node = step.type === "each" ? step.do : step
-		if (node.type === "agent") {
+		if (node.type === "agent" || node.type === "batch") {
 			if (node.agent?.id !== undefined && node.agent.id !== "") {
 				agentIds.add(node.agent.id)
 			}
 			if (node.environment_id !== undefined && node.environment_id !== "") {
 				environmentIds.add(node.environment_id)
 			}
-			addMounts(node.resources ?? [])
+			addMounts(node.type === "agent" ? (node.resources ?? []) : [])
 		} else if (node.type === "memory") {
 			addStore(node.memory_store_id, node.action === "read" ? readStores : usedStores)
 		} else if (node.type === "consolidate") {
@@ -154,9 +154,10 @@ export const collectAutomationResourceRefs = (
 
 type AutomationResourceRefs = ReturnType<typeof collectAutomationResourceRefs>
 
-/** Marks the stores the saved Automation names too: they may be gone, and an edit of the rest still saves. */
+/** Marks what the saved Automation names too: it may be gone, and an edit of the rest still saves. */
 const claimOf = (refs: AutomationResourceRefs, before?: AutomationResourceRefs) => ({
 	...refs,
+	saved: before === undefined ? [] : [...before.agent_ids, ...before.environment_ids],
 	memory_stores: refs.memory_stores.map((store) => ({
 		...store,
 		saved:

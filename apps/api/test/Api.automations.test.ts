@@ -4128,6 +4128,70 @@ it("stores platform trigger config and runs platform deliveries with typed metad
 		}),
 	))
 
+it("refuses to archive or delete an agent or environment only a batch step names, until the automation is archived", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const defaults = yield* prerequisites(apiFetch)
+			const step = yield* prerequisites(apiFetch)
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Batch overrides",
+				agent: defaults.agentId,
+				environment_id: defaults.environmentId,
+				start: "each_item",
+				nodes: {
+					each_item: {
+						type: "batch",
+						items: "[1,2]",
+						prompt: "Handle the item",
+						agent: { type: "agent", id: step.agentId, version: 1 },
+						environment_id: step.environmentId,
+						then: { out: null, error: null },
+					},
+				},
+			})
+			expect(created.status).toBe(201)
+			const agent = `/v1/agents/${step.agentId}`
+			const environment = `/v1/environments/${step.environmentId}`
+			for (const [method, path] of [
+				["POST", `${agent}/archive`],
+				["POST", `${environment}/archive`],
+				["DELETE", environment],
+			] as const) {
+				const refused = yield* call<ErrorBody>(apiFetch, method, path)
+				expect([refused.status, refused.body.error]).toMatchObject([
+					409,
+					{ code: "automation_dependency_in_use", automation_id: created.body.id },
+				])
+			}
+			const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+			expect(yield* tenant.deleteEnvironmentV2(step.environmentId)).toEqual({
+				status: "in_use",
+				automation_id: created.body.id,
+			})
+			yield* call(apiFetch, "POST", `/v1/automations/${created.body.id}/archive`)
+			expect((yield* call(apiFetch, "POST", `${agent}/archive`)).status).toBe(200)
+			expect((yield* call(apiFetch, "POST", `${environment}/archive`)).status).toBe(200)
+			expect((yield* call(apiFetch, "DELETE", environment)).status).toBe(200)
+
+			const missing = yield* call(apiFetch, "POST", "/v1/automations", {
+				name: "Batch in a deleted environment",
+				agent: defaults.agentId,
+				environment_id: defaults.environmentId,
+				start: "each_item",
+				nodes: {
+					each_item: {
+						type: "batch",
+						items: "[1,2]",
+						prompt: "Handle the item",
+						environment_id: step.environmentId,
+						then: { out: null, error: null },
+					},
+				},
+			})
+			expect(missing.status).toBe(404)
+		}),
+	))
+
 it("refuses to delete an environment while a live automation uses it, and deletes it after", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {
@@ -7214,6 +7278,71 @@ it("renames an automation whose memory store was deleted before stores were kept
 			expect((yield* call(apiFetch, "GET", path)).body).toMatchObject({ name: "Newer" })
 		}),
 	))
+
+const batchStep = {
+	type: "batch",
+	items: "[1,2]",
+	prompt: "Handle the item",
+	then: { out: null, error: null },
+}
+
+it.each([
+	["its default", () => ({})],
+	[
+		"an agent step",
+		(environment_id: string) => ({
+			start: "worker",
+			nodes: { worker: { type: "agent", environment_id } },
+		}),
+	],
+	[
+		"a batch step",
+		(environment_id: string) => ({
+			start: "worker",
+			nodes: { worker: { ...batchStep, environment_id } },
+		}),
+	],
+] as const)(
+	"still edits an automation when the environment of %s is already deleted",
+	(place, uses) =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const gone = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Older",
+					agent: agentId,
+					environment_id: place === "its default" ? gone.environmentId : environmentId,
+					initial_events: message("Go"),
+					...uses(gone.environmentId),
+				})
+				expect(created.status).toBe(201)
+				// An earlier release deleted an Environment without asking which Automations use it.
+				const tenant = (yield* TenantClient).forTenant(DEFAULT_WORKSPACE_ID)
+				yield* tenant.clearAutomationResourceRefs(created.body.id)
+				expect(yield* tenant.deleteEnvironmentV2(gone.environmentId)).toMatchObject({
+					status: "deleted",
+				})
+
+				const path = `/v1/automations/${created.body.id}`
+				const renamed = yield* call<AutomationBody>(apiFetch, "POST", path, { name: "Newer" })
+				expect([renamed.status, renamed.body.name]).toEqual([200, "Newer"])
+				const other = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Other",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Go"),
+				})
+				const named =
+					place === "its default"
+						? { environment_id: gone.environmentId }
+						: uses(gone.environmentId)
+				expect(
+					(yield* call(apiFetch, "POST", `/v1/automations/${other.body.id}`, named)).status,
+				).toBe(404)
+			}),
+		),
+)
 
 it("archives an agent and environment claimed only by an archived automation", () =>
 	run((apiFetch) =>

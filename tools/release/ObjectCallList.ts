@@ -330,6 +330,7 @@ export const acceptedCallChanges: ReadonlyArray<{
 			"TenantDO.claimAutomationResourceRefs argument 1.epoch is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.memory_stores is new and optional",
 			"TenantDO.claimAutomationResourceRefs argument 1.reserve is new and optional",
+			"TenantDO.claimAutomationResourceRefs argument 1.saved is new and optional",
 			"TenantDO.completeWorkspaceErasure argument 2 (done) is new and optional",
 			"TenantDO.createEvalRun argument 2 (key) is new and optional",
 			"TenantDO.createFile argument 1.image_of_session is new and optional",
