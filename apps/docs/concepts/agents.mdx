@@ -88,11 +88,12 @@ await client.agents.update(agent.id, {
 })
 ```
 
-- A request that fails before any reply starts, with a `429`, a `5xx` or a failed connection, is tried twice more. The rest of the turn then runs on the next model, and the next turn starts on the first one again.
+- A request that fails before any reply starts, with a `429`, a `5xx` or a failed connection, is tried twice more. The rest of the turn then runs on the next model, and the next turn starts on the first one again. When the provider asks for a wait of more than ten seconds (`Retry-After`), the turn moves at once.
 - A model that stays silent for `stream_idle_timeout_seconds` moves the turn to the next model at once. The last model is asked once more. Each silent request takes the whole timeout, so one answer with three backups can take five times as long, and the provider may charge for each request.
-- After a silent request, nothing is sent again when a spend cap applies: a run's or Session's `model_spend_limit_micro_usd`, an Automation run's budget, or a blocking workspace budget on model spend. What the silent request cost is unknown, so another one could pass the cap.
+- After a silent request, nothing is sent again when a spend cap applies: a run's or Session's `model_spend_limit_micro_usd`, an Automation run's budget, or a blocking workspace budget on model spend. What the silent request cost is unknown, so another one could pass the cap. A lost connection, a `504` and a `524` also leave the cost unknown and stop the turn there. Any other error status costs nothing, so the cap does not stop the turn.
 - The Session's log names both models in a [`session.model_fallback`](/reference/events#session-and-span-events) event, and each request is priced on the model that ran it.
 - A billing or authentication failure does not move the turn, because a person has to fix it. Neither does a reply that has already started.
+- A backup that reads only text gets a short note in place of each image.
 - An Agent with its own `provider_credential_id` can only name models of that provider. Without one, backups run on the deployment's keys, and a backup whose provider has none is refused with `400`.
 - An empty list has none. A Session sets its own with `overrides.model.fallbacks`.
 

@@ -3551,7 +3551,7 @@ export class EffectArtifactsVersionsResource {
 		this.#runtime = runtime
 	}
 
-	/** Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
+	/** Add a new immutable version to an artifact. An agent keeps the version of a skill it was given: to update the skill, add a version here, then name it in the agent's skills. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		artifactId: PathParam<"artifacts", "createVersion", "artifact_id">,
 		params: RequestBody<"artifacts", "createVersion">,
@@ -3786,7 +3786,7 @@ export class EffectArtifactsResource {
 		this.versions = new EffectArtifactsVersionsResource(runtime)
 	}
 
-	/** Create an artifact from a set of files (version 1), such as text to give an agent or a report to keep. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
+	/** Create an artifact from a set of files (version 1), such as text to give an agent, a report to keep or a skill. To make a skill, put a SKILL.md at the root that starts with its name and description in YAML frontmatter, then name the artifact in the agent's skills. An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		params: RequestBody<"artifacts", "create">,
 		options: WithResponseRequestOptions,
@@ -4100,7 +4100,7 @@ export class EffectAuditResource {
 		)
 	}
 
-	/** See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. */
+	/** See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"audit", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -4140,7 +4140,7 @@ export class EffectAuditResource {
 		)
 	}
 
-	/** Auto-paginate pages for See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. */
+	/** Auto-paginate pages for See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"audit", "list">>,
 		options?: RequestOptions<never>,
@@ -4155,7 +4155,7 @@ export class EffectAuditResource {
 		})
 	}
 
-	/** Auto-paginate items for See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. */
+	/** Auto-paginate items for See who changed what in the current workspace, and when: list its hash-chained audit records, newest first. They cover the workspace, its members, API keys, budgets, vaults and their credentials, provider credentials, webhooks, new environments and their networking, and more. Changes to agents and automations are not in it: an agent's versions show how the agent changed. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"audit", "list">>,
 		options?: RequestOptions<never>,
@@ -6848,7 +6848,7 @@ export class EffectEnvironmentsResource {
 		)
 	}
 
-	/** Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, network rules and machine size. */
+	/** Create an environment, the cloud sandbox where an agent works: its packages to install, environment variables, files, setup commands, machine size, and network rules that let the agent reach any host or only the APIs you list. */
 	create(
 		params: RequestBody<"environments", "create">,
 		options: WithResponseRequestOptions,
@@ -10421,7 +10421,7 @@ export class EffectMemoryStoresMemoriesResource {
 		})
 	}
 
-	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
+	/** Hide a memory version's content from reads, with a reason. Without a version, the latest one is redacted and the memory's live content becomes a redaction marker, so sessions stop seeing it. An archived store takes a redaction too, and no other change. Redaction hides the content from reads only: its bytes stay in the store's history until the store is deleted. */
 	redact(
 		memoryId: PathParam<"memory_stores", "redactMemory", "memory_id">,
 		params: {
@@ -10596,7 +10596,7 @@ export class EffectMemoryStoresResource {
 		this.memories = new EffectMemoryStoresMemoriesResource(runtime)
 	}
 
-	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. */
+	/** Make a memory store read-only and stop new sessions from attaching it. An agent whose memory_stores name it starts no new session until you remove it there. Answers 409 while an automation that is not archived mounts it or writes to it. */
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
 		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> | undefined,
@@ -10680,7 +10680,7 @@ export class EffectMemoryStoresResource {
 		)
 	}
 
-	/** Delete a memory store and make its memories unreachable */
+	/** Delete a memory store and make its memories unreachable. Answers 409 while an automation that is not archived uses it. */
 	delete(
 		memoryStoreId: PathParam<"memory_stores", "delete", "memory_store_id">,
 		options: WithResponseRequestOptions<never>,
@@ -13833,7 +13833,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
+	/** Shorten a long conversation for the model: summarize the older part of its context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. The summary is a model request charged to the session and to the workspace's budgets, and to no session run; refused with 429, naming the budget, when one is spent. When the model cannot write the summary, the answer is 409 and says why, or 503 when its provider may answer later. Every event stays readable. A repeat with the same Idempotency-Key within 24 hours gets the first result and pays for no second summary. */
 	compact(
 		sessionId: PathParam<"sessions", "compact", "session_id">,
 		params: RequestBody<"sessions", "compact"> | undefined,
@@ -15364,6 +15364,7 @@ export class EffectWebhooksDeliveriesResource {
 								this.#runtime.raw.webhooks.listDeliveries({
 									params: pathParams,
 									query: {
+										...(params?.["status"] === undefined ? {} : { status: params["status"] }),
 										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 									},

@@ -184,6 +184,67 @@ it("lists a memory's versions with their authors, reads one, and redacts one wit
 	}
 })
 
+it("redacts in an archived store, live content included, and lets nothing else be written there", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch } = yield* makeApiHandler
+				const call = <A>(method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.promise(async (): Promise<Reply<A>> => ({
+								status: response.status,
+								body: (await response.json()) as A,
+							})),
+					)
+				const store = yield* call<{ readonly id: string }>("POST", "/v1/memory_stores", {
+					name: "Closed",
+				})
+				const at = `/v1/memory_stores/${store.body.id}`
+				const { id } = (yield* call<Memory>("POST", `${at}/memories`, {
+					path: "/a.md",
+					content: "old secret",
+				})).body
+				const memory = `${at}/memories/${id}`
+				yield* call("POST", memory, { content: "live secret" })
+				const oldest = (yield* call<VersionPage>("GET", `${memory}/versions`)).body.data.at(-1)
+				expect((yield* call("POST", `${at}/archive`)).status).toBe(200)
+
+				const old = yield* call<Version>("POST", `${memory}/redact`, {
+					reason: "private",
+					version_id: oldest?.id,
+				})
+				expect(old).toMatchObject({ status: 200, body: { redacted: true, content: null } })
+				expect((yield* call<Memory>("GET", memory)).body.content).toBe("live secret")
+
+				const live = yield* call<Version>("POST", `${memory}/redact`, { reason: "private" })
+				expect(live).toMatchObject({ status: 200, body: { redacted: true, content: null } })
+				expect((yield* call<Memory>("GET", memory)).body.content).toBe("[redacted: private]")
+				const versions = (yield* call<VersionPage>("GET", `${memory}/versions`)).body.data
+				expect(versions.map(({ redacted }) => redacted)).toEqual([false, true, true])
+
+				for (const [method, path, body] of [
+					["POST", `${at}/memories`, { path: "/b.md", content: "new" }],
+					["POST", memory, { content: "changed" }],
+					["DELETE", memory, undefined],
+				] as const) {
+					expect((yield* call(method, path, body)).status, `${method} ${path}`).toBe(409)
+				}
+				expect((yield* call<Memory>("GET", memory)).body.content).toBe("[redacted: private]")
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
 it("starts a history of its own for a memory created again at the path of a deleted one", async () => {
 	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
 	try {
@@ -752,6 +813,56 @@ it("answers 409 to a redaction when other changes to the store come first each t
 	}
 })
 
+it("leaves a store archived and deletable when its history could not be erased", async () => {
+	const world = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const repos = yield* RepoClient
+				let failing = true
+				const { fetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(RepoClient, {
+						forLineage: (lineage) => {
+							const versions = repos.forLineage(lineage)
+							return {
+								...versions,
+								deleteRefsAndGc: (refs) =>
+									failing
+										? Effect.die(new Error("History offline"))
+										: versions.deleteRefsAndGc(refs),
+							}
+						},
+					}),
+				)
+				const call = (method: string, path: string, body?: unknown) =>
+					Effect.flatMap(
+						sendRequest(fetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						}),
+						(response) =>
+							Effect.map(
+								Effect.promise(() => response.json()),
+								(json) => ({ status: response.status, body: json as { readonly id: string } }),
+							),
+					)
+				const { id } = (yield* call("POST", "/v1/memory_stores", { name: "Notes" })).body
+				const path = `/v1/memory_stores/${id}`
+				expect((yield* call("DELETE", path)).status).toBe(500)
+				expect((yield* call("GET", path)).body).toMatchObject({ archived_at: expect.any(String) })
+				expect((yield* call("GET", "/v1/memory_stores")).body).toMatchObject({ data: [] })
+				failing = false
+				expect((yield* call("DELETE", path)).status).toBe(200)
+				expect((yield* call("GET", path)).status).toBe(404)
+			}).pipe(Effect.scoped, Effect.provide(world.layer)),
+		)
+	} finally {
+		await world.closeAll()
+	}
+})
+
 it.each(["before the store is marked", "after the store is gone"])(
 	"leaves no version of a write that lands %s",
 	async (when) => {
@@ -813,8 +924,8 @@ it.each(["before the store is marked", "after the store is gone"])(
 									const tenant = tenants.forTenant(workspace)
 									return {
 										...tenant,
-										deleteMemoryStoreV2: (store) =>
-											Effect.andThen(Effect.orDie(write), tenant.deleteMemoryStoreV2(store)),
+										archiveMemoryStoreV2: (input) =>
+											Effect.andThen(Effect.orDie(write), tenant.archiveMemoryStoreV2(input)),
 									}
 								},
 							}),

@@ -14,8 +14,8 @@ import {
 	attachChannelToken,
 	forgetChannelToken,
 	catalogChannels,
-	nextStep,
 	resolveVault,
+	storeChannelToken,
 	secretEnv,
 } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
@@ -574,32 +574,20 @@ export const executeChannels = <R>(
 					Object.entries(settings).filter(([id]) => requirements.apiSettings.has(id)),
 				)
 				const vaultId = yield* resolveVault(client, undefined)
-				const acquire = api.vaults
-					.createCatalogCredential({
-						params: { vault_id: vaultId },
-						headers: { "idempotency-key": yield* client.generateIdempotencyKey },
-						payload: {
-							service: definition.channel,
-							credential: requirements.credential,
-							token,
-							...(Object.keys(credentialSettings).length === 0
-								? {}
-								: { settings: credentialSettings }),
-						},
-					})
-					.pipe(
-						Effect.mapError((error) =>
-							nextStep(
-								formatClientError(error),
-								`${file}: the token in ${definition.token_env} was not stored. Copy it again from ${requirements.name} and apply again.`,
-							),
-						),
-					)
+				const acquire = storeChannelToken(client, {
+					name: requirements.name,
+					service: definition.channel,
+					credential: requirements.credential,
+					vaultId,
+					token,
+					settings: credentialSettings,
+					whenRefused: `${file}: the token in ${definition.token_env} was not stored. Copy it again from ${requirements.name} and apply again.`,
+				})
 				const keyed = { headers: { "idempotency-key": yield* client.generateIdempotencyKey } }
 				const { channel: created, credential } = yield* attachChannelToken(
 					client,
 					vaultId,
-					acquire.pipe(Effect.map((stored) => stored.id)),
+					acquire,
 					(credentialId) =>
 						api.inbound_channels.create({
 							...keyed,

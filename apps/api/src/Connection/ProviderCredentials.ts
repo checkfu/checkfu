@@ -62,9 +62,8 @@ const listedPrice = async (
 		: {
 				input: cost.input,
 				output: cost.output,
-				// Many lists say zero for a cache price they do not have: those tokens count as input.
-				...(cost.cacheRead > 0 ? { cache_read: cost.cacheRead } : {}),
-				...(cost.cacheWrite > 0 ? { cache_write: cost.cacheWrite } : {}),
+				cache_read: cost.cacheRead,
+				cache_write: cost.cacheWrite,
 			}
 }
 
@@ -294,7 +293,10 @@ export const makeProviderCredentials = (
 		const result = await call(new Request(request, { headers }), "binary")
 		if ("refused" in result) {
 			return {
-				response: new Response(result.refused, { status: result.status }),
+				// A 502 here comes after the request was sent, and what the provider did with it is not known: 504 says so.
+				response: new Response(result.refused, {
+					status: result.status === 502 ? 504 : result.status,
+				}),
 				...(result.outcome_unconfirmed === true ? { outcome_unconfirmed: true } : {}),
 			}
 		}

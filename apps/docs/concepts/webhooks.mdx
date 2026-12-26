@@ -112,7 +112,7 @@ flowchart LR
 
 A Webhook is turned off when every attempt fails for 24 hours. A successful delivery, or more than 6 hours without a failed attempt, starts that count again.
 
-Completed deliveries are kept for 14 days: the latest 500 delivered or skipped and the latest 500 failed, per Webhook. Test or redeliver while the Webhook is active; a paused or disabled one answers `409`. `WEBHOOK_ID` is the `id` from the create response, and `DELIVERY_ID` is an `id` from the deliveries list:
+Completed deliveries are kept for 14 days: the latest 500 delivered, 1,000 failed and 1,000 skipped, per Webhook. Test or redeliver while the Webhook is active; a paused or disabled one answers `409`. `WEBHOOK_ID` is the `id` from the create response, and `DELIVERY_ID` is an `id` from the deliveries list:
 
 ```sh
 checkfu webhooks test --webhook-id "$WEBHOOK_ID"
@@ -122,7 +122,14 @@ checkfu webhooks:deliveries redeliver --webhook-id "$WEBHOOK_ID" --delivery-id "
 
 ### Catch up after a pause
 
-A Webhook that is paused or disabled receives nothing, and events that happen meanwhile are not queued for it. When a Webhook is disabled, deliveries waiting for a retry are marked `skipped` at once. When you pause it, they stay `pending` until the next retry comes due, and then all of them are marked `skipped`. If you resume before that, the retries go on as planned. After `checkfu webhooks resume`, redeliver the `failed` and `skipped` ones. For events from the time it was off, read the Sessions, runs or other resources from the API.
+A Webhook that is paused or disabled receives nothing, and events that happen meanwhile are not queued for it. When a Webhook is disabled, deliveries waiting for a retry are marked `skipped` at once. When you pause it, they stay `pending` until the next retry comes due, and then all of them are marked `skipped`. If you resume before that, the retries go on as planned. After `checkfu webhooks resume`, redeliver the `failed` and `skipped` ones: each list below shows one kind, newest first. Each list keeps its latest 1,000, whatever is delivered afterwards.
+
+```sh
+checkfu webhooks:deliveries list --webhook-id "$WEBHOOK_ID" --status failed
+checkfu webhooks:deliveries list --webhook-id "$WEBHOOK_ID" --status skipped
+```
+
+For events from the time it was off, read the Sessions, runs or other resources from the API.
 
 ### Recover from a redirect
 

@@ -240,7 +240,7 @@ const groupHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined
 
 /** How to find the ID that an answer of the API misses. */
 const missingIdHint = (message: string): string | undefined => {
-	if (message.includes("choose an Environment for this node")) {
+	if (/\): .*choose an Environment for this node/su.test(message)) {
 		return `${COMMAND} environments list shows the IDs of your Environments. Pass one as --environment-id.`
 	}
 	const agent = /\): Agent (.+) not found\./u.exec(message)?.[1]
@@ -293,6 +293,14 @@ const loginUrlHint = (
 const initHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined =>
 	only?._tag === "UnknownSubcommand" && only.subcommand === "init" && only.parent?.length === 1
 		? `A project needs no init. Write a file such as agents/reviewer.yaml and run ${COMMAND} apply, or write the workspace into files with ${COMMAND} export project. See https://docs.checkfu.com/guides/agents-as-code`
+		: undefined
+
+/** Where Skills are, for `checkfu skills`. */
+const skillsHint = ([only]: ReadonlyArray<CliError.CliError>): string | undefined =>
+	only?._tag === "UnknownSubcommand" &&
+	(only.subcommand === "skills" || only.subcommand === "skill") &&
+	only.parent?.length === 1
+		? `A Skill is an artifact with a SKILL.md file. ${COMMAND} artifacts create makes one, and an agent names it in its skills. See https://docs.checkfu.com/concepts/artifacts#skills`
 		: undefined
 
 const TIME_RANGE_COMMANDS = new Set([
@@ -383,6 +391,7 @@ export const runCli = (
 						const given = args ?? (yield* (yield* Stdio.Stdio).args)
 						const hint =
 							initHint(error.errors) ??
+							skillsHint(error.errors) ??
 							nestedGroupHint(error.errors) ??
 							groupHint(error.errors) ??
 							archiveHint(error.errors) ??

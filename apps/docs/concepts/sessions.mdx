@@ -194,6 +194,8 @@ The Session logs [`session.agent_updated`](/reference/events#session-and-span-ev
 
 `POST /v1/sessions/{session_id}/runs` submits a prompt and tracks one turn as a Run object. Pass `wait: true` to hold the request until the run settles or `timeout_ms` elapses (default `30,000`, max `120,000`). Pass `Idempotency-Key` for safe retries.
 
+A message can leave the queue before its run starts. The request then answers at once with `409`: `message_cancelled` when the message was [taken back](/reference/events#input-events), and `admission_timeout` when it waited an hour for a [running slot](/concepts/workspaces#pause-stop-running-work-archive-and-delete).
+
 The run is the record of a turn; events are for display. Show progress from the [event stream](/reference/events), but take the outcome from the run: `GET /v1/sessions/{session_id}/runs/{run_id}` has its `status`, `text`, `output` and `error`, also when your stream dropped or missed an event.
 
 <CodeGroup>
@@ -297,7 +299,9 @@ Reading the same turn again gives the same trace and span ids. To place a turn i
 
 The summary is a model request. It counts in the session's usage and spend and in the workspace's budgets, but in no session run's cost. In a session that an automation run started, it also counts in that run's budget until the run ends. When one of these budgets or the session's `model_spend_limit_micro_usd` is spent, `compact` answers `429`, names it and sends nothing to the model. A fork that has not run a turn of its own answers `409`: send it a message first.
 
-Send an `Idempotency-Key` with `compact` to repeat a lost answer without a second summary: for 24 hours the same key and body get the first result, and a repeat that arrives while the first request runs waits for it. A refused request keeps no result, so the same key works later. The same key with other instructions gets a `409`. If Checkfu could not reach the session's context (`503`), or restarted while the summary was being written, a repeat can write and charge a second one. `changed` is `false` when nothing was old enough to summarize, or when the context was reset meanwhile.
+Send an `Idempotency-Key` with `compact` to repeat a lost answer without a second summary: for 24 hours the same key and body get the first result, and a repeat that arrives while the first request runs waits for it. A refused request keeps no result, so the same key works later. The same key with other instructions gets a `409`. If Checkfu restarted while the summary was being written, or answered `503`, a repeat can write and charge a second one. `changed` is `false` when nothing was old enough to summarize, or when the context was reset meanwhile.
+
+When the summary cannot be written, the context stays as it was, and the message says why and what to do next: compact again, switch the session to another model, or start the context over with `reset-context`. `503` means that a program may repeat the request, because the model's provider may answer later or the session's context could not be reached. `409` means that it should not repeat by itself: for example, the model refused, reached its output limit, or has too small a context window. Each try that reaches the model can cost money.
 
 ### Replay a turn
 

@@ -33,6 +33,12 @@
 		scroll-margin-block-end: 10rem;
 	}
 
+	/* A form's buttons stay in view at the bottom; a control that takes the focus stops above them. */
+	form:has([data-form-buttons])
+		:is(a, button, input, select, textarea, summary):not([data-form-buttons] *) {
+		scroll-margin-block-end: 7rem;
+	}
+
 	body,
 	h1,
 	h2,

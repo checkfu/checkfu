@@ -972,6 +972,200 @@ describe("a memory store left over a limit", () => {
 	})
 })
 
+describe("a command that removes memories and leaves something unsaved", () => {
+	const big = "x".repeat(MAX_MEMORY_CONTENT_BYTES + 1)
+	/** Two stores of one session, `a` mounted first, and the folders commands change. */
+	const mounted = async (memories: Readonly<Record<string, string>>, limit = 10) => {
+		const { sandbox, files, toHost } = makeFakeSandbox()
+		const store = new Map(Object.entries(memories))
+		const refuse = async (message: string) => ({ ok: false, code: "EEXIST", message }) as const
+		const accept = async (change: () => void) => {
+			change()
+			return { ok: true, content_sha256: "", receipt: null } as const
+		}
+		const writer = makeSessionMemoryWriteBack({
+			mounts: async () => [],
+			stat: async () => null,
+			list: async () => [],
+			read: async () => null,
+			readRange: async () => null,
+			write: (name, path, content) => {
+				const key = `${name}${path}`
+				if ([...store.keys()].some((held) => key === held || key.startsWith(`${held}/`))) {
+					return refuse(`${key} is taken.`)
+				}
+				return store.size >= limit
+					? refuse(`${name} is full.`)
+					: accept(() => store.set(key, content))
+			},
+			replace: (name, path, content) => accept(() => store.set(`${name}${path}`, content)),
+			remove: (name, path) => accept(() => store.delete(`${name}${path}`)),
+		})
+		const mount = () =>
+			Effect.runPromise(
+				materializeSandboxMounts(sandbox, {
+					cleanMissing: true,
+					memoryStores: ["a", "b"].map((name) => ({
+						name,
+						access: "read_write" as const,
+						files: [...store].flatMap(([key, content]) =>
+							key.startsWith(`${name}/`)
+								? [{ relativePath: key.slice(name.length + 1), content }]
+								: [],
+						),
+					})),
+				}),
+			)
+		let snapshot = await mount()
+		return {
+			store,
+			root: toHost(MEMORY_MOUNT_ROOT),
+			mount: async () => {
+				snapshot = await mount()
+			},
+			put: (path: string, content: string | Uint8Array) =>
+				files.set(`${MEMORY_MOUNT_ROOT}/${path}`, toBytes(content)),
+			drop: (path: string) => files.delete(`${MEMORY_MOUNT_ROOT}/${path}`),
+			save: async () => {
+				const report = await Effect.runPromise(syncMemoryMountsBack(sandbox, snapshot, writer))
+				snapshot = report.nextSnapshot
+				return report
+			},
+		}
+	}
+	type Mounted = Awaited<ReturnType<typeof mounted>>
+	const move = (from: string, to: string, content: string) => (on: Mounted) => {
+		on.drop(from)
+		on.put(to, content)
+	}
+
+	it.each<{
+		readonly what: string
+		readonly before: Readonly<Record<string, string>>
+		readonly limit?: number
+		readonly command: (on: Mounted) => void
+		readonly kept: ReadonlyArray<string>
+		readonly repair: (on: Mounted) => void
+	}>([
+		{
+			what: "a merge into a file that is too large",
+			before: { "a/1.md": "one", "a/2.md": "two" },
+			command: (on) => {
+				on.put("a/all.md", big)
+				on.drop("a/1.md")
+				on.drop("a/2.md")
+			},
+			kept: ["a/1.md", "a/2.md"],
+			repair: (on) => on.put("a/all.md", "one two"),
+		},
+		{
+			what: "a move in a full store",
+			before: { "a/1.md": "one", "a/2.md": "two" },
+			limit: 2,
+			command: move("a/1.md", "a/3.md", "one"),
+			kept: ["a/1.md"],
+			repair: (on) => on.drop("a/3.md"),
+		},
+		{
+			what: "a move onto a memory someone else has just made",
+			before: { "a/1.md": "one" },
+			command: (on) => {
+				on.store.set("a/2.md", "theirs")
+				move("a/1.md", "a/2.md", "one")(on)
+			},
+			kept: ["a/1.md"],
+			repair: move("a/2.md", "a/3.md", "one"),
+		},
+		{
+			what: "a file made a folder of the same name",
+			before: { "a/1.md": "one" },
+			command: move("a/1.md", "a/1.md/part.md", "one"),
+			kept: ["a/1.md"],
+			repair: (on) => {
+				rmSync(join(on.root, "a/1.md"), { recursive: true })
+				on.put("a/part.md", "one")
+			},
+		},
+		{
+			what: "a move to another store that refuses it",
+			before: { "a/1.md": "one" },
+			command: (on) => {
+				on.store.set("b/1.md", "theirs")
+				move("a/1.md", "b/1.md", "one")(on)
+			},
+			kept: ["a/1.md"],
+			repair: move("b/1.md", "b/2.md", "one"),
+		},
+		{
+			what: "a move to another store that is over a limit",
+			before: { "a/1.md": "one" },
+			command: (on) => {
+				move("a/1.md", "b/1.md", "one")(on)
+				on.put(`b/${"deep/".repeat(70)}x.md`, "x")
+			},
+			kept: ["a/1.md"],
+			repair: (on) => rmSync(join(on.root, "b/deep"), { recursive: true }),
+		},
+		{
+			what: "a move into a file that is not text",
+			before: { "a/1.md": "one" },
+			command: (on) => {
+				on.drop("a/1.md")
+				on.put("b/1.gz", new Uint8Array([0xff, 0xfe]))
+			},
+			kept: ["a/1.md"],
+			repair: (on) => on.drop("b/1.gz"),
+		},
+	])(
+		"removes nothing after $what, and removes it once all is saved",
+		async ({ before, limit, command, kept, repair }) => {
+			const on = await mounted(before, limit)
+			command(on)
+			const held = await on.save()
+			expect(held.deleted).toEqual([])
+			expect(Object.fromEntries(on.store)).toMatchObject(before)
+			expect(held.notSaved).toHaveLength(2)
+			for (const path of kept) {
+				expect(held.notSaved[1]).toContain(`'${path}'`)
+			}
+
+			// The next command's folders are the store's, with all that was kept.
+			await on.save()
+			await on.mount()
+			expect(Object.fromEntries(on.store)).toMatchObject(before)
+
+			const again = await mounted(before, limit)
+			command(again)
+			await again.save()
+			repair(again)
+			const done = await again.save()
+			expect(done.notSaved).toEqual([])
+			expect(done.deleted.toSorted()).toEqual(kept)
+		},
+	)
+
+	// A Mac's file system takes no such name.
+	it.skipIf(process.platform === "darwin")(
+		"removes nothing when a file's name is not text",
+		async () => {
+			const on = await mounted({ "a/1.md": "one" })
+			on.drop("a/1.md")
+			writeFileSync(Buffer.concat([Buffer.from(`${on.root}/b/`), Buffer.from([0xff])]), "one")
+			const held = await on.save()
+			expect([...on.store.keys()]).toEqual(["a/1.md"])
+			expect(held.notSaved).toHaveLength(2)
+		},
+	)
+
+	it("removes a memory, and saves a move, when nothing is left unsaved", async () => {
+		const on = await mounted({ "a/1.md": "one", "a/2.md": "two" })
+		on.drop("a/2.md")
+		move("a/1.md", "b/1.md", "one")(on)
+		expect((await on.save()).notSaved).toEqual([])
+		expect(Object.fromEntries(on.store)).toEqual({ "b/1.md": "one" })
+	})
+})
+
 describe("a memory write the store refuses", () => {
 	const lost =
 		"/x.md was changed by someone else after this session read it, so this change was not saved. Read it again."

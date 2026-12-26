@@ -112,7 +112,12 @@ export const sessionSpilloverPrefix = (tenantId: string, sessionId: string): str
 	`session-spillover/${tenantId}/${sessionId}/`
 
 /** The `session.status_terminated` event a terminated session's webhook announces. */
-export const SessionTerminatedEvent = Schema.Struct({ seq: Schema.Int, occurred_at: Schema.Int })
+export const SessionTerminatedEvent = Schema.Struct({
+	seq: Schema.Int,
+	occurred_at: Schema.Int,
+	/** The turn that ended the session. An archive belongs to no turn. */
+	turn: Schema.optionalKey(Schema.Int),
+})
 
 /** Decoded `SessionTerminatedEvent`. */
 export type SessionTerminatedEvent = typeof SessionTerminatedEvent.Type
@@ -4869,11 +4874,15 @@ FROM session_meta WHERE id=1`,
 	const latestTerminatedEvent = (): SessionTerminatedEvent | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT seq, created_at FROM events WHERE type = 'session.status_terminated' ORDER BY seq DESC LIMIT 1",
+			"SELECT e.seq, e.created_at, e.turn, COALESCE(d.archived, 0) AS archived FROM events e LEFT JOIN session_details d ON d.id = 1 WHERE e.type = 'session.status_terminated' ORDER BY e.seq DESC LIMIT 1",
 		)
 		return row === undefined
 			? null
-			: { seq: rowNumber(row, "seq"), occurred_at: rowNumber(row, "created_at") }
+			: {
+					seq: rowNumber(row, "seq"),
+					occurred_at: rowNumber(row, "created_at"),
+					...(rowNumber(row, "archived") === 1 ? {} : { turn: rowNumber(row, "turn") }),
+				}
 	}
 
 	const beginDeletion = (

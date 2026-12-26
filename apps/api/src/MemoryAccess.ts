@@ -93,6 +93,8 @@ export interface MemoryWrite {
 	readonly content_sha256: string
 	readonly content_size_bytes: number
 	readonly precondition: MemoryWritePrecondition
+	/** The content is a redaction marker, which an archived store takes too. */
+	readonly redaction?: true
 	readonly sessionId: string | null
 	/** Who saved it, when that is neither a session nor a call to the API. */
 	readonly author?: string
@@ -237,7 +239,7 @@ export const MemoryAccess = Effect.gen(function* () {
 			if (store === null || store.status === "deleted") {
 				return yield* new MemoryStoreNotFoundError({ memory_store_id: request.storeId })
 			}
-			if (store.status !== "active") {
+			if (store.status !== "active" && request.redaction !== true) {
 				return yield* new MemoryStoreArchivedError({ memory_store_id: request.storeId })
 			}
 			if (isReservedMemoryPath(request.path)) {
@@ -330,6 +332,7 @@ export const MemoryAccess = Effect.gen(function* () {
 					content_sha256: request.content_sha256,
 					content_size_bytes: request.content_size_bytes,
 					precondition: writePrecondition,
+					...(request.redaction === undefined ? {} : { redaction: request.redaction }),
 					max_memories: MAX_MEMORIES_PER_STORE,
 					commit_id: commitId,
 					session_id: request.sessionId,

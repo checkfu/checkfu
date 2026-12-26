@@ -62,14 +62,21 @@ const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }
 	const tenants = makeTenantClientMemory(now)
 	const repos = makeRepoClientMemory(now)
 	// Webhook deliveries the fanout accepted, by event id; like the remote objects, they outlive kills.
-	const webhooks = new Map<string, { readonly type: string; readonly resource: string }>()
+	const webhooks = new Map<
+		string,
+		{ readonly type: string; readonly resource: string; readonly turn: number | undefined }
+	>()
 	const fanout = (failing: () => boolean): WebhookEvents["Service"] => ({
 		publish: (event) =>
 			Effect.suspend(() => {
 				if (failing()) {
 					return Effect.die(new Error("The webhook fanout is unavailable."))
 				}
-				webhooks.set(event.event_id, { type: event.event_type, resource: event.resource_id })
+				webhooks.set(event.event_id, {
+					type: event.event_type,
+					resource: event.resource_id,
+					turn: event.turn,
+				})
 				return Effect.void
 			}),
 	})
@@ -771,6 +778,10 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 			expect(terminatedWebhooksOf(world, sessionId)).toBe(0)
 			await world.drainAlarms(process)
 			await operation.assertConverged(world, process, sessionId, prepared, undefined)
+			// An archive is a person's act, also in the middle of a turn that an Automation asked for.
+			expect(
+				[...world.webhooks.values()].find(({ type }) => type === "session.status_terminated")?.turn,
+			).toBeUndefined()
 		})
 	}
 })

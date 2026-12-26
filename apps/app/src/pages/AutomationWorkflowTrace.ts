@@ -10,7 +10,7 @@ import { Component, Mount, Query, UiSchema } from "effect/ui"
 import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
-import { automationRunStepAnchor } from "../automation-run-path.ts"
+import { automationRunStepAnchor, childRunPath } from "../automation-run-path.ts"
 import { readAutomationScope, scopedAutomationClient } from "../automation-write-scope.ts"
 import { AutomationStoredOutputsChanged } from "../effect-ui/AutomationCache.ts"
 import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
@@ -164,15 +164,21 @@ export function automationTrace<M>(
 		navigation?.branchPath === undefined
 			? automationRunStepAnchor(index)
 			: `${navigation.branchPath}-${automationRunStepAnchor(index)}`
+	const openLink = (href: string, label: string) =>
+		(navigation?.open === undefined
+			? h.a.attr("href", href)
+			: routeLink(h, href, navigation.open(href))
+		)
+			.attrs(sx(ui.underlined))
+			.children(label)
 	const openSession = (id: string, index: number) => {
 		const from =
 			navigation === undefined ? undefined : withAnchor(navigation.from, anchorFor(index))
-		const href = sessionPath(id, { from })
-		const link =
-			navigation?.open === undefined
-				? h.a.attr("href", href)
-				: routeLink(h, href, navigation.open(href))
-		return link.attrs(sx(ui.underlined)).children("Open session")
+		return openLink(sessionPath(id, { from }), "Open session")
+	}
+	const openChildRun = (step: AutomationRunStep) => {
+		const href = childRunPath(step.child_run_id)
+		return href === undefined ? null : openLink(href, "Open child run")
 	}
 	const pathname = navigation?.from.split("?", 1)[0]
 	return h.ol.attrs(sx(styles.stack)).children(
@@ -197,6 +203,7 @@ export function automationTrace<M>(
 						h.strong.children(step.node),
 						` · ${step.exit ?? step.type}${step.visit === undefined ? "" : ` · Visit ${step.visit}`}`,
 					),
+					openChildRun(step),
 					step.repeat === undefined
 						? null
 						: h.small

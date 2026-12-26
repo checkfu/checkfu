@@ -5,6 +5,7 @@ import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import { Draft, ListModels } from "../effect-ui/AgentData.ts"
+import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
 import { valueOf } from "../effect-ui/query-result.ts"
 import { same, emptyDraft, modelArgs } from "../agent-draft.ts"
 import { starterDefinitions } from "../generated/AgentStarters.ts"
@@ -42,7 +43,10 @@ export const AgentStarters = Html.component({
 						.key("starters")
 						.attrs(sx(styles.fields))
 						.children(
-							h.h2.attrs(sx(styles.sectionTitle)).children("Start from a preset"),
+							h.h2
+								.attrs({ tabindex: "-1", ...sx(styles.sectionTitle) })
+								.onMount(FocusOnMount({ enabled: true, onlyWhenUnfocused: true }))
+								.children("Start from a preset"),
 							h.div.attrs(sx(styles.row)).children(
 								starters.map((item) =>
 									Button(h, {

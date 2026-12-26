@@ -43,6 +43,7 @@ import {
 	requireEmptyBody,
 	rejectWorkspaceErasing,
 } from "./HttpHelpers.ts"
+import { checkAutomationArchiveConflict, refuseWhileClaimed } from "./ArchiveInventory.ts"
 import { listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
@@ -148,6 +149,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 			path: string,
 			content: string,
 			precondition: WritePrecondition,
+			redaction?: true,
 		) =>
 			Effect.gen(function* () {
 				const measured = yield* measureContent(digest, content)
@@ -165,6 +167,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						content,
 						...measured,
 						precondition,
+						...(redaction === undefined ? {} : { redaction }),
 						sessionId: null,
 						workspaceId,
 					})
@@ -344,18 +347,28 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					)
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.memory_store_id
-					yield* requireStore(id, workspaceId)
+					const head = yield* requireStore(id, workspaceId)
 					const expected =
 						query.configuration_sha256 === undefined
 							? undefined
 							: yield* expectedConfiguration(id, query.configuration_sha256, workspaceId)
 					const tenant = tenants.forTenant(workspaceId)
-					const archived = yield* tenant.archiveMemoryStoreV2({
-						id,
-						...(expected === undefined
-							? {}
-							: { expected_configuration_version: expected.configuration_version }),
-					})
+					if (head.status !== "archived") {
+						yield* checkAutomationArchiveConflict(
+							tenants,
+							{ field: "memory_store_id", id, deleting: false },
+							workspaceId,
+						)
+					}
+					const archived = yield* refuseWhileClaimed(
+						workspaceId,
+						tenant.archiveMemoryStoreV2({
+							id,
+							...(expected === undefined
+								? {}
+								: { expected_configuration_version: expected.configuration_version }),
+						}),
+					)
 					if (archived.status === "not_found") {
 						return yield* reject(404, `Memory store ${id} not found.`, { resource_id: id })
 					}
@@ -386,7 +399,20 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					const eraseVersions = eraseMemoryVersions(store).pipe(
 						Effect.provideService(RepoClient, repos),
 					)
-					// The versions go first: a failure here leaves a store that a repeated request finds.
+					yield* checkAutomationArchiveConflict(
+						tenants,
+						{ field: "memory_store_id", id, deleting: true },
+						workspaceId,
+					)
+					// This step alone decides: once the versions are being erased, a refusal would come too late.
+					const held = yield* refuseWhileClaimed(
+						workspaceId,
+						tenant.archiveMemoryStoreV2({ id, for_deletion: true }),
+					)
+					if (held.status === "ok") {
+						yield* tenant.recordListingRows([memoryStoreListingRow(held.store, ARCHIVED)], [])
+					}
+					// The versions go before the store: a failure here leaves one that a repeated request finds.
 					yield* eraseVersions
 					const deleted = yield* tenant.deleteMemoryStoreV2(id)
 					if (deleted !== null) {
@@ -520,10 +546,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const storeId = params.memory_store_id
-					const store = yield* requireStore(storeId, workspaceId)
-					if (store.status !== "active") {
-						return yield* rejectArchived("Memory store is archived and read-only.", storeId)
-					}
+					yield* requireStore(storeId, workspaceId)
 					const memory = yield* existingMemory(storeId, params.memory_id, workspaceId)
 					const current = yield* access.currentVersionId(storeId, params.memory_id, workspaceId)
 					const target = payload.version_id ?? current
@@ -558,6 +581,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							memory.path,
 							redactedContent(payload.reason),
 							{ type: "content_sha256", content_sha256: memory.content_sha256 },
+							true,
 						)
 					}
 					const found = yield* readVersion(storeId, memory.path, target, { workspaceId })
