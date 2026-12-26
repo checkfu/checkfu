@@ -452,6 +452,12 @@ export const callerRole = Effect.map(CallerScopes, ({ role }) => role)
 export const callerMay = (scope: string) =>
 	Effect.map(CallerScopes, ({ scopes }) => scopes === null || scopes.includes(scope))
 
+/** Whether an API key or a Dashboard sign-in with the scope reads the answer. Work without a caller and a session's own token read no more than the session. */
+export const keyMay = (scope: string) =>
+	Effect.flatMap(Effect.serviceOption(ApiCaller), (caller) =>
+		Option.isSome(caller) && caller.value !== "session" ? callerMay(scope) : Effect.succeed(false),
+	)
+
 /** Refuses a caller whose key lacks a scope that only part of an operation needs. `need` says which part. */
 export const requireScope = (scope: string, need?: string) =>
 	Effect.flatMap(CallerScopes, (limits) => requireWithin(scope, limits, need))

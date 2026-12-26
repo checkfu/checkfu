@@ -63,6 +63,8 @@ import {
 import type { AgentTool, CredentialRequest, McpServer } from "@checkfu/domain/Mcp"
 import { MemoryStoreId } from "@checkfu/domain/Memory"
 import { decodeCredentialAuth, decodeStoredCredentialAuth } from "@checkfu/domain/Vault"
+import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
+import { keyMay } from "../Http/ApiKeyAuth.ts"
 import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
 import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
 import { ProducingRun } from "../ResourceEvents.ts"
@@ -182,12 +184,15 @@ const removedMount = (resource: SessionResource): ReadonlyArray<SessionRemovedRe
 	}
 }
 
+const MAX_NAMED_MATCHES = 10
+
 /** Resolves resources and credentials in the session workspace. */
 export const makeSessionInputs = Effect.gen(function* () {
 	const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
 	const digest = yield* Digest.Digest
 	const tenants = yield* TenantClient
 	const readWorkspaceCredential = yield* makeWorkspaceCredentialReader
+	const connections = Option.getOrUndefined(yield* Effect.serviceOption(ConnectionExecutor))
 	const agentDefaultMemoryStore = yield* makeAgentDefaultMemoryStore
 
 	// The agent's memory stores as mounts; its default store is made here the first time, and left out once someone archived or deleted it.
@@ -271,6 +276,54 @@ export const makeSessionInputs = Effect.gen(function* () {
 			return found
 		})
 
+	const needsSignIn = (vaultId: string, credentialId: string, authJson: string) => {
+		const type = Option.getOrUndefined(decodeStoredCredentialAuth(authJson))?.type
+		return connections === undefined || (type !== "mcp_oauth" && type !== "api_oauth")
+			? Effect.succeed(false)
+			: connections.oauthStatus(vaultId, credentialId).pipe(
+					Effect.map(({ state }) => state === "reconnect"),
+					Effect.catchTag("ConnectionCallFailed", () => Effect.succeed(false)),
+				)
+	}
+
+	// Every caller reads the ids; the name and the state of the sign-in need the scope that reads a vault.
+	const describeMatches = Effect.fnUntraced(function* (
+		matches: ReadonlyArray<{ readonly credential_id: string; readonly vault_id: string }>,
+		workspaceId: WorkspaceId,
+	) {
+		const shown = matches.slice(0, MAX_NAMED_MATCHES)
+		const readsVaults = yield* keyMay("vaults:read")
+		const found = yield* Effect.forEach(
+			shown,
+			({ credential_id, vault_id }) =>
+				Effect.gen(function* () {
+					const credential = readsVaults
+						? yield* readWorkspaceCredential(workspaceId, credential_id, vault_id)
+						: null
+					if (credential === null) {
+						return { text: credential_id, ended: false }
+					}
+					const ended = yield* needsSignIn(vault_id, credential_id, credential.auth)
+					const notes = [
+						...(credential.display_name ? [JSON.stringify(credential.display_name)] : []),
+						...(ended ? ["needs a new sign-in"] : []),
+					]
+					return {
+						text: notes.length === 0 ? credential_id : `${credential_id} (${notes.join(", ")})`,
+						ended,
+					}
+				}),
+			{ concurrency: 5 },
+		)
+		const more = matches.length - shown.length
+		const list = found.map(({ text }) => text).join(", ") + (more > 0 ? ` and ${more} more` : "")
+		const archive =
+			matches.length === 2 && found.filter(({ ended }) => ended).length === 1
+				? "Archive the one that needs a new sign-in"
+				: "Archive the ones that are no longer used"
+		return `${list}. ${archive}, or name one in mcp_server_credentials.`
+	})
+
 	const mcpCredentialsFor = (request: {
 		readonly servers: ReadonlyArray<McpServer>
 		readonly tools: ReadonlyArray<AgentTool>
@@ -334,16 +387,19 @@ export const makeSessionInputs = Effect.gen(function* () {
 			)
 			const resolved = resolveMcpServerCredentials({ servers, apis, explicit, vaults: claimed })
 			if (Result.isFailure(resolved)) {
-				const { kind, message } = resolved.failure
+				const refused = resolved.failure
+				const { kind, message } = refused
 				if (kind === "invalid_credential") {
 					return yield* refuseInput("invalid", message, {
 						code: ERROR_CODES.mcpServerCredentialInvalid,
 					})
 				}
-				if (kind === "ambiguous_credentials") {
-					return yield* refuseInput("invalid", message, {
-						code: ERROR_CODES.mcpServerCredentialsAmbiguous,
-					})
+				if (refused.kind === "ambiguous_credentials") {
+					return yield* refuseInput(
+						"invalid",
+						`${message}: ${yield* describeMatches(refused.matches, workspaceId)}`,
+						{ code: ERROR_CODES.mcpServerCredentialsAmbiguous },
+					)
 				}
 				return yield* refuseInput("invalid", message)
 			}
